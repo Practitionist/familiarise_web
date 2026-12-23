@@ -53,7 +53,9 @@ vi.mock("../../../lib/payments/checkout/occupancy-validate", async () => {
   >("../../../lib/payments/checkout/occupancy-validate");
   return {
     ...actual,
-    assertConsulteeHasNoOverlappingSession: async (...args: unknown[]) => {
+    assertConsulteeHasNoOverlappingSession: async (
+      ...args: Parameters<typeof actual.assertConsulteeHasNoOverlappingSession>
+    ) => {
       const release = mockBeforePaymentRow.release;
       mockBeforePaymentRow.release = null;
       await release?.();

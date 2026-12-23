@@ -38,12 +38,11 @@ const DAY_MS = 24 * HOUR_MS;
 const PRICE = 600_000;
 const SPLIT = { expert: 120_000, org: 10_000, fee: 20_000 };
 
-const writer = async () =>
-  (
-    await vi.importActual<
-      typeof import("../../../lib/payments/operations/booking-refund")
-    >("../../../lib/payments/operations/booking-refund")
-  ).refundBookingPayment;
+const { refundBookingPayment: realRefundBookingPayment } =
+  await vi.importActual<
+    typeof import("../../../lib/payments/operations/booking-refund")
+  >("../../../lib/payments/operations/booking-refund");
+const writer = () => realRefundBookingPayment;
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(writer());

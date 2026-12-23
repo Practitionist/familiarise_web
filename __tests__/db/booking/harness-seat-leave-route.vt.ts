@@ -47,7 +47,9 @@ vi.mock("../../../utils/appointmentlock", async () => {
   >("./harness-seat-leave-route-hook.vt");
   return {
     ...actual,
-    withAppointmentLock: (...args: unknown[]) => {
+    withAppointmentLock: (
+      ...args: Parameters<typeof actual.withAppointmentLock>
+    ) => {
       hook.reachedLock();
       return actual.withAppointmentLock(...args);
     },
@@ -195,7 +197,7 @@ export async function leftForAPerson(paymentId: string) {
       },
     }),
     refundCalls: door.refundBookingPayment.mock.calls.filter(
-      ([args]: [{ paymentId: string }]) => args.paymentId === paymentId,
+      ([args]) => args.paymentId === paymentId,
     ).length,
   };
 }

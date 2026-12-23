@@ -83,7 +83,9 @@ const door =
   };
 
 refundOnRowsEachTest();
-beforeEach(() => mockCreateRefund.mockClear());
+beforeEach(() => {
+  mockCreateRefund.mockClear();
+});
 afterEach(() => vi.useRealTimers());
 
 /** A class of `sessions` sessions for `price`, `delivered` of them held, and a card seat sold every session. */

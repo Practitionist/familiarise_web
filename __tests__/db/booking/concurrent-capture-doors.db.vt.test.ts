@@ -20,17 +20,18 @@ import {
 } from "./harness";
 
 /** Parks the first capture inside its transaction, after its confirm write, lock held. */
-const referralGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const referralGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/referrals/capture", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/referrals/capture")
   >("../../../lib/referrals/capture");
   return {
     ...actual,
-    recordReferralCaptureInSavepoint: async (...args: unknown[]) => {
+    recordReferralCaptureInSavepoint: async (
+      ...args: Parameters<typeof actual.recordReferralCaptureInSavepoint>
+    ) => {
       const g = referralGate.current;
       if (g) {
         referralGate.current = null;

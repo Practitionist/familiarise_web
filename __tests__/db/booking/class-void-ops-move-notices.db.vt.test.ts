@@ -29,7 +29,9 @@ vi.mock("../../../lib/booking/session-outcome-sweep", async () => {
   >("../../../lib/booking/session-outcome-sweep");
   return {
     ...actual,
-    flushClassVoidNotices: (...a: unknown[]) => {
+    flushClassVoidNotices: (
+      ...a: Parameters<typeof actual.flushClassVoidNotices>
+    ) => {
       mockFlush(...a);
       return actual.flushClassVoidNotices(...a);
     },

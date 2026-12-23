@@ -106,7 +106,7 @@ it.each([
   ["Karnataka", "29", { igstPaise: 18_000, cgstPaise: 0, sgstPaise: 0 }],
   ["Haryana", "06", { igstPaise: 0, cgstPaise: 9_000, sgstPaise: 9_000 }],
 ])(
-  "charges 18%% once registered, and the invoice of a buyer in %s splits it by state",
+  "charges 18% once registered, and the invoice of a buyer in %s splits it by state",
   async (_name, stateCode, heads) => {
     Object.assign(process.env, TAX_ENV);
 

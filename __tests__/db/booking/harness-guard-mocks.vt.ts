@@ -13,11 +13,11 @@ const mockRefundAnswers: (
 export { mockRefundAnswers };
 
 vi.mock("../../../lib/auth-helpers", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./harness-session.vt")>(
       "./harness-session.vt",
     )
-  ).authAsSessionUser(),
+  ).authAsSessionUser()),
   requireBackofficeSurface: async () => ({
     session: {
       user: {

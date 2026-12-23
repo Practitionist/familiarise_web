@@ -27,11 +27,11 @@ import {
 } from "./harness-release-doors.vt";
 
 vi.mock("../../../lib/auth-helpers", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./harness-edges.vt")>(
       "./harness-edges.vt",
     )
-  ).opsAdminAuthMock(),
+  ).opsAdminAuthMock()),
   requireApiAuth: async () => ({
     session: {
       user: (

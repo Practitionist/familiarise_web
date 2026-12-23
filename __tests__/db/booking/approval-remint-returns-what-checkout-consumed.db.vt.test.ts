@@ -27,6 +27,7 @@ vi.mock("../../../lib/novu", () => {
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
@@ -40,6 +41,7 @@ vi.mock("../../../lib/email", () => {
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },

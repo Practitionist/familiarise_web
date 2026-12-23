@@ -25,17 +25,18 @@ import {
   untilLockWaiter,
 } from "./harness";
 
-const readGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const readGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/cancellation-scope", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/cancellation-scope")
   >("../../../lib/booking/cancellation-scope");
   return {
     ...actual,
-    resolveBookingRefundContext: async (...args: unknown[]) => {
+    resolveBookingRefundContext: async (
+      ...args: Parameters<typeof actual.resolveBookingRefundContext>
+    ) => {
       const ctx = await actual.resolveBookingRefundContext(...args);
       const g = readGate.current;
       if (g) {
@@ -48,17 +49,18 @@ vi.mock("../../../lib/booking/cancellation-scope", async () => {
 });
 
 /** Parks the first request CAS after the cancel's capture probe, before its write. */
-const casGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const casGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/transitions", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/transitions")
   >("../../../lib/booking/transitions");
   return {
     ...actual,
-    transitionConsultationRequest: async (...args: unknown[]) => {
+    transitionConsultationRequest: async (
+      ...args: Parameters<typeof actual.transitionConsultationRequest>
+    ) => {
       const g = casGate.current;
       if (g) {
         casGate.current = null;
@@ -70,17 +72,18 @@ vi.mock("../../../lib/booking/transitions", async () => {
 });
 
 /** Parks the cancel right after it expired the live payment, row lock held. */
-const expiryGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const expiryGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/pending-payment-expiry", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/pending-payment-expiry")
   >("../../../lib/booking/pending-payment-expiry");
   return {
     ...actual,
-    expirePendingPaymentsInTx: async (...args: unknown[]) => {
+    expirePendingPaymentsInTx: async (
+      ...args: Parameters<typeof actual.expirePendingPaymentsInTx>
+    ) => {
       const out = await actual.expirePendingPaymentsInTx(...args);
       const g = expiryGate.current;
       if (g) {

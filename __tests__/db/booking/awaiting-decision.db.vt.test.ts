@@ -86,11 +86,10 @@ vi.mock("../../../utils/appointmentlock", async () => {
   return {
     ...actual,
     withAppointmentLock: async (
-      appointmentId: string,
-      ...rest: [unknown, unknown]
+      ...args: Parameters<typeof actual.withAppointmentLock>
     ) => {
-      await mockLockAsked.seen?.(appointmentId);
-      return actual.withAppointmentLock(appointmentId, ...rest);
+      await mockLockAsked.seen?.(args[0]);
+      return actual.withAppointmentLock(...args);
     },
   };
 });
@@ -114,7 +113,7 @@ vi.mock("../../../lib/booking/transitions", async () => {
       return helper(tx, args);
     };
   // The ops door's session write, paused before its commit while it holds the appointment lock.
-  const opsWrite = actual.transitionOccurrenceCompletion as Helper;
+  const opsWrite = actual.transitionOccurrenceCompletion as unknown as Helper;
   return {
     ...actual,
     transitionOccurrenceCompletion: (async (tx, args) => {
@@ -124,18 +123,23 @@ vi.mock("../../../lib/booking/transitions", async () => {
       if (pause) await pause();
       return result;
     }) satisfies Helper,
-    transitionWebinarEvent: parkedFirst(actual.transitionWebinarEvent),
-    transitionClassEvent: parkedFirst(actual.transitionClassEvent),
+    transitionWebinarEvent: parkedFirst(
+      actual.transitionWebinarEvent as unknown as Helper,
+    ),
+    transitionClassEvent: parkedFirst(
+      actual.transitionClassEvent as unknown as Helper,
+    ),
     transitionConsultationRequest: parkedFirst(
-      actual.transitionConsultationRequest,
+      actual.transitionConsultationRequest as unknown as Helper,
     ),
     transitionSubscriptionRequest: parkedFirst(
-      actual.transitionSubscriptionRequest,
+      actual.transitionSubscriptionRequest as unknown as Helper,
     ),
-    transitionTrial: parkedFirst(actual.transitionTrial),
+    transitionTrial: parkedFirst(actual.transitionTrial as unknown as Helper),
   };
 });
 
+import * as bookingEmails from "../../../lib/email/senders/booking";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import redis from "../../../lib/redis";
@@ -367,9 +371,9 @@ afterEach(() => {
   mockLockAsked.seen = null;
 });
 
-const completionNoticesFor = async (appointmentId: string) =>
+const completionNoticesFor = (appointmentId: string) =>
   (
-    (await import("../../../lib/email/senders/booking")) as unknown as {
+    bookingEmails as unknown as {
       stageAppointmentCompletedEmails: Mock;
     }
   ).stageAppointmentCompletedEmails.mock.calls.filter((call: unknown[]) =>

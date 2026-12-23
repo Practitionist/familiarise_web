@@ -69,7 +69,9 @@ vi.mock("../../../utils/appointmentlock", async () => {
   >("../../../utils/appointmentlock");
   return {
     ...actual,
-    withAppointmentLock: async (...args: unknown[]) => {
+    withAppointmentLock: async (
+      ...args: Parameters<typeof actual.withAppointmentLock>
+    ) => {
       const run = mockBeforeLock.run;
       mockBeforeLock.run = null;
       if (run) await run();

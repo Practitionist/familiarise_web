@@ -58,7 +58,10 @@ vi.mock("../../../lib/observability/report", async () => {
   >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryError: (error: unknown, opts: { op: string }) => {
+    reportSentryError: (
+      error: unknown,
+      opts: Parameters<typeof actual.reportSentryError>[1] & { op: string },
+    ) => {
       mockReported.push(opts.op);
       return actual.reportSentryError(error, opts);
     },

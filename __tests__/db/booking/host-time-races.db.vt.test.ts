@@ -42,7 +42,11 @@ vi.mock("../../../lib/novu", () => {
   const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 vi.mock("../../../lib/email", () => {
@@ -51,7 +55,11 @@ vi.mock("../../../lib/email", () => {
   });
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 vi.mock(
@@ -75,17 +83,18 @@ vi.mock("../../../lib/rate-limit", async () => ({
 }));
 
 /** Parks the allocator at the top of its write transaction, slot batch held. */
-const allocatorGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const allocatorGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/allocation/guards", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/allocation/guards")
   >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = allocatorGate.current;
       if (g) {
         allocatorGate.current = null;
@@ -96,17 +105,18 @@ vi.mock("../../../lib/booking/allocation/guards", async () => {
   };
 });
 /** Parks a webinar publish inside its transaction, host atoms held. */
-const publishGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const publishGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/collaborators/availability", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/collaborators/availability")
   >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (...args: unknown[]) => {
+    assertConsultantAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    ) => {
       const g = publishGate.current;
       if (g) {
         publishGate.current = null;
@@ -117,17 +127,18 @@ vi.mock("../../../lib/collaborators/availability", async () => {
   };
 });
 /** Parks a request-for-approval inside its transaction, atoms held. */
-const requestGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const requestGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/request-caps", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/request-caps")
   >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       const g = requestGate.current;
       if (g) {
         requestGate.current = null;

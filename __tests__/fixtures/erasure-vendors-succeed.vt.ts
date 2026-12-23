@@ -45,7 +45,7 @@ vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
  * A RazorpayX double that keeps the contacts and fund accounts it holds active, so a test can see
  * what an erasure leaves behind. `beforeCreate` runs inside the next create, before it answers.
  */
-const mockRazorpayX = await vi.hoisted(async () => ({
+const mockRazorpayX = vi.hoisted(() => ({
   active: new Set<string>(),
   created: 0,
   validations: new Map<string, unknown>(),

@@ -40,21 +40,26 @@ vi.mock("../../../lib/novu", () => {
   const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 /** Parks the allocator at the top of its write transaction, before any re-check. */
-const guardGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const guardGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/allocation/guards", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/allocation/guards")
   >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = guardGate.current;
       if (g) {
         guardGate.current = null;
@@ -66,17 +71,18 @@ vi.mock("../../../lib/booking/allocation/guards", async () => {
 });
 
 /** Parks the allocator inside its write transaction, slot batch held. */
-const allocatorGate = await vi.hoisted(async () => {
-  const { gate } = await import("./harness");
-  return { current: null as ReturnType<typeof gate> | null };
-});
+const allocatorGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
 vi.mock("../../../lib/booking/allocation/collaborators", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/booking/allocation/collaborators")
   >("../../../lib/booking/allocation/collaborators");
   return {
     ...actual,
-    assertCollaboratorsFree: async (...args: unknown[]) => {
+    assertCollaboratorsFree: async (
+      ...args: Parameters<typeof actual.assertCollaboratorsFree>
+    ) => {
       const g = allocatorGate.current;
       if (g) {
         allocatorGate.current = null;

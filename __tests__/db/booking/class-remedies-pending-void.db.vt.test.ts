@@ -25,7 +25,7 @@ vi.mock("../../../lib/booking/class-series", async () => {
   >("../../../lib/booking/class-series");
   return {
     ...actual,
-    seatLedger: async (...args: unknown[]) => {
+    seatLedger: async (...args: Parameters<typeof actual.seatLedger>) => {
       const { ms } = mockSlowLedger;
       mockSlowLedger.ms = 0;
       if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));

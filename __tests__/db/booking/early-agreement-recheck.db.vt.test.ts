@@ -59,7 +59,12 @@ vi.mock("../../../lib/stream/event-channel-service", async () => ({
   }),
 }));
 /** Runs once between the read and the writes of the page holding `forId`, with that row as the page read it. */
-type PageRow = { id: string; supportCases: { flowReason: string | null }[] };
+type PageRow = {
+  id: string;
+  startsAt: Date;
+  endsAt: Date;
+  supportCases: { flowReason: string | null }[];
+};
 const mockAfterRead = vi.hoisted(() => ({
   forId: "",
   run: null as null | ((row: PageRow) => Promise<void>),
@@ -70,7 +75,10 @@ vi.mock("../../../lib/booking/outage-windows", async () => {
   >("../../../lib/booking/outage-windows");
   return {
     ...actual,
-    readOverlappingOutages: async (db: unknown, rows: PageRow[]) => {
+    readOverlappingOutages: async (
+      db: Parameters<typeof actual.readOverlappingOutages>[0],
+      rows: PageRow[],
+    ) => {
       const row = rows.find((r) => r.id === mockAfterRead.forId);
       const run = mockAfterRead.run;
       if (row && run) {
@@ -88,7 +96,9 @@ vi.mock("../../../lib/booking/class-sessions", async () => {
   >("../../../lib/booking/class-sessions");
   return {
     ...actual,
-    onClassVoidConfirmed: (...args: unknown[]) => {
+    onClassVoidConfirmed: (
+      ...args: Parameters<typeof actual.onClassVoidConfirmed>
+    ) => {
       mockVoidConfirmed(...args);
       return actual.onClassVoidConfirmed(...args);
     },

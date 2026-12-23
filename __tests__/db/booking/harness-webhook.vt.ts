@@ -9,6 +9,7 @@ import crypto, { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { handleCheckout } from "../../../lib/payments/checkout";
+import * as paymentGateway from "../../../lib/payments/index";
 import { seatCheckoutInput, seedSeatBuyer, seedWebinar } from "./harness-seats";
 import { refundedPaise } from "./harness-refunds.vt";
 import { seedHost } from "./harness";
@@ -323,8 +324,8 @@ export const storedRefundRows = (gatewayRefundId: string) =>
   });
 
 /** The notes the last checkout minted its gateway order with, as the gateway returns them. */
-async function lastCheckoutNotes() {
-  const gateway = (await import("../../../lib/payments/index")) as unknown as {
+function lastCheckoutNotes() {
+  const gateway = paymentGateway as unknown as {
     createPaymentIntent: Mock;
   };
   return gateway.createPaymentIntent.mock.calls.at(-1)?.[0].metadata as Record<

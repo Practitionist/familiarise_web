@@ -30,7 +30,9 @@ vi.mock("../../../lib/payments/checkout/commit/payment-row", async () => {
   >("../../../lib/payments/checkout/commit/payment-row");
   return {
     ...actual,
-    writeCheckoutPayment: async (...args: unknown[]) => {
+    writeCheckoutPayment: async (
+      ...args: Parameters<typeof actual.writeCheckoutPayment>
+    ) => {
       if (mockStall.ms > 0) {
         await new Promise((resolve) => setTimeout(resolve, mockStall.ms));
       }

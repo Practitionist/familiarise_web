@@ -88,10 +88,14 @@ async function drop(
 }
 
 it.each([
-  { notice: 30, strikes: [] },
-  { notice: 10, strikes: ["EXPERT_SHORT_NOTICE_DROP"] },
+  { notice: 30, strikes: [], listed: "[]" },
+  {
+    notice: 10,
+    strikes: ["EXPERT_SHORT_NOTICE_DROP"],
+    listed: '["EXPERT_SHORT_NOTICE_DROP"]',
+  },
 ])(
-  "a drop with $notice hours' notice frees the time, extends the plan 7 days, tells both sides and records the strikes $strikes",
+  "a drop with $notice hours' notice frees the time, extends the plan 7 days, tells both sides and records the strikes $listed",
   async ({ notice, strikes }) => {
     const plan = await seedLivePlan([
       hoursAhead(notice),

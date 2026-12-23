@@ -24,11 +24,11 @@ import { itemsFor, paidSeat } from "./harness-sold-seats.vt";
 import { banLearner } from "./harness-ban";
 
 vi.mock("../../../lib/auth-helpers", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./harness-edges.vt")>(
       "./harness-edges.vt",
     )
-  ).opsAdminAuthMock(),
+  ).opsAdminAuthMock()),
   requireApiAuth: async () => ({
     session: {
       user: (

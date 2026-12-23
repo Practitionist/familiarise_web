@@ -45,8 +45,10 @@ vi.mock("../../../lib/auth-helpers", async () => {
       "./harness-edges.vt",
     );
   return {
-    ...edges.authHelpersMock(),
-    requireBackofficeSurface: edges.opsAdminAuthMock().requireBackofficeSurface,
+    ...(await edges.authHelpersMock()),
+    requireBackofficeSurface: (
+      (await edges.opsAdminAuthMock()) as { requireBackofficeSurface: unknown }
+    ).requireBackofficeSurface,
   };
 });
 vi.mock("../../../lib/rate-limit", async () =>
@@ -73,6 +75,7 @@ vi.mock("../../../lib/cron/with-cron-lock", async () =>
 
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import * as bookingRefund from "../../../lib/payments/operations/booking-refund";
 import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
 import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
 import { POST as recover } from "../../../app/api/payments/[paymentId]/recover/route";
@@ -169,11 +172,9 @@ export function atTheDoors<T extends SeatHold>(
 }
 
 /** Gateway refunds the confirmation pipeline asked for on this order. */
-const refundCalls = async (seat: SeatHold) =>
+const refundCalls = (seat: SeatHold) =>
   (
-    (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
-      refundBookingPayment: Mock;
-    }
+    bookingRefund as unknown as { refundBookingPayment: Mock }
   ).refundBookingPayment.mock.calls.filter(
     ([args]) => args?.paymentId === seat.order.id,
   ).length;

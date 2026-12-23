@@ -54,13 +54,17 @@ vi.mock("../../../lib/stream/access-revocation", async () => {
   return {
     ...actual,
     // Inside the removal's transaction, for every seat: a free seat holds no earnings.
-    persistConductBlockInTx: async (...args: unknown[]) => {
+    persistConductBlockInTx: async (
+      ...args: Parameters<typeof actual.persistConductBlockInTx>
+    ) => {
       const during = mockDuringRemoval.run;
       mockDuringRemoval.run = null;
       during?.();
       return actual.persistConductBlockInTx(...args);
     },
-    syncConductCallBlock: async (...args: unknown[]) => {
+    syncConductCallBlock: async (
+      ...args: Parameters<typeof actual.syncConductCallBlock>
+    ) => {
       if (mockDieAfterCommit.next) {
         mockDieAfterCommit.next = false;
         throw new Error("instance died after the removal commit");
@@ -75,7 +79,9 @@ vi.mock("../../../lib/support/case-holds", async () => {
   >("../../../lib/support/case-holds");
   return {
     ...actual,
-    holdPaymentForCase: async (...args: unknown[]) => {
+    holdPaymentForCase: async (
+      ...args: Parameters<typeof actual.holdPaymentForCase>
+    ) => {
       if (mockFailHold.next) {
         mockFailHold.next = false;
         throw new Error("database went away mid-transaction");

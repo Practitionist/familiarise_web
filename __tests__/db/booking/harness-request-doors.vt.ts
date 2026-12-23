@@ -30,11 +30,11 @@ vi.mock("../../../lib/auth-server", () => ({
   }),
 }));
 vi.mock("../../../lib/rate-limit", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./harness-edges.vt")>(
       "./harness-edges.vt",
     )
-  ).rateLimitMock(),
+  ).rateLimitMock()),
   trialRequestRefusal: async () => null,
   spendTrialRequest: async () => undefined,
 }));

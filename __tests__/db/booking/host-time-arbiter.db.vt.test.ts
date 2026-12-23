@@ -97,7 +97,8 @@ vi.mock("../../../utils/appointmentlock", async () => {
     typeof import("../../../utils/appointmentlock")
   >("../../../utils/appointmentlock");
   const LEARNER = "consultee-booking:";
-  const granted = (entries: unknown[]) =>
+  type Entries = Parameters<typeof actual.slotBatchKeys>[0];
+  const granted = (entries: Entries) =>
     actual.slotBatchKeys(entries).map((key: string) => ({
       key,
       value: "lapsed",
@@ -107,11 +108,11 @@ vi.mock("../../../utils/appointmentlock", async () => {
     }));
   return {
     ...actual,
-    tryLockSlotBatch: async (entries: unknown[]) => ({
+    tryLockSlotBatch: async (entries: Entries) => ({
       ok: true,
       grant: granted(entries),
     }),
-    lockSlotBatch: async (entries: unknown[]) => granted(entries),
+    lockSlotBatch: async (entries: Entries) => granted(entries),
     extendSlotInterval: async () => true,
     unlockSlotInterval: async () => undefined,
     unlockSlotBooking: async () => undefined,
@@ -124,20 +125,20 @@ vi.mock("../../../utils/appointmentlock", async () => {
     }),
     renewConsulteeBooking: async () => undefined,
     unlockConsulteeBooking: async () => undefined,
-    extendLock: async (lock: { key: string }, ttl?: number) =>
-      lock.key.startsWith(LEARNER) ? true : actual.extendLock(lock, ttl),
+    extendLock: async (
+      lock: Parameters<typeof actual.extendLock>[0],
+      ttl?: number,
+    ) => (lock.key.startsWith(LEARNER) ? true : actual.extendLock(lock, ttl)),
   };
 });
 
 type Gate = ReturnType<typeof gate>;
-const parkOnce = await vi.hoisted(
-  async () => async (slot: { current: Gate | null }) => {
-    const g = slot.current;
-    if (!g) return;
-    slot.current = null;
-    await g.park();
-  },
-);
+const parkOnce = vi.hoisted(() => async (slot: { current: Gate | null }) => {
+  const g = slot.current;
+  if (!g) return;
+  slot.current = null;
+  await g.park();
+});
 
 /** Parks the allocator after its try-locks, before the event's advisory lock. */
 const allocatorGate = vi.hoisted(() => ({ current: null as Gate | null }));
@@ -147,7 +148,9 @@ vi.mock("../../../lib/booking/allocation/guards", async () => {
   >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       await parkOnce(allocatorGate);
       return actual.guardAllocationInTx(...args);
     },
@@ -161,7 +164,9 @@ vi.mock("../../../lib/booking/expert-standing", async () => {
   >("../../../lib/booking/expert-standing");
   return {
     ...actual,
-    assertPlanExpertStandsInTx: async (...args: unknown[]) => {
+    assertPlanExpertStandsInTx: async (
+      ...args: Parameters<typeof actual.assertPlanExpertStandsInTx>
+    ) => {
       await parkOnce(checkoutGate);
       return actual.assertPlanExpertStandsInTx(...args);
     },
@@ -175,7 +180,9 @@ vi.mock("../../../lib/booking/request-caps", async () => {
   >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       await parkOnce(requestGate);
       return actual.capacityRefusal(...args);
     },
@@ -189,7 +196,9 @@ vi.mock("../../../lib/collaborators/availability", async () => {
   >("../../../lib/collaborators/availability");
   return {
     ...actual,
-    assertConsultantAvailableForWindows: async (...args: unknown[]) => {
+    assertConsultantAvailableForWindows: async (
+      ...args: Parameters<typeof actual.assertConsultantAvailableForWindows>
+    ) => {
       await parkOnce(classGate);
       return actual.assertConsultantAvailableForWindows(...args);
     },

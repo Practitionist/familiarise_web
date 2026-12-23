@@ -27,6 +27,7 @@ vi.mock("../../../lib/novu", () => {
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
@@ -40,6 +41,7 @@ vi.mock("../../../lib/email", () => {
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
@@ -62,25 +64,12 @@ const mockRefundPayment = vi.hoisted(() =>
     };
   }),
 );
-// Lazy: the real module is read on first use, after the import cycle settles.
-vi.mock("../../../lib/payments/operations/refund", () => {
-  const actual = async () =>
-    await vi.importActual<
-      typeof import("../../../lib/payments/operations/refund")
-    >("../../../lib/payments/operations/refund");
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "__esModule") return true;
-        if (prop === "then") return undefined;
-        if (prop === "refundPayment")
-          return (input: unknown) => mockRefundPayment(input);
-        return actual()[prop];
-      },
-    },
-  );
-});
+vi.mock("../../../lib/payments/operations/refund", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/refund")
+  >("../../../lib/payments/operations/refund")),
+  refundPayment: (input: unknown) => mockRefundPayment(input),
+}));
 vi.mock("../../../lib/stream/access-revocation", async () =>
   (
     await vi.importActual<typeof import("./harness-edges.vt")>(

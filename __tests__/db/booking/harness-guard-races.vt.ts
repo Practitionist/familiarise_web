@@ -140,11 +140,12 @@ export function failNextDrive(paymentId: string, times = 1): void {
  * answers each refund processed unless told otherwise, and every refund goes
  * through the real writer, a door's refund failing where `failNextDrive` says.
  */
-export async function realWriterEachTest(): Promise<void> {
-  const writer = await vi.importActual<
-    typeof import("../../../lib/payments/operations/booking-refund")
-  >("../../../lib/payments/operations/booking-refund");
+export function realWriterEachTest(): void {
+  let writer: typeof import("../../../lib/payments/operations/booking-refund");
   beforeAll(async () => {
+    writer = await vi.importActual<
+      typeof import("../../../lib/payments/operations/booking-refund")
+    >("../../../lib/payments/operations/booking-refund");
     opsAdmin.id = (await seedUser("ADMIN")).userId;
   });
   beforeEach(() => {

@@ -40,9 +40,10 @@ vi.mock("../../../lib/novu", async () =>
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
+import * as paymentGateway from "../../../lib/payments/index";
 
-const gateway = async () =>
-  (await import("../../../lib/payments/index")) as unknown as {
+const gateway = () =>
+  paymentGateway as unknown as {
     createPaymentIntent: Mock;
   };
 
