@@ -12,9 +12,9 @@
  *   3. Rechecks the recipient's current account policy and suppression just
  *      before the send, and refuses a row first attempted 23 h or more ago:
  *      its Resend idempotency key may have expired (lib/retry/provider-window.ts).
- *   4. RE-SENDS the stored message verbatim — `resend.emails.send` with the
- *      persisted html/text/subject/from/replyTo. NO dispatcher, NO re-render:
- *      the row IS the rendered message, so retry can't drift from the original.
+ *   4. RE-SENDS the stored request verbatim — from, to, reply-to, subject,
+ *      bodies, headers and tags as the inline attempt sent them, under the same
+ *      key. A row whose stored request does not parse is dead-lettered unsent.
  *   5. Records the outcome:
  *        - success → status=SENT, sentAt=now.
  *        - failure → status=RETRY with the next backoff slot, OR
@@ -61,11 +61,7 @@ import {
   type CreateBatchRequestOptions,
   type CreateEmailRequestOptions,
 } from "resend";
-import {
-  DEFAULT_FROM_ADDRESS,
-  EMAIL_BUDGET_MS,
-  SEND_GAP_MS,
-} from "@/lib/email/config";
+import { EMAIL_BUDGET_MS, SEND_GAP_MS } from "@/lib/email/config";
 import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import {
   carriesCredential,
@@ -121,15 +117,21 @@ import {
 } from "@/lib/email/sending-quota";
 import {
   createRunReport,
+  IDEMPOTENCY_MISMATCH_FINGERPRINT,
   type RunAlert,
   type RunReport,
 } from "@/lib/email/send-report";
+import { IDEMPOTENCY_MISMATCH } from "@/lib/email/replay-policy";
 import {
   findSuppressed,
   normaliseEmail,
   type SuppressionReader,
 } from "@/lib/email/suppression";
-import { reconstructUnsubscribeHeaders } from "@/lib/email/unsubscribe";
+import {
+  STORED_REQUEST_INVALID,
+  storedRequestOf,
+  type WireRequest,
+} from "@/lib/email/wire-request";
 import {
   HELD_PRE_LAUNCH,
   heldRecipientDomain,
@@ -526,34 +528,24 @@ function quotaSink(ctx: RunContext): { add(alert: RunAlert): void } {
 
 type ResponseHeaders = Record<string, string> | null;
 
-/** Sends the stored message verbatim under its row key; never throws. */
+/** Sends the row's stored request under its row key; never throws. */
 async function sendStoredRow(
   emails: RelaySender["emails"],
   row: EmailOutbox,
+  request: WireRequest,
 ): Promise<
   ({ resendId: string | null } | RelayFailure) & { headers: ResponseHeaders }
 > {
   try {
-    const response = await emails.send(
-      {
-        from: row.fromAddress ?? DEFAULT_FROM_ADDRESS,
-        to: row.recipient,
-        subject: row.subject,
-        html: row.htmlBody,
-        text: row.textBody ?? undefined,
-        replyTo: row.replyTo ?? undefined,
-        headers: reconstructUnsubscribeHeaders(row),
-      },
-      {
-        idempotencyKey:
-          idempotencyKeyFor(
-            { to: row.recipient, subject: row.subject, html: row.htmlBody },
-            row.emailType,
-            row.id,
-          ) || `failed-email:${row.id}`,
-        signal: AbortSignal.timeout(EMAIL_BUDGET_MS.JOB),
-      } as CreateEmailRequestOptions,
-    );
+    const response = await emails.send(request, {
+      idempotencyKey:
+        idempotencyKeyFor(
+          { to: row.recipient, subject: row.subject, html: row.htmlBody },
+          row.emailType,
+          row.id,
+        ) || `failed-email:${row.id}`,
+      signal: AbortSignal.timeout(EMAIL_BUDGET_MS.JOB),
+    } as CreateEmailRequestOptions);
     if (!response.error) {
       return { resendId: response.data?.id ?? null, headers: response.headers };
     }
@@ -575,6 +567,17 @@ async function sendStoredRow(
       pauseMs: null,
     };
   }
+}
+
+/** The run's one alert for sends Resend refused as a different request under a key it holds. */
+function noteMismatch(ctx: RunContext, emailType: string, text: string): void {
+  ctx.alerts.set(IDEMPOTENCY_MISMATCH, {
+    message: `email retry refused as a different request under the same key: ${text}`,
+    fingerprint: [...IDEMPOTENCY_MISMATCH_FINGERPRINT],
+    emailType,
+    rank: 4,
+    deadLetter: true,
+  });
 }
 
 /** The run's one alert for a stop it started, when staff must hear of it. */
@@ -676,6 +679,20 @@ async function settleFailedRow(
   }
 
   const attemptNumber = row.attempts + 1;
+  // Resend holds an earlier request under this key, so the message may have been delivered.
+  if (kind === "idempotency_mismatch") {
+    noteMismatch(ctx, row.emailType, failure.text);
+    if (
+      await settleEmail(prisma, row, {
+        status: "DEAD_LETTER",
+        attempts: attemptNumber,
+        lastError: `${IDEMPOTENCY_MISMATCH}: ${failure.text}`,
+      })
+    ) {
+      result.deadLettered += 1;
+    }
+    return false;
+  }
   const terminal = terminalReason(kind);
   if (terminal) {
     alerts.set(`terminal:${terminal}`, {
@@ -788,6 +805,29 @@ async function settleWithoutSend(
   return false;
 }
 
+/** A row whose stored request cannot be sent as stored: dead-lettered unsent, once per run to staff. */
+async function settleInvalidRequest(
+  ctx: RunContext,
+  row: EmailOutbox,
+): Promise<void> {
+  ctx.alerts.set(STORED_REQUEST_INVALID, {
+    message: `email row's stored request cannot be sent as stored (${row.emailType})`,
+    fingerprint: ["email-stored-request-invalid", row.emailType],
+    emailType: row.emailType,
+    rank: 4,
+    deadLetter: true,
+    extra: { failedEmailId: row.id },
+  });
+  if (
+    await settleEmail(ctx.prisma, row, {
+      status: "DEAD_LETTER",
+      lastError: STORED_REQUEST_INVALID,
+    })
+  ) {
+    ctx.result.deadLettered += 1;
+  }
+}
+
 /**
  * An attempt whose lease was lost after its gate and anchor made no call: its
  * own anchor is cleared (an earlier one is kept) and its trial claim is freed.
@@ -831,6 +871,11 @@ async function relayRows(
     if (signal?.aborted) return;
     result.scanned += 1;
     if (await settleWithoutSend(ctx, row, nowDate)) continue;
+    const request = storedRequestOf(row);
+    if (!request) {
+      await settleInvalidRequest(ctx, row);
+      continue;
+    }
 
     if (index > 0) await sleep(SEND_GAP_MS);
     if (ctx.noNewSend()) return;
@@ -927,7 +972,7 @@ async function relayRows(
       return;
     }
     const anchorSet = anchoredAt !== null;
-    const sent = await sendStoredRow(emails, row);
+    const sent = await sendStoredRow(emails, row, request);
     await noteSendQuota(
       prisma,
       sent.headers,
@@ -1354,6 +1399,19 @@ async function settleFailedBatch(
     return true;
   }
   const attemptNumber = row.attempts + 1;
+  if (kind === "idempotency_mismatch") {
+    noteMismatch(ctx, row.emailType, failure.text);
+    if (
+      await settleBatch(prisma, row, {
+        status: "DEAD_LETTER",
+        attempts: attemptNumber,
+        lastError: `${IDEMPOTENCY_MISMATCH}: ${failure.text}`,
+      })
+    ) {
+      result.batchesDeadLettered += 1;
+    }
+    return false;
+  }
   const terminal = terminalReason(kind);
   if (terminal) {
     alerts.set(`terminal:${terminal}`, {

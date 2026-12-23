@@ -28,13 +28,16 @@ export const EMAIL_REPLAY_EXPLANATIONS: Record<EmailReplayRefusal, string> = {
   recipient_policy:
     "The recipient's preferences or suppression stopped this message. Review the source journey.",
   provider_review:
-    "The provider may have accepted this over 23 hours ago and its duplicate guard has lapsed. Check delivery before sending anything new.",
+    "The provider may already have accepted this message, and a resend could reach the person twice. Check delivery before sending anything new.",
   render_failed:
     "This message never rendered, so there is nothing to send. Fix the template, then tell the recipient from the source record.",
 };
 
 /** A message whose template threw: a body-less row that records the miss and never sends. */
 export const RENDER_FAILED = "review:render_failed";
+
+/** Resend refused a request that differs from an earlier one under the same key; the earlier one may have been delivered. */
+export const IDEMPOTENCY_MISMATCH = "review:idempotency_mismatch";
 
 /**
  * Expected outcomes, not failures: they never page and never count as dead
@@ -70,6 +73,7 @@ export function emailReplayRefusal(
   if (isErasedRecipient(row.recipient)) return "recipient_policy";
   if (EXPECTED_REFUSAL_PREFIXES.some((p) => row.lastError?.startsWith(p)))
     return "recipient_policy";
+  if (row.lastError?.startsWith(IDEMPOTENCY_MISMATCH)) return "provider_review";
   if (providerWindowRefusal(row.firstAttemptAt, now)) return "provider_review";
   return null;
 }

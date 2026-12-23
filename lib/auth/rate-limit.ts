@@ -132,6 +132,9 @@ export const AUTH_RATE_LIMIT_RULES: NonNullable<
   "/sign-up/email": { window: HOUR, max: 5 },
   "/request-password-reset": { window: HOUR, max: 3 },
   "/email-otp/send-verification-otp": { window: HOUR, max: 5 },
+  // An administrator's emailed second-factor recovery link; `/two-factor/*`
+  // matches one segment, so it never covers these.
+  "/two-factor-recovery/request": { window: HOUR, max: 3 },
 
   // Single-use tokens. The GET form carries the token in the path, so its
   // bucket is per token as well as per IP. A verification code also locks
@@ -139,6 +142,7 @@ export const AUTH_RATE_LIMIT_RULES: NonNullable<
   "/reset-password": { window: HOUR, max: 20 },
   "/reset-password/*": { window: HOUR, max: 10 },
   "/email-otp/verify-email": { window: 15 * MINUTE, max: 10 },
+  "/two-factor-recovery/confirm": { window: 15 * MINUTE, max: 10 },
 
   // Delegated sign-in. Users on flaky connections retry the IdP round trip,
   // and a 429 here reads as "Google sign-in is broken", so these stay loose.

@@ -109,10 +109,9 @@ export function isStopClass(kind: string): kind is StopClass {
   );
 }
 
-/** The fingerprint slug of a failure no retry fixes; an idempotency mismatch is still handled as one. */
+/** The fingerprint slug of a failure no retry fixes. */
 export function terminalReason(kind: string): string | null {
-  if (kind.startsWith("terminal:")) return kind.slice("terminal:".length);
-  return kind === "idempotency_mismatch" ? "invalid_idempotent_request" : null;
+  return kind.startsWith("terminal:") ? kind.slice("terminal:".length) : null;
 }
 
 /** `name: message` for a Resend error body, so the name survives into lastError. */
@@ -130,6 +129,7 @@ export const CREDENTIAL_EMAIL_TYPES: readonly string[] = [
   "EMAIL_VERIFICATION",
   "PASSWORD_RESET",
   "STAFF_INVITE",
+  "TWO_FACTOR_RECOVERY",
   "ORG_INVITATION",
 ];
 const CREDENTIAL_EMAIL_TYPE_SET: ReadonlySet<string> = new Set(

@@ -1,4 +1,8 @@
-import { classifyResendError, isDefiniteRefusal } from "@/lib/email/classify";
+import {
+  classifyResendError,
+  isDefiniteRefusal,
+  terminalReason,
+} from "@/lib/email/classify";
 
 // Every name in Resend's error reference (api-reference/errors), with the
 // status it documents; names only the installed SDK's type lists carry null.
@@ -91,5 +95,12 @@ describe("an unknown 4xx", () => {
       "terminal:http_403",
       "terminal:http_451",
     ]);
+  });
+});
+
+describe("terminalReason", () => {
+  it("names only a final refusal; an idempotency mismatch is a review case", () => {
+    expect(terminalReason("terminal:invalid_api_key")).toBe("invalid_api_key");
+    expect(terminalReason("idempotency_mismatch")).toBeNull();
   });
 });

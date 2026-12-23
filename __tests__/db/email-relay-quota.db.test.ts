@@ -48,6 +48,7 @@ import {
   recordSendingStop,
   stopSending,
 } from "../../lib/email/sending-stop";
+import { scopedRelayStore } from "./harness-email-relay";
 
 const MINUTE = 60_000;
 // Real time: the inline send reads the clock itself.
@@ -69,36 +70,7 @@ afterEach(() => prisma.emailSendingStop.deleteMany());
 
 /** The relay's reads and writes, limited to one test's recipients, with the probe's reads counted. */
 function scoped(domain: string) {
-  const scope = (where: Prisma.EmailOutboxWhereInput | undefined) => ({
-    AND: [where ?? {}, { recipient: { endsWith: domain } }],
-  });
-  const store: FailedEmailStore = {
-    user: prisma.user,
-    emailSuppression: prisma.emailSuppression,
-    emailSendingStop: prisma.emailSendingStop,
-    $queryRaw: prisma.$queryRaw.bind(prisma),
-    $transaction: (fn) =>
-      prisma.$transaction((tx) =>
-        fn({
-          $queryRaw: tx.$queryRaw.bind(tx),
-          emailOutbox: {
-            updateMany: (args) =>
-              tx.emailOutbox.updateMany({ ...args, where: scope(args.where) }),
-          },
-          emailBatchOutbox: tx.emailBatchOutbox,
-        }),
-      ),
-    emailOutbox: {
-      findMany: (args) =>
-        prisma.emailOutbox.findMany({ ...args, where: scope(args.where) }),
-      updateMany: (args) =>
-        prisma.emailOutbox.updateMany({ ...args, where: scope(args.where) }),
-    },
-    emailBatchOutbox: {
-      findMany: async () => [],
-      updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
-    },
-  };
+  const { store, scope } = scopedRelayStore(domain);
   const reads = { count: 0 };
   const counted =
     <A, R>(read: (args: A) => Promise<R>) =>
@@ -154,6 +126,7 @@ async function seed(
     const created = await prisma.emailOutbox.create({
       data: {
         recipient: `${row.name}@${domain}`,
+        fromAddress: "Familiarise <notifications@mail.familiarise.test>",
         subject: row.name,
         htmlBody: "<p>hi</p>",
         emailType: row.emailType,
@@ -1024,6 +997,7 @@ describe("an erasure that commits while a send waits at the gate", () => {
     const visitor = `visitor@erase-${randomUUID()}.test`;
     const row = await prisma.emailOutbox.create({
       data: {
+        fromAddress: "Familiarise <contact@mail.test>",
         recipient: `support-${randomUUID()}@mail.test`,
         replyTo: visitor,
         subject: "[Contact] my story",

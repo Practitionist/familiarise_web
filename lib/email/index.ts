@@ -6,6 +6,7 @@ import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { PaymentSuccessEmail } from "@/emails/payments/PaymentSuccessEmail";
 import { PaymentFailedEmail } from "@/emails/payments/PaymentFailedEmail";
@@ -29,6 +30,7 @@ import {
 import { REDACTED_CREDENTIAL_BODY } from "./classify";
 import { renderEmail } from "./render";
 import { attemptEach } from "./send-to-recipients";
+import { listUnsubscribeHeaders } from "./unsubscribe";
 import { absolute } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
@@ -189,6 +191,26 @@ export const sendPasswordResetEmail = defineDirectEmailSender<{
     subject: invite
       ? "Set your Familiarise staff password"
       : "Reset your Familiarise password",
+  },
+  defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
+}));
+
+/** A credential type: stored redacted, retried once in process, never replayed. */
+export const sendTwoFactorRecoveryEmail = defineDirectEmailSender<{
+  email: string;
+  name: string;
+  token: string;
+  userId: string;
+}>(({ email, name, token, userId }) => ({
+  emailType: "TWO_FACTOR_RECOVERY",
+  element: TwoFactorRecoveryEmail({
+    name,
+    recoveryLink: `${getAppUrl()}/auth/two-factor/recover?token=${encodeURIComponent(token)}`,
+  }),
+  envelope: {
+    from: SENDERS.security,
+    to: email,
+    subject: "Reset your Familiarise two-factor sign-in",
   },
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));
@@ -546,6 +568,7 @@ export async function prepareNewsletterWelcomeEmail({
       from: SENDERS.newsletter,
       to: email,
       subject: "Welcome to the Familiarise newsletter",
+      headers: listUnsubscribeHeaders(unsubscribeLink),
     },
   );
   return "error" in message ? null : message;

@@ -384,9 +384,14 @@ export const AUTH_ERROR_COPY = {
     "Your account is protected by your password and your verified email.",
   ),
   SELF_RESET_FORBIDDEN: entry(
-    "You can't reset your own two-factor",
-    "Ask another administrator to reset it for you.",
-    "contact-support",
+    "You can't reset your own two-factor here",
+    "Ask another administrator to reset it, or sign out, sign in again and choose 'Can't use your authenticator or backup codes?'. No recovery link is sent for 48 hours after a password change.",
+    "sign-in",
+  ),
+  RECOVERY_LINK_INVALID: entry(
+    "This link has expired or was already used",
+    "Sign in again to request a new one. Each link works once, for 15 minutes.",
+    "sign-in",
   ),
   ALREADY_ONBOARDED: entry(
     "You're already set up",
