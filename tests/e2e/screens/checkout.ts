@@ -4,7 +4,8 @@ import type { Page } from "@playwright/test";
 export function checkoutScreen(page: Page) {
   return {
     summary: page.getByRole("region", { name: "Consultation Pricing" }),
-    planTitle: (title: string) => page.getByRole("main").getByText(title),
+    planTitle: (title: string) =>
+      page.getByText(title, { exact: true }).first(),
     payButton: page.getByRole("button", { name: "Pay with Razorpay" }),
     /** A free order has one button and no gateway. */
     async confirmFreeBooking() {

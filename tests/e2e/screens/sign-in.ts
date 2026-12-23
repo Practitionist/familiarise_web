@@ -9,7 +9,7 @@ export function signInScreen(page: Page) {
     },
     heading: page.getByRole("heading", { name: "Sign in to your account" }),
     async signIn(email: string, secret: string) {
-      await page.getByLabel("Email").fill(email);
+      await page.getByLabel("Email", { exact: true }).fill(email);
       await password.fill(secret);
       await page.getByRole("button", { name: "Sign In with Email" }).click();
     },

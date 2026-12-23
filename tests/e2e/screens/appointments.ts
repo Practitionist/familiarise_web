@@ -26,6 +26,9 @@ export function appointmentsScreen(page: Page) {
         .getByRole("button", { name: "Cancel booking" })
         .click();
     },
-    cancelledNotice: page.getByText("Appointment cancelled", { exact: true }),
+    // The toast is also announced to screen readers, so the words can match twice.
+    cancelledNotice: page
+      .getByText("Appointment cancelled", { exact: true })
+      .first(),
   };
 }

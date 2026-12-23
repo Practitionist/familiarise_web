@@ -76,7 +76,7 @@ export function runRedis(commands: Command[]): Promise<Reply[]> {
       socket.write(commands.map(forRedis).map(encodeCommand).join("")),
     );
     socket.on("data", (chunk) => {
-      buffer = Buffer.concat([buffer, chunk]);
+      buffer = Buffer.concat([buffer, Buffer.from(chunk)]);
       let reply = readReply(buffer, 0);
       while (reply) {
         replies.push(reply[0]);
