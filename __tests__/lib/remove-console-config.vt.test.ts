@@ -10,7 +10,7 @@
  * the config as SOURCE rather than importing it — `next.config.mjs` uses
  * top-level await and wraps its export in `withSentryConfig`, so importing it
  * under Jest would drag in the Sentry webpack plugin to assert one literal. Same
- * technique as __tests__/explore/isr-routes-never-fail-open.test.ts.
+ * technique as __tests__/explore/isr-routes-never-fail-open.vt.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";

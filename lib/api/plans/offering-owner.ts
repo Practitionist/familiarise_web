@@ -19,9 +19,11 @@ interface OfferingOwner {
   /** The delivering expert's user: seated on the sessions, and whose calendar they take. */
   hostUserId: string;
   hostTimezone: string | null;
-  hostName: string | null;
-  /** The caller is the expert, who alone may go outside their own published hours. */
-  callerIsHost: boolean;
+  /**
+   * How a manager who picks for this expert reads them; undefined when the caller is the
+   * expert, who alone may go outside their own published hours.
+   */
+  hostNamedAs: string | undefined;
   /** Set when an organisation, not the expert, owns the new plan. */
   organization: { id: string; actorOrgMembershipId: string } | null;
   /** The plan columns an owning organisation adds. */
@@ -57,7 +59,7 @@ export async function resolveOfferingOwner({
   if (!organizationId) {
     const profile = await prisma.expertProfile.findFirst({
       where: { id: expertProfileId, userId: sessionUserId },
-      select: { user: { select: { name: true, timezone: true } } },
+      select: { user: { select: { timezone: true } } },
     });
     if (!profile) {
       return {
@@ -73,8 +75,7 @@ export async function resolveOfferingOwner({
       owner: {
         hostUserId: sessionUserId,
         hostTimezone: profile.user?.timezone ?? null,
-        hostName: profile.user?.name ?? null,
-        callerIsHost: true,
+        hostNamedAs: undefined,
         organization: null,
         planOwnership: {},
       },
@@ -106,8 +107,10 @@ export async function resolveOfferingOwner({
     owner: {
       hostUserId: expert.userId,
       hostTimezone: expert.user.timezone,
-      hostName: expert.user.name,
-      callerIsHost: expert.userId === sessionUserId,
+      hostNamedAs:
+        expert.userId === sessionUserId
+          ? undefined
+          : (expert.user.name ?? "The expert"),
       organization: {
         id: organizationId,
         actorOrgMembershipId: access.member.id,
@@ -141,14 +144,15 @@ export async function recordOrgOfferingInTx(
       EXPERT_NOT_ACTIVE.message,
     );
   }
-  const closed = owner.callerIsHost
-    ? null
-    : await findWindowOutsideHours(tx, expertProfileId, windows);
+  const { hostNamedAs } = owner;
+  const closed = hostNamedAs
+    ? await findWindowOutsideHours(tx, expertProfileId, windows)
+    : null;
   if (closed) {
     throw new BookingRuleError(
       "HOST_OUTSIDE_HOURS",
       publishedHoursSentence(
-        `${owner.hostName ?? "The expert"}'s`,
+        `${hostNamedAs}'s`,
         closed.startsAt,
         // The reader is the organisation's manager, so the expert's zone is named.
         {

@@ -94,6 +94,8 @@ export interface BookingStatusFacts {
     currency: string;
     at: Date | string | null;
   } | null;
+  /** The learner's refund that is recorded and not sent yet. */
+  refundOnItsWay?: { paise: number; currency: string } | null;
   /** Live sessions on the calendar; omitted when the read carries none. */
   sessions?: {
     live: number;
@@ -385,6 +387,11 @@ function reasonOf(
   const day = (d: Date) => formatInViewerZone(d, zone, "d MMM");
   const dayTime = (d: Date) => formatInViewerZone(d, zone, "EEE d MMM, h:mm a");
   const deadline = asDate(f.payDeadline);
+  // Billing's words for the same money.
+  const onItsWay =
+    isLearner && f.refundOnItsWay
+      ? `${formatCurrencyAmount(f.refundOnItsWay.paise, f.refundOnItsWay.currency)} refund on its way.`
+      : "";
 
   if (word === "Refunded" && f.refunded) {
     const at = asDate(f.refunded.at);
@@ -397,7 +404,7 @@ function reasonOf(
       stage === "CANCELLED" || stage === "DECLINED"
         ? endedReason(cause, f, viewer, consultant, payer, day)
         : "";
-    return [ended, money].filter(Boolean).join(" ");
+    return [ended, money, onItsWay].filter(Boolean).join(" ");
   }
   switch (stage) {
     case "REQUESTED":
@@ -492,7 +499,9 @@ function reasonOf(
       }
       return "Payment was not completed in time.";
     default:
-      return endedReason(cause, f, viewer, consultant, payer, day);
+      return [endedReason(cause, f, viewer, consultant, payer, day), onItsWay]
+        .filter(Boolean)
+        .join(" ");
   }
 }
 

@@ -393,6 +393,7 @@ export async function POST(request: NextRequest) {
                 host: {
                   profileId: consultantProfileId,
                   userId: owner.hostUserId,
+                  namedAs: owner.hostNamedAs,
                 },
                 windows: hostWindows,
               });

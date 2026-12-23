@@ -3,24 +3,24 @@ import path from "node:path";
 
 import { createProcessor } from "@mdx-js/mdx";
 
-import { articleHeaderSchema, type ArticleHeader } from "./schema";
 import {
-  diagramHash,
-  diagramTitle,
-  mermaidFences,
   parseBody,
   readSources,
   walk,
-  type ArticleSource,
   type MarkdownNode,
-} from "./source";
+  type MarkdownSource,
+} from "../content/markdown";
+import { assignHeadingIds, type Heading } from "./headings";
+import { articleHeaderSchema, type ArticleHeader } from "./schema";
+import { diagramHash, diagramTitle, mermaidFences } from "./source";
 
 export type Diagram = { src: string; alt: string; width: number | null };
 
 export type Article = ArticleHeader &
-  Pick<ArticleSource, "slug" | "format" | "body"> & {
+  Pick<MarkdownSource, "slug" | "format" | "body"> & {
     /** Mermaid fence hash to the committed picture of it. */
     diagrams: Record<string, Diagram>;
+    headings: Heading[];
   };
 
 export type BlogDirs = { content: string; publicDir: string };
@@ -78,7 +78,7 @@ function svgWidth(file: string): number | null {
   return viewBox ? Math.round(Number(viewBox[1])) : null;
 }
 
-function loadArticle(source: ArticleSource, publicDir: string): Article {
+function loadArticle(source: MarkdownSource, publicDir: string): Article {
   const { slug, format, body, file } = source;
   const parsed = articleHeaderSchema.safeParse(source.header);
   if (!parsed.success) {
@@ -128,7 +128,8 @@ function loadArticle(source: ArticleSource, publicDir: string): Article {
     diagrams[hash] = { src, alt, width: svgWidth(onDisk) };
   });
 
-  return { ...header, slug, format, body, diagrams };
+  const headings = assignHeadingIds(tree);
+  return { ...header, slug, format, body, diagrams, headings };
 }
 
 /** Every article, drafts included, newest first. Throws on the first invalid file. */

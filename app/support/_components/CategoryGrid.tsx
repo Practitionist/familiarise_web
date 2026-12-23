@@ -10,10 +10,8 @@ import {
   Video,
 } from "lucide-react";
 
-import {
-  articlesForCategory,
-  supportCategories,
-} from "../_data/support-content";
+import { articlesForCategory } from "../_data/support-content";
+import { supportCategories } from "../_data/support-categories";
 
 export const SUPPORT_ICONS: Record<string, typeof UserRound> = {
   account: UserRound,
