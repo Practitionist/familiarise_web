@@ -253,6 +253,14 @@ const models: Record<string, Record<string, unknown>> = {
       })),
   },
   payment: { count: async () => state.paid },
+  /** The host is an active expert of every organisation a test names. */
+  orgMembership: {
+    count: async () => 1,
+    findFirst: async () => ({
+      userId: HOST.userId,
+      user: { name: "Asha Rao", timezone: "Asia/Kolkata" },
+    }),
+  },
   appointment: {
     findFirst: (a: never) => reads().appointment.findFirst(a),
     findMany: (a: never) => reads().appointment.findMany(a),

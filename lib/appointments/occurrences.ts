@@ -627,6 +627,7 @@ type ChipVM = Pick<AppointmentVM, "status" | "kind"> &
       | "payLapsed"
       | "reschedule"
       | "refunded"
+      | "refundOnItsWay"
       | "unpaidLinkSeen"
       | "history"
       | "parkedSessions"
@@ -649,6 +650,7 @@ function rowBookingStatus(vm: ChipVM, role: "consultee" | "consultant") {
       payLapsed: vm.payLapsed,
       reschedule: vm.reschedule,
       refunded: vm.refunded,
+      refundOnItsWay: vm.refundOnItsWay,
       unpaidLinkSeen: vm.unpaidLinkSeen,
       history: vm.history,
       parkedSessions: vm.parkedSessions,
