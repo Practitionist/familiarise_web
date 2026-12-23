@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// Runs the real script with Docker, Prisma and Jest replaced by stubs.
+// Runs the real script with Docker, Prisma, Jest and Vitest replaced by stubs.
 const SCRIPT = path.join(__dirname, "../../scripts/dev/db-tier-local.sh");
 const HEAVY = path.join(__dirname, "../../scripts/dev/heavy.sh");
 const DOTENV = path.join(__dirname, "../../node_modules/dotenv");
@@ -79,10 +79,19 @@ beforeAll(() => {
     path.join(repo, "node_modules/.bin/jest"),
     [
       'env | grep "^PROBE" > "$STUB_ENV_OUT"',
+      'echo "$*" > "$STUB_ENV_OUT.jest"',
       SET_CLIENT,
       'for f in ${STUB_SWAPS:-}; do cp "$STUB_CLIENTS"/$f "$CLIENT"; done',
       '[[ -z "${STUB_DELETE:-}" ]] || rm -rf "$CLIENT"',
       'echo "Tests:       1 passed, 1 total"',
+    ].join("\n"),
+  );
+  stub(
+    path.join(repo, "node_modules/.bin/vitest"),
+    [
+      'echo "$*" > "$STUB_ENV_OUT.vitest"',
+      'echo "      Tests  1 passed (1)"',
+      'exit "${STUB_VITEST_RC:-0}"',
     ].join("\n"),
   );
   stub(
@@ -162,6 +171,72 @@ describe("db-tier-local.sh", () => {
         ["PROBE=", "PROBE2=", "PROBE_MULTI=", "PROBE_PLAIN="].sort(),
       );
     }
+  });
+
+  const ran = (envOut: string, runner: "jest" | "vitest") =>
+    fs.existsSync(`${envOut}.${runner}`)
+      ? fs.readFileSync(`${envOut}.${runner}`, "utf8").trim().split(" ")
+      : null;
+  const forget = () => {
+    for (const runner of ["jest", "vitest"]) {
+      fs.rmSync(path.join(tmp, `jest-env.txt.${runner}`), { force: true });
+    }
+  };
+
+  it.each([
+    [
+      "no file",
+      ["-t", "refund"],
+      ["-t", "refund", "--passWithNoTests"],
+      ["-t", "refund", "--passWithNoTests"],
+    ],
+    [
+      "a Jest file",
+      ["a.db.test.ts", "-t", "refund"],
+      ["a.db.test.ts", "-t", "refund"],
+      null,
+    ],
+    [
+      "a Vitest file",
+      ["a.db.vt.test.ts", "-t", "refund"],
+      null,
+      ["-t", "refund", "a.db.vt.test.ts"],
+    ],
+    [
+      "one of each",
+      ["a.db.test.ts", "b.db.vt.test.ts"],
+      ["a.db.test.ts"],
+      ["b.db.vt.test.ts"],
+    ],
+  ])("sends each runner its arguments for %s", (_what, args, jest, vitest) => {
+    forget();
+    const log = path.join(tmp, "args.log");
+    const envOut = path.join(tmp, "jest-env.txt");
+    const r = spawnSync(
+      "bash",
+      ["scripts/dev/db-tier-local.sh", log, ...args],
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          FW_HEAVY_DIR: queue(),
+          STUB_ENV_OUT: envOut,
+          STUB_CLIENTS: tmp,
+        },
+      },
+    );
+    expect(r.status).toBe(0);
+    expect(ran(envOut, "jest")?.slice(4) ?? null).toEqual(jest);
+    expect(ran(envOut, "vitest")?.slice(3) ?? null).toEqual(vitest);
+  });
+
+  it("fails the run when only Vitest fails", () => {
+    const r = runScript([], { STUB_VITEST_RC: "1" });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toContain("jest rc: 0");
+    expect(r.stdout).toContain("vitest rc: 1");
   });
 
   it("runs the migration gate on its own shadow database before jest", () => {
