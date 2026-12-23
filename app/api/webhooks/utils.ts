@@ -6,7 +6,7 @@ import {
 } from "@/lib/booking/dispute-freeze";
 import type { Tx } from "@/lib/prisma";
 import {
-  outageRefundNote,
+  refundNote,
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
 import prisma from "../../../lib/prisma";
@@ -1183,7 +1183,7 @@ export async function handleRefundCreated(
                   ...notificationScope(payment.organizationId),
                   amount,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(existingRefund.reason, amount),
+                  note: refundNote(existingRefund.reason, amount),
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
                 {
@@ -1272,7 +1272,7 @@ export async function handleRefundCreated(
                     ...notificationScope(payment.organizationId),
                     amount,
                     currency: SETTLEMENT_CURRENCY,
-                    note: outageRefundNote(reservation.reason, amount),
+                    note: refundNote(reservation.reason, amount),
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
                   {
