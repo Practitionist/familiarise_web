@@ -12,7 +12,7 @@ const formatDate = (date: string) =>
 
 export function ArticleMeta({ article }: Readonly<{ article: Article }>) {
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
       {article.draft && <Badge variant="outline">Draft</Badge>}
       <span>{getAuthor(article.author).name}</span>
       <span aria-hidden>·</span>
@@ -23,6 +23,6 @@ export function ArticleMeta({ article }: Readonly<{ article: Article }>) {
           <time dateTime={article.updated}>{formatDate(article.updated)}</time>)
         </span>
       )}
-    </p>
+    </div>
   );
 }
