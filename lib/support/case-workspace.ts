@@ -255,17 +255,21 @@ function caseStatusFacts(
   };
 }
 
-const CASE_PAYMENT_SELECT = {
-  id: true,
-  amountPaise: true,
-  paymentStatus: true,
-  createdAt: true,
-  paymentIntent: true,
-} as const;
-
-function casePayment(
-  p: Prisma.PaymentGetPayload<{ select: typeof CASE_PAYMENT_SELECT }> | null,
-): StaffCasePayment | null {
+async function readPaymentWhere(
+  where: Prisma.PaymentWhereInput | null,
+): Promise<StaffCasePayment | null> {
+  if (!where) return null;
+  const p = await prisma.payment.findFirst({
+    where,
+    orderBy: { id: "asc" },
+    select: {
+      id: true,
+      amountPaise: true,
+      paymentStatus: true,
+      createdAt: true,
+      paymentIntent: true,
+    },
+  });
   return p
     ? {
         id: p.id,
@@ -278,32 +282,8 @@ function casePayment(
     : null;
 }
 
-export async function readPayment(
-  paymentId: string | null,
-): Promise<StaffCasePayment | null> {
-  if (!paymentId) return null;
-  return casePayment(
-    await prisma.payment.findUnique({
-      where: { id: paymentId },
-      select: CASE_PAYMENT_SELECT,
-    }),
-  );
-}
-
-/** The payment a case opened from a booking is about, for a case that names no payment itself. */
-async function readBookingPayment(
-  supportCase: Parameters<typeof bookingPaymentWhere>[0],
-): Promise<StaffCasePayment | null> {
-  const where = bookingPaymentWhere(supportCase);
-  if (!where) return null;
-  return casePayment(
-    await prisma.payment.findFirst({
-      where,
-      orderBy: { id: "asc" },
-      select: CASE_PAYMENT_SELECT,
-    }),
-  );
-}
+export const readPayment = (paymentId: string | null) =>
+  readPaymentWhere(paymentId ? { id: paymentId } : null);
 
 /** A removal case's decision deadline, shown only while the case is open and undecided. */
 export function removalReviewDueAt(c: {
@@ -376,9 +356,9 @@ export async function readCaseWorkspace(
           )
         : null,
       grants.showPayment
-        ? paymentId
-          ? readPayment(paymentId)
-          : readBookingPayment(c)
+        ? readPaymentWhere(
+            paymentId ? { id: paymentId } : bookingPaymentWhere(c),
+          )
         : null,
       prisma.supportCase.findMany({
         where: {

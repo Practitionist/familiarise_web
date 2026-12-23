@@ -1282,6 +1282,7 @@ describe("the refund is bound to the click", () => {
         code: "REFUND_QUOTE_REQUIRED",
         refundPaise,
         refundPct: expect.any(Number),
+        lessReturned: false,
         creditRestoresInFull,
       });
       expect(txStub.consultation.updateMany).not.toHaveBeenCalled();
