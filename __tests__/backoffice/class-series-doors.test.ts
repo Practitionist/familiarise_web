@@ -58,6 +58,14 @@ jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
 jest.mock("../../lib/backoffice/money-limit", () =>
   jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
 );
+let mockPhase = "OFF";
+jest.mock("../../lib/maintenance-edge", () => ({
+  getMaintenanceState: async () => ({ phase: mockPhase }),
+}));
+jest.mock("../../lib/booking/platform-cancel", () => ({
+  ...jest.requireActual("../../lib/booking/platform-cancel"),
+  platformCancelCharges: jest.fn(async () => []),
+}));
 jest.mock("../../lib/backoffice/class-doors", () => ({
   ...jest.requireActual("../../lib/backoffice/class-doors"),
   hostedForClass: jest.fn(async () => ({ appointment: { id: "appt_1" } })),
@@ -102,6 +110,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "STAFF";
   mockSignedInAt = new Date();
+  mockPhase = "OFF";
 });
 
 it("a staff door writes one audit row", async () => {

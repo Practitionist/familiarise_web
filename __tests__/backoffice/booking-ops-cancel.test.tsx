@@ -67,6 +67,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     type: "CONSULTATION",
     classId: null,
     mentorshipId: null,
+    cancellable: true,
     sessions: [session("next-1", 3 * DAY)],
     payments: [],
     removedSeats: [],
@@ -138,6 +139,22 @@ afterEach(() => {
 });
 
 describe("BookingOpsPanel platform cancel", () => {
+  // A cancelled class keeps no live session, as one still waiting for its times has none.
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "with no session, offers the cancel only while the booking is cancellable (%s)",
+    async (cancellable, offered) => {
+      serve(view({ type: "CLASS", classId: "c1", sessions: [], cancellable }));
+      renderPanel();
+      await screen.findByText("No sessions yet.");
+      expect(
+        screen.queryAllByRole("button", { name: "Cancel booking" }),
+      ).toHaveLength(offered);
+    },
+  );
+
   it("shows the refund preview and cancels the whole booking through the staff door, once CANCEL is typed", async () => {
     serve(view());
     renderPanel();

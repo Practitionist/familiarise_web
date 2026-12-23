@@ -58,6 +58,7 @@ async function renderWith(payment: Pay) {
     type: "CONSULTATION",
     classId: null,
     mentorshipId: null,
+    cancellable: true,
     sessions: [],
     payments: [payment],
     removedSeats: [],

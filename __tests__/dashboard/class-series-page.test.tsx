@@ -42,6 +42,7 @@ const series: ClassSeriesView = {
   appointmentId: "appt-9",
   title: "Guitar for beginners",
   status: "SCHEDULED",
+  cancellable: true,
   series: {
     N: 8,
     delivered: 2,
@@ -68,9 +69,23 @@ const series: ClassSeriesView = {
   seats: [],
 };
 
+/** What the cancel preview answers for a class: every paid seat's undelivered sessions. */
+const PREVIEW = {
+  refundPct: 100,
+  estimatedRefundPaise: 1_250_000,
+  currency: "INR",
+  hoursUntilNextSession: null,
+  prorated: false,
+  fundingRail: null,
+  wholeEvent: true,
+  attendeeCount: 5,
+  supportSeatCount: 0,
+};
+const PREVIEW_URL = "/api/appointments/appt-9/cancel/preview";
+
 const fetchMock = jest.fn();
 
-function renderPage(url = "/x") {
+function renderPage(url = "/x", view: ClassSeriesView = series) {
   window.history.replaceState(null, "", url);
   return render(
     <QueryClientProvider
@@ -78,7 +93,7 @@ function renderPage(url = "/x") {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ClassSeriesPage series={series} />
+      <ClassSeriesPage series={view} />
     </QueryClientProvider>,
   );
 }
@@ -88,12 +103,13 @@ beforeEach(() => {
   mockSurfaces.clear();
   mockSurfaces.add("classSeries.support").add("classSeries.money");
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (_input: string, init?: RequestInit) => ({
+  fetchMock.mockImplementation(async (input: string, init?: RequestInit) => ({
     ok: true,
-    json: async () =>
-      init?.method
-        ? { result: { scanned: 1, stamped: 1, refunded: 4 } }
-        : series,
+    json: async () => {
+      if (init?.method)
+        return { result: { scanned: 1, stamped: 1, refunded: 4 } };
+      return input === PREVIEW_URL ? PREVIEW : series;
+    },
   }));
   global.fetch = fetchMock as unknown as typeof fetch;
 });
@@ -157,8 +173,9 @@ it("refunding a missed session says what it does, posts the session, and words t
     "Every seat that held this session gets one session's price back, once 14 days have passed with no make-up. If the 14 days are not over yet, nothing changes.",
   );
   expect(dialog.textContent).not.toMatch(/sweep/i);
+  // A session with a make-up, or inside its 14 days, refunds nobody.
   expect(within(dialog).getByRole("note")).toHaveTextContent(
-    "A refund cannot be undone.",
+    "If the 14 days have passed with no make-up, every seat that held this session is refunded one session's price. A session that was made up refunds nobody. A refund cannot be undone.",
   );
   fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
     target: { value: "No make-up was ever offered" },
@@ -191,7 +208,7 @@ it("refunding a missed session says what it does, posts the session, and words t
   });
 });
 
-it("cancelling the whole series says it cannot be undone and holds until CANCEL is typed, which it sends", async () => {
+it("cancelling the whole series shows its paid seats and their refund, says it cannot be undone and holds until CANCEL is typed, which it sends", async () => {
   renderPage();
   fireEvent.click(screen.getByRole("button", { name: "Cancel whole series" }));
   const dialog = await screen.findByRole("dialog");
@@ -201,6 +218,11 @@ it("cancelling the whole series says it cannot be undone and holds until CANCEL 
   fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
     target: { value: "The host left the platform" },
   });
+  await waitFor(() =>
+    expect(dialog).toHaveTextContent(
+      "Refunds ₹12,500.00 across 5 paid attendees.",
+    ),
+  );
   const confirm = within(dialog).getByRole("button", { name: "Cancel series" });
   expect(confirm).toBeDisabled();
   fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
@@ -226,8 +248,12 @@ it("asks for a fresh sign-in when the series cancel answers REAUTH_REQUIRED, the
   const reauth = jest.fn(async () => true);
   registerReauthHandler(reauth);
   const posts: RequestInit[] = [];
-  fetchMock.mockImplementation(async (_input: string, init?: RequestInit) => {
-    if (!init?.method) return { ok: true, json: async () => series };
+  fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+    if (!init?.method)
+      return {
+        ok: true,
+        json: async () => (input === PREVIEW_URL ? PREVIEW : series),
+      };
     posts.push(init);
     return posts.length === 1
       ? {
@@ -247,9 +273,9 @@ it("asks for a fresh sign-in when the series cancel answers REAUTH_REQUIRED, the
   fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
     target: { value: "CANCEL" },
   });
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Cancel series" }),
-  );
+  const confirm = within(dialog).getByRole("button", { name: "Cancel series" });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
   await waitFor(() => expect(posts).toHaveLength(2));
   expect(reauth).toHaveBeenCalledTimes(1);
   for (const init of posts)
@@ -291,6 +317,14 @@ it("cancelling one session for the host asks for CANCEL, says it cannot be undon
     confirm: "CANCEL",
     reason: "The host is unwell",
   });
+});
+
+it("does not offer the series cancel on a class that can no longer be cancelled", () => {
+  renderPage("/x", { ...series, status: "CANCELLED", cancellable: false });
+  expect(screen.getByRole("button", { name: "Add note" })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Cancel whole series" }),
+  ).toBeNull();
 });
 
 it("keeps the money actions from a viewer without them", () => {

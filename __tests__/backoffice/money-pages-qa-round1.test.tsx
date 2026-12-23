@@ -247,7 +247,7 @@ it("a payout waiting for approval counts one earning in the singular", async () 
     ],
     pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
   }));
-  withQuery(<PayoutsList />);
+  withQuery(<PayoutsList livePayoutsEnabled />);
   await waitFor(() =>
     expect(
       screen.getAllByText("1 earning · Bank transfer").length,
