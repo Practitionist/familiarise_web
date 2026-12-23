@@ -79,7 +79,7 @@ A merge can change a database or the notification texts. Both happen in GitHub A
 | Approval on `prod`        | **The owner**, in `database-production`.                                                   | One reviewer, in `novu-production`.                        |
 | How it works              | It applies the migration folders that the database does not have yet, once each, in order. | It makes Novu match the templates in the code, every time. |
 
-**The difference matters.** Prisma migrations are a history. Each folder runs once, the database remembers that it ran, and nothing undoes it: a dropped column takes its data with it. That is why even `dev`, which everyone shares, waits for a person. The Novu sync has no history. It compares the code with what Novu holds and writes the difference, so it can be run again at any time and it undoes a change made by hand in the Novu dashboard. That is why Development writes by itself. The one step it cannot take back is retiring a workflow, so it stops until the run names it.
+**The difference matters.** Prisma migrations are a history. Each folder runs once, the database remembers that it ran, and nothing undoes it: a dropped column takes its data with it. That is why even `dev`, which everyone shares, waits for a person. The Novu sync has no history. It compares the code with what Novu holds and writes the difference, so it can be run again at any time and it undoes a change made by hand in the Novu dashboard. That is why Development writes by itself. The one step it cannot take back is deleting a workflow, so it deletes only the ones a run names.
 
 ### Approving a run
 
@@ -89,15 +89,15 @@ A merge can change a database or the notification texts. Both happen in GitHub A
 
 ### The order at a release
 
-1. Approve DB Migrate first. The production build refuses while a migration is pending, and DB Migrate starts a new build when it finishes.
-2. Then approve Novu Sync, without waiting for the site build.
+1. Approve Novu Sync first, without waiting for anything. An event can be new to the Novu workflow that now receives it, and Novu accepts such a bell with no text and drops it, so the templates must be there before the new code.
+2. Then approve DB Migrate. The production build refuses while a migration is pending, and DB Migrate starts a new build when it finishes. A release with no migration has nothing holding its build back, so step 1 cannot wait.
 
 A migration folder ending `_contract` drops or renames something. A run that a merge starts never applies one: it ends **green**, with a notice, and nothing is applied. The owner then starts DB Migrate by hand and types the folder names into `migration` ([how a migration reaches each database](./12-how-the-database-is-built-and-changed.md#5-how-a-migration-reaches-each-database)).
 
 ### When a run is red
 
 - **DB Migrate** is never retried by itself. Read the log first. For a migration that failed part way, follow "When a migration fails" in [the cutover runbook](../../.claude/skills/schema/references/runbook-cutover.md). Then start a new run by hand.
-- **Novu Sync**: start a new run by hand. Do not click **Re-run**, which writes the templates of the old commit. `NOVU_..._KEY is not set` means the key is not in that environment. A run that stopped before a retirement names the ids it wants. All cases are in [how the Novu templates reach Novu](../notifications/07-template-sync.md#when-a-run-fails).
+- **Novu Sync**: start a new run by hand. Do not click **Re-run**, which writes the templates of the old commit. `NOVU_..._KEY is not set` means the key is not in that environment. A run that stops at the plan's workflow limit says so. All cases are in [how the Novu templates reach Novu](../notifications/07-template-sync.md#when-a-run-fails).
 
 ## 6. Checks that run on a clock
 
