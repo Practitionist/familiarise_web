@@ -8,7 +8,16 @@
 // never runs again. That failure is silent and race-dependent, which is why it
 // is pinned here rather than left to manual testing.
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));

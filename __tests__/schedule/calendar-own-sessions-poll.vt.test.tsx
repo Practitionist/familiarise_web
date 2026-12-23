@@ -4,7 +4,15 @@
  * painting "This booking" on the poll that frees its cell.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
@@ -14,7 +22,9 @@ vi.mock("../../lib/scheduling/allocationService", () => ({
 }));
 
 vi.mock("../../lib/scheduling/availabilityPolling", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/scheduling/availabilityPolling")>("../../lib/scheduling/availabilityPolling")),
+  ...(await vi.importActual<
+    typeof import("../../lib/scheduling/availabilityPolling")
+  >("../../lib/scheduling/availabilityPolling")),
   availabilityPollJitterMs: () => 0,
 }));
 
@@ -28,8 +38,7 @@ import {
 import { AVAILABILITY_POLL_INTERVAL_MS } from "../../lib/scheduling/availabilityPolling";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
 const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
 const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 

@@ -18,7 +18,9 @@ import { ChromePathMarker } from "@/lib/navigation/use-chrome-pathname";
 
 let mockPathname = vi.hoisted(() => "/_not-found");
 vi.mock("next/navigation", async () => ({
-  ...(await vi.importActual<typeof import("next/navigation")>("next/navigation")),
+  ...(await vi.importActual<typeof import("next/navigation")>(
+    "next/navigation",
+  )),
   usePathname: () => mockPathname,
 }));
 

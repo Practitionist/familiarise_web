@@ -2,40 +2,21 @@
  * @vitest-environment node
  *
  * Stored JSON keeps the spelling rows already carry: the audit before and after
- * images, the org audit details and the ledger finding details name the
- * expert foreign keys `consultantProfileId` and `consultantEarningsId`, though the
- * Prisma fields are `expertProfileId` and `expertEarningsId`.
+ * images, the org audit details and the ledger finding details name the expert
+ * foreign keys `consultantProfileId` and `consultantEarningsId`, though the Prisma
+ * fields are `expertProfileId` and `expertEarningsId`. The org audit details are
+ * pinned by `__tests__/db/enterprise/org-creates-event-offering.db.test.ts`.
  */
 
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
-vi.mock("../../lib/data/public-cache", () => ({
-  purgePlanSurfaces: vi.fn(),
-}));
-
-// schemas/plans pulls an ESM-only profanity list in through utils/contentValidation.
-vi.mock("../../utils/contentValidation", () => ({
-  __esModule: true,
-  hasDuplicates: () => false,
-  containsGibberish: () => false,
-  containsProfanity: () => false,
-  isProfanityFree: () => true,
-  isMeaningfulText: () => true,
-  validateSensibleContent: () => true,
-  cleanProfanity: (text: string) => text,
-}));
 
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: vi.fn(async function () { return {
     session: { user: { id: "admin_1", role: "ADMIN" } },
-  }; }),
-  requireOrgAccess: vi.fn(async function () { return {
-    session: { user: { id: "u_1" } },
-    member: { id: "m_1" },
-    org: { id: "org_1" },
   }; }),
 }));
 
@@ -50,23 +31,17 @@ const mockTx = vi.hoisted(() => ({
     findUnique: vi.fn(),
     upsert: vi.fn(),
   },
-  webinarPlan: { create: vi.fn() },
-  webinar: { create: vi.fn() },
-  orgAuditLog: { create: vi.fn() },
   opsActionLog: { create: vi.fn() },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findFirst: vi.fn() },
     $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
   },
 }));
 
-import prisma from "../../lib/prisma";
 import { POST as foundingGrant } from "../../app/api/admin/referrals/founding-waivers/route";
 import { POST as waiverMutate } from "../../app/api/admin/referrals/waivers/route";
-import { POST as catalogCreate } from "../../app/api/organizations/[orgId]/catalog/route";
 
 const post = (
   handler: (req: NextRequest, ctx: never) => Promise<NextResponse>,
@@ -153,40 +128,5 @@ describe("the fee-waiver doors' audit images", () => {
     expect(after).toMatchObject({ consultantProfileId: "cp_1" });
     expect(before).not.toHaveProperty("expertProfileId");
     expect(after).not.toHaveProperty("expertProfileId");
-  });
-});
-
-describe("the org catalog audit details", () => {
-  it("stores the named expert under consultantProfileId", async () => {
-    (prisma.orgMembership.findFirst as Mock).mockResolvedValue({
-      id: "mem_1",
-      expertProfile: { user: { timezone: "Asia/Kolkata" } },
-    });
-    mockTx.webinarPlan.create.mockResolvedValue({
-      id: "plan_1",
-      title: "Systems design clinic",
-      pricePaise: BigInt(150000),
-    });
-    mockTx.webinar.create.mockResolvedValue({ id: "web_1" });
-    const res = await post(
-      catalogCreate,
-      "/api/organizations/org_1/catalog",
-      {
-        kind: "WEBINAR",
-        title: "Systems design clinic",
-        description:
-          "A working session on designing resilient services for growing teams.",
-        pricePaise: 150000,
-        expertProfileId: "cp_1",
-      },
-      { orgId: "org_1" },
-    );
-    expect(res.status).toBe(201);
-    const { details } = mockTx.orgAuditLog.create.mock.calls[0][0].data;
-    expect(details).toMatchObject({
-      planId: "plan_1",
-      consultantProfileId: "cp_1",
-    });
-    expect(details).not.toHaveProperty("expertProfileId");
   });
 });

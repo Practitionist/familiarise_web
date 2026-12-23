@@ -43,6 +43,7 @@ const PLAN_TYPE_LABEL: Record<string, string> = {
   CLASS: "Class",
   WEBINAR: "Webinar",
   TRIAL: "Trial session",
+  EXTRA_SESSION: "Extra session",
 };
 
 /** The lowercase buyer word for a stored type; MENTORSHIP still reads "subscription" until the wording sweep. */

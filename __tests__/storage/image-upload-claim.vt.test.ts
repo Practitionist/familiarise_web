@@ -19,7 +19,12 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 const column: { image: string | null } = vi.hoisted(() => ({ image: null }));
 vi.mock(
   "@/lib/supabase-storage-core",
-  async () => (await vi.importActual<typeof import("../fixtures/fake-object-storage")>("../fixtures/fake-object-storage")).fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
 vi.mock("@/lib/observability/report", () => ({
   reportSentryError: vi.fn(),
@@ -31,10 +36,12 @@ vi.mock("@/lib/data/public-cache", () => ({
 vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     user: {
-      findUnique: vi.fn(async function () { return {
-        image: column.image,
-        profileDisplayImage: null,
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          image: column.image,
+          profileDisplayImage: null,
+        };
+      }),
       updateMany: vi.fn(
         async (args: {
           where: { image: string | null };

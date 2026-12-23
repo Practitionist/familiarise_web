@@ -48,13 +48,15 @@ describe("resolveOvernightStatus — day-pair (DB weekly) shape", () => {
 describe("resolveOvernightStatus — UTC-minutes shape", () => {
   it("end after start is not overnight", () => {
     expect(
-      resolveOvernightStatus({ startTimeUtc: 600, endTimeUtc: 720 }).isOvernight,
+      resolveOvernightStatus({ startTimeUtc: 600, endTimeUtc: 720 })
+        .isOvernight,
     ).toBe(false);
   });
 
   it("end before start is overnight (Mon 22:00 → Tue 02:00)", () => {
     expect(
-      resolveOvernightStatus({ startTimeUtc: 1320, endTimeUtc: 120 }).isOvernight,
+      resolveOvernightStatus({ startTimeUtc: 1320, endTimeUtc: 120 })
+        .isOvernight,
     ).toBe(true);
   });
 
@@ -66,7 +68,8 @@ describe("resolveOvernightStatus — UTC-minutes shape", () => {
 
   it("equal start/end (24h wrap) is overnight in minutes-space", () => {
     expect(
-      resolveOvernightStatus({ startTimeUtc: 600, endTimeUtc: 600 }).isOvernight,
+      resolveOvernightStatus({ startTimeUtc: 600, endTimeUtc: 600 })
+        .isOvernight,
     ).toBe(true);
   });
 });

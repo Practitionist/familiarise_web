@@ -13,7 +13,15 @@
 // cells: nothing about how a slot draws could have caught a request that was
 // merely issued at the wrong moment.
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
@@ -25,7 +33,9 @@ vi.mock("../../lib/scheduling/allocationService", () => ({
 // The hook jitters its cadence by ±10–15 s (#1697); these pins are about the
 // exact tick, so the offset is pinned to zero here.
 vi.mock("../../lib/scheduling/availabilityPolling", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/scheduling/availabilityPolling")>("../../lib/scheduling/availabilityPolling")),
+  ...(await vi.importActual<
+    typeof import("../../lib/scheduling/availabilityPolling")
+  >("../../lib/scheduling/availabilityPolling")),
   availabilityPollJitterMs: () => 0,
 }));
 
@@ -47,8 +57,7 @@ import {
 import { AVAILABILITY_POLL_INTERVAL_MS } from "../../lib/scheduling/availabilityPolling";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
 const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
 
 type SlotResponse = { weekly: never[]; custom: never[] };

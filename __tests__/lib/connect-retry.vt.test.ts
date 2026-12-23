@@ -39,9 +39,7 @@ describe("isDbConnectError", () => {
   });
 
   it("rejects business errors", () => {
-    expect(isDbConnectError(new Error("Unique constraint failed"))).toBe(
-      false,
-    );
+    expect(isDbConnectError(new Error("Unique constraint failed"))).toBe(false);
     expect(isDbConnectError(null)).toBe(false);
   });
 });

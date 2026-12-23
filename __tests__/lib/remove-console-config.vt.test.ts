@@ -16,10 +16,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const src = readFileSync(
-  path.join(process.cwd(), "next.config.mjs"),
-  "utf8",
-);
+const src = readFileSync(path.join(process.cwd(), "next.config.mjs"), "utf8");
 
 // The `compiler: { ... }` block, isolated so a `removeConsole` mentioned in a
 // comment elsewhere in the file cannot satisfy or break these assertions.

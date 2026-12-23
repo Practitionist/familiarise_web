@@ -20,65 +20,78 @@ const published = vi.hoisted(() => new Set<string>());
 /** Staged objects a commit has deleted; a copy from one answers 404 as storage does. */
 const goneStaged = vi.hoisted(() => new Set<string>());
 // A delete of `held.key` waits until the test releases it.
-const held: { key: string | null; reached: () => void; release: () => void } = vi.hoisted(() => ({
-  key: null,
-  reached: () => {},
-  release: () => {},
-}));
-const mockDeleteAsset = await vi.hoisted(async () => vi.fn(async (bucket: string, path: string) => {
-  calls.push(`delete:${bucket}/${path}`);
-  if (held.key === `${bucket}/${path}`) {
-    held.key = null;
-    await new Promise<void>((resolve) => {
-      held.release = resolve;
-      held.reached();
-    });
-  }
-  published.delete(`${bucket}/${path}`);
-  if (bucket === "upload-staging") goneStaged.add(path);
-  return true;
-}));
+const held: { key: string | null; reached: () => void; release: () => void } =
+  vi.hoisted(() => ({
+    key: null,
+    reached: () => {},
+    release: () => {},
+  }));
+const mockDeleteAsset = await vi.hoisted(async () =>
+  vi.fn(async (bucket: string, path: string) => {
+    calls.push(`delete:${bucket}/${path}`);
+    if (held.key === `${bucket}/${path}`) {
+      held.key = null;
+      await new Promise<void>((resolve) => {
+        held.release = resolve;
+        held.reached();
+      });
+    }
+    published.delete(`${bucket}/${path}`);
+    if (bucket === "upload-staging") goneStaged.add(path);
+    return true;
+  }),
+);
 const mockHead = vi.hoisted(() => vi.fn());
-const mockCreateSignedUploadUrl = vi.hoisted(() => vi.fn(
-  async function (_bucket: string, _path: string, _opts: unknown) { return {
-    data: { signedUrl: `${SUPABASE}/upload/sign`, token: "tok" },
-    error: null,
-  }; },
-));
-const mockCopy = vi.hoisted(() => vi.fn(
-  async (
-    bucket: string,
-    from: string,
-    to: string,
-    opts: { destinationBucket: string },
-  ): Promise<
-    | { data: { path: string }; error: null }
-    | { data: null; error: Record<string, unknown> }
-  > => {
-    const destination = `${opts.destinationBucket}/${to}`;
-    calls.push(`copy:${bucket}/${from}->${destination}`);
-    if (bucket === "upload-staging" && goneStaged.has(from)) {
-      return {
-        data: null,
-        error: { status: 404, statusCode: "404", message: "Object not found" },
-      };
-    }
-    if (published.has(destination)) {
-      return {
-        data: null,
-        error: {
-          status: 409,
-          statusCode: "409",
-          code: "ResourceAlreadyExists",
-          message: "The resource already exists",
-        },
-      };
-    }
-    published.add(destination);
-    return { data: { path: destination }, error: null };
-  },
-));
-const mockEnsureBucket = vi.hoisted(() => vi.fn(async (_bucket: string) => true));
+const mockCreateSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function (_bucket: string, _path: string, _opts: unknown) {
+    return {
+      data: { signedUrl: `${SUPABASE}/upload/sign`, token: "tok" },
+      error: null,
+    };
+  }),
+);
+const mockCopy = vi.hoisted(() =>
+  vi.fn(
+    async (
+      bucket: string,
+      from: string,
+      to: string,
+      opts: { destinationBucket: string },
+    ): Promise<
+      | { data: { path: string }; error: null }
+      | { data: null; error: Record<string, unknown> }
+    > => {
+      const destination = `${opts.destinationBucket}/${to}`;
+      calls.push(`copy:${bucket}/${from}->${destination}`);
+      if (bucket === "upload-staging" && goneStaged.has(from)) {
+        return {
+          data: null,
+          error: {
+            status: 404,
+            statusCode: "404",
+            message: "Object not found",
+          },
+        };
+      }
+      if (published.has(destination)) {
+        return {
+          data: null,
+          error: {
+            status: 409,
+            statusCode: "409",
+            code: "ResourceAlreadyExists",
+            message: "The resource already exists",
+          },
+        };
+      }
+      published.add(destination);
+      return { data: { path: destination }, error: null };
+    },
+  ),
+);
+const mockEnsureBucket = vi.hoisted(() =>
+  vi.fn(async (_bucket: string) => true),
+);
 
 vi.mock("@/lib/supabase-storage-core", () => ({
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
@@ -115,18 +128,22 @@ const readUser = vi.hoisted(() => async () => ({
   profileDisplayImage: null,
   erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
 }));
-const mockUserFindUnique = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => readUser()));
-const mockUserUpdateMany = vi.hoisted(() => vi.fn(
-  async (args: {
-    where: { id: string; image: string | null };
-    data: { image: string | null };
-  }) => {
-    calls.push("write");
-    if (column.image !== args.where.image) return { count: 0 };
-    column.image = args.data.image;
-    return { count: 1 };
-  },
-));
+const mockUserFindUnique = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => readUser()),
+);
+const mockUserUpdateMany = vi.hoisted(() =>
+  vi.fn(
+    async (args: {
+      where: { id: string; image: string | null };
+      data: { image: string | null };
+    }) => {
+      calls.push("write");
+      if (column.image !== args.where.image) return { count: 0 };
+      column.image = args.data.image;
+      return { count: 1 };
+    },
+  ),
+);
 // The owner's row as erasure leaves it; the share lock reads no row once it is erased.
 // `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
 const mockOwner = vi.hoisted(() => ({ erased: false, erasedAtStart: false }));
@@ -135,9 +152,21 @@ const mockTx = vi.hoisted(() => ({
     mockOwner.erased ? [] : [{ id: "u1" }],
   ),
   user: { updateMany: (args: never) => mockUserUpdateMany(args) },
-  digitalProduct: { updateMany: vi.fn(async function () { return { count: 1 }; }) },
-  orgBrandingProfile: { updateMany: vi.fn(async function () { return { count: 1 }; }) },
-  orgAuditLog: { create: vi.fn(async function () { return {}; }) },
+  digitalProduct: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  orgBrandingProfile: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
 }));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
@@ -160,7 +189,9 @@ vi.mock("@/lib/prisma", () => ({
     },
     orgBrandingProfile: {
       findUnique: vi.fn(async () => null),
-      upsert: vi.fn(async function () { return { organizationId: "org1" }; }),
+      upsert: vi.fn(async function () {
+        return { organizationId: "org1" };
+      }),
     },
     $transaction: vi.fn(async (fn: (tx: typeof mockTx) => unknown) =>
       fn(mockTx),
@@ -194,7 +225,11 @@ const productCover: ImageOwner = {
   userId: "u1",
 };
 const KEY = vi.hoisted(() => "11111111-2222-4333-8444-555555555555");
-const path = vi.hoisted(() => (ext = "png") => `avatars/u1/${KEY}.${ext}`);
+const path = vi.hoisted(
+  () =>
+    (ext = "png") =>
+      `avatars/u1/${KEY}.${ext}`,
+);
 const staged = (p = path()) => `profile-images/${p}`;
 const KEY2 = "99999999-2222-4333-8444-555555555555";
 const pathY = `avatars/u1/${KEY2}.png`;

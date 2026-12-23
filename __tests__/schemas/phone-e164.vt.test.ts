@@ -16,8 +16,12 @@ import {
 } from "@/utils/onboarding";
 
 // schemas/user and utils/onboarding load the ESM-only bad-words checker; it is not under test here.
-vi.mock("../../utils/contentValidation", async () =>
-  (await vi.importActual<typeof import("../fixtures/content-validation-stub.vt")>("../fixtures/content-validation-stub.vt")),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
 
 describe("e164PhoneSchema", () => {

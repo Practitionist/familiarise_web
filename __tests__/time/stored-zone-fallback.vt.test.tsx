@@ -23,11 +23,11 @@ const END = new Date("2027-11-07T06:30:00Z");
 
 beforeEach(() => {
   const real = Intl.DateTimeFormat.prototype.resolvedOptions;
-  vi
-    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-    .mockImplementation(function (this: Intl.DateTimeFormat) {
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(
+    function (this: Intl.DateTimeFormat) {
       return { ...real.call(this), timeZone: "Asia/Kolkata" };
-    });
+    },
+  );
 });
 afterEach(() => vi.restoreAllMocks());
 

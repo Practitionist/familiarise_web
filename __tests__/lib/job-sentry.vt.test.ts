@@ -6,7 +6,15 @@
 
 // sentry.shared.config is deliberately NOT mocked: the environment gating is
 // the thing under test, so it has to run for real. Only the SDK is faked.
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 const init = vi.hoisted(() => vi.fn());
 const flush = vi.hoisted(() => vi.fn(async (_timeoutMs?: number) => true));
 vi.mock("@sentry/nextjs", () => ({
@@ -29,9 +37,7 @@ async function loadModule(): Promise<JobSentryModule> {
   // importActual resolves through the reset registry, so each call gets fresh
   // module state without a bare `require` (no inline disables).
   vi.resetModules();
-  return vi.importActual<JobSentryModule>(
-    "../../lib/observability/job-sentry",
-  );
+  return vi.importActual<JobSentryModule>("../../lib/observability/job-sentry");
 }
 
 describe("job Sentry bootstrap", () => {

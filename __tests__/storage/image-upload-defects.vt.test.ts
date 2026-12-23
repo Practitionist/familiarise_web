@@ -17,27 +17,37 @@ vi.mock("@/lib/auth-server", () => ({
   getSession: vi.fn(async () => null),
 }));
 vi.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: vi.fn(async function () { return {
-    org: {
-      id: "org_1",
-      status: "ACTIVE",
-      canSponsor: false,
-      dataResidencyRegion: "IN",
-    },
-    member: { id: "mem_1", role: "OWNER" },
-  }; }),
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      org: {
+        id: "org_1",
+        status: "ACTIVE",
+        canSponsor: false,
+        dataResidencyRegion: "IN",
+      },
+      member: { id: "mem_1", role: "OWNER" },
+    };
+  }),
 }));
 vi.mock("@/lib/data/public-cache", () => ({
   purgeOrgSurfaces: vi.fn(),
   purgeDigitalProductSurfaces: vi.fn(),
 }));
 
-const orgUpdate = vi.hoisted(() => vi.fn(async function (args: { data: object }) { return {
-  id: "org_1",
-  slug: "acme",
-  ...args.data,
-}; }));
-const auditCreate = vi.hoisted(() => vi.fn(async function () { return {}; }));
+const orgUpdate = vi.hoisted(() =>
+  vi.fn(async function (args: { data: object }) {
+    return {
+      id: "org_1",
+      slug: "acme",
+      ...args.data,
+    };
+  }),
+);
+const auditCreate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

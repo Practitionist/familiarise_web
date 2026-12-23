@@ -12,7 +12,15 @@
 // never in how a slot renders, so nothing about the rendered grid could have
 // caught it.
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
@@ -40,8 +48,7 @@ import {
 } from "../../hooks/scheduling/useCalendarData";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
 const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
 
 /** Mid-March, so the period bounds below sit inside the same month. */

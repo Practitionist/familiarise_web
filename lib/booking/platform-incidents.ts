@@ -145,8 +145,10 @@ export interface IncidentRow {
  * Sessions whose booked interval overlaps the incident window, and those a
  * plan's cancel ended with no verdict: the commit decides whether they had taken place.
  */
-const overlapsIncident = (incident: IncidentRow) =>
+export const overlapsIncident = (incident: IncidentRow) =>
   ({
+    // A free extra is owed no remedy, so an incident never voids one.
+    appointment: { extraOfAppointmentId: null },
     startsAt: { lt: incident.endsAt },
     endsAt: { gt: incident.startsAt },
     isTentative: false,

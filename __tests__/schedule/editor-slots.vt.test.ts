@@ -3,7 +3,15 @@
  * columns, custom windows by the day they start on in the zone they are read
  * in, both sorted once on load.
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import {
   copyDayWindows,
   customDateKey,
@@ -148,9 +156,7 @@ describe("customWindowsToSlots", () => {
   });
 
   it("leaves out a window that does not parse", () => {
-    const warn = vi
-      .spyOn(console, "warn")
-      .mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(
       customWindowsToSlots(
         [{ startsAt: "not a date", endsAt: window.endsAt }, window],

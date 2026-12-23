@@ -10,7 +10,15 @@
 // Assertions are on the hook's slot buckets, deliberately: the bug was in
 // classification, not in cell paint.
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
@@ -33,8 +41,7 @@ import {
 } from "../../hooks/scheduling/useCalendarData";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
 const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
 const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 

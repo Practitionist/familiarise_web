@@ -6,6 +6,10 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+jest.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { timezone: "UTC" } } }),
+}));
+
 import type { MemberRow } from "@/schemas/organizations";
 import type { HostedSession } from "@/lib/enterprise/removal-obligations";
 import { RemoveMemberDialog } from "@/app/dashboard/organization/[orgId]/members/RemoveMemberDialog";

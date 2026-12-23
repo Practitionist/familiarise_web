@@ -14,7 +14,12 @@ import {
 
 vi.mock(
   "@/lib/supabase-storage-core",
-  async () => (await vi.importActual<typeof import("../fixtures/fake-object-storage")>("../fixtures/fake-object-storage")).fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
 vi.mock("@/lib/observability/report", () => ({
   reportSentryError: vi.fn(),

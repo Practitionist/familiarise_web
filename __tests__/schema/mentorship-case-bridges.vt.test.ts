@@ -10,7 +10,9 @@ import {
   appointmentTypeOf,
 } from "@/components/dashboard/shared/staff-appointment-status";
 
-const renderPaymentSuccessEmail = vi.hoisted(() => vi.fn(async (args: unknown) => args));
+const renderPaymentSuccessEmail = vi.hoisted(() =>
+  vi.fn(async (args: unknown) => args),
+);
 vi.mock("@/lib/email", () => ({
   __esModule: true,
   renderPaymentSuccessEmail: (args: unknown) => renderPaymentSuccessEmail(args),
@@ -32,10 +34,12 @@ describe("the lowercase subscription label and the MENTORSHIP enum value", () =>
   });
 
   it("the slot read sends a type the scheduling route accepts", async () => {
-    const fetchMock = vi.fn(async function (_url: string) { return {
-      ok: true,
-      json: async () => ({ data: [] }),
-    }; });
+    const fetchMock = vi.fn(async function (_url: string) {
+      return {
+        ok: true,
+        json: async () => ({ data: [] }),
+      };
+    });
     global.fetch = fetchMock as unknown as typeof fetch;
     await AllocationService.fetchEventSlots("subscription", "evt", "profile");
     const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://x");

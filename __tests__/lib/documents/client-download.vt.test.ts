@@ -1,7 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { downloadAppointmentDocument } from "@/lib/documents/client-download";
 import { friendlyErrorFromResponse } from "@/lib/documents/file-errors";
 
@@ -104,11 +112,11 @@ describe("downloadAppointmentDocument", () => {
 
   beforeEach(() => {
     clicked = [];
-    vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        clicked.push(this.href);
-      });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.href);
+    });
     openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
   });
 

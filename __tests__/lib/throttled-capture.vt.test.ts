@@ -14,7 +14,7 @@ vi.mock("@sentry/nextjs", () => ({
   captureException: vi.fn(),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-vi.mock("@sentry/core", async () => (await import("@sentry/nextjs")));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as Sentry from "@sentry/nextjs";
 import {

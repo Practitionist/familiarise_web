@@ -8,7 +8,16 @@
 // whole roster several hundred times over. Same shape as the consultant-PII
 // leak #946 fixed with a select-allowlist.
 
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockedFunction } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockedFunction,
+} from "vitest";
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -354,7 +363,9 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
     schedulingTimezone: "America/New_York",
     classPlan: { title: "Cohort", expertProfileId: "consultant-1" },
   };
-  vi.mocked(prisma.class.findUnique, { deep: true }).mockResolvedValueOnce(cls as never);
+  vi.mocked(prisma.class.findUnique, { deep: true }).mockResolvedValueOnce(
+    cls as never,
+  );
   vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValueOnce({
     appointment: {
       appointmentType: "CLASS",

@@ -59,7 +59,7 @@ describe("the jest setup's database check", () => {
     process.env.DATABASE_URL = url;
     process.env.DIRECT_URL = url;
     vi.resetModules();
-await import("../../jest.setup");
+    await import("../../jest.setup");
     return [process.env.DATABASE_URL, process.env.DIRECT_URL];
   };
 
@@ -123,7 +123,7 @@ describe("the jest setup with no database URL and inherited PG variables", () =>
         else process.env[name] = url;
       }
       vi.resetModules();
-await import("../../jest.setup");
+      await import("../../jest.setup");
 
       const dead = {
         host: "127.0.0.1",

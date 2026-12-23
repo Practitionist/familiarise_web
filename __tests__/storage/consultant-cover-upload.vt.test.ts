@@ -20,17 +20,21 @@ const calls: string[] = vi.hoisted(() => []);
 const copied: string[] = vi.hoisted(() => []);
 // The claims commits made, as `upload-staging/<claim key>`.
 const claimed: string[] = vi.hoisted(() => []);
-const mockDeleteAsset = vi.hoisted(() => vi.fn(async (bucket: string, path: string) => {
-  calls.push(`delete:${bucket}/${path}`);
-  return true;
-}));
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    calls.push(`delete:${bucket}/${path}`);
+    return true;
+  }),
+);
 const mockHead = vi.hoisted(() => vi.fn());
-const mockCreateSignedUploadUrl = vi.hoisted(() => vi.fn(
-  async function (_bucket: string, _path: string) { return {
-    data: { signedUrl: `${SUPABASE}/upload/sign`, token: "tok" },
-    error: null,
-  }; },
-));
+const mockCreateSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function (_bucket: string, _path: string) {
+    return {
+      data: { signedUrl: `${SUPABASE}/upload/sign`, token: "tok" },
+      error: null,
+    };
+  }),
+);
 vi.mock("@/lib/supabase-storage-core", () => ({
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   ensureBucketExists: vi.fn(async () => true),
@@ -116,16 +120,20 @@ function mockModels() {
   return {
     expertProfile: {
       findFirst: (args: never) => mockProfileFindFirst(args),
-      findUnique: vi.fn(async function () { return {
-        coverImagePath: profile.coverImagePath,
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          coverImagePath: profile.coverImagePath,
+        };
+      }),
       updateMany: (args: never) => mockProfileUpdateMany(args),
     },
     user: {
-      findUnique: vi.fn(async function () { return {
-        image: null,
-        profileDisplayImage: user.profileDisplayImage,
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          image: null,
+          profileDisplayImage: user.profileDisplayImage,
+        };
+      }),
       updateMany: vi.fn(
         async (args: {
           where: { id: string; profileDisplayImage: string | null };
