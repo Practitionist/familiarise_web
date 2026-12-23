@@ -8,7 +8,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactElement } from "react";
 import { Suspense } from "react";
 
@@ -138,6 +144,8 @@ async function pressPay(): Promise<void> {
     { name: "Pay with Razorpay" },
     { timeout: 4000 },
   );
+  // Flushes the billing-state pre-fill effect, which may still be pending when the button appears.
+  await act(async () => {});
   fireEvent.click(pay);
   await waitFor(() =>
     expect(globalThis.fetch).toHaveBeenCalledWith(

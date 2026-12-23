@@ -10,13 +10,13 @@ process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
 const ordersCreate = vi.hoisted(() => vi.fn());
-vi.mock("razorpay", () =>
-  vi.fn().mockImplementation(function () {
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
     return {
       orders: { create: (...a: unknown[]) => ordersCreate(...a) },
     };
   }),
-);
+}));
 /** The stale customer pointer's cleanup write. */
 const userUpdateMany = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
@@ -24,6 +24,8 @@ vi.mock("../../lib/prisma", () => ({
   default: { user: { updateMany: () => userUpdateMany() } },
 }));
 
+// The order's circuit breaker loads this lazily; loading it here keeps that load off the faked clock.
+import "@/lib/redis";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
 import {
   GatewayCallTimeoutError,

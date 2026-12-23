@@ -57,13 +57,11 @@ vi.mock("../../lib/email/render", async () => {
     },
   };
 });
-const mockStagePrepared = await vi.hoisted(async () => {
-  const { PreparedRecipientEmails } =
-    await import("../../lib/email/send-to-recipients");
-  return vi.fn(async (_tx: unknown, _prepared: PreparedRecipientEmails) => [
+const mockStagePrepared = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _prepared: PreparedRecipientEmails) => [
     { staged: { id: "mail-1" } },
-  ]);
-});
+  ]),
+);
 vi.mock("../../lib/email/send-to-recipients", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/email/send-to-recipients")

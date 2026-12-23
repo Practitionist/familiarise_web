@@ -277,7 +277,7 @@ it.each([
       r: typeof captured,
     ) => Promise<void> = async () => {};
     Object.assign(window, {
-      Razorpay: vi.fn((options: { handler: typeof gatewaySucceeded }) => {
+      Razorpay: vi.fn(function (options: { handler: typeof gatewaySucceeded }) {
         gatewaySucceeded = options.handler;
         return { on: vi.fn(), open: vi.fn() };
       }),

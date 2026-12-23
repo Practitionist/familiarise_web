@@ -35,6 +35,21 @@ vi.mock("../../lib/enterprise/system-events", () => ({
 
 import prisma from "../../lib/prisma";
 
+// The ticker is run in a VM, whose `require` cannot load TypeScript under Vitest.
+const tickerImports: Record<string, unknown> = {
+  "node:crypto": await import("node:crypto"),
+  zod: await import("zod"),
+  "../../lib/cron/schedule": await import("../../lib/cron/schedule"),
+  "../../lib/cron/failure-streak":
+    await import("../../lib/cron/failure-streak"),
+  "../../lib/cron/job-outcome": await import("../../lib/cron/job-outcome"),
+  "../../lib/cron/deploy-context":
+    await import("../../lib/cron/deploy-context"),
+  "../../lib/cron/fleet-switch": await import("../../lib/cron/fleet-switch"),
+  "../../lib/observability/betterstack-telemetry":
+    await import("../../lib/observability/betterstack-telemetry"),
+};
+
 function loadCronTicker(): {
   buildFailedTargetEvent: (failed: {
     name: string;
@@ -63,7 +78,12 @@ function loadCronTicker(): {
   vm.runInNewContext(outputText, {
     module: mod,
     exports: mod.exports,
-    require,
+    require: (id: string) => {
+      const loaded = tickerImports[id];
+      if (!loaded)
+        throw new Error(`cron-tick imports an unlisted module ${id}`);
+      return loaded;
+    },
   });
   return mod.exports;
 }

@@ -18,6 +18,7 @@ vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
+  createCircuitBreaker: undefined,
   checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("../../lib/payments/checkout/org-funding", () => ({
@@ -60,5 +61,6 @@ vi.mock("@sentry/nextjs", () => ({
   startSpan: (_opts: unknown, fn: () => unknown) => fn(),
   getCurrentScope: () => ({ setTag: vi.fn() }),
   metrics: { count: vi.fn() },
+  logger: undefined,
 }));
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));

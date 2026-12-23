@@ -73,7 +73,7 @@ const txStub = await vi.hoisted(async () => {
       findMany: vi.fn().mockResolvedValue([]),
       count: vi.fn().mockResolvedValue(0),
     },
-    // #1766 — a subscription cancel stamps the undelivered earnings tranches in
+    // A subscription cancel stamps the undelivered earnings tranches in
     // the same transaction.
     expertEarnings: {
       findMany: vi.fn().mockResolvedValue([]),
@@ -87,7 +87,7 @@ const txStub = await vi.hoisted(async () => {
     // An expert-side cancel of a paid booking writes a reliability strike.
     systemEvent: { create: vi.fn().mockResolvedValue({}) },
     streamRevocationOutbox: createMockRevocationRetryTable(),
-    // #1851 decision 2 — an act-for-org cancel writes the org's audit row.
+    // An act-for-org cancel writes the org's audit row.
     orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
     // transitionOccurrenceCompletion reads the from-status, then moves the cohort with
     // updateManyAndReturn so each moved id gets its own history row.
@@ -103,7 +103,7 @@ const txStub = await vi.hoisted(async () => {
       findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    // #1695 — the refund context is read on the TRANSACTION client, under the
+    // The refund context is read on the TRANSACTION client, under the
     // appointment lock and before the CAS, so it still sees live slots.
     appointment: {
       findFirst: vi.fn(
@@ -173,26 +173,36 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
 }));
-vi.mock("../../utils/appointmentlock", async () => ({
-  ...(
-    await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
-      "../fixtures/lock-mocks.vt",
-    )
-  ).lockDoubles(),
-  __esModule: true,
-  withAppointmentLock: vi.fn(async (_id: string, fn: () => Promise<unknown>) =>
-    fn(),
-  ),
-  renewAppointmentLock: vi.fn(async () => undefined),
-  withEventCheckoutLock: vi.fn(
-    async (
-      _key: unknown,
-      fn: (renew: () => Promise<void>) => Promise<unknown>,
-    ) => fn(async () => undefined),
-  ),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
+vi.mock("../../utils/appointmentlock", async () => {
+  const locks = {
+    ...(
+      await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
+        "../fixtures/lock-mocks.vt",
+      )
+    ).lockDoubles(),
+    __esModule: true,
+    withAppointmentLock: vi.fn(
+      async (_id: string, fn: () => Promise<unknown>) => fn(),
+    ),
+    renewAppointmentLock: vi.fn(async () => undefined),
+    withEventCheckoutLock: vi.fn(
+      async (
+        _key: unknown,
+        fn: (renew: () => Promise<void>) => Promise<unknown>,
+      ) => fn(async () => undefined),
+    ),
+    BookingLockUnavailableError: class extends Error {},
+    AppointmentBusyError: class extends Error {},
+  };
+  return {
+    ...locks,
+    // The product takes its tiers synchronously.
+    requestLockTiers: () => ({
+      withEventCheckoutLock: locks.withEventCheckoutLock,
+      withAppointmentLock: locks.withAppointmentLock,
+    }),
+  };
+});
 vi.mock("../../lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
@@ -227,7 +237,6 @@ import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/ca
 import { RefundGatewayError } from "@/lib/payments/operations/refund";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
 import { refundNoticeKind } from "@/lib/payments/operations/refund-cause";
-import { createMockRevocationRetryTable } from "../fixtures/stream-mocks.vt";
 import { notifyAppointmentCancelled } from "@/lib/novu";
 
 const HOUR = 3_600_000;
