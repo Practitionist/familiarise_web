@@ -110,7 +110,7 @@ This section explains, in plain terms, how the app reaches Postgres and which li
 Two workflows change something outside Netlify when `dev` or `prod` moves:
 
 - **DB Migrate** (`db-migrate.yml`) applies new migrations after an approval.
-- **Novu Sync** (`novu-sync.yml`) writes the notification templates. `dev` needs no approval; `prod` needs one, and the run stops before retiring a workflow that was not named. At a release, approve DB Migrate first and then Novu Sync, without waiting for the site build. Start it by hand from **Actions → Novu Sync → Run workflow**; after a failure, start a new run rather than re-running the old one. Full page, including the one-time GitHub setup: [How the Novu templates reach Novu](../notifications/07-template-sync.md).
+- **Novu Sync** (`novu-sync.yml`) writes the notification templates. `dev` needs no approval; `prod` needs one, and the run deletes no workflow it was not told to. At a release, approve Novu Sync first and then DB Migrate, so the templates are in Novu before the new build can be live. Start it by hand from **Actions → Novu Sync → Run workflow**; after a failure, start a new run rather than re-running the old one. Full page, including the one-time GitHub setup: [How the Novu templates reach Novu](../notifications/07-template-sync.md).
 
 ---
 

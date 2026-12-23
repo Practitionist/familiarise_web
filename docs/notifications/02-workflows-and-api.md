@@ -2,13 +2,13 @@
 
 ## Novu Workflows Overview
 
-All 110 event ids are defined in `lib/novu/workflows.ts` as the `NOVU_WORKFLOWS` constant, and every one is mapped to a family in `EVENT_FAMILY` (`lib/novu/templates/families.ts`). A unit test refuses an unmapped event. The event id is what application code triggers with; the Novu workflow that receives the trigger is the event's family, not a workflow with the event's name.
+All 110 event ids are defined in `lib/novu/workflows.ts` as the `NOVU_WORKFLOWS` constant, and every one is mapped to a family in `EVENT_FAMILY` (`lib/novu/templates/families.ts`). A unit test refuses an unmapped event. The event id is what application code triggers with; the Novu workflow that receives the trigger is the one that delivers the event's family, not a workflow with the event's name.
 
 ---
 
 ## Workflow families
 
-The Novu plan in use caps the workflows per environment (the number is in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md)), and the application has 110 events, so a Novu workflow is a family — one per audience-and-opt-out combination — rather than one per event. The event id the application triggers is unchanged; `toWire` in `lib/novu/templates/index.ts` maps it to its family and adds `payload.event`, and the family's body branches on that field with a Liquid `case`. There are 16 families. Every family is in-app only, is synced with read-only preferences and no step conditions, and is gated by the server: the "Opt-out category" column is the `NotificationPreference` switch that `lib/novu/policy.ts` checks before a bell is staged (`none` means a system notice with no switch).
+The Novu plan in use caps the workflows per environment (the number is in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md)), and the application has 110 events, so events are grouped into families — one per audience-and-opt-out combination — rather than given a workflow each. There are 16 families, delivered by 15 workflows (`WIRE_WORKFLOWS` in `lib/novu/templates/families.ts`): each family has a workflow under its own id, except `appointment` and `mentorship`, which share the workflow `subscription` ("Appointments and mentorships", tagged with both categories). `toWire` in `lib/novu/templates/index.ts` maps the triggered event id to its workflow and adds `payload.event`, and the workflow's body branches on that field with a Liquid `case`. Every family is in-app only, is synced with read-only preferences and no step conditions, and is gated by the server: the "Opt-out category" column is the `NotificationPreference` switch that `lib/novu/policy.ts` checks before a bell is staged (`none` means a system notice with no switch).
 
 | Family ID        | Opt-out category | Events | Event ids                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------- | ---------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -110,7 +110,7 @@ sequenceDiagram
     participant U as Learner
 
     BL->>NS: notifyAppointmentBooked([expertId, learnerId], payload)
-    NS->>NC: trigger family "appointment" with payload.event = "appointment-booked"
+    NS->>NC: trigger workflow "subscription" with payload.event = "appointment-booked"
     NC-->>C: In-app bell
     NC-->>U: In-app bell
 ```
