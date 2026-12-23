@@ -506,7 +506,9 @@ sequenceDiagram
   Accept-->>Person: org context and onboarding gate
 ```
 
-The dashboard's Add People and bulk import tools create invitations; the recipient must accept. The old `POST /api/organizations/[orgId]/members`
+The dashboard's Add People and bulk import tools create invitations; the recipient must accept. The invitation email carries the link, so it is
+credential mail: stored without the link, sent within the request (an import continues in the dialog, 20 s a request), at most 30 a rolling
+day per organisation, and sent again from the Invitations panel with a new expiry, the same link, or a new link once the old one has expired (`docs/email/README.md`). The old `POST /api/organizations/[orgId]/members`
 direct creation endpoint returns HTTP 405 `USE_INVITATIONS`. It must not be described as a current onboarding option. SSO JIT is the other
 creation channel because the approved organization IdP is an explicit identity-provisioning authority.
 

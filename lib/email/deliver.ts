@@ -515,7 +515,7 @@ const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
 const CREDENTIAL_RETRY_WAIT_MS = 1_000;
 
 /** A credential send Resend may have accepted: dead-lettered, never replayed. */
-const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
+export const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
 
 // `mayHaveSent`: the call timed out, or Resend was still processing the same key.
 // `definite`: Resend answered with a refusal, so it did not accept the message.
@@ -715,6 +715,21 @@ export class EmailRowChangedError extends Error {
   }
 }
 
+/** Resend took nothing, so the row goes back to unstarted before the retry's own check: whatever ends it now, it does not read as possibly delivered. Best-effort. */
+async function clearRefusedAnchor(target: SendTarget): Promise<void> {
+  const { staged, anchor, emailType } = target;
+  if (!staged || !anchor.set) return;
+  try {
+    const { count } = await prisma.emailOutbox.updateMany({
+      where: { ...inlineRow(staged.id), firstAttemptAt: anchor.at },
+      data: { firstAttemptAt: null },
+    });
+    if (count === 1) target.anchor = { at: null, set: false };
+  } catch (error) {
+    console.error(`[email] ${emailType} anchor not cleared:`, error);
+  }
+}
+
 /** One send, then one retry for a credential email; `refused` when the recheck before it stopped it. */
 async function sendWithRetry(
   target: SendTarget,
@@ -731,6 +746,7 @@ async function sendWithRetry(
     target.stopAlert ||= await recordRefusal({ ...first, kind: first.kind });
     target.trial.until = null;
   }
+  if (first.definite) await clearRefusedAnchor(target);
   const waitMs = first.retryWaitMs ?? CREDENTIAL_RETRY_WAIT_MS;
   console.warn(`[email] ${emailType} send failed; retrying in ${waitMs} ms`);
   await sleep(waitMs);
@@ -852,6 +868,7 @@ function stopRowOutcome(
     lastError: outcome.mayHaveSent
       ? `${DELIVERY_UNCONFIRMED}: ${message}`
       : stoppedError(stop.reason, message),
+    ...clearAnchor,
   };
 }
 
