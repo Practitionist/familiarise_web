@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-/** `/explore/experts/<id>`: the booking card and its date, time and review dialog. */
+/** `/explore/experts/<id>`: the expert's own words, the booking card and its dialog. */
 export function expertProfileScreen(page: Page) {
   const card = page.getByRole("region", { name: "Book a Session" });
   const dialogFor = (planTitle: string) =>
@@ -75,6 +75,8 @@ export function expertProfileScreen(page: Page) {
     startDateNext: page
       .getByRole("dialog", { name: "When do you want to start?" })
       .getByRole("button", { name: "Next", exact: true }),
+    /** A headline or summary as the page prints it, whole. */
+    says: (words: string) => page.getByText(words, { exact: true }),
     async pickDay(weekday: string) {
       await day(weekday).click();
     },

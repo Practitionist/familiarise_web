@@ -113,3 +113,15 @@ export const NOTICES_LEARNER = {
   name: "Noor Notices",
   email: "noor.notices@e2e.example.invalid",
 };
+
+// Only the public-profile journey edits this expert's words.
+export const PROFILE_EXPERT = {
+  name: "Priya Profile",
+  email: "priya.profile@e2e.example.invalid",
+};
+
+export const PROFILE_PLAN = {
+  title: "Profile feedback chat",
+  pricePaise: 0,
+  durationInHours: 0.5,
+};

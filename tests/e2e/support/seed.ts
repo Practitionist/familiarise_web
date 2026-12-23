@@ -18,6 +18,8 @@ import {
   NOTICES_LEARNER,
   PAID_PLAN,
   PASSWORD,
+  PROFILE_EXPERT,
+  PROFILE_PLAN,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
   TRIAL_EXPERT,
@@ -161,4 +163,7 @@ export async function seed(db: PrismaClient): Promise<void> {
   await verifiedExpert(db, TRIAL_EXPERT, passwordHash, domain.id, [], {
     mentorshipPlans: [TRIAL_PLAN],
   });
+  await verifiedExpert(db, PROFILE_EXPERT, passwordHash, domain.id, [
+    PROFILE_PLAN,
+  ]);
 }
