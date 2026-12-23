@@ -285,8 +285,14 @@ Send:
       a reason), then per recipient one transaction: QUEUED → STAGED and an
       EmailOutbox row whose id is the recipient's; attempt() sends it with
       Reply-To support, the footer and the RFC 8058 headers
-    → settled outbox rows are copied back (SENT / SKIPPED / FAILED); no
-      QUEUED or STAGED left → Campaign FINISHED
+    → EmailSendingStop deadline ahead, campaigns past their reserve line
+      (half of a quota window), or a relay with time to spare left due mail
+      → claim nobody (mail left because its 8 s ran out does not count);
+      a quota refusal writes the stop with that row and holds all queued
+      mail to its deadline, and ends the run's sending (recipients stay
+      STAGED / QUEUED)
+    → settled outbox rows are copied back (SENT / SKIPPED / UNCONFIRMED /
+      FAILED); no QUEUED or STAGED left → Campaign FINISHED
 
 Unsubscribe:
   User clicks link → GET /api/newsletter/unsubscribe?email=...&token=...

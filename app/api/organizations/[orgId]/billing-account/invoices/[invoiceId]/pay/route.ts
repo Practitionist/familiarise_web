@@ -485,6 +485,7 @@ async function inspectStoredOrder(args: {
               gatewayPaymentId: holding.paymentId,
               gatewayOrderId: orderId,
               capturedPaise: holding.amountPaise,
+              captureTime: { kind: "payment_started", at: holding.startedAt },
               notesOrganizationId: orgId,
             });
             if (result.kind === "PAID") {

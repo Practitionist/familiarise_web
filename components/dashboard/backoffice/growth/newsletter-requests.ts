@@ -115,11 +115,12 @@ export function skipReasonLabel(reason: string): string {
   return labels[reason] ?? reason;
 }
 
-/** "3 queued · 120 sent · 4 skipped (3 unsubscribed, 1 suppressed) · 1 failed". */
+/** "3 queued · 120 sent · 4 skipped (3 unsubscribed, 1 suppressed) · 1 failed", and "· 1 unconfirmed" when any. */
 export function campaignCountsLine(campaign: {
   queued: number;
   sent: number;
   failed: number;
+  unconfirmed: number;
   skipped: { reason: string; count: number }[];
 }): string {
   const byLabel = new Map<string, number>();
@@ -136,5 +137,8 @@ export function campaignCountsLine(campaign: {
     `${count(campaign.sent)} sent`,
     skipped > 0 ? `${count(skipped)} skipped (${reasons})` : "0 skipped",
     `${count(campaign.failed)} failed`,
+    ...(campaign.unconfirmed
+      ? [`${count(campaign.unconfirmed)} unconfirmed`]
+      : []),
   ].join(" · ");
 }
