@@ -2,7 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaLike } from "../../lib/prisma";
 
-vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
+  __esModule: true,
+  default: {},
+}));
 
 type Probe = (
   db: PrismaLike,
@@ -10,14 +15,14 @@ type Probe = (
   outOfTime: () => boolean,
 ) => Promise<boolean>;
 
-vi.mock("../../lib/cron/cleanup-registry", () => {
-  const real = async (path: string, name: string): Probe =>
+vi.mock("../../lib/cron/cleanup-registry", async () => {
+  const real = async (path: string, name: string): Promise<Probe> =>
     (await vi.importActual<Record<string, Probe>>(path))[name];
   return {
     CLEANUP_JOB_BUILDERS: {
       "release-earnings": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../scripts/earnings/release-earnings",
             "hasReleasableEarningsWork",
           ),
@@ -25,7 +30,7 @@ vi.mock("../../lib/cron/cleanup-registry", () => {
       },
       "auto-complete-appointments": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../scripts/appointments/auto-complete-appointments",
             "hasAutoCompleteWork",
           ),
@@ -33,7 +38,7 @@ vi.mock("../../lib/cron/cleanup-registry", () => {
       },
       "support-sla-sweep": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../lib/support/sla-sweep",
             "hasSupportSlaSweepWork",
           ),

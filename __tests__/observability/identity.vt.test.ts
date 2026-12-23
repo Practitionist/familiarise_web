@@ -26,6 +26,7 @@ const getIsolationScope = vi.hoisted(() => vi.fn());
 let currentUser: Record<string, unknown> | undefined;
 
 vi.mock("@sentry/nextjs", () => ({
+  setAttributes: undefined,
   setUser: (u: Record<string, unknown> | null) => {
     // Mirrors the SDK: assignment, not merge. The real isolation scope holds
     // exactly one user object, so replacing it drops everything not re-stated.

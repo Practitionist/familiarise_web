@@ -13,6 +13,7 @@ vi.mock("../../lib/compliance/databreach-deadline-alerts", () => ({
   runDataBreachDeadlineAlerts: (opts: unknown) => breach(opts),
 }));
 vi.mock("@sentry/nextjs", () => ({
+  getIsolationScope: undefined,
   logger: { info: vi.fn() },
   flush: vi.fn(),
   captureException: vi.fn(),

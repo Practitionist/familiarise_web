@@ -39,7 +39,7 @@ let registry: typeof import("../../lib/cron/cleanup-registry");
 let schedule: typeof import("../../lib/cron/schedule");
 
 beforeAll(async () => {
-  const dependencies = new Map<string, unknown>([
+  const dependencies = new Map<string, object>([
     ["@/lib/prisma", { __esModule: true, default: db }],
     ["@/lib/auth-helpers", { requireBackofficeSurface: authorize }],
     ["@/lib/backoffice/ops-action-log", { recordOpsAction: audit }],

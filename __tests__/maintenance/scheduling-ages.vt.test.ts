@@ -6,7 +6,12 @@
  * point. A gauge's `where` is the one its sweep's idle probe sends.
  */
 import { describe, expect, it, vi } from "vitest";
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
+  __esModule: true,
+  default: {},
+}));
 
 import { readSchedulingAges } from "@/lib/cron/scheduling-ages";
 import { hasAutoCompleteWork } from "@/scripts/appointments/auto-complete-appointments";

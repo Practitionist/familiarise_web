@@ -30,7 +30,7 @@ vi.mock("../../lib/prisma", async () => {
   /** Reads wait a moment, so two overlapping reporters both read before either writes. */
   const systemEvent = {
     ...table,
-    findMany: async (args: unknown) => {
+    findMany: async (args: Parameters<typeof table.findMany>[0]) => {
       const found = await table.findMany(args);
       await new Promise((resolve) => setTimeout(resolve, 5));
       const hook = state.afterRead;
@@ -86,13 +86,14 @@ vi.mock("../../lib/observability/betterstack-telemetry", async () => ({
   >("../../lib/observability/betterstack-telemetry")),
   emitTelemetryLog: vi.fn(async () => {
     const { default: client } = await import("../../lib/prisma");
-    mockOpenAtTelemetry.push(client.__state.open);
+    mockOpenAtTelemetry.push(
+      (client as unknown as { __state: { open: number } }).__state.open,
+    );
     return "skipped";
   }),
 }));
 
 import * as Sentry from "@sentry/nextjs";
-import prisma from "../../lib/prisma";
 import { reportSentryError } from "../../lib/observability/report";
 import {
   reportNewRowFailures,

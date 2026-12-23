@@ -350,9 +350,8 @@ describe("the Better Stack incident follows the committed transition", () => {
   );
   const publishFailed = new MaintenancePublishError("mirror write failed");
   const attached = () =>
-    stampOffline.mock.calls.filter(
-      ([args]: [{ data: Record<string, unknown> }]) =>
-        "betterstackIncidentId" in args.data,
+    (stampOffline.mock.calls as [{ data: Record<string, unknown> }][]).filter(
+      ([args]) => "betterstackIncidentId" in args.data,
     );
 
   it("starting OFFLINE opens no incident when the transition rolls back", async () => {

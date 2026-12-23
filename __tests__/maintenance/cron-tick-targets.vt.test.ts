@@ -4,8 +4,7 @@
 
 /**
  * The ticker's per-target request shape, cadence, calendar windows and fleet
- * gate. Schedule helpers are imported from the shared catalog. Jest has no
- * transform for `.mts`, so only the platform adapter is transpiled here.
+ * gate. Schedule helpers are imported from the shared catalog.
  */
 
 import {
@@ -17,11 +16,6 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
-
 import {
   capToTick,
   dueTargets,
@@ -37,6 +31,7 @@ import {
   applyErrorBudget,
   resetSentryBudgetState,
 } from "../../sentry.shared.config";
+import * as cronTick from "../../netlify/functions/cron-tick.mjs";
 
 type Ticker = Pick<
   typeof import("../../netlify/functions/cron-tick.mjs"),
@@ -47,34 +42,7 @@ type Ticker = Pick<
   | "otherActivePlatform"
 >;
 
-function loadTicker(): Ticker {
-  const file = path.join(
-    __dirname,
-    "..",
-    "..",
-    "netlify",
-    "functions",
-    "cron-tick.mts",
-  );
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const mod = { exports: {} as Ticker };
-  vm.runInNewContext(outputText, {
-    module: mod,
-    exports: mod.exports,
-    require,
-    process,
-    setTimeout,
-    clearTimeout,
-    AbortController,
-    console,
-  });
-  return mod.exports;
-}
+const loadTicker = (): Ticker => cronTick;
 
 describe("cron-tick targetRequest", () => {
   const base = "https://site.test";

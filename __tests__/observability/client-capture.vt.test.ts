@@ -22,7 +22,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException }));
 
 type ClientCapture = typeof ClientCaptureModule;
 
-async function loadClientCapture(): ClientCapture {
+async function loadClientCapture(): Promise<ClientCapture> {
   let mod: ClientCapture | undefined;
   vi.resetModules();
   await (async () => {
@@ -34,6 +34,7 @@ async function loadClientCapture(): ClientCapture {
 }
 
 async function settle() {
+  await vi.dynamicImportSettled();
   for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
@@ -45,7 +46,7 @@ beforeEach(() => {
 
 describe("captureClientException", () => {
   it("queues a capture made before init and sends it after initSentry", async () => {
-    const { captureClientException } = loadClientCapture();
+    const { captureClientException } = await loadClientCapture();
     const error = new Error("render crash");
 
     const id = captureClientException(error, {
@@ -69,7 +70,7 @@ describe("captureClientException", () => {
   });
 
   it("initialises once however many captures and loaders race", async () => {
-    const { captureClientException, ensureSentry } = loadClientCapture();
+    const { captureClientException, ensureSentry } = await loadClientCapture();
     void ensureSentry();
     captureClientException(new Error("a"));
     captureClientException(new Error("b"));
@@ -81,7 +82,8 @@ describe("captureClientException", () => {
   });
 
   it("bounds the pre-init queue and drops the overflow", async () => {
-    const { captureClientException, MAX_QUEUED_CAPTURES } = loadClientCapture();
+    const { captureClientException, MAX_QUEUED_CAPTURES } =
+      await loadClientCapture();
     const ids = Array.from({ length: MAX_QUEUED_CAPTURES + 5 }, (_, i) =>
       captureClientException(new Error(`crash ${i}`)),
     );
@@ -93,7 +95,7 @@ describe("captureClientException", () => {
   });
 
   it("captures synchronously once Sentry is initialised", async () => {
-    const { captureClientException, ensureSentry } = loadClientCapture();
+    const { captureClientException, ensureSentry } = await loadClientCapture();
     await ensureSentry();
     initSentry.mockClear();
 
@@ -113,7 +115,7 @@ describe("captureClientException", () => {
     initSentry.mockImplementationOnce(() => {
       throw new Error("blocked");
     });
-    const { captureClientException } = loadClientCapture();
+    const { captureClientException } = await loadClientCapture();
 
     expect(() => captureClientException(new Error("x"))).not.toThrow();
     await settle();

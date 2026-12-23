@@ -1,41 +1,14 @@
 /** @vitest-environment node */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
 import { dueTargets, isFirstDueTickOfHour } from "../../lib/cron/schedule";
+import * as cronTick from "../../netlify/functions/cron-tick.mjs";
 import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle.vt";
 
 type Ticker = typeof import("../../netlify/functions/cron-tick.mjs");
 
 function load(fetchImpl: typeof fetch): Ticker {
-  const source = fs.readFileSync(
-    path.join(__dirname, "../../netlify/functions/cron-tick.mts"),
-    "utf8",
-  );
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const mod = { exports: {} };
-  vm.runInNewContext(outputText, {
-    module: mod,
-    exports: mod.exports,
-    require,
-    process,
-    setTimeout,
-    clearTimeout,
-    AbortController,
-    Response,
-    URL,
-    Date,
-    console,
-    fetch: fetchImpl,
-  });
-  return Object.assign(Object.create(null), mod.exports);
+  vi.stubGlobal("fetch", fetchImpl);
+  return cronTick;
 }
 
 describe("ticker execution outcomes", () => {
@@ -54,6 +27,7 @@ describe("ticker execution outcomes", () => {
     process.env = originalEnv;
     vi.useRealTimers();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("does not classify a partial failure as healthy even on an ordinary target", () => {
@@ -248,18 +222,21 @@ describe("ticker execution outcomes", () => {
       rescheduleProposals: _unread,
       ...withoutTwo
     } = ages;
-    const partial = await (
-      await ticker(
-        () =>
-          new Response(
-            JSON.stringify({
-              recorded: true,
-              pendingAges: withoutTwo,
-              sampledAt: "2026-10-22T06:00:03.000Z",
-            }),
-          ),
-      ).default(new Request("https://tick.test"))
-    ).json();
+    // Parsed here: `Response.json()` builds objects in another VM realm, which strict equality rejects.
+    const partial = JSON.parse(
+      await (
+        await ticker(
+          () =>
+            new Response(
+              JSON.stringify({
+                recorded: true,
+                pendingAges: withoutTwo,
+                sampledAt: "2026-10-22T06:00:03.000Z",
+              }),
+            ),
+        ).default(new Request("https://tick.test"))
+      ).text(),
+    );
     expect(partial.oldestPendingAgeS).toStrictEqual(withoutTwo);
     expect(partial.pendingAgesSampledAt).toBe("2026-10-22T06:00:03.000Z");
   });

@@ -32,6 +32,7 @@ vi.mock("@/lib/booking/reschedule-decline", () => ({
   declineOpenReschedules: vi.fn(),
 }));
 vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   liveParticipant: () => ({}),
   NOT_COLLABORATOR_ROW: {},
 }));

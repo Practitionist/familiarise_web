@@ -29,7 +29,7 @@
  *    and this test asserts that switch still defaults off.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   INFRA_THROTTLE_MS,
   SENTRY_DATA_COLLECTION,
@@ -128,16 +128,11 @@ describe("the quota throttle is still intact", () => {
 });
 
 describe("tracesSampler route-aware sampling (#1926)", () => {
-  const originalNodeEnv = process.env.NODE_ENV;
   const originalVercelEnv = process.env.VERCEL_ENV;
   const originalSentryEnv = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
 
   afterEach(() => {
-    Object.defineProperty(process.env, "NODE_ENV", {
-      value: originalNodeEnv,
-      configurable: true,
-      writable: true,
-    });
+    vi.unstubAllEnvs();
     if (originalVercelEnv === undefined) delete process.env.VERCEL_ENV;
     else process.env.VERCEL_ENV = originalVercelEnv;
     if (originalSentryEnv === undefined)
@@ -146,11 +141,7 @@ describe("tracesSampler route-aware sampling (#1926)", () => {
   });
 
   it("drops health checks, down-samples cleanup crons, boosts webhooks/payments, and defaults to 0.1 in production", () => {
-    Object.defineProperty(process.env, "NODE_ENV", {
-      value: "production",
-      configurable: true,
-      writable: true,
-    });
+    vi.stubEnv("NODE_ENV", "production");
     process.env.VERCEL_ENV = "production";
     process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
 

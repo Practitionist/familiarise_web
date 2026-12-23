@@ -128,6 +128,10 @@ function observedGaps(fromUtc: number, toUtc: number): Map<Target, number> {
 }
 
 describe("freshness requirements derived from the schedule", () => {
+  // Long enough to cross each weekly, monthly and quarterly window twice. Walked during
+  // collection, so the walk does not count against a test's timeout.
+  const gaps = observedGaps(Date.UTC(2027, 0, 1), Date.UTC(2027, 9, 7));
+
   it("covers every target once, under its live job name, with a tier", () => {
     const violations = checkJobCoverage({ registrySlugs: [...TARGETS] });
     expect(violations).toEqual([]);
@@ -137,8 +141,6 @@ describe("freshness requirements derived from the schedule", () => {
   });
 
   it("gives every target, windowed ones included, a budget above its longest dispatch gap", () => {
-    // Long enough to cross each weekly, monthly and quarterly window twice.
-    const gaps = observedGaps(Date.UTC(2027, 0, 1), Date.UTC(2027, 9, 7));
     for (const job of OPERATIONAL_COMPLETION_REQUIREMENTS) {
       const observed = gaps.get(job.target);
       expect([job.target, maxSlotGapMinutes(job.target)]).toEqual([
@@ -367,7 +369,8 @@ describe("operational absence checks", () => {
       });
     });
     const response = await GET(request());
-    const { backlog } = await response.json();
+    // Parsed here: `Response.json()` builds objects in another VM realm, which strict equality rejects.
+    const { backlog } = JSON.parse(await response.text());
     schedulingAgesFound.current = NO_SCHEDULING_AGES;
 
     expect(response.status).toBe(200);

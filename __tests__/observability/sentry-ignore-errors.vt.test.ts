@@ -7,6 +7,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ErrorEvent } from "@sentry/nextjs";
+import { Module } from "node:module";
 
 const sent: ErrorEvent[] = vi.hoisted(() => []);
 let initOptions: Record<string, unknown> = vi.hoisted(() => ({}));
@@ -28,7 +29,7 @@ vi.mock("@sentry/nextjs", async () => {
                   sent.push(item[1] as ErrorEvent);
               }
             }
-            return Promise.resolve({ status: "success" });
+            return Promise.resolve({});
           },
           flush: () => Promise.resolve(true),
         }),
@@ -42,6 +43,16 @@ import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";
 import { SYNTHETIC_DSN } from "../fixtures/sentry-fake-transport";
 
 beforeAll(() => {
+  // OpenTelemetry's require hook reads and replaces `Module.prototype.require`, which Vitest's VM
+  // defines as a getter that throws off the prototype. The hook is left unused, as under Jest.
+  const own = Object.getOwnPropertyDescriptor(Module.prototype, "require");
+  Object.defineProperty(Module.prototype, "require", {
+    configurable: true,
+    get(this: object) {
+      return this === Module.prototype ? undefined : own?.get?.call(this);
+    },
+    set() {},
+  });
   process.env.NEXT_PUBLIC_SENTRY_DSN = SYNTHETIC_DSN;
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "test";
   initSentry();

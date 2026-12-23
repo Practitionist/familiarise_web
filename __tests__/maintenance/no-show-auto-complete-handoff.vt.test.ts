@@ -83,6 +83,7 @@ vi.mock("../../lib/observability/standing-finding", () => ({
 }));
 
 vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  readJobCheckpoint: undefined,
   __esModule: true,
   withCronLock: (
     await vi.importActual<typeof import("../fixtures/lock-mocks.vt")>(
