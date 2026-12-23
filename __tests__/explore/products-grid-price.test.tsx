@@ -73,6 +73,28 @@ describe("ProductsGrid rating", () => {
   });
 });
 
+describe("ProductsGrid struck price", () => {
+  it("gives the prices a row that wraps, with the rating on a line of its own", async () => {
+    // The card hides its overflow, so a row that cannot wrap cuts the price.
+    mockList.mockResolvedValue(
+      page([
+        Object.assign(card("a", 14_999_900), {
+          struckPricePaise: 24_999_900,
+          struckUntil: "2999-01-01T00:00:00.000Z",
+          rating: null,
+        }),
+      ]),
+    );
+    render(await ProductsGrid({ query: QUERY }));
+    const row = screen.getByText("Template").parentElement;
+    expect(row).toHaveTextContent("₹2,49,999");
+    expect(row).toHaveTextContent("₹1,49,999");
+    expect(row).toHaveClass("flex-wrap");
+    expect(row).not.toHaveTextContent("Not enough ratings yet");
+    expect(screen.getByText("Not enough ratings yet")).toBeVisible();
+  });
+});
+
 describe("ProductsGrid links", () => {
   it("links the title to the product and the expert's name to their profile", async () => {
     mockList.mockResolvedValue(page([card("a", 0)]));
