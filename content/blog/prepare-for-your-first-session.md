@@ -6,7 +6,7 @@ author: familiarise-team
 category: using-familiarise
 subcategory: for-learners
 tags: [learners, mentorship]
-draft: true
+draft: false
 ---
 
 A first session often goes slowly for a simple reason: the expert spends half of it working out what you want. You can do that part yourself the day before.

@@ -1,12 +1,12 @@
 ---
 title: How to price your first offering as an expert
 description: Work out a starting price from your own time, then change it on evidence.
-date: 2026-12-22
+date: 2026-12-23
 author: familiarise-team
 category: using-familiarise
 subcategory: for-experts
 tags: [experts, pricing]
-draft: true
+draft: false
 ---
 
 Your first price is a starting point, not a verdict on your worth. Choose one you can explain, sell at it for a while, and then change it on evidence. All amounts below are examples, not market rates.

@@ -29,6 +29,7 @@ One CI run takes about 8 of the roughly 20 jobs the account runs at once. Finish
 
 ## Stacked pull requests and merge commits
 
+- Open a stacked pull request against `dev`, not against its parent branch, and start its body with "Merge #<parent> first". Netlify builds a preview only for a base that is `prod` or a branch deploy, and `ci.yaml` runs only for `dev`, `staging`, `prod` and `feat/**`, so any other base gets neither. The diff shows the parent's changes until the parent merges.
 - After the parent is squashed into `dev`, merge `dev` into the child with the parent branch's last head (`PARENT_HEAD`) as the merge base. Run it as one chain, so that the first failure stops it:
 
   ```bash

@@ -32,9 +32,14 @@ describe("public nav", () => {
     expect(dupes).toEqual([]);
   });
 
-  it("keeps Resources and Pricing out of the bar and puts the expert entry in it", () => {
+  it("keeps Pricing out of the bar and puts the expert entry in it", () => {
     const labels = NAV_GROUPS.map((g) => g.label);
-    expect(labels).toEqual(["Explore", "Solutions", "For business"]);
+    expect(labels).toEqual([
+      "Explore",
+      "Solutions",
+      "For business",
+      "Resources",
+    ]);
     expect(NAV_FLAT_LINKS.map((l) => l.href)).toEqual(["/become-an-expert"]);
   });
 

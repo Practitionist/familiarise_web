@@ -91,8 +91,7 @@ Every article has exactly one `category` and `subcategory`; a mismatch fails the
 
 1. Set `draft: false` and set `date` to the publication day.
 2. Run `npx vitest run __tests__/blog`.
-3. With the first published article only, add a "Resources" menu to the navbar (`components/Navbar.tsx`) holding Blog and Help Center, and add Blog to `components/Footer.tsx`. The "no index" rule lifts by itself.
-4. Merge and release.
+3. Merge and release.
 
 To correct a published article, edit it and set `updated` to that day. Say what changed in the pull request.
 

@@ -1,12 +1,12 @@
 ---
 title: ICP, CAC, LTV and payback, with one worked example
 description: Four terms every founder hears, the formulas behind them and when they mislead.
-date: 2026-12-19
+date: 2026-12-23
 author: familiarise-team
 category: business
 subcategory: saas-metrics
 tags: [business, saas]
-draft: true
+draft: false
 ---
 
 These four terms answer two questions: who should you sell to, and does selling to them pay for itself? All figures here are invented for the example.
