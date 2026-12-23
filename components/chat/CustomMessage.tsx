@@ -2,7 +2,13 @@
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { format, formatDuration, intervalToDuration } from "date-fns";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import {
   Attachment,
   useChatContext,
@@ -21,7 +27,7 @@ import {
   ShieldCheckIcon,
 } from "lucide-react";
 import { z } from "zod";
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -122,6 +128,15 @@ export const CustomMessage = () => {
     "(hover: hover) and (pointer: fine)",
     true,
   );
+  // The open editor, which grows with its text.
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.style.height = "auto";
+    const borders = editor.offsetHeight - editor.clientHeight;
+    editor.style.height = `${editor.scrollHeight + borders}px`;
+  }, [isEditing, editText]);
   // Touch shows a bubble's actions only after a tap on it; a tap elsewhere hides them.
   const [actionsOpen, setActionsOpen] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -240,6 +255,7 @@ export const CustomMessage = () => {
   const handleEditClick = () => {
     setIsEditing(true);
     setEditText(message.text || "");
+    setActionsOpen(false);
   };
 
   const explainFailure = (
@@ -264,10 +280,13 @@ export const CustomMessage = () => {
 
   const handleEditSave = async () => {
     if (!client || !editText.trim()) return;
+    // The client's own bookkeeping would be stored as custom data on the message.
+    const { status, member, reaction_groups, deleted_reply_count, ...stored } =
+      message;
     try {
       // An update replaces the message, so all of it goes back with the new text.
       await client.updateMessage({
-        ...message,
+        ...stored,
         text: editText,
         // A preview whose link was edited out goes with it.
         attachments: message.attachments?.filter(
@@ -444,7 +463,21 @@ export const CustomMessage = () => {
               <MoreHorizontalIcon className="h-4 w-4 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-[140px]">
+          <DropdownMenuContent
+            align="end"
+            className="min-w-[140px]"
+            // The closing menu would take focus back from an editor it opened.
+            onCloseAutoFocus={(event) => {
+              const editor = editorRef.current;
+              if (!editor) return;
+              event.preventDefault();
+              editor.focus();
+              editor.setSelectionRange(
+                editor.value.length,
+                editor.value.length,
+              );
+            }}
+          >
             {isMyMessage ? (
               <>
                 {canEdit && (
@@ -517,6 +550,7 @@ export const CustomMessage = () => {
         className={cn(
           "relative min-w-0",
           isFinePointer ? "max-w-[85%]" : "max-w-[75%]",
+          isEditing && "flex-1",
         )}
       >
         {/* Action Toolbar - appears on hover or keyboard focus. `focus-within`
@@ -614,14 +648,25 @@ export const CustomMessage = () => {
           {/* Render Text - show input if editing, otherwise show text */}
           {isEditing ? (
             <div className="flex flex-col gap-2">
-              <Input
+              <Textarea
+                ref={editorRef}
                 aria-label="Edit message"
+                rows={1}
                 value={editText}
                 onChange={(e) => setEditText(e.target.value)}
-                className={`w-full min-w-[200px] ${isMyMessage ? "bg-primary-foreground/10 text-primary-foreground placeholder:text-primary-foreground/60 border-primary-foreground/30" : "bg-background text-foreground"}`}
-                autoFocus
+                className={cn(
+                  "max-h-40 min-h-9 w-full min-w-[200px] resize-none",
+                  isMyMessage
+                    ? "border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground"
+                    : "bg-background text-foreground",
+                )}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
+                  // Shift+Enter adds a line; an input method's Enter ends a composition.
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
                     e.preventDefault();
                     handleEditSave();
                   }
@@ -652,7 +697,9 @@ export const CustomMessage = () => {
             </div>
           ) : (
             hasText && (
-              <div className="message-text break-words">{message.text}</div>
+              <div className="message-text whitespace-pre-wrap break-words">
+                {message.text}
+              </div>
             )
           )}
 
@@ -691,8 +738,8 @@ export const CustomMessage = () => {
           <div
             className={`text-xs mt-1 text-right ${isMyMessage ? "text-primary-foreground/80" : "text-muted-foreground"}`}
           >
-            {message.message_text_updated_at && "Edited · "}
             {message.created_at && format(new Date(message.created_at), "p")}
+            {message.message_text_updated_at && " · Edited"}
           </div>
 
           {/* The SDK keeps a failed send in the list with status "failed";

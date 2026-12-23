@@ -2,6 +2,7 @@
  * Own messages can be edited and deleted only inside the channel type's windows;
  * a delete-any-message holder is exempt from the delete window, as Stream is.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { StreamChat, type LocalMessage } from "stream-chat";
@@ -10,27 +11,27 @@ import { SUPPORT_STREAM_USER_ID } from "@/lib/stream/support-user";
 
 let currentMessage: Record<string, unknown>;
 let currentChannel: Record<string, unknown>;
-const toast = jest.fn();
-const updateMessage = jest.fn();
-const deleteMessage = jest.fn();
+const toast = vi.hoisted(() => vi.fn());
+const updateMessage = vi.hoisted(() => vi.fn());
+const deleteMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/consultee/abc/messages",
 }));
-jest.mock("../../hooks/use-toast", () => ({
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   Attachment: () => null,
   useChatContext: () => ({
     client: { userID: "me", updateMessage, deleteMessage },
     channel: currentChannel,
   }),
   useMessageContext: () => ({ message: currentMessage }),
-  useMessageComposerController: () => ({ setQuotedMessage: jest.fn() }),
+  useMessageComposerController: () => ({ setQuotedMessage: vi.fn() }),
 }));
 
 import { CustomMessage } from "@/components/chat/CustomMessage";
@@ -64,7 +65,7 @@ function message(overrides: Record<string, unknown> = {}) {
 }
 
 const minutesAfterSend = (minutes: number) =>
-  jest.setSystemTime(SENT.getTime() + minutes * 60_000);
+  vi.setSystemTime(SENT.getTime() + minutes * 60_000);
 
 const openMenu = () =>
   fireEvent.keyDown(
@@ -74,13 +75,13 @@ const openMenu = () =>
 const item = (name: string) => screen.queryByRole("menuitem", { name });
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.clearAllMocks();
   minutesAfterSend(1);
   channel();
   message();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe.each([
   ["a personal DM", "messaging:dm-me-them"],
@@ -114,7 +115,7 @@ it("withdraws both actions from a menu left open past the window", () => {
   openMenu();
   expect(item("Edit")).toBeInTheDocument();
 
-  act(() => jest.advanceTimersByTime(61_000));
+  act(() => vi.advanceTimersByTime(61_000));
 
   expect(item("Edit")).not.toBeInTheDocument();
   expect(item("Delete")).not.toBeInTheDocument();
@@ -228,7 +229,7 @@ it.each([
     message_text_updated_at: "2026-12-22T10:02:00Z",
   });
   render(<CustomMessage />);
-  expect(screen.getByText(/^Edited/)).toBeInTheDocument();
+  expect(screen.getByText(/ · Edited$/)).toBeInTheDocument();
 });
 
 it("shows no mark on an unedited message", () => {
@@ -239,7 +240,7 @@ it("shows no mark on an unedited message", () => {
 /** The body the real SDK posts when the open editor saves `text`. */
 async function savedPayload(text: string) {
   const sdk = new StreamChat("key", { allowServerSideConnect: true });
-  const post = jest.spyOn(sdk, "post").mockResolvedValue({});
+  const post = vi.spyOn(sdk, "post").mockResolvedValue({});
   updateMessage.mockImplementationOnce((edited: LocalMessage) =>
     sdk.updateMessage(edited),
   );

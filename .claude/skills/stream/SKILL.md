@@ -102,7 +102,7 @@ mcp__streamio__app_get_rate_limits   {}
 9. **Unread Digest (`ADR-09`) — the Only Chat Push**:
    - Stream's `user.unread_message_reminder` (chat hook, same route and HMAC) reaches `handleUnreadMessageReminder` (`lib/stream/chat/unread-digest.ts`), which stages one `CHAT_UNREAD_DIGEST` bell (`appointment` family) and email per user per 30-minute window, claimed by an `IdempotencyRecord` (`stream.chat-digest`, `<windowStart>`, `<userId>`). It skips `familiarise-support`, ids with no user row, banned and erased users, honours the `appointments` category, and never reads message `text` (the schema omits it). Applying the hook and reminder settings is an owner `--apply` after deploy.
 10. **15-Minute Edit and Delete Windows**:
-    - `TARGET_CHAT_MESSAGE_WINDOWS` sets `message_edit_window` and `message_delete_window` to 900 s on `messaging` and `team` (`ensureChatMessageWindows`, drift-checked). `channel_moderator` holds no `update-message`, so hosts edit only their own words; it keeps `delete-message`, which also exempts it from the delete window. `updateMessage` replaces a message: send the whole message with the change, never `{ id, text }`.
+    - `TARGET_CHAT_MESSAGE_WINDOWS` sets `message_edit_window` and `message_delete_window` to 900 s on `messaging` and `team` (`ensureChatMessageWindows`, drift-checked). `channel_moderator` holds no `update-message`, so hosts edit only their own words; it keeps `delete-message`, which also exempts it from the delete window. `updateMessage` replaces a message: send the whole message with the change, never `{ id, text }`, and leave out the client's own `status`, `member`, `reaction_groups` and `deleted_reply_count`, which Stream would store as custom data.
 
 ---
 
