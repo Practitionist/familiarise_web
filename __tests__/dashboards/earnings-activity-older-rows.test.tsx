@@ -114,7 +114,8 @@ function show(rows: Row[], isOwnDashboard = true) {
 
 const titles = () =>
   screen.queryAllByText(/^Row \d+$/).map((el) => el.textContent);
-const next = () => screen.getByRole("button", { name: "Next" });
+// By text: a role query walks the whole list on every page turned.
+const next = () => screen.getByText("Next");
 
 it("counts every row and reaches each one once, past the seed and across fetched pages", async () => {
   const rows = account(410, 5);
