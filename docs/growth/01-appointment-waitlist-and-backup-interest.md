@@ -16,7 +16,7 @@ This page explains how a learner asks to be told when a seat or a time opens up,
 
 They stay two tables because they match differently. A group event is matched by equality on the appointment. A one-to-one window is matched by a time-range overlap on the expert's calendar. A single table would branch on kind in every query. Both tables carry the same lifecycle columns, so merging them later is cheap if a real need appears. **(after #2656)**
 
-**A class whose dates are not set uses the same list.** A published class with a session still to get its time cannot be bought, so "Notify me when dates are set" joins its appointment waitlist whatever the seat count. The rows do not lapse while the class has no session at all. Once every session has a time, everyone waiting is told once, and the first to pay gets a seat.
+**A class whose dates are not set uses the same list.** A published class with a session still to get its time cannot be bought, so "Notify me when dates are set" joins its appointment waitlist whatever the seat count, the host's "Take a waitlist when sold out" switch or its size. The rows do not lapse while the class has no session at all. Once every session has a time, everyone waiting is told once, and the first to pay gets a seat.
 
 ## Signing in from "Notify me"
 

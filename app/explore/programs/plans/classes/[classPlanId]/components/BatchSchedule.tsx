@@ -225,11 +225,11 @@ function BatchPanel({
     !enrolled &&
     !!batch.appointment &&
     (waiting ||
+      card.awaitsDates ||
       (plan.waitlistEnabled &&
-        (card.awaitsDates ||
-          (card.isFull &&
-            card.enrolment.state === "open" &&
-            card.phase !== "completed"))));
+        card.isFull &&
+        card.enrolment.state === "open" &&
+        card.phase !== "completed"));
   const href = userId
     ? checkoutUrl
     : `/auth/signin?callbackUrl=${encodeURIComponent(checkoutUrl)}`;

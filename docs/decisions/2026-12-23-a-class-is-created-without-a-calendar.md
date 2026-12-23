@@ -26,4 +26,4 @@ On Friday Asha publishes an eight-session class and presses "Do this later". Rav
 
 - Classes already published are not changed.
 - The programs list has no order by date, so an undated class keeps its place there. Within a class page, an undated batch comes after dated ones. The sitemap still lists only classes with a session ahead.
-- A host who turns the waitlist off gets the "Dates to be announced" text with no button.
+- "Take a waitlist when sold out" does not touch this list: an undated class always takes names, and turning the switch off keeps them until its dates are set.

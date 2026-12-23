@@ -52,7 +52,7 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 - Step 3: one bell "The dates are set" and one email "The dates are set for …" each, linking to checkout; the rows read `NOTIFIED`.
 - Step 4: no second notice.
 
-**Probe further:** switch the waitlist off in the editor (Pricing & cadence): the public page then says "Dates to be announced" with no button.
+**Also:** with **Take a waitlist when sold out** off, repeat steps 1 and 3: the button is still there, saving the class again keeps everyone waiting, and they are told once.
 
 ## CL-03 — A start date in the past or off the half hour
 

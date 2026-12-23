@@ -384,7 +384,7 @@ function assertJoinable(
   view: EventView,
   caller: { userId: string; viewerConsultantProfileId: string | null },
   now: Date,
-): { appointmentId: string; plan: EventPlan } {
+): { appointmentId: string; plan: EventPlan; cap: number } {
   const undated = awaitsDates(view, now);
   if (
     !undated &&
@@ -409,7 +409,8 @@ function assertJoinable(
       (c) => c.expertProfileId,
     ),
   });
-  if (!view.plan.waitlistEnabled) {
+  // The switch is about a sold-out class; an undated one always takes names.
+  if (!undated && !view.plan.waitlistEnabled) {
     throw new BookingRuleError(
       "WAITLIST_DISABLED",
       "The host is not taking a waitlist for this session.",
@@ -425,7 +426,11 @@ function assertJoinable(
   if (appointment.participants.some((p) => p.userId === caller.userId)) {
     throw alreadyHeldSeatError(view.kind);
   }
-  return { appointmentId: appointment.id, plan: view.plan };
+  return {
+    appointmentId: appointment.id,
+    plan: view.plan,
+    cap: undated ? MAX_GROUP_SESSION_PARTICIPANTS : listCap(view.plan),
+  };
 }
 
 /**
@@ -456,7 +461,7 @@ export async function joinEventWaitlist(args: {
         // seat released after the read above must answer EVENT_NOT_FULL.
         const fresh = await readEventById(tx, args.kind, args.eventId, now);
         if (!fresh) throw notFound();
-        const { appointmentId, plan } = assertJoinable(fresh, args, now);
+        const { appointmentId, plan, cap } = assertJoinable(fresh, args, now);
         const prior = (
           await findPriorSeatPayments(tx, appointmentId, [args.userId])
         ).get(args.userId);
@@ -479,7 +484,7 @@ export async function joinEventWaitlist(args: {
         const mine = await tx.appointmentWaitlist.count({
           where: { userId: args.userId, status: { in: OPEN_INTEREST } },
         });
-        if (onList >= listCap(plan)) {
+        if (onList >= cap) {
           throw new BookingRuleError(
             "WAITLIST_FULL",
             "The waitlist for this session is full.",
@@ -644,7 +649,7 @@ async function stageWaiterNotices(
   if (
     !view ||
     !onSale(view, now) ||
-    !view.plan.waitlistEnabled ||
+    (!reason.datesSet && !view.plan.waitlistEnabled) ||
     seatsRemaining(view) <= 0
   ) {
     return NOTHING;
@@ -800,14 +805,35 @@ export function markEventWaitlistBooked(
   });
 }
 
-/** The host switched the waitlist off: open rows on the plan expire silently. */
-export function expireEventWaitlistForPlan(
-  tx: Pick<Tx, "appointmentWaitlist">,
+/**
+ * The host takes no waitlist: open rows on the plan expire silently, except
+ * those waiting for a class's dates, which the switch is not about.
+ */
+export async function expireEventWaitlistForPlan(
+  tx: Pick<Tx, "appointment" | "appointmentWaitlist">,
   planKind: EventWaitlistKind,
   planId: string,
+  now = new Date(),
 ) {
+  const classes =
+    planKind === "CLASS"
+      ? await tx.appointment.findMany({
+          relationLoadStrategy: "join",
+          where: { class: { classPlanId: planId } },
+          select: appointmentEventSelect(now),
+        })
+      : [];
+  const undated = classes.filter((row) => {
+    const view = viewOfAppointment(row);
+    return view !== null && awaitsDates(view, now);
+  });
   return tx.appointmentWaitlist.updateMany({
-    where: { planKind, planId, status: { in: OPEN_INTEREST } },
+    where: {
+      planKind,
+      planId,
+      status: { in: OPEN_INTEREST },
+      appointmentId: { notIn: undated.map((row) => row.id) },
+    },
     data: { status: BackupInterestStatus.EXPIRED },
   });
 }

@@ -6,6 +6,7 @@
 // that notifies every eligible waiter, the bell scope, and the shared seat rule.
 
 const findUnique = jest.fn();
+const appointmentFindMany = jest.fn();
 const waitlistFindMany = jest.fn();
 const waitlistFindUnique = jest.fn();
 const waitlistCount = jest.fn();
@@ -26,7 +27,7 @@ const webinarFindUnique = jest.fn();
 const classFindUnique = jest.fn();
 
 const tx = {
-  appointment: { findUnique },
+  appointment: { findUnique, findMany: appointmentFindMany },
   webinar: { findUnique: webinarFindUnique },
   class: { findUnique: classFindUnique },
   appointmentWaitlist: {
@@ -72,6 +73,7 @@ jest.mock("@/lib/novu/stage-then-attempt", () => ({
 }));
 
 import {
+  expireEventWaitlistForPlan,
   finishSeatOpenedNotices,
   joinEventWaitlist,
   listEventWaitlist,
@@ -619,10 +621,20 @@ describe("a running class with late join open counts as on sale", () => {
 });
 
 describe("a published class whose dates are not all set", () => {
-  const undated = (over: { status?: string; placed?: number } = {}) => {
+  const undated = (
+    over: { status?: string; placed?: number; waitlistEnabled?: boolean } = {},
+  ) => {
     const { cls, roster: appt } = runningClass(0, 1);
     return {
-      cls: { ...cls, status: over.status ?? "SCHEDULED" },
+      cls: {
+        ...cls,
+        status: over.status ?? "SCHEDULED",
+        classPlan: {
+          ...cls.classPlan,
+          waitlistEnabled: over.waitlistEnabled ?? true,
+          waitlistMax: over.waitlistEnabled === false ? 1 : null,
+        },
+      },
       roster: {
         ...appt,
         occurrences: Array.from({ length: over.placed ?? 0 }, (_, i) => ({
@@ -662,6 +674,44 @@ describe("a published class whose dates are not all set", () => {
   ])("can be waited on with %s placed", async (_label, placed) => {
     read({ placed });
     await expect(join()).resolves.toEqual({ status: "WAITING" });
+  });
+
+  describe("with the sold-out waitlist switched off", () => {
+    it("still takes names, whatever size that list had", async () => {
+      read({ waitlistEnabled: false });
+      waitlistCount.mockResolvedValueOnce(5).mockResolvedValueOnce(0);
+      await expect(join()).resolves.toEqual({ status: "WAITING" });
+    });
+
+    it("still tells them when the dates are set", async () => {
+      read({ placed: 2, waitlistEnabled: false });
+      waitlistFindMany.mockResolvedValueOnce(waiters(2));
+      const staged = await stageClassDatesSetNotices(
+        tx as never,
+        "appt-1",
+        NOW,
+      );
+      expect(staged.email?.userIds).toEqual(["w-0", "w-1"]);
+    });
+
+    it.each([
+      ["keeps them while a session has no time", 1, ["appt-1"]],
+      ["drops them once every session has one", 2, []],
+    ])("on a later save, %s", async (_label, placed, kept) => {
+      const { cls, roster: appt } = undated({ placed, waitlistEnabled: false });
+      appointmentFindMany.mockResolvedValue([
+        { ...appt, webinar: null, class: cls },
+      ]);
+      await expireEventWaitlistForPlan(tx as never, "CLASS", "plan-1");
+      expect(waitlistUpdateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            planId: "plan-1",
+            appointmentId: { notIn: kept },
+          }),
+        }),
+      );
+    });
   });
 
   it("cannot be waited on while it is a draft", async () => {

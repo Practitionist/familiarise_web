@@ -89,11 +89,11 @@ export function ClientClassRegistration({
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
   const awaitsDates = batch?.awaitsDates ?? false;
   const canJoin =
-    waitlistEnabled &&
-    (awaitsDates ||
-      (isFull &&
-        batch?.enrolment.state === "open" &&
-        batch.phase !== "completed"));
+    awaitsDates ||
+    (waitlistEnabled &&
+      isFull &&
+      batch?.enrolment.state === "open" &&
+      batch.phase !== "completed");
   const notifyMe =
     batchClass && batchAppointmentId && (canJoin || isWaiting) ? (
       <NotifyMeButton

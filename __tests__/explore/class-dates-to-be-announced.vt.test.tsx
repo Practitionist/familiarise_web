@@ -117,11 +117,13 @@ describe("a class with dates to be announced", () => {
     expect(screen.getAllByText("leave-list")).toHaveLength(2);
   });
 
-  it.each([
-    ["the host takes no list", { waitlist: false }],
-    ["it is the host's own draft", { status: "DRAFT" }],
-  ])("offers no list when %s", (_why, over) => {
-    show(over);
+  it("takes names even when the host takes no waitlist for a sold-out class", () => {
+    show({ waitlist: false });
+    expect(screen.getAllByText("join-list-dates")).toHaveLength(2);
+  });
+
+  it("offers no list on the host's own draft", () => {
+    show({ status: "DRAFT" });
     expect(screen.queryByText("join-list-dates")).toBeNull();
   });
 

@@ -270,7 +270,7 @@ const waitlistFields: FieldSpec[] = [
     kind: "switch",
     label: "Take a waitlist when sold out",
     description:
-      "Learners can ask to be notified when a seat frees, or when a class gets its dates. Everyone waiting hears at once and the first to pay gets the seat.",
+      "Learners can ask to be notified. When a seat frees, everyone waiting hears at once and the first to pay gets it.",
     span: 3,
   },
   {
