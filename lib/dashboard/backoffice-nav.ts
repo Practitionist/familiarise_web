@@ -58,6 +58,7 @@ export type BackofficeBadgeKey =
   | "support"
   | "moderation"
   | "verification"
+  | "blogSubmissions"
   | "refunds"
   | "disputes"
   | "payouts"
