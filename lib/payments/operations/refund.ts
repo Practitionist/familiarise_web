@@ -161,6 +161,7 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
+import { reservedRefundRequest } from "./refund-request";
 import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { paysTopUpsTx } from "./top-up-attribution";
@@ -610,6 +611,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
+    ...(input.gatewayReceipt ? { gatewayReceipt: input.gatewayReceipt } : {}),
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
     ...(paysTopUps ? { paysTopUps } : {}),
@@ -818,22 +820,15 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   try {
     gateway = await createRefund({
       paymentIntentId: payment.paymentIntent,
-      amount: requested,
-      reason: input.reason,
-      // The Phase 1 reservation id is the logical refund's identity: minted
-      // before the gateway call and left untouched on the error path, so a
-      // retry reuses it and Razorpay returns the original refund instead of
-      // debiting us twice. Unique per reservation, so two legitimate partial
-      // refunds of the same amount still each get their own.
-      idempotencyKey: reserved.id,
-      ...(input.gatewayReceipt ? { receipt: input.gatewayReceipt } : {}),
+      ...reservedRefundRequest({
+        id: reserved.id,
+        amountPaise: requested,
+        reason: input.reason,
+        gatewayReceipt: input.gatewayReceipt,
+      }),
       ...(input.failureReportedByCaller
         ? { failureReportedByCaller: true }
         : {}),
-      // #676 B1 — the same id rides the gateway notes, so the refund WEBHOOK
-      // (and the reconcile sweep) can bind a gateway refund back to its
-      // PENDING reservation exactly, instead of amount+time-window guessing.
-      metadata: { reservationId: reserved.id },
     });
   } catch (err) {
     reportSentryError(err, {

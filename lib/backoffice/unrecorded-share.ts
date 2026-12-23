@@ -1,4 +1,6 @@
 /** A person's answer to a refund left to them: a refund under the row's own key, or "nothing owed"; either closes the row, which is kept. */
+import type { RefundStatus } from "@prisma/client";
+
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
@@ -6,21 +8,29 @@ import {
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
-import { releasePaymentHolds } from "@/lib/payments/payouts/payment-hold";
+import {
+  releasePaymentHolds,
+  type PaymentHold,
+} from "@/lib/payments/payouts/payment-hold";
 import {
   classEndHandRefundKey,
   classEndRowMessage,
   classEndRowSchema,
   PAYMENT_MONEY_SELECT,
   paymentMoney,
+  PERSON_SIZES_NOTE,
   seatShareRefundKey,
+  seatShareRowKey,
   seatShareRowMessage,
   seatShareRowSchema,
 } from "@/lib/payments/operations/seat-share-row";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { OpsRefusal } from "./ops-refusal-error";
 
-const LIVE_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
+const LIVE_REFUND_STATUSES = [
+  "PENDING",
+  "SUCCEEDED",
+] as const satisfies readonly RefundStatus[];
 
 /** A row as its answer reads it: the payment, the most a hand refund may send for it, and the refund key that names it. */
 export type UnrecordedShareRow = {
@@ -89,12 +99,13 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
 export async function answeredUnrecordedShares(
   db: PrismaLike,
   rows: readonly UnrecordedShareRow[],
+  answeredBy: readonly RefundStatus[] = LIVE_REFUND_STATUSES,
 ): Promise<Set<string>> {
   if (rows.length === 0) return new Set();
   const refunds = await db.refund.findMany({
     where: {
       dedupeKey: { in: rows.map((r) => r.refundKey) },
-      status: { in: [...LIVE_REFUND_STATUSES] },
+      status: { in: [...answeredBy] },
     },
     select: { dedupeKey: true },
   });
@@ -115,6 +126,36 @@ export async function answeredUnrecordedShares(
       )
       .map((r) => r.id),
   );
+}
+
+/** The holds a payment's rows still keep on its earnings, for earnings written after the rows: a refund under a row's key ends its hold only once settled. */
+export async function holdsOfUnansweredShares(
+  db: PrismaLike,
+  paymentId: string,
+): Promise<PaymentHold[]> {
+  const events = await db.systemEvent.findMany({
+    where: {
+      OR: [
+        { correlationId: seatShareRowKey(paymentId) },
+        {
+          correlationId: {
+            startsWith: CLASS_END_UNRECORDED_PREFIX,
+            endsWith: `:pay:${paymentId}`,
+          },
+        },
+      ],
+    },
+    select: { id: true, correlationId: true, context: true },
+  });
+  const rows = events.flatMap((e) => unrecordedShareRowOf(e) ?? []);
+  const answered = await answeredUnrecordedShares(db, rows, ["SUCCEEDED"]);
+  return rows
+    .filter((row) => !answered.has(row.id))
+    .map(({ holdRef }) => ({
+      paymentId,
+      sourceRef: holdRef,
+      note: PERSON_SIZES_NOTE,
+    }));
 }
 
 /** The row an operator answers, read by its event id; refused when it is not such a row or names another payment. */

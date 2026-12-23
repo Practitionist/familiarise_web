@@ -59,7 +59,7 @@ Production and staging troubleshooting runbooks for our Razorpay + RazorpayX int
    - `scripts/cleanup/sweep-stuck-webhook-events.ts` automatically re-drives deferred events every tick until the parent `Payment` row is ready.
 2. **Case B — `Refund.refundId` starts with `pending_` (Phase 2 crash/timeout)**:
    - Phase 1 reserved the `Refund` row, and `Refund.id` was sent as `X-Refund-Idempotency` and `notes.reservationId` in `postRefund` (`lib/payments/core/razorpay.ts`).
-   - `scripts/refunds/reconcile-pending-refunds.ts` (Pass 1) lists gateway refunds on the order, matches `metadata.reservationId === refund.id`, and binds the real `rfnd_...` ID (or retires the placeholder to `FAILED` after 24 hours if no gateway refund exists).
+   - `scripts/refunds/reconcile-pending-refunds.ts` (Pass 1) lists gateway refunds on the order, matches `metadata.reservationId === refund.id`, and binds the real `rfnd_...` ID (or, if no gateway refund exists, sends the same request again under the same key, and retires the placeholder to `FAILED` after 24 hours).
 3. **Case C — `Refund.refundId` is `rfnd_...` and `status = PENDING`**:
    - Normal-speed Razorpay refunds (`speed: "normal"`) legitimately take **5–7 business days** to move from `"pending"` to `"processed"`.
    - Pass 2 of `reconcile-pending-refunds.ts` polls `getRazorpayRefund(rfnd_id)` and **never** ages out a refund while Razorpay still reports `"pending"`.
