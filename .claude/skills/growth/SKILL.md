@@ -60,6 +60,8 @@ Growth follows the general repo-versus-Notion rule (root `README.md`, section "R
 
 ## Common tasks
 
+**Add or publish a blog article.** Files in `content/blog/`, no CMS or admin page; follow `docs/growth/06-blog-contributor-and-publishing-guide.md`.
+
 **Add a broadcast segment.**
 
 1. Add the field to `broadcastAudienceSchema` in `lib/newsletter/broadcast-audience.ts`.
