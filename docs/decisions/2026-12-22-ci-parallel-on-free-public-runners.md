@@ -11,16 +11,17 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 
 ## Decision
 
-| Job           | Runs                                                                   |
-| ------------- | ---------------------------------------------------------------------- |
-| `changes`     | Always. Picks the base, whether this is code and needs the database.   |
-| `docs-guards` | Docs-only changes. The suites that read docs, hooks or prompts.        |
-| `guards`      | Code. Lint, format, static guards, migration lock-risk lint.           |
-| `typecheck`   | Code. Cold `tsc --noEmit`.                                             |
-| `unit-tests`  | Code. The whole jest suite in 2 shards.                                |
-| `db-tests`    | When `changes` says so. 4 shards, each with its own Postgres 17.       |
-| `build`       | Release runs only (PRs into `prod`, pushes to `staging` or `prod`).    |
-| required      | `TypeScript, Tests & Build`: passes only when every applicable passed. |
+| Job           | Runs                                                                           |
+| ------------- | ------------------------------------------------------------------------------ |
+| `changes`     | Always. Picks the base, whether this is code and needs the database.           |
+| `docs-guards` | Docs-only changes. The suites that read docs, hooks or prompts.                |
+| `guards`      | Code. Lint, format, static guards, migration lock-risk lint.                   |
+| `typecheck`   | Code. Cold `tsc --noEmit`.                                                     |
+| `unit-tests`  | Code. The whole jest suite in 2 shards.                                        |
+| `db-tests`    | When `changes` says so. 4 shards, each with its own Postgres 17.               |
+| `build`       | Release runs only (PRs into `prod`, pushes to `staging` or `prod`).            |
+| `e2e`         | Code. Browser journeys ([Playwright](../testing/playwright.md)); not required. |
+| required      | `TypeScript, Tests & Build`: passes only when every applicable passed.         |
 
 - The database tier runs for changes under `prisma/`, `__tests__/db/`, `lib/`, `utils/`, `schemas/`, `actions/`, `jobs/`, `scripts/`, `app/api/`, the jest, TypeScript and package config, the workflow and its composite actions. The database suites import most of `lib/` and `utils/`, so a narrower list would let a change that breaks them pass.
 - One workflow checks a pull request into `prod`. The separate `Release checks` workflow repeated the type check, the lint and part of the unit suite, and is removed. Its comment archaeology guard runs in `guards`, or in `docs-guards` for a docs-only change, on pull requests into `prod` and on manual runs. Cron job coverage needs no step of its own: `npm run build` runs it in the `build` job, and `__tests__/maintenance/cleanup-job-scheduler-drift.test.ts` asserts it on every code run.
@@ -31,7 +32,7 @@ The repository is public on purpose. Standard GitHub-hosted runners are free in 
 - While merges arrive faster than a run finishes, `dev` gets no finished run; the next one covers them all.
 - One jest worker per database. Shards never share one.
 - A shard is meant to finish in under 10 minutes. Add a shard when one gets close.
-- A pull request runs at most 8 jobs at once, 9 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
+- A pull request runs at most 9 jobs at once, 10 on a release run. The account limit is 20 on Free, 40 on Pro and 60 on Team.
 - Dependabot pull requests run the same jobs. No job reads a secret, so their read-only, secretless token is enough. Skipping them let the required check pass with nothing tested. `build` still skips Dependabot, so a release run by it fails the required check.
 - A fork pull request gets no secret and no write token. Every job is skipped and the required check fails.
 - No `ci.yaml` job reads a secret. `build` runs pull-request code, so it gets fake values from its `env:` block and a throwaway database. A prerender that needs a vendor gets a `.invalid` host that never resolves. No application guard is relaxed for the build.

@@ -50,6 +50,8 @@ export default [
   // Jest test files configuration
   {
     files: ["**/*.{test,spec}.{js,ts,jsx,tsx}", "jest.setup.ts"],
+    // Playwright journeys are not Jest tests: their assertions live in the screens' `expect`.
+    ignores: ["tests/e2e/**"],
     languageOptions: {
       globals: {
         ...globals.jest,

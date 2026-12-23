@@ -885,7 +885,11 @@ export function PlanCheckoutShell({
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-8 p-6 sm:p-8 bg-card">
-        <Card className="border-border shadow-sm">
+        <Card
+          role="region"
+          aria-label={adapter.pricingTitle}
+          className="border-border shadow-sm"
+        >
           <CardHeader>
             <CardTitle className="text-foreground">
               {adapter.pricingTitle}
