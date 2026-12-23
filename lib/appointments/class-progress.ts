@@ -1,7 +1,8 @@
 // A class's sessions counted against its plan, for the host's list row, the
 // details header and the scheduling grid.
 
-import { isDeadOccurrence } from "./occurrences";
+import { isDeadOccurrence, isOccurrenceOver } from "./occurrences";
+import type { OccurrenceVM } from "./view-model";
 
 export interface ClassProgress {
   /** The plan's total, or the scheduled count when sessions were added beyond it. */
@@ -49,6 +50,35 @@ export function classTakesSessions(
     !cls.schedulingPeriodEndsAt ||
     new Date(cls.schedulingPeriodEndsAt).getTime() > now.getTime()
   );
+}
+
+/**
+ * A learner's own class count: the session numbers their seat was sold, and
+ * how many of those are over. Null for a seat that stores no numbers, which is
+ * counted by the class's sessions.
+ */
+export function seatProgress(
+  sold: readonly number[] | null | undefined,
+  rows: readonly { id: string; ordinal?: number }[],
+  live: readonly OccurrenceVM[],
+  now: Date,
+): { total: number; completed: number } | null {
+  if (!sold?.length) return null;
+  const numberOf = new Map(rows.map((row) => [row.id, row.ordinal]));
+  const mine = new Set(sold);
+  const over = new Set(
+    live
+      // A voided session was not given to them; its make-up carries its number.
+      .filter(
+        (s) =>
+          isOccurrenceOver(s, now) &&
+          !s.parked &&
+          s.completionStatus !== "VOIDED",
+      )
+      .map((s) => numberOf.get(s.occurrenceId))
+      .filter((n) => n !== undefined && mine.has(n)),
+  );
+  return { total: mine.size, completed: over.size };
 }
 
 interface GroupCount {
