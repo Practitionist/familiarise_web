@@ -65,7 +65,9 @@ const input = {
   clientIdempotencyKey: "key-1",
 } as CheckoutInput;
 
-beforeEach(() => mockRecorded.mockClear());
+beforeEach(() => {
+  mockRecorded.mockClear();
+});
 
 it("sells a seat before the session starts", async () => {
   const result = await handleWebinarCheckout(

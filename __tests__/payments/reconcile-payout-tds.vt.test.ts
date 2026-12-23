@@ -110,10 +110,13 @@ const prismaStub = await vi.hoisted(
       .default,
 );
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   // Sent under the debit account configured now.
-  payoutRow = { ...STALE_PAYOUT, debitAccountHash: configureDebitAccount() };
+  payoutRow = {
+    ...STALE_PAYOUT,
+    debitAccountHash: await configureDebitAccount(),
+  };
   stubGatewayFetch({
     ok: true,
     json: async () => ({ status: "processed", utr: "UTR1234567890" }),
@@ -143,14 +146,13 @@ describe("PM-15 — payout reconcile delegates to handlePayoutWebhook", () => {
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write
     // and no direct earnings→PAID write on the reconciler.
-    const directCompletedFlip = prismaStub.expertPayout.update.mock.calls.some(
-      ([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED",
-    );
+    const directCompletedFlip = (
+      prismaStub.expertPayout.update.mock.calls as [{ data?: Row }][]
+    ).some(([arg]: [{ data?: Row }]) => arg?.data?.status === "COMPLETED");
     expect(directCompletedFlip).toBe(false);
-    const directEarningsPaid =
-      prismaStub.expertEarnings.updateMany.mock.calls.some(
-        ([arg]: [{ data?: Row }]) => arg?.data?.status === "PAID",
-      );
+    const directEarningsPaid = (
+      prismaStub.expertEarnings.updateMany.mock.calls as [{ data?: Row }][]
+    ).some(([arg]: [{ data?: Row }]) => arg?.data?.status === "PAID");
     expect(directEarningsPaid).toBe(false);
   });
 

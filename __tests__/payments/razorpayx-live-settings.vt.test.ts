@@ -52,18 +52,29 @@ vi.mock("../../lib/enterprise/system-events", () => ({
 }));
 
 type Payouts = typeof import("../../lib/payments/payouts/razorpay-payouts");
-const payouts = async () =>
+const loadPayouts = async () =>
   await vi.importActual<Payouts>("../../lib/payments/payouts/razorpay-payouts");
-const preflight = async () =>
+const loadPreflight = async () =>
   await vi.importActual<
     typeof import("../../lib/payments/payouts/balance-preflight")
   >("../../lib/payments/payouts/balance-preflight");
+
+/**
+ * A module load is asynchronous here and the assertions read the module synchronously, so a test
+ * loads first, after it has set the environment, and reads through the stand-in.
+ */
+async function loaded<T>(load: () => Promise<T>): Promise<() => T> {
+  const loadedModule = await load();
+  return () => loadedModule;
+}
 
 describe("live payouts use only the RazorpayX settings", () => {
   it.each(Object.keys(SETTINGS))(
     "holds every payout without %s",
     async (name) => {
       delete process.env[name];
+      const preflight = await loaded(loadPreflight);
+      const payouts = await loaded(loadPayouts);
 
       const held = await preflight().assertPayoutBalance(100_000);
 
@@ -79,6 +90,7 @@ describe("live payouts use only the RazorpayX settings", () => {
     async (name) => {
       process.env[name] = "shared_webhook_secret";
       process.env.RAZORPAYX_WEBHOOK_SECRET = "shared_webhook_secret";
+      const preflight = await loaded(loadPreflight);
 
       const held = await preflight().assertPayoutBalance(100_000);
 
@@ -87,9 +99,10 @@ describe("live payouts use only the RazorpayX settings", () => {
     },
   );
 
-  it("never answers with the collection pair, which stays the fallback while payouts are off", () => {
+  it("never answers with the collection pair, which stays the fallback while payouts are off", async () => {
     delete process.env.RAZORPAYX_KEY_ID;
     delete process.env.RAZORPAYX_KEY_SECRET;
+    let payouts = await loaded(loadPayouts);
     expect(payouts().resolveRazorpayXCredentials()).toEqual({
       keyId: "",
       keySecret: "",
@@ -97,6 +110,7 @@ describe("live payouts use only the RazorpayX settings", () => {
 
     vi.resetModules();
     process.env.ENABLE_LIVE_PAYOUTS = "false";
+    payouts = await loaded(loadPayouts);
     expect(payouts().resolveRazorpayXCredentials()).toEqual({
       keyId: COLLECTION.RAZORPAY_KEY_ID,
       keySecret: COLLECTION.RAZORPAY_SECRET,
@@ -128,6 +142,7 @@ describe("the RazorpayX balance", () => {
       );
 
   it("reads what our account can pay out from the documented list", async () => {
+    const payouts = await loaded(loadPayouts);
     const fetchSpy = gatewayAnswers(200, {
       entity: "collection",
       count: 2,
@@ -151,6 +166,7 @@ describe("the RazorpayX balance", () => {
     ["Razorpay refuses", 401, { error: { code: "BAD_REQUEST_ERROR" } }],
   ])("is unknown when %s", async (_why, status, body) => {
     gatewayAnswers(status, body);
+    const payouts = await loaded(loadPayouts);
 
     await expect(
       payouts().getRazorpayPayoutsService().getAccountBalance(),

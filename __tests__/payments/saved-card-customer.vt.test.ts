@@ -11,14 +11,14 @@ const rzp = vi.hoisted(() => ({
   customersCreate: vi.fn(),
   ordersCreate: vi.fn(),
 }));
-vi.mock("razorpay", () =>
-  vi.fn().mockImplementation(function () {
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
     return {
       customers: { create: (...a: unknown[]) => rzp.customersCreate(...a) },
       orders: { create: (...a: unknown[]) => rzp.ordersCreate(...a) },
     };
   }),
-);
+}));
 
 const row: { razorpayCustomerId: string | null } = vi.hoisted(() => ({
   razorpayCustomerId: null,

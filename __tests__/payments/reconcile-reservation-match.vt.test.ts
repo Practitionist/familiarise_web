@@ -137,7 +137,9 @@ vi.mock("../../lib/payments/operations/refund-placeholder", async () => {
   >("../../lib/payments/operations/refund-placeholder");
   return {
     ...actual,
-    retireSupersededPlaceholderTx: (...a: unknown[]) => {
+    retireSupersededPlaceholderTx: (
+      ...a: Parameters<typeof actual.retireSupersededPlaceholderTx>
+    ) => {
       mockRetire(...a);
       return actual.retireSupersededPlaceholderTx(...a);
     },

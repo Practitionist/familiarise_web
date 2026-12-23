@@ -11,7 +11,6 @@
  */
 import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { projectRow } from "../fixtures/prisma-projection";
 
 type Row = Record<string, unknown>;
 const mockAt = vi.hoisted(() => new Date("2026-10-01T10:00:00Z"));

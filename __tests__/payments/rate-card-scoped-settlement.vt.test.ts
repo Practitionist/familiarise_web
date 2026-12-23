@@ -133,7 +133,6 @@ vi.mock("../../lib/prisma", async () => {
   };
 });
 
-import prisma from "@/lib/prisma";
 import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-service";
 
 type CardWhere = {
@@ -246,9 +245,9 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       expertSharePaise: 80_000,
     });
     // The scoped tiers must not even be queried while the flag is off.
-    const wheres = tx.rateCard.findFirst.mock.calls.map(
-      ([args]: [{ where: CardWhere }]) => args.where,
-    );
+    const wheres = (
+      tx.rateCard.findFirst.mock.calls as [{ where: CardWhere }][]
+    ).map(([args]: [{ where: CardWhere }]) => args.where);
     expect(wheres.every((w: CardWhere) => w.planId === null)).toBe(true);
   });
 
@@ -295,9 +294,9 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
 
     await settle();
 
-    const wheres = tx.rateCard.findFirst.mock.calls.map(
-      ([args]: [{ where: CardWhere }]) => args.where,
-    );
+    const wheres = (
+      tx.rateCard.findFirst.mock.calls as [{ where: CardWhere }][]
+    ).map(([args]: [{ where: CardWhere }]) => args.where);
     expect(wheres.some((w: CardWhere) => w.ownerContractId !== undefined)).toBe(
       false,
     );

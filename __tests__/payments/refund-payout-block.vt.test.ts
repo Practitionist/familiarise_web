@@ -136,7 +136,7 @@ type GuardCall = {
 
 /** The guard call that carries a `refunds.some` filter, alone or inside an `OR`. */
 function refundGuardCall(): GuardCall | undefined {
-  return mocks.expertEarnings.findFirst.mock.calls
+  return (mocks.expertEarnings.findFirst.mock.calls as [GuardCall][])
     .map(([arg]: [GuardCall]) => arg)
     .find((arg: GuardCall) => refundClauseOf(arg) !== undefined);
 }
@@ -322,7 +322,11 @@ describe("the guard's predicate is scoped to the earnings in this payout", () =>
   it("scopes the lookup to the earnings already linked to this payout", async () => {
     await processApprovedPayouts();
 
-    const call = mocks.expertEarnings.findFirst.mock.calls.find(
+    const call = (
+      mocks.expertEarnings.findFirst.mock.calls as [
+        { where: { payoutId?: string } },
+      ][]
+    ).find(
       ([arg]: [{ where: { payoutId?: string } }]) =>
         arg.where.payoutId === "po_1",
     );

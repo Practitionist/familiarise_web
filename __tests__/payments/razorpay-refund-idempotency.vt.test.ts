@@ -22,17 +22,19 @@ const rzp = vi.hoisted(() => ({
 }));
 
 vi.mock("razorpay", () => {
-  return vi.fn().mockImplementation(function () {
-    return {
-      orders: {
-        fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
-      },
-      payments: {
-        fetchMultipleRefund: (...a: unknown[]) =>
-          rzp.paymentsFetchMultipleRefund(...a),
-      },
-    };
-  });
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        orders: {
+          fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
+        },
+        payments: {
+          fetchMultipleRefund: (...a: unknown[]) =>
+            rzp.paymentsFetchMultipleRefund(...a),
+        },
+      };
+    }),
+  };
 });
 
 const mockReportSentryError = vi.hoisted(() => vi.fn());

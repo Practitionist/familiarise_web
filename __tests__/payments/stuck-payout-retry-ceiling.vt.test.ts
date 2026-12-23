@@ -24,12 +24,6 @@ import {
   vi,
   type Mock,
 } from "vitest";
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
-import {
-  DISPUTE_GATED_PAYMENT_WHERE,
-  MEMBER_OVERAGE_GATED_PAYMENT_WHERE,
-  REFUND_GATED_PAYMENT_WHERE,
-} from "../../lib/payments/payouts/shared-lifecycle";
 
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
@@ -316,17 +310,18 @@ vi.mock("../../lib/compliance/tds", async () => ({
   )),
   resolveEffectiveTdsRate: vi.fn(async () => 0.001),
 }));
-vi.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: vi.fn(async () => 0),
-  getIndianFinancialYear: async (at?: Date) =>
-    (
-      await vi.importActual<
-        typeof import("../../lib/payments/tax/tds-service")
-      >("../../lib/payments/tax/tds-service")
-    ).getIndianFinancialYear(at),
-  recordTDSDeduction: vi.fn(),
-  recordTdsReversal: vi.fn(),
-}));
+vi.mock("../../lib/payments/tax/tds-service", async () => {
+  // Loaded here because the product asks for the year synchronously.
+  const actual = await vi.importActual<
+    typeof import("../../lib/payments/tax/tds-service")
+  >("../../lib/payments/tax/tds-service");
+  return {
+    getCurrentFYCumulativePayments: vi.fn(async () => 0),
+    getIndianFinancialYear: (at?: Date) => actual.getIndianFinancialYear(at),
+    recordTDSDeduction: vi.fn(),
+    recordTdsReversal: vi.fn(),
+  };
+});
 const listPayouts = vi.hoisted(() => vi.fn());
 const fetchPayout = vi.hoisted(() => vi.fn());
 const createPayout = vi.hoisted(() => vi.fn());
@@ -548,7 +543,7 @@ it("a retry the gateway accepts binds its payout id and stays PROCESSING", async
 
 /** RazorpayX statuses written onto the payout row, as [status, payout id]. */
 const gatewayStatusWrites = () =>
-  (mockDb.$executeRaw as Mock).mock.calls
+  ((mockDb.$executeRaw as Mock).mock.calls as [TemplateStringsArray][])
     .filter(([sql]: [TemplateStringsArray]) =>
       sql.join("").includes('"gatewayStatus"'),
     )
@@ -2113,7 +2108,7 @@ describe("the staging step at the send", () => {
       typeof import("../../lib/payments/tax/tds-service")
     >("../../lib/payments/tax/tds-service");
     expect(mockPayout.tdsFinancialYear).toBe(
-      getIndianFinancialYear(mockPayout.tdsDeductedAt),
+      getIndianFinancialYear(mockPayout.tdsDeductedAt as Date),
     );
   });
 

@@ -239,15 +239,15 @@ describe("dispute reconciliation is a CAS on the status it read", () => {
 });
 
 describe("dispute reconciliation honours the ticker's limit", () => {
-  beforeEach(() =>
+  beforeEach(() => {
     mockGetRazorpayDispute.mockResolvedValue({
       paymentId: "pay_1",
       status: "needs_response",
       evidence: {},
       isChargeRefundable: true,
       dueAt: null,
-    }),
-  );
+    });
+  });
 
   it("polls deadline-window rows first and fills the rest from the stale rotation", async () => {
     findMany.mockImplementationOnce(async () => [row("dp_due")]);

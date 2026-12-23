@@ -78,7 +78,7 @@ const txStub = await vi.hoisted(async () => {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
     },
-    // #1322 — the participant edge is terminalised and the status history
+    // The participant edge is terminalised and the status history
     // appended inside the same cancel transaction.
     appointmentParticipant: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -93,7 +93,7 @@ const txStub = await vi.hoisted(async () => {
       findUnique: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(0),
     },
-    // #1766 — a subscription cancel stamps the undelivered earnings tranches.
+    // A subscription cancel stamps the undelivered earnings tranches.
     expertEarnings: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -124,7 +124,7 @@ const txStub = await vi.hoisted(async () => {
       findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    // #1695 — the cancel POST reads the refund context on the tx client, under
+    // The cancel POST reads the refund context on the tx client, under
     // the lock and before the CAS; the preview GET keeps the global read.
     appointment: {
       findFirst: async (...a: unknown[]) =>
@@ -230,7 +230,6 @@ import {
   CancelRefundPreviewSchema,
   type CancelRefundPreview,
 } from "@/schemas/appointments";
-import { createMockRevocationRetryTable } from "../fixtures/stream-mocks.vt";
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
@@ -850,7 +849,7 @@ describe("a consultation whose only session was voided and is not settled", () =
 });
 
 const prismaOccurrences = (
-  (await import("../../lib/prisma")).default as {
+  (await import("../../lib/prisma")).default as unknown as {
     appointmentOccurrence: { findMany: Mock };
   }
 ).appointmentOccurrence;
@@ -1045,7 +1044,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
   });
 });
 
-const prismaMock = (await import("../../lib/prisma")).default as {
+const prismaMock = (await import("../../lib/prisma")).default as unknown as {
   orgMembership: { findUnique: Mock; count: Mock };
 };
 
@@ -1176,7 +1175,7 @@ describe("the cancel owns the refund it drives", () => {
       (await import("../../lib/enterprise/system-events")) as unknown as {
         recordSystemEvent: Mock;
       };
-    const standing = (await import("../../lib/prisma")).default as {
+    const standing = (await import("../../lib/prisma")).default as unknown as {
       systemEvent: { findFirst: Mock };
     };
     txStub.payment.updateMany.mockResolvedValue({ count: 0 });

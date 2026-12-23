@@ -37,21 +37,23 @@ const rzp = vi.hoisted(() => ({
 }));
 
 vi.mock("razorpay", () => {
-  return vi.fn().mockImplementation(function () {
-    return {
-      orders: {
-        fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
-        fetch: (...a: unknown[]) => rzp.ordersFetch(...a),
-        create: (...a: unknown[]) => rzp.ordersCreate(...a),
-      },
-      payments: {
-        refund: (...a: unknown[]) => rzp.paymentsRefund(...a),
-        fetchMultipleRefund: (...a: unknown[]) =>
-          rzp.paymentsFetchMultipleRefund(...a),
-      },
-      refunds: { fetch: (...a: unknown[]) => rzp.refundsFetch(...a) },
-    };
-  });
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        orders: {
+          fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
+          fetch: (...a: unknown[]) => rzp.ordersFetch(...a),
+          create: (...a: unknown[]) => rzp.ordersCreate(...a),
+        },
+        payments: {
+          refund: (...a: unknown[]) => rzp.paymentsRefund(...a),
+          fetchMultipleRefund: (...a: unknown[]) =>
+            rzp.paymentsFetchMultipleRefund(...a),
+        },
+        refunds: { fetch: (...a: unknown[]) => rzp.refundsFetch(...a) },
+      };
+    }),
+  };
 });
 vi.mock("../../lib/observability/report", async () => ({
   ...(await vi.importActual<typeof import("../../lib/observability/report")>(

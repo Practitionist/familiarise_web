@@ -145,7 +145,7 @@ describe("two drives racing one clamped marker", () => {
         RefundValidationError as unknown as new (m: string, c: string) => Error
       )("key reused", "IDEMPOTENCY_KEY_REUSED"),
     );
-    const prisma = (await import("@/lib/prisma")).default as {
+    const prisma = (await import("@/lib/prisma")).default as unknown as {
       payment: { updateMany: Mock };
     };
     prisma.payment.updateMany.mockClear();

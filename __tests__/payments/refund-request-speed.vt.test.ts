@@ -10,8 +10,8 @@ process.env.RAZORPAY_KEY_ID = "rzp_test_speed";
 process.env.RAZORPAY_SECRET = "rzp_test_speed_secret";
 
 const rzp = vi.hoisted(() => ({ fetchMultipleRefund: vi.fn() }));
-vi.mock("razorpay", () =>
-  vi.fn().mockImplementation(function () {
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
     return {
       payments: {
         fetchMultipleRefund: (...a: unknown[]) => rzp.fetchMultipleRefund(...a),
@@ -19,9 +19,9 @@ vi.mock("razorpay", () =>
       orders: {},
     };
   }),
-);
+}));
 // No Redis in this suite: the SDK circuit breaker falls back to a pass-through.
-vi.mock("@/lib/redis", () => ({}));
+vi.mock("@/lib/redis", () => ({ createCircuitBreaker: undefined }));
 vi.mock("@/lib/observability/report", () => ({
   reportSentryError: vi.fn(),
 }));

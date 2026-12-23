@@ -110,20 +110,15 @@ const undiciFetch = vi.hoisted(() =>
     };
   }),
 );
-vi.mock(
-  "undici",
-  () => ({
-    ProxyAgent: class {
-      constructor(url: string) {
-        proxyAgents.push(url);
-      }
-    },
-    fetch: (url: string, init: Row) => undiciFetch(url, init),
-  }),
-  { virtual: true },
-);
+vi.mock("undici", () => ({
+  ProxyAgent: class {
+    constructor(url: string) {
+      proxyAgents.push(url);
+    }
+  },
+  fetch: (url: string, init: Row) => undiciFetch(url, init),
+}));
 
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   createPayoutBatch,
   handlePayoutWebhook,

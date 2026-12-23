@@ -403,7 +403,9 @@ import {
   applyErrorBudget,
   resetSentryBudgetState,
 } from "../../sentry.shared.config";
-import { memTable } from "../fixtures/mem-db.vt";
+// The mocked modules, read as synchronously as the tests read them.
+import * as reportModule from "../../lib/observability/report";
+import * as refundModule from "../../lib/payments/operations/refund";
 import { notifyFailedRefunds } from "../../scripts/refunds/reconcile-pending-refunds";
 
 /** The front door: one Refund per key, and a drive only while its marker holds. */
@@ -418,10 +420,9 @@ function settles() {
       const row = mockRows.get(input.paymentId)!;
       const held = input.owedMarker;
       if (held) {
-        const { RefundValidationError } =
-          (await import("../../lib/payments/operations/refund")) as unknown as {
-            RefundValidationError: new (message: string, code: string) => Error;
-          };
+        const { RefundValidationError } = refundModule as unknown as {
+          RefundValidationError: new (message: string, code: string) => Error;
+        };
         if (row.refundOwedKey !== held.key)
           throw new RefundValidationError("gone", "OWED_MARKER_SETTLED");
         if (row.refundOwedPaise !== held.amountPaise)
@@ -513,14 +514,13 @@ describe("driveRefundOwed", () => {
     seat("p1", 10_000);
     const owed = marker("p1", 5_000);
     mockRows.get("p1")!.refundOwedAttempts = 2;
-    const { RefundGatewayError } =
-      (await import("../../lib/payments/operations/refund")) as unknown as {
-        RefundGatewayError: new (
-          message: string,
-          gatewayCode?: string,
-          refundRowId?: string,
-        ) => Error;
-      };
+    const { RefundGatewayError } = refundModule as unknown as {
+      RefundGatewayError: new (
+        message: string,
+        gatewayCode?: string,
+        refundRowId?: string,
+      ) => Error;
+    };
     mockRefundBookingPayment.mockImplementationOnce(
       async (input: { paymentId: string; dedupeKey: string }) => {
         mockRefunds.push({
@@ -601,14 +601,10 @@ describe("a drive whose own refund is still PENDING", () => {
 
 describe("a drive's own refund confirmed FAILED", () => {
   /** The front door reserves under the key; `failNow` fails it in-flight, as a refusal does. */
-  async function reservesThenThrows(failNow: boolean) {
-    const { RefundGatewayError } =
-      (await import("../../lib/payments/operations/refund")) as unknown as {
-        RefundGatewayError: new (
-          message: string,
-          gatewayCode?: string,
-        ) => Error;
-      };
+  function reservesThenThrows(failNow: boolean) {
+    const { RefundGatewayError } = refundModule as unknown as {
+      RefundGatewayError: new (message: string, gatewayCode?: string) => Error;
+    };
     mockRefundBookingPayment.mockImplementationOnce(
       async (input: { paymentId: string; dedupeKey: string }) => {
         const row: RefundRow = {
@@ -895,10 +891,9 @@ describe("whole-event refunds", () => {
 
   it("a seat whose owed refund changed mid-drive is not reported as waiting for a dispute", async () => {
     seat("c1", 1_000);
-    const { RefundValidationError } =
-      (await import("../../lib/payments/operations/refund")) as unknown as {
-        RefundValidationError: new (message: string, code: string) => Error;
-      };
+    const { RefundValidationError } = refundModule as unknown as {
+      RefundValidationError: new (message: string, code: string) => Error;
+    };
     mockRefundBookingPayment.mockImplementationOnce(async () => {
       throw new RefundValidationError("changed", "OWED_MARKER_CHANGED");
     });
@@ -1038,10 +1033,9 @@ describe("whole-event refunds", () => {
       disputed: false,
       bankReturnedPaise: 8_000,
     });
-    const { RefundValidationError } =
-      (await import("../../lib/payments/operations/refund")) as unknown as {
-        RefundValidationError: new (message: string, code: string) => Error;
-      };
+    const { RefundValidationError } = refundModule as unknown as {
+      RefundValidationError: new (message: string, code: string) => Error;
+    };
     mockRefundBookingPayment.mockRejectedValue(
       new RefundValidationError("charged back", "ALREADY_FULLY_REFUNDED"),
     );
@@ -1073,11 +1067,10 @@ function failsOnce(status: "FAILED" | "PENDING") {
 }
 
 /** Each drive writes one FAILED refund row, as the front door does on a definitive refusal. */
-async function gatewayFails(gatewayCode: string | undefined) {
-  const { RefundGatewayError } =
-    (await import("../../lib/payments/operations/refund")) as unknown as {
-      RefundGatewayError: new (message: string, gatewayCode?: string) => Error;
-    };
+function gatewayFails(gatewayCode: string | undefined) {
+  const { RefundGatewayError } = refundModule as unknown as {
+    RefundGatewayError: new (message: string, gatewayCode?: string) => Error;
+  };
   mockRefundBookingPayment.mockImplementation(
     async (input: { paymentId: string; dedupeKey: string }) => {
       mockRefunds.push({
@@ -1313,8 +1306,8 @@ describe("a hand refund during the backoff", () => {
 });
 
 describe("retry-auto-refunds: the owed cohort", () => {
-  const report = async () =>
-    (await import("../../lib/observability/report")) as unknown as {
+  const report = () =>
+    reportModule as unknown as {
       reportSentryError: Mock;
       reportSentryMessage: Mock;
       reportSentryMessageDelivered: Mock;
@@ -1387,7 +1380,7 @@ describe("retry-auto-refunds: the owed cohort", () => {
 
   describe("a cancelled plan's marker that finds nothing left to refund", () => {
     /** The bank already returned the whole price, so the drive only clears the marker. */
-    const emptied = async (status: string) => {
+    const emptied = (status: string) => {
       Object.assign(seat("m1", 8_000), {
         refundOwedKey: "cancel:appt-1:m1",
         refundOwedReason: "mentorship cancelled",
@@ -1395,10 +1388,9 @@ describe("retry-auto-refunds: the owed cohort", () => {
         bankReturnedPaise: 8_000,
         appointment: { mentorship: { status } },
       });
-      const { RefundValidationError } =
-        (await import("../../lib/payments/operations/refund")) as unknown as {
-          RefundValidationError: new (message: string, code: string) => Error;
-        };
+      const { RefundValidationError } = refundModule as unknown as {
+        RefundValidationError: new (message: string, code: string) => Error;
+      };
       mockRefundBookingPayment.mockRejectedValueOnce(
         new RefundValidationError("nothing left", "ALREADY_FULLY_REFUNDED"),
       );
@@ -1497,12 +1489,11 @@ async function settleFigure(paymentId: string, figurePaise: number) {
   await makeOwedRefundDue(mockDb as never, paymentId);
 }
 
-describe("an owed refund on a payment whose dispute closed with no figure: 800,000 seat, 600,000 owed", async () => {
+describe("an owed refund on a payment whose dispute closed with no figure: 800,000 seat, 600,000 owed", () => {
   const HOUR = 60 * 60_000;
-  const { RefundValidationError } =
-    (await import("../../lib/payments/operations/refund")) as unknown as {
-      RefundValidationError: new (message: string, code: string) => Error;
-    };
+  const { RefundValidationError } = refundModule as unknown as {
+    RefundValidationError: new (message: string, code: string) => Error;
+  };
   const waiting = () => {
     seat("d1", 800_000).awaitsFigure = true;
     return marker("d1", 600_000);

@@ -96,21 +96,37 @@ function captureThrow(fn: () => unknown): { message: string; code?: string } {
 }
 
 // Relative paths on purpose: resetModules needs a fresh registry entry per test.
-const requireCoreModule = async () =>
+const loadCoreModule = async () =>
   await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
     "../../lib/payments/core/razorpay",
   );
-const requirePayoutsFactory = async () =>
+const loadPayoutsFactory = async () =>
   await vi.importActual<
     typeof import("../../lib/payments/payouts/razorpay-payouts")
   >("../../lib/payments/payouts/razorpay-payouts");
 
+/**
+ * A module load is asynchronous here and the assertions call it synchronously: this loads now and
+ * answers with a stand-in that returns the module, or throws what loading it threw.
+ */
+async function loaded<T>(load: () => Promise<T>): Promise<() => T> {
+  try {
+    const loadedModule = await load();
+    return () => loadedModule;
+  } catch (error) {
+    return () => {
+      throw error;
+    };
+  }
+}
+
 describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
-  it("prod posture + rzp_test_ key → throws at init, naming RAZORPAY_KEY_ID and the fix", () => {
+  it("prod posture + rzp_test_ key → throws at init, naming RAZORPAY_KEY_ID and the fix", async () => {
     setNodeEnvForGuard("production");
     process.env.RAZORPAY_KEY_ID = "rzp_test_wrongposture";
     process.env.RAZORPAY_SECRET = "some_secret";
 
+    const requireCoreModule = await loaded(loadCoreModule);
     const thrown = captureThrow(() => requireCoreModule());
 
     expect(thrown.message).toMatch(/RAZORPAY_KEY_ID/);
@@ -119,13 +135,14 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
     expect(thrown.code).toBe("RAZORPAY_TEST_KEY_IN_PRODUCTION");
   });
 
-  it("prod posture + rzp_test_ key + RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true → boots with a loud error log (pre-launch opt-out)", () => {
+  it("prod posture + rzp_test_ key + RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true → boots with a loud error log (pre-launch opt-out)", async () => {
     setNodeEnvForGuard("production");
     process.env.RAZORPAY_KEY_ID = "rzp_test_optout";
     process.env.RAZORPAY_SECRET = "some_secret";
     process.env.RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION = "true";
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
+      const requireCoreModule = await loaded(loadCoreModule);
       expect(() => requireCoreModule()).not.toThrow();
       expect(spy).toHaveBeenCalledWith(
         expect.stringMatching(/RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION=true/),
@@ -146,24 +163,27 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
     await expect(
       import("../../lib/payments/operations/booking-refund"),
     ).resolves.toBeDefined();
+    const requireCoreModule = await loaded(loadCoreModule);
     expect(() => requireCoreModule()).toThrow();
   });
 
-  it("dev posture + rzp_test_ key → initializes fine (test keys are legitimate there)", () => {
+  it("dev posture + rzp_test_ key → initializes fine (test keys are legitimate there)", async () => {
     setNodeEnvForGuard("development");
     process.env.RAZORPAY_KEY_ID = "rzp_test_legit_in_dev";
     process.env.RAZORPAY_SECRET = "some_secret";
 
+    const requireCoreModule = await loaded(loadCoreModule);
     const mod = requireCoreModule();
 
     expect(mod.getRazorpayClient()).not.toBeNull();
   });
 
-  it("next build phase + prod posture + rzp_test_ key → initializes fine (builds move no money)", () => {
+  it("next build phase + prod posture + rzp_test_ key → initializes fine (builds move no money)", async () => {
     setNodeEnvForGuard("production");
     process.env.NEXT_PHASE = "phase-production-build";
     process.env.RAZORPAY_KEY_ID = "rzp_test_buildkey";
     process.env.RAZORPAY_SECRET = "testsecret";
+    const requireCoreModule = await loaded(loadCoreModule);
     expect(() => requireCoreModule()).not.toThrow();
   });
 
@@ -179,9 +199,11 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
         reportSentryMessage: vi.fn(),
       }));
 
+      const requireCoreModule = await loaded(loadCoreModule);
       expect(() => requireCoreModule()).not.toThrow();
       expect(report).not.toHaveBeenCalled();
 
+      const requirePayoutsFactory = await loaded(loadPayoutsFactory);
       const { RazorpayPayoutsService } = requirePayoutsFactory();
       await expect(
         new RazorpayPayoutsService({
@@ -190,15 +212,16 @@ describe("core checkout/refund client (lib/payments/core/razorpay.ts)", () => {
           accountNumber: "acc",
         }).fetchPayout("pout_1"),
       ).rejects.toMatchObject({ code: "RAZORPAYX_EGRESS_NOT_CONFIGURED" });
-      vi.dontMock("../../lib/observability/report");
+      vi.doUnmock("../../lib/observability/report");
     },
   );
 
-  it("production + rzp_live_ key → initializes fine (the guard only fires on test keys)", () => {
+  it("production + rzp_live_ key → initializes fine (the guard only fires on test keys)", async () => {
     setNodeEnvForGuard("production");
     process.env.RAZORPAY_KEY_ID = "rzp_live_realkeyid";
     process.env.RAZORPAY_SECRET = "some_secret";
 
+    const requireCoreModule = await loaded(loadCoreModule);
     const mod = requireCoreModule();
 
     expect(mod.getRazorpayClient()).not.toBeNull();
@@ -215,10 +238,11 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc_number";
   }
 
-  it("ENABLE_LIVE_PAYOUTS=true + direct RAZORPAYX test key → throws at factory init", () => {
+  it("ENABLE_LIVE_PAYOUTS=true + direct RAZORPAYX test key → throws at factory init", async () => {
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     seedPayoutCreds("rzp_test_xdirect");
 
+    const requirePayoutsFactory = await loaded(loadPayoutsFactory);
     const thrown = captureThrow(() =>
       requirePayoutsFactory().getRazorpayPayoutsService(),
     );
@@ -228,10 +252,11 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     expect(thrown.code).toBe("RAZORPAYX_TEST_KEYS_IN_LIVE_MODE");
   });
 
-  it("ENABLE_LIVE_PAYOUTS=true never falls back to the collection key, test or live", () => {
+  it("ENABLE_LIVE_PAYOUTS=true never falls back to the collection key, test or live", async () => {
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     seedPayoutCreds("fallback");
 
+    const requirePayoutsFactory = await loaded(loadPayoutsFactory);
     const thrown = captureThrow(() =>
       requirePayoutsFactory().getRazorpayPayoutsService(),
     );
@@ -240,16 +265,17 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     expect(thrown.code).toBe("RAZORPAYX_LIVE_SETTINGS_MISSING");
   });
 
-  it("flag off + test key → constructs fine (dev/preview/sandbox-smoke posture)", () => {
+  it("flag off + test key → constructs fine (dev/preview/sandbox-smoke posture)", async () => {
     delete process.env.ENABLE_LIVE_PAYOUTS;
     seedPayoutCreds("rzp_test_xflagoff");
 
+    const requirePayoutsFactory = await loaded(loadPayoutsFactory);
     const { getRazorpayPayoutsService } = requirePayoutsFactory();
 
     expect(getRazorpayPayoutsService().isConfigured()).toBe(true);
   });
 
-  it("production NODE_ENV alone does NOT fire the X guard while live payouts stay frozen", () => {
+  it("production NODE_ENV alone does NOT fire the X guard while live payouts stay frozen", async () => {
     // Chosen semantics: the disbursement freeze is what makes test keys safe.
     // With ENABLE_LIVE_PAYOUTS=false no money moves via X even in production,
     // so prod-under-freeze with sandbox keys keeps working until go-live.
@@ -257,12 +283,13 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     delete process.env.ENABLE_LIVE_PAYOUTS;
     seedPayoutCreds("rzp_test_xprodfrozen");
 
+    const requirePayoutsFactory = await loaded(loadPayoutsFactory);
     const { getRazorpayPayoutsService } = requirePayoutsFactory();
 
     expect(getRazorpayPayoutsService().isConfigured()).toBe(true);
   });
 
-  it("next build phase + live flag + test key → constructs fine (builds move no money)", () => {
+  it("next build phase + live flag + test key → constructs fine (builds move no money)", async () => {
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     process.env.NEXT_PHASE = "phase-production-build";
     process.env.RAZORPAYX_KEY_ID = "rzp_test_buildx";
@@ -271,16 +298,18 @@ describe("RazorpayX payouts client (lib/payments/payouts/razorpay-payouts.ts)", 
     // unrelated config throw) is what's under test.
     process.env.RAZORPAYX_KEY_SECRET = "xsecret";
     process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc_1";
+    const requirePayoutsFactory = await loaded(loadPayoutsFactory);
     const mod = requirePayoutsFactory();
     expect(() => mod.getRazorpayPayoutsService()).not.toThrow();
   });
 
-  it("isRazorpayPayoutsConfigured rethrows the guard instead of reading as 'not configured'", () => {
+  it("isRazorpayPayoutsConfigured rethrows the guard instead of reading as 'not configured'", async () => {
     // balance-preflight fails OPEN on a plain false — a swallowed guard there
     // would wave a live batch through on test keys. It must propagate.
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     seedPayoutCreds("rzp_test_xpreflight");
 
+    const requirePayoutsFactory = await loaded(loadPayoutsFactory);
     const { isRazorpayPayoutsConfigured } = requirePayoutsFactory();
     const thrown = captureThrow(() => isRazorpayPayoutsConfigured());
 

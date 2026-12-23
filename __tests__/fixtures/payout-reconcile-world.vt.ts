@@ -12,7 +12,7 @@ export function stubGatewayFetch(response: object): void {
 }
 
 /** Sets the RazorpayX credentials and returns the fingerprint of the debit account configured now, which a payout sent under it carries. */
-export async function configureDebitAccount(): string {
+export async function configureDebitAccount(): Promise<string | null> {
   process.env.RAZORPAY_KEY_ID = "k";
   process.env.RAZORPAY_SECRET = "s";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";

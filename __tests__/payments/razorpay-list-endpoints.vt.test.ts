@@ -19,15 +19,17 @@ const rzp = vi.hoisted(() => ({
 }));
 
 vi.mock("razorpay", () => {
-  return vi.fn().mockImplementation(function () {
-    return {
-      refunds: {
-        all: (...a: unknown[]) => rzp.refundsAll(...a),
-        fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
-      },
-      disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
-    };
-  });
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        refunds: {
+          all: (...a: unknown[]) => rzp.refundsAll(...a),
+          fetch: (...a: unknown[]) => rzp.refundsFetch(...a),
+        },
+        disputes: { all: (...a: unknown[]) => rzp.disputesAll(...a) },
+      };
+    }),
+  };
 });
 
 import {
