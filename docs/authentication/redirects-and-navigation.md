@@ -61,6 +61,10 @@ calls `router.replace` once:
 | Not onboarded                             | `/form/onboarding?callbackUrl=…` |
 | On the verify page, `emailVerified` false | Stay and show the code form      |
 
+`returnTo` is separate from `callbackUrl`: it is the way back for a visitor who
+picked a 1:1 time and has not signed in. Sign-in and sign-up pass it to each other
+(`authHref`) and never redirect to it.
+
 Compute `callbackUrl` during render (never in delayed state): a target that
 changes between two renders fires two navigations and flashes the first one.
 

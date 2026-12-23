@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "private": true,
   "scripts": {
+    "blog:diagrams": "tsx scripts/blog/diagrams.mts",
+    "help:generate": "tsx scripts/help/generate.mts",
     "build": "npm run cron:coverage && npm run db:generate && next build --turbopack",
     "build:analyze": "npm run db:generate && ANALYZE=true next build",
     "db:generate": "prisma generate",
@@ -28,7 +30,6 @@
     "format:write": "prettier --write .",
     "lint": "eslint .",
     "lint:fix": "eslint --fix .",
-    "knip": "npx --yes knip@5.88.1 --no-exit-code",
     "postinstall": "prisma generate",
     "scripts:analyze": "npm run build:analyze && npx tsx scripts/utils/analyze-bundle.ts",
     "scripts:test-bucket": "npx tsx tests/typescript/test-bucket-creation.ts",
@@ -48,6 +49,7 @@
     "@better-auth/passkey": "1.7.30",
     "@better-auth/sso": "1.7.30",
     "@hookform/resolvers": "^5.9.1",
+    "@mdx-js/mdx": "^3.1.1",
     "@novu/api": "^3.19.1",
     "@novu/nextjs": "^3.19.2",
     "@opentelemetry/api": "^1.10.0",
@@ -104,6 +106,7 @@
     "react-markdown": "^10.1.0",
     "recharts": "^2.15.4",
     "rehype-sanitize": "^6.0.0",
+    "remark-gfm": "^4.0.1",
     "resend": "^6.35.0",
     "server-only": "^0.0.1",
     "sharp": "^0.35.5",
@@ -112,6 +115,7 @@
     "tailwind-merge": "^3.7.0",
     "undici": "8.12.3",
     "use-debounce": "^10.1.1",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -119,6 +123,7 @@
     "@faker-js/faker": "^10.6.0",
     "@next/bundle-analyzer": "^15.5.28",
     "@next/eslint-plugin-next": "^15.5.27",
+    "@playwright/test": "1.63.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "16.3.3",

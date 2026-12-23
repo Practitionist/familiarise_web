@@ -192,6 +192,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp1",
       amountPaise: 12000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 12000,
       paymentAmountPaise: 12000,
     });
 
@@ -234,6 +236,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp_mix",
       amountPaise: 10000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 10000,
       paymentAmountPaise: 10000,
     });
 
@@ -261,6 +265,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp2",
       amountPaise: 3333,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 3333,
       paymentAmountPaise: 10000,
     });
 
@@ -286,6 +292,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp3",
       amountPaise: 1000,
       reversedBeforePaise: 4000,
+      sharesBeforePaise: 4000,
+      sharesAfterPaise: 5000,
       paymentAmountPaise: 5000,
     });
 
@@ -310,6 +318,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp_old",
       amountPaise: 11800,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 11800,
       paymentAmountPaise: 11800,
     });
 
@@ -331,6 +341,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp4",
       amountPaise: 1000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 1000,
       paymentAmountPaise: 1000,
     });
 
@@ -345,6 +357,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp5",
       amountPaise: 1000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 1000,
       paymentAmountPaise: 1000,
     });
 

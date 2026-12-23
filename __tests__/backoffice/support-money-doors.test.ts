@@ -608,6 +608,21 @@ describe("a staff refund's reservation on each exit of its door", () => {
     expect(mockLocks.size).toBe(0);
   });
 
+  it("a support refund that must send refused goodwill first releases its reservation and lock", async () => {
+    const { RefundValidationError } =
+      await import("../../lib/payments/operations/refund");
+    mockPerformCaseAction.mockRejectedValueOnce(
+      new RefundValidationError("Refund that first.", "GOODWILL_OWED_FIRST"),
+    );
+    expect((await reviewRefund()).status).toBe(409);
+    expect(auditAfter()).toMatchObject({
+      status: "FAILED",
+      code: "GOODWILL_OWED_FIRST",
+      reservedPaise: 0,
+    });
+    expect(mockLocks.size).toBe(0);
+  });
+
   it.each([
     [
       "support refund",

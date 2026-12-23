@@ -101,6 +101,7 @@ vi.mock("../../lib/prisma", () => {
       },
       planMaterial: none,
       profileVerificationDocument: none,
+      blogSubmissionFile: none,
       certification: none,
       expertProfile: none,
       classPlan: none,
@@ -190,6 +191,10 @@ it("deletes what a row records as deleted, and an erased person's files, from a 
     "plans/y.pdf",
   ]);
   seed("support-attachments", ["support-cases/c/dead"]);
+  seed("blog-submissions", [
+    `articles/${userId}/a.md`,
+    "articles/0190a000-0000-7000-8000-000000000006/b.md",
+  ]);
   mockDead.add("appointments/a/dead.pdf").add("support-cases/c/dead");
   mockErased.add(userId);
 
@@ -201,7 +206,9 @@ it("deletes what a row records as deleted, and an erased person's files, from a 
     `verification/${userId}/v.pdf`,
   ]);
   expect(removed("support-attachments")).toEqual(["support-cases/c/dead"]);
+  expect(removed("blog-submissions")).toEqual([`articles/${userId}/a.md`]);
   expect(result.privateBucketsRefused).toEqual([
     "documents: 2 of the 2 old files would be deleted",
+    "blog-submissions: 1 of the 1 old files would be deleted",
   ]);
 });

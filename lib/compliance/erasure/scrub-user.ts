@@ -361,6 +361,8 @@ export type HostedBookings = ActiveAppointmentsResult & {
     sessionsUnderWay: number;
     /** Ended webinar or class sessions they host or co-host whose attendance the outcome sweep has not classified. */
     sessionsAwaitingOutcome: number;
+    /** Free extra sessions they host or co-host that have not been closed, whatever their class or mentorship has become. */
+    extraSessions: number;
   };
 };
 
@@ -393,55 +395,78 @@ export async function hostedBookingsForUser(
   const hostsOrCoHosts = {
     OR: [{ expertProfileId: profile.id }, acceptedCoHost],
   };
-  const [open, sessionsUnderWay, sessionsAwaitingOutcome] = await Promise.all([
-    checkActiveAppointments(profile.id, db, "removal", now),
-    // The removal rule counts a hosted webinar while `startsAt >= now` and a
-    // co-hosted session while `startsAt > now`. Each arm here starts where that
-    // one stops, on the same `now`, and runs until the session ends.
-    db.appointmentOccurrence.count({
-      where: {
-        ...LIVE_SLOT_WHERE,
-        endsAt: { gt: now },
-        OR: [
-          {
-            startsAt: { lt: now },
-            appointment: {
-              deletedAt: null,
-              webinar: { webinarPlan: { expertProfileId: profile.id } },
-            },
-          },
-          {
-            startsAt: { lte: now },
-            appointment: {
-              deletedAt: null,
-              OR: [
-                { webinar: { webinarPlan: acceptedCoHost } },
-                { class: { classPlan: acceptedCoHost } },
-              ],
-            },
-          },
-        ],
-      },
-    }),
-    // Classified means moved off SCHEDULED by the outcome sweep, about an hour after the end; until
-    // then the verdict reads the hosts' presence, which the scrub would take their id off.
-    db.appointmentOccurrence.count({
-      where: {
-        deletedAt: null,
-        isTentative: false,
-        completionStatus: "SCHEDULED",
-        endsAt: { lte: now },
-        appointment: {
-          deletedAt: null,
+  const [open, sessionsUnderWay, sessionsAwaitingOutcome, extraSessions] =
+    await Promise.all([
+      checkActiveAppointments(profile.id, db, "removal", now),
+      // The removal rule counts a hosted webinar while `startsAt >= now` and a
+      // co-hosted session while `startsAt > now`. Each arm here starts where that
+      // one stops, on the same `now`, and runs until the session ends.
+      db.appointmentOccurrence.count({
+        where: {
+          ...LIVE_SLOT_WHERE,
+          endsAt: { gt: now },
           OR: [
-            { webinar: { webinarPlan: hostsOrCoHosts } },
-            { class: { classPlan: hostsOrCoHosts } },
+            {
+              startsAt: { lt: now },
+              appointment: {
+                deletedAt: null,
+                webinar: { webinarPlan: { expertProfileId: profile.id } },
+              },
+            },
+            {
+              startsAt: { lte: now },
+              appointment: {
+                deletedAt: null,
+                OR: [
+                  { webinar: { webinarPlan: acceptedCoHost } },
+                  { class: { classPlan: acceptedCoHost } },
+                ],
+              },
+            },
           ],
         },
-      },
-    }),
-  ]);
-  const held = sessionsUnderWay + sessionsAwaitingOutcome;
+      }),
+      // Classified means moved off SCHEDULED by the outcome sweep, about an hour after the end; until
+      // then the verdict reads the hosts' presence, which the scrub would take their id off.
+      db.appointmentOccurrence.count({
+        where: {
+          deletedAt: null,
+          isTentative: false,
+          completionStatus: "SCHEDULED",
+          endsAt: { lte: now },
+          appointment: {
+            deletedAt: null,
+            OR: [
+              { webinar: { webinarPlan: hostsOrCoHosts } },
+              { class: { classPlan: hostsOrCoHosts } },
+            ],
+          },
+        },
+      }),
+      db.appointmentOccurrence.count({
+        where: {
+          deletedAt: null,
+          isTentative: false,
+          completionStatus: "SCHEDULED",
+          appointment: {
+            deletedAt: null,
+            extraOf: {
+              is: {
+                OR: [
+                  { class: { classPlan: hostsOrCoHosts } },
+                  {
+                    mentorship: {
+                      mentorshipPlan: { expertProfileId: profile.id },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    ]);
+  const held = sessionsUnderWay + sessionsAwaitingOutcome + extraSessions;
   const details = [
     open.details,
     sessionPhrase(sessionsUnderWay, "under way"),
@@ -449,11 +474,19 @@ export async function hostedBookingsForUser(
       sessionsAwaitingOutcome,
       "ended and awaiting the attendance check",
     ),
+    extraSessions > 0
+      ? `${extraSessions} extra ${extraSessions === 1 ? "session" : "sessions"} not finished`
+      : null,
   ];
   return {
     hasActive: open.hasActive || held > 0,
     total: open.total + held,
-    breakdown: { ...open.breakdown, sessionsUnderWay, sessionsAwaitingOutcome },
+    breakdown: {
+      ...open.breakdown,
+      sessionsUnderWay,
+      sessionsAwaitingOutcome,
+      extraSessions,
+    },
     details: details.filter(Boolean).join(", ") || undefined,
   };
 }
@@ -1719,6 +1752,11 @@ export async function scrubUser(
 
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
+
+  // A learner whose class is over may still have an extra session of it, whose room follows the account.
+  const { revokeAccountSeatRooms } =
+    await import("@/lib/stream/access-revocation");
+  await revokeAccountSeatRooms(userId);
 
   // Stream revocation is best-effort after commit; the rows are REMOVED either
   // way, and each attempt settles its outbox row SENT, or RETRY for the sweep.

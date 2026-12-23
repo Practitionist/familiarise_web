@@ -243,7 +243,7 @@ export async function PATCH(
             requestId: subscription.id,
             consulteeName: subscription.requestedBy.user.name ?? "A consultee",
             planTitle: subscription.mentorshipPlan.title,
-            appointmentType: "Subscription",
+            appointmentType: "mentorship",
             dashboardUrl,
           };
           const transactionId = deriveTransactionId(
@@ -289,7 +289,7 @@ export async function PATCH(
               consulteeName:
                 subscription.requestedBy.user.name ?? "A consultee",
               planTitle: subscription.mentorshipPlan.title,
-              appointmentType: "Subscription",
+              appointmentType: "mentorship",
               reviewUrl: dashboardUrl,
             }).catch(() => [])
           : [];

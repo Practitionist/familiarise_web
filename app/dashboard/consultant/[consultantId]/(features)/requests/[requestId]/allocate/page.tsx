@@ -334,6 +334,7 @@ export default async function AllocateSlotsPage({
           schedulingTimezone: request.schedulingTimezone,
           allowedStart: request.allowedStart,
           allowedEnd: request.allowedEnd,
+          entitlement: request.entitlement,
           hasReleasedSlots: request.hasReleasedSlots,
           slots: request.slots,
         }}

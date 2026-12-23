@@ -7,6 +7,12 @@ export type SendFailureKind =
   /** The outbox row could not be written; the message went send-first. */
   | "stage_failed";
 
+/** A send Resend refused as a different request under a key it already holds; staff review it. */
+export const IDEMPOTENCY_MISMATCH_FINGERPRINT: [string, string] = [
+  "email-idempotency-mismatch",
+  "invalid_idempotent_request",
+];
+
 /** Why one inline send failed; the caller reports, `attempt()` never does. */
 export interface SendFailure {
   kind: SendFailureKind;
@@ -31,6 +37,7 @@ function rank(failure: SendFailure): number | null {
   const { kind } = failure;
   if (kind === "not_configured") return 0;
   if (terminalReason(kind)) return 1;
+  if (kind === "idempotency_mismatch") return 4;
   if (kind === "stage_failed") return 5;
   if (!failure.stopAlert) return null;
   if (kind === "quota_monthly") return 2;
@@ -41,6 +48,8 @@ function rank(failure: SendFailure): number | null {
 function fingerprintOf(kind: SendFailureKind): [string, string] {
   const reason = terminalReason(kind);
   if (reason) return ["email-send-terminal", reason];
+  if (kind === "idempotency_mismatch")
+    return [...IDEMPOTENCY_MISMATCH_FINGERPRINT];
   if (kind === "quota_daily") return ["email-quota", "daily"];
   if (kind === "quota_monthly") return ["email-quota", "monthly"];
   if (kind === "stage_failed") return ["email-stage-failed", "outbox"];

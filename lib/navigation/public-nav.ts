@@ -13,6 +13,8 @@ import {
   FileText,
   BookOpen,
   Wallet,
+  LifeBuoy,
+  Newspaper,
 } from "lucide-react";
 import { domainPath } from "@/lib/explore/domain-slug";
 
@@ -206,6 +208,26 @@ const BUSINESS_COLUMNS: NavColumn[] = [
   },
 ];
 
+const RESOURCES_COLUMNS: NavColumn[] = [
+  {
+    heading: "Resources",
+    items: [
+      {
+        label: "Blog",
+        href: "/blog",
+        description: "Practical articles for learners and experts",
+        icon: Newspaper,
+      },
+      {
+        label: "Help Center",
+        href: "/support",
+        description: "Answers on bookings, payments and sessions",
+        icon: LifeBuoy,
+      },
+    ],
+  },
+];
+
 export const NAV_GROUPS: NavDropdownGroup[] = [
   {
     label: "Explore",
@@ -216,6 +238,7 @@ export const NAV_GROUPS: NavDropdownGroup[] = [
   },
   { label: "Solutions", variant: "list", columns: SOLUTIONS_COLUMNS },
   { label: "For business", variant: "list", columns: BUSINESS_COLUMNS },
+  { label: "Resources", variant: "list", columns: RESOURCES_COLUMNS },
 ];
 
 /** Plain links after the dropdowns: the supply-side entry point belongs in the bar. */

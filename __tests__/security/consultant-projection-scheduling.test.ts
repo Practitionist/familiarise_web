@@ -6,7 +6,7 @@
  * Scheduling routes: every `consultantProfile` relation they read is a shared
  * projection, never a bare `true` or an `include`, so the response cannot carry
  * the sensitive profile columns. Request-for-approval is driven in
- * `__tests__/booking-algorithm/consultant-request-gate.test.ts`, which owns its mocks.
+ * `__tests__/booking-algorithm/consultant-request-gate.vt.test.ts`, which owns its mocks.
  */
 
 import {

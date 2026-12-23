@@ -81,7 +81,10 @@ const UNDELIVERED: ReadonlySet<string> = new Set(
 );
 
 function holdHoursForAppointment(type: AppointmentsType): number {
-  return type === "TRIAL" ? holdHoursFor("CONSULTATION") : holdHoursFor(type);
+  // An extra session is never paid for, so it only keeps this total.
+  return type === "TRIAL" || type === "EXTRA_SESSION"
+    ? holdHoursFor("CONSULTATION")
+    : holdHoursFor(type);
 }
 
 const referralForVest = {

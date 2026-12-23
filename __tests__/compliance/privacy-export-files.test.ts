@@ -52,6 +52,8 @@ const db = {
   planMaterial: { findMany: jest.fn() },
   recording: { findMany: jest.fn() },
   digitalProductPurchase: { findMany: jest.fn() },
+  blogSubmission: { findMany: jest.fn() },
+  blogSubmissionFile: { findMany: jest.fn() },
 };
 // A getter: the route reads the client at call time, after `db` exists.
 jest.mock("../../lib/prisma", () => ({
@@ -160,6 +162,21 @@ function withEveryFile() {
       storagePath: "plans/class-plans/plan_1/h.pdf",
     },
   ]);
+  db.blogSubmission.findMany.mockResolvedValue([
+    { id: "blog_1", title: "My article", status: "SUBMITTED" },
+  ]);
+  db.blogSubmissionFile.findMany.mockResolvedValue([
+    {
+      kind: "ARTICLE",
+      originalName: "draft.md",
+      mimeType: "text/markdown",
+      fileSize: 512,
+      submissionId: "blog_1",
+      round: 1,
+      uploadedAt: at,
+      storagePath: `articles/${USER}/d.md`,
+    },
+  ]);
   db.recording.findMany.mockResolvedValue([
     {
       recordedAt: at,
@@ -207,6 +224,8 @@ function withNoFiles() {
   db.planMaterial.findMany.mockResolvedValue([]);
   db.recording.findMany.mockResolvedValue([]);
   db.digitalProductPurchase.findMany.mockResolvedValue([]);
+  db.blogSubmission.findMany.mockResolvedValue([]);
+  db.blogSubmissionFile.findMany.mockResolvedValue([]);
 }
 
 async function exported() {
@@ -334,6 +353,24 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
       },
     ]);
     expect(activitySummary.digitalProductPurchasesTruncated).toBe(false);
+    expect(files.blogSubmissionFiles).toEqual([
+      {
+        kind: "ARTICLE",
+        fileName: "draft.md",
+        mimeType: "text/markdown",
+        sizeBytes: 512,
+        submissionId: "blog_1",
+        version: 1,
+        uploadedAt: at.toISOString(),
+      },
+    ]);
+    expect(activitySummary.blogSubmissions).toEqual([
+      { id: "blog_1", title: "My article", status: "SUBMITTED" },
+    ]);
+    // The staff note is not the expert's to read.
+    expect(
+      db.blogSubmission.findMany.mock.calls[0][0].select,
+    ).not.toHaveProperty("internalNote");
     expectNoStorageReference(body);
   });
 
@@ -360,6 +397,8 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
       planMaterialsTruncated: false,
       uploadedRecordings: [],
       uploadedRecordingsTruncated: false,
+      blogSubmissionFiles: [],
+      blogSubmissionFilesTruncated: false,
     });
     expect(activitySummary.digitalProductPurchases).toEqual([]);
     expectNoStorageReference(body);

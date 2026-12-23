@@ -131,7 +131,7 @@ Each refresh of an edge isolate that is receiving traffic costs one Upstash comm
 
 ## Verification
 
-`__tests__/maintenance/phase-convergence.test.ts` loads two edge isolates and two Node instances as separate module copies with their own memory, sharing only an in-memory Postgres (which rolls a failed transaction back) and Redis, and moves the clock:
+`__tests__/maintenance/phase-convergence.vt.test.ts` loads two edge isolates and two Node instances as separate module copies with their own memory, sharing only an in-memory Postgres (which rolls a failed transaction back) and Redis, and moves the clock:
 
 - "an OFFLINE publish reaches every instance within one cache period".
 - "lifting maintenance converges within the same period".
@@ -156,7 +156,7 @@ Each case failed before its fix.
 - `__tests__/maintenance/money-gate-uncertain.test.ts` pins the money gate: it refuses while Redis is down although Postgres reads OFF (the jobs still run), refuses while the mirror is behind its intent, and allows when both agree.
 - `__tests__/maintenance/recording-admin-dispatch.test.ts` pins the System Jobs pre-check: OFFLINE in the window refuses a deferred payout run before any request is stored, even with the edge's last good phase OFF, and an unreadable phase refuses too.
 - `__tests__/maintenance/assert-not-in-maintenance.test.ts` pins the job reader.
-- `__tests__/maintenance/maintenance-redis-client.test.ts` pins the client: no retry, and a fresh abort signal per request.
+- `__tests__/maintenance/maintenance-redis-client.vt.test.ts` pins the client: no retry, and a fresh abort signal per request.
 
 The Lua scripts run on Upstash; the tests emulate their semantics.
 

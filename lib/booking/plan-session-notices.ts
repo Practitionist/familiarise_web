@@ -54,10 +54,13 @@ export async function stagePlanSessionNotices(
     parties: readonly PlanSessionParty[];
     /** One side's words; `when` formats an instant in the recipient's zone. */
     copyFor: (side: NoticeSide, when: (at: Date) => string) => NoticeCopy;
+    /** Where one side's notice opens, as a path; null or absent opens the booking. */
+    hrefFor?: (side: NoticeSide) => string | null;
   },
 ): Promise<StagedPlanSessionNotices> {
-  const href = `${getAppUrl()}${goHref("auto", `appointments/${args.appointmentId}`)}`;
   const sideOf = new Map(args.parties.map((p) => [p.userId, p.side]));
+  const hrefIn = (userId: string) =>
+    `${getAppUrl()}${args.hrefFor?.(sideOf.get(userId) ?? "learner") ?? goHref("auto", `appointments/${args.appointmentId}`)}`;
   const copyIn = (userId: string, zone: string) =>
     args.copyFor(
       sideOf.get(userId) ?? "learner",
@@ -81,7 +84,7 @@ export async function stagePlanSessionNotices(
           ...notificationScope(args.organizationId),
           title: copy.subject,
           content: copy.lines.join(" "),
-          linkUrl: href,
+          linkUrl: hrefIn(party.userId),
         },
         dedupeKey: `${args.key}:${party.userId}`,
         entityRef: `appointment:${args.appointmentId}`,
@@ -94,7 +97,10 @@ export async function stagePlanSessionNotices(
     appointmentId: args.appointmentId,
     userIds: args.parties.map((p) => p.userId),
     requiredFor: args.parties.filter((p) => p.required).map((p) => p.userId),
-    noticeFor: (userId, zone) => ({ copy: copyIn(userId, zone), href }),
+    noticeFor: (userId, zone) => ({
+      copy: copyIn(userId, zone),
+      href: hrefIn(userId),
+    }),
   });
   return {
     appointmentId: args.appointmentId,

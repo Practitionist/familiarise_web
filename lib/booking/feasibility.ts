@@ -13,6 +13,7 @@
  * space.
  */
 
+import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
 import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
@@ -674,4 +675,33 @@ export async function consultationPublishWarnings(
     longestSpanMinutes(clip(mergeSpans(windows), nowMs, toMs)),
   );
   return warning ? [warning] : [];
+}
+
+/** Whether the expert has open hours ahead, and how many sessions of this length their best week holds. */
+export async function openHoursFit(
+  db: FeasibilityDb,
+  params: { expertProfileId: string; sessionMinutes: number },
+  now: Date = new Date(),
+): Promise<{ hasHours: boolean; sessionsAWeek: number }> {
+  const owner = await db.expertProfile.findUnique({
+    where: { id: params.expertProfileId },
+    select: { user: { select: { timezone: true } } },
+  });
+  const report = await assessExpertFeasibility(
+    db,
+    {
+      ...params,
+      zone: resolveSchedulingTimezone(owner?.user?.timezone),
+      sessionsPerWeek: 1,
+      perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+      notBeforeMs: now.getTime(),
+      weeks: PLAN_FEASIBILITY_WEEKS,
+      countBookings: false,
+    },
+    now,
+  );
+  return {
+    hasHours: report.longestWindowMinutes > 0,
+    sessionsAWeek: report.bestWeekPublishedSessions,
+  };
 }

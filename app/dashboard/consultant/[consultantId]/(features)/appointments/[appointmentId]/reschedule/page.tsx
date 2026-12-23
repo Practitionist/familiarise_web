@@ -125,7 +125,7 @@ export default async function ConsultantReschedulePage({
   if (!resolved) notFound();
 
   return (
-    <DashboardViewportFill className="gap-4">
+    <div className="flex flex-col gap-4">
       {/* The BOOKING now lives in the breadcrumb (RescheduleClient sets it
           via useSetBreadcrumbLabel) — see the consultee's twin (#1064). */}
       <div className="shrink-0">
@@ -154,6 +154,6 @@ export default async function ConsultantReschedulePage({
           })}
         />
       )}
-    </DashboardViewportFill>
+    </div>
   );
 }

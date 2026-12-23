@@ -142,6 +142,11 @@ it("lets a host reveal times outside their hours", () => {
   );
   fireEvent.click(time(/^1:00 pm to 2:00 pm, outside your hours/));
   expect(time(/^1:00 pm to 2:00 pm/)).toHaveAttribute("aria-pressed", "true");
+  const warning =
+    "This time is outside your published hours. You can still use it.";
+  expect(screen.getByText(warning)).toBeVisible();
+  fireEvent.click(time(/^9:00 am to 10:00 am, free/));
+  expect(screen.queryByText(warning)).toBeNull();
 });
 
 it("clears a pick a later read shows taken, and says so", () => {

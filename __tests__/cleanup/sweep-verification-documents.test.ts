@@ -66,6 +66,16 @@ const deleteMany = jest.fn(async (args: { where: { AND: Where[] } }) => {
   return { count: 1 };
 });
 const count = jest.fn(async () => 0);
+const blog: Record<"files" | "declined", object[]> = {
+  files: [],
+  declined: [],
+};
+const deleteBlogRow = jest.fn(
+  async (_table: string, args: { where: { AND: Where[] } }) => {
+    events.push(`row:${(args.where.AND[1] as { id: string }).id}`);
+    return { count: 1 };
+  },
+);
 const verificationFindMany = jest.fn(async () => []);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -78,13 +88,25 @@ jest.mock("../../lib/prisma", () => ({
     expertProfileVerification: {
       findMany: () => verificationFindMany(),
     },
+    blogSubmissionFile: {
+      findMany: async () => blog.files.splice(0),
+      deleteMany: (args: { where: { AND: Where[] } }) =>
+        deleteBlogRow("file", args),
+    },
+    blogSubmission: {
+      findMany: async () => blog.declined.splice(0),
+      deleteMany: (args: { where: { AND: Where[] } }) =>
+        deleteBlogRow("submission", args),
+    },
   },
 }));
 
 import {
   DECIDED_DOCUMENT_RETENTION_DAYS,
   decidedDocumentWhere,
+  declinedBlogSubmissionWhere,
   sweepVerification,
+  unlinkedBlogFileWhere,
   unlinkedUploadWhere,
 } from "@/scripts/cleanup/sweep-verification";
 
@@ -279,6 +301,36 @@ describe("sweepVerification's document arms", () => {
     ]);
     // The reminder read and the closure read.
     expect(verificationFindMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes an unsubmitted blog file, and a declined submission with every file it had", async () => {
+    blog.files = [{ id: "f1", storagePath: "articles/a/f1.md" }];
+    blog.declined = [
+      {
+        id: "s1",
+        files: [
+          { storagePath: "articles/b/1.docx" },
+          { storagePath: "articles/b/2.png" },
+        ],
+      },
+    ];
+
+    const result = await sweepVerification(NOW);
+
+    expect(result).toMatchObject({ blogDeleted: 2, success: true });
+    expect(events).toEqual([
+      "row:f1",
+      "storage:blog-submissions:articles/a/f1.md",
+      "row:s1",
+      "storage:blog-submissions:articles/b/1.docx",
+      "storage:blog-submissions:articles/b/2.png",
+    ]);
+    expect(deleteBlogRow).toHaveBeenCalledWith("file", {
+      where: { AND: [unlinkedBlogFileWhere(NOW), { id: "f1" }] },
+    });
+    expect(deleteBlogRow).toHaveBeenCalledWith("submission", {
+      where: { AND: [declinedBlogSubmissionWhere(NOW), { id: "s1" }] },
+    });
   });
 
   it("sends no Sentry event for a clean run", async () => {

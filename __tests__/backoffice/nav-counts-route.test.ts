@@ -195,6 +195,7 @@ describe("the badge call", () => {
       "digitalProduct",
       "expertProfileVerification",
       "organization",
+      "blogSubmission",
       "dispute",
       "expertPayout",
       "erasureRequest",
@@ -271,6 +272,7 @@ describe("the Home call (detail=1)", () => {
       PENDING_CONSULTANT_VERIFICATION_WHERE,
     );
     expect(where("organization")).toEqual(ORG_AWAITING_VERIFICATION_WHERE);
+    expect(where("blogSubmission")).toEqual({ status: "SUBMITTED" });
     expect(where("appointmentOccurrence")).toEqual(needsHumanWhere(NOW));
     expect(where("dispute")).toEqual(OPEN_DISPUTE_WHERE);
     expect(where("expertPayout")).toEqual({ status: "PENDING" });
@@ -310,6 +312,7 @@ describe("the Home call (detail=1)", () => {
     expect(body.counts.refunds).toBe(2);
     // Queues with no badge add to none.
     expect(Object.keys(body.counts).sort()).toEqual([
+      "blogSubmissions",
       "compliance",
       "disputes",
       "moderation",
@@ -394,6 +397,7 @@ describe("the Home call (detail=1)", () => {
           "reports",
           "productReports",
           "expertVerification",
+          "blogSubmissions",
           "sessions",
           "disputes",
           "payouts",

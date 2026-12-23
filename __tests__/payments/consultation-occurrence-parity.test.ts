@@ -29,6 +29,10 @@ jest.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
 }));
 
+jest.mock("../../lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: jest.fn(async () => undefined),
+}));
+
 jest.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: jest.fn(),
@@ -57,6 +61,7 @@ const webhookTx = {
   $queryRaw: jest.fn(async () => [{ prior: "0" }]),
   // #1439 — the confirmation stamp is a CAS, so the tx writer is updateMany.
   payment: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  consultationPlan: { findUnique: jest.fn() },
   consultation: {
     create: consultationCreate,
     updateMany: jest.fn(),
@@ -222,13 +227,11 @@ async function runWebhookCreator(): Promise<SlotAtom[]> {
       learnerProfile: { id: "consultee-profile-1" },
     },
   });
-  consultationCreate.mockResolvedValue({
-    id: "cons-1",
-    consultationPlan: {
-      expertProfileId: CONSULTANT_PROFILE,
-      expertProfile: { userId: CONSULTANT_USER },
-    },
+  webhookTx.consultationPlan.findUnique.mockResolvedValue({
+    expertProfileId: CONSULTANT_PROFILE,
+    expertProfile: { userId: CONSULTANT_USER },
   });
+  consultationCreate.mockResolvedValue({ id: "cons-1" });
   webhookAppointmentCreate.mockImplementation(async (args: unknown) => {
     const data = (args as { data: { occurrences: { create: SlotAtom[] } } })
       .data;

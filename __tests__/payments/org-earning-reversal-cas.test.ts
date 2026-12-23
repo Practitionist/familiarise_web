@@ -624,7 +624,7 @@ describe("one copy of the CAS logic survives the generalisation", () => {
 
   it("neither refund front door writes an earning row with a bare update any more", () => {
     for (const rel of [
-      "lib/payments/operations/refund.ts",
+      "lib/payments/operations/share-reversal.ts",
       "lib/payments/operations/booking-refund.ts",
     ]) {
       const code = codeOf(rel);

@@ -74,7 +74,7 @@ An unreadable switch must never stop production silently, so a tick that cannot 
 The drills the owner's 4 December review asked for are automated:
 
 - (a) and (b): `__tests__/maintenance/assert-not-in-maintenance.test.ts`, "drill (a): the Redis mirror is down, Postgres decides" (OFF runs both jobs; DEGRADED refuses the financial one and runs the other; OFFLINE refuses both) and "drill (b): refuses with a 503 when Postgres is unreadable too".
-- (c): `__tests__/maintenance/middleware-unreadable-write.test.ts`, "drill (c): the maintenance mirror is unreadable with no last good state".
+- (c): `__tests__/maintenance/middleware-unreadable-write.vt.test.ts`, "drill (c): the maintenance mirror is unreadable with no last good state".
 - (d): `__tests__/maintenance/health-route.test.ts`, "drill (d): liveness answers 200 while readiness answers 503 with the database down".
 - (e): `__tests__/maintenance/cron-tick-outcomes.test.ts`, "drill (e): an unreadable fleet switch still runs the tick, logs it and counts it in the summary".
 - (f): `__tests__/db/fleet-switch-leases.db.test.ts` on real Postgres: a second host cannot take a lease the first holds, two hosts racing for a free lease run the job once, and two dispatches of one five-minute slot get one tick claim.

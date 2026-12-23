@@ -1,0 +1,49 @@
+/** @vitest-environment node */
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { afterAll, expect, it } from "vitest";
+
+import { gitBin } from "../../scripts/ci/git-bin";
+
+const repo = fs.mkdtempSync(path.join(os.tmpdir(), "vitest-convert-"));
+afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+const write = (file: string, text: string) => {
+  fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+  fs.writeFileSync(path.join(repo, file), text);
+};
+
+it("leaves a jest call Vitest lacks, and lists the lines that still name the old file", () => {
+  write(
+    "__tests__/lib/env.test.ts",
+    'it("x", () => {\n  jest.replaceProperty(process, "env", {});\n});\n',
+  );
+  write(
+    "AGENTS.md",
+    "`__tests__/lib/env.test.ts`, lib/env.test.ts, env.test.ts\nrenv.test.ts, db/env.test.ts\n",
+  );
+  execFileSync(gitBin(), ["init", "-q"], { cwd: repo });
+  execFileSync(gitBin(), ["add", "-A"], { cwd: repo });
+
+  const out = execFileSync(
+    path.resolve("node_modules/.bin/tsx"),
+    [
+      path.resolve("scripts/dev/vitest/convert.ts"),
+      "__tests__/lib/env.test.ts",
+    ],
+    { cwd: repo, encoding: "utf8" },
+  );
+
+  expect(
+    fs.readFileSync(path.join(repo, "__tests__/lib/env.vt.test.ts"), "utf8"),
+  ).not.toContain("vi.replaceProperty");
+  expect(out).toContain("jest.replaceProperty has no Vitest equivalent");
+  expect(out.split("\n").filter((l) => l.startsWith("  AGENTS.md:"))).toEqual([
+    "  AGENTS.md:1: __tests__/lib/env.test.ts",
+    "  AGENTS.md:1: lib/env.test.ts",
+    "  AGENTS.md:1: env.test.ts",
+  ]);
+});

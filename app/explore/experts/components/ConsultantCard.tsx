@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -150,6 +150,7 @@ export const ConsultantCard = memo(function ConsultantCard({
 }: Readonly<ConsultantCardProps>) {
   const { formatBuyerPriceLabel } = useBuyerPrice();
   const profileHref = `/explore/experts/${consultant.id}`;
+  const nameId = useId();
 
   const sortedPlans =
     consultant.mentorshipPlans
@@ -195,7 +196,10 @@ export const ConsultantCard = memo(function ConsultantCard({
   });
 
   return (
-    <div className="bg-card rounded-2xl border border-border hover:border-border hover:shadow-xl transition-all duration-300 overflow-hidden group">
+    <article
+      aria-labelledby={nameId}
+      className="bg-card rounded-2xl border border-border hover:border-border hover:shadow-xl transition-all duration-300 overflow-hidden group"
+    >
       <div className="p-6 md:p-8 lg:p-10 flex flex-col lg:flex-row gap-8 lg:gap-12">
         {/* Left Section: Consultant Info. Clicking anywhere here (except
             nested links/buttons) opens the quick-view drawer; the primary
@@ -246,7 +250,10 @@ export const ConsultantCard = memo(function ConsultantCard({
                   too. Both truncate instead, and the badge keeps its `title`
                   so the full name is still reachable on hover. */}
               <div className="flex items-center gap-1.5 min-w-0">
-                <h3 className="truncate text-xl font-bold text-foreground group-hover:text-muted-foreground transition-colors">
+                <h3
+                  id={nameId}
+                  className="truncate text-xl font-bold text-foreground group-hover:text-muted-foreground transition-colors"
+                >
                   {consultant.user.name}
                 </h3>
                 {consultant.isVerified && (
@@ -496,6 +503,6 @@ export const ConsultantCard = memo(function ConsultantCard({
           </div>
         </div>
       </div>
-    </div>
+    </article>
   );
 });

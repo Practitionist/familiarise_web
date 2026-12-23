@@ -79,7 +79,7 @@ const OLE_MIME_FAMILY = new Set([
   "application/vnd.ms-powerpoint",
 ]);
 
-const TEXT_MIME_FAMILY = new Set(["text/plain", "text/csv"]);
+const TEXT_MIME_FAMILY = new Set(["text/plain", "text/csv", "text/markdown"]);
 
 interface MagicRule {
   matches: (bytes: Uint8Array) => boolean;

@@ -76,6 +76,7 @@ const PAID_QUOTE: TrialRefundQuote = {
   currency: "INR",
   fundingRail: "GATEWAY",
   hoursUntilNextSession: 0.5,
+  lessEarlierRefunds: false,
   prorated: false,
   creditRestoresInFull: false,
   tierRefundPct: 0,

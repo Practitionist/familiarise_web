@@ -22,7 +22,10 @@ import { motion } from "framer-motion";
 import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
-import { requestForApprovalBody } from "@/lib/booking/picked-time";
+import {
+  bookTimeHref,
+  requestForApprovalBody,
+} from "@/lib/booking/picked-time";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import {
   isExpectedRefusal,
@@ -57,6 +60,8 @@ import {
   consultationCtaFor,
 } from "@/lib/booking/booking-mode";
 import { timeRange } from "@/lib/time/time-range";
+import { authHref } from "@/lib/navigation/auth-return";
+import { replaceUrl } from "@/lib/navigation/history";
 
 /** "Book this time" from a waitlist notice: the plan's dialog opens on that time. */
 const bookLinkSchema = z.object({
@@ -347,6 +352,12 @@ export default function ConsultationPricingToggle({
   };
 
   const closeDialog = () => {
+    // The visitor is done with the linked time: a reload must not reopen it.
+    const query = new URLSearchParams(window.location.search);
+    if (bookLinkSchema.safeParse(Object.fromEntries(query)).success) {
+      for (const name of ["action", "startsAt", "endsAt"]) query.delete(name);
+      replaceUrl(`${window.location.pathname}?${query.toString()}`);
+    }
     setDialogPlanId(null);
     setSent(null);
     setStep(DATE_STEP);
@@ -415,7 +426,17 @@ export default function ConsultationPricingToggle({
     onSelectPlanId,
   ]);
 
-  const sendToSignIn = () => {
+  // Set once a link's time is in the dialog, or this dialog wrote the link itself.
+  const bookLinkConsumedRef = useRef(false);
+  // Back from sign-in rebuilds this page from its address, so a guest's pick goes there first.
+  const keepPickInAddress = (planId: string, value: SingleTimeValue) => {
+    bookLinkConsumedRef.current = true;
+    const href = bookTimeHref(consultantDetails.id, planId, value);
+    replaceUrl(href);
+    return href;
+  };
+
+  const sendToSignIn = (kept?: { planId: string; value: SingleTimeValue }) => {
     // The return drops the choose-again link, which would discard the pick stashed for it.
     const query = new URLSearchParams(window.location.search);
     if (choosingAgain) {
@@ -424,7 +445,8 @@ export default function ConsultationPricingToggle({
     }
     const search = query.toString();
     const callbackUrl = `${window.location.pathname}${search ? `?${search}` : ""}`;
-    router.push(`/auth/signin?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+    const returnTo = kept ? keepPickInAddress(kept.planId, kept.value) : null;
+    router.push(authHref("signin", callbackUrl, returnTo));
   };
 
   // A signed-out "Notify me" signs in first and comes back to this dialog.
@@ -444,7 +466,6 @@ export default function ConsultationPricingToggle({
   // A notice link opens its plan's dialog once, with the time picked; the
   // picker then reads whether it is still free and which row it comes from.
   // Checkout's "choose another time" opens the same dialog with nothing picked.
-  const bookLinkConsumedRef = useRef(false);
   useEffect(() => {
     if (bookLinkConsumedRef.current || !searchParams) return;
     const query = Object.fromEntries(searchParams.entries());
@@ -489,7 +510,7 @@ export default function ConsultationPricingToggle({
           availabilityWindowId: pick.window?.id,
         },
       });
-      sendToSignIn();
+      sendToSignIn({ planId, value: pick });
       return;
     }
 
@@ -831,6 +852,7 @@ export default function ConsultationPricingToggle({
                           if (cta.action === "request") {
                             void handleRequestForApproval(option.id);
                           } else if (pick) {
+                            if (!userId) keepPickInAddress(option.id, pick);
                             handleConsultationBooking(option.id, pick);
                           }
                         }}

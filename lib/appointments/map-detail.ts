@@ -14,7 +14,11 @@ import type { TAppointment } from "@/types/appointment";
 import { bookingEntitlement } from "./presentation-input";
 import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
-import { classProgress, classTakesSessions } from "./class-progress";
+import {
+  classProgress,
+  classTakesSessions,
+  seatProgress,
+} from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
@@ -161,8 +165,8 @@ export function mapAppointmentDetail(
         })
       : null;
 
-  // A host's class that can still take sessions counts against its plan; a
-  // learner's count, and a scoped roster's, stays the sessions that exist.
+  // A host's class that can still take sessions counts against its plan. A
+  // learner's counts the sessions their seat was sold, below.
   const liveSeats = appointment.participants.filter(
     (p) => p.role === "LEARNER",
   ).length;
@@ -277,7 +281,12 @@ export function mapAppointmentDetail(
               completed,
               scheduled: classPlan.scheduled,
             }
-          : { total: live.length, completed }))
+          : (seatProgress(
+              ownSeat?.sessionsSold,
+              appointment.occurrences,
+              live,
+              now,
+            ) ?? { total: live.length, completed })))
       : null,
     meta: appointment.trial
       ? trialMeta(

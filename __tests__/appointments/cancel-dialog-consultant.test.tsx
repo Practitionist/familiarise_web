@@ -17,7 +17,7 @@ const QUOTE = {
   expectedPaid: true,
 };
 
-function openAsConsultant() {
+function openAsConsultant(appointmentType = "Subscription") {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <CancelConfirmationDialog
@@ -26,7 +26,7 @@ function openAsConsultant() {
         onCancel={jest.fn()}
         title="Cancel subscription?"
         consultant="Priya"
-        appointmentType="Subscription"
+        appointmentType={appointmentType}
         appointmentId="apt-1"
         viewerRole="consultant"
       />
@@ -135,10 +135,11 @@ it("tells the host which seats our support team decides when the whole event is 
     attendeeCount: 2,
     supportSeatCount: 1,
   });
-  openAsConsultant();
+  openAsConsultant("Class");
   const line = await screen.findByText(/Cancelling this event refunds all/);
   expect(line).toHaveTextContent("2 attendees");
   expect(line).toHaveTextContent("12,000");
+  expect(line).toHaveTextContent("for the sessions not yet held");
   expect(line).toHaveTextContent(
     "Our support team decides the refund for 1 more attendee",
   );

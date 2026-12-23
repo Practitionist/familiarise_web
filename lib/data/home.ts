@@ -1,3 +1,4 @@
+import { SOLD_SESSIONS_HELD_WHERE } from "@/lib/booking/extra-sessions";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { runBounded } from "@/lib/db/bounded";
@@ -204,7 +205,7 @@ export const getHomeStats = unstable_cache(
         // no status of its own and a subscription spans many meetings.
         () =>
           prisma.appointmentOccurrence.count({
-            where: { completionStatus: "COMPLETED", deletedAt: null },
+            where: SOLD_SESSIONS_HELD_WHERE,
           }),
         () =>
           prisma.expertiseDomain.findMany({

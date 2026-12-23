@@ -95,6 +95,19 @@ describe("buildConsultantOccupancyWhere", () => {
           },
         },
       },
+      {
+        extraOf: {
+          is: {
+            class: {
+              classPlan: {
+                collaborators: {
+                  some: { expertProfileId: PROFILE, status: "ACCEPTED" },
+                },
+              },
+            },
+          },
+        },
+      },
     ]);
   });
 

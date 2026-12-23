@@ -48,7 +48,7 @@ export interface TrialCancelActor {
   forOrganisation: boolean;
   /** The learner, the expert, or a catalog manager of the organisation that owns the plan. */
   isParty: boolean;
-  /** Whose cancel this is for the refund and the notices; the organisation acts for the host. */
+  /** Whose cancel this is for the refund and the notices. */
   side: CancelSide;
 }
 
@@ -74,12 +74,15 @@ export async function resolveTrialCancelActor(
     (await isHostOrgOperatorOf(user.id, plan.organizationId));
   const isParty = isLearner || isTrialExpert || forOrganisation;
   if (!isParty && !isPrivileged(user.role)) return null;
-  const hostSide: CancelSide = isParty ? "consultant" : "staff";
+  let side: CancelSide = "staff";
+  if (isLearner) side = "consultee";
+  else if (isTrialExpert) side = "consultant";
+  else if (forOrganisation) side = "organisation";
   return {
     isLearner,
     isTrialExpert,
     forOrganisation,
     isParty,
-    side: isLearner ? "consultee" : hostSide,
+    side,
   };
 }

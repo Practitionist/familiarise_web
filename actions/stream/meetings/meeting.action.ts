@@ -337,7 +337,7 @@ export async function provisionAppointmentMeeting(
   return result;
 }
 
-/** Who the room's create payload made a member, under the caller's authorized appointment. */
+/** Who the room's create payload made a member, under the booking whose seats admit to the room. */
 interface RoomGrant {
   appointmentId: string | null;
   userIds: string[];
@@ -405,7 +405,9 @@ async function provisionRoom(
     extensionsUsed: existingMeeting?.extensionsUsed ?? 0,
   });
   const resolvedAppointmentId = authorized.slot.appointmentId;
-  granted.appointmentId = resolvedAppointmentId ?? null;
+  // The seats that admit to an extra session are its class's or mentorship's.
+  granted.appointmentId =
+    authorized.appointment.extraOf?.id ?? resolvedAppointmentId ?? null;
   granted.userIds = payload.data.members?.map((m) => m.user_id) ?? [];
 
   try {

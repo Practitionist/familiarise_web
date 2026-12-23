@@ -135,6 +135,8 @@ interface SessionScheduleProps {
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
   cancelledNote?: (session: OccurrenceVM) => string | null;
+  /** One more fact on a live session's line, e.g. the time it was moved from. */
+  sessionNote?: (session: OccurrenceVM) => string | null;
   /** The files attached to this session, under its time on every live row. */
   renderSessionFiles?: (session: OccurrenceVM) => ReactNode;
   /** A class's stored session numbers by occurrence id; without it rows are numbered by date. */
@@ -202,6 +204,7 @@ function ScheduleBody({
   planZone,
   footnote,
   cancelledNote,
+  sessionNote,
   renderSessionFiles,
   storedNumbers,
   zone,
@@ -270,6 +273,7 @@ function ScheduleBody({
       renderSessionFiles={renderSessionFiles}
       actions={rowActions?.(s.session.vm) ?? []}
       cancelledNote={noteOf(s.session.vm)}
+      note={sessionNote?.(s.session.vm) ?? null}
       makeUp={storedNumbers?.get(s.session.key)?.makeUp ?? false}
       format={format}
       zone={zone}
@@ -411,6 +415,7 @@ function SessionRow({
   renderSessionFiles,
   actions,
   cancelledNote,
+  note,
   makeUp,
   format,
   zone,
@@ -418,6 +423,7 @@ function SessionRow({
 }: Readonly<{
   entry: ScheduleSession<Row>;
   cancelledNote: string | null;
+  note: string | null;
   /** The row replaces a missed class session and carries its number. */
   makeUp: boolean;
   status: RowStatus;
@@ -442,6 +448,7 @@ function SessionRow({
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
     cancelledNote,
+    cancelled ? null : note,
   ].filter(Boolean);
 
   return (
