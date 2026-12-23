@@ -374,7 +374,7 @@ export async function GET(
       }),
     ];
 
-    // #1703 D2 — a lapsed link is not payable; the sweep voids the row on the
+    // A lapsed link is not payable; the sweep voids the row on the
     // same deadline, so drop it here rather than offer a dead paymentUrl.
     const now = Date.now();
     const payableApprovalItems = approvalPendingItems.filter(
