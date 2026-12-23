@@ -293,3 +293,31 @@ describe("Schedule remaining sessions on a mentorship", () => {
     ).toBeUndefined();
   });
 });
+
+describe("Set times on a group event with no session", () => {
+  const primary = (row: AppointmentVM) =>
+    renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), {
+      wrapper: QueryWrapper,
+    }).result.current.primaryAction(row);
+
+  it("leads a published class that has a booking but no times to its timings", () => {
+    const action = primary(
+      vm("CLASS", [], {
+        status: "SCHEDULED",
+        needsActionReason: "AWAITING_SCHEDULING",
+      }),
+    );
+    expect(action).toMatchObject({
+      kind: "schedule",
+      label: "Set times",
+      href: `/dashboard/consultant/ca-expert/appointments/${APPT}/timings`,
+    });
+  });
+
+  it("leaves a mentorship waiting for its sessions to its own actions", () => {
+    const action = primary(
+      vm("MENTORSHIP", [], { needsActionReason: "AWAITING_SCHEDULING" }),
+    );
+    expect(action.kind).not.toBe("schedule");
+  });
+});

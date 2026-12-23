@@ -43,7 +43,7 @@ import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /** The note a row with no live session shows in place of its timeline. */
 const NO_SESSION_NOTE: Partial<Record<NeedsActionReason, string>> = {
-  UNSCHEDULED: "No sessions scheduled yet — set a schedule to get started.",
+  UNSCHEDULED: "No sessions scheduled yet. Set the times to get started.",
   AWAITING_SCHEDULING:
     "Awaiting scheduling — the expert places the sessions next.",
 };

@@ -327,7 +327,6 @@ export function useClassSessionMoves({
                     purpose="retime"
                     event={classId ? { classId, moving: true } : undefined}
                     fullDays={fullDays}
-                    ownHoursOnly
                     staying={staying}
                     value={picked}
                     onChange={setPicked}

@@ -43,6 +43,8 @@ const STATE_BEARING_EVENT_PREFIXES = [
   PLAN_CANCEL_QUOTE_PREFIX,
   // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).
   "plan-no-show:",
+  // One per webinar or trial session: the expert's absence was applied (`applyEventHostMissTx`).
+  "event-host-miss:",
 ] as const;
 
 function likePattern(prefix: string): string {

@@ -111,6 +111,8 @@ import {
   PlanNoShowDuringOutageError,
   type PlanNoShowApplied,
 } from "./plan-no-show";
+import { applyEventHostMissTx } from "./event-host-miss";
+import { flushPlanSessionNotices } from "./plan-session-notices";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -1392,6 +1394,34 @@ async function confirmPlanNoShow(
   return "confirmed";
 }
 
+/** An expert's absence from a webinar or a trial: confirming it strikes once and frees a free trial's pair. */
+const isEventHostMiss = (row: ConfirmRow) =>
+  row.completionStatus === "VOIDED" &&
+  row.outcome === "HOST_ABSENT" &&
+  !!(row.appointment.webinar ?? row.appointment.trial);
+
+/** Stamps the absence and applies it in the same transaction; the notices go after the commit. */
+async function confirmEventHostMiss(
+  where: Prisma.AppointmentOccurrenceWhereInput,
+  row: JudgedVerdict,
+  now: Date,
+  failures: RunFailureReporter,
+): Promise<boolean> {
+  const applied = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.appointmentOccurrence.updateMany({
+      where: confirmGuard(where, row),
+      data: { outcomeConfirmedAt: now },
+    });
+    if (count === 0) return null;
+    return {
+      notices: await applyEventHostMissTx(tx, { occurrenceId: row.id, now }),
+    };
+  });
+  if (!applied) return false;
+  await flushPlanSessionNotices(applied.notices, "event-host-miss", failures);
+  return true;
+}
+
 /** A page judged to its end, or cut by the deadline: `resumeAfter` is the last row before the first one not tried (null when that is the page's first row). */
 type PageResult = "judged" | { resumeAfter: Keyset | null };
 
@@ -1401,8 +1431,13 @@ function keysetBefore(rows: ConfirmRow[], id: string): Keyset | null {
   return prior?.outcomeAt ? { outcomeAt: prior.outcomeAt, id: prior.id } : null;
 }
 
-const confirmVerb = (row: { classVoid: boolean; planNoShow: boolean }) => {
+const confirmVerb = (row: {
+  classVoid: boolean;
+  planNoShow: boolean;
+  hostMiss: boolean;
+}) => {
   if (row.classVoid) return "confirm the class void";
+  if (row.hostMiss) return "confirm the expert's absence";
   return row.planNoShow
     ? "confirm the plan no-show"
     : "claim the consultant no-show";
@@ -1428,6 +1463,7 @@ async function confirmPage(
     claim: boolean;
     classVoid: boolean;
     planNoShow: boolean;
+    hostMiss: boolean;
   })[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
@@ -1455,6 +1491,7 @@ async function confirmPage(
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
         planNoShow: isPlanNoShow(row),
+        hostMiss: isEventHostMiss(row),
       });
     } else {
       run.weak++;
@@ -1462,7 +1499,7 @@ async function confirmPage(
   }
   // One CAS per row, so each is held only by a dispute in its own window; a relabel or confirm since the read skips it too.
   const stamped = strong.filter(
-    (row) => !row.claim && !row.classVoid && !row.planNoShow,
+    (row) => !row.claim && !row.classVoid && !row.planNoShow && !row.hostMiss,
   );
   const stamps = await Promise.allSettled(
     stamped.map((row) =>
@@ -1486,12 +1523,18 @@ async function confirmPage(
   // A class void or a plan no-show (each its own transaction, with notices) and a no-show claim (it drives
   // a refund) run one at a time inside the pass's share, in page order, so a cut names how far the page got.
   for (const row of strong.filter(
-    (r) => r.classVoid || r.claim || r.planNoShow,
+    (r) => r.classVoid || r.claim || r.planNoShow || r.hostMiss,
   )) {
     if (ctx.pastDeadline()) return { resumeAfter: keysetBefore(rows, row.id) };
     try {
       if (row.classVoid) {
         if (await confirmClassVoid(where, row, now)) run.confirmed++;
+        continue;
+      }
+      if (row.hostMiss) {
+        if (await confirmEventHostMiss(where, row, now, ctx.failures)) {
+          run.confirmed++;
+        }
         continue;
       }
       if (row.planNoShow) {

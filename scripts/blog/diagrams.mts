@@ -26,6 +26,11 @@ const SYSTEM_CHROMIUM = "/opt/pw-browsers/chromium";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUTPUT = path.join(ROOT, "public", "blog");
+
+// Set by npm itself, so nothing is looked up on the PATH here.
+const npmCli = process.env.npm_execpath;
+if (!npmCli) throw new Error("Run this as `npm run blog:diagrams`.");
+
 const work = mkdtempSync(path.join(tmpdir(), "blog-diagrams-"));
 
 const config = path.join(work, "mermaid.json");
@@ -67,10 +72,13 @@ for (const source of readSources(path.join(ROOT, "content", "blog"))) {
     mkdirSync(path.dirname(target), { recursive: true });
     try {
       execFileSync(
-        "npx",
+        process.execPath,
         [
+          npmCli,
+          "exec",
           "--yes",
           `--package=${MERMAID_CLI}`,
+          "--",
           "mmdc",
           "--input",
           input,

@@ -1,3 +1,7 @@
+import {
+  hasExtrasAhead,
+  reasonWithExtras,
+} from "@/lib/booking/extra-session-seats";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
   flushBackupInterestNotices,
@@ -990,6 +994,9 @@ export async function POST(
             eventId,
           }
         : null;
+    // Read now: the cancel ends the class's extra sessions with it, and the notice says so.
+    const hadExtras =
+      !!appointment.class && (await hasExtrasAhead(prisma, appointmentId));
     // Both lock tiers of a run share one deadline, minted when the run starts
     // and ending in time for the write to start before `commitBy`.
     const runCancel = async (captureLanded: boolean) => {
@@ -1628,6 +1635,10 @@ export async function POST(
     const bookedUserIds = toldAlways.filter(
       (id): id is string => !!id && id !== session.user.id,
     );
+    const shownReason = reasonWithExtras(
+      validatedData.reason || undefined,
+      hadExtras,
+    );
     if (userIds.length > 0) {
       // A refund still pending at the gateway has started; only a settled one is on its way.
       const refundText =
@@ -1658,7 +1669,7 @@ export async function POST(
           notificationMeta.appointmentType,
         ),
         dateTime: notificationMeta.dateTime,
-        reason: validatedData.reason || undefined,
+        reason: shownReason,
         cancelledBy: canceller,
       };
       const requiredBell: TriggerOptions | undefined =
@@ -1674,7 +1685,7 @@ export async function POST(
         appointmentId,
         startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
         cancelledBy: cancellerName(canceller, notificationMeta),
-        reason: validatedData.reason || undefined,
+        reason: shownReason,
         dashboardUrl: listUrl,
       };
       const attendeeGroups =
@@ -1744,7 +1755,7 @@ export async function POST(
           attendeeUserIds: [consulteeUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
           cancelledBy: cancellerName(canceller, notificationMeta),
-          reason: validatedData.reason || undefined,
+          reason: shownReason,
           refundText: outageNote
             ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
             : refundText,

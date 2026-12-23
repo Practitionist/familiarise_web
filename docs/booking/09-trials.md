@@ -121,7 +121,9 @@ Valid transitions, as `TRIAL_ALLOWED_FROM` in `lib/booking/transitions.ts` encod
 | `CONVERTED`        | (terminal)               |
 | `CANCELLED`        | (terminal)               |
 
-The table is the shared map. One more edge exists that the map does not hold: `COMPLETED` to `SCHEDULED`. The incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` to `transitionTrial` and clears `completedAt`, so a trial whose only session a declared platform incident voided can be rebooked and complete a second time. For a paid trial it also clears the earnings hold that the first completion started. Only that door may take the edge; every other caller gets the map above.
+The table is the shared map. `freeTrialPair` (`lib/trials/free-trial-pair.ts`) adds `COMPLETED` to `CANCELLED`: for a trial a platform outage stopped, and for a free trial whose expert's absence is confirmed. It frees the pair for a new trial.
+
+One more edge exists that the map does not hold: `COMPLETED` to `SCHEDULED`. The incident rebook (`reopenBooking` in `lib/booking/incident-rebook.ts`) passes `fromIn: ["COMPLETED"]` to `transitionTrial` and clears `completedAt`, so a trial whose only session a declared platform incident voided can be rebooked and complete a second time. For a paid trial it also clears the earnings hold that the first completion started. Only that door may take the edge; every other caller gets the map above.
 
 The `PATCH /api/trials/[trialId]` route offers a narrower set than the map. It never moves `AWAITING_PAYMENT` to `SCHEDULED` (only the capture webhook confirms a paid hold, so an unpaid hold can never be confirmed by hand), and it answers 409 `USE_CANCEL_ENDPOINT` to `CANCELLED` on a `SCHEDULED` trial, because `DELETE` is the one door that owns the cancel window, the quoted refund, the strike and any open reschedule.
 
