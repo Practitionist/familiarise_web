@@ -111,6 +111,7 @@ function rescheduleOutcomeToast(outcome: {
 type CancelRefund = {
   amountRefundedPaise: number;
   refundPct: number;
+  lessReturned?: boolean;
   status?:
     "REFUNDED" | "PENDING" | "FAILED" | "NOTHING_REFUNDABLE" | "POLICY_ZERO";
   requiresManualReview?: boolean;
@@ -164,7 +165,8 @@ function describeRefund(refund: CancelRefund, freeBooking = false): string {
     const rupees = (refund.amountRefundedPaise / 100).toLocaleString("en-IN", {
       maximumFractionDigits: 2,
     });
-    return `A refund of ₹${rupees} (${refund.refundPct}%) is on its way back to you.`;
+    const pct = refund.lessReturned ? "" : ` (${refund.refundPct}%)`;
+    return `A refund of ₹${rupees}${pct} is on its way back to you.`;
   }
   return "";
 }

@@ -266,6 +266,8 @@ export interface RefundRailAmounts {
   currency: string;
   refundPct: number;
   prorated: boolean;
+  /** Money already returned on the payment lowered the estimate, so no percentage of the price describes it. */
+  lessReturned?: boolean;
   /** Nothing was paid, in money or in referral credit: a free booking. */
   freeBooking?: boolean;
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
@@ -287,6 +289,15 @@ export function outageRefundLine(
     quote.currency,
   );
   return ` ${amount} of it is for ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
+}
+
+/** A quote's terms for whoever sends the refund: its percentage, or that money already returned is off it. */
+export function refundTermsNote(
+  quote: Pick<RefundRailAmounts, "refundPct" | "lessReturned">,
+): string {
+  return quote.lessReturned
+    ? ", after taking off what was already returned on this payment."
+    : ` (${quote.refundPct}%).`;
 }
 
 /** The sentence for a booking that cost nothing; shared by the dialog, the toast and the preview. */
@@ -325,11 +336,16 @@ export function refundRailLine(
       ? "You paid with referral credits — they'll be restored to your balance."
       : "You paid with referral credits, and this cancellation falls in a partial-refund window — restoration is reviewed manually rather than returned automatically.";
   }
+  if (amounts.estimatedRefundPaise <= 0 && amounts.lessReturned) {
+    return "Nothing more is refunded: what was already returned on this payment covers what this cancellation owes.";
+  }
   if (amounts.estimatedRefundPaise <= 0) {
     return "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
   }
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
-  const terms = `(${amounts.refundPct}%${amounts.prorated ? " of the price of the sessions not held yet" : ""})`;
+  const terms = amounts.lessReturned
+    ? "after taking off what was already returned on this payment"
+    : `(${amounts.refundPct}%${amounts.prorated ? " of the price of the sessions not held yet" : ""})`;
   return fundingRail === "INTERNAL"
     ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
     : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;

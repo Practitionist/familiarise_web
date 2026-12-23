@@ -56,6 +56,7 @@ const TrialQuoteChangedSchema = z
     quote: z.object({
       estimatedRefundPaise: z.number(),
       refundPct: z.number(),
+      lessReturned: z.boolean().optional(),
       creditRestoresInFull: z.boolean(),
     }),
   })
@@ -63,6 +64,7 @@ const TrialQuoteChangedSchema = z
     code,
     refundPaise: quote.estimatedRefundPaise,
     refundPct: quote.refundPct,
+    lessReturned: quote.lessReturned,
     creditRestoresInFull: quote.creditRestoresInFull,
   }));
 
@@ -93,6 +95,7 @@ export function applyRefundRequote(
             ...prior,
             estimatedRefundPaise: requote.refundPaise,
             refundPct: requote.refundPct,
+            lessReturned: requote.lessReturned,
             creditRestoresInFull: requote.creditRestoresInFull,
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),

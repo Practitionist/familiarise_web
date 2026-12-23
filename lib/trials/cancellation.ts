@@ -201,6 +201,8 @@ export async function trialCancelWindowRefusal(
 export interface TrialRefundQuote {
   paymentId: string;
   refundPct: number;
+  /** An earlier refund or a lost chargeback left less than the policy's share. */
+  lessReturned: boolean;
   estimatedRefundPaise: number;
   /** What was paid, for the dialog's breakdown line. */
   grossPaise: number;
@@ -306,6 +308,7 @@ export async function quoteTrialRefund(
   return {
     paymentId: payment.id,
     refundPct: quote.refundPct,
+    lessReturned: quote.lessReturned,
     estimatedRefundPaise,
     grossPaise,
     refundablePaise,

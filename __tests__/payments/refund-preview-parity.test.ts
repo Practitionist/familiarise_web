@@ -211,7 +211,10 @@ import { GET as previewHandler } from "@/app/api/appointments/[appointmentId]/ca
 import type { RefundTier } from "@/lib/payments/operations/cancellation-policy";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
 import { shownQuoteBody } from "@/lib/appointments/cancel-requote";
-import type { CancelRefundPreview } from "@/schemas/appointments";
+import {
+  CancelRefundPreviewSchema,
+  type CancelRefundPreview,
+} from "@/schemas/appointments";
 import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 
 const HOUR = 3_600_000;
@@ -748,11 +751,16 @@ describe("the quote's own numbers hold up", () => {
 
   it("clamps to the balance left after an earlier partial refund", async () => {
     const c = CASES.find((x) => x.name.startsWith("a prior partial"))!;
-    const { preview } = await quoteThenCancel(c);
+    const { preview, cancelled } = await quoteThenCancel(c);
 
     // 100% of ₹5,000 is ₹5,000, but ₹2,000 has already gone back.
     expect(preview.refundPct).toBe(100);
     expect(preview.estimatedRefundPaise).toBe(300_000);
+    // The dialog and the toast say so instead of calling ₹3,000 100%.
+    expect(CancelRefundPreviewSchema.parse(preview)).toMatchObject({
+      lessReturned: true,
+    });
+    expect(cancelled.refund.lessReturned).toBe(true);
   });
 
   it("reads a booking with no session ever scheduled as full notice", async () => {

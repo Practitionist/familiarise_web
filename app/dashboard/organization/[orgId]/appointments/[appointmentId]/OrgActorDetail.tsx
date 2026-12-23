@@ -22,7 +22,10 @@ import {
 } from "@/lib/appointments/booking-status";
 import { orgActorStatus } from "@/lib/appointments/org-actor-status";
 import { humanizeEnum } from "@/lib/ui/tone";
-import { outageRefundLine } from "@/lib/appointments/payment-display";
+import {
+  outageRefundLine,
+  refundTermsNote,
+} from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   CancelRefundPreviewSchema,
@@ -177,7 +180,7 @@ function RefundQuote({
         )}
       </span>
       {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
-      {wholeEvent ? "." : ` (${quote.data.refundPct}%).`}
+      {wholeEvent ? "." : refundTermsNote(quote.data)}
       {outageRefundLine(quote.data)}
     </p>
   );

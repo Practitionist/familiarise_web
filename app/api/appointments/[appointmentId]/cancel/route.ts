@@ -215,6 +215,8 @@ const cancelRefundKey = (appointmentId: string, paymentId: string) =>
 type CancelRefund = {
   amountRefundedPaise: number;
   refundPct: number;
+  /** Money already returned on the payment lowered the refund, so the client names no percentage. */
+  lessReturned?: boolean;
   status:
     "REFUNDED" | "PENDING" | "FAILED" | "NOTHING_REFUNDABLE" | "POLICY_ZERO";
   /** Set when the refund needs a human, not a formula. */
@@ -490,6 +492,7 @@ async function settleCancelRefund(
       return {
         amountRefundedPaise: outcome.refund.amountRefundedPaise,
         refundPct,
+        ...(quote.lessReturned ? { lessReturned: true } : {}),
         status: outcome.refund.status === "PENDING" ? "PENDING" : "REFUNDED",
         ...(credit ? { requiresManualReview: false } : {}),
         ...(outcome.refund.rail ? { rail: outcome.refund.rail } : {}),
@@ -1802,6 +1805,7 @@ export async function POST(
           code: error.code,
           refundPaise: error.quote.refundPaise,
           refundPct: error.quote.refundPct,
+          lessReturned: error.quote.lessReturned,
           creditRestoresInFull: error.quote.creditRestoresInFull,
         },
         { status: error.httpStatus },

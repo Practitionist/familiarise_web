@@ -67,6 +67,9 @@ let preview = {
   note: null as string | null,
   committedPaise: 0,
   roomLeftPaise: null as number | null,
+  purpose: null as string | null,
+  sessionsRemoved: null as number | null,
+  coveredSessions: [] as { id: string; startsAt: string }[],
 };
 // A radio measures itself; jsdom has no ResizeObserver.
 beforeAll(() => {
@@ -92,6 +95,9 @@ beforeEach(() => {
     note: null,
     committedPaise: 0,
     roomLeftPaise: null,
+    purpose: null,
+    sessionsRemoved: null,
+    coveredSessions: [],
   };
   Object.defineProperty(global.crypto, "randomUUID", {
     configurable: true,
@@ -296,6 +302,28 @@ it("takes a preview without the room-left figure as unavailable, not as no limit
   );
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   client.clear();
+});
+
+it("shows what the refund is for where it is approved: the purpose, or the sessions ticked", async () => {
+  preview.purpose = "GOODWILL";
+  renderPanel(base);
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  let dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/^Goodwill, on top:/)).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+  preview = {
+    ...preview,
+    purpose: null,
+    sessionsRemoved: 2,
+    coveredSessions: [{ id: "occ_1", startsAt: "2026-12-01T10:00:00.000Z" }],
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  dialog = within(await screen.findByRole("alertdialog"));
+  const heading = dialog.getByText(
+    "Lost sessions ticked, of 2 taken off the plan",
+  );
+  expect(heading.parentElement?.textContent).toMatch(/1 Dec 2026/);
 });
 
 it("retries a FAILED refund through a fresh preview", async () => {

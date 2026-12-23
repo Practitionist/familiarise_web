@@ -77,6 +77,25 @@ describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("says money already returned was taken off once the server re-quotes it so", async () => {
+    const queryClient = new QueryClient();
+    renderDialog(queryClient, jest.fn());
+    await screen.findByText(/₹1,500/);
+    act(() => {
+      applyRefundRequote(queryClient, cancelPreviewUrl("apt-1"), {
+        code: "REFUND_QUOTE_CHANGED",
+        refundPaise: 75_000,
+        refundPct: 100,
+        lessReturned: true,
+        creditRestoresInFull: false,
+      });
+    });
+    const line = await screen.findByText(
+      /~₹750\.00 after taking off what was already returned on this payment\./,
+    );
+    expect(line.textContent).not.toContain("%");
+  });
 });
 
 describe("the re-quote reader and toast", () => {

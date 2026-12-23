@@ -694,6 +694,9 @@ function seed() {
     id: "0193a8b2-0000-7000-8000-000000000012",
     caseId: "0193a8b2-0000-7000-8000-000000000023",
     amountPaise: 1000,
+    purpose: null,
+    sessionsRemoved: null,
+    coveredOccurrenceIds: [],
   });
 }
 
