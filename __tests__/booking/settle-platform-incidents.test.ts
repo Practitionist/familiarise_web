@@ -115,6 +115,8 @@ jest.mock("../../lib/booking/platform-incidents", () => ({
   reportClaimedNoShows: jest.fn(async () => []),
   incidentsWithUnreportedClaims: jest.fn(async () => []),
   extendPlanForIncident: (...a: unknown[]) => extendPlan(...(a as [])),
+}));
+jest.mock("../../lib/trials/free-trial-pair", () => ({
   freeTrialPair: jest.fn(async () => true),
 }));
 const refundIncidentSeat = jest.fn();

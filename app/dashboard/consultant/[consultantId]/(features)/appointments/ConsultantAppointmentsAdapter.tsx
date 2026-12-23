@@ -640,6 +640,7 @@ export function useConsultantAppointmentsAdapter(
             consultantId={consultantId}
             sessionMinutes={sessionMinutesOf(activeVm)}
             webinarId={activeVm.raw.appointment?.webinarId ?? undefined}
+            appointmentId={activeVm.appointmentId ?? undefined}
             isLoading={actions.isLoading}
           />
         </>

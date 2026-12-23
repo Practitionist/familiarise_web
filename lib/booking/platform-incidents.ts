@@ -15,12 +15,10 @@ import {
   OccurrenceCompletionStatus,
   Prisma,
   type OccurrenceOutcome,
-  TrialStatus,
 } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
 import {
@@ -65,7 +63,7 @@ import {
   lockPlanTranches,
   redateTranchesAfterVoid,
 } from "./subscription-cycle";
-import { transitionOccurrenceCompletion, transitionTrial } from "./transitions";
+import { transitionOccurrenceCompletion } from "./transitions";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -1107,28 +1105,6 @@ async function enumeratePage(
     }
   }
   return result;
-}
-
-/** Cancels a voided trial so the pair is free for a new request; an already-ended trial is left alone. */
-export async function freeTrialPair(
-  tx: Pick<Tx, "trial" | "bookingStatusHistory">,
-  trialId: string,
-  incidentId: string,
-): Promise<boolean> {
-  try {
-    // COMPLETED → CANCELLED is this door's own edge; the shared map keeps the route's set.
-    await transitionTrial(tx, {
-      where: { id: trialId },
-      to: TrialStatus.CANCELLED,
-      fromIn: [TrialStatus.SCHEDULED, TrialStatus.COMPLETED],
-      data: { pendingPaymentUrl: null },
-      reason: `incident:${incidentId}`,
-    });
-    return true;
-  } catch (error) {
-    if (error instanceof IllegalTransitionError) return false;
-    throw error;
-  }
 }
 
 /**
