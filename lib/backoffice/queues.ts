@@ -17,6 +17,7 @@ export const QUEUE_KEYS = [
   "productReports",
   "expertVerification",
   "orgVerification",
+  "blogSubmissions",
   "sessions",
   "refunds",
   "disputes",
@@ -75,6 +76,12 @@ export const QUEUES: Record<QueueKey, QueueSpec> = {
     badge: "verification",
     path: "verification?tab=organizations",
   },
+  blogSubmissions: {
+    label: "Blog submissions",
+    surfaces: ["blog.review"],
+    badge: "blogSubmissions",
+    path: "blog-submissions",
+  },
   sessions: {
     label: "Sessions to decide",
     surfaces: ["appointments.manage", "classSeries.support"],
@@ -128,6 +135,7 @@ const BADGE_KEYS = [
   "support",
   "moderation",
   "verification",
+  "blogSubmissions",
   "refunds",
   "disputes",
   "payouts",

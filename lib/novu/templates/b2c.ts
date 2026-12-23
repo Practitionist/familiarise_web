@@ -691,6 +691,19 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.BLOG_SUBMISSION_STATUS,
+    name: "Blog article status",
+    description:
+      "The expert who submitted an article. `status` is CHANGES_REQUESTED, APPROVED, DECLINED or PUBLISHED.",
+    category: null,
+    required: true,
+    inApp: {
+      subject: "Blog article update",
+      body: "{% case payload.status %}{% when 'CHANGES_REQUESTED' %}Changes were requested on your article {{payload.title}}.{% when 'APPROVED' %}Your article {{payload.title}} was approved.{% when 'DECLINED' %}Your article {{payload.title}} was declined.{% else %}Your article {{payload.title}} is live on the blog.{% endcase %}{% if payload.message %} {{payload.message}}{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     workflowId: W.NEW_CONSULTANT_APPLICATION,
     name: "Expert application",
     description: "Admins, when someone applies to become an expert.",

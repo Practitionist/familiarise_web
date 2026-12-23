@@ -36,6 +36,8 @@ const db = {
   },
   planMaterial: { findMany: jest.fn(async () => []) },
   profileVerificationDocument: { findMany: jest.fn(async () => []) },
+  blogSubmission: { findMany: jest.fn(async () => []) },
+  blogSubmissionFile: { findMany: jest.fn(async () => []) },
   certification: { findMany: jest.fn(async () => []) },
   expertProfile: { findMany: jest.fn(async () => []) },
   $transaction: jest.fn(),
