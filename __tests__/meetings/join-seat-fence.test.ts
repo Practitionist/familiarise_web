@@ -93,6 +93,7 @@ const webinarContext = {
   deletedAt: null,
   organizationId: null,
   occurrences: [{ expertProfileId: "cp-host" }],
+  extras: [],
   webinar: {
     id: "w1",
     status: "SCHEDULED",

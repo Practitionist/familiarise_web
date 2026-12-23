@@ -229,6 +229,10 @@ export async function cancelFutureEngagementsForUser(
       itemWriteFailures,
     });
   }
+  // The rooms follow the account's standing, whether or not a seat ended or a refund was due.
+  const { revokeAccountSeatRooms } =
+    await import("@/lib/stream/access-revocation");
+  await revokeAccountSeatRooms(targetUserId, deadline);
   if (itemWriteFailures.length > 0) {
     captureModerationError(
       new AggregateError(

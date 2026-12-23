@@ -1,6 +1,8 @@
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { governingBooking } from "@/lib/booking/extra-sessions";
 import { NOT_COLLABORATOR_ROW } from "@/lib/booking/participants";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import {
@@ -103,7 +105,34 @@ const PRESENTER_COLLABORATORS_SELECT = {
     expertProfileId: true,
     expertProfile: { select: { userId: true } },
   },
-};
+} satisfies Prisma.ClassPlan$collaboratorsArgs;
+
+/** What a booking says about whose time its sessions take; an extra session's is its parent's. */
+const TIME_HOLDERS_SELECT = {
+  participants: {
+    where: {
+      status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+      ...NOT_COLLABORATOR_ROW,
+    },
+    select: { userId: true },
+  },
+  webinar: {
+    select: {
+      webinarPlan: {
+        select: { collaborators: PRESENTER_COLLABORATORS_SELECT },
+      },
+    },
+  },
+  class: {
+    select: {
+      classPlan: { select: { collaborators: PRESENTER_COLLABORATORS_SELECT } },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+type TimeHolders = Prisma.AppointmentGetPayload<{
+  select: typeof TIME_HOLDERS_SELECT;
+}>;
 
 type ExtendAccessShape = {
   meetingId: string;
@@ -145,28 +174,10 @@ function resolveHostProfileId(
 /** Checked against the room end; the overlap EXCLUDE index sees only booked ends, never extensions. */
 async function hasExtensionScheduleConflict(
   db: PrismaLike,
-  occurrence: {
-    id: string;
-    appointmentId: string;
-    appointment?: {
-      webinar?: {
-        webinarPlan?: {
-          collaborators?: {
-            expertProfileId: string;
-            expertProfile?: { userId?: string | null } | null;
-          }[];
-        } | null;
-      } | null;
-      class?: {
-        classPlan?: {
-          collaborators?: {
-            expertProfileId: string;
-            expertProfile?: { userId?: string | null } | null;
-          }[];
-        } | null;
-      } | null;
-    } | null;
-  },
+  occurrence: { id: string; appointmentId: string },
+  presenters: Prisma.CollaboratorGetPayload<
+    typeof PRESENTER_COLLABORATORS_SELECT
+  >[],
   consultantProfileId: string | null,
   participantUserIds: string[],
   slotStartsAt: Date,
@@ -194,15 +205,11 @@ async function hasExtensionScheduleConflict(
     if (conflictingOccurrence) return true;
   }
 
-  const presenterCollaborators =
-    occurrence.appointment?.webinar?.webinarPlan?.collaborators ??
-    occurrence.appointment?.class?.classPlan?.collaborators ??
-    [];
-  for (const collab of presenterCollaborators) {
+  for (const collab of presenters) {
     try {
       await assertConsultantAvailableForWindows(db, {
         expertProfileId: collab.expertProfileId,
-        consultantUserId: collab.expertProfile?.userId ?? undefined,
+        consultantUserId: collab.expertProfile.userId,
         windows: [{ startsAt: slotStartsAt, endsAt: conflictHorizon }],
         excludeAppointmentIds: [occurrence.appointmentId],
       });
@@ -404,31 +411,8 @@ export async function POST(
             expertProfileId: true,
             appointment: {
               select: {
-                participants: {
-                  where: {
-                    status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
-                    ...NOT_COLLABORATOR_ROW,
-                  },
-                  select: { userId: true },
-                },
-                webinar: {
-                  select: {
-                    webinarPlan: {
-                      select: {
-                        collaborators: PRESENTER_COLLABORATORS_SELECT,
-                      },
-                    },
-                  },
-                },
-                class: {
-                  select: {
-                    classPlan: {
-                      select: {
-                        collaborators: PRESENTER_COLLABORATORS_SELECT,
-                      },
-                    },
-                  },
-                },
+                ...TIME_HOLDERS_SELECT,
+                extraOf: { select: TIME_HOLDERS_SELECT },
               },
             },
           },
@@ -489,16 +473,18 @@ export async function POST(
       occurrence.expertProfileId,
       appt,
     );
-    const isGroupCohort = Boolean(
-      occurrence.appointment?.webinar || occurrence.appointment?.class,
-    );
-    const participantUserIds = isGroupCohort
-      ? []
-      : (occurrence.appointment?.participants ?? [])
-          .map((p) => p.userId)
-          .filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          );
+    const booking = governingBooking<
+      TimeHolders,
+      typeof occurrence.appointment
+    >(occurrence.appointment);
+    const participantUserIds =
+      booking.webinar || booking.class
+        ? []
+        : booking.participants.map((p) => p.userId);
+    const presenters =
+      booking.webinar?.webinarPlan.collaborators ??
+      booking.class?.classPlan.collaborators ??
+      [];
 
     const currentRoomEndsAt = resolveRoomEndsAt(
       bookedEndsAt,
@@ -511,11 +497,7 @@ export async function POST(
 
     // The +15 minutes are host time: hold their atoms (host and presenters)
     // across the probe and the claim, so no booking lands in them meanwhile.
-    const presenterProfileIds = (
-      occurrence.appointment?.webinar?.webinarPlan?.collaborators ??
-      occurrence.appointment?.class?.classPlan?.collaborators ??
-      []
-    ).map((c) => c.expertProfileId);
+    const presenterProfileIds = presenters.map((c) => c.expertProfileId);
     const extensionWindow = {
       startsAt: new Date(Math.max(currentRoomEndsAt.getTime(), Date.now())),
       endsAt: conflictHorizon,
@@ -551,6 +533,7 @@ export async function POST(
             const conflicted = await hasExtensionScheduleConflict(
               tx,
               occurrence,
+              presenters,
               consultantProfileId,
               participantUserIds,
               startsAt,

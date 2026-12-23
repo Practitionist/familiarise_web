@@ -1,4 +1,4 @@
-import type { CollaboratorType } from "@prisma/client";
+import type { CollaboratorType, Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { OUTBOX_DRAINABLE, OUTBOX_OWED } from "@/lib/outbox/status";
 import {
@@ -18,7 +18,9 @@ import {
 import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
+import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { planWhere, type PlanRef } from "@/lib/collaborators/team";
@@ -241,6 +243,9 @@ function loadSeatContext(appointmentId: string) {
       deletedAt: true,
       organizationId: true,
       occurrences: { select: { expertProfileId: true } },
+      extras: {
+        select: { occurrences: { select: { expertProfileId: true } } },
+      },
       webinar: {
         select: { id: true, status: true, webinarPlan: eventPlanSelect },
       },
@@ -299,14 +304,15 @@ function planStaffUserIds(
 }
 
 /**
- * Everyone the meeting gate admits as staff: the plan owner, every accepted
- * collaborator and each occurrence's host, as `resolveMeetingAccess` grants them.
+ * Everyone the meeting gate admits as staff: the plan owner, every accepted collaborator and
+ * the host of each session, the extra ones included, as `resolveMeetingAccess` grants them.
  */
 async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   const staff = new Set(planStaffUserIds(ctx, { presentersOnly: false }));
   const hostProfileIds = Array.from(
     new Set(
-      ctx.occurrences
+      [ctx, ...ctx.extras]
+        .flatMap((booking) => booking.occurrences)
         .map((o) => o.expertProfileId)
         .filter((id): id is string => Boolean(id)),
     ),
@@ -342,7 +348,17 @@ function bookingStatusOf(ctx: SeatContext): string | null {
   );
 }
 
-/** The users the join gate still admits: a paid seat for a group room, a live one for a 1:1. */
+/** An account that may sign in: not erased, not banned, and past the end of any suspension. */
+const accountInStanding = () =>
+  ({
+    erasedAt: null,
+    OR: [{ banned: false }, { banExpires: { lte: new Date() } }],
+  }) satisfies Prisma.UserWhereInput;
+
+/**
+ * The users the join gate still admits: a paid seat for a group room, a live one for a 1:1.
+ * `appointmentId` is the booking that sells the seat, never an extra session's own.
+ */
 async function admittedSeatHolders(
   appointmentId: string,
   ctx: SeatContext,
@@ -359,6 +375,7 @@ async function admittedSeatHolders(
       ...(isGroupEvent ? paidParticipant() : liveParticipant()),
       role: "LEARNER",
       userId: { in: userIds },
+      user: accountInStanding(),
     },
     select: { userId: true },
   });
@@ -541,13 +558,19 @@ async function saveSeatCursors(
   );
 }
 
+/** Every room the booking's seats open: its own sessions' and its extra sessions'. */
+const roomsOf = (appointmentId: string) =>
+  ({
+    occurrence: { appointment: withExtraSessions({ id: appointmentId }) },
+  }) satisfies Prisma.MeetingWhereInput;
+
 /** False when the resume room is gone, so the scan must start over. */
 async function roomStillListed(
   appointmentId: string,
   meetingId: string,
 ): Promise<boolean> {
   const room = await prisma.meeting.findFirst({
-    where: { id: meetingId, occurrence: { appointmentId } },
+    where: { id: meetingId, ...roomsOf(appointmentId) },
     select: { id: true },
   });
   return room !== null;
@@ -629,10 +652,10 @@ async function resumePoint(
   return (await roomStillListed(appointmentId, startAfter)) ? startAfter : null;
 }
 
-/** The appointment's rooms after `cursor`, oldest first. */
+/** The booking's rooms after `cursor`, oldest first. */
 function roomPage(appointmentId: string, cursor: string | null) {
   return prisma.meeting.findMany({
-    where: { occurrence: { appointmentId } },
+    where: roomsOf(appointmentId),
     select: { id: true, streamCallId: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: CALL_PAGE_SIZE,
@@ -884,6 +907,50 @@ export async function revokeEndedSeatAccess(
     ids.filter((id) => !pending.has(id)),
     owned,
   );
+}
+
+/**
+ * After an account is banned, suspended or erased: takes the user out of every open room a learner
+ * seat of theirs opened, whether or not that seat ended too. The intents are persisted first; the
+ * drives share `until` (ms epoch), and the sweep owns what they leave. Never throws.
+ */
+export async function revokeAccountSeatRooms(
+  userId: string,
+  until?: number,
+): Promise<void> {
+  const openRoom = {
+    occurrences: {
+      some: {
+        endsAt: { gt: new Date(Date.now() - MAX_CALL_DURATION_MS) },
+        meeting: { is: { endedAt: null } },
+      },
+    },
+  } satisfies Prisma.AppointmentWhereInput;
+  let bookings: { id: string }[];
+  try {
+    bookings = await prisma.appointment.findMany({
+      where: {
+        extraOfAppointmentId: null,
+        participants: { some: { userId, role: "LEARNER" } },
+        OR: [openRoom, { extras: { some: openRoom } }],
+      },
+      select: { id: true },
+    });
+  } catch (error) {
+    captureThrottled("stream.account.seatRooms", error, {
+      subsystem: "stream",
+      op: "account.seatRooms",
+    });
+    return;
+  }
+  const generation = await enqueueOrReport(
+    bookings.flatMap(({ id }) => seatTargets(id, [userId])),
+    "account.persistRevocation",
+    { nextRetryAt: intentNotBefore() },
+  );
+  for (const { id } of bookings) {
+    await revokeEndedSeatAccess(id, [userId], generation, until);
+  }
 }
 
 /**
