@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
 
     // Personal-vs-org scope filter (same mechanism as /api/scheduling/appointments:
     // the denormalized Appointment.organizationId, here through the
-    // mentorship's wrapper, #1554). #org-appts — an ABSENT param now
+    // mentorship's wrapper). An ABSENT param now
     // means PERSONAL/B2C (matching resolveOrgScope's default), NOT the old
     // union: the personal dashboards dropped the org switcher and must stay B2C.
     // A mentorship whose wrapper carries no org stamp — including one with
