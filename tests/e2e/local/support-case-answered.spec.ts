@@ -90,8 +90,9 @@ test("a learner opens a support case, staff answer it, and the learner reads the
     },
   ]);
 
-  await mine.open();
-  await mine.openCase(SUBJECT);
+  // An open case asks for new messages every 30 seconds; coming back to the page asks at once.
+  await page.reload();
+  await expect(mine.heading(SUBJECT)).toBeVisible();
   await expect(mine.conversation).toContainText(STAFF.name);
   await expect(mine.conversation).toContainText(ANSWER);
 });

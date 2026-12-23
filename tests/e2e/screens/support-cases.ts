@@ -27,9 +27,6 @@ export function supportCasesScreen(page: Page) {
         .fill(request.details);
       await dialog.getByRole("button", { name: "Create support case" }).click();
     },
-    async openCase(subject: string) {
-      await page.getByRole("link").filter({ hasText: subject }).click();
-    },
     heading: (subject: string) =>
       page.getByRole("heading", { name: subject, exact: true }),
     conversation: page.getByRole("log", { name: "Conversation" }),
