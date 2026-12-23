@@ -310,7 +310,14 @@ async function loadAppointmentDetail(appointmentId: string) {
       // #1554 — the roster: every live seat holder, with display fields.
       participants: {
         where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-        select: { userId: true, role: true, status: true, user: userSelect },
+        select: {
+          userId: true,
+          role: true,
+          status: true,
+          // The session numbers a class seat was sold, for its own count.
+          sessionsSold: true,
+          user: userSelect,
+        },
       },
       // A session parked for ops: the booking reads "Waiting on a decision".
       _count: { select: PARKED_SESSIONS_COUNT },

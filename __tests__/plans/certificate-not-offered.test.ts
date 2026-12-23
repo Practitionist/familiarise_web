@@ -49,6 +49,16 @@ describe("checkout summary for a plan stored with certificateProvided true", () 
     expect(lines).toContain("Course materials");
   });
 
+  it("counts a late joiner's own sessions beside the class's total", () => {
+    const plan = { ...stored("class"), sessionDurationInHours: 1.5 };
+    expect(classIncludes(plan, 4, 2, 2)).toContain(
+      "2 of the class's 4 sessions (3 hours)",
+    );
+    expect(classIncludes(plan, 4, 2, 4)).toContain(
+      "4 total sessions (6 hours)",
+    );
+  });
+
   it("attributes the listed lines to the expert", () => {
     const html = renderToStaticMarkup(
       createElement(PlanIncludes, {
