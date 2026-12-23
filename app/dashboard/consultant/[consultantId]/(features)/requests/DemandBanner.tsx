@@ -65,7 +65,7 @@ function signalLines(
   return signals.map((s) => {
     switch (s) {
       case "SESSIONS_SHORT":
-        return `${plural(d.owedSessions, "paid mentorship session needs", "paid mentorship sessions need")} a time in the coming weeks, but only ${d.owedSessionsThatFit} fit in your open hours. Open more hours: sessions that never get a time are refunded when the plan ends.`;
+        return `${plural(d.owedSessions, "paid mentorship session needs", "paid mentorship sessions need")} a time in the coming weeks, but only ${plural(d.owedSessionsThatFit, "fits", "fit")} in your open hours. Open more hours: sessions that never get a time are refunded when the plan ends.`;
       case "OPEN_REQUESTS":
         return d.maxOpenRequests === null
           ? `${plural(d.openRequests, "request is", "requests are")} waiting for your answer.`

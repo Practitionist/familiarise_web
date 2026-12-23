@@ -124,4 +124,18 @@ describe("the demand banner's shortage line", () => {
     expect(screen.getByRole("link", { name: "Add more hours" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Pause/ })).toBeNull();
   });
+
+  it("uses the singular when one session fits", () => {
+    demand.data = { ...demand.data, owedSessions: 2, owedSessionsThatFit: 1 };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <DisplayZoneProvider zone="Asia/Kolkata">
+          <DemandBanner consultantId="cp-short" />
+        </DisplayZoneProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("region").textContent).toContain(
+      "but only 1 fits in your open hours.",
+    );
+  });
 });
