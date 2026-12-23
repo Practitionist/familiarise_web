@@ -12,6 +12,10 @@
  * - File manually deleted from storage
  * - System errors during upload/delete operations
  *
+ * The `documents` and `support-attachments` buckets delete a file its row records
+ * as deleted, or in an erased person's folder; any other unnamed file only when
+ * `orphanPageRefusal` allows it (see `planPrivateBucketSweep`).
+ *
  * The public image buckets get an orphan sweep of their own, guarded so a
  * resolver fault can never empty a bucket (see `planImageBucketSweep`); an
  * erased owner's objects that the owner's own row no longer names go at any
@@ -27,6 +31,7 @@ import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { DOCUMENT_DELETE_GRACE_DAYS } from "@/lib/documents/document-dates";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import { orphanPageRefusal } from "@/lib/storage/orphan-page-guard";
 import {
   IMAGE_BUCKETS,
   type ImageBucket,
@@ -54,6 +59,8 @@ export interface DocumentReconciliationResult {
   orphanedFilesDeleted: number;
   missingFilesFound: number;
   missingFilesMarked: number;
+  /** Why a private bucket's unnamed files were kept, one line per bucket. */
+  privateBucketsRefused: string[];
   imageBuckets: ImageBucketSweepResult[];
   uploadStaging: StagingSweepResult;
   errors: string[];
@@ -78,13 +85,6 @@ export interface ImageBucketSweepResult {
   erasedOwnerDeleted: number;
   /** Why objects were left behind in this bucket, when a guard or a failure stopped either kind of deletion. */
   refused: string | null;
-}
-
-interface OrphanedFile {
-  bucket: string;
-  path: string;
-  name: string;
-  createdAt?: Date;
 }
 
 /**
@@ -175,26 +175,81 @@ async function listAllFilesInBucket(
   return allFiles;
 }
 
-/** Objects in `bucket` that no active or within-grace-window DB row points at. */
-async function findOrphanedFiles(
+/**
+ * Which files of a private bucket to delete, all past the grace period. A
+ * released file, which the database records as deleted, goes. One no row knows
+ * goes only when `orphanPageRefusal` allows it, judged without the released ones.
+ */
+export function planPrivateBucketSweep(args: {
+  listed: readonly StorageFileEntry[];
+  referenced: ReadonlySet<string>;
+  released: ReadonlySet<string>;
+  now: Date;
+}): { paths: string[]; refused: string | null } {
+  const { listed, referenced, released, now } = args;
+  // A live row wins over a deleted one on the same path.
+  const dead = (file: StorageFileEntry) =>
+    released.has(file.path) && !referenced.has(file.path);
+  const old = listed.filter((file) => pastGrace(file, now));
+  const judged = old.filter((file) => !dead(file));
+  const unknown = judged.filter((file) => !referenced.has(file.path));
+  const refused = orphanPageRefusal(
+    {
+      keys: judged.length,
+      named: listed.filter(
+        (file) => referenced.has(file.path) || released.has(file.path),
+      ).length,
+      orphans: unknown.length,
+    },
+    "old files",
+  );
+  const paths = [...old.filter(dead), ...(refused ? [] : unknown)].map(
+    (file) => file.path,
+  );
+  return { paths, refused };
+}
+
+/** Lists `bucket` and plans its sweep against the rows that name its files. */
+async function planBucket(
   supabase: SupabaseClient,
   bucket: string,
   loadDbPaths: () => Promise<Set<string>>,
-): Promise<OrphanedFile[]> {
+  loadReleased: (unnamed: string[]) => Promise<Set<string>>,
+): Promise<{
+  bucket: string;
+  found: number;
+  paths: string[];
+  refused: string | null;
+}> {
   console.log(`\n🔍 Checking ${bucket} bucket...`);
 
-  const storageFiles = await listAllFilesInBucket(supabase, bucket);
-  console.log(`   Found ${storageFiles.length} files in storage`);
-  if (storageFiles.length === 0) return [];
+  const listed = await listAllFilesInBucket(supabase, bucket);
+  console.log(`   Found ${listed.length} files in storage`);
+  if (listed.length === 0) {
+    return { bucket, found: 0, paths: [], refused: null };
+  }
 
-  const dbPaths = await loadDbPaths();
-  console.log(`   Found ${dbPaths.size} referenced paths in DB`);
+  const referenced = await loadDbPaths();
+  console.log(`   Found ${referenced.size} referenced paths in DB`);
 
-  const orphanedFiles = storageFiles
-    .filter((file) => !dbPaths.has(file.path))
-    .map((file) => ({ bucket, ...file }));
-  console.log(`   Found ${orphanedFiles.length} orphaned files`);
-  return orphanedFiles;
+  const unnamed = listed.filter((file) => !referenced.has(file.path));
+  console.log(`   Found ${unnamed.length} orphaned files`);
+  for (const file of unnamed.slice(0, 10)) {
+    console.log(
+      `   - ${bucket}/${file.path} (created: ${file.createdAt?.toISOString() || "unknown"})`,
+    );
+  }
+  const released =
+    unnamed.length > 0
+      ? await loadReleased(unnamed.map((file) => file.path))
+      : new Set<string>();
+  const plan = planPrivateBucketSweep({
+    listed,
+    referenced,
+    released,
+    now: new Date(),
+  });
+  return { bucket, found: unnamed.length, ...plan };
 }
 
 /** Tombstoned rows keep their objects until the purge's grace window ends. */
@@ -249,6 +304,62 @@ async function supportAttachmentPaths(): Promise<Set<string>> {
     select: { storagePath: true },
   });
   return new Set(rows.map((row) => row.storagePath));
+}
+
+/** Files in an erased person's certification or verification folder. */
+async function erasedPersonDocuments(paths: string[]): Promise<string[]> {
+  const owners = new Map(
+    paths.flatMap((path) => {
+      const [folder, id] = path.split("/");
+      const personal = folder === "certifications" || folder === "verification";
+      return personal && id && isId(id) ? [[path, id] as const] : [];
+    }),
+  );
+  if (owners.size === 0) return [];
+  const rows = await prisma.user.findMany({
+    where: {
+      id: { in: [...new Set(owners.values())] },
+      erasedAt: { not: null },
+    },
+    select: { id: true },
+  });
+  const erased = new Set(rows.map((row) => row.id));
+  return [...owners].filter(([, id]) => erased.has(id)).map(([path]) => path);
+}
+
+/** The `paths` that `find` answers a row for, asked 100 at a time. */
+async function pathsWithARow(
+  paths: string[],
+  find: (batch: string[]) => Promise<{ storagePath: string }[]>,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (let i = 0; i < paths.length; i += 100) {
+    const rows = await find(paths.slice(i, i + 100));
+    found.push(...rows.map((row) => row.storagePath));
+  }
+  return found;
+}
+
+/** Of `unnamed`, the files a session document row records as deleted, and an erased person's. */
+async function releasedDocumentPaths(unnamed: string[]): Promise<Set<string>> {
+  const tombstones = await pathsWithARow(unnamed, (batch) =>
+    prisma.appointmentDocument.findMany({
+      where: { storagePath: { in: batch } },
+      select: { storagePath: true },
+    }),
+  );
+  return new Set([...tombstones, ...(await erasedPersonDocuments(unnamed))]);
+}
+
+/** Of `unnamed`, the files whose attachment row was deleted or never confirmed. */
+async function releasedSupportPaths(unnamed: string[]): Promise<Set<string>> {
+  const released = await pathsWithARow(unnamed, (batch) =>
+    prisma.supportCaseAttachment.findMany({
+      where: { storagePath: { in: batch } },
+      select: { storagePath: true },
+    }),
+  );
+  return new Set(released);
 }
 
 /** The documents-bucket tables that carry a missing-object flag. */
@@ -416,56 +527,29 @@ async function deleteOrphanedBucketPaths(
 }
 
 /**
- * Delete orphaned files older than grace period. Counts only what Storage
- * reports as removed; any shortfall is added to `errors` once per bucket.
+ * Delete one bucket's planned orphans. Counts only what Storage reports as
+ * removed; any shortfall is added to `errors` once.
  */
 async function deleteOrphanedFiles(
   supabase: SupabaseClient,
-  orphanedFiles: OrphanedFile[],
+  bucket: string,
+  paths: string[],
   errors: string[],
 ): Promise<number> {
-  const graceDate = new Date(
-    Date.now() - ORPHAN_GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000,
-  );
-  let deleted = 0;
-
-  console.log(
-    `\n🗑️ Deleting orphaned files older than ${ORPHAN_GRACE_PERIOD_DAYS} days...`,
-  );
-
-  // Group by bucket
-  const byBucket = orphanedFiles.reduce(
-    (acc, file) => {
-      if (!acc[file.bucket]) acc[file.bucket] = [];
-      acc[file.bucket].push(file);
-      return acc;
-    },
-    {} as Record<string, OrphanedFile[]>,
-  );
-
-  for (const [bucket, files] of Object.entries(byBucket)) {
-    const filesToDelete = files.filter(
-      (f) => f.createdAt && f.createdAt < graceDate,
-    );
-
-    if (filesToDelete.length === 0) {
-      console.log(`   No files to delete in ${bucket}`);
-      continue;
-    }
-
-    console.log(`   Deleting ${filesToDelete.length} files from ${bucket}...`);
-
-    const paths = filesToDelete.map((f) => f.path);
-
-    const removed = await deleteOrphanedBucketPaths(supabase, bucket, paths);
-    deleted += removed.deleted;
-    const notRemoved = removed.notRemoved;
-    if (notRemoved > 0) {
-      errors.push(`${notRemoved} orphaned files in ${bucket} were not removed`);
-    }
+  if (paths.length === 0) {
+    console.log(`   No files to delete in ${bucket}`);
+    return 0;
   }
-
-  console.log(`   ✅ Deleted ${deleted} orphaned files`);
+  console.log(`   Deleting ${paths.length} files from ${bucket}...`);
+  const { deleted, notRemoved } = await deleteOrphanedBucketPaths(
+    supabase,
+    bucket,
+    paths,
+  );
+  if (notRemoved > 0) {
+    errors.push(`${notRemoved} orphaned files in ${bucket} were not removed`);
+  }
+  console.log(`   ✅ Deleted ${deleted} orphaned files from ${bucket}`);
   return deleted;
 }
 
@@ -868,6 +952,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   let orphanedFilesDeleted = 0;
   let missingFilesFound = 0;
   let missingFilesMarked = 0;
+  const privateBucketsRefused: string[] = [];
   let imageBuckets: ImageBucketSweepResult[] = [];
   let uploadStaging: StagingSweepResult = {
     listed: 0,
@@ -890,6 +975,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       orphanedFilesDeleted,
       missingFilesFound,
       missingFilesMarked,
+      privateBucketsRefused,
       imageBuckets,
       uploadStaging,
       errors,
@@ -912,6 +998,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
         orphanedFilesDeleted,
         missingFilesFound,
         missingFilesMarked,
+        privateBucketsRefused,
         imageBuckets,
         uploadStaging,
         errors,
@@ -929,6 +1016,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
       orphanedFilesDeleted,
       missingFilesFound,
       missingFilesMarked,
+      privateBucketsRefused,
       imageBuckets,
       uploadStaging,
       errors,
@@ -937,32 +1025,48 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   }
 
   try {
-    const orphanedDocuments = [
-      ...(await findOrphanedFiles(supabase, "documents", documentsBucketPaths)),
-      ...(await findOrphanedFiles(
+    // Both buckets are planned before either deletes, so a failed read deletes nothing.
+    const sweeps = [
+      await planBucket(
+        supabase,
+        "documents",
+        documentsBucketPaths,
+        releasedDocumentPaths,
+      ),
+      await planBucket(
         supabase,
         "support-attachments",
         supportAttachmentPaths,
-      )),
+        releasedSupportPaths,
+      ),
     ];
-    orphanedFilesFound = orphanedDocuments.length;
+    orphanedFilesFound = sweeps.reduce((n, sweep) => n + sweep.found, 0);
 
-    if (orphanedDocuments.length > 0) {
-      console.log("\n📋 Orphaned files:");
-      orphanedDocuments.slice(0, 10).forEach((f) => {
-        console.log(
-          `   - ${f.bucket}/${f.path} (created: ${f.createdAt?.toISOString() || "unknown"})`,
-        );
-      });
-      if (orphanedDocuments.length > 10) {
-        console.log(`   ... and ${orphanedDocuments.length - 10} more`);
+    console.log(
+      `\n🗑️ Deleting orphaned files older than ${ORPHAN_GRACE_PERIOD_DAYS} days...`,
+    );
+    for (const sweep of sweeps) {
+      if (sweep.refused) {
+        privateBucketsRefused.push(`${sweep.bucket}: ${sweep.refused}`);
       }
-
-      // Delete orphaned files older than grace period
-      orphanedFilesDeleted = await deleteOrphanedFiles(
+      orphanedFilesDeleted += await deleteOrphanedFiles(
         supabase,
-        orphanedDocuments,
+        sweep.bucket,
+        sweep.paths,
         errors,
+      );
+    }
+    if (privateBucketsRefused.length > 0) {
+      errors.push(...privateBucketsRefused);
+      reportSentryMessage(
+        "Document storage orphan sweep refused a private bucket",
+        {
+          subsystem: "storage",
+          op: "reconcile-document-storage.private",
+          level: "warning",
+          fingerprint: ["reconcile-document-storage", "private-buckets"],
+          extra: { refused: privateBucketsRefused },
+        },
       );
     }
 
@@ -1016,6 +1120,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
     orphanedFilesDeleted,
     missingFilesFound,
     missingFilesMarked,
+    privateBucketsRefused,
     imageBuckets,
     uploadStaging,
     errors,

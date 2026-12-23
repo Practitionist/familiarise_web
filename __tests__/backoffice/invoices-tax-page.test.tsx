@@ -19,6 +19,7 @@ import {
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { z } from "zod";
 
 const PAGE = "/dashboard/admin/invoices";
 let mockSurfaces: "all" | string[] = "all";
@@ -57,6 +58,7 @@ jest.mock("../../components/ui/select", () =>
 import { CompliancePageClient } from "../../app/dashboard/(backoffice)/[tree]/compliance/CompliancePageClient";
 import { InvoicesTaxPage } from "../../components/dashboard/backoffice/invoices/InvoicesTaxPage";
 import { invoiceTaxTabs } from "../../lib/backoffice/invoice-tax-tabs";
+import { tdsFilingShape } from "../../lib/backoffice/tds-schemas";
 import { istDateKey } from "../../lib/compliance/ist-period";
 
 beforeAll(() => {
@@ -142,6 +144,8 @@ interface Served {
   overdueCount?: number;
   due?: unknown[];
   cappedDeductees?: number;
+  /** The quarter's return export; null when none was made. */
+  returnExport?: null;
 }
 
 let requests: { url: string; init?: RequestInit }[] = [];
@@ -165,6 +169,14 @@ function tdsBody(url: string, served: Served, init?: RequestInit): unknown {
       page: 1,
       pageSize: 20,
       cappedDeductees: served.cappedDeductees ?? null,
+    };
+  }
+  if (url.includes("view=export")) {
+    return {
+      export:
+        served.returnExport === null
+          ? null
+          : { exportedAt: "2026-10-05T01:55:00.000Z", recordCount: 3 },
     };
   }
   if (url.includes("view=due")) {
@@ -735,6 +747,10 @@ describe("TDS tab", () => {
     expect(dialog.getByRole("alert").textContent).toMatch(/reason/i);
     expect(requests.some((r) => r.init?.method === "POST")).toBe(false);
 
+    // The export the filing is for, in India time.
+    await dialog.findByText(
+      /Marks the 3 records in the return export of 5 Oct 2026, 7:25 am IST/,
+    );
     fireEvent.change(dialog.getByLabelText("Acknowledgement number"), {
       target: { value: " ACK-77 " },
     });
@@ -746,15 +762,41 @@ describe("TDS tab", () => {
     });
     const [post] = requests.filter((r) => r.init?.method === "POST");
     expect(post.url).toBe("/api/admin/tds");
-    expect(JSON.parse(String(post.init?.body))).toEqual({
+    const body = JSON.parse(String(post.init?.body));
+    // The route's own schema, which refuses a key it does not take.
+    expect(
+      z
+        .object({ ...tdsFilingShape, reason: z.string() })
+        .strict()
+        .safeParse(body).success,
+    ).toBe(true);
+    expect(body).toEqual({
       financialYear: "2026-27",
       quarter: 2,
       filingDate: istDateKey(new Date()),
       ackNumber: "ACK-77",
       isReportedInForm26Q: true,
+      exportedAt: "2026-10-05T01:55:00.000Z",
       reason: "Filed the return on TRACES",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("records no filing for a quarter that has no return export", async () => {
+    serve({ returnExport: null });
+    renderPage(TDS);
+    const [record] = await screen.findAllByRole("button", {
+      name: "Record filing",
+    });
+    fireEvent.click(record);
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByText(/has no return export yet/);
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Filed the return on TRACES" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Save filing" }));
+    expect(dialog.getByRole("alert").textContent).toMatch(/no return export/);
+    expect(requests.some((r) => r.init?.method === "POST")).toBe(false);
   });
 
   it("opens a waiting quarter from its row", async () => {

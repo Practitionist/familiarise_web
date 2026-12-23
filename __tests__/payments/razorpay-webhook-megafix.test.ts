@@ -576,6 +576,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         findUniqueOrThrow: jest.fn(async () => invoiceRow),
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
+      db.__tx.webhookEvent = { findMany: jest.fn(async () => []) };
       db.__tx.organizationInvoiceReceipt = {
         findUnique: jest.fn(async () => null),
         create: jest.fn(async () => ({ id: "rcpt_1" })),

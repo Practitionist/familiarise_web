@@ -88,6 +88,7 @@ it("recovers a lost capture through canonical settlement before suspension", asy
     kind: "captured",
     paymentId: "pay_1",
     amountPaise: 100_000,
+    startedAt: new Date("2026-10-20T06:30:00.000Z"),
   });
 
   const result = await runDunning({ limit: 5 });
@@ -99,6 +100,10 @@ it("recovers a lost capture through canonical settlement before suspension", asy
     gatewayPaymentId: "pay_1",
     gatewayOrderId: "order_1",
     capturedPaise: 100_000,
+    captureTime: {
+      kind: "payment_started",
+      at: new Date("2026-10-20T06:30:00.000Z"),
+    },
     notesOrganizationId: "org-1",
   });
   expect(mockTx.orgAuditLog.create).toHaveBeenCalledWith(
