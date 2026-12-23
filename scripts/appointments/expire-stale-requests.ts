@@ -452,7 +452,7 @@ export interface ExpireStaleRequestsResult {
  * arm with the wrong relation.
  */
 type ExpiredRefundArm =
-  "pending-consultation" | "pending-subscription" | "approved-unallocated";
+  "pending-consultation" | "pending-mentorship" | "approved-unallocated";
 
 class ExpiredRefundMarkerRaceError extends Error {
   constructor(arm: ExpiredRefundArm) {
@@ -475,7 +475,7 @@ const PARTIAL_REFUND_MARKER_PAYMENT = {
 
 const ARM_WRAPPER: Record<ExpiredRefundArm, "consultation" | "subscription"> = {
   "pending-consultation": "consultation",
-  "pending-subscription": "subscription",
+  "pending-mentorship": "subscription",
   "approved-unallocated": "subscription",
 };
 
@@ -915,7 +915,7 @@ async function expirePendingSubscriptions(
       } catch (error) {
         if (!(error instanceof IllegalTransitionError)) {
           // One row's failure is its own: the rows after it still run.
-          run.failures.add("expire-pending-subscription", error, {
+          run.failures.add("expire-pending-mentorship", error, {
             mentorshipId: subscription.id,
           });
           failed++;
@@ -936,7 +936,7 @@ async function expirePendingSubscriptions(
     );
 
     const refunds = await refundPaymentsForExpired(
-      "pending-subscription",
+      "pending-mentorship",
       expiredIds,
     );
     errors.push(...refunds.failureMsgs);
@@ -1383,7 +1383,7 @@ async function stageUnallocatedRefundBell(
     "appointments",
   );
   const bell = await stageBell(tx, {
-    workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_UNALLOCATED_REFUNDED,
+    workflowId: NOVU_WORKFLOWS.MENTORSHIP_UNALLOCATED_REFUNDED,
     recipients: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
     payload: {
       planTitle: row.mentorshipPlan.title,
@@ -1869,7 +1869,7 @@ export function subscriptionNudgeDedupeKey(
   subscriptionId: string,
   stage: SubscriptionNudgeStage,
 ): string {
-  return `subscription-unscheduled:${subscriptionId}:h${stage}`;
+  return `mentorship-unscheduled:${subscriptionId}:h${stage}`;
 }
 
 /**
@@ -2395,7 +2395,7 @@ async function expirePaymentPendingRequests(
         if (notice) await notifyConsulteeRequestExpired(notice);
       } catch (error) {
         // One row's failure is its own: the rows after it still run.
-        run.failures.add("expire-payment-pending-subscription", error, {
+        run.failures.add("expire-payment-pending-mentorship", error, {
           mentorshipId: subscription.id,
         });
         failed++;

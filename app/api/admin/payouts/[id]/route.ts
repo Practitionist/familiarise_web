@@ -93,7 +93,7 @@ export const POST = withOpsAction(
   },
   {
     mode: "gateway",
-    target: ({ params }) => ({ kind: "ConsultantPayout", id: params.id }),
+    target: ({ params }) => ({ kind: "ExpertPayout", id: params.id }),
     run: async ({ params, body, actor }) => {
       const payout = await prisma.expertPayout.findUnique({
         where: { id: params.id },
@@ -110,7 +110,7 @@ export const POST = withOpsAction(
           resolveParkedConsultantPayout(params.id, parkedResolution(body)),
         );
         return {
-          target: { kind: "ConsultantPayout", id: params.id },
+          target: { kind: "ExpertPayout", id: params.id },
           before: {
             status: payout.status,
             needsReconciliation: true,
@@ -142,7 +142,7 @@ export const POST = withOpsAction(
       }
       const status = body.action === "approve" ? "APPROVED" : "CANCELLED";
       return {
-        target: { kind: "ConsultantPayout", id: params.id },
+        target: { kind: "ExpertPayout", id: params.id },
         before: {
           status: payout.status,
           isInstant: payout.isInstant,

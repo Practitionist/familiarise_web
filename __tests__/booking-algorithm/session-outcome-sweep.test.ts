@@ -275,7 +275,7 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
     const bell = {
       id: "outbox-1",
       transactionId: "t",
-      workflowId: "subscription-renewed",
+      workflowId: "mentorship-renewed",
       kind: "SINGLE",
       recipients: ["learner"],
       payload: {},
@@ -305,8 +305,7 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
   });
 
   it("a plan verdict whose required cycle email does not render is deferred, reported to the run once per pass, and escalated past the bound", async () => {
-    const failed = () =>
-      new RequiredEmailRenderError("SUBSCRIPTION_RENEWED", 1);
+    const failed = () => new RequiredEmailRenderError("MENTORSHIP_RENEWED", 1);
     settleCycle.mockRejectedValueOnce(failed()).mockRejectedValueOnce(failed());
     const failures = { add: jest.fn(), flush: jest.fn() };
     const stuck: string[] = [];

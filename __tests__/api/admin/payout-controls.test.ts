@@ -269,7 +269,7 @@ describe("each door writes one ops log row", () => {
     ["patch", "payoutControls.update", "PlatformPayoutConfig"],
     ["stop", "payoutControls.stop", "PlatformPayoutConfig"],
     ["pause", "payouts.expertPause", "ExpertProfile"],
-    ["bypass", "payouts.dailyCapBypass", "ConsultantPayout"],
+    ["bypass", "payouts.dailyCapBypass", "ExpertPayout"],
   ])("%s logs %s", async (name, action, targetKind) => {
     const res = await DOORS[name as keyof typeof DOORS]();
     expect(res.status).toBe(200);

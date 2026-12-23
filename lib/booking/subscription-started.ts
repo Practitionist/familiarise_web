@@ -25,7 +25,7 @@ function emailArgs(
   return {
     subscriptionId: args.mentorshipId,
     userIds: [args.learnerUserId],
-    kind: "SUBSCRIPTION_STARTED",
+    kind: "MENTORSHIP_STARTED",
     planTitle: args.planTitle,
     consultantName: args.consultantName,
     dashboardUrl: buyerBookingsHref(args.organizationId),
@@ -89,6 +89,6 @@ export async function stageSubscriptionStartedTx(
   const rows = await stageSubscriptionLifecycleEmailOrAbort(tx, email, pre);
   return {
     bells: [bell.staged],
-    emails: [{ rows, emailType: "SUBSCRIPTION_STARTED" }],
+    emails: [{ rows, emailType: "MENTORSHIP_STARTED" }],
   };
 }

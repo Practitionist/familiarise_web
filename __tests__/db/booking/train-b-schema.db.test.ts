@@ -76,10 +76,10 @@ describe("sidecar constraints", () => {
   it("bounds a weeks plan to 1..52 weeks", async () => {
     const host = await seedHost();
     await expect(seedPlan(host, { durationInWeeks: 0 })).rejects.toThrow(
-      /subscription_plan_weeks_range/,
+      /mentorship_plan_weeks_range/,
     );
     await expect(seedPlan(host, { durationInWeeks: 53 })).rejects.toThrow(
-      /subscription_plan_weeks_range/,
+      /mentorship_plan_weeks_range/,
     );
     await expect(seedPlan(host, { durationInWeeks: 26 })).resolves.toEqual(
       expect.objectContaining({ durationInWeeks: 26 }),
@@ -98,17 +98,17 @@ describe("sidecar constraints", () => {
         sessionsTotal: 8,
         sessionsRefunded: 9,
       }),
-    ).rejects.toThrow(/subscription_sessions_refunded_range/);
+    ).rejects.toThrow(/mentorship_sessions_refunded_range/);
     await expect(
       seedSubscription(plan.id, consultee.learnerProfileId, {
         sessionsRefunded: -1,
       }),
-    ).rejects.toThrow(/subscription_sessions_refunded_range/);
+    ).rejects.toThrow(/mentorship_sessions_refunded_range/);
     await expect(
       seedSubscription(plan.id, consultee.learnerProfileId, {
         sessionsPerWeek: 0,
       }),
-    ).rejects.toThrow(/subscription_frozen_terms_positive/);
+    ).rejects.toThrow(/mentorship_frozen_terms_positive/);
     const ok = await seedSubscription(plan.id, consultee.learnerProfileId, {
       sessionsTotal: 8,
       sessionsRefunded: 8,

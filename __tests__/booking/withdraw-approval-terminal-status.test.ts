@@ -85,7 +85,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     const out = await lapseApprovedRequest(prisma, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-consultant",
     });
 
@@ -103,7 +103,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     await lapseApprovedRequest(prisma, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-consultant",
     });
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
@@ -133,7 +133,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     const out = await lapseApprovedRequest(prisma, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-consultant",
     });
 

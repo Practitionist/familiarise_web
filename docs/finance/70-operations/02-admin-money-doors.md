@@ -137,7 +137,7 @@ Every back-office door that can start a gateway refund, a payout or a cancellati
 | CANCEL | `expire-unpaid-trials`                                                                                                 | Cancels trials whose payment time passed                                                      |
 | CANCEL | `reconcile-disputes`                                                                                                   | A newly found dispute cancels a plan's upcoming sessions, and a lost one ends the seat        |
 
-No other job sends or cancels anything for a person who has paid. `create-payout-batch` only creates payouts, `reconcile-payout-status` only records what the gateway answers, `detect-consultant-no-shows` only proposes a verdict, `drain-admin-run-requests` restarts a run whose word was already typed, and `abandoned-payments` closes checkouts and pay links nobody paid, so a reason is enough. The other money jobs keep a phrase their dialog asks for ("RUN PAYOUTS", or the job's slug), which the route does not check.
+No other job sends or cancels anything for a person who has paid. `create-payout-batch` only creates payouts, `reconcile-payout-status` only records what the gateway answers, `detect-expert-no-shows` only proposes a verdict, `drain-admin-run-requests` restarts a run whose word was already typed, and `abandoned-payments` closes checkouts and pay links nobody paid, so a reason is enough. The other money jobs keep a phrase their dialog asks for ("RUN PAYOUTS", or the job's slug), which the route does not check.
 
 ## One admin decides
 

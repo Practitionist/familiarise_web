@@ -6,7 +6,7 @@
 
 /** A session can be returned only while it starts at least this far ahead. */
 export const RETURN_NOTICE_HOURS = 24;
-/** Sessions one plan may return; `subscription_sessions_returned_range` enforces it. */
+/** Sessions one plan may return; `mentorship_sessions_returned_range` enforces it. */
 export const RETURN_CAP = 2;
 /** Each return moves the plan end (`planEndsAt`) this many days later. */
 const RETURN_EXTENSION_DAYS = 7;

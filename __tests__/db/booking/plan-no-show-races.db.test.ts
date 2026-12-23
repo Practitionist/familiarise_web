@@ -159,7 +159,7 @@ it.each(Object.keys(RACERS))(
     expect(await confirmedAt(missed)).not.toBeNull();
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 14,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
   },
 );
@@ -192,7 +192,7 @@ it.each(Object.keys(RACERS))(
 
     expect(await planAfter(plan)).toMatchObject({
       extendedDays: 14,
-      strikes: ["CONSULTANT_NO_SHOW"],
+      strikes: ["EXPERT_NO_SHOW"],
     });
   },
 );

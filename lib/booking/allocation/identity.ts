@@ -59,7 +59,7 @@ export async function getConsultantProfileId(
 
 /**
  * #898 follow-up — resolve the single consultee's user id for the
- * consultee-booking lock key. Only CONSULTATION/MENTORSHIP have one booker;
+ * learner-booking lock key. Only CONSULTATION/MENTORSHIP have one booker;
  * WEBINAR/CLASS are group events (many attendees) with no single consultee to
  * serialize on, so they return null and skip the lock.
  */

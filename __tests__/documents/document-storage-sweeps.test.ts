@@ -5,12 +5,12 @@
 const OLD = "2020-01-01T00:00:00Z";
 const bucketFiles: Record<string, string[]> = {
   documents: [
-    "appointments/a1/consultee-c1/kept.pdf",
+    "appointments/a1/learner-c1/kept.pdf",
     "plans/class-plans/p1/material.pdf",
     "verification/u1/id.pdf",
     "certifications/u1/11111111-2222-4333-8444-555555555555.pdf",
     "certifications/u1/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf",
-    "appointments/a1/consultee-c1/orphan.pdf",
+    "appointments/a1/learner-c1/orphan.pdf",
   ],
   "support-attachments": [
     "support-tickets/t1/kept.png",
@@ -104,7 +104,7 @@ beforeEach(() => {
 describe("reconcile-document-storage orphan sweep", () => {
   it("keeps plan materials, verification documents and certificate files, sweeps support attachments, and reports a shortfall once", async () => {
     (prisma.appointmentDocument.findMany as jest.Mock).mockResolvedValue(
-      rows(["appointments/a1/consultee-c1/kept.pdf"]),
+      rows(["appointments/a1/learner-c1/kept.pdf"]),
     );
     (prisma.planMaterial.findMany as jest.Mock).mockResolvedValue(
       rows(["plans/class-plans/p1/material.pdf"]),
@@ -132,7 +132,7 @@ describe("reconcile-document-storage orphan sweep", () => {
     // The replaced certificate's old file is named by no row, so it goes too.
     expect(remove).toHaveBeenCalledWith("documents", [
       "certifications/u1/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.pdf",
-      "appointments/a1/consultee-c1/orphan.pdf",
+      "appointments/a1/learner-c1/orphan.pdf",
     ]);
     expect(remove).toHaveBeenCalledWith("support-attachments", [
       "support-tickets/t1/orphan.png",

@@ -161,7 +161,7 @@ async function statusOf(s: Seeded) {
 const losingMarker = (s: Seeded): RefundOwedMarker => ({
   paymentId: s.paymentId,
   amountPaise: 25_000,
-  key: `consultant-no-show:${s.paymentId}`,
+  key: `expert-no-show:${s.paymentId}`,
   reason: "the expert did not join",
 });
 

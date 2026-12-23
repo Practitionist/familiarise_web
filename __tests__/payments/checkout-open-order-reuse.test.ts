@@ -131,7 +131,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   })),
   unlockEventCheckout: jest.fn(async () => undefined),
   lockConsulteeBooking: jest.fn(async () => ({
-    key: "consultee-booking",
+    key: "learner-booking",
     value: "v",
     ttl: 150000,
     acquiredAt: Date.now(),

@@ -174,7 +174,7 @@ export async function recordOrgOfferingInTx(
         planId: plan.id,
         kind,
         visibility: "ORG_AND_PUBLIC",
-        consultantProfileId: expertProfileId,
+        expertProfileId: expertProfileId,
       },
     },
   });

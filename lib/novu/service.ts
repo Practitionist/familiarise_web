@@ -836,9 +836,9 @@ export const notifyTrialCancelled = defineZonedMultiNotifier(
 
 // Subscriptions
 export const notifySubscriptionStarted =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_STARTED);
+  defineSingleNotifier<SubscriptionPayload>(W.MENTORSHIP_STARTED);
 export const notifySubscriptionRenewed =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_RENEWED);
+  defineSingleNotifier<SubscriptionPayload>(W.MENTORSHIP_RENEWED);
 
 // Consultant-Specific
 export const notifyUnscheduledSubscriptionNudge = defineZonedSingleNotifier<

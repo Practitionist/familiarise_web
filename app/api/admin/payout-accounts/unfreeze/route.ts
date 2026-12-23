@@ -41,7 +41,7 @@ export const POST = withOpsAction(
         );
       }
       const kind =
-        body.payee === "CONSULTANT" ? "ConsultantProfile" : "Organization";
+        body.payee === "CONSULTANT" ? "ExpertProfile" : "Organization";
       return {
         target: { kind, id: body.payeeId },
         before: { frozen: true },

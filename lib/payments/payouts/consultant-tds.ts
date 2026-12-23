@@ -171,7 +171,7 @@ async function resolveDueTds(
         message: `TDS_194O_GROSS_SHADOW_DIFF: payout ${input.payoutId} grossTaxablePaise=${resolved.taxablePaise} differs from netSharePaise=${input.netSharePaise}`,
         context: {
           payoutId: input.payoutId,
-          consultantProfileId: input.expertProfileId,
+          expertProfileId: input.expertProfileId,
           grossTaxablePaise: resolved.taxablePaise,
           netSharePaise: input.netSharePaise,
           reason: resolved.reason,

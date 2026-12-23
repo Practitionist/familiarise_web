@@ -3,7 +3,7 @@
  */
 
 /**
- * #1517 — `detect-consultant-no-shows` had no HTTP twin, unlike every other
+ * #1517 — `detect-expert-no-shows` had no HTTP twin, unlike every other
  * cleanup job, so neither the Netlify ticker nor a hand-rolled `CRON_SECRET`
  * probe could drive it. Pins the things a new twin must get right: the shared
  * `cleanupRoute` 401 gate, that a real call reaches the same core the GitHub
@@ -29,14 +29,14 @@ jest.mock("../../lib/maintenance-cron", () => ({
   },
 }));
 
-jest.mock("../../scripts/appointments/detect-consultant-no-shows", () => ({
+jest.mock("../../scripts/appointments/detect-expert-no-shows", () => ({
   detectConsultantNoShows: jest.fn(),
 }));
 
 import type { NextRequest } from "next/server";
 
 import { POST } from "../../app/api/cleanup/[job]/route";
-import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
+import { detectConsultantNoShows } from "../../scripts/appointments/detect-expert-no-shows";
 
 const mockDetect = detectConsultantNoShows as jest.Mock;
 const SECRET = "test-cron-secret";
@@ -60,18 +60,18 @@ function request(
   return {
     headers,
     nextUrl: new URL(
-      `http://localhost/api/cleanup/detect-consultant-no-shows${query}`,
+      `http://localhost/api/cleanup/detect-expert-no-shows${query}`,
     ),
   } as unknown as NextRequest;
 }
 
 function post(req: NextRequest) {
   return POST(req, {
-    params: Promise.resolve({ job: "detect-consultant-no-shows" }),
+    params: Promise.resolve({ job: "detect-expert-no-shows" }),
   });
 }
 
-describe("POST /api/cleanup/detect-consultant-no-shows", () => {
+describe("POST /api/cleanup/detect-expert-no-shows", () => {
   const OLD_ENV = process.env;
 
   beforeEach(() => {

@@ -331,7 +331,7 @@ function isPlanPurchase(
 
 /** One purchase, one expert notice, whichever rail confirms the payment. */
 export const subscriptionBoughtKey = (paymentId: string) =>
-  `subscription-bought:${paymentId}`;
+  `mentorship-bought:${paymentId}`;
 
 function bookedEmailArgs(
   payment: Booker,

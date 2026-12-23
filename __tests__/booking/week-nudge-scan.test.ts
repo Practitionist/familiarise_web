@@ -28,7 +28,7 @@ jest.mock("../../lib/novu/service", () => ({
 const mockSendEmail = jest.fn();
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1000 },
-  SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE: "SUBSCRIPTION_WEEK_NUDGE",
+  SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE: "MENTORSHIP_WEEK_NUDGE",
   sendUnplacedWeekNudgeEmail: (...args: unknown[]) => mockSendEmail(...args),
   unplacedWeekNudgeEntityRef: (id: string, day: string) => `${id}:${day}`,
 }));

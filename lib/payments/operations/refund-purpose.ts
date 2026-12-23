@@ -58,12 +58,12 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "late-capture:",
   "orphan-auto:",
   "pending-consultation:",
-  "pending-subscription:",
+  "pending-mentorship:",
   "approved-unallocated:",
   "parked-consultation:",
   "trial-cancel:",
   "expert-absent:",
-  "consultant-no-show:",
+  "expert-no-show:",
   // An operator's return of session credits.
   "ops:credits:",
 ] as const;

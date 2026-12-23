@@ -29,7 +29,7 @@ export const DELETE = withOpsAction(
         reportId: body.reportId,
       });
       return {
-        target: { kind: "ConsultantReview", id: reviewId },
+        target: { kind: "ExpertReview", id: reviewId },
         before: taken.before,
         after: { removedBy: "MODERATION" },
         response: {

@@ -51,7 +51,7 @@ import type { OpsLogFilters } from "../../schemas/ops-log";
 
 const OPTIONS = {
   actions: ["payout.approve", "refund.issue", "support.refund.review"],
-  targetKinds: ["ConsultantPayout", "Payment"],
+  targetKinds: ["ExpertPayout", "Payment"],
 };
 const OPERATORS = [
   { id: "admin-1", name: "Chitra" },

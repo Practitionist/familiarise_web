@@ -75,7 +75,7 @@ jest.mock("../../../lib/rate-limit", () =>
  */
 jest.mock("../../../utils/appointmentlock", () => {
   const actual = jest.requireActual("../../../utils/appointmentlock");
-  const LEARNER = "consultee-booking:";
+  const LEARNER = "learner-booking:";
   const granted = (entries: unknown[]) =>
     actual.slotBatchKeys(entries).map((key: string) => ({
       key,

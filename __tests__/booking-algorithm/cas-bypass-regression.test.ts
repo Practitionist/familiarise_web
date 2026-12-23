@@ -132,7 +132,7 @@ describe("moderation and the two sweeps write status through the helpers", () =>
   });
 
   it.each([
-    "scripts/appointments/detect-consultant-no-shows.ts",
+    "scripts/appointments/detect-expert-no-shows.ts",
     "lib/booking/consultant-no-show.ts",
   ])("%s moves the no-show's sessions through the CAS helper", (file) => {
     const src = read(file);

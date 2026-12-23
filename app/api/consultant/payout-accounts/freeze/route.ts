@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     category: "PAYOUT",
     severity: "WARN",
     message: `PAYOUT_ACCOUNT_FROZEN_BY_PAYEE: consultant ${profile.id} froze payouts from the bank-change email`,
-    context: { consultantProfileId: profile.id, accounts: frozen.count },
+    context: { expertProfileId: profile.id, accounts: frozen.count },
   });
 
   return NextResponse.json({ frozen: true, accounts: frozen.count });

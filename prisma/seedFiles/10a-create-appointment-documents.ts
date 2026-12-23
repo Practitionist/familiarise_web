@@ -203,7 +203,7 @@ export async function createAppointmentDocuments(): Promise<void> {
         appointment.consultation?.requestedById ??
         appointment.mentorship?.requestedById ??
         "seed";
-      const storagePath = `appointments/${appointment.id}/consultee-${consulteeId}/${fileName}`;
+      const storagePath = `appointments/${appointment.id}/learner-${consulteeId}/${fileName}`;
       const docId = newId();
 
       let reviewedBy: string | null = null;

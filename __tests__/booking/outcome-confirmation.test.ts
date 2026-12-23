@@ -1466,8 +1466,8 @@ describe("ops set-outcome", () => {
       expect(result.afterCommit).toBeUndefined();
       expect(strikes.rows.map((r) => r.context)).toEqual([
         {
-          strike: "CONSULTANT_NO_SHOW",
-          consultantProfileId: "cp-hannah",
+          strike: "EXPERT_NO_SHOW",
+          expertProfileId: "cp-hannah",
           appointmentId: "apt-a",
           occurrenceIds: ["a"],
         },

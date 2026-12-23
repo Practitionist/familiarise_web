@@ -14,7 +14,7 @@ The booking system relies on several cron jobs to maintain data integrity, expir
 
 Every job follows one HTTP invocation pattern:
 
-1. **Dynamic HTTP cleanup dispatcher (`app/api/cleanup/[job]/route.ts`)** -- Every cleanup job is registered in `lib/cron/cleanup-registry.ts` and exposed at `/api/cleanup/<job>`. `netlify/functions/cron-tick.mts` runs every five minutes and POSTs latency-sensitive targets (`auto-complete-appointments`, `detect-consultant-no-shows`, `expire-unpaid-trials`, `reschedule-proposals`, `appointment-reminders`, `tentative-occurrences`, `expire-stale-requests`, `settle-cancelled-sessions`, and financial/outbox sweeps) on their configured cadence (`TARGET_EVERY_MINUTES`).
+1. **Dynamic HTTP cleanup dispatcher (`app/api/cleanup/[job]/route.ts`)** -- Every cleanup job is registered in `lib/cron/cleanup-registry.ts` and exposed at `/api/cleanup/<job>`. `netlify/functions/cron-tick.mts` runs every five minutes and POSTs latency-sensitive targets (`auto-complete-appointments`, `detect-expert-no-shows`, `expire-unpaid-trials`, `reschedule-proposals`, `appointment-reminders`, `tentative-occurrences`, `expire-stale-requests`, `settle-cancelled-sessions`, and financial/outbox sweeps) on their configured cadence (`TARGET_EVERY_MINUTES`).
 
 No GitHub Actions workflow schedules a job: the former daily, weekly and intra-day fleet workflows are deleted, and a job is run by hand through the admin Run door or `POST /api/cleanup/<job>` with the `CRON_SECRET` bearer. Every path calls the same core function exported from `scripts/appointments/` (or `scripts/payments/`, `scripts/trials/`), wrapped in `withCronLock` and `assertNotInMaintenance`.
 
@@ -29,7 +29,7 @@ No GitHub Actions workflow schedules a job: the former daily, weekly and intra-d
 | Expire stale requests       | Netlify ticker every 15 min, 20 rows per arm                          | `scripts/appointments/expire-stale-requests.ts`             | `/api/cleanup/expire-stale-requests`             |
 | Cleanup abandoned payments  | Netlify ticker every 15 min, bites of 4 + 3 + 3 until 16 s            | `scripts/payments/cleanup-abandoned-payments.ts`            | `/api/cleanup/abandoned-payments`                |
 | Reconcile slot availability | Netlify ticker hourly at :30; clears stale flags, reports overlaps    | `scripts/appointments/reconcile-occurrence-availability.ts` | `/api/cleanup/reconcile-occurrence-availability` |
-| Detect consultant no-shows  | Netlify ticker every 30 min, 10-row bites until 16 s; no Actions twin | `scripts/appointments/detect-consultant-no-shows.ts`        | `/api/cleanup/detect-consultant-no-shows`        |
+| Detect consultant no-shows  | Netlify ticker every 30 min, 10-row bites until 16 s; no Actions twin | `scripts/appointments/detect-expert-no-shows.ts`            | `/api/cleanup/detect-expert-no-shows`            |
 | Settle cancelled sessions   | Netlify ticker every 30 min, 10 sessions                              | `scripts/appointments/settle-cancelled-sessions.ts`         | `/api/cleanup/settle-cancelled-sessions`         |
 | Settle platform incidents   | Netlify ticker hourly at :30, 10 remedies per bite; no Actions twin   | `scripts/appointments/settle-platform-incidents.ts`         | `/api/cleanup/settle-platform-incidents`         |
 
@@ -37,7 +37,7 @@ Every job in this document runs on the ticker, and a ticker target that is missi
 
 ## Throughput of the session-outcome sweeps
 
-`auto-complete-appointments` and `detect-consultant-no-shows` run every 30 minutes (`TARGET_EVERY_MINUTES` in `cron-tick.mts`), and no workflow runs either job. The `limit` the ticker sends (25 and 10, `TARGET_LIMITS`) is a bite size, not a per-run cap. Inside one `withCronLock`, each run reads bite after bite until every pass reads a short cohort or `SWEEP_START_DEADLINE_MS` (16 seconds, `lib/cron/run-deadline.ts`) has passed since the request reached `/api/cleanup/[job]`. After the deadline no new row starts, so a Stream call report already in flight still finishes inside the ticker's 24-second abort for these two targets (`TARGET_TIMEOUTS_MS`). The extra room covers a cold boot of about 5 seconds, which happens before the job's clock starts, and still stays under Netlify's ~26-second edge cut. A row a bite read but left in the cohort (a deferred session, or a candidate Stream refused) is excluded by id from that run's later bites, so the loop always makes progress. Auto-complete runs its passes in rounds, slots first and then the five parent passes, so parents read decided sessions. Sentry reports stay once per run.
+`auto-complete-appointments` and `detect-expert-no-shows` run every 30 minutes (`TARGET_EVERY_MINUTES` in `cron-tick.mts`), and no workflow runs either job. The `limit` the ticker sends (25 and 10, `TARGET_LIMITS`) is a bite size, not a per-run cap. Inside one `withCronLock`, each run reads bite after bite until every pass reads a short cohort or `SWEEP_START_DEADLINE_MS` (16 seconds, `lib/cron/run-deadline.ts`) has passed since the request reached `/api/cleanup/[job]`. After the deadline no new row starts, so a Stream call report already in flight still finishes inside the ticker's 24-second abort for these two targets (`TARGET_TIMEOUTS_MS`). The extra room covers a cold boot of about 5 seconds, which happens before the job's clock starts, and still stays under Netlify's ~26-second edge cut. A row a bite read but left in the cohort (a deferred session, or a candidate Stream refused) is excluded by id from that run's later bites, so the loop always makes progress. Auto-complete runs its passes in rounds, slots first and then the five parent passes, so parents read decided sessions. Sentry reports stay once per run.
 
 For example, a backlog of 100 ended sessions drains in one run at 25 per bite (four bites), provided the run finishes them within 16 seconds; measured on a deploy preview, about 3.3 s of setup plus about 0.31 s per session fits roughly 40 sessions in one run. A backlog it cannot finish is picked up oldest-first 30 minutes later.
 
@@ -213,13 +213,13 @@ The re-notice needs no job: a release path re-reads the eligible rows inside its
 
 ### g. Detect Consultant No-Shows
 
-| Field              | Value                                                |
-| ------------------ | ---------------------------------------------------- |
-| **Schedule**       | Netlify ticker every 30 minutes                      |
-| **Source**         | `scripts/appointments/detect-consultant-no-shows.ts` |
-| **API**            | `/api/cleanup/detect-consultant-no-shows`            |
-| **GitHub Actions** | None                                                 |
-| **HTTP Methods**   | N/A                                                  |
+| Field              | Value                                            |
+| ------------------ | ------------------------------------------------ |
+| **Schedule**       | Netlify ticker every 30 minutes                  |
+| **Source**         | `scripts/appointments/detect-expert-no-shows.ts` |
+| **API**            | `/api/cleanup/detect-expert-no-shows`            |
+| **GitHub Actions** | None                                             |
+| **HTTP Methods**   | N/A                                              |
 
 **Purpose**: Proposes a consultant no-show, so the platform's full refund can follow once it is confirmed. The job scans confirmed `CONSULTATION` bookings whose session ended at least the grace window ago, settles Stream's participant record of each judged session through the same step the outcome sweep uses (`settleOccurrenceAttendance`), skips the booking when any judged session is not settled yet (retried next run), classifies the stored rows with `classifySessionOutcome` to identify the ones the consultant never joined, and for each such no-show it parks every judged session `UNVERIFIED` with its verdict and an unconfirmed stamp. It moves no money and writes no strike. The window-close pass in `auto-complete-appointments`, or ops Confirm, runs the claim (`lib/booking/consultant-no-show.ts`) on a confirmed proposal: it cancels the booking, stamps and drives the full refund under `consultant-no-show:<paymentId>`, writes the strike and notifies both parties ([the report-window record](../decisions/2026-11-23-session-outcome-report-window.md)).
 

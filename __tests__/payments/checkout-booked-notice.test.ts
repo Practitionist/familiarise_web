@@ -304,7 +304,7 @@ describe("a subscription confirmed at checkout", () => {
         consulteeName: "Riya",
         planTitle: "Weekly coaching",
       }),
-      "subscription-bought:pay-1",
+      "mentorship-bought:pay-1",
       expect.objectContaining({ tx: subscriptionTx }),
     );
     expect(mockStageEmails).toHaveBeenCalledWith(

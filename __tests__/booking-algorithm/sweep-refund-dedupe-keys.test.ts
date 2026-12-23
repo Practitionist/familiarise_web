@@ -48,7 +48,7 @@ describe("every sweep refund carries a dedupeKey", () => {
   it("lib/booking/consultant-no-show.ts", () => {
     const src = read("lib/booking/consultant-no-show.ts");
     expect(refundCallSites(src)).toEqual([]);
-    expect(src).toContain("key: `consultant-no-show:${paymentId}`");
+    expect(src).toContain("key: `expert-no-show:${paymentId}`");
     expect(src).toContain(
       "key: expertAbsentRefundKey(refund.occurrenceId, refund.payment.id)",
     );

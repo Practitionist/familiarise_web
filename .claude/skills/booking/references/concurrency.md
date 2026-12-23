@@ -461,7 +461,7 @@ bite until a bite is short or its share of the start budget is spent
 (`HOLDS_BUDGET_SHARE`, `LAPSED_LINK_BUDGET_SHARE`, then the whole
 `startDeadline`), and excludes by id every unit an earlier bite of the run read.
 
-`auto-complete-appointments` and `detect-consultant-no-shows` keep their
+`auto-complete-appointments` and `detect-expert-no-shows` keep their
 30-minute cadence and bite size but loop bites inside one cron lock until a bite
 reads a short cohort or `startDeadline` (`lib/cron/run-deadline.ts`,
 `SWEEP_START_DEADLINE_MS`) says the sweep must stop **starting** rows; a row in

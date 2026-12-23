@@ -493,7 +493,7 @@ async function writeSlotOutcomeTransaction(
         },
         {
           rows: txResult.cycle?.emails ?? [],
-          emailType: "SUBSCRIPTION_RENEWED",
+          emailType: "MENTORSHIP_RENEWED",
         },
         ...(txResult.voided?.emails ?? []),
       ],

@@ -37,7 +37,7 @@ import {
 /**
  * #1775 — one approved-but-unpaid request lapsing, whoever asks for it: the
  * 7-day sweep (`PAYMENT_LAPSED`), the consultant's Withdraw
- * (`WITHDRAWN_BY_CONSULTANT`) or the learner's Request again
+ * (`WITHDRAWN_BY_EXPERT`) or the learner's Request again
  * (`REQUESTED_AGAIN`). The request CAS carries the money predicate in
  * its WHERE, so a capture that already flipped the row through the single
  * writer matches zero rows and nothing below runs. The open pay order is
@@ -54,20 +54,20 @@ import {
  */
 export type LapseReason =
   | "PAYMENT_LAPSED"
-  | "WITHDRAWN_BY_CONSULTANT"
+  | "WITHDRAWN_BY_EXPERT"
   | "TOO_CLOSE_TO_PAY"
   | typeof REQUESTED_AGAIN_REASON
   | "EXPERT_UNAVAILABLE";
 
 /**
  * The terminal status each reason earns. EXPIRED is reserved for a lapsed
- * window (doctrine rule 6); WITHDRAWN_BY_CONSULTANT is a deliberate act and is
+ * window (doctrine rule 6); WITHDRAWN_BY_EXPERT is a deliberate act and is
  * CANCELLED. Both are legal from APPROVED_PENDING_PAYMENT — the map's
  * CANCELLABLE_FROM includes it — so this chooses a word, never a new edge.
  */
 const LAPSED_TO: Record<LapseReason, AppointmentStatus> = {
   PAYMENT_LAPSED: AppointmentStatus.EXPIRED,
-  WITHDRAWN_BY_CONSULTANT: AppointmentStatus.CANCELLED,
+  WITHDRAWN_BY_EXPERT: AppointmentStatus.CANCELLED,
   // The pay window closed before it could open: a window that ran out.
   TOO_CLOSE_TO_PAY: AppointmentStatus.EXPIRED,
   // The learner closes a window that already ran out before requesting again.
@@ -79,7 +79,7 @@ const LAPSED_TO: Record<LapseReason, AppointmentStatus> = {
 /** The engagement-reversal note each reason leaves on the organisation's usage row. */
 const LAPSE_NOTE: Record<LapseReason, string> = {
   PAYMENT_LAPSED: "Approved request lapsed unpaid",
-  WITHDRAWN_BY_CONSULTANT: "Approval withdrawn by the expert before payment",
+  WITHDRAWN_BY_EXPERT: "Approval withdrawn by the expert before payment",
   TOO_CLOSE_TO_PAY: "Approval released: too close to the session to pay",
   [REQUESTED_AGAIN_REASON]: REQUEST_AGAIN_NOTE,
   EXPERT_UNAVAILABLE: "Approval lapsed: the expert is not taking bookings",
@@ -340,7 +340,7 @@ export async function withdrawApproval(args: {
           lapseApprovedRequest(tx, {
             kind: "consultation",
             id: args.id,
-            reason: "WITHDRAWN_BY_CONSULTANT",
+            reason: "WITHDRAWN_BY_EXPERT",
             actorUserId: args.actor.userId,
           }),
         {

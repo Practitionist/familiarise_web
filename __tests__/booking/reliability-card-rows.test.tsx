@@ -27,7 +27,7 @@ const db = {
       },
       {
         createdAt: new Date("2026-11-02T09:00:00Z"),
-        context: { strike: "CONSULTANT_NO_SHOW", appointmentId: "appt-2" },
+        context: { strike: "EXPERT_NO_SHOW", appointmentId: "appt-2" },
       },
       {
         createdAt: new Date("2026-11-01T09:00:00Z"),

@@ -56,7 +56,7 @@ it("no mentorship or trial email says it", () => {
   const planTitle = "Interview prep";
   const emails = [
     React.createElement(TrialAndSubscriptionEmail, {
-      kind: "SUBSCRIPTION_STARTED",
+      kind: "MENTORSHIP_STARTED",
       planTitle,
       consultantName: "Ravi",
       dashboardUrl,
@@ -82,7 +82,7 @@ it("no mentorship or trial email says it", () => {
     }),
   ].map((e) => renderToStaticMarkup(e));
   emails.push(
-    trialAndSubscriptionSubject({ kind: "SUBSCRIPTION_STARTED", planTitle }),
+    trialAndSubscriptionSubject({ kind: "MENTORSHIP_STARTED", planTitle }),
   );
 
   expect(emails.filter((t) => RETIRED_WORD.test(t))).toEqual([]);

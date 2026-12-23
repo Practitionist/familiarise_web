@@ -128,11 +128,11 @@ export const POST = withOpsAction(
         });
 
       return {
-        target: { kind: "ConsultantFeeWaiver", id: waiver.id },
+        target: { kind: "ExpertFeeWaiver", id: waiver.id },
         status: 201,
         response: { waiver, granted: granted + 1, cap: cfg.foundingExpertCap },
         after: {
-          consultantProfileId: waiver.expertProfileId,
+          expertProfileId: waiver.expertProfileId,
           reason: waiver.reason,
           sessionsRemaining: waiver.sessionsRemaining,
           expiresAt: waiver.expiresAt.toISOString(),

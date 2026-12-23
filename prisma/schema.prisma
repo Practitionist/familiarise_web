@@ -3437,7 +3437,7 @@ model ExpertReview {
   // the same client; the reviewer edits theirs as the relationship develops, and
   // `appointmentId` above records which session last prompted that.
   //
-  // #1549 — the unique is the sidecar `consultant_review_pair_track_event_key` on
+  // #1549 — the unique is the sidecar `expert_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
   @@index([expertProfileId, learnerProfileId])
   // Serves the score recompute's per-consultant scan. No longer a groupBy: per-row
@@ -5487,7 +5487,7 @@ model AppointmentOccurrence {
   /// Subscription, Webinar, Class, Trial). The exclusion constraint (btree_gist
   /// on (consultantProfileId, tstzrange(startsAt, endsAt)) WHERE NOT isTentative
   /// AND deletedAt IS NULL AND completionStatus NOT IN ('CANCELLED', 'RESCHEDULED'))
-  /// and CHECK constraint (occurrence_confirmed_requires_consultant_chk) live in
+  /// and CHECK constraint (occurrence_confirmed_requires_expert_chk) live in
   /// prisma/sql/check-constraints.sql; a violation surfaces as Postgres 23P01 → 409.
   expertProfileId String? @db.Uuid
 
@@ -6655,7 +6655,7 @@ model ExpertEarnings {
   reversals         ExpertEarningsReversal[]
 
   // One row per (payment, consultant, role, cycle): the NULLS NOT DISTINCT
-  // sidecar unique consultant_earnings_occurrence_key in prisma/sql, not here.
+  // sidecar unique expert_earnings_occurrence_key in prisma/sql, not here.
   @@index([expertProfileId, status])
   @@index([status, holdUntilAt])
   @@index([payoutId])
@@ -6772,7 +6772,7 @@ model ExpertPayout {
   /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
-  // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
+  // `expert_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
   // collected from earlier ones (−), and excess TDS credited back in cash.
   tdsCatchUpFy          String?
   tdsCarryPaise         BigInt    @default(0)

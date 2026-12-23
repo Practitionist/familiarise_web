@@ -163,10 +163,10 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "referral-bonus-earned": "referral",
   "referee-welcome-bonus": "referral",
 
-  "subscription-started": "mentorship",
-  "subscription-cancelled": "mentorship",
-  "subscription-renewed": "mentorship",
-  "subscription-unallocated-refunded": "mentorship",
+  "mentorship-started": "mentorship",
+  "mentorship-cancelled": "mentorship",
+  "mentorship-renewed": "mentorship",
+  "mentorship-unallocated-refunded": "mentorship",
 
   "trial-session-scheduled": "trial",
   "trial-session-completed": "trial",
@@ -191,7 +191,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "account-security-notice": "account",
   "verification-status-changed": "account",
   "blog-submission-status": "account",
-  "new-consultant-application": "account",
+  "new-expert-application": "account",
   "moderation-warning": "account",
   "content-removed-notice": "account",
   "account-suspended": "account",

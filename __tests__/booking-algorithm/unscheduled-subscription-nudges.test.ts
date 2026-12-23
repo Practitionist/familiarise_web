@@ -54,9 +54,9 @@ const mockNudgeEmail = jest.fn(async (..._a: unknown[]) => ({
 }));
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUBSCRIPTION_UNSCHEDULED_NUDGE",
+  SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE: "MENTORSHIP_UNSCHEDULED_NUDGE",
   unscheduledNudgeEntityRef: (id: string, hour: number) =>
-    `subscription:${id}:h${hour}`,
+    `mentorship:${id}:h${hour}`,
   stageUnscheduledSubscriptionNudgeEmail: (...a: unknown[]) =>
     mockNudgeEmail(...a),
 }));
@@ -156,7 +156,7 @@ describe("nudgeUnscheduledSubscriptions", () => {
     expect(mockNudgeEmail).toHaveBeenCalledTimes(2);
 
     db.emailOutbox.findMany.mockResolvedValue([
-      { entityRef: "subscription:sub_1:h24" },
+      { entityRef: "mentorship:sub_1:h24" },
     ]);
     const again = await expireStaleRequests();
     expect(again.subscriptionNudgesSent).toBe(0);

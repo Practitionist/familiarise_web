@@ -427,7 +427,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
 
   // ── Mentorships & trials ──────────────────────────────────────────────
   {
-    workflowId: W.SUBSCRIPTION_STARTED,
+    workflowId: W.MENTORSHIP_STARTED,
     name: "Mentorship started",
     description: "The consultee, once the mentorship is approved and paid.",
     category: "MENTORSHIPS",
@@ -438,7 +438,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
-    workflowId: W.SUBSCRIPTION_CANCELLED,
+    workflowId: W.MENTORSHIP_CANCELLED,
     name: "Mentorship cancelled",
     description: "Both parties.",
     category: "MENTORSHIPS",
@@ -450,7 +450,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
-    workflowId: W.SUBSCRIPTION_RENEWED,
+    workflowId: W.MENTORSHIP_RENEWED,
     name: "Mentorship cycle done",
     description:
       "The consultee, when the verdict on a plan's last scheduled session leaves a next batch to book.",
@@ -463,7 +463,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     // #1775 C-6 — staged inside the 48 h sweep's CAS transaction.
-    workflowId: W.SUBSCRIPTION_UNALLOCATED_REFUNDED,
+    workflowId: W.MENTORSHIP_UNALLOCATED_REFUNDED,
     name: "Plan refunded — not scheduled",
     description:
       "Both parties, when a paid plan's first cycle was not scheduled within 48 h of payment.",

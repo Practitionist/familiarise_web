@@ -49,7 +49,7 @@ export const reviewVerificationDoor = withOpsAction(
       });
       const { bell, email } = decided.staged;
       return {
-        target: { kind: "ConsultantProfileVerification", id: verificationId },
+        target: { kind: "ExpertProfileVerification", id: verificationId },
         before: { status: decided.previousStatus },
         after: {
           status: body.status,

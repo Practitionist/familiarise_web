@@ -945,6 +945,23 @@ The event ids (`subscription-started` and the other three), the payload keys and
 | Novu inbox, the workflow id of the four mentorship bells | res | `subscription`                         | `mentorship`                       |
 | Novu bell payloads, `appointmentType`                    | res | `subscription`, `subscription session` | `mentorship`, `mentorship session` |
 
+### Stored spellings of the retired words (`20261223160000_rename_retired_words_contract`)
+
+| Stored string                                   | Old                                                                                                     | New                                                                   |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Notification event id                           | `subscription-started`, `-cancelled`, `-renewed`, `-unallocated-refunded`, `new-consultant-application` | `mentorship-…`, `new-expert-application`                              |
+| Email type                                      | `SUBSCRIPTION_STARTED`, `_RENEWED`, `_UNSCHEDULED_NUDGE`, `_WEEK_NUDGE`                                 | `MENTORSHIP_…`                                                        |
+| Email entity ref                                | `subscription:<id>`, `consultant:<id>:weeks:<day>`                                                      | `mentorship:<id>`, `expert:<id>:weeks:<day>`                          |
+| Dedupe key                                      | `consultant-no-show:`, `pending-subscription:`, `subscription-bought:`, `-unscheduled:`, `-weeks:`      | `expert-no-show:`, `pending-mentorship:`, `mentorship-…`              |
+| Idempotency scope and lock keys                 | `subscription-cycle-notice`, `subscription-approval:`, `consultee-booking:`                             | `mentorship-cycle-notice`, `mentorship-approval:`, `learner-booking:` |
+| Back-office permission and audit surface        | `subscriptions.read`, `.manage`, `.ops.mutate`                                                          | `mentorships.…`                                                       |
+| Audit `targetKind`                              | `Consultant{Payout,Earnings,FeeWaiver,Profile,Review,ProfileVerification}`, `Subscription`              | `Expert…`, `Mentorship`                                               |
+| Audit, event and finding JSON                   | keys `consultantProfileId`, `consultantEarningsId`; scope `consultant`; step `consultantPayouts`        | `expertProfileId`, `expertEarningsId`; `expert`; `expertPayouts`      |
+| Strike cause, transition reason, payout creator | `CONSULTANT_NO_SHOW`, `WITHDRAWN_BY_CONSULTANT`, `CONSULTANT_SELF`                                      | `EXPERT_NO_SHOW`, `WITHDRAWN_BY_EXPERT`, `EXPERT_SELF`                |
+| Cron job name                                   | `detect-consultant-no-shows`                                                                            | `detect-expert-no-shows`                                              |
+| Storage prefix                                  | `appointments/<id>/consultant-<id>`, `/consultee-<id>`                                                  | `/expert-<id>`, `/learner-<id>`                                       |
+| Stream channel data                             | `dm_consultant_user_id`, `dm_consultee_user_id`, `subscription_id`                                      | `dm_expert_user_id`, `dm_learner_user_id`, `mentorship_id`            |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

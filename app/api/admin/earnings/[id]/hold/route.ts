@@ -18,9 +18,7 @@ export const POST = withOpsAction(
       return {
         target: {
           kind:
-            side === "consultant"
-              ? "ConsultantEarnings"
-              : "OrganizationEarnings",
+            side === "consultant" ? "ExpertEarnings" : "OrganizationEarnings",
           id: params.id,
         },
         before: { status: before },

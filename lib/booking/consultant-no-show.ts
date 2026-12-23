@@ -489,7 +489,7 @@ export function noShowRefundOwed(paymentId: string): RefundOwedMarker {
     amountPaise: null,
     // Distinct from every expiry arm's key, so a later refund of the same
     // payment for another reason is a real ALREADY_FULLY_REFUNDED.
-    key: `consultant-no-show:${paymentId}`,
+    key: `expert-no-show:${paymentId}`,
     reason: "consultant no-show (#471)",
   };
 }
@@ -581,7 +581,7 @@ export async function claimNoShowTx(
   await recordExpertStrike(tx, {
     expertProfileId: claim.expertProfileId,
     organizationId: claim.organizationId,
-    cause: "CONSULTANT_NO_SHOW",
+    cause: "EXPERT_NO_SHOW",
     appointmentId: claim.appointmentId,
     occurrenceIds: [claim.strikeOccurrenceId],
   });
@@ -660,7 +660,7 @@ async function driveNoShowRefund(
   );
   const refundError =
     refundErr instanceof Error ? refundErr : new Error(String(refundErr));
-  report.failures.add("detect-consultant-no-shows.refund-failed", refundError, {
+  report.failures.add("detect-expert-no-shows.refund-failed", refundError, {
     consultationId: claim.consultationId,
     paymentId: claim.payment.id,
   });

@@ -803,7 +803,7 @@ other clears the stamp). On a class or webinar both doors need `confirm: "REFUND
 outcome that voids the session (`assertGroupVoidConfirmed` in `lib/backoffice/group-void.ts`).
 Never let a reader treat a null stamp as confirmed.
 
-The consultant no-show is the second reader. `detect-consultant-no-shows` only
+The consultant no-show is the second reader. `detect-expert-no-shows` only
 proposes (every judged session `UNVERIFIED` with its verdict, unconfirmed, which
 `AWAITING_HUMAN` holds); confirming a strong proposal, at the close or on the
 learner's agreement, runs `claimNoShowTx` (`lib/booking/consultant-no-show.ts`) from

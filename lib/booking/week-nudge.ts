@@ -114,7 +114,7 @@ export function weekNudgeDedupeKey(
   consultantProfileId: string,
   localDay: string,
 ): string {
-  return `subscription-weeks:${consultantProfileId}:${localDay}`;
+  return `mentorship-weeks:${consultantProfileId}:${localDay}`;
 }
 
 interface DuePlan {

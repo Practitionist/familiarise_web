@@ -7,7 +7,7 @@
  *
  * `auto-complete-appointments` runs at :07 and claims every APPROVED/SCHEDULED
  * consultation whose slots ended more than an hour ago;
- * `detect-consultant-no-shows` runs at :57, reads the same two statuses, and
+ * `detect-expert-no-shows` runs at :57, reads the same two statuses, and
  * only considers a booking whose slots ended more than two hours ago. The
  * completing job therefore always got there first, the booking was COMPLETED
  * before the detector could look at it, and the promised full refund for a
@@ -124,7 +124,7 @@ jest.mock("../../lib/prisma", () => {
 
 import prisma from "../../lib/prisma";
 import { autoCompleteAppointments } from "../../scripts/appointments/auto-complete-appointments";
-import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
+import { detectConsultantNoShows } from "../../scripts/appointments/detect-expert-no-shows";
 import {
   NO_SHOW_GRACE_MINUTES,
   NO_SHOW_HANDOFF_MINUTES,

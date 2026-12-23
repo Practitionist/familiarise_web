@@ -39,7 +39,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.read",
       "disputes.read",
       "invoices.read",
-      "subscriptions.read",
+      "mentorships.read",
       "payouts.read",
     ] as BackofficeSurface[]) {
       expect(hasBackofficePermission("STAFF", surface)).toBe(true);
@@ -52,7 +52,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.manage",
       "disputes.manage",
       "invoices.manage",
-      "subscriptions.manage",
+      "mentorships.manage",
       "payouts.manage",
       "approvalPayments.manage",
       "tds.read",

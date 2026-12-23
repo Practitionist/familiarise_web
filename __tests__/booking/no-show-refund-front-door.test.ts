@@ -160,7 +160,7 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import { detectConsultantNoShows } from "../../scripts/appointments/detect-consultant-no-shows";
+import { detectConsultantNoShows } from "../../scripts/appointments/detect-expert-no-shows";
 import {
   confirmConsultantNoShow,
   noShowRefundOwed,
@@ -402,7 +402,7 @@ describe("consultant no-show refunds", () => {
           },
         ],
       },
-      "detect-consultant-no-shows",
+      "detect-expert-no-shows",
     );
   });
 

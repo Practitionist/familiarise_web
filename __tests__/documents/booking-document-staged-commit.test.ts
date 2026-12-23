@@ -183,7 +183,7 @@ async function uploadReply(): Promise<string> {
   mockRows.push({
     id: "doc-l",
     appointmentId: "apt-1",
-    storagePath: "appointments/apt-1/consultee-p-l/learner.pdf",
+    storagePath: "appointments/apt-1/learner-p-l/learner.pdf",
     uploadedByRole: "LEARNER",
     reviewStatus: "PENDING",
     versionNo: 1,
@@ -234,7 +234,7 @@ describe("learner commit", () => {
   it("signs the upload into upload-staging, never into documents", async () => {
     const grant = await upload();
     expect(grant).toMatch(
-      new RegExp(`^appointments/apt-1/consultee-p-l/${UUID}\\.pdf$`),
+      new RegExp(`^appointments/apt-1/learner-p-l/${UUID}\\.pdf$`),
     );
     expect(fakeStorage.calls).toEqual([
       `sign:upload-staging/documents/${grant}`,

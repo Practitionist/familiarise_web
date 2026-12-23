@@ -156,7 +156,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     expect(mockTx.opsActionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: "referrals.founding-waiver.grant",
-        targetKind: "ConsultantFeeWaiver",
+        targetKind: "ExpertFeeWaiver",
         targetId: "w_1",
         reason: validBody.reason,
       }),

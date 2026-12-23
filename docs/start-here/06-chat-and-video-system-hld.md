@@ -337,7 +337,7 @@ must still be verified on the published deployment.
 | `drain-vendor-revocations`                                        | Every 30 minutes         | Revocation retry queue                     |
 | `reconcile-chat-channels`                                         | Every 90 minutes         | Inline on the ticker; 30 rows a run        |
 | `stream-control-plane-drift`                                      | 01:15 daily              | Read-only HTTP check                       |
-| `auto-complete-appointments`, `detect-consultant-no-shows`        | Every 30 minutes         | Outcome sweeps                             |
+| `auto-complete-appointments`, `detect-expert-no-shows`            | Every 30 minutes         | Outcome sweeps                             |
 | `transfer-recordings`                                             | :00/:15/:30/:45          | Recording background worker; one copy      |
 | `reconcile-orphaned-sessions` (`reconcile-sessions` cleanup slug) | :10/:40                  | At most five rooms; rotating ID checkpoint |
 | `expire-recordings`                                               | 00:05, 01:05, 02:05      | Lifecycle background worker                |

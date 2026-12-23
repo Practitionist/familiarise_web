@@ -6,7 +6,7 @@
  * clears the flag once the object is back, the way it does session documents.
  */
 
-const DOCS = "appointments/a1/consultee-c1/doc.pdf";
+const DOCS = "appointments/a1/learner-c1/doc.pdf";
 const MATERIAL = "plans/class-plans/p1/handout.pdf";
 let mockStored: string[];
 

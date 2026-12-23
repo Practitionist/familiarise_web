@@ -147,9 +147,9 @@ const verdictAndWeek = (plan: ClosingPlan) => async () => {
 };
 
 const renewedRows = (plan: ClosingPlan) => () =>
-  emailRows("SUBSCRIPTION_RENEWED", `subscription:${plan.mentorshipId}`);
+  emailRows("MENTORSHIP_RENEWED", `mentorship:${plan.mentorshipId}`);
 const renewedBells = (plan: ClosingPlan) =>
-  bellRows("subscription-renewed", [plan.buyer.userId]);
+  bellRows("mentorship-renewed", [plan.buyer.userId]);
 
 const movedOnce = (outcome: unknown) =>
   expect(outcome).toMatchObject({ kind: "written", moved: true });
@@ -172,8 +172,8 @@ it("a verdict that closes the cycle commits the week's date, the learner's bell 
 
   const email = await prisma.emailOutbox.findFirstOrThrow({
     where: {
-      emailType: "SUBSCRIPTION_RENEWED",
-      entityRef: `subscription:${plan.mentorshipId}`,
+      emailType: "MENTORSHIP_RENEWED",
+      entityRef: `mentorship:${plan.mentorshipId}`,
     },
     select: {
       status: true,
@@ -191,7 +191,7 @@ it("a verdict that closes the cycle commits the week's date, the learner's bell 
   expect(
     await prisma.notificationOutbox.findMany({
       where: {
-        workflowId: "subscription-renewed",
+        workflowId: "mentorship-renewed",
         recipients: { has: plan.buyer.userId },
       },
       select: { transactionId: true },
@@ -199,7 +199,7 @@ it("a verdict that closes the cycle commits the week's date, the learner's bell 
   ).toEqual([
     {
       transactionId: deriveTransactionId(
-        "subscription-renewed",
+        "mentorship-renewed",
         plan.buyer.userId,
         {},
         `sub:${plan.mentorshipId}:cycle:2`,
@@ -215,7 +215,7 @@ it.each(EMAIL_FAULTS)(
     const plan = await seedClosingPlan();
     await expectEmailCommitsWithChange(
       {
-        emailType: "SUBSCRIPTION_RENEWED",
+        emailType: "MENTORSHIP_RENEWED",
         run: sweep(plan.occurrenceId),
         status: verdictAndWeek(plan),
         before: "SCHEDULED undated",
@@ -311,12 +311,9 @@ it("two closures in one plan week send one renewal notice; a closure in a later 
   };
   const notices = async () => ({
     emails: (
-      await emailRows(
-        "SUBSCRIPTION_RENEWED",
-        `subscription:${plan.mentorshipId}`,
-      )
+      await emailRows("MENTORSHIP_RENEWED", `mentorship:${plan.mentorshipId}`)
     ).length,
-    bells: await bellRows("subscription-renewed", [plan.buyer.userId])(),
+    bells: await bellRows("mentorship-renewed", [plan.buyer.userId])(),
   });
   const firstWeek = new Date(Date.now() - 9 * DAY_MS);
 
@@ -360,7 +357,7 @@ it.each(EMAIL_FAULTS)(
 
     await expectEmailCommitsWithChange(
       {
-        emailType: "SUBSCRIPTION_RENEWED",
+        emailType: "MENTORSHIP_RENEWED",
         run: ruled(plan, operator.userId, "PLATFORM_OUTAGE"),
         status: verdictAndWeek(plan),
         before: "COMPLETED dated",

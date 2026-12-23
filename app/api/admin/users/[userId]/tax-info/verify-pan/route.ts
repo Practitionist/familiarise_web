@@ -103,7 +103,7 @@ export const POST = withOpsAction(
           : await returnAccountsToAwaitingPan(tx, profile.id);
 
       return {
-        target: { kind: "ConsultantProfile", id: profile.id },
+        target: { kind: "ExpertProfile", id: profile.id },
         before: {
           panLast4: taxInfo.panLast4,
           panVerified: taxInfo.isPanVerified,

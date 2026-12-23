@@ -166,10 +166,10 @@ const HELD_KEY = "occ:occ-1:pay:pay-1";
 const MARKER: RefundOwedMarker = {
   paymentId: "pay-1",
   amountPaise: 25_000,
-  key: "consultant-no-show:pay-1",
+  key: "expert-no-show:pay-1",
   reason: "the expert did not join",
 };
-const CORRELATION = "owed-already-held:pay-1:consultant-no-show:pay-1";
+const CORRELATION = "owed-already-held:pay-1:expert-no-show:pay-1";
 
 function txWith(opts: {
   heldKey: string | null;

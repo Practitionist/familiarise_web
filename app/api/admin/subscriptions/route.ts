@@ -124,7 +124,7 @@ function deriveSubscriptionDisplayStatus(
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requireBackofficeSurface("subscriptions.read");
+    const auth = await requireBackofficeSurface("mentorships.read");
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(req.url);
@@ -335,12 +335,12 @@ const MutateSubscriptionShape = {
 };
 
 export const POST = withOpsAction(
-  "subscriptions.manage",
-  "subscriptions.ops.mutate",
+  "mentorships.manage",
+  "mentorships.ops.mutate",
   MutateSubscriptionShape,
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
+    target: ({ body }) => ({ kind: "Mentorship", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
       const existing = await prisma.mentorship.findUnique({
         where: { id: body.mentorshipId },
@@ -399,7 +399,7 @@ export const POST = withOpsAction(
       );
 
       return {
-        target: { kind: "Subscription", id: existing.id },
+        target: { kind: "Mentorship", id: existing.id },
         status: 200,
         response: {
           mentorshipId: existing.id,

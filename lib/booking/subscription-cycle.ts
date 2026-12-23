@@ -31,7 +31,7 @@ import {
 } from "./entitlement";
 
 /** The claim that makes a plan week's renewal notice once-only, kept until no verdict of the plan can repeat it. */
-const CYCLE_NOTICE_SCOPE = "subscription-cycle-notice";
+const CYCLE_NOTICE_SCOPE = "mentorship-cycle-notice";
 const CYCLE_NOTICE_KEPT_AFTER_PLAN_END_MS = 14 * 24 * 3_600_000;
 
 type SettleTx = Pick<
@@ -455,7 +455,7 @@ export async function settleSubscriptionCycle(
     sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
   // Staged on `tx` only, so an unconfigured Novu raises nothing here; the caller attempts it after commit.
   const bell = await stageBell(tx, {
-    workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
+    workflowId: NOVU_WORKFLOWS.MENTORSHIP_RENEWED,
     recipients: [consulteeUserId],
     payload: {
       ...notificationScope(wrapper.organizationId, wrapper.organization?.name),
@@ -471,7 +471,7 @@ export async function settleSubscriptionCycle(
   const emails = await stageSubscriptionLifecycleEmailOrAbort(tx, {
     subscriptionId: sub.id,
     userIds: [consulteeUserId],
-    kind: "SUBSCRIPTION_RENEWED",
+    kind: "MENTORSHIP_RENEWED",
     planTitle: sub.mentorshipPlan.title,
     consultantName,
     nextBatch: entitlement.cycle.nextBatch,

@@ -17,7 +17,7 @@
  *
  * The REQUEST row is the one thing the two callers do not agree on, and this
  * file must not blur them: the sweeps pass `PAYMENT_LAPSED` and land on
- * EXPIRED, the consultant's Withdraw passes `WITHDRAWN_BY_CONSULTANT` and
+ * EXPIRED, the consultant's Withdraw passes `WITHDRAWN_BY_EXPERT` and
  * lands on CANCELLED. The Payment tombstone is EXPIRED either way — that is a
  * Razorpay order fact, not a request-status word. The two-terminal-word
  * invariant itself is pinned in `__tests__/booking/withdraw-approval-terminal-status.test.ts`
@@ -94,7 +94,7 @@ describe("lapseApprovedRequest (B-1)", () => {
     const out = await lapseApprovedRequest(prisma, {
       kind: "subscription",
       id: "s-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-consultant",
     });
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
