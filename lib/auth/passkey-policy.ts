@@ -3,6 +3,7 @@ import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import type { PasskeyOptions } from "@better-auth/passkey";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import type { AuthHookContext } from "@/lib/auth/security-event-hook";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { authUserFields } from "@/lib/auth/step-up";
 
@@ -61,7 +62,7 @@ export async function assertOperatorMayRegisterPasskey(
  * A two-factor reset locks the User row first, so this waits for one under way; a later one removes it itself.
  */
 export async function refusePasskeyOfEndedSession(
-  ctx: GenericEndpointContext,
+  ctx: AuthHookContext,
 ): Promise<void> {
   const { returned, session } = ctx.context;
   if (

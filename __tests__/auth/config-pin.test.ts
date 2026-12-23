@@ -8,12 +8,17 @@
  */
 
 const mockFindUser = jest.fn();
+const mockDeletePasskey = jest.fn();
 const mockSendReset = jest.fn();
 const mockSendCode = jest.fn();
 const mockSendExisting = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { user: { findUnique: (...a: unknown[]) => mockFindUser(...a) } },
+  default: {
+    user: { findUnique: (...a: unknown[]) => mockFindUser(...a) },
+    passkey: { deleteMany: (...a: unknown[]) => mockDeletePasskey(...a) },
+    $queryRaw: async () => [],
+  },
 }));
 jest.mock("../../lib/email", () => ({
   sendPasswordResetEmail: (...a: unknown[]) => mockSendReset(...a),
@@ -54,6 +59,19 @@ function plugin(id: string) {
 }
 
 describe("lib/auth.ts config pin", () => {
+  it("removes a passkey whose session has ended by the time it is saved", async () => {
+    const after = options.hooks?.after;
+    if (!after) throw new Error("lib/auth.ts has no after hook");
+    const saved = { id: "pk1", userId: "u1" };
+    await expect(
+      after({
+        path: "/passkey/verify-registration",
+        context: { returned: saved, session: null },
+      } as unknown as Parameters<typeof after>[0]),
+    ).rejects.toMatchObject({ body: { code: "SESSION_EXPIRED" } });
+    expect(mockDeletePasskey).toHaveBeenCalledWith({ where: saved });
+  });
+
   it("requires a verified email before any credential session", () => {
     expect(options.emailAndPassword?.requireEmailVerification).toBe(true);
     expect(options.emailVerification?.sendOnSignUp).toBe(true);
