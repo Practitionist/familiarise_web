@@ -294,16 +294,16 @@ describe("the calendar of a buyer who joins after session 1", () => {
 
   const YESTERDAY = () => new Date(Date.now() - 24 * HOUR_MS);
 
-  it("does not refuse a clash with the session already over", async () => {
-    const { seat } = await lateJoinerBusyOver(0, YESTERDAY());
+  it.each([
+    ["the session already over", YESTERDAY],
+    ["the session under way", () => new Date(Date.now() - HOUR_MS / 2)],
+  ])("sells the seat over a clash with %s", async (_what, startsAt) => {
+    const { seat } = await lateJoinerBusyOver(0, startsAt());
     expect(seat).toMatchObject({ sessionsSold: [2] });
   });
 
-  it.each([
-    ["the session they are sold", 1, YESTERDAY],
-    ["the session under way", 0, () => new Date(Date.now() - HOUR_MS / 2)],
-  ] as const)("refuses a clash with %s", async (_what, clash, startsAt) => {
-    const { outcome, seat } = await lateJoinerBusyOver(clash, startsAt());
+  it("refuses a clash with the session they are sold", async () => {
+    const { outcome, seat } = await lateJoinerBusyOver(1, YESTERDAY());
     expect(outcome).toMatchObject({
       message: "You already have a session booked during this time.",
     });

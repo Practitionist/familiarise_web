@@ -77,6 +77,25 @@ it("A: session 3 already refunded under its own key — the leave refunds ₹5,0
   expect(await operatorItems(buyer.paymentId)).toBe(0);
 });
 
+it("session 2 was held after its share went back: the leave refunds the six others in full, ₹7,000 in all", async () => {
+  const { cls, buyer } = await seatUnderWay();
+  await refundOnRows({
+    paymentId: buyer.paymentId,
+    amountPaise: 100_000,
+    dedupeKey: `occ:${cls.occurrenceIds[1]}:pay:${buyer.paymentId}`,
+  });
+  const shown = await shownSeatTerms({
+    kind: "class",
+    eventId: cls.classId,
+    userId: buyer.userId,
+  });
+  expect(shown.expectedRefundPaise).toBe(600_000);
+
+  expect(await leave(cls.classId, buyer.userId, shown)).toBe(200);
+
+  expect(await refundedPaise(buyer.paymentId)).toBe(700_000);
+});
+
 it("A, settled by hand: a recorded ₹1,000 hand refund for session 3 counts once — ₹5,000, ₹6,000 in all", async () => {
   const { cls, buyer, session3 } = await seatUnderWay();
   await recordedHandRefund(buyer.paymentId, session3);

@@ -47,13 +47,12 @@ const FORBIDDEN = [
 const SLOT_SCAN_ROOTS = ["scripts", "jobs", "lib", "app", "utils"];
 
 /**
- * The allocator's re-planning delete is the deliberate exception: it releases
- * never-paid tentative rows with `payments: { none: {} }` inside the DELETE's
- * own WHERE, so a Payment-bearing appointment is never destroyed. The editor's
- * release of a draft is the second: nobody ever booked those sessions (it
- * refuses once anyone has), and a kept row would push the next plan's session
- * numbers past it, because `nextOrdinal` counts every row. Seed and
- * reset scripts wipe a disposable database and are not booking writes.
+ * The allocator's re-planning delete is the deliberate exception: it deletes
+ * the sessions it replaces and never the appointment. The editor's release of
+ * a draft is the second: nobody ever booked those sessions (it refuses once
+ * anyone has), and a kept row would push the next plan's session numbers past
+ * it, because `nextOrdinal` counts every row. Seed and reset scripts wipe a
+ * disposable database and are not booking writes.
  */
 const SLOT_DELETE_ALLOWLIST = [
   "lib/booking/allocation/commit/release-tentative.ts",
