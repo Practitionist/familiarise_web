@@ -119,13 +119,13 @@ export function BlogSubmissionReview({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-    });
-    if (res.ok) {
+    }).catch(() => null);
+    if (res?.ok) {
       toast({ title: done });
       await reload();
       return null;
     }
-    const answer: unknown = await res.json().catch(() => null);
+    const answer: unknown = await res?.json().catch(() => null);
     const refused = {
       message: errorMessageFromBody(answer, "Try again in a moment."),
       code: codeOf(answer),
