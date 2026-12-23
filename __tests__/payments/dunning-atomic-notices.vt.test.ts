@@ -97,6 +97,7 @@ vi.mock("@/lib/novu/outbox", () => ({
   attemptTrigger: (...args: unknown[]) => mockAttemptTrigger(...args),
 }));
 vi.mock("@/lib/email", () => ({
+  prepareOrgInvoiceOverdueEmail: undefined,
   attemptStaged: (...args: unknown[]) => mockAttemptStaged(...args),
   EMAIL_BUDGET_MS: { JOB: 1 },
   MONEY_EMAIL_TYPES: { ORG_INVOICE_OVERDUE: "ORG_INVOICE_OVERDUE" },

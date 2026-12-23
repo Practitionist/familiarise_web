@@ -198,6 +198,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   resolvePaymentForEarnings: vi.fn(async () => null),
 }));
 vi.mock("../../lib/email", () => ({
+  renderPaymentSuccessEmail: undefined,
   __esModule: true,
   sendPaymentSuccessEmail: vi.fn(),
   sendPaymentFailedEmail: vi.fn(),

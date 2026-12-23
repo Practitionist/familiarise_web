@@ -199,6 +199,8 @@ vi.mock("../../lib/payments/tax/tds-service", async () => ({
   recordOrgTdsReversal: vi.fn(async () => undefined),
 }));
 vi.mock("../../lib/novu/org-workflows", () => ({
+  VISIBILITY_ROLES: undefined,
+  rosterForOrg: undefined,
   notifyOrgPayoutFailed: vi.fn(async () => []),
 }));
 vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({

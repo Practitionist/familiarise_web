@@ -114,6 +114,7 @@ vi.mock("../../lib/enterprise/system-events", async () => ({
   recordSystemEventSafe: (...args: unknown[]) => recordEvent(...args),
 }));
 vi.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
+  getRazorpayPayoutStatus: undefined,
   findRazorpayPayoutByReference: vi.fn(async function () {
     return { kind: "none" };
   }),
