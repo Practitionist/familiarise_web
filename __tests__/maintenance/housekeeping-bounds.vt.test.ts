@@ -67,7 +67,13 @@ type Model =
   | "ledgerReconciliationReport"
   | "referral"
   | "payment";
-const { default: db } = await import("../../lib/prisma");
+const { default: db } = (await import("../../lib/prisma")) as unknown as {
+  default: Record<Model, Delegate> & {
+    $transaction: Mock;
+    $executeRaw: Mock;
+    $queryRaw: Mock;
+  };
+};
 const models: Model[] = [
   "verification",
   "session",

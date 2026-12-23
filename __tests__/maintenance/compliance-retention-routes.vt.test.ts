@@ -1,8 +1,8 @@
 /** @vitest-environment node */
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
-const consent = vi.hoisted(() => vi.fn()),
-  events = vi.hoisted(() => vi.fn()),
-  breach = vi.hoisted(() => vi.fn());
+const consent = vi.hoisted(() => vi.fn());
+const events = vi.hoisted(() => vi.fn());
+const breach = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/compliance/consent-retention", () => ({
   runConsentRetentionSweeper: (opts: unknown) => consent(opts),
 }));

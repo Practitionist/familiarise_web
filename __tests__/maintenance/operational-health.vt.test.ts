@@ -24,7 +24,7 @@ vi.mock("../../lib/cron/cleanup-route", () => ({
     header === `Bearer ${secret}`,
 }));
 const mockFindFirst = vi.hoisted(() =>
-  vi.fn<Promise<unknown>, unknown[]>(async () => null),
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
 );
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -39,7 +39,7 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 const mockTransaction = vi.hoisted(() =>
-  vi.fn<Promise<unknown>, unknown[]>(async () => {
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => {
     throw new Error("pool timeout");
   }),
 );

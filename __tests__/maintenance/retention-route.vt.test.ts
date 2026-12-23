@@ -1,5 +1,13 @@
 /** @vitest-environment node */
-import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 const prune = vi.hoisted(() => vi.fn());
 vi.mock("../../scripts/cleanup/prune-system-job-executions", () => ({
   pruneSystemJobExecutions: (opts: unknown) => prune(opts),
@@ -49,7 +57,10 @@ it("forwards the request start budget and clamped row limit through guard delay"
   const startedAt = 123_456;
   let now = startedAt;
   vi.spyOn(Date, "now").mockImplementation(() => now);
-  const { assertNotInMaintenance } = await import("../../lib/maintenance-cron");
+  const { assertNotInMaintenance } =
+    (await import("../../lib/maintenance-cron")) as unknown as {
+      assertNotInMaintenance: Mock;
+    };
   assertNotInMaintenance.mockImplementationOnce(async () => {
     now += 16_000;
   });

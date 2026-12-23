@@ -25,9 +25,9 @@ const statusWrite = vi.fn();
 const runRequest = vi.fn();
 const tx = { adminRunRequest: { create } };
 const db = {
-  $transaction: vi.fn<Promise<unknown>, [(client: typeof tx) => unknown]>(
-    async (fn) => fn(tx),
-  ),
+  $transaction: vi.fn<
+    (...args: [(client: typeof tx) => unknown]) => Promise<unknown>
+  >(async (fn) => fn(tx)),
   adminRunRequest: {
     findFirst: findOpen,
     findUnique: findByKey,
