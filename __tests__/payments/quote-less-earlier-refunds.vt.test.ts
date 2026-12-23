@@ -1,5 +1,5 @@
 /**
- * A cancel quote that money already returned on the payment lowered names no percentage and says why;
+ * A cancel quote that earlier refunds or disputes on the payment lowered names no percentage and says why;
  * the percentage stays wherever it is what the refund comes to.
  */
 import { describe, expect, it } from "vitest";
@@ -30,18 +30,18 @@ const ONE_TO_ONE = {
   sessionsRemaining: 1,
   sessionsCompleted: 0,
 };
-const RETURNED = "after taking off what was already returned on this payment";
+const LESS = "after taking off earlier refunds and disputes on this payment";
 
 function shown(over: Partial<BookingRefundQuoteInput>) {
   const quote = quoteBookingRefund({ ...BASE, ...over });
   return {
-    lessReturned: quote.lessReturned,
+    lessEarlierRefunds: quote.lessEarlierRefunds,
     line: refundRailLine("GATEWAY", {
       estimatedRefundPaise: quote.refundPaise,
       currency: "INR",
       refundPct: quote.refundPct,
       prorated: quote.prorated,
-      lessReturned: quote.lessReturned,
+      lessEarlierRefunds: quote.lessEarlierRefunds,
     }),
   };
 }
@@ -73,16 +73,16 @@ it.each<[string, Partial<BookingRefundQuoteInput>, string]>([
     "₹4,000.00",
   ],
 ])("says %s was taken off, with no percentage", (_, over, amount) => {
-  const { lessReturned, line } = shown(over);
-  expect(lessReturned).toBe(true);
-  expect(line).toContain(`~${amount} ${RETURNED}.`);
+  const { lessEarlierRefunds, line } = shown(over);
+  expect(lessEarlierRefunds).toBe(true);
+  expect(line).toContain(`~${amount} ${LESS}.`);
   expect(line).not.toContain("%");
 });
 
-it("says nothing more is due when what was returned covers it", () => {
+it("says nothing more can be refunded when earlier refunds take it all up", () => {
   expect(
     shown({ alreadyRefundedPaise: 300_000, refundablePaise: 300_000 }).line,
-  ).toMatch(/^Nothing more is refunded: what was already returned/);
+  ).toMatch(/^Nothing more can be refunded: earlier refunds and disputes/);
 });
 
 describe("the percentage stays when it is what the refund comes to", () => {
@@ -103,8 +103,8 @@ describe("the percentage stays when it is what the refund comes to", () => {
       "~₹3,000.00 (50%)",
     ],
   ])("%s", (_, over, terms) => {
-    const { lessReturned, line } = shown(over);
-    expect(lessReturned).toBe(false);
+    const { lessEarlierRefunds, line } = shown(over);
+    expect(lessEarlierRefunds).toBe(false);
     expect(line).toContain(terms);
   });
 

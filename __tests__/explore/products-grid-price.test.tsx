@@ -31,13 +31,13 @@ const card = (id: string, pricePaise: number) => ({
   creator: { kind: "expert", name: "Asha", href: "/explore/experts/c1" },
 });
 
-describe("ProductsGrid price", () => {
-  const OLD_GSTIN = process.env.PLATFORM_GSTIN;
-  afterEach(() => {
-    if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
-    else process.env.PLATFORM_GSTIN = OLD_GSTIN;
-  });
+const OLD_GSTIN = process.env.PLATFORM_GSTIN;
+afterEach(() => {
+  if (OLD_GSTIN === undefined) delete process.env.PLATFORM_GSTIN;
+  else process.env.PLATFORM_GSTIN = OLD_GSTIN;
+});
 
+describe("ProductsGrid price", () => {
   it("shows the plain price while unregistered and Free as Free", async () => {
     delete process.env.PLATFORM_GSTIN;
     mockList.mockResolvedValue(page([card("a", 50000), card("b", 0)]));
@@ -75,6 +75,7 @@ describe("ProductsGrid rating", () => {
 
 describe("ProductsGrid struck price", () => {
   it("gives the prices a row that wraps, with the rating on a line of its own", async () => {
+    delete process.env.PLATFORM_GSTIN;
     // The card hides its overflow, so a row that cannot wrap cuts the price.
     mockList.mockResolvedValue(
       page([

@@ -346,6 +346,9 @@ export async function readCaseWorkspace(
   if (!c) return null;
   const paymentId =
     c.subjects.find((s) => s.subjectType === "PAYMENT")?.subjectId ?? null;
+  const casePaymentWhere = paymentId
+    ? { id: paymentId }
+    : bookingPaymentWhere(c);
   const [booking, payment, pastCases, sentryIssues, duplicates] =
     await Promise.all([
       c.appointmentId
@@ -355,11 +358,7 @@ export async function readCaseWorkspace(
             { showPayment: grants.showPayment },
           )
         : null,
-      grants.showPayment
-        ? readPaymentWhere(
-            paymentId ? { id: paymentId } : bookingPaymentWhere(c),
-          )
-        : null,
+      grants.showPayment ? readPaymentWhere(casePaymentWhere) : null,
       prisma.supportCase.findMany({
         where: {
           requesterUserId: c.requesterUserId,

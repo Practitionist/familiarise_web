@@ -292,7 +292,7 @@ function ReviewDialog({
         }
       }}
     >
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[calc(100dvh-1.5rem)] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle>Review refund</AlertDialogTitle>
           <AlertDialogDescription>

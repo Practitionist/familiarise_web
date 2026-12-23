@@ -280,7 +280,7 @@ it("every answer of the two doors carries only the listed keys, and never the le
     "fundingRail",
     "grossPaise",
     "hoursUntilNextSession",
-    "lessReturned",
+    "lessEarlierRefunds",
     "paymentId",
     "prorated",
     "refundPct",

@@ -5,10 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CancelConfirmationDialog } from "../../components/appointments/consultee/CancelConfirmationDialog";
 import {
   applyRefundRequote,
+  cancelPreviewQueryKey,
   cancelPreviewUrl,
   readRefundQuoteChanged,
   refundChangedToast,
 } from "../../lib/appointments/cancel-requote";
+import type { CancelRefundPreview } from "../../schemas/appointments";
 
 const QUOTE = {
   refundPct: 100,
@@ -78,23 +80,35 @@ describe("a re-quoted cancel keeps the dialog open on the new amount", () => {
     ).toBeInTheDocument();
   });
 
-  it("says money already returned was taken off once the server re-quotes it so", async () => {
+  it("says earlier refunds were taken off, with no percentage, once the server re-quotes it so", async () => {
     const queryClient = new QueryClient();
     renderDialog(queryClient, jest.fn());
     await screen.findByText(/₹1,500/);
+    // A trial's preview names what was paid, too.
+    queryClient.setQueryData<CancelRefundPreview>(
+      cancelPreviewQueryKey(cancelPreviewUrl("apt-1")),
+      (prior) =>
+        prior && prior.paid !== false
+          ? { ...prior, grossPaise: 150_000 }
+          : prior,
+    );
+    expect(await screen.findByText(/policy returns 100% of it/)).toBeVisible();
     act(() => {
       applyRefundRequote(queryClient, cancelPreviewUrl("apt-1"), {
         code: "REFUND_QUOTE_CHANGED",
         refundPaise: 75_000,
         refundPct: 100,
-        lessReturned: true,
+        lessEarlierRefunds: true,
         creditRestoresInFull: false,
       });
     });
     const line = await screen.findByText(
-      /~₹750\.00 after taking off what was already returned on this payment\./,
+      /~₹750\.00 after taking off earlier refunds and disputes on this payment\./,
     );
     expect(line.textContent).not.toContain("%");
+    expect(screen.getByText(/^You paid/).textContent).toBe(
+      "You paid ₹1,500.00.",
+    );
   });
 });
 

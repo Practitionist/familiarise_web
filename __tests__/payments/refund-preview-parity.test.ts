@@ -758,9 +758,9 @@ describe("the quote's own numbers hold up", () => {
     expect(preview.estimatedRefundPaise).toBe(300_000);
     // The dialog and the toast say so instead of calling ₹3,000 100%.
     expect(CancelRefundPreviewSchema.parse(preview)).toMatchObject({
-      lessReturned: true,
+      lessEarlierRefunds: true,
     });
-    expect(cancelled.refund.lessReturned).toBe(true);
+    expect(cancelled.refund.lessEarlierRefunds).toBe(true);
   });
 
   it("reads a booking with no session ever scheduled as full notice", async () => {

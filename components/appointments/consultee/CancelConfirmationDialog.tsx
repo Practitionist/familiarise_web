@@ -415,8 +415,9 @@ export function CancelConfirmationDialog({
             <strong className="text-foreground">
               {formatCurrencyAmount(preview.grossPaise, preview.currency)}
             </strong>
-            . At this notice the cancellation policy returns {preview.refundPct}
-            % of it.
+            .
+            {!preview.lessEarlierRefunds &&
+              ` At this notice the cancellation policy returns ${preview.refundPct}% of it.`}
           </p>
         )}
         {preview.fundingRail && !preview.freeBooking && (

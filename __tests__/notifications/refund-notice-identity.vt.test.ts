@@ -11,16 +11,13 @@ vi.mock("@/lib/novu/client", () => ({
   getNovuClient: () => ({}),
 }));
 
-import {
-  notifyRefundFailed,
-  notifyRefundProcessed,
-  type TriggerOptions,
-} from "@/lib/novu/service";
+vi.mock("@/lib/prisma", () => ({
+  default: {
+    notificationOutbox: { upsert: async (q: { create: object }) => q.create },
+  },
+}));
 
-type Row = { transactionId: string; payload: Record<string, unknown> };
-const tx = {
-  notificationOutbox: { upsert: async (q: { create: Row }) => q.create },
-} as unknown as NonNullable<TriggerOptions["tx"]>;
+import { notifyRefundFailed, notifyRefundProcessed } from "@/lib/novu/service";
 
 const READS_THE_SAME = {
   organizationId: null,
@@ -38,9 +35,10 @@ it.each([
     const { staged } = await notify(
       "user-1",
       { ...READS_THE_SAME, ...over, refundRowId },
-      { tx },
+      { deferAttempt: true },
     );
-    return staged as unknown as Row;
+    if (!staged) throw new Error("The bell was not staged");
+    return staged;
   };
   const first = await ring("refund-1");
   expect((await ring("refund-2")).transactionId).not.toBe(first.transactionId);
