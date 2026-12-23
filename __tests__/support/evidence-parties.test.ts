@@ -1,0 +1,185 @@
+/** @jest-environment node */
+
+jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+
+import {
+  CAPTURED_PAYMENT_WHERE,
+  deliveringPartiesByAppointment,
+} from "../../lib/support/evidence-parties";
+import { bookingPartyWhere } from "../../lib/moderation/report-case";
+
+type PaymentRow = {
+  hostOrganizationId: string | null;
+  paymentStatus: string;
+  deletedAt: Date | null;
+};
+
+type CollaboratorRow = {
+  expertProfileId: string;
+  status: string;
+  tier: string;
+};
+
+type ProfileRow = { id: string; user: { id: string } | null };
+
+const payments: PaymentRow[] = [
+  {
+    hostOrganizationId: "org-paid",
+    paymentStatus: "SUCCEEDED",
+    deletedAt: null,
+  },
+  {
+    hostOrganizationId: "org-failed",
+    paymentStatus: "FAILED",
+    deletedAt: null,
+  },
+  {
+    hostOrganizationId: "org-pending",
+    paymentStatus: "PENDING",
+    deletedAt: null,
+  },
+  {
+    hostOrganizationId: "org-deleted",
+    paymentStatus: "SUCCEEDED",
+    deletedAt: new Date("2026-10-01T00:00:00Z"),
+  },
+  { hostOrganizationId: null, paymentStatus: "SUCCEEDED", deletedAt: null },
+];
+
+type AppointmentArgs = {
+  select: {
+    payments: { where: Partial<PaymentRow>; select: unknown };
+    webinar: {
+      select: {
+        webinarPlan: {
+          select: {
+            collaborators: { where: Record<string, string>; select: unknown };
+          };
+        };
+      };
+    };
+  };
+};
+
+function fakeDb(
+  options: {
+    webinarCollaborators?: CollaboratorRow[];
+    profiles?: ProfileRow[];
+  } = {},
+) {
+  const appointmentFindMany = jest.fn(async (args: AppointmentArgs) => {
+    const { where } = args.select.payments;
+    const rows = payments.filter((p) =>
+      Object.entries(where).every(
+        ([key, value]) => p[key as keyof PaymentRow] === value,
+      ),
+    );
+    const collaboratorWhere =
+      args.select.webinar?.select.webinarPlan.select.collaborators.where ?? {};
+    const collaborators = (options.webinarCollaborators ?? []).filter((c) =>
+      Object.entries(collaboratorWhere).every(
+        ([key, value]) => c[key as keyof CollaboratorRow] === value,
+      ),
+    );
+    return [
+      {
+        id: "appt-1",
+        participants: [{ userId: "consultant-1" }],
+        consultation: null,
+        mentorship: null,
+        webinar: options.webinarCollaborators
+          ? {
+              webinarPlan: {
+                expertProfileId: "host-profile",
+                collaborators,
+              },
+            }
+          : null,
+        class: null,
+        payments: rows.map((p) => ({
+          hostOrganizationId: p.hostOrganizationId,
+        })),
+      },
+    ];
+  });
+  return {
+    appointment: { findMany: appointmentFindMany },
+    expertProfile: {
+      findMany: jest.fn(async () => options.profiles ?? []),
+    },
+  };
+}
+
+describe("deliveringPartiesByAppointment", () => {
+  it("derives host organizations from captured payments only", async () => {
+    const db = fakeDb();
+    const parties = await deliveringPartiesByAppointment(
+      db as unknown as Parameters<typeof deliveringPartiesByAppointment>[0],
+      ["appt-1"],
+    );
+
+    expect(db.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          payments: {
+            where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            select: { hostOrganizationId: true },
+          },
+        }),
+      }),
+    );
+    expect([...(parties.get("appt-1")?.hostOrganizationIds ?? [])]).toEqual([
+      "org-paid",
+    ]);
+    expect([...(parties.get("appt-1")?.deliveringIds ?? [])]).toEqual([
+      "consultant-1",
+    ]);
+  });
+
+  it("uses the same payment eligibility as bookingPartyWhere", () => {
+    const paymentArm = bookingPartyWhere("u-1").OR?.find(
+      (arm) => "payments" in arm,
+    );
+    expect(paymentArm).toEqual({
+      payments: { some: { userId: "u-1", ...CAPTURED_PAYMENT_WHERE } },
+    });
+  });
+
+  it("separates accepted presenters from crew while still delivering", async () => {
+    const db = fakeDb({
+      webinarCollaborators: [
+        {
+          expertProfileId: "presenter-profile",
+          status: "ACCEPTED",
+          tier: "PRESENTER",
+        },
+        {
+          expertProfileId: "crew-profile",
+          status: "ACCEPTED",
+          tier: "CREW",
+        },
+        {
+          expertProfileId: "pending-presenter",
+          status: "PENDING",
+          tier: "PRESENTER",
+        },
+      ],
+      profiles: [
+        { id: "host-profile", user: { id: "host-user" } },
+        { id: "presenter-profile", user: { id: "presenter-user" } },
+        { id: "crew-profile", user: { id: "crew-user" } },
+      ],
+    });
+    const parties = await deliveringPartiesByAppointment(
+      db as unknown as Parameters<typeof deliveringPartiesByAppointment>[0],
+      ["appt-1"],
+    );
+    const booking = parties.get("appt-1");
+    expect([...(booking?.deliveringIds ?? [])]).toContain("presenter-user");
+    expect([...(booking?.deliveringIds ?? [])]).not.toContain("crew-user");
+    const select = db.appointment.findMany.mock.calls[0][0].select;
+    expect(
+      select.webinar.select.webinarPlan.select.collaborators.where,
+    ).toEqual({ status: "ACCEPTED", tier: "PRESENTER" });
+  });
+});
