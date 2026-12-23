@@ -76,3 +76,9 @@ export const DECLINED_PLAN = {
   pricePaise: 0,
   durationInHours: 0.5,
 };
+
+// Only the notification journey changes this learner's preferences.
+export const NOTICES_LEARNER = {
+  name: "Noor Notices",
+  email: "noor.notices@e2e.example.invalid",
+};
