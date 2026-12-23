@@ -19,7 +19,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Expect:**
 
-- Menu: no **Timings** (record what is there).
+- Menu: no **Timings** (record what is there). While a session is at least 24 hours away it has **Move upcoming sessions**, above **Cancel booking**, and it opens the class's detail page.
 - Detail page: no **Timings** either; **Move upcoming sessions** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Timings** and no **Move upcoming sessions**; either page showing both is a **BUG** (P2).
 - API: 409 `errorCode: "USE_RETIME"`, "This class already has 2 booked seats, so its times can't be re-planned. Use \"Move upcoming sessions\" to move it: attendees are told and may leave with a full refund." No change (R-03).
 

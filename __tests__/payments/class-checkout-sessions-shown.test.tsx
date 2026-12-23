@@ -130,9 +130,7 @@ afterEach(() => {
 it("sends the session numbers its 'You are buying' row shows", async () => {
   const page = await openCheckout();
 
-  expect(shownDetails(page.current)).toContain(
-    "2 sessions from session 2 of 4",
-  );
+  expect(shownDetails(page.current)).toContain("Sessions 2 and 4 of 4");
   expect(page.current.basePricePaise).toBe(50_000);
   expect(page.current.checkoutPlanFields).toEqual({
     appointmentType: "CLASS",

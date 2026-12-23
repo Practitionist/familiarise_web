@@ -156,6 +156,19 @@ function hiddenControl(position: "top" | "middle" | "bottom"): HTMLElement {
   return control;
 }
 
+it("runs at full height inside a page that scrolls as one", () => {
+  const frameOf = () => screen.getByRole("grid").parentElement;
+  const { unmount } = renderGrid({ mode: "select" });
+  expect(frameOf()).toHaveClass("overflow-y-auto");
+  expect(screen.getByTestId("session-tray")).toHaveClass("xl:overflow-y-auto");
+  unmount();
+  renderGrid({ mode: "select", pageScroll: true });
+  expect(frameOf()).not.toHaveClass("overflow-y-auto");
+  expect(screen.getByTestId("session-tray")).not.toHaveClass(
+    "xl:overflow-y-auto",
+  );
+});
+
 describe("UnifiedCalendar hidden rows", () => {
   it("draws 08:00 to 18:00 by default, with lunch still visible as closed cells", () => {
     renderGrid();
