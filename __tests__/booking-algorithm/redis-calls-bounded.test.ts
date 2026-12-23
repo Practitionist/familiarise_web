@@ -252,7 +252,7 @@ describe("a lifecycle door's tiers share the request deadline", () => {
     "app/api/appointments/[appointmentId]/cancel/route.ts",
     "app/api/appointments/[appointmentId]/reschedule/route.ts",
     "lib/booking/event-retime.ts",
-    "lib/booking/class-retime.ts",
+    "lib/booking/class-move.ts",
   ])("%s takes its lock tiers from one shared deadline", (file) => {
     const source = readFileSync(join(__dirname, "..", "..", file), "utf8");
     expect(source).toMatch(/= requestLockTiers\(/);

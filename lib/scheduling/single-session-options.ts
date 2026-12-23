@@ -283,6 +283,10 @@ export interface DayOptionsInput {
   latestStartMs?: number;
   /** Days (`yyyy-MM-dd` in `zone`) on which the event takes no more sessions; no start on them is offered. */
   fullDays?: FullDays;
+  /** A move with no override: times the host has not published are not offered at all. */
+  ownHoursOnly?: boolean;
+  /** Times the event's other sessions keep, which its own grid read shows as free while it moves. */
+  staying?: readonly { startMs: number; endMs: number }[];
 }
 
 /** The days an event's own daily cap has filled, keyed in the event's scheduling zone. */
@@ -331,7 +335,22 @@ function everyOptionOfDay(
       notBeforeMs: input.nowMs + input.leadMs,
       allowedStartMs: input.allowedStartMs,
       allowedEndMs: input.allowedEndMs,
-    }).filter((option) => option.state !== "too-soon");
+    })
+      .filter(
+        (option) =>
+          option.state !== "too-soon" &&
+          !(
+            input.ownHoursOnly &&
+            (option.state === "outside-hours" || option.outsideHostHours)
+          ),
+      )
+      .map((option) =>
+        input.staying?.some(
+          (s) => s.startMs < option.endMs && s.endMs > option.startMs,
+        )
+          ? { ...option, state: "taken", selectable: false }
+          : option,
+      );
   }
   return buyerTimeOptions({
     atoms: [

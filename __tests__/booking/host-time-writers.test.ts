@@ -55,7 +55,7 @@ const WRITERS: ReadonlyArray<[file: string, call: string, sites: number]> = [
   ],
   ["app/api/bookings/classes/crud-with-plan/route.ts", "lockHostBatchInTx(", 2],
   ["lib/booking/event-retime.ts", "lockHostBatchInTx(", 1],
-  ["lib/booking/class-retime.ts", "lockHostBatchInTx(", 1],
+  ["lib/booking/class-move.ts", "lockHostBatchInTx(", 1],
   ["lib/booking/class-sessions.ts", "lockHostBatchInTx(", 1],
   ["lib/collaborators/service.ts", "lockHostBatchInTx(", 1],
   ["app/api/meetings/[meetingId]/extend/route.ts", "lockHostBatchInTx(", 1],
