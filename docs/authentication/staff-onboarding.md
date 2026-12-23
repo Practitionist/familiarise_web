@@ -254,8 +254,16 @@ the request and answer shapes are in `lib/auth/two-factor-recovery-contract.ts`.
   because enrolling again needs it. Any refusal or failure rolls all of it
   back: a passing error does not use up the link, and of two links only one can
   complete, ending the other. A spent, expired or refused link answers 400
-  `RECOVERY_LINK_INVALID`. A passkey sign-in or registration under way cannot
-  finish afterwards: the first needs the deleted passkey, the second a session.
+  `RECOVERY_LINK_INVALID`.
+- **Work under way when the account is reset.** This reset, the admin's **Reset
+  2FA** and the break-glass SQL all lock the `User` row before anything else.
+  Issuing a link (`issueLink`) takes the same lock and then checks, in the
+  transaction that saves the link, that the account still qualifies and that the
+  sign-in challenge it was asked from still exists; the mail goes after the
+  commit. A passkey registration checks its session again once the passkey is
+  saved (`refusePasskeyOfEndedSession`, `lib/auth/passkey-policy.ts`), behind the
+  same lock: if the session has ended, the passkey is removed and the answer is
+  401 `SESSION_EXPIRED`. A passkey sign-in needs a passkey the reset deleted.
 - **Who hears of it.** A request posts to ops chat and writes
   `team.member.recover-2fa.requested`. A use posts to ops chat; its notices, a
   "two-factor was reset" one to the account (bell `TWO_FACTOR_DISABLED`) and one

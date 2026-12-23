@@ -227,15 +227,17 @@ The owner runs it in person in the Supabase dashboard of **familiarise-prod**,
 which has its own sign-in and second factor. **Do not run it through the
 Supabase MCP or any agent**, and never hand it to one.
 
-Paste the ADMIN's id in place of `00000000-0000-0000-0000-000000000000`
-everywhere; the SQL editor has no variables.
+Find the ADMIN's id first: open the `User` table in the Table Editor, filter by
+`email` and copy the `id`. Paste it in place of
+`00000000-0000-0000-0000-000000000000` everywhere; the SQL editor has no
+variables.
 
 The three blocks below are rehearsed, exactly as written, by
 `__tests__/db/break-glass-two-factor-runbook.db.test.ts` on the disposable
 database tier, which reads them from this page by their
 `break-glass-sql:` markers: edit them here only, and keep the markers.
 
-**Step 1. Read only: the right person, and what will change.**
+**Step 1. Read only: check that `email` is the right person, and what will change.**
 
 <!-- break-glass-sql:check -->
 
@@ -250,7 +252,7 @@ SELECT u.id, u.email, u.role, u."twoFactorEnabled",
              SELECT rtrim(translate(encode(sha256(convert_to(kind || '-otp-' || lower(u.email), 'UTF8')), 'base64'), '+/', '-_'), '=')
              FROM unnest(ARRAY['email-verification', 'forget-password']) AS kind)) AS pending_tokens
 FROM "User" u
-WHERE u.email = lower('owner@example.com');
+WHERE u.id = '00000000-0000-0000-0000-000000000000'::uuid;
 ```
 
 **Step 2. The reset, in one transaction.**
@@ -260,12 +262,14 @@ WHERE u.email = lower('owner@example.com');
 ```sql
 BEGIN;
 
--- Stop unless the id is an active ADMIN; the password row stays locked, so no change of it runs beside this.
+-- Stop unless the id is an active ADMIN. The user and password rows stay locked, so no password change,
+-- recovery link or passkey is saved beside this.
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM "User"
-                 WHERE id = '00000000-0000-0000-0000-000000000000'::uuid
-                   AND role = 'ADMIN' AND NOT banned) THEN
+  PERFORM 1 FROM "User"
+  WHERE id = '00000000-0000-0000-0000-000000000000'::uuid
+    AND role = 'ADMIN' AND NOT banned FOR UPDATE;
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'not an active ADMIN: nothing changed';
   END IF;
   PERFORM 1 FROM "Account"

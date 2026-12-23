@@ -58,10 +58,8 @@ async function sendingStoppedError(): Promise<APIError | null> {
 }
 
 /**
- * Sign-up, a new verification code, a reset link and a second-factor recovery
- * link are refused honestly while sending is stopped, before anything is
- * created or sent. An unverified sign-in, whose answer says a code was sent,
- * is turned into the same refusal and its code is not mailed.
+ * While sending is stopped, a request that promises credential mail is refused before anything is created or sent.
+ * An unverified sign-in, whose answer promises a code, becomes the same refusal and its code is not mailed.
  */
 export const sendingStopPolicy = {
   id: "sending-stop-policy",

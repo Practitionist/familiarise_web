@@ -1,14 +1,29 @@
 /**
- * Second-factor recovery by email link, on a real Better Auth instance and
- * real Postgres: who gets a link at the sign-in prompt, what using it clears
- * and keeps, and when it is refused. The link mail, rendering, ops chat and the Upstash limiter
- * are the only stubs.
+ * Second-factor recovery and resets on a real Better Auth instance and real Postgres.
+ * Stubs: the link mail, rendering, ops chat, the Upstash limiter and the WebAuthn signature check.
  */
 const mockSendLink = jest.fn();
 const mockAccountNotice = jest.fn();
 const mockOpsChat = jest.fn();
 const mockLimited = jest.fn();
+const mockVerifyRegistration = jest.fn();
+let mockOperator: { id: string; role: string } | null = null;
 const scheduled: Array<() => unknown> = [];
+
+jest.mock("@simplewebauthn/server", () => ({
+  ...jest.requireActual<typeof import("@simplewebauthn/server")>(
+    "@simplewebauthn/server",
+  ),
+  verifyRegistrationResponse: (...a: unknown[]) => mockVerifyRegistration(...a),
+}));
+jest.mock("../../lib/auth/operators", () => ({
+  sendOperatorSetupLink: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: async () => ({
+    session: { user: mockOperator, session: { createdAt: new Date() } },
+  }),
+}));
 
 jest.mock("../../lib/email", () => ({
   sendTwoFactorRecoveryEmail: (...a: unknown[]) => mockSendLink(...a),
@@ -41,16 +56,25 @@ jest.mock("../../lib/api/after-safe", () => ({
 
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins";
+import { passkey } from "@better-auth/passkey";
+import { NextRequest } from "next/server";
 import type { PlatformRole } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
   emailOtpVerificationIdentifiers,
   onPasswordChanged,
 } from "../../lib/auth/account-lifecycle";
+import {
+  assertOperatorMayRegisterPasskey,
+  operatorPasskeyOptions,
+  refusePasskeyOfEndedSession,
+} from "../../lib/auth/passkey-policy";
 import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
 import { twoFactorRecovery } from "../../lib/auth/two-factor-recovery";
 import { CLIENT_IP_HEADER } from "../../lib/request-ip";
+import { DELETE as resetByAdmin } from "../../app/api/admin/team/members/[userId]/two-factor/route";
 import { assertDisposableDatabase } from "./guard";
 
 const APP = "http://localhost:3000";
@@ -75,10 +99,15 @@ const auth = betterAuth({
       role: { type: "string", required: false, input: false },
     },
   },
+  hooks: {
+    before: createAuthMiddleware(assertOperatorMayRegisterPasskey),
+    after: createAuthMiddleware(refusePasskeyOfEndedSession),
+  },
   plugins: [
     sendingStopPolicy,
     twoFactor({ issuer: "Familiarise" }),
     twoFactorRecovery,
+    passkey(operatorPasskeyOptions(APP)),
   ],
 });
 
@@ -128,6 +157,13 @@ async function account(
   return { id, email };
 }
 
+const cookiesOf = (res: Response) =>
+  res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .filter((c) => !c.endsWith("="))
+    .join("; ");
+
 /** The password step: answers `twoFactorRedirect` and sets the signed challenge cookie. */
 async function challenge(email: string): Promise<string> {
   const res = await send("POST", "/sign-in/email", {
@@ -135,11 +171,7 @@ async function challenge(email: string): Promise<string> {
     password: PASSWORD,
   });
   await expect(res.json()).resolves.toMatchObject({ twoFactorRedirect: true });
-  return res.headers
-    .getSetCookie()
-    .map((c) => c.split(";")[0])
-    .filter((c) => !c.endsWith("="))
-    .join("; ");
+  return cookiesOf(res);
 }
 
 async function linkFor(email: string): Promise<string> {
@@ -149,6 +181,31 @@ async function linkFor(email: string): Promise<string> {
   const [args] = mockSendLink.mock.calls.at(-1) as [{ token: string }];
   return args.token;
 }
+
+/** Holds rows of the account until released, longer than a reset may wait when asked to. */
+async function holding(table: "TwoFactor" | "Verification", userId: string) {
+  let locked = () => {};
+  let release = () => {};
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const holder = prisma.$transaction(
+    async (tx) => {
+      await (table === "TwoFactor"
+        ? tx.$queryRaw`SELECT "id" FROM "TwoFactor" WHERE "userId" = ${userId}::uuid FOR UPDATE`
+        : tx.$queryRaw`SELECT "id" FROM "Verification" WHERE "value" = ${userId} FOR UPDATE`);
+      locked();
+      await released;
+    },
+    { timeout: 20_000 },
+  );
+  await isLocked;
+  return async () => {
+    release();
+    await holder;
+  };
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const opsRows = (targetId: string) =>
   prisma.opsActionLog.findMany({
@@ -449,35 +506,14 @@ describe("using the link", () => {
     ).toBe(1);
   });
 
-  /** Holds the account's second factor until released, longer than the reset may wait when asked to. */
-  async function holdingFactor(userId: string) {
-    let locked = () => {};
-    let release = () => {};
-    const isLocked = new Promise<void>((resolve) => (locked = resolve));
-    const released = new Promise<void>((resolve) => (release = resolve));
-    const holder = prisma.$transaction(
-      async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "TwoFactor" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
-        locked();
-        await released;
-      },
-      { timeout: 20_000 },
-    );
-    await isLocked;
-    return async () => {
-      release();
-      await holder;
-    };
-  }
-
   it("lets one of two links reset the factor and ends the other, though both were opened before either finished", async () => {
     const admin = await account("siblings", "ADMIN");
     const first = await linkFor(admin.email);
     const second = await linkFor(admin.email);
-    const release = await holdingFactor(admin.id);
+    const release = await holding("TwoFactor", admin.id);
 
     const answers = Promise.all([confirm(first), confirm(second)]);
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await pause(700);
     await release();
 
     expect((await answers).map((r) => r.status).sort()).toEqual([200, 400]);
@@ -491,7 +527,7 @@ describe("using the link", () => {
   it("keeps the link when the reset could not finish, so pressing again works", async () => {
     const admin = await account("transient", "ADMIN");
     const token = await linkFor(admin.email);
-    const release = await holdingFactor(admin.id);
+    const release = await holding("TwoFactor", admin.id);
 
     const failed = await confirm(token);
     await release();
@@ -521,7 +557,7 @@ describe("using the link", () => {
     await isChanged;
 
     const answer = confirm(token);
-    await new Promise((resolve) => setTimeout(resolve, 700));
+    await pause(700);
     commit();
     await change;
 
@@ -634,5 +670,151 @@ describe("using the link", () => {
       (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } }))
         .twoFactorEnabled,
     ).toBe(true);
+  });
+});
+
+/** Both resets of an administrator's second factor, each run on an account that already has a link. */
+const RESETS: Array<
+  [string, (userId: string, link: string) => Promise<number>]
+> = [
+  ["the emailed link", async (_userId, link) => (await confirm(link)).status],
+  [
+    "another administrator",
+    async (userId) => {
+      const res = await resetByAdmin(
+        new NextRequest(`${APP}/api/admin/team/members/${userId}/two-factor`, {
+          method: "DELETE",
+          body: JSON.stringify({ reason: "Lost phone, checked on a call" }),
+        }),
+        { params: Promise.resolve({ userId }) },
+      );
+      return res.status;
+    },
+  ],
+];
+
+describe.each(RESETS)("a reset by %s", (_door, reset) => {
+  let admin: { id: string; email: string };
+  let link: string;
+
+  beforeEach(async () => {
+    const operator = await account(`operator-${emails.length}`, "ADMIN");
+    mockOperator = { id: operator.id, role: "ADMIN" };
+    admin = await account(`reset-race-${emails.length}`, "ADMIN");
+    link = await linkFor(admin.email);
+    mockSendLink.mockClear();
+  });
+
+  const pendingLinks = () =>
+    prisma.verification.count({ where: { value: admin.id } });
+
+  it("makes a link asked for before it impossible to issue, even once a new authenticator is enrolled", async () => {
+    await request(await challenge(admin.email));
+    const issue = scheduled.shift();
+
+    expect(await reset(admin.id, link)).toBe(200);
+    await prisma.user.update({
+      where: { id: admin.id },
+      data: { twoFactorEnabled: true },
+    });
+    await prisma.$executeRaw`UPDATE "Account" SET "updatedAt" = now() - interval '3 days' WHERE "userId" = ${admin.id}::uuid`;
+    await issue?.();
+
+    expect(mockSendLink).not.toHaveBeenCalled();
+    expect(await pendingLinks()).toBe(0);
+  });
+
+  it("makes a link being issued meanwhile wait, and then sends none", async () => {
+    await request(await challenge(admin.email));
+    const issue = scheduled.shift();
+    const release = await holding("TwoFactor", admin.id);
+
+    const status = reset(admin.id, link);
+    await pause(500);
+    const issued = issue?.();
+    await pause(500);
+    await release();
+    await issued;
+
+    expect(await status).toBe(200);
+    expect(mockSendLink).not.toHaveBeenCalled();
+    expect(await pendingLinks()).toBe(0);
+  });
+
+  /** Registers a passkey; `during` runs while the browser's answer is being checked. */
+  async function registerPasskey(during: () => Promise<unknown>) {
+    const enrolled = (twoFactorEnabled: boolean) =>
+      prisma.user.update({
+        where: { id: admin.id },
+        data: { twoFactorEnabled },
+      });
+    await enrolled(false);
+    const signIn = await send("POST", "/sign-in/email", {
+      email: admin.email,
+      password: PASSWORD,
+    });
+    await enrolled(true);
+    const session = cookiesOf(signIn);
+    const options = await send(
+      "GET",
+      "/passkey/generate-register-options",
+      undefined,
+      session,
+    );
+    expect(options.status).toBe(200);
+    mockVerifyRegistration.mockImplementationOnce(async () => {
+      await during();
+      return {
+        verified: true,
+        registrationInfo: {
+          userVerified: true,
+          aaguid: "",
+          credentialDeviceType: "singleDevice",
+          credentialBackedUp: false,
+          credential: {
+            id: `cred-${admin.id}`,
+            publicKey: new Uint8Array([1]),
+            counter: 0,
+          },
+        },
+      };
+    });
+    return send(
+      "POST",
+      "/passkey/verify-registration",
+      { response: { response: { clientDataJSON: "", transports: [] } } },
+      `${session}; ${cookiesOf(options)}`,
+    );
+  }
+  const passkeys = () => prisma.passkey.count({ where: { userId: admin.id } });
+
+  it("leaves no passkey from a registration that began before it", async () => {
+    const res = await registerPasskey(() => reset(admin.id, link));
+
+    expect(res.status).toBe(401);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "SESSION_EXPIRED",
+    });
+    expect(await passkeys()).toBe(0);
+  });
+
+  it("leaves no passkey from a registration that lands in the middle of it", async () => {
+    const release = await holding("Verification", admin.id);
+    let status: Promise<number> | undefined;
+
+    const res = registerPasskey(async () => {
+      status = reset(admin.id, link);
+      await pause(500);
+      setTimeout(() => void release(), 700);
+    });
+
+    expect((await res).status).toBe(401);
+    expect(await status).toBe(200);
+    expect(await passkeys()).toBe(0);
+  });
+
+  it("keeps a passkey registered while nothing is reset", async () => {
+    expect((await registerPasskey(async () => undefined)).status).toBe(200);
+    expect(await passkeys()).toBe(1);
   });
 });

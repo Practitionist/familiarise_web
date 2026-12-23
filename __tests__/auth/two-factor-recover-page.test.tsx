@@ -1,8 +1,4 @@
-/**
- * The page an emailed second-factor recovery link opens: opening it changes
- * nothing (mail scanners open links), the button sends the token the confirm
- * endpoint's schema accepts, and the token leaves the address bar.
- */
+/** The page an emailed recovery link opens: only its button may change anything, because mail scanners open links. */
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

@@ -385,7 +385,7 @@ export const AUTH_ERROR_COPY = {
   ),
   SELF_RESET_FORBIDDEN: entry(
     "You can't reset your own two-factor here",
-    "Sign out, sign in again and choose 'Can't use your authenticator or backup codes?'.",
+    "Ask another administrator to reset it, or sign out, sign in again and choose 'Can't use your authenticator or backup codes?'. No recovery link is sent for 48 hours after a password change.",
     "sign-in",
   ),
   RECOVERY_LINK_INVALID: entry(

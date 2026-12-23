@@ -96,6 +96,7 @@ import { assertSensitiveAuthAction } from "@/lib/auth/step-up";
 import {
   assertOperatorMayRegisterPasskey,
   operatorPasskeyOptions,
+  refusePasskeyOfEndedSession,
 } from "@/lib/auth/passkey-policy";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 import {
@@ -219,6 +220,7 @@ export const auth = betterAuth({
       await assertOperatorMayRegisterPasskey(ctx);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      await refusePasskeyOfEndedSession(ctx);
       await notifySecurityEvents(ctx);
       return stripSessionToken(ctx);
     }),

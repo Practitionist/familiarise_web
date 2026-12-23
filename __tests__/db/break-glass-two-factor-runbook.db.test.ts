@@ -1,9 +1,4 @@
-/**
- * The break-glass runbook's SQL, read from the runbook itself and run exactly
- * as written: it clears a locked-out ADMIN's second factor, sessions and
- * pending tokens, keeps the password, writes the audit row, refuses any id
- * that is not an ADMIN, and leaves every other account alone.
- */
+/** The break-glass runbook's SQL, read from the runbook itself and run exactly as written. */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
@@ -14,7 +9,6 @@ import { assertDisposableDatabase } from "./guard";
 
 const RUNBOOK = "docs/enterprise/50-operations/02-runbooks.md";
 const PLACEHOLDER_ID = "00000000-0000-0000-0000-000000000000";
-const PLACEHOLDER_EMAIL = "owner@example.com";
 const RUN = Date.now();
 
 /** The fenced SQL right below `<!-- break-glass-sql:<name> -->`. */
@@ -28,14 +22,10 @@ function runbookSql(name: string): string {
   return block[1];
 }
 
-const forUser = (sql: string, user: { id: string; email: string }) => {
-  // A block that names neither placeholder would act on someone else's rows.
-  expect(sql.includes(PLACEHOLDER_ID) || sql.includes(PLACEHOLDER_EMAIL)).toBe(
-    true,
-  );
-  return sql
-    .replaceAll(PLACEHOLDER_ID, user.id)
-    .replaceAll(PLACEHOLDER_EMAIL, user.email);
+const forUser = (sql: string, user: { id: string }) => {
+  // The id is the only thing the runbook tells the owner to replace.
+  expect(sql).toContain(PLACEHOLDER_ID);
+  return sql.replaceAll(PLACEHOLDER_ID, user.id);
 };
 
 async function lockedOutOperator(tag: string, role: PlatformRole) {

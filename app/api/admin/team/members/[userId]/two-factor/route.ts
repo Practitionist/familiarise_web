@@ -34,7 +34,7 @@ export const DELETE = withOpsAction(
       if (userId === actor.userId) {
         throw new OpsRefusal(
           "SELF_RESET_FORBIDDEN",
-          "You cannot reset your own two-factor here. Sign out, sign in again and choose 'Can't use your authenticator or backup codes?'.",
+          "You cannot reset your own two-factor here. Ask another administrator to reset it, or sign out, sign in again and choose 'Can't use your authenticator or backup codes?'. No recovery link is sent for 48 hours after a password change.",
           403,
         );
       }
@@ -65,14 +65,15 @@ export const DELETE = withOpsAction(
         );
       }
 
+      // First, so the User row's lock makes a recovery link or passkey being saved meanwhile wait.
+      await tx.user.update({
+        where: { id: userId },
+        data: { twoFactorEnabled: false },
+      });
       const removed = await tx.twoFactor.deleteMany({ where: { userId } });
       const passkeys = await tx.passkey.deleteMany({ where: { userId } });
       const tokens = await tx.verification.deleteMany({
         where: singleUseTokensOf(target),
-      });
-      await tx.user.update({
-        where: { id: userId },
-        data: { twoFactorEnabled: false },
       });
       // Not a bcrypt hash, so bcrypt.compare rejects every password without
       // spending hashing time inside the transaction.

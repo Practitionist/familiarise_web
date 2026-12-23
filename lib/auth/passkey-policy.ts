@@ -1,6 +1,8 @@
 import type { GenericEndpointContext } from "better-auth";
-import { APIError, getSessionFromCtx } from "better-auth/api";
+import { APIError, getSessionFromCtx, isAPIError } from "better-auth/api";
 import type { PasskeyOptions } from "@better-auth/passkey";
+import { z } from "zod";
+import prisma from "@/lib/prisma";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { authUserFields } from "@/lib/auth/step-up";
 
@@ -14,6 +16,13 @@ const USER_VERIFICATION_REQUIRED = {
   message: "Unlock your passkey with your device PIN or biometrics.",
   code: "PASSKEY_USER_VERIFICATION_REQUIRED",
 };
+
+const SESSION_ENDED = {
+  message: "Your session ended before the passkey was saved. Sign in again.",
+  code: "SESSION_EXPIRED",
+};
+
+const registeredPasskey = z.object({ id: z.string(), userId: z.string() });
 
 function isEnrolledOperator(user: unknown): boolean {
   const parsed = authUserFields.safeParse(user);
@@ -45,6 +54,36 @@ export async function assertOperatorMayRegisterPasskey(
   if (!isEnrolledOperator(current?.user)) {
     throw new APIError("FORBIDDEN", PASSKEY_OPERATORS_ONLY);
   }
+}
+
+/**
+ * `hooks.after` on passkey registration: a passkey whose session ended while it was being saved is removed again.
+ * A two-factor reset locks the User row first, so this waits for one under way; a later one removes it itself.
+ */
+export async function refusePasskeyOfEndedSession(
+  ctx: GenericEndpointContext,
+): Promise<void> {
+  const { returned, session } = ctx.context;
+  if (
+    ctx.path !== "/passkey/verify-registration" ||
+    isAPIError(returned) ||
+    returned instanceof Error
+  ) {
+    return;
+  }
+  const { id, userId } = registeredPasskey.parse(returned);
+  let live = false;
+  try {
+    await prisma.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR SHARE`;
+    live =
+      session !== null &&
+      (await prisma.session.count({
+        where: { id: session.session.id, userId },
+      })) === 1;
+  } finally {
+    if (!live) await prisma.passkey.deleteMany({ where: { id, userId } });
+  }
+  if (!live) throw new APIError("UNAUTHORIZED", SESSION_ENDED);
 }
 
 /**

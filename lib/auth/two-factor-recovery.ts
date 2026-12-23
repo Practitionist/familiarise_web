@@ -1,9 +1,4 @@
-/**
- * An ADMIN who lost their authenticator and backup codes asks, at the live
- * sign-in prompt (password already proven), for a one-time emailed link that
- * removes their second factor; using the link ends every session and keeps the
- * password. Every other account gets the same answer and nothing is sent.
- */
+/** Email-link recovery of an ADMIN's lost second factor: docs/authentication/staff-onboarding.md. */
 import { randomBytes } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -40,8 +35,7 @@ import type {
 
 // The two-factor plugin's pending sign-in cookie; it names the `2fa` verification row.
 const TWO_FACTOR_COOKIE = "two_factor";
-// Stored hashed like every verification identifier, with value = userId, so a
-// password change or an admin reset (both delete by value) kills the link.
+// The row's value is the user id, so whatever deletes the account's tokens ends the link.
 const IDENTIFIER_PREFIX = "operator-2fa-recovery-";
 const LINK_TTL_MS = 15 * 60_000;
 // The mailbox alone can reset a password; recovery waits this long after one.
@@ -67,8 +61,6 @@ const RANDOM_LENGTH = 43;
 
 const passwordVersionOf = (token: string) =>
   Number.parseInt(token.slice(RANDOM_LENGTH), 36);
-
-type MintLink = (token: string, expiresAt: Date) => Promise<unknown>;
 
 function auditRow(
   userId: string,
@@ -107,40 +99,90 @@ const invalidLink = () =>
       "This link has expired or was already used. Sign in again to request a new one.",
   });
 
+type RecoveryRequest =
+  | { outcome: "requested"; user: RecoveringAdmin; token: string }
+  | {
+      outcome: "refused";
+      user: RecoveringAdmin;
+      passwordChangedAt: Date;
+      availableAt: Date;
+    };
+
+/** Saves the link and its audit row, or the refusal's; null for an account that may not recover this way. */
+async function issueLink(
+  userId: string,
+  challenge: string,
+  ip: string | null,
+): Promise<RecoveryRequest | null> {
+  return prisma.$transaction(async (tx): Promise<RecoveryRequest | null> => {
+    // Every reset locks this row first, so the checks and the link stand on the same side of one.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+    const user = await tx.user.findUnique({
+      where: { id: userId, role: "ADMIN", twoFactorEnabled: true },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        accounts: {
+          where: { providerId: "credential" },
+          orderBy: { id: "asc" },
+          select: { updatedAt: true },
+        },
+      },
+    });
+    const passwordChangedAt = user?.accounts[0]?.updatedAt;
+    if (!user || !passwordChangedAt) return null;
+    const pending = await tx.verification.count({
+      where: {
+        identifier: storedVerificationIdentifier(challenge),
+        value: userId,
+      },
+    });
+    if (pending === 0) return null;
+    const availableAt = new Date(
+      passwordChangedAt.getTime() + PASSWORD_CHANGE_HOLD_MS,
+    );
+    if (availableAt > new Date()) {
+      await recordOpsAction(
+        tx,
+        auditRow(userId, "refused", {
+          after: { ip, availableAt: availableAt.toISOString() },
+        }),
+      );
+      return { outcome: "refused", user, passwordChangedAt, availableAt };
+    }
+    const token = `${randomBytes(32).toString("base64url")}${passwordChangedAt.getTime().toString(36)}`;
+    const expiresAt = new Date(Date.now() + LINK_TTL_MS);
+    await tx.verification.create({
+      data: {
+        identifier: storedVerificationIdentifier(
+          `${IDENTIFIER_PREFIX}${token}`,
+        ),
+        value: userId,
+        expiresAt,
+      },
+    });
+    await recordOpsAction(
+      tx,
+      auditRow(userId, "requested", {
+        after: { ip, expiresAt: expiresAt.toISOString() },
+      }),
+    );
+    return { outcome: "requested", user, token };
+  });
+}
+
 /** Runs after the answer, so its time and outcome reveal nothing about the account. */
 async function startRecovery(
   userId: string,
+  challenge: string,
   ip: string | null,
-  mint: MintLink,
 ): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      email: true,
-      name: true,
-      role: true,
-      twoFactorEnabled: true,
-      accounts: {
-        where: { providerId: "credential" },
-        select: { updatedAt: true },
-      },
-    },
-  });
-  const passwordChangedAt = user?.accounts[0]?.updatedAt;
-  if (user?.role !== "ADMIN" || !user.twoFactorEnabled || !passwordChangedAt) {
-    return;
-  }
-  const availableAt = new Date(
-    passwordChangedAt.getTime() + PASSWORD_CHANGE_HOLD_MS,
-  );
-  if (availableAt > new Date()) {
-    await recordOpsAction(
-      prisma,
-      auditRow(user.id, "refused", {
-        after: { ip, availableAt: availableAt.toISOString() },
-      }),
-    );
+  const request = await issueLink(userId, challenge, ip);
+  if (!request) return;
+  const { user } = request;
+  if (request.outcome === "refused") {
+    const { availableAt, passwordChangedAt } = request;
     await Promise.all([
       sendSecurityEventEmail(user, {
         kind: "two-factor-recovery-unavailable",
@@ -152,21 +194,12 @@ async function startRecovery(
     ]);
     return;
   }
-  const token = `${randomBytes(32).toString("base64url")}${passwordChangedAt.getTime().toString(36)}`;
-  const expiresAt = new Date(Date.now() + LINK_TTL_MS);
-  await recordOpsAction(
-    prisma,
-    auditRow(user.id, "requested", {
-      after: { ip, expiresAt: expiresAt.toISOString() },
-    }),
-  );
-  await mint(token, expiresAt);
   const { sendTwoFactorRecoveryEmail } = await import("@/lib/email");
   await Promise.all([
     sendTwoFactorRecoveryEmail({
       email: user.email,
       name: user.name || "there",
-      token,
+      token: request.token,
       userId: user.id,
     }),
     postOpsChat(
@@ -193,11 +226,8 @@ async function passwordUnchanged(
 }
 
 /**
- * In one transaction: takes the link, clears every second factor, every other
- * pending link, challenge and emailed code of the account, and every session,
- * and saves the notices; the password stays. Any refusal or failure rolls all
- * of it back, the link included. Rows go in the order the admin's Reset 2FA
- * takes them. Null when the link cannot be used.
+ * Spends the link and resets the account in one transaction, so a refusal or a failure keeps the link.
+ * Null when the link cannot be used.
  */
 async function resetSecondFactor(
   token: string,
@@ -218,12 +248,7 @@ async function resetSecondFactor(
   const userId = link.value;
   try {
     return await prisma.$transaction(async (tx) => {
-      const secrets = await tx.twoFactor.deleteMany({ where: { userId } });
-      const passkeys = await tx.passkey.deleteMany({ where: { userId } });
-      const taken = await tx.verification.deleteMany({
-        where: { identifier, value: userId, expiresAt: { gt: new Date() } },
-      });
-      if (taken.count !== 1) throw new RecoveryRefusedError();
+      // First, so the User row's lock makes a recovery link or passkey being saved meanwhile wait.
       const claimed = await tx.user.updateManyAndReturn({
         where: {
           id: userId,
@@ -236,6 +261,12 @@ async function resetSecondFactor(
       });
       const user = claimed.at(0);
       if (!user) throw new RecoveryRefusedError();
+      const secrets = await tx.twoFactor.deleteMany({ where: { userId } });
+      const passkeys = await tx.passkey.deleteMany({ where: { userId } });
+      const taken = await tx.verification.deleteMany({
+        where: { identifier, value: userId, expiresAt: { gt: new Date() } },
+      });
+      if (taken.count !== 1) throw new RecoveryRefusedError();
       if (!(await passwordUnchanged(tx, userId, passwordVersionOf(token)))) {
         throw new RecoveryRefusedError();
       }
@@ -326,6 +357,7 @@ export const twoFactorRecovery = {
           ? await ctx.context.internalAdapter.findVerificationValue(identifier)
           : null;
         if (
+          !identifier ||
           !challenge ||
           new Date(challenge.expiresAt).getTime() <= Date.now()
         ) {
@@ -339,15 +371,8 @@ export const twoFactorRecovery = {
           await import("@/lib/rate-limit");
         if (!(await applyRateLimit(twoFactorRecoveryLimiter, userId))) {
           const ip = clientIp(ctx.headers);
-          const adapter = ctx.context.internalAdapter;
-          const mint: MintLink = (token, expiresAt) =>
-            adapter.createVerificationValue({
-              identifier: `${IDENTIFIER_PREFIX}${token}`,
-              value: userId,
-              expiresAt,
-            });
           void scheduleAfter(
-            () => startRecovery(userId, ip, mint),
+            () => startRecovery(userId, identifier, ip),
             "auth:2fa-recovery",
           );
         }
