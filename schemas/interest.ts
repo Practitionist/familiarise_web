@@ -8,6 +8,8 @@ export const EventWaitlistAlertSchema = z.object({
   planTitle: z.string(),
   /** The next live session after now, ISO; null when none is left. */
   nextSessionAt: z.string().datetime().nullable(),
+  /** The class still has a session without a time, so it cannot be bought yet. */
+  awaitsDates: z.boolean().default(false),
   status: z.enum(["WAITING", "NOTIFIED"]),
   notifiedAt: z.string().datetime().nullable(),
   checkoutHref: z.string(),

@@ -3,6 +3,7 @@
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
+import type { StagedSeatOpened } from "@/lib/booking/event-waitlist";
 import type { Tx } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
@@ -16,6 +17,24 @@ import { buyerBookingsHref, notificationHref } from "@/lib/novu/resolve-href";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import { stageSubscriptionStartedTx } from "@/lib/booking/subscription-started";
+
+/** People waiting for a class's dates hear once its last missing session is placed. */
+export async function stageDatesSet(
+  tx: Tx,
+  eventType: EventType,
+  wrapper: { id: string } | undefined,
+): Promise<StagedSeatOpened | undefined> {
+  if (eventType !== "class" || !wrapper) return undefined;
+  const waiting = await tx.appointmentWaitlist.findFirst({
+    where: { appointmentId: wrapper.id, status: "WAITING" },
+    select: { id: true },
+  });
+  if (!waiting) return undefined;
+  // Loaded on demand: few class saves have anyone to tell.
+  const { stageClassDatesSetNotices } =
+    await import("@/lib/booking/event-waitlist");
+  return stageClassDatesSetNotices(tx, wrapper.id, new Date());
+}
 
 /** The booked notice's recipients: the host and learners, then the plan's team, each once. */
 const withTeam = (userIds: string[], team: string[]): string[] => [

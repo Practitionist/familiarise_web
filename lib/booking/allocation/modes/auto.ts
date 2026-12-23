@@ -38,7 +38,10 @@ import {
   AllocationConflictError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
-import { stageAllocationNotices } from "@/lib/booking/allocation/notify";
+import {
+  stageAllocationNotices,
+  stageDatesSet,
+} from "@/lib/booking/allocation/notify";
 import { checkoutInProgressError } from "@/lib/booking/request-cohort";
 import {
   isCohostHoursRefusal,
@@ -780,6 +783,7 @@ export async function autoAllocate(
           warnings: validation.warnings,
           deletedAppointmentIds, // AE-4
           stagedNotices,
+          datesSet: await stageDatesSet(tx, eventType, appointments[0]),
           // #1206 — the counts the toast, the consultee notice and the
           // hourly retry sweep all read.
           ...(partialPlacement

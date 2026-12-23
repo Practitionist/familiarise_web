@@ -13,6 +13,7 @@ export function allocationTx() {
     },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     // Allocation records the participant edge and status history inside the CAS helpers.
+    appointmentWaitlist: { findFirst: async () => null },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 1 }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),

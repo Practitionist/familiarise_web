@@ -277,15 +277,6 @@ describe.each(KINDS)("a draft $kind typed in the editor", (door) => {
     expect(world.appointmentId()).toBe(row);
   });
 
-  it("cleared of its date cannot be published in the same save", async () => {
-    await door.create(START);
-    const refused = await refusalOf(
-      await door.edit({ start: null, status: "SCHEDULED" }),
-    );
-    expect(refused).toMatchObject({ status: 400, code: "EVENT_TIME_INVALID" });
-    expect(world.live()).toHaveLength(door.sessions);
-  });
-
   it.each([
     ["a cleared date", { start: null }],
     ["another date", { start: LATER }],
@@ -359,5 +350,42 @@ describe("a class with two busy co-hosts", () => {
     expect(await refusalWhile(LATER, LATER)).toBe(
       "Meera, Tomas are already booked at Mon 7 Apr, 5:30 PM. Pick another time.",
     );
+  });
+});
+
+describe("published with no times", () => {
+  const [klass, webinar] = KINDS;
+
+  it("a new class is public and has a booking to wait on, with no sessions", async () => {
+    expect((await klass.create(null, "SCHEDULED")).status).toBe(201);
+    expect(world.status).toBe("SCHEDULED");
+    expect(world.live()).toEqual([]);
+    expect(world.appointmentId()).toBeTruthy();
+  });
+
+  it("a draft class goes public and gets its booking", async () => {
+    await klass.create(null);
+    expect(world.appointmentId()).toBeUndefined();
+    expect((await klass.edit({ status: "SCHEDULED" })).status).toBe(200);
+    expect(world.status).toBe("SCHEDULED");
+    expect(world.appointmentId()).toBeTruthy();
+  });
+
+  it("a class cleared of its date keeps the booking it had", async () => {
+    await klass.create(START);
+    const booking = world.appointmentId();
+    const saved = await klass.edit({ start: null, status: "SCHEDULED" });
+    expect(saved.status).toBe(200);
+    expect(world.live()).toEqual([]);
+    expect(world.appointmentId()).toBe(booking);
+  });
+
+  it("a webinar is still refused, and keeps its time", async () => {
+    await webinar.create(START);
+    const refused = await refusalOf(
+      await webinar.edit({ start: null, status: "SCHEDULED" }),
+    );
+    expect(refused).toMatchObject({ status: 400, code: "EVENT_TIME_INVALID" });
+    expect(world.live()).toHaveLength(1);
   });
 });

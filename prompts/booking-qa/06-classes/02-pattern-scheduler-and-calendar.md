@@ -8,11 +8,11 @@
 
 Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: false, slots: <atoms>, override: true, initialAllocation: true }` (no `initialAllocation` when the class already has sessions) and a fresh `Idempotency-Key`. After every save: R-03, R-05.
 
-## CL-13 — "Schedule now" opens the pattern scheduler with sensible defaults
+## CL-13 — "Set times" opens the pattern scheduler with sensible defaults
 
 **Steps:**
 
-1. As H2, Offerings → `qa-CL-13` → **Schedule now**.
+1. As H2, Offerings → `qa-CL-13` → **Set times**.
 2. Read the page title, the First possible day, the rows and the preview.
 
 **Expect:**
