@@ -31,6 +31,7 @@ const STAFF_TYPE: Record<AppointmentsType, StaffAppointmentType> = {
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial",
+  EXTRA_SESSION: "extra",
 };
 
 /** Which of a booking's sessions a read shows as its When. */

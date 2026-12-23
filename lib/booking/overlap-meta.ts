@@ -72,6 +72,8 @@ export function extractOverlapTitleAndParticipant(
         title: "Trial session",
         with: appt.trial?.learnerProfile?.user?.name || undefined,
       };
+    case "EXTRA_SESSION":
+      return { title: "Extra session" };
     default:
       return { title: appt.appointmentType || "Unknown" };
   }
