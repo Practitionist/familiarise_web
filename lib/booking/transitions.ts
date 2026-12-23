@@ -378,7 +378,7 @@ export async function transitionWebinarEvent(
 }
 
 export async function transitionClassEvent(
-  tx: Pick<Tx, "class" | "bookingStatusHistory">,
+  tx: Pick<Tx, "appointmentOccurrence" | "class" | "bookingStatusHistory">,
   args: HistoryMeta & {
     where: { id: string };
     to: ScheduledEventStatus;
@@ -416,6 +416,10 @@ export async function transitionClassEvent(
     ...args,
     appointmentId: args.appointmentId ?? liveWrapperId(before?.appointment),
   });
+  // Here so that every door that cancels a class ends its free extras too; a class that completes keeps them.
+  if (args.to === "CANCELLED" && before?.appointment) {
+    await cancelExtrasAhead(tx, before.appointment.id, args);
+  }
 }
 
 //////////////////////////////////////////////// AppointmentOccurrence ////////////////////////////////////////////////
@@ -526,6 +530,28 @@ export async function transitionOccurrenceCompletion(
     );
   }
   return moved.length;
+}
+
+/** Cancels a class's extra sessions that have not started, each with its own history row; none is owed anything. */
+async function cancelExtrasAhead(
+  tx: Pick<Tx, "appointmentOccurrence" | "bookingStatusHistory">,
+  classAppointmentId: string,
+  { appointmentId: _class, ...meta }: HistoryMeta,
+): Promise<void> {
+  const at = meta.at ?? new Date();
+  await transitionOccurrenceCompletion(tx, {
+    ...meta,
+    where: {
+      appointment: { extraOfAppointmentId: classAppointmentId },
+      isTentative: false,
+      deletedAt: null,
+      startsAt: { gt: at },
+    },
+    to: "CANCELLED",
+    fromIn: ["SCHEDULED"],
+    data: { deletedAt: at },
+    allowZero: true,
+  });
 }
 
 //////////////////////////////////////////////// Trial ////////////////////////////////////////////////
