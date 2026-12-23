@@ -67,11 +67,11 @@ vi.mock("../../../lib/novu/stage-then-attempt", async () =>
   ).noFlushMock(),
 );
 vi.mock("../../../lib/payments/core/razorpay", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./harness-webhook.vt")>(
       "./harness-webhook.vt",
     )
-  ).razorpayClientMock(),
+  ).razorpayClientMock()),
   listRazorpayRefundsCreatedBetween: async () => mockListedRefunds(),
 }));
 vi.mock("../../../lib/payments/index", async () =>

@@ -19,12 +19,15 @@ vi.mock("../../../lib/payments/index", () => ({
 vi.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
   notifyConsulteeRequestExpired: vi.fn(async () => undefined),
+  PAY_LINK_LAPSED_REASON: undefined,
 }));
 vi.mock("../../../lib/novu", () => {
   const noop = vi.fn(async () => []);
   return new Proxy(
     {},
     {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
@@ -37,6 +40,8 @@ vi.mock("../../../lib/email", () => {
   return new Proxy(
     {},
     {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },

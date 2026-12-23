@@ -17,6 +17,7 @@ vi.mock("../../../lib/payments/index", () => ({
 vi.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
   notifyConsulteeRequestExpired: vi.fn(async () => undefined),
+  PAY_LINK_LAPSED_REASON: undefined,
 }));
 vi.mock("../../../lib/novu", async () =>
   (

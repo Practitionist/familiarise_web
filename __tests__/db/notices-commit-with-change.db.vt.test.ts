@@ -73,11 +73,11 @@ vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession(),
 }));
 vi.mock("../../lib/auth-helpers", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./booking/harness-edges.vt")>(
       "./booking/harness-edges.vt",
     )
-  ).opsAdminAuthMock(),
+  ).opsAdminAuthMock()),
   requireApiAuth: async () => ({ session: mockSession() }),
 }));
 vi.mock("../../lib/auth/operators", () => ({
