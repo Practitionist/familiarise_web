@@ -43,6 +43,10 @@ vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
 vi.mock("../../lib/booking/class-series", () => ({
+  SEAT_SHARE_REFUND_KEY_PREFIX: undefined,
+  DISPUTE_LOST_KEY_PREFIX: undefined,
+  CLASS_END_REFUND_KEY_PREFIX: undefined,
+  ADMIN_EVENT_REFUND_KEY_PREFIX: undefined,
   seatLedger: async () => ({ unitPaise: BigInt(10_000) }),
 }));
 
