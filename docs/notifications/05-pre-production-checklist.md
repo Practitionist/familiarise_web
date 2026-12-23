@@ -173,8 +173,8 @@ The apex carries SPF `v=spf1 -all`, a null MX `0 .`, and `_dmarc` is `v=DMARC1; 
 1. **In-App Only Topology**: All 16 Novu workflow families contain only an in-app step (`lib/novu/templates/`). Do not configure an email integration inside Novu.
 2. **Declarative Sync & Drift Guard**:
    - `npm run novu:sync -- --dry-run`: Previews workflow updates.
-   - `npm run novu:sync`: Syncs `lib/novu/templates/` to Development (`--env production` writes Production, at the release promotion).
-   - `npm run novu:check`: Verifies live Novu workflows match code manifests in CI.
+   - `npm run novu:sync`: Syncs `lib/novu/templates/` to Development (CI does this: a push to `dev` writes Development, an approved release push to `prod` writes Production; [07-template-sync.md](./07-template-sync.md)).
+   - `npm run novu:check`: Verifies live Novu workflows match code manifests; the Novu Sync workflow runs it after every write.
 3. **Server-Side Preference Gating (Postgres is the only owner)**:
    - **Stage and attempt gates (`stageBell`, `currentBellRecipients`)**: Filter out `allNotifications: false`, `inAppEnabled: false`, erased users and muted category columns before inserting into `NotificationOutbox`, and again at the first attempt, which freezes the allowed set.
    - **Novu holds no preference state**: families sync always-on and read-only with no step conditions. The sync makes the families read-only. Native mutes saved on Novu's old preference page were reset once per environment before that (see Deprecated & Superseded Approaches); Production had none.

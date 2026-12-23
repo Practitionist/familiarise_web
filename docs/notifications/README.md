@@ -105,7 +105,7 @@ The full pipeline, with the lease timeline, the outbox state machine and the pol
 
 ## Source of truth for Novu templates
 
-`lib/novu/templates/` is the source of truth for every Novu workflow's in-app copy, redirect and opt-out category; `scripts/novu/sync-workflows.ts` writes it to the Novu environment as one workflow per family. Run `npm run novu:sync -- --dry-run` to preview a change, `npm run novu:sync` to apply it, and `npm run novu:check` to check for drift (the CI-side guard). See [ADR 30](../enterprise/70-design-decisions/30-novu-templates-as-code-and-workflow-families.md) for why the templates moved into the repository and why they are grouped into families.
+`lib/novu/templates/` is the source of truth for every Novu workflow's in-app copy, redirect and opt-out category; `scripts/novu/sync-workflows.ts` writes it to the Novu environment as one workflow per family. A push to `dev` or `prod` syncs it from CI, Production after approval ([07-template-sync.md](./07-template-sync.md)). From a laptop, `npm run novu:sync -- --dry-run` previews a change against Development, `npm run novu:sync` applies it and `npm run novu:check` checks for drift. See [ADR 30](../enterprise/70-design-decisions/30-novu-templates-as-code-and-workflow-families.md) for why the templates moved into the repository and why they are grouped into families.
 
 ## Quick Navigation
 
@@ -116,6 +116,7 @@ The full pipeline, with the lease timeline, the outbox state machine and the pol
 | Understand the outbox and Resend-event tables                       | [06-schema-reference.md](./06-schema-reference.md)                                                                                  |
 | Gate a lifecycle email on preferences, or add one-click unsubscribe | [01-architecture.md § Stateless RFC 8058 Unsubscribe](./01-architecture.md#stateless-rfc-8058-unsubscribe--link-scanner-protection) |
 | Add a Novu event or change a template                               | [03-novu-template-specs.md](./03-novu-template-specs.md)                                                                            |
+| Know how templates reach Novu, approve a sync or set it up          | [07-template-sync.md](./07-template-sync.md)                                                                                        |
 | Understand why Postgres is the only preference owner                | [../decisions/2026-11-06-notification-single-preference-owner.md](../decisions/2026-11-06-notification-single-preference-owner.md)  |
 | Understand the reminder windows, calendar links and "host is live"  | [../decisions/2026-11-07-attendee-comms.md](../decisions/2026-11-07-attendee-comms.md)                                              |
 | See the whole email map, the pre-launch guard and ops routing       | [../email/README.md](../email/README.md)                                                                                            |

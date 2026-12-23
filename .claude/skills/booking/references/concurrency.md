@@ -152,7 +152,9 @@ writer and fails on one that takes the batch without the call. A 1:1 writer
 passes the learner too (`learnerTimes`, keys `learner-time:<userId>:<atom>`,
 Postgres only), so one learner cannot be booked twice at one time by two 1:1
 writers; a webinar or class seat passes none, because seats may clash by
-design. Order inside a
+design. The one exception to "first statement" is the legacy capture fallback
+(`createAppointmentFromWebhook`): it locks inside the capture transaction,
+before it writes the 1:1, and a held atom is captured, not booked, refunded. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then

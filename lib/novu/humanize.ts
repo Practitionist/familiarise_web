@@ -244,6 +244,11 @@ function rawRefundReasonLabel(raw: string): string | undefined {
     return "a class session was skipped and its make-up was not attended";
   }
 
+  // A class session the host moved, given up for its share.
+  if (/^class session \S+ given up — the host moved it$/i.test(raw)) {
+    return "a class session the host moved was given up";
+  }
+
   // Seat removals: the event id is not the story; the side and the tier are.
   const removed = raw.match(
     /^removed from (class|webinar) \S+ by the (organiser|attendee) \((\d+(?:\.\d+)?)%\)$/i,

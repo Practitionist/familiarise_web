@@ -130,9 +130,15 @@ Consultant-scheduled. Consultees enroll via checkout; a full event reads as sold
 
 **Creating a class with a start**: the class create route (`app/api/bookings/classes/crud-with-plan/route.ts`) refuses with 400 `EVENT_TIME_INVALID`, before any write, a start that is off the UTC half-hour grid, less than an hour ahead, or unable to place every session of the series. The editor rounds a class start up to the next half hour before it sends it (`components/offerings/editor/adapters.ts`), so a start that was a few minutes off the grid no longer publishes an empty class.
 
+**A draft given a start holds its times.** The editor checks a draft class's or webinar's times as publishing does and stores the sessions confirmed, exactly as Manage timings does: the host and every accepted co-host must be free, and each co-host's published hours must cover the time (`assertEditorTimesFree` in `lib/booking/editor-event-times.ts`). The host may run outside their own hours. A refusal is a 409, `SCHEDULE_CONFLICT` or `COHOST_OUTSIDE_HOURS`, that names the time and who is busy; nothing is saved and the form keeps what was typed. For example, a host saves a draft class for Mondays at 15:30 IST from 3 March and already has a 1:1 on Monday 24 March at 15:30: the save answers "You already have something booked at Mon 24 Mar, 3:30 PM. Pick another time."
+
+Giving a draft another date replaces its sessions, and clearing the date frees them; both keep the same booking row, so links to it still work. A save that leaves the date alone leaves the sessions alone, wherever Manage timings has moved them since. A draft with no date saves with no sessions. A booking with a payment or a learner's seat is refused as before. So is a save that moves or clears the date of an event another tab has published since: it answers 409 `ILLEGAL_TRANSITION` and the published sessions stay.
+
+A draft holds time and runs nothing. No reminder, outcome, completion, incident void or maintenance cancel reads it (`NOT_DRAFT_EVENT` in `utils/scheduling-engine/occupancyPolicy.ts`), and its room cannot be opened.
+
 **Cancelling a draft**: a `DRAFT` webinar or class, including one with sessions already placed, can move to `CANCELLED` through the normal cancel door (`EVENT_ALLOWED_FROM` in `lib/booking/transitions.ts`), so the host is never stuck with it. `SCHEDULED` is still reachable from `DRAFT` only by publishing.
 
-**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), or cancels one session and schedules a make-up within 14 days with the single-session picker; the series move and the make-up both hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a cancel counts as a miss toward learners' exit right.
+**After it sells**: the allocator refuses to re-plan a class with a live buyer seat (409 `USE_RETIME`). The host either moves every session at least 24 hours away to a new pattern in one step (`retimeClassSeries`, "Move upcoming sessions"), moves chosen sessions once each (`moveClassSessions`, "Move this session"), or cancels one session and schedules a make-up within 14 days with the single-session picker; all three hold the two-a-day cap in the class's scheduling zone (`assertClassDailyCap`). A series move records no host miss and gives every seat a free leave until `retimeDeadlineAt`; a move of one session records no miss either and lets a learner take back only that session's share; a cancel counts as a miss toward learners' exit right.
 
 ---
 
@@ -357,3 +363,7 @@ Specific date/time ranges stored in `AvailabilityWindowCustom`:
 The `scheduleType` field on `ConsultantProfile` determines which availability set is used.
 
 Every write of a schedule to either table — the onboarding wizard and the settings page's whole-schedule save — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).
+
+## Deprecated & Superseded Approaches
+
+- **A draft's editor times stored tentative and unchecked.** They held nothing until publishing checked them, while the same draft placed from Manage timings held its times at once, and changing a draft class's start moved its period but not its sessions. A draft saved that way still publishes: its sessions are checked and confirmed then.

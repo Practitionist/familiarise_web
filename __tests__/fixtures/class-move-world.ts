@@ -1,0 +1,272 @@
+/**
+ * A class, a webinar and a missed session under one expert with a co-host, for
+ * the doors that move a sold session: locks, conflict reads and notices are
+ * doubles, the rows are real and every published hour is read from them.
+ */
+jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
+  withEventCheckoutLock: (_scope: unknown, run: () => unknown) => run(),
+  withAppointmentLock: (_id: unknown, run: () => unknown) => run(),
+}));
+jest.mock("../../lib/booking/host-slot-batch", () => ({
+  acceptedCohostProfileIds: async () => ["cohost-profile"],
+  hostBatchEntries: () => [],
+  lockHostBatchInTx: async () => undefined,
+  lockPlanForMove: async () => undefined,
+  withHostSlotBatch: (_entries: unknown, run: () => unknown) => run(),
+}));
+jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: jest.fn(() => ({
+    revalidateConflicts: async () => ({ isValid: true }),
+  })),
+}));
+jest.mock("../../lib/booking/retime-leave", () => ({
+  ...jest.requireActual("../../lib/booking/retime-leave"),
+  attendeeClashes: jest.fn(async () => []),
+  extendRetimeLeave: jest.fn(async () => new Date()),
+}));
+jest.mock("../../lib/booking/allocation/event-data", () => ({
+  followClassSessions: async () => undefined,
+}));
+jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: async () => undefined,
+}));
+jest.mock("../../lib/collaborators/recipients", () => ({
+  collaboratorUserIds: async () => [],
+}));
+jest.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: jest.fn(async () => []),
+}));
+jest.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentRescheduledEmail: jest.fn(async () => []),
+}));
+
+import prisma from "@/lib/prisma";
+import type { HostedClass } from "@/lib/booking/class-sessions";
+import { extendRetimeLeave } from "@/lib/booking/retime-leave";
+import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
+import { notifyAppointmentRescheduled } from "@/lib/novu/service";
+import { stageBell } from "@/lib/novu/stage-bell";
+import { COHOST, eventAppointment, HOST } from "./draft-hold-world";
+import { memTable, type Row } from "./mem-db";
+
+export const HOUR = 3_600_000;
+export const WEEK = 7 * 24 * HOUR;
+/** 10:00 am on Wednesday 23 December 2026 in India, where the co-host publishes 10:00 to noon. */
+export const OPEN = new Date("2026-12-23T04:30:00.000Z");
+export const at = (hours: number) => new Date(OPEN.getTime() + hours * HOUR);
+export const VIEWER = { zone: "Asia/Kolkata", own: true };
+
+export type Hours = "weekly" | "custom";
+
+/** A learner who paid ₹4,000 by card on 1 December; `edit` changes the seat or its order. */
+export const paidSeat = (
+  userId: string,
+  edit: { seat?: Row; payment?: Row } = {},
+): { seat: Row; payment: Row } => {
+  const createdAt = new Date("2026-12-01T00:00:00.000Z");
+  return {
+    seat: {
+      id: `seat-${userId}`,
+      appointmentId: "class",
+      userId,
+      role: "LEARNER",
+      status: "CONFIRMED",
+      createdAt,
+      holdStartedAt: null,
+      paymentId: `pay-${userId}`,
+      sessionsSold: [1, 2, 3, 4],
+      ...edit.seat,
+    },
+    payment: {
+      id: `pay-${userId}`,
+      appointmentId: "class",
+      userId,
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+      createdAt,
+      paymentIntent: "pay_card",
+      amountPaise: 400_000,
+      originalAmountPaise: 400_000,
+      refundOwedKey: null,
+      refundOwedPaise: null,
+      refunds: [],
+      disputes: [],
+      ...edit.payment,
+    },
+  };
+};
+
+export function buildWorld(
+  hours: Hours,
+  sessions = 1,
+  seats: ReturnType<typeof paidSeat>[] = [paidSeat("learner")],
+) {
+  const old = (i: number) => new Date(OPEN.getTime() + i * WEEK + 8 * HOUR);
+  const eventOf = (kind: "class" | "webinar", rows: Row[]) =>
+    eventAppointment({
+      id: kind,
+      kind,
+      status: "SCHEDULED",
+      cohostProfileIds: [COHOST.profileId],
+      sessions: rows,
+    });
+  const live = Array.from({ length: sessions }, (_, i) => ({
+    ordinal: i + 1,
+    startsAt: old(i),
+    endsAt: new Date(old(i).getTime() + HOUR),
+  }));
+  const missed = {
+    id: "missed",
+    ordinal: 90,
+    startsAt: new Date("2026-12-22T04:30:00.000Z"),
+    endsAt: new Date("2026-12-22T05:30:00.000Z"),
+    completionStatus: "CANCELLED",
+    hostCancelledAt: new Date("2026-12-20T04:30:00.000Z"),
+    voidedAt: null,
+    outcome: null,
+    outcomeConfirmedAt: null,
+    seatsSettledAt: null,
+  };
+  const occurrences = memTable(
+    [
+      eventOf("class", [...live, missed]),
+      eventOf("webinar", live.slice(0, 1)),
+    ].flatMap((appointment) => appointment.occurrences as Row[]),
+  );
+  const team = (planKey: string) => ({
+    [planKey]: "plan",
+    status: "ACCEPTED",
+    expertProfileId: COHOST.profileId,
+    expertProfile: {
+      deletedAt: null,
+      user: { id: COHOST.userId, name: "Arjun Mehta" },
+    },
+  });
+  const coverage = {
+    expertProfile: memTable([
+      {
+        id: COHOST.profileId,
+        deletedAt: null,
+        scheduleType: hours.toUpperCase(),
+      },
+      { id: HOST.profileId, deletedAt: null, scheduleType: "WEEKLY" },
+    ]),
+    availabilityWindowWeekly: memTable([
+      {
+        id: "weekly",
+        expertProfileId: COHOST.profileId,
+        timezone: "Asia/Kolkata",
+        localStartDay: "WEDNESDAY",
+        localEndDay: "WEDNESDAY",
+        localStartMinutes: 600,
+        localEndMinutes: 720,
+      },
+      {
+        id: "host-weekly",
+        expertProfileId: HOST.profileId,
+        timezone: "Asia/Kolkata",
+        localStartDay: "WEDNESDAY",
+        localEndDay: "WEDNESDAY",
+        localStartMinutes: 540,
+        localEndMinutes: 690,
+      },
+    ]),
+    availabilityWindowCustom: memTable(
+      Array.from({ length: Math.max(1, sessions) }, (_, i) => ({
+        expertProfileId: COHOST.profileId,
+        startsAt: new Date(OPEN.getTime() + i * WEEK),
+        endsAt: new Date(OPEN.getTime() + i * WEEK + 2 * HOUR),
+      })),
+    ),
+  };
+  const client = {
+    class: {
+      findUnique: async () => ({
+        status: "SCHEDULED",
+        schedulingTimezone: "Asia/Kolkata",
+      }),
+    },
+    appointment: {
+      findUnique: async () => ({
+        organizationId: null,
+        class: { classPlan: { totalSessions: sessions } },
+        webinar: {
+          id: "webinar-event",
+          status: "SCHEDULED",
+          webinarPlan: plan,
+        },
+        occurrences: occurrences.rows.filter(
+          (row) => row.appointmentId === "webinar",
+        ),
+      }),
+    },
+    appointmentOccurrence: occurrences,
+    user: { findMany: async () => [] },
+    appointmentParticipant: memTable(seats.map(({ seat }) => seat)),
+    payment: memTable(seats.map(({ payment }) => payment)),
+    bookingStatusHistory: memTable([]),
+    systemEvent: memTable([]),
+    refund: memTable([]),
+    dispute: memTable([]),
+  };
+  const tx = {
+    ...client,
+    ...coverage,
+    collaborator: memTable([team("classPlanId"), team("webinarPlanId")]),
+  };
+  // Published hours are readable inside the transaction only.
+  const beforeWrite = jest.fn();
+  Object.assign(prisma, client, {
+    $transaction: async (run: (t: unknown) => unknown) => {
+      beforeWrite();
+      return run(tx);
+    },
+  });
+  const before = structuredClone(
+    occurrences.rows.map(({ id, startsAt, movedAt }) => [
+      id,
+      startsAt,
+      movedAt,
+    ]),
+  );
+  return {
+    tx,
+    coverage,
+    occurrences,
+    beforeWrite,
+    expectNothingWritten: () => {
+      expect(
+        occurrences.rows.map((row) => [row.id, row.startsAt, row.movedAt]),
+      ).toEqual(before);
+      expect(tx.bookingStatusHistory.create).not.toHaveBeenCalled();
+      for (const staged of [
+        extendRetimeLeave,
+        notifyAppointmentRescheduled,
+        stageBell,
+        stageAppointmentRescheduledEmail,
+      ]) {
+        expect(staged).not.toHaveBeenCalled();
+      }
+    },
+  };
+}
+
+const plan = {
+  id: "plan",
+  title: "Spanish B1",
+  expertProfileId: HOST.profileId,
+  expertProfile: { user: { id: HOST.userId, name: "Hannah" } },
+};
+export const hosted = {
+  found: true,
+  appointment: { id: "class", organizationId: null },
+  cls: { id: "class-event", classPlan: plan },
+} as unknown as HostedClass;

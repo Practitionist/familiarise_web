@@ -116,6 +116,8 @@ const txStub = {
       }));
     },
     findMany: jest.fn().mockResolvedValue([]),
+    // Nobody else holds a place when a lapsed seat asks for one.
+    count: async () => 0,
     // A seat row always carries its sold list; these seats are sold no settled session.
     findFirst: async (args: unknown) => {
       const row = (await participantFindFirst(args)) as object | null;
@@ -185,12 +187,21 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
 }));
 
+const stampOwedOrHeld = jest.fn();
+const driveRefundOwed = jest.fn();
+jest.mock("../../lib/payments/operations/refund-owed", () => ({
+  __esModule: true,
+  stampOwedOrHeld: (...a: unknown[]) => stampOwedOrHeld(...a),
+  driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
+}));
+
 const getWebinarCapacity = jest.fn();
 const getClassCapacity = jest.fn();
 jest.mock("../../lib/events/capacity", () => ({
   __esModule: true,
   getWebinarCapacity: (...a: unknown[]) => getWebinarCapacity(...a),
   getClassCapacity: (...a: unknown[]) => getClassCapacity(...a),
+  effectiveMaxParticipants: () => 10,
 }));
 
 const recordSystemErrorSafe = jest.fn().mockResolvedValue(undefined);
@@ -966,6 +977,135 @@ describe("a capture the gateway took while the seat's hold was live", () => {
 
     expect(await confirmPaidInsideHold()).toEqual(released);
     expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+  });
+});
+
+/** Session 1 is over, session 2 began 10 minutes ago and sessions 3 and 4 are ahead; the seat was sold 2 to 4 and its hold lapsed 5 minutes ago. */
+describe("a class payment taken after its hold lapsed", () => {
+  const MIN_MS = 60_000;
+  const promoted = expect.objectContaining({ data: { status: "CONFIRMED" } });
+  const minutesAgo = (n: number) => new Date(Date.now() - n * MIN_MS);
+  const sessions = () =>
+    [session(-3, 1), session(-1 / 6, 2), session(24, 3), session(48, 4)].map(
+      (s) => ({ ...s, id: `occ-${s.ordinal}` }),
+    );
+  const seatSold = (sessionsSold: number[]) =>
+    participantFindFirst.mockResolvedValue({
+      id: "part-1",
+      status: "CANCELLED",
+      paymentId: "pay-1",
+      sessionsSold,
+    });
+  beforeEach(() => {
+    stampOwedOrHeld.mockResolvedValue(null);
+    appointmentFindUnique.mockResolvedValue({
+      id: APPOINTMENT,
+      consultation: null,
+      mentorship: null,
+      webinar: null,
+      class: { id: "class-1" },
+    });
+    classFindUnique.mockResolvedValue({
+      status: "SCHEDULED",
+      classPlan: {
+        pricePaise: 10000,
+        totalSessions: 4,
+        lateJoinUntilSession: 4,
+        maxParticipants: 10,
+      },
+    });
+    occurrenceFindMany.mockImplementation(async () => sessions());
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({ expiresAt: minutesAgo(5), amountPaise: 9000 }),
+    );
+    seatSold([2, 3, 4]);
+  });
+  afterEach(() => occurrenceFindMany.mockReset());
+
+  const capture = (paidAt?: Date) =>
+    handlePaymentSuccess(
+      "order-1",
+      CLASS_METADATA as unknown as Record<string, string>,
+      9000,
+      "pay_gw_1",
+      paidAt
+        ? { captureTime: { kind: "signed_event", at: paidAt } }
+        : undefined,
+    );
+  const owedForSession2 = {
+    paymentId: "pay-1",
+    amountPaise: 3000,
+    key: "occ:occ-2:pay:pay-1",
+    reason: "class session 2 had started before the payment",
+  };
+
+  it("keeps the seat and owes only the share of the session that had started, in the capture's transaction", async () => {
+    expect(await capture(minutesAgo(1))).toBe("confirmed");
+
+    expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).toHaveBeenCalledTimes(1);
+    expect(stampOwedOrHeld).toHaveBeenCalledWith(txStub, owedForSession2);
+    // Sent once the capture committed; a failure is left to the owed-refund sweep.
+    expect(driveRefundOwed).toHaveBeenCalledTimes(1);
+    expect(driveRefundOwed).toHaveBeenCalledWith(owedForSession2);
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+    expect(refundPayment).not.toHaveBeenCalled();
+  });
+
+  it("owes nothing when the money was taken inside the hold, although session 2 had started", async () => {
+    expect(await capture(minutesAgo(6))).toBe("confirmed");
+
+    expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+    expect(driveRefundOwed).not.toHaveBeenCalled();
+  });
+
+  it("owes nothing when session 2 started only after the money was taken", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({ expiresAt: minutesAgo(20), amountPaise: 9000 }),
+    );
+
+    expect(await capture(minutesAgo(12))).toBe("confirmed");
+
+    expect(participantUpdateMany).toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+  });
+
+  it("releases the seat and refunds in full when every session it was sold had started", async () => {
+    seatSold([2]);
+
+    await capture(minutesAgo(1));
+
+    expect(participantUpdateMany).not.toHaveBeenCalledWith(promoted);
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
+    expect(refundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ dedupeKey: "capture-unseated:pay-1" }),
+    );
+  });
+
+  it("seats a buyer who is busy only during the session it returns", async () => {
+    await capture(minutesAgo(1));
+
+    const windows = JSON.stringify(buyerConflicts.mock.calls);
+    const [, second, third] = sessions();
+    expect(windows).toContain(third.endsAt.toISOString().slice(0, 16));
+    expect(windows).not.toContain(second.endsAt.toISOString().slice(0, 16));
+  });
+
+  it("a second delivery of the same capture owes nothing again", async () => {
+    paymentFindUnique.mockResolvedValue(
+      pendingSeatPayment({
+        paymentStatus: "SUCCEEDED",
+        expiresAt: minutesAgo(5),
+        amountPaise: 9000,
+      }),
+    );
+
+    await capture(minutesAgo(1));
+
+    expect(stampOwedOrHeld).not.toHaveBeenCalled();
+    expect(driveRefundOwed).not.toHaveBeenCalled();
   });
 });
 

@@ -19,6 +19,7 @@
  * racing (#1504, #1569).
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import prisma from "../../lib/prisma";
 import type { PrismaLike, Tx } from "../../lib/prisma";
 import {
@@ -254,6 +255,7 @@ export function undecidedSlotWhere(bufferTime: Date) {
     isTentative: false,
     deletedAt: null,
     completionStatus: OccurrenceCompletionStatus.SCHEDULED,
+    appointment: NOT_DRAFT_EVENT,
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
 }
 

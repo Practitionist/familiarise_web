@@ -375,6 +375,12 @@ gate a concurrent writer walked through:
   `findConsulteeOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
   (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
+- A class payment the gateway took after the hold lapsed keeps the seat and owes
+  back one share per sold session that had started by then, in the capture's
+  transaction, under `occ:<session>:pay:<payment>` with the seat kept
+  (`lib/payments/webhooks/late-class-sessions.ts`). Inside the hold nothing
+  changes. When every sold session had started, the seat is released and the
+  payment refunded in full. Rules: `docs/booking/24-late-joiners.md`.
 - The lock grant, renewed at the top of every Serializable attempt; lost
   ownership aborts the attempt.
 - As of wave 5 (#1319, B2B gap 3) the **org funding context** — the org's
@@ -920,6 +926,12 @@ and reverses the refunded share.
 that session is neither delivered nor remaining: `sessionReturnsBeyondSharePaise`
 (`lib/booking/class-series.ts`) keeps its own refund off the other sessions, at
 most one unit per session number, inside the sizing every releasing door shares.
+
+**One session's share, one key, one item.** A skipped make-up, a moved session
+given up and the 14-day job all refund `occ:<session>:pay:<payment>`
+(`refundSeatSession`, `lib/booking/seat-session-refund.ts`). For a credit seat
+all three write one item per session number through `queueCreditSessionTx`
+(`lib/booking/credit-session-item.ts`).
 
 ## Deprecated & Superseded Approaches
 
