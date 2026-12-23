@@ -40,6 +40,8 @@ export const refundMetadataSchema = z
     source: z.string(),
     /** The reservation row id the gateway refund carries in its notes. */
     reservationId: z.string(),
+    /** The `receipt` its gateway request carries, so a resend is the same request. */
+    gatewayReceipt: z.string(),
     seatIntent: seatIntentSchema,
     settledOwed: handSettledOwedSchema,
     settledOwedRestored: z.boolean(),

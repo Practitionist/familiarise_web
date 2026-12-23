@@ -70,6 +70,10 @@ vi.mock("../../lib/payments/ledger/post", async () => ({
     .mockResolvedValue({ transactionId: "ltxn-stub", created: true }),
 }));
 
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
 vi.mock("../../lib/prisma", async () => {
   const mockTx = {
     ledgerAccount: {

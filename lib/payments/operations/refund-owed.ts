@@ -869,7 +869,7 @@ const TOP_UP_HOLDABLE: EarningStatus[] = [
  * A row that keeps moving refuses with a retryable 409 and rolls the door back:
  * no earning is ever left HELD without an active hold.
  */
-async function holdForHandTopUp(
+export async function holdForHandTopUp(
   tx: Tx,
   paymentId: string,
   sourceRef: string,

@@ -57,6 +57,7 @@ import { goHref } from "@/lib/dashboard/go";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
+import { resendReservedRefund } from "../../lib/payments/operations/refund-resend";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
 import {
   retireSupersededPlaceholderTx,
@@ -75,6 +76,9 @@ const RECONCILIATION_THRESHOLD_MS = 60 * 60 * 1000;
 // Fail a placeholder only after this long WITHOUT any trace at the gateway
 const PLACEHOLDER_FAIL_AFTER_MS = 24 * 60 * 60 * 1000;
 
+/** The last resend goes out an hour before the row can be failed, so its answer is listed by then. */
+const RESEND_UNTIL_MS = PLACEHOLDER_FAIL_AFTER_MS - 60 * 60 * 1000;
+
 /** The gateway's largest page; a search ends at the first short page or after this many pages. */
 const REFUND_LIST_PAGE_SIZE = 100;
 const REFUND_LIST_MAX_PAGES = 5;
@@ -85,6 +89,8 @@ export interface RefundReconciliationResult {
   reconciledCount: number;
   failedCount: number;
   skippedCount: number;
+  /** Placeholders the gateway had never received, sent again and answered; a subset of `reconciledCount`. */
+  resentCount: number;
   /**
    * Rows left PENDING because the gateway did not answer for them under these
    * keys: an unknown-id or 404 answer, a capture these keys cannot read as
@@ -233,9 +239,10 @@ function isUnknownAtGateway(error: unknown): boolean {
  *
  * 1. Placeholders (`pending_<uuid>`): the gateway call never reported back.
  *    Bound only to the gateway refund carrying the reservation id we ride in
- *    the refund notes. FAILED only when the row is over 24h old, the complete
- *    listing of the capture's refunds holds no such refund and none of the
- *    same amount without a note, and these keys read the capture as captured.
+ *    the refund notes. When the complete listing of the capture's refunds holds
+ *    no such refund and none of the same amount without a note, and these keys
+ *    read the capture as captured, the gateway never took it: the same request
+ *    goes out again until an hour before the row is 24h old, then it is FAILED.
  *
  * 2. Real-id PENDING rows: the gateway accepted the refund but the settlement
  *    confirmation was lost. Polled by id until the gateway itself reports
@@ -274,10 +281,12 @@ async function reconcilePendingRefundsUnlocked(
   let failedCount = 0;
   let skippedCount = 0;
   let failedGatewayDisabled = 0;
+  let resentCount = 0;
   let totalProcessed = 0;
   const retiredNoClient: string[] = [];
   const ambiguousPlaceholders: string[] = [];
   const unknownAtGateway: string[] = [];
+  const refusedResends: string[] = [];
 
   /**
    * A row on a gateway with no live client is FAILED/`GATEWAY_DISABLED` past
@@ -365,14 +374,13 @@ async function reconcilePendingRefundsUnlocked(
       const search = await searchReservedRefund(refund);
       const matchingRefund = search.match;
 
-      if (matchingRefund) {
-        const paymentId = refund.paymentId ?? refund.payment.id;
-        const bound = await bindGatewayRefundToPlaceholder(
+      const bindTo = (gatewayRefund: RefundResult) =>
+        bindGatewayRefundToPlaceholder(
           refund.id,
-          matchingRefund,
+          gatewayRefund,
           refundMetadataObject(refund.metadata),
           {
-            paymentId,
+            paymentId: refund.paymentId ?? refund.payment.id,
             amountPaise: refund.amountPaise,
             paymentAmountPaise: refund.payment.amountPaise,
             reason: refund.reason ?? "Gateway refund reconciled",
@@ -383,6 +391,9 @@ async function reconcilePendingRefundsUnlocked(
             gatewayPaymentId: refund.payment.gatewayPaymentId,
           },
         );
+
+      if (matchingRefund) {
+        const bound = await bindTo(matchingRefund);
         if (bound === "bound") {
           console.log(
             `✅ Reconciled refund ${refund.id} -> ${matchingRefund.refundId} (reservation-id match, status: ${matchingRefund.status})`,
@@ -421,11 +432,32 @@ async function reconcilePendingRefundsUnlocked(
       const isVeryOld = refundAge > PLACEHOLDER_FAIL_AFTER_MS;
 
       // An empty listing counts only when these keys can see the capture.
-      if (
-        isVeryOld &&
-        !(await gatewayShowsCapture(refund.payment.gatewayPaymentId))
-      ) {
-        unknownAtGateway.push(refund.id);
+      if (!(await gatewayShowsCapture(refund.payment.gatewayPaymentId))) {
+        if (isVeryOld) unknownAtGateway.push(refund.id);
+        skippedCount++;
+        continue;
+      }
+
+      // The gateway never took this refund: send the same request again while the window is open.
+      if (refundAge <= RESEND_UNTIL_MS) {
+        const resend = await resendReservedRefund(refund, {
+          reservedAfter: new Date(Date.now() - RESEND_UNTIL_MS),
+        });
+        if (resend.kind === "sent") {
+          await bindTo(resend.refund);
+          console.log(
+            `✅ Sent refund ${refund.id} again -> ${resend.refund.refundId} (status: ${resend.refund.status})`,
+          );
+          resentCount++;
+          reconciledCount++;
+          continue;
+        }
+        if (resend.kind === "refused") {
+          console.warn(
+            `Refund ${refund.id} refused when sent again: ${resend.reason}`,
+          );
+          refusedResends.push(refund.id);
+        }
         skippedCount++;
         continue;
       }
@@ -465,7 +497,7 @@ async function reconcilePendingRefundsUnlocked(
         failedCount++;
       } else {
         console.log(
-          `⏳ Skipping refund ${refund.id} - no match found but still within grace period`,
+          `⏳ Skipping refund ${refund.id} - no match found, waiting for its 24-hour window to end`,
         );
         skippedCount++;
       }
@@ -704,6 +736,25 @@ async function reconcilePendingRefundsUnlocked(
     );
   }
 
+  if (refusedResends.length > 0) {
+    const message = `reconcile-pending-refunds: ${refusedResends.length} PENDING refund(s) the gateway refused when sent again; each stays PENDING until it is 24 hours old and then fails like any refund the gateway never took`;
+    await reportStandingFinding(
+      {
+        key: "reconcile-pending-refunds:resend-refused",
+        ids: refusedResends,
+        message,
+      },
+      () =>
+        reportSentryMessage(message, {
+          subsystem: "payments",
+          op: "refund-reconcile.resend-refused",
+          level: "warning",
+          tags: { provider: "razorpay" },
+          extra: { refundIds: refusedResends },
+        }),
+    );
+  }
+
   if (ambiguousPlaceholders.length > 0) {
     const message = `Ambiguous placeholder refund(s) skipped in reconcile-pending-refunds (${ambiguousPlaceholders.length}): a same-amount gateway refund carries no reservation id`;
     await reportStandingFinding(
@@ -734,6 +785,7 @@ async function reconcilePendingRefundsUnlocked(
     reconciledCount,
     failedCount,
     skippedCount,
+    resentCount,
     unknownAtGateway: unknownAtGateway.length,
     failedGatewayDisabled,
     redrivenCount: backstop.redriven,
