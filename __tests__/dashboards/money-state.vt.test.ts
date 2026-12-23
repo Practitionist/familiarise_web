@@ -465,7 +465,7 @@ describe("derivePaymentPresentation — a list row's money is the detail page's"
   });
 });
 
-// a paid plan waits on the expert: cycle 1 within 48 h of the
+// #1775 C-5 — a paid plan waits on the expert: cycle 1 within 48 h of the
 // capture, then each next cycle once the last one is done.
 describe("ALLOCATE (#1775 C-5)", () => {
   const capturedAt = new Date("2026-09-19T12:00:00Z");
