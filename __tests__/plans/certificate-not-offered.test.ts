@@ -50,7 +50,12 @@ describe("checkout summary for a plan stored with certificateProvided true", () 
   });
 
   it("counts a late joiner's own sessions beside the class's total", () => {
-    const plan = { ...stored("class"), sessionDurationInHours: 1.5 };
+    const plan = {
+      whatsIncluded: [],
+      sessionDurationInHours: 1.5,
+      materialProvided: null,
+      recordingEnabled: false,
+    };
     expect(classIncludes(plan, 4, 2, 2)).toContain(
       "2 of the class's 4 sessions (3 hours)",
     );

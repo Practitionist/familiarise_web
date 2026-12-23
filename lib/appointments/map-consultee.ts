@@ -27,7 +27,12 @@ import {
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";
-import { isReleasedSeat, normalizeStatus, ownSeatStatusOf } from "./status";
+import {
+  isReleasedSeat,
+  normalizeStatus,
+  ownSeatStatusOf,
+  ownSessionsSoldOf,
+} from "./status";
 import { bookingStatus } from "./booking-status";
 import {
   bucketFactsOf,
@@ -336,7 +341,7 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     occurrences,
     group:
       seatProgress(
-        target?.participants?.[0]?.sessionsSold,
+        ownSessionsSoldOf(target),
         target?.occurrences ?? [],
         liveOccurrences(occurrences),
         now,

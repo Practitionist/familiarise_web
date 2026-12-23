@@ -31,8 +31,6 @@ export type TConsulteeWebinar = TWebinarWithPlan & {
 
 // Extended class type with collaborators from the events API
 export type TConsulteeClass = TClassWithPlan & {
-  /** The caller's own seat alone, with the session numbers it was sold. */
-  appointment: { participants?: { sessionsSold?: number[] }[] } | null;
   classPlan: {
     collaborators?: ConsulteeCollaborator[];
   };
