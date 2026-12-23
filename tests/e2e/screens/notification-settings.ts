@@ -1,18 +1,13 @@
 import type { Page } from "@playwright/test";
 
+import { openSettingsSection } from "./settings";
+
 /** Settings › Notifications of the learner's dashboard. */
 export function notificationSettingsScreen(page: Page) {
   return {
     /** From any page of the signed-in person's dashboard. */
     async open() {
-      await page
-        .getByRole("link", { name: "Settings", exact: true })
-        .first()
-        .click();
-      await page
-        .getByRole("navigation", { name: "Settings sections" })
-        .getByRole("link", { name: /^Notifications/ })
-        .click();
+      await openSettingsSection(page, /^Notifications/);
     },
     choice: (name: string) => page.getByRole("switch", { name, exact: true }),
     /** A line of the "Always sent, whatever you choose here" list. */

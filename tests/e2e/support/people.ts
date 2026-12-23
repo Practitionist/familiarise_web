@@ -85,8 +85,8 @@ export const NEW_SIGN_UP = {
 
 /** Verified but never onboarded: the account a correct emailed code leaves behind. */
 export const UNONBOARDED_LEARNER = {
-  name: "Omar Onboarding",
-  email: "omar.onboarding@e2e.example.invalid",
+  name: "Uma Unfinished",
+  email: "uma.unfinished@e2e.example.invalid",
 };
 
 // The trial journey's own pair: one trial holds a pair, so no other journey may share it.

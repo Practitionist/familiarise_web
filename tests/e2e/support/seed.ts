@@ -99,7 +99,7 @@ async function verifiedExpert(
   } = {},
 ) {
   const user = await person(db, who, passwordHash);
-  await db.expertProfile.create({
+  return db.expertProfile.create({
     data: {
       userId: user.id,
       domainId,
@@ -124,6 +124,11 @@ export async function seed(db: PrismaClient): Promise<void> {
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
 
+  const learner = async (who: { name: string; email: string }) => {
+    const user = await person(db, who, passwordHash);
+    await db.learnerProfile.create({ data: { userId: user.id } });
+    return user;
+  };
   for (const who of [
     LEARNER,
     MOVING_LEARNER,
@@ -131,8 +136,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     TRIAL_LEARNER,
     NOTICES_LEARNER,
   ]) {
-    const learner = await person(db, who, passwordHash);
-    await db.learnerProfile.create({ data: { userId: learner.id } });
+    await learner(who);
   }
   await person(db, UNONBOARDED_LEARNER, passwordHash, { onboarded: false });
 
