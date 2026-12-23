@@ -13,7 +13,9 @@ vi.mock("../../lib/booking/host-slot-batch", () => ({
     run(() => {}),
 }));
 vi.mock("../../lib/collaborators/availability", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/collaborators/availability")>("../../lib/collaborators/availability")),
+  ...(await vi.importActual<
+    typeof import("../../lib/collaborators/availability")
+  >("../../lib/collaborators/availability")),
   assertCollaboratorsAvailableForWindows: async () => {},
   assertConsultantAvailableForWindows: async () => {},
 }));

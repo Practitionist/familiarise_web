@@ -72,11 +72,13 @@ describe("a save with an untouched capacity", () => {
 
 describe("the editor read", () => {
   it("fetches the editor route with no-store", async () => {
-    const fetchMock = vi.fn(async function () { return {
-      status: 200,
-      ok: true,
-      json: async () => ({ data: { ...loaded, webinars: [] } }),
-    }; });
+    const fetchMock = vi.fn(async function () {
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ data: { ...loaded, webinars: [] } }),
+      };
+    });
     global.fetch = fetchMock as unknown as typeof fetch;
 
     await loadOfferingEvent("webinar", "plan-1", null);

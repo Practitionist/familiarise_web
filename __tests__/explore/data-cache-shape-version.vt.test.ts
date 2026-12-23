@@ -8,8 +8,10 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockStore = vi.hoisted(() => new Map<string, unknown>());
 const mockTags = vi.hoisted(() => new Map<string, string[]>());
-const cacheKey = vi.hoisted(() => (keyParts: string[], args: unknown[]) =>
-  JSON.stringify([keyParts, args]));
+const cacheKey = vi.hoisted(
+  () => (keyParts: string[], args: unknown[]) =>
+    JSON.stringify([keyParts, args]),
+);
 
 // Models the persisted Data Cache: the function body is unchanged across the
 // rename (the select lives in a shared constant), so only keyParts and args

@@ -80,7 +80,10 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockPurge = vi.hoisted(() => ({ revalidateTag: vi.fn(), revalidatePath: vi.fn() }));
+const mockPurge = vi.hoisted(() => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
 vi.mock("next/cache", () => ({
   __esModule: true,
   revalidateTag: (...a: unknown[]) => mockPurge.revalidateTag(...a),
@@ -97,7 +100,9 @@ vi.mock("../../lib/auth-server", () => ({
 
 vi.mock("../../lib/auth-helpers", async () => ({
   __esModule: true,
-  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>("../../lib/auth-helpers")),
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({
     session: {
       user: { id: "user-1", role: "CONSULTANT", expertProfileId: "cp-1" },
@@ -123,13 +128,19 @@ vi.mock("../../lib/collaborators/notifications", () => ({
 }));
 
 vi.mock("../../lib/booking/feasibility", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/booking/feasibility")>("../../lib/booking/feasibility")),
+  ...(await vi.importActual<typeof import("../../lib/booking/feasibility")>(
+    "../../lib/booking/feasibility",
+  )),
   planPublishFeasibility: vi
     .fn()
     .mockResolvedValue({ refusal: null, warnings: [] }),
 }));
-vi.mock("../../utils/contentValidation", async () =>
-  (await vi.importActual<typeof import("../fixtures/content-validation-stub.vt")>("../fixtures/content-validation-stub.vt")),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
 vi.mock("../../lib/topics", () => ({
   __esModule: true,

@@ -16,7 +16,11 @@ vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: vi.fn(),
 }));
-const mockRender = vi.hoisted(() => vi.fn(async function () { return { html: "<p>x</p>", text: "x" }; }));
+const mockRender = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { html: "<p>x</p>", text: "x" };
+  }),
+);
 vi.mock("../../lib/email/render", () => ({
   renderEmail: (...args: unknown[]) => mockRender(...(args as [])),
 }));

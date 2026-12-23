@@ -10,7 +10,7 @@ vi.mock("@/app/explore/programs/components/ProgramRow", async () => {
   >("@/lib/explore/programs");
   return {
     __esModule: true,
-    default: ({ programs }: { programs: { title: string }[] }) => {
+    default: ({ programs }: { programs: Program[] }) => {
       return (
         <ul>
           {programs.map((p) => {
@@ -24,6 +24,7 @@ vi.mock("@/app/explore/programs/components/ProgramRow", async () => {
   };
 });
 
+import type { Program } from "@/lib/explore/programs";
 import { ClassesAndWebinars } from "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars";
 
 const plan = (id: string, title: string) =>

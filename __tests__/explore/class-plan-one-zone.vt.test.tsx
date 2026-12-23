@@ -9,7 +9,9 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { render } from "@testing-library/react";
 
-let mockSessionUser: { id: string; timezone: string } | null = vi.hoisted(() => null);
+let mockSessionUser: { id: string; timezone: string } | null = vi.hoisted(
+  () => null,
+);
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),

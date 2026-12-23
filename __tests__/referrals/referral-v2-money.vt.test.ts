@@ -12,8 +12,12 @@ const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/referrals/referral-notify", () => ({
   readCreditsApplied: vi.fn(async () => null),
   prepareCreditsAppliedEmail: vi.fn(),
-  stageCreditsApplied: vi.fn(async function () { return {}; }),
-  stageReferralReward: vi.fn(async function () { return {}; }),
+  stageCreditsApplied: vi.fn(async function () {
+    return {};
+  }),
+  stageReferralReward: vi.fn(async function () {
+    return {};
+  }),
 }));
 vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),

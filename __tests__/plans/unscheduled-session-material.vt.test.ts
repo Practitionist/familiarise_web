@@ -62,25 +62,30 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockTotalSessions = 2;
   // Both readers may read the plan's file; only hosts match the host arm.
-  vi.mocked(prisma.planMaterial.findFirst, { deep: true })
-    .mockImplementation((async () => material()) as never);
-  vi.mocked(prisma.planMaterial.findMany, { deep: true })
-    .mockImplementation((async () => [material()]) as never);
-  vi.mocked(prisma.planMaterial.count, { deep: true })
-    .mockImplementation((async (args: { where: unknown }) =>
-      HOSTS.has(userOf(args.where) ?? "") ? 1 : 0) as never);
-  vi.mocked(prisma.appointment.findFirst, { deep: true }).mockImplementation((async () => ({
-    consultation: null,
-    mentorship: null,
-    trial: null,
-    webinar: null,
-    class: {
-      id: "batch-a",
-      classPlanId: "plan-1",
-      classPlan: { totalSessions: mockTotalSessions, classContents: [] },
-    },
-    occurrences: [],
-  })) as never);
+  vi.mocked(prisma.planMaterial.findFirst, { deep: true }).mockImplementation(
+    (async () => material()) as never,
+  );
+  vi.mocked(prisma.planMaterial.findMany, { deep: true }).mockImplementation(
+    (async () => [material()]) as never,
+  );
+  vi.mocked(prisma.planMaterial.count, { deep: true }).mockImplementation(
+    (async (args: { where: unknown }) =>
+      HOSTS.has(userOf(args.where) ?? "") ? 1 : 0) as never,
+  );
+  vi.mocked(prisma.appointment.findFirst, { deep: true }).mockImplementation(
+    (async () => ({
+      consultation: null,
+      mentorship: null,
+      trial: null,
+      webinar: null,
+      class: {
+        id: "batch-a",
+        classPlanId: "plan-1",
+        classPlan: { totalSessions: mockTotalSessions, classContents: [] },
+      },
+      occurrences: [],
+    })) as never,
+  );
 });
 
 const listed = async (userId: string) =>

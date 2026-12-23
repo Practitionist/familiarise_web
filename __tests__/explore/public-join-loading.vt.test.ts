@@ -28,8 +28,12 @@ vi.mock("@/lib/data/plan-viewable", () => ({
 }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 // schemas/plans loads `bad-words` (ESM-only) through utils/contentValidation.
-vi.mock("../../utils/contentValidation", async () =>
-  (await vi.importActual<typeof import("../fixtures/content-validation-stub.vt")>("../fixtures/content-validation-stub.vt")),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
 vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: vi.fn(),
@@ -39,7 +43,11 @@ vi.mock("@/lib/auth-helpers", () => ({
 vi.mock(
   "@/lib/prisma",
   async () =>
-    (await vi.importActual<typeof import("../fixtures/recording-prisma.vt")>("../fixtures/recording-prisma.vt")).recordingPrismaModule,
+    (
+      await vi.importActual<typeof import("../fixtures/recording-prisma.vt")>(
+        "../fixtures/recording-prisma.vt",
+      )
+    ).recordingPrismaModule,
 );
 
 import { GET as classList } from "@/app/api/plans/classes/route";

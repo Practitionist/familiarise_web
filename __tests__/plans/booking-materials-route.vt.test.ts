@@ -17,7 +17,9 @@ vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string) => role === "ADMIN",
 }));
 vi.mock("../../lib/data/appointment-detail", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>("../../lib/data/appointment-detail")),
+  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>(
+    "../../lib/data/appointment-detail",
+  )),
   readAppointmentDetail: vi.fn(),
   scopeAppointmentDetail: vi.fn(async (detail: unknown) => detail),
   viewerMayWithdrawReschedule: vi.fn(async () => false),
@@ -81,34 +83,36 @@ const get = (appointmentId: string) =>
   });
 
 const signIn = (id: string) =>
-  vi.mocked(getSession, { deep: true }).mockResolvedValue({ user: { id } } as never);
+  vi
+    .mocked(getSession, { deep: true })
+    .mockResolvedValue({ user: { id } } as never);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(prisma.appointment.findFirst, { deep: true }).mockImplementation((async (args: {
-    where: { id: string };
-  }) =>
-    args.where.id === "appt-a"
-      ? {
-          consultation: null,
-          mentorship: null,
-          trial: null,
-          webinar: null,
-          class: {
-            id: "batch-a",
-            classPlanId: "plan-1",
-            classPlan: { totalSessions: 2, classContents: [] },
-          },
-          occurrences: [{ id: "occ-a-1", ordinal: 1 }],
-        }
-      : {
-          consultation: null,
-          mentorship: { mentorshipPlanId: "sub-plan" },
-          trial: null,
-          webinar: null,
-          class: null,
-          occurrences: [{ id: "occ-1-1", ordinal: 1 }],
-        }) as never);
+  vi.mocked(prisma.appointment.findFirst, { deep: true }).mockImplementation(
+    (async (args: { where: { id: string } }) =>
+      args.where.id === "appt-a"
+        ? {
+            consultation: null,
+            mentorship: null,
+            trial: null,
+            webinar: null,
+            class: {
+              id: "batch-a",
+              classPlanId: "plan-1",
+              classPlan: { totalSessions: 2, classContents: [] },
+            },
+            occurrences: [{ id: "occ-a-1", ordinal: 1 }],
+          }
+        : {
+            consultation: null,
+            mentorship: { mentorshipPlanId: "sub-plan" },
+            trial: null,
+            webinar: null,
+            class: null,
+            occurrences: [{ id: "occ-1-1", ordinal: 1 }],
+          }) as never,
+  );
   vi.mocked(prisma.planMaterial.findMany, { deep: true }).mockResolvedValue([
     {
       id: "m-whole",
@@ -137,7 +141,9 @@ beforeEach(() => {
 
 describe("a caller who is not on the booking", () => {
   it("a learner seated on another batch of the plan gets the stranger answer and no session ids", async () => {
-    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(classBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      classBooking as never,
+    );
     signIn("learner-b");
     const res = await get("appt-a");
     expect(res.status).toBe(403);
@@ -148,8 +154,9 @@ describe("a caller who is not on the booking", () => {
   });
 
   it("a learner with their own 1:1 booking on the plan cannot read another learner's booking", async () => {
-    vi.mocked(readAppointmentDetail, { deep: true })
-      .mockResolvedValue(oneToOneBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      oneToOneBooking as never,
+    );
     signIn("learner-2");
     const res = await get("appt-1");
     expect(res.status).toBe(403);
@@ -171,7 +178,9 @@ describe("the booking's own people", () => {
     ["its host", "host"],
     ["an accepted co-host", "cohost"],
   ])("%s still gets the materials", async (_label, userId) => {
-    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(classBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      classBooking as never,
+    );
     signIn(userId);
     const res = await get("appt-a");
     expect(res.status).toBe(200);
@@ -182,8 +191,9 @@ describe("the booking's own people", () => {
   });
 
   it("the 1:1 booking's own learner still gets the materials", async () => {
-    vi.mocked(readAppointmentDetail, { deep: true })
-      .mockResolvedValue(oneToOneBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      oneToOneBooking as never,
+    );
     signIn("learner-1");
     const res = await get("appt-1");
     expect(res.status).toBe(200);

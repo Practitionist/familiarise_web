@@ -7,9 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-const mockNotFound = vi.hoisted(() => vi.fn(() => {
-  throw new Error("NEXT_NOT_FOUND");
-}));
+const mockNotFound = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+);
 const mockReader = vi.hoisted(() => vi.fn());
 
 vi.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
@@ -38,10 +40,9 @@ vi.mock("@/lib/data/consultant-detail", () => ({
 vi.mock("@/lib/data/digital-products-public", () => ({
   getDigitalProductForViewer: (id: string) => mockReader(id),
 }));
-vi.mock(
-  "@/app/explore/enterprise/organisations/[orgSlug]/org-reader",
-  () => ({ fetchOrgBySlug: (id: string) => mockReader(id) }),
-);
+vi.mock("@/app/explore/enterprise/organisations/[orgSlug]/org-reader", () => ({
+  fetchOrgBySlug: (id: string) => mockReader(id),
+}));
 
 const PUBLIC_PLAN = {
   id: "plan",

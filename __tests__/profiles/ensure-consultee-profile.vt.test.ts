@@ -16,15 +16,25 @@ function fakeDb(opts: {
   const db = {
     learnerProfile: {
       findUnique: vi.fn(async () => opts.learner ?? null),
-      upsert: vi.fn(async function () { return { id: "lp_new" }; }),
+      upsert: vi.fn(async function () {
+        return { id: "lp_new" };
+      }),
     },
     expertProfile: {
       findUnique: vi.fn(async () => opts.expert ?? null),
-      create: vi.fn(async function () { return { id: "ep_new" }; }),
+      create: vi.fn(async function () {
+        return { id: "ep_new" };
+      }),
     },
-    expertiseDomain: { upsert: vi.fn(async function () { return { id: "dom_general" }; }) },
+    expertiseDomain: {
+      upsert: vi.fn(async function () {
+        return { id: "dom_general" };
+      }),
+    },
     user: {
-      findUnique: vi.fn(async function () { return { role: opts.role ?? "USER" }; }),
+      findUnique: vi.fn(async function () {
+        return { role: opts.role ?? "USER" };
+      }),
     },
   };
   return { db, client: db as unknown as PrismaLike };

@@ -18,20 +18,24 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
-      findUnique: vi.fn(async function () { return {
-        userId: "u-1",
-        deletedAt: null,
-        _count: {
-          earnings: 0,
-          organizationEarnings: 0,
-          payouts: 0,
-          tdsRecords: 0,
-        },
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          userId: "u-1",
+          deletedAt: null,
+          _count: {
+            earnings: 0,
+            organizationEarnings: 0,
+            payouts: 0,
+            tdsRecords: 0,
+          },
+        };
+      }),
       delete: (...a: unknown[]) => mockExpertDelete(...a),
     },
     learnerProfile: {
-      findUnique: vi.fn(async function () { return { userId: "u-1" }; }),
+      findUnique: vi.fn(async function () {
+        return { userId: "u-1" };
+      }),
       delete: (...a: unknown[]) => mockLearnerDelete(...a),
     },
     orgMembership: { count: (...a: unknown[]) => mockMembershipCount(...a) },
@@ -47,7 +51,9 @@ vi.mock("../../lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "u-1", role: "USER" } }),
 }));
 vi.mock("../../lib/auth-helpers", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>("../../lib/auth-helpers")),
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({
     session: { user: { id: "u-1", role: "USER" } },
   }),

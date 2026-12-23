@@ -13,9 +13,15 @@ const order: string[] = vi.hoisted(() => []);
 const sold = vi.hoisted(() => ({ count: 3 }));
 const guard = vi.hoisted(() => ({ count: 1 }));
 const tx = vi.hoisted(() => ({
-  mentorshipContent: { deleteMany: vi.fn(async function () { return { count: 0 }; }) },
+  mentorshipContent: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
   mentorshipPlan: {
-    updateMany: vi.fn(async function () { return { count: guard.count }; }),
+    updateMany: vi.fn(async function () {
+      return { count: guard.count };
+    }),
     findUnique: vi.fn(async () => {
       order.push("read-plan");
       return {
@@ -61,10 +67,12 @@ vi.mock("../../lib/prisma", () => ({
 }));
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 vi.mock("../../lib/booking/feasibility", () => ({
-  planPublishFeasibility: vi.fn(async function () { return {
-    refusal: null,
-    warnings: [],
-  }; }),
+  planPublishFeasibility: vi.fn(async function () {
+    return {
+      refusal: null,
+      warnings: [],
+    };
+  }),
 }));
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),

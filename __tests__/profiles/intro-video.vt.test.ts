@@ -33,62 +33,75 @@ const objects = vi.hoisted(() => new Map<string, Uint8Array>());
 const sizes = vi.hoisted(() => new Map<string, number>());
 
 // When set, the next delete in profile-media waits at this gate.
-let heldDelete: { reached: () => void; gate: Promise<void> } | null = vi.hoisted(() => null);
-const mockDeleteAsset = await vi.hoisted(async () => vi.fn(async (bucket: string, path: string) => {
-  if (bucket === "profile-media" && heldDelete) {
-    const held = heldDelete;
-    heldDelete = null;
-    held.reached();
-    await held.gate;
-  }
-  calls.push(`delete:${bucket}/${path}`);
-  objects.delete(`${bucket}/${path}`);
-  return true;
-}));
-const mockEnsureBucket = vi.hoisted(() => vi.fn(async (_bucket: string) => true));
-const mockCreateSignedUploadUrl = vi.hoisted(() => vi.fn(
-  async function (bucket: string, path: string, _opts: unknown) { return {
-    data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
-    error: null,
-  }; },
-));
-const mockCreateSignedUrl = vi.hoisted(() => vi.fn(async function (bucket: string, path: string) { return {
-  data: { signedUrl: `https://signed.test/${bucket}/${path}` },
-  error: null,
-}; }));
+let heldDelete: { reached: () => void; gate: Promise<void> } | null =
+  vi.hoisted(() => null);
+const mockDeleteAsset = await vi.hoisted(async () =>
+  vi.fn(async (bucket: string, path: string) => {
+    if (bucket === "profile-media" && heldDelete) {
+      const held = heldDelete;
+      heldDelete = null;
+      held.reached();
+      await held.gate;
+    }
+    calls.push(`delete:${bucket}/${path}`);
+    objects.delete(`${bucket}/${path}`);
+    return true;
+  }),
+);
+const mockEnsureBucket = vi.hoisted(() =>
+  vi.fn(async (_bucket: string) => true),
+);
+const mockCreateSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string, _opts: unknown) {
+    return {
+      data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
+      error: null,
+    };
+  }),
+);
+const mockCreateSignedUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string) {
+    return {
+      data: { signedUrl: `https://signed.test/${bucket}/${path}` },
+      error: null,
+    };
+  }),
+);
 // A copy onto an existing key answers 409 like Storage.
-const mockCopy = vi.hoisted(() => vi.fn(
-  async (
-    bucket: string,
-    from: string,
-    to: string,
-    opts: { destinationBucket: string },
-  ): Promise<
-    | { data: { path: string }; error: null }
-    | { data: null; error: Record<string, unknown> }
-  > => {
-    const destination = `${opts.destinationBucket}/${to}`;
-    calls.push(`copy:${bucket}/${from}->${destination}`);
-    if (objects.has(destination)) {
-      return {
-        data: null,
-        error: {
-          status: 409,
-          statusCode: "409",
-          code: "ResourceAlreadyExists",
-        },
-      };
-    }
-    const source = objects.get(`${bucket}/${from}`);
-    if (!source) {
-      return { data: null, error: { status: 404, statusCode: "404" } };
-    }
-    objects.set(destination, source);
-    const size = sizes.get(`${bucket}/${from}`);
-    if (size !== undefined) sizes.set(destination, size);
-    return { data: { path: destination }, error: null };
-  },
-));
+const mockCopy = vi.hoisted(() =>
+  vi.fn(
+    async (
+      bucket: string,
+      from: string,
+      to: string,
+      opts: { destinationBucket: string },
+    ): Promise<
+      | { data: { path: string }; error: null }
+      | { data: null; error: Record<string, unknown> }
+    > => {
+      const destination = `${opts.destinationBucket}/${to}`;
+      calls.push(`copy:${bucket}/${from}->${destination}`);
+      if (objects.has(destination)) {
+        return {
+          data: null,
+          error: {
+            status: 409,
+            statusCode: "409",
+            code: "ResourceAlreadyExists",
+          },
+        };
+      }
+      const source = objects.get(`${bucket}/${from}`);
+      if (!source) {
+        return { data: null, error: { status: 404, statusCode: "404" } };
+      }
+      objects.set(destination, source);
+      const size = sizes.get(`${bucket}/${from}`);
+      if (size !== undefined) sizes.set(destination, size);
+      return { data: { path: destination }, error: null };
+    },
+  ),
+);
 let mintedKey = vi.hoisted(() => "11111111-2222-4333-8444-555555555555");
 
 vi.mock("@/lib/supabase-storage-core", () => ({
@@ -107,16 +120,18 @@ vi.mock("@/lib/supabase-storage-core", () => ({
     },
   },
 }));
-const mockHead = vi.hoisted(() => vi.fn(async (bucket: string, path: string) => {
-  const key = `${bucket}/${path}`;
-  const bytes = objects.get(key);
-  if (!bytes) return { ok: false, code: "STORAGE_MISSING" };
-  return {
-    ok: true,
-    size: sizes.get(key) ?? bytes.length,
-    head: bytes.slice(0, 4096),
-  };
-}));
+const mockHead = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    const key = `${bucket}/${path}`;
+    const bytes = objects.get(key);
+    if (!bytes) return { ok: false, code: "STORAGE_MISSING" };
+    return {
+      ok: true,
+      size: sizes.get(key) ?? bytes.length,
+      head: bytes.slice(0, 4096),
+    };
+  }),
+);
 vi.mock("@/lib/documents/storage-verify", () => ({
   readStoredObjectHead: (bucket: string, path: string) =>
     mockHead(bucket, path),
@@ -175,9 +190,11 @@ vi.mock("@/lib/prisma", () => {
 function mockModels() {
   return {
     user: {
-      findUnique: vi.fn(async function () { return {
-        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+        };
+      }),
     },
     expertProfile: {
       findFirst: vi.fn(

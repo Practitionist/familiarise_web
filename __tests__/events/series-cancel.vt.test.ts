@@ -10,13 +10,15 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const KEY = vi.hoisted(() => "event-cancel:web-1:pay:pay-a");
-const mockRefundBookingPayment = vi.hoisted(() => vi.fn(
-  async function (input: { amountPaise?: number }) { return {
-    refundId: "rf",
-    amountRefundedPaise: input.amountPaise ?? 80_000,
-    rail: "GATEWAY",
-  }; },
-));
+const mockRefundBookingPayment = vi.hoisted(() =>
+  vi.fn(async function (input: { amountPaise?: number }) {
+    return {
+      refundId: "rf",
+      amountRefundedPaise: input.amountPaise ?? 80_000,
+      rail: "GATEWAY",
+    };
+  }),
+);
 const mockExecuteRaw = vi.hoisted(() => vi.fn(async () => 1));
 /** The marker the seat's payment carries when the stamp's ownership check reads it. */
 const held = vi.hoisted(() => ({ key: null as string | null, attempts: 0 }));
@@ -55,12 +57,16 @@ vi.mock("../../lib/prisma", () => {
               },
             ],
       ),
-      findUnique: vi.fn(async function () { return {
-        refundOwedKey: held.key,
-        refundOwedAttempts: held.attempts,
-        disputes: [],
-      }; }),
-      updateMany: vi.fn(async function () { return { count: 1 }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          refundOwedKey: held.key,
+          refundOwedAttempts: held.attempts,
+          disputes: [],
+        };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     // No dispute on these payments is live or waits for its figure.
     dispute: {
@@ -159,7 +165,7 @@ describe("a whole-event cancel owns every seat's refund marker or commits nothin
     await refundWholeEventPayments("webinar", "web-1", "host cancelled", null, {
       releasedAt: new Date(),
     });
-    const db = (await import("../../lib/prisma")).default as {
+    const db = (await import("../../lib/prisma")).default as unknown as {
       payment: { findMany: Mock };
     };
     const markerRead = db.payment.findMany.mock.calls.find(

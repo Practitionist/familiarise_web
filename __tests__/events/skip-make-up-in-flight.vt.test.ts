@@ -46,10 +46,11 @@ vi.mock("../../utils/appointmentlock", () => ({
 
 const DAY = vi.hoisted(() => 86_400_000);
 /** A case's make-up start, which the make-up read then honours, and what happens while the source read is answered. */
-const mockMakeUp: { startsAt: Date | null; whileSourceIsRead: () => void } = vi.hoisted(() => ({
-  startsAt: null,
-  whileSourceIsRead: () => {},
-}));
+const mockMakeUp: { startsAt: Date | null; whileSourceIsRead: () => void } =
+  vi.hoisted(() => ({
+    startsAt: null,
+    whileSourceIsRead: () => {},
+  }));
 /** The seat's paid order; a case may swap in a free or a credit-funded one. */
 const CARD_ORDER = vi.hoisted(() => ({
   id: "pay-1",
@@ -109,7 +110,12 @@ vi.mock("../../lib/prisma", () => ({
 
 import { skipClassMakeUp } from "../../lib/booking/class-sessions";
 
-const { recordSystemError } = await vi.hoisted(async () => (await import("../../lib/enterprise/system-events")) as { recordSystemError: Mock });
+const { recordSystemError } = await vi.hoisted(
+  async () =>
+    (await import("../../lib/enterprise/system-events")) as unknown as {
+      recordSystemError: Mock;
+    },
+);
 const skip = () =>
   skipClassMakeUp({
     appointmentId: "appt-1",
@@ -185,7 +191,10 @@ it("answers the keyed refund as PENDING when the refund throws after reserving i
 });
 
 it("refuses the skip when an operator's other-amount refund already holds the session key", async () => {
-  const { RefundKeyReusedError } = (await import("../../lib/payments/operations/refund")) as { RefundKeyReusedError: new () => Error };
+  const { RefundKeyReusedError } =
+    (await import("../../lib/payments/operations/refund")) as unknown as {
+      RefundKeyReusedError: new () => Error;
+    };
   refundBookingPayment.mockRejectedValue(new RefundKeyReusedError());
   // The operator's ₹50 session refund under the same occurrence key.
   findDedupedRefund.mockResolvedValue({

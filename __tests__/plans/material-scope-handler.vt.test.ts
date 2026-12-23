@@ -62,11 +62,13 @@ vi.mock("../../lib/prisma", () => {
     webinar: { count: record("tx.webinar.count", () => mockBatchCount) },
   };
   const ownedPlan = {
-    findFirst: vi.fn(async function ({ where }: { where: { id: string } }) { return {
-      id: where.id,
-      expertProfile: { id: "expert-profile", userId: "expert" },
-      organizationId: null,
-    }; }),
+    findFirst: vi.fn(async function ({ where }: { where: { id: string } }) {
+      return {
+        id: where.id,
+        expertProfile: { id: "expert-profile", userId: "expert" },
+        organizationId: null,
+      };
+    }),
   };
   return {
     __esModule: true,
@@ -75,45 +77,55 @@ vi.mock("../../lib/prisma", () => {
       mentorshipPlan: ownedPlan,
       webinarPlan: {
         ...ownedPlan,
-        findUnique: vi.fn(async function () { return { webinars: [] }; }),
+        findUnique: vi.fn(async function () {
+          return { webinars: [] };
+        }),
       },
       classPlan: {
         ...ownedPlan,
-        findUnique: vi.fn(async function () { return {
-          totalSessions: mockTotalSessions,
-          classContents: [{ order: 2, title: "Pricing basics" }],
-          classes: [
-            {
-              id: "batch-a",
-              status: "SCHEDULED",
-              schedulingPeriodStartsAt: new Date("2026-10-03T04:00:00Z"),
-            },
-          ],
-        }; }),
+        findUnique: vi.fn(async function () {
+          return {
+            totalSessions: mockTotalSessions,
+            classContents: [{ order: 2, title: "Pricing basics" }],
+            classes: [
+              {
+                id: "batch-a",
+                status: "SCHEDULED",
+                schedulingPeriodStartsAt: new Date("2026-10-03T04:00:00Z"),
+              },
+            ],
+          };
+        }),
       },
       class: { count: vi.fn(async () => mockBatchCount) },
       webinar: { count: vi.fn(async () => mockBatchCount) },
       planMaterial: {
         findFirst: vi.fn(async () => null),
         findMany: vi.fn(async () => []),
-        findUnique: vi.fn(async function () { return {
-          storagePath: "plans/class-plans/plan-1/old.pdf",
-          originalName: "Handout.pdf",
-          sessionOrdinal: null,
-          classId: null,
-          webinarId: null,
-          consultationPlan: null,
-          mentorshipPlan: null,
-          webinarPlan: null,
-          classPlan: {
-            id: "plan-1",
-            expertProfile: { id: "expert-profile", userId: "expert" },
-            organizationId: null,
-          },
-        }; }),
+        findUnique: vi.fn(async function () {
+          return {
+            storagePath: "plans/class-plans/plan-1/old.pdf",
+            originalName: "Handout.pdf",
+            sessionOrdinal: null,
+            classId: null,
+            webinarId: null,
+            consultationPlan: null,
+            mentorshipPlan: null,
+            webinarPlan: null,
+            classPlan: {
+              id: "plan-1",
+              expertProfile: { id: "expert-profile", userId: "expert" },
+              organizationId: null,
+            },
+          };
+        }),
         count: vi.fn(async () => 0),
       },
-      user: { findUnique: vi.fn(async function () { return { erasedAt: null }; }) },
+      user: {
+        findUnique: vi.fn(async function () {
+          return { erasedAt: null };
+        }),
+      },
       $transaction: vi.fn(async (run: (client: typeof tx) => unknown) =>
         run(tx),
       ),
@@ -121,7 +133,9 @@ vi.mock("../../lib/prisma", () => {
   };
 });
 vi.mock("../../lib/auth-server", () => ({
-  getSession: vi.fn(async function () { return { user: { id: "expert" } }; }),
+  getSession: vi.fn(async function () {
+    return { user: { id: "expert" } };
+  }),
 }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(),
@@ -138,13 +152,21 @@ vi.mock("../../lib/supabase", () => ({
   deletePlanMaterial: vi.fn().mockResolvedValue(true),
 }));
 const MOCK_GRANT = vi.hoisted(() => "11111111-2222-4333-8444-555555555555.pdf");
-const mockDeleteAsset = vi.hoisted(() => vi.fn(async (_bucket: string, _path: string) => true));
-const mockCopy = vi.hoisted(() => vi.fn(
-  async function (_from: string, to: string, _opts: { destinationBucket: string }) { return {
-    data: { path: to },
-    error: null,
-  }; },
-));
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (_bucket: string, _path: string) => true),
+);
+const mockCopy = vi.hoisted(() =>
+  vi.fn(async function (
+    _from: string,
+    to: string,
+    _opts: { destinationBucket: string },
+  ) {
+    return {
+      data: { path: to },
+      error: null,
+    };
+  }),
+);
 vi.mock("../../lib/supabase-storage-core", () => ({
   generateStorageFileName: vi.fn(() => MOCK_GRANT),
   ensureBucketExists: vi.fn(async () => true),
@@ -354,12 +376,14 @@ describe("a class commit with a scope", () => {
   });
 
   it("answers a batch the foreign key refuses with the typed scope refusal, not a 500", async () => {
-    vi.mocked(prisma.$transaction, { deep: true }).mockImplementationOnce(async () => {
-      throw new Prisma.PrismaClientKnownRequestError("fk", {
-        code: "P2003",
-        clientVersion: "test",
-      });
-    });
+    vi.mocked(prisma.$transaction, { deep: true }).mockImplementationOnce(
+      async () => {
+        throw new Prisma.PrismaClientKnownRequestError("fk", {
+          code: "P2003",
+          clientVersion: "test",
+        });
+      },
+    );
     const res = await commit({ sessionOrdinal: 2, classId: "batch-a" });
     expect(res.status).toBe(400);
     expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
@@ -436,12 +460,14 @@ describe("moving a file between scopes", () => {
   });
 
   it("answers a batch the foreign key refuses with the typed scope refusal, not a 500", async () => {
-    vi.mocked(prisma.$transaction, { deep: true }).mockImplementationOnce(async () => {
-      throw new Prisma.PrismaClientKnownRequestError("fk", {
-        code: "P2003",
-        clientVersion: "test",
-      });
-    });
+    vi.mocked(prisma.$transaction, { deep: true }).mockImplementationOnce(
+      async () => {
+        throw new Prisma.PrismaClientKnownRequestError("fk", {
+          code: "P2003",
+          clientVersion: "test",
+        });
+      },
+    );
     const res = await patch({
       scope: { sessionOrdinal: 2, classId: "batch-a" },
     });

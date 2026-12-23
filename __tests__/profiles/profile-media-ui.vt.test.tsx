@@ -186,17 +186,15 @@ describe("ExperienceForm", () => {
   it("keeps a file removal confirmed while a save was pending over the save's older snapshot", async () => {
     const save = deferred<Response>();
     mockRemoveCertificate.mockResolvedValue(undefined);
-    global.fetch = vi.fn(
-      async (url: RequestInfo | URL, init?: RequestInit) => {
-        const href = String(url);
-        if (href === "/api/consultant/experience" && init?.method === "PUT") {
-          return save.promise;
-        }
-        if (href === "/api/consultant/experience")
-          return reply(200, loaded(FILE));
-        return reply(404, {});
-      },
-    ) as typeof fetch;
+    global.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url);
+      if (href === "/api/consultant/experience" && init?.method === "PUT") {
+        return save.promise;
+      }
+      if (href === "/api/consultant/experience")
+        return reply(200, loaded(FILE));
+      return reply(404, {});
+    }) as typeof fetch;
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });

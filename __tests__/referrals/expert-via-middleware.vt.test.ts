@@ -7,7 +7,9 @@
 
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/maintenance-edge", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/maintenance-edge")>("../../lib/maintenance-edge")),
+  ...(await vi.importActual<typeof import("../../lib/maintenance-edge")>(
+    "../../lib/maintenance-edge",
+  )),
   getMaintenanceState: async () => ({
     phase: "OFF",
     reason: null,

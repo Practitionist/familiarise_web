@@ -10,22 +10,37 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-const refundSeat = vi.hoisted(() => vi.fn(
-  async function () { return {
-    amountRefundedPaise: 100_000,
-    refundPct: 100,
-    rail: "GATEWAY",
-  }; },
-));
+const refundSeat = vi.hoisted(() =>
+  vi.fn(async function (): Promise<{
+    amountRefundedPaise: number;
+    refundPct: number;
+    rail: string;
+    pending?: boolean;
+  }> {
+    return {
+      amountRefundedPaise: 100_000,
+      refundPct: 100,
+      rail: "GATEWAY",
+    };
+  }),
+);
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: vi.fn(async function () { return { pages: [], email: null }; }),
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
-  markEventWaitlistBooked: vi.fn(async function () { return { count: 0 }; }),
-  expireEventWaitlist: vi.fn(async function () { return { expired: 0, purged: 0 }; }),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
   hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-const notifySeatRemoved = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+const notifySeatRemoved = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
 vi.mock("@/lib/booking/seat-removed-notice", () => ({
   notifySeatRemoved: (...a: unknown[]) => notifySeatRemoved(...a),
 }));
@@ -36,17 +51,23 @@ vi.mock("../../lib/payments/operations/event-refunds", () => ({
 }));
 
 const stampRefundOwed = vi.hoisted(() => vi.fn(async () => true));
-const driveRefundOwed = vi.hoisted(() => vi.fn(async function () { return { kind: "settled" }; }));
+const driveRefundOwed = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { kind: "settled" };
+  }),
+);
 vi.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...(a as [])),
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...(a as [])),
 }));
 
 const generation = vi.hoisted(() => new Date("2026-09-01T00:02:00Z"));
-const persistSeatRevocationInTx = vi.hoisted(() => vi.fn(
-  async (..._a: unknown[]): Promise<Date | null> => generation,
-));
-const revokeEndedSeatAccess = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+const persistSeatRevocationInTx = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]): Promise<Date | null> => generation),
+);
+const revokeEndedSeatAccess = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
 vi.mock("../../lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
     persistSeatRevocationInTx(...a),
@@ -54,51 +75,70 @@ vi.mock("../../lib/stream/access-revocation", () => ({
 }));
 
 const joinedAt = vi.hoisted(() => new Date("2026-09-01T00:00:00Z"));
-const slot = vi.hoisted(() => ({ startsAt: new Date(), movedAt: null as Date | null }));
+const slot = vi.hoisted(() => ({
+  startsAt: new Date(),
+  movedAt: null as Date | null,
+}));
 // The CAS returns the moved seat, so its SEAT history row can be written.
-const release = vi.hoisted(() => vi.fn(async (_args?: unknown) => [
-  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "LEARNER" },
-]));
-const seatHistory = vi.hoisted(() => vi.fn(async function (_args?: unknown) { return { count: 1 }; }));
+const release = vi.hoisted(() =>
+  vi.fn(async (_args?: unknown) => [
+    { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "LEARNER" },
+  ]),
+);
+const seatHistory = vi.hoisted(() =>
+  vi.fn(async function (_args?: unknown) {
+    return { count: 1 };
+  }),
+);
 vi.mock("../../lib/prisma", () => {
   const tx = {
     // The seat and payment row locks the leave holds before its clock.
     $queryRaw: vi.fn(async () => []),
     appointmentParticipant: {
-      findFirst: vi.fn(async function () { return {
-        id: "part-1",
-        status: "CONFIRMED",
-        appointmentId: "apt-1",
-        createdAt: joinedAt,
-        refundWindowHours: null,
-      }; }),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "part-1",
+          status: "CONFIRMED",
+          appointmentId: "apt-1",
+          createdAt: joinedAt,
+          refundWindowHours: null,
+        };
+      }),
       updateManyAndReturn: (a: unknown) => release(a),
     },
     bookingStatusHistory: { createMany: (a: unknown) => seatHistory(a) },
     webinar: {
-      findUnique: vi.fn(async function () { return {
-        webinarPlan: { refundWindowHours: 24 },
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          webinarPlan: { refundWindowHours: 24 },
+        };
+      }),
     },
     appointmentOccurrence: { findFirst: vi.fn(async () => slot) },
     payment: {
-      findFirst: vi.fn(async function () { return {
-        id: "pay-1",
-        amountPaise: 100_000,
-        originalAmountPaise: 100_000,
-        paymentIntent: "order_1",
-        currency: "INR",
-        createdAt: joinedAt,
-        refunds: [],
-        disputes: [],
-        appointment: { cancellationPolicy: null },
-      }; }),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "pay-1",
+          amountPaise: 100_000,
+          originalAmountPaise: 100_000,
+          paymentIntent: "order_1",
+          currency: "INR",
+          createdAt: joinedAt,
+          refunds: [],
+          disputes: [],
+          appointment: { cancellationPolicy: null },
+        };
+      }),
     },
   };
   return {
     __esModule: true,
     default: {
-      appointment: { findFirst: vi.fn(async function () { return { id: "apt-1" }; }) },
+      appointment: {
+        findFirst: vi.fn(async function () {
+          return { id: "apt-1" };
+        }),
+      },
       $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
@@ -202,7 +242,9 @@ it.each([
 it("stages the seat-opened notice in the release commit and finishes it after", async () => {
   slot.startsAt = inHours(30);
   const staged = { pages: [], email: null };
-  vi.mocked(stageSeatOpenedNotices, { deep: true }).mockResolvedValueOnce(staged);
+  vi.mocked(stageSeatOpenedNotices, { deep: true }).mockResolvedValueOnce(
+    staged,
+  );
   await leave();
   expect(stageSeatOpenedNotices).toHaveBeenCalledWith(
     expect.anything(),
@@ -245,8 +287,9 @@ it("writes the seat revocation through the release transaction, so a stalled ref
 
 it("drives nothing when the release transaction throws after the write", async () => {
   slot.startsAt = inHours(30);
-  vi.mocked(stageSeatOpenedNotices, { deep: true })
-    .mockRejectedValueOnce(new Error("staging failed"));
+  vi.mocked(stageSeatOpenedNotices, { deep: true }).mockRejectedValueOnce(
+    new Error("staging failed"),
+  );
   await expect(leave()).rejects.toThrow("staging failed");
   expect(persistSeatRevocationInTx).toHaveBeenCalledTimes(1);
   expect(refundSeat).not.toHaveBeenCalled();
@@ -360,7 +403,7 @@ it("a re-plan with unchanged times is not a move; a changed one is", () => {
 });
 
 it("refuses a class exit without the exit right (#1780 E-5)", async () => {
-  const mocked = (await import("../../lib/prisma")) as {
+  const mocked = (await import("../../lib/prisma")) as unknown as {
     default: { $transaction: Mock };
   };
   mocked.default.$transaction.mockImplementationOnce(

@@ -4,12 +4,14 @@
  */
 import { expect, it, vi } from "vitest";
 vi.mock("@/lib/referrals/program-config", () => ({
-  readReferralProgramConfig: vi.fn(async function () { return {
-    version: 1,
-    qualifyWindowDays: 30,
-    minOrderPaise: 0,
-    referrerRewardPaise: 10_000,
-  }; }),
+  readReferralProgramConfig: vi.fn(async function () {
+    return {
+      version: 1,
+      qualifyWindowDays: 30,
+      minOrderPaise: 0,
+      referrerRewardPaise: 10_000,
+    };
+  }),
   recordBudgetSpend: vi.fn(async () => undefined),
 }));
 
@@ -19,36 +21,52 @@ import { recordReferralCapture } from "@/lib/referrals/capture";
 function fakeTx(cardLegsPaise: number[]) {
   const tx = {
     payment: {
-      findUnique: vi.fn(async function () { return {
-        id: "pay_1",
-        userId: "buyer",
-        paymentStatus: "SUCCEEDED",
-        appointmentId: "appt_1",
-        attributionSource: "CONSUMER_REFERRAL",
-        attributionReferralId: "ref_1",
-        welcomeDiscountPaise: 0,
-        legs: cardLegsPaise.map((amountPaise) => ({ amountPaise })),
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "pay_1",
+          userId: "buyer",
+          paymentStatus: "SUCCEEDED",
+          appointmentId: "appt_1",
+          attributionSource: "CONSUMER_REFERRAL",
+          attributionReferralId: "ref_1",
+          welcomeDiscountPaise: 0,
+          legs: cardLegsPaise.map((amountPaise) => ({ amountPaise })),
+        };
+      }),
     },
     expertProfile: {
-      findUnique: vi.fn(async function () { return { userId: "expert" }; }),
+      findUnique: vi.fn(async function () {
+        return { userId: "expert" };
+      }),
     },
     appointmentOccurrence: {
-      findFirst: vi.fn(async function () { return { id: "occ_1" }; }),
+      findFirst: vi.fn(async function () {
+        return { id: "occ_1" };
+      }),
     },
     referral: {
-      findUnique: vi.fn(async function () { return {
-        id: "ref_1",
-        referralCode: { userId: "referrer" },
-      }; }),
-      updateMany: vi.fn(async function () { return { count: 1 }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "ref_1",
+          referralCode: { userId: "referrer" },
+        };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     referralCredit: {
-      updateMany: vi.fn(async function () { return { count: 0 }; }),
-      createMany: vi.fn(async function () { return { count: 1 }; }),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      createMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     expertCustomerRelationship: {
-      createMany: vi.fn(async function () { return { count: 1 }; }),
+      createMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
   };
   return tx;

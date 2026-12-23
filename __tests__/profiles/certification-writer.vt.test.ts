@@ -35,10 +35,12 @@ vi.mock("../../lib/data/public-cache", () => ({
 }));
 
 const mockCalls: string[] = vi.hoisted(() => []);
-const mockRemoveObjects = vi.hoisted(() => vi.fn(async (bucket: string, paths: string[]) => {
-  mockCalls.push(`remove:${bucket}/${paths.join(",")}`);
-  return true;
-}));
+const mockRemoveObjects = vi.hoisted(() =>
+  vi.fn(async (bucket: string, paths: string[]) => {
+    mockCalls.push(`remove:${bucket}/${paths.join(",")}`);
+    return true;
+  }),
+);
 vi.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (bucket: string, paths: string[]) =>
     mockRemoveObjects(bucket, paths),

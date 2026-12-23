@@ -9,8 +9,12 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-vi.mock("../../utils/contentValidation", async () =>
-  (await vi.importActual<typeof import("../fixtures/content-validation-stub.vt")>("../fixtures/content-validation-stub.vt")),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
 
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));

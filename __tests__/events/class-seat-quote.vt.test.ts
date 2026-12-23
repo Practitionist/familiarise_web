@@ -26,8 +26,7 @@ const series = (delivered: number, firstAheadHours: number) =>
       startsAt,
       endsAt: new Date(startsAt.getTime() + H),
       completionStatus: (i < delivered ? "COMPLETED" : "SCHEDULED") as
-        | "COMPLETED"
-        | "SCHEDULED",
+        "COMPLETED" | "SCHEDULED",
       movedAt: null,
     };
   });

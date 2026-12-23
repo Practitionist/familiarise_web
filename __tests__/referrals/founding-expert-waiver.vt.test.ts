@@ -19,7 +19,9 @@ import { parseSidecarObjects } from "../../scripts/db/sidecar-objects";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
-let currentUser: { id: string; role: "ADMIN" | "STAFF" } | null = vi.hoisted(() => null);
+let currentUser: { id: string; role: "ADMIN" | "STAFF" } | null = vi.hoisted(
+  () => null,
+);
 vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: vi.fn(async (surface: BackofficeSurface) => {
     if (!currentUser) {
@@ -109,12 +111,16 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
       verificationStatus: "VERIFIED",
     });
     mockTx.expertFeeWaiver.count.mockResolvedValue(12);
-    mockTx.expertFeeWaiver.create.mockImplementation(
-      async function ({ data }: { data: Record<string, unknown> }) { return {
+    mockTx.expertFeeWaiver.create.mockImplementation(async function ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) {
+      return {
         id: "w_1",
         ...data,
-      }; },
-    );
+      };
+    });
     mockTx.opsActionLog.create.mockResolvedValue({ id: "ops_1" });
   });
 

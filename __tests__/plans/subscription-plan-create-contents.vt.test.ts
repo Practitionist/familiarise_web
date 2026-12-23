@@ -17,15 +17,21 @@ vi.mock("@/lib/auth-server", () => ({
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { findFirst: vi.fn(async function () { return { id: "cp-1" }; }) },
+    expertProfile: {
+      findFirst: vi.fn(async function () {
+        return { id: "cp-1" };
+      }),
+    },
     mentorshipPlan: { create: (...a: unknown[]) => mockCreate(...a) },
   },
 }));
 vi.mock("@/lib/booking/feasibility", () => ({
-  planPublishFeasibility: vi.fn(async function () { return {
-    refusal: null,
-    warnings: [],
-  }; }),
+  planPublishFeasibility: vi.fn(async function () {
+    return {
+      refusal: null,
+      warnings: [],
+    };
+  }),
 }));
 vi.mock("@/lib/topics", () => ({
   findOrCreateTopics: vi.fn(async () => []),
@@ -43,8 +49,12 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
-vi.mock("@/utils/contentValidation", async () =>
-  (await vi.importActual<typeof import("../fixtures/content-validation-stub.vt")>("../fixtures/content-validation-stub.vt")),
+vi.mock(
+  "@/utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
 
 import { NextRequest } from "next/server";

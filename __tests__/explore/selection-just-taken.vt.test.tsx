@@ -6,7 +6,15 @@
  * time" link opens the refused plan's dialog with nothing picked, even over a
  * saved purchase intent.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -20,7 +28,9 @@ import {
 let mockMonth: Record<string, unknown[]> = vi.hoisted(() => ({}));
 let mockReadAt = vi.hoisted(() => 0);
 vi.mock("@/lib/scheduling/use-availability-window", async () => ({
-  ...(await vi.importActual<typeof import("@/lib/scheduling/use-availability-window")>("@/lib/scheduling/use-availability-window")),
+  ...(await vi.importActual<
+    typeof import("@/lib/scheduling/use-availability-window")
+  >("@/lib/scheduling/use-availability-window")),
   useAvailabilityMonth: ({ timezone }: { timezone: string | null }) => ({
     data: timezone ? mockMonth : undefined,
     dataUpdatedAt: mockReadAt,
@@ -33,9 +43,11 @@ const mockToast = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-let mockSession: { user: { id: string; role: string } } | null = vi.hoisted(() => ({
-  user: { id: "buyer-1", role: "consultee" },
-}));
+let mockSession: { user: { id: string; role: string } } | null = vi.hoisted(
+  () => ({
+    user: { id: "buyer-1", role: "consultee" },
+  }),
+);
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: mockSession }),
 }));

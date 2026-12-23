@@ -26,16 +26,24 @@ vi.mock("@/lib/observability/report", () => ({
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { findFirst: vi.fn(async function () { return { id: "cp1" }; }) },
+    expertProfile: {
+      findFirst: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
+    },
   },
 }));
 vi.mock("@/lib/storage/image-upload", () => ({
-  removeImage: vi.fn(async function () { return { ok: true, removed: true }; }),
+  removeImage: vi.fn(async function () {
+    return { ok: true, removed: true };
+  }),
 }));
 vi.mock("@/lib/profiles/intro-video", () => ({
   commitIntroVideo: vi.fn(),
   createIntroVideoUpload: vi.fn(),
-  removeIntroVideo: vi.fn(async function () { return { ok: true, removed: true }; }),
+  removeIntroVideo: vi.fn(async function () {
+    return { ok: true, removed: true };
+  }),
 }));
 
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";

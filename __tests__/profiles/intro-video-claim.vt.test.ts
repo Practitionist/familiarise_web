@@ -33,7 +33,12 @@ const mockHooks = vi.hoisted(() => ({
 
 vi.mock(
   "@/lib/supabase-storage-core",
-  async () => (await vi.importActual<typeof import("../fixtures/fake-object-storage")>("../fixtures/fake-object-storage")).fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
 vi.mock("@/lib/observability/report", () => ({
   reportSentryError: vi.fn(),
@@ -45,10 +50,12 @@ vi.mock("@/lib/data/public-cache", () => ({
 vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     expertProfile: {
-      findFirst: vi.fn(async function () { return {
-        videoIntroPath: mockRow.videoIntroPath,
-        videoIntroDurationSeconds: mockRow.videoIntroDurationSeconds,
-      }; }),
+      findFirst: vi.fn(async function () {
+        return {
+          videoIntroPath: mockRow.videoIntroPath,
+          videoIntroDurationSeconds: mockRow.videoIntroDurationSeconds,
+        };
+      }),
       updateMany: vi.fn(
         async ({
           where,
@@ -73,7 +80,11 @@ vi.mock("@/lib/prisma", () => {
         },
       ),
     },
-    user: { findUnique: vi.fn(async function () { return { erasedAt: null }; }) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { erasedAt: null };
+      }),
+    },
     // The owner is not erased: the share lock finds the user's row.
     $queryRaw: vi.fn(async () => [{ id: "u1" }]),
     $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),

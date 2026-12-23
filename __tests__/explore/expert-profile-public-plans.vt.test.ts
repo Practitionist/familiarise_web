@@ -95,12 +95,14 @@ function project(
   return row;
 }
 
-const findUnique = vi.hoisted(() => vi.fn(async (args: { select: Select }) =>
-  project("ExpertProfile", args.select, false),
-));
-const certificationFindMany = vi.hoisted(() => vi.fn(async (_args: unknown) => [
-  { id: "id-value" },
-]));
+const findUnique = vi.hoisted(() =>
+  vi.fn(async (args: { select: Select }) =>
+    project("ExpertProfile", args.select, false),
+  ),
+);
+const certificationFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown) => [{ id: "id-value" }]),
+);
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {

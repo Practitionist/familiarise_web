@@ -49,8 +49,12 @@ vi.mock("../../lib/data/plan-details", () => ({
   getClassPlanDetail: (...a: unknown[]) => mockGetClassPlanDetail(...a),
 }));
 
-const mockViewerSeatAppointmentIds = vi.hoisted(() => vi.fn(async () => [] as string[]));
-const mockViewerWaitlistAppointmentIds = vi.hoisted(() => vi.fn(async () => [] as string[]));
+const mockViewerSeatAppointmentIds = vi.hoisted(() =>
+  vi.fn(async () => [] as string[]),
+);
+const mockViewerWaitlistAppointmentIds = vi.hoisted(() =>
+  vi.fn(async () => [] as string[]),
+);
 vi.mock("../../lib/data/viewer-seats", () => ({
   viewerSeatAppointmentIds: (...a: unknown[]) =>
     mockViewerSeatAppointmentIds(...(a as [])),

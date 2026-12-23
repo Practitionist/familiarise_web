@@ -19,8 +19,12 @@ import type {
 import { SubscriptionPlanSchema } from "@/schemas/plans";
 
 // schemas/plans loads the ESM-only bad-words checker; its validations are not under test here.
-vi.mock("../../utils/contentValidation", async () =>
-  (await vi.importActual<typeof import("../fixtures/content-validation-stub.vt")>("../fixtures/content-validation-stub.vt")),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/content-validation-stub.vt")
+    >("../fixtures/content-validation-stub.vt"),
 );
 
 const ALL = [

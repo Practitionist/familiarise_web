@@ -13,7 +13,7 @@
  * and a 404 for anyone else. Every storage client is mocked; no request leaves the process.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const SUPABASE = vi.hoisted(() => "https://proj.supabase.co");
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
@@ -41,49 +41,63 @@ async function pass(point: "remove" | "write") {
   await held.gate;
 }
 
-const mockDeleteAsset = vi.hoisted(() => vi.fn(async (bucket: string, path: string) => {
-  calls.push(`delete:${bucket}/${path}`);
-  objects.delete(`${bucket}/${path}`);
-  return true;
-}));
-const mockRemoveObjects = vi.hoisted(() => vi.fn(async (bucket: string, paths: string[]) => {
-  calls.push(`remove:${bucket}/${paths.join(",")}`);
-  return true;
-}));
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    calls.push(`delete:${bucket}/${path}`);
+    objects.delete(`${bucket}/${path}`);
+    return true;
+  }),
+);
+const mockRemoveObjects = vi.hoisted(() =>
+  vi.fn(async (bucket: string, paths: string[]) => {
+    calls.push(`remove:${bucket}/${paths.join(",")}`);
+    return true;
+  }),
+);
 const KEY = vi.hoisted(() => "11111111-2222-4333-8444-555555555555");
-const info = vi.hoisted(() => vi.fn(async (bucket: string, path: string) => {
-  const bytes = objects.get(`${bucket}/${path}`);
-  return bytes
-    ? { data: { size: bytes.length }, error: null }
-    : { data: null, error: { status: 404 } };
-}));
-const createSignedUrl = vi.hoisted(() => vi.fn(
-  async function (bucket: string, path: string, ttl: number) { return {
-    data: { signedUrl: `https://signed.test/${bucket}/${path}?ttl=${ttl}` },
-    error: null,
-  }; },
-));
-const createSignedUploadUrl = vi.hoisted(() => vi.fn(async function (bucket: string, path: string) { return {
-  data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
-  error: null,
-}; }));
-const copy = vi.hoisted(() => vi.fn(
-  async (
-    bucket: string,
-    from: string,
-    to: string,
-    opts: { destinationBucket: string },
-  ) => {
-    const destination = `${opts.destinationBucket}/${to}`;
-    const source = objects.get(`${bucket}/${from}`);
-    calls.push(`copy:${bucket}/${from}->${destination}`);
-    if (!source || objects.has(destination)) {
-      return { data: null, error: { status: source ? 409 : 404 } };
-    }
-    objects.set(destination, source);
-    return { data: { path: to }, error: null };
-  },
-));
+const info = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    const bytes = objects.get(`${bucket}/${path}`);
+    return bytes
+      ? { data: { size: bytes.length }, error: null }
+      : { data: null, error: { status: 404 } };
+  }),
+);
+const createSignedUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string, ttl: number) {
+    return {
+      data: { signedUrl: `https://signed.test/${bucket}/${path}?ttl=${ttl}` },
+      error: null,
+    };
+  }),
+);
+const createSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string) {
+    return {
+      data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
+      error: null,
+    };
+  }),
+);
+const copy = vi.hoisted(() =>
+  vi.fn(
+    async (
+      bucket: string,
+      from: string,
+      to: string,
+      opts: { destinationBucket: string },
+    ) => {
+      const destination = `${opts.destinationBucket}/${to}`;
+      const source = objects.get(`${bucket}/${from}`);
+      calls.push(`copy:${bucket}/${from}->${destination}`);
+      if (!source || objects.has(destination)) {
+        return { data: null, error: { status: source ? 409 : 404 } };
+      }
+      objects.set(destination, source);
+      return { data: { path: to }, error: null };
+    },
+  ),
+);
 const bucketApi = await vi.hoisted(async () => (bucket: string) => ({
   info: (path: string) => info(bucket, path),
   createSignedUrl: (path: string, ttl: number) =>
@@ -167,9 +181,11 @@ vi.mock("@/lib/prisma", () => {
 function mockModels() {
   return {
     user: {
-      findUnique: vi.fn(async function () { return {
-        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
-      }; }),
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+        };
+      }),
     },
     certification: {
       findFirst: vi.fn(async (args: { where: Partial<CertRow> }) => {
@@ -209,7 +225,9 @@ function mockModels() {
       ),
     },
     expertProfile: {
-      findUnique: vi.fn(async function () { return { id: "cp1" }; }),
+      findUnique: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
     },
   };
 }
@@ -447,10 +465,10 @@ describe("commit", () => {
   it("keeps the fresh copy and the staged object when the write fails with an unknown outcome", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
-    (await import("@/lib/prisma"))
-      .default.certification.updateMany.mockRejectedValueOnce(
-        new Error("connection reset"),
-      );
+    (
+      (await import("@/lib/prisma")).default.certification
+        .updateMany as unknown as Mock
+    ).mockRejectedValueOnce(new Error("connection reset"));
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(500);
     const [, [, , published]] = copy.mock.calls;
@@ -563,7 +581,8 @@ describe("commit", () => {
   it("a retry after a write whose answer was lost answers the file and purges the public profile", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
-    const updateMany = (await import("@/lib/prisma")).default.certification.updateMany;
+    const updateMany = (await import("@/lib/prisma")).default.certification
+      .updateMany as unknown as Mock;
     const write = updateMany.getMockImplementation()!;
     updateMany.mockImplementationOnce(async (args: unknown) => {
       await write(args);
@@ -792,10 +811,10 @@ describe("DELETE", () => {
   it("deletes nothing when the column write fails", async () => {
     signIn("u1");
     withFile();
-    (await import("@/lib/prisma"))
-      .default.certification.updateMany.mockRejectedValueOnce(
-        new Error("connection reset"),
-      );
+    (
+      (await import("@/lib/prisma")).default.certification
+        .updateMany as unknown as Mock
+    ).mockRejectedValueOnce(new Error("connection reset"));
     const res = await DELETE(new Request("http://localhost/x"), params("c1"));
     expect(res.status).toBe(500);
     expect(mockDeleteAsset).not.toHaveBeenCalled();

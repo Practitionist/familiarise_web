@@ -143,13 +143,15 @@ describe("edit save keeps the plan id", () => {
       expect(resolved.errors).toEqual({});
       expect(resolved.values).toMatchObject({ id: "plan-1" });
 
-      const fetchMock = vi.fn(async function (url: string) { return {
-        ok: true,
-        json: async () =>
-          url.includes("check-duplicate-title")
-            ? { isDuplicate: false }
-            : { data: { id: instanceId } },
-      }; });
+      const fetchMock = vi.fn(async function (url: string) {
+        return {
+          ok: true,
+          json: async () =>
+            url.includes("check-duplicate-title")
+              ? { isDuplicate: false }
+              : { data: { id: instanceId } },
+        };
+      });
       global.fetch = fetchMock as unknown as typeof fetch;
 
       await adapter.save(resolved.values, "cp-1", event);

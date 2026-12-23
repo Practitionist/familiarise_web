@@ -26,7 +26,9 @@ vi.mock("../../lib/enterprise/system-events", () => {
 vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
 // The seats' emails are staged in the change's own transaction; each records what it was asked.
 vi.mock("../../lib/email/senders/booking", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/email/senders/booking")>("../../lib/email/senders/booking")),
+  ...(await vi.importActual<typeof import("../../lib/email/senders/booking")>(
+    "../../lib/email/senders/booking",
+  )),
   stageAppointmentCancelledEmailOrAbort: vi.fn(async () => []),
   stageClassExitAvailableEmails: vi.fn(async () => []),
   stageClassSessionEmails: vi.fn(async () => []),
@@ -40,46 +42,54 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
   withEventCheckoutLock: (_key: unknown, fn: () => unknown) => fn(),
-  tryLockSlotBatch: vi.fn(async function () { return { ok: true, grant: [] }; }),
+  tryLockSlotBatch: vi.fn(async function () {
+    return { ok: true, grant: [] };
+  }),
   extendSlotInterval: vi.fn(async () => true),
   unlockSlotInterval: vi.fn(async () => undefined),
 }));
 // The make-up's host check: the calendar is free unless a test says otherwise.
 const hostFree = vi.hoisted(() => ({ current: true }));
 vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: vi.fn().mockImplementation(function () { return {
-    revalidateConflicts: async () => ({
-      isValid: hostFree.current,
-      errors: hostFree.current ? [] : ["busy"],
-      warnings: [],
-    }),
-  }; }),
+  ScheduleValidationService: vi.fn().mockImplementation(function () {
+    return {
+      revalidateConflicts: async () => ({
+        isValid: hostFree.current,
+        errors: hostFree.current ? [] : ["busy"],
+        warnings: [],
+      }),
+    };
+  }),
 }));
 
 const cancelledAt = vi.hoisted(() => new Date(Date.now() - 86_400_000));
-const missAt = vi.hoisted(() => (misses: number, i: number) =>
-  new Date(
-    cancelledAt.getTime() - db.missGapDays * (misses - 1 - i) * 86_400_000,
-  ));
-const occurrences = vi.hoisted(() => (misses: number) =>
-  Array.from({ length: db.N }, (_, i) => {
-    // The newest miss may be a void with an outcome (a relabel's target).
-    const voided = i === misses - 1 && db.lastMissVoid !== null;
-    return {
-      id: `occ-${i + 1}`,
-      ordinal: i + 1,
-      startsAt: new Date(Date.now() + (i + 1) * 86_400_000),
-      endsAt: new Date(Date.now() + (i + 1) * 86_400_000 + 3_600_000),
-      completionStatus:
-        i < misses ? (voided ? "VOIDED" : "CANCELLED") : "SCHEDULED",
-      movedAt: null,
-      hostCancelledAt: i < misses && !voided ? missAt(misses, i) : null,
-      voidedAt: voided ? missAt(misses, i) : null,
-      outcome: voided ? db.lastMissVoid : null,
-      // An ops relabel confirms the verdict it writes.
-      outcomeConfirmedAt: voided ? missAt(misses, i) : null,
-    };
-  }));
+const missAt = vi.hoisted(
+  () => (misses: number, i: number) =>
+    new Date(
+      cancelledAt.getTime() - db.missGapDays * (misses - 1 - i) * 86_400_000,
+    ),
+);
+const occurrences = vi.hoisted(
+  () => (misses: number) =>
+    Array.from({ length: db.N }, (_, i) => {
+      // The newest miss may be a void with an outcome (a relabel's target).
+      const voided = i === misses - 1 && db.lastMissVoid !== null;
+      return {
+        id: `occ-${i + 1}`,
+        ordinal: i + 1,
+        startsAt: new Date(Date.now() + (i + 1) * 86_400_000),
+        endsAt: new Date(Date.now() + (i + 1) * 86_400_000 + 3_600_000),
+        completionStatus:
+          i < misses ? (voided ? "VOIDED" : "CANCELLED") : "SCHEDULED",
+        movedAt: null,
+        hostCancelledAt: i < misses && !voided ? missAt(misses, i) : null,
+        voidedAt: voided ? missAt(misses, i) : null,
+        outcome: voided ? db.lastMissVoid : null,
+        // An ops relabel confirms the verdict it writes.
+        outcomeConfirmedAt: voided ? missAt(misses, i) : null,
+      };
+    }),
+);
 const db = vi.hoisted(() => ({
   misses: 3,
   N: 12,
@@ -309,11 +319,12 @@ const exitBells = () =>
     ([, bell]) => bell.workflowId === "class-exit-available",
   );
 
-const senders = (await import("../../lib/email/senders/booking")) as {
-  stageAppointmentCancelledEmailOrAbort: Mock;
-  stageClassExitAvailableEmails: Mock;
-  stageClassSessionEmails: Mock;
-};
+const senders =
+  (await import("../../lib/email/senders/booking")) as unknown as {
+    stageAppointmentCancelledEmailOrAbort: Mock;
+    stageClassExitAvailableEmails: Mock;
+    stageClassSessionEmails: Mock;
+  };
 /** The args each email stager was asked to stage, in order. */
 const exitEmails = () =>
   senders.stageClassExitAvailableEmails.mock.calls.map(([, args]) => args);
@@ -600,7 +611,7 @@ it("a relabel of a void confirmed earlier names the make-up date its window alre
 });
 
 it("refuses a make-up onto host time any other booking holds, and takes the host's atoms first", async () => {
-  const lock = (await import("../../utils/appointmentlock")) as {
+  const lock = (await import("../../utils/appointmentlock")) as unknown as {
     tryLockSlotBatch: Mock;
   };
   const inDays = (d: number) =>
@@ -626,7 +637,7 @@ it("refuses a make-up onto host time any other booking holds, and takes the host
 });
 
 it("refuses a make-up when the host's time is held by an in-flight booking", async () => {
-  const lock = (await import("../../utils/appointmentlock")) as {
+  const lock = (await import("../../utils/appointmentlock")) as unknown as {
     tryLockSlotBatch: Mock;
   };
   lock.tryLockSlotBatch.mockResolvedValueOnce({ ok: false, heldKeys: ["k"] });
@@ -643,7 +654,7 @@ it("refuses a make-up when the host's time is held by an in-flight booking", asy
 });
 
 it("locks the host the make-up is written under, not the plan's current owner", async () => {
-  const lock = (await import("../../utils/appointmentlock")) as {
+  const lock = (await import("../../utils/appointmentlock")) as unknown as {
     tryLockSlotBatch: Mock;
   };
   db.sourceProfile = "cp-source-host";

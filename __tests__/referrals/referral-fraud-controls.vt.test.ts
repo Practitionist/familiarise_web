@@ -10,7 +10,9 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/referrals/referral-notify", () => ({
-  stageReferralReward: vi.fn(async function () { return {}; }),
+  stageReferralReward: vi.fn(async function () {
+    return {};
+  }),
 }));
 vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
