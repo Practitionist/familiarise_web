@@ -233,7 +233,9 @@ describe("?review= pins a review the first page does not hold", () => {
     return view.reviews.map((r) => r.id);
   };
 
-  beforeEach(() => mockReadReview.mockReset());
+  beforeEach(() => {
+    mockReadReview.mockReset();
+  });
 
   it("puts a live older review of this product first", async () => {
     mockReadReview.mockResolvedValue(pinned);

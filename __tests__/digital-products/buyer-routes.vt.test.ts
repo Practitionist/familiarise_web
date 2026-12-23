@@ -63,6 +63,11 @@ vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => false,
 }));
 vi.mock("../../lib/rate-limit", () => ({
+  eligibilityLimiter: undefined,
+  newsletterLimiter: undefined,
+  availabilityLimiter: undefined,
+  availabilityGridLimiter: undefined,
+  orgWalletTopUpLimiter: undefined,
   searchLimiter: undefined,
   streamApiLimiter: undefined,
   streamJoinLimiter: undefined,

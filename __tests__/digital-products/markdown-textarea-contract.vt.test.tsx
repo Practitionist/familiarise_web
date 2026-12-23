@@ -66,7 +66,9 @@ function Harness({ description }: { description: string }) {
   );
 }
 
-beforeEach(() => saved.mockClear());
+beforeEach(() => {
+  saved.mockClear();
+});
 
 it("sends the selection wrapped in bold, and the route's schema accepts it", async () => {
   render(<Harness description={"Learn graphs fast.\n\n- Arrays"} />);

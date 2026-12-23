@@ -64,7 +64,7 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 
-const fetchMock = vi.fn();
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => unknown>();
 beforeEach(() => {
   mockPush.mockReset();
   fetchMock.mockReset();
@@ -93,7 +93,7 @@ function mountEditor() {
 }
 
 const requests = () =>
-  fetchMock.mock.calls.map(([url, init]: [string, RequestInit]) => ({
+  fetchMock.mock.calls.map(([url, init]) => ({
     url,
     method: init?.method,
     body: init?.body ? (JSON.parse(String(init.body)) as unknown) : null,

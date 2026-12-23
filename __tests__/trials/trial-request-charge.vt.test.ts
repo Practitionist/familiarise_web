@@ -167,7 +167,9 @@ vi.mock("../../lib/booking/lead-time", async () => {
   >("../../lib/booking/lead-time");
   return {
     ...actual,
-    assertRequestLeadFits: (...a: unknown[]) => {
+    assertRequestLeadFits: (
+      ...a: Parameters<typeof actual.assertRequestLeadFits>
+    ) => {
       mockLeadCalls.push(a);
       return actual.assertRequestLeadFits(...a);
     },
@@ -179,7 +181,7 @@ vi.mock("../../lib/booking/request-caps", async () => {
   >("../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: (...a: unknown[]) => {
+    capacityRefusal: (...a: Parameters<typeof actual.capacityRefusal>) => {
       mockCapCalls.push(a);
       return actual.capacityRefusal(...a);
     },
@@ -260,12 +262,9 @@ it("a learner past today's trial limit is told so, and when to try again: 429, n
   expect(release).toHaveBeenCalledTimes(1);
 });
 
-it("the daily limit has one mechanism: the request limiter pair is gone", () => {
-  const read = async (rel: string) =>
-    (await vi.importActual<typeof import("fs")>("fs")).readFileSync(
-      `${process.cwd()}/${rel}`,
-      "utf8",
-    );
+it("the daily limit has one mechanism: the request limiter pair is gone", async () => {
+  const { readFileSync } = await vi.importActual<typeof import("fs")>("fs");
+  const read = (rel: string) => readFileSync(`${process.cwd()}/${rel}`, "utf8");
   expect(read("app/api/trials/route.ts")).not.toContain("lib/rate-limit");
   expect(read("lib/rate-limit.ts")).not.toContain("rl:trial-request");
 });
@@ -326,8 +325,11 @@ it("a free trial is confirmed with the request: notices staged, nothing minted",
 });
 
 it("a busy consultee key answers its retryable 409, not a 500", async () => {
+  // The mock's classes take a message, unlike the real ones.
   const { ConsulteeBookingBusyError } =
-    await import("../../utils/appointmentlock");
+    (await import("../../utils/appointmentlock")) as unknown as {
+      ConsulteeBookingBusyError: new (message: string) => Error;
+    };
   lockPick.mockRejectedValueOnce(new ConsulteeBookingBusyError("busy"));
   const res = await post();
   expect(res.status).toBe(409);
@@ -340,7 +342,9 @@ it("a busy consultee key answers its retryable 409, not a 500", async () => {
 
 it("a cap lease lost before the write answers the cap's busy 409, nothing booked", async () => {
   const locks = await import("../../utils/appointmentlock");
-  locks.renewRequestCap.mockRejectedValueOnce(new locks.RequestCapBusyError());
+  vi.mocked(locks.renewRequestCap).mockRejectedValueOnce(
+    new locks.RequestCapBusyError(),
+  );
   const res = await post();
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({

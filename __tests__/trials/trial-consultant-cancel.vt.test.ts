@@ -41,17 +41,16 @@ const recordExpertStrike = vi.hoisted(() =>
     return true;
   }),
 );
-const refundCancelledTrial = await vi.hoisted(async () => {
-  const { TrialRefundOutcome } = await import("../../lib/trials/cancellation");
-  return vi.fn(
+const refundCancelledTrial = vi.hoisted(() =>
+  vi.fn(
     async (args: {
       owed: { amountPaise: number | null } | null;
     }): Promise<TrialRefundOutcome | null> =>
       args.owed
         ? { refundPct: 100, amountRefundedPaise: args.owed.amountPaise ?? 0 }
         : null,
-  );
-});
+  ),
+);
 const transitionTrial = vi.hoisted(() =>
   vi.fn(async () => {
     calls.push("cancel");
@@ -202,6 +201,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
+import { stageTrialRefundedBell } from "../../lib/trials/refund-bell";
 import type { TrialRefundOutcome } from "../../lib/trials/cancellation";
 import { readRefundQuoteChanged } from "../../lib/appointments/cancel-requote";
 import { DELETE, PATCH } from "../../app/api/trials/[trialId]/route";
@@ -311,12 +311,7 @@ describe("the expert cancels a scheduled trial", () => {
 });
 
 describe("the learner's refund bell", () => {
-  const refundedBell = async () =>
-    (
-      (await import("../../lib/trials/refund-bell")) as unknown as {
-        stageTrialRefundedBell: Mock;
-      }
-    ).stageTrialRefundedBell;
+  const refundedBell = () => stageTrialRefundedBell as unknown as Mock;
 
   it("is left to the refund itself when it settled inside the request", async () => {
     refundCancelledTrial.mockResolvedValueOnce({
