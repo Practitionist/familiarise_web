@@ -244,7 +244,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
       // Duration runs from acquisition (about 15 minutes), not from the last 30-second renewal.
       const finishArgs = delegate.updateMany.mock.calls.find(
         ([args]) => args.data.endedAt && args.where.id,
-      )[0];
+      )?.[0];
       expect(finishArgs.data.durationMs).toBeGreaterThanOrEqual(15 * 60 * 1000);
     } finally {
       vi.useRealTimers();
@@ -261,7 +261,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
     const finish = delegate.updateMany.mock.calls.find(
       ([args]) => args.data.endedAt && args.where.id,
-    )[0];
+    )?.[0];
     expect(finish.where).toEqual({ id: "exec-1", status: "RUNNING" });
     expect(finish.data.status).toBe("FAILED");
     expect(finish.data.errorLog).toHaveLength(8_000);

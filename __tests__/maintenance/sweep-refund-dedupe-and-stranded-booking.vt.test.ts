@@ -232,12 +232,9 @@ import { expireStaleRequests } from "../../scripts/appointments/expire-stale-req
 import { confirmConsultantNoShow } from "../../lib/booking/consultant-no-show";
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 
-const db = await vi.hoisted(async () => {
-  const { default: prisma } = await import("../../lib/prisma");
-  return prisma as unknown as Record<string, Record<string, Mock>> & {
-    $transaction: Mock;
-  };
-});
+const db = prisma as unknown as Record<string, Record<string, Mock>> & {
+  $transaction: Mock;
+};
 
 const HOUR = 60 * 60 * 1000;
 const hoursAgo = (h: number) => new Date(Date.now() - h * HOUR);

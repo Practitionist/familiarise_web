@@ -28,7 +28,9 @@ import {
 
 const deadlock = () => new Error("40P01: deadlock detected");
 
-beforeEach(() => mockTransaction.mockReset());
+beforeEach(() => {
+  mockTransaction.mockReset();
+});
 afterEach(() => vi.restoreAllMocks());
 
 /** A request that has only just started: every attempt has its full share. */

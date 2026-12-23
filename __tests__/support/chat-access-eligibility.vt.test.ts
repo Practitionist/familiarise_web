@@ -119,7 +119,9 @@ const webinarAppointment = {
 };
 
 describe("resolveCaseChat", () => {
-  beforeEach(() => resolveChannel.mockReset());
+  beforeEach(() => {
+    resolveChannel.mockReset();
+  });
 
   it("resolves a group channel with delivering parties (crew excluded) and both tenants", async () => {
     resolveChannel.mockResolvedValue({

@@ -9,6 +9,7 @@
  * door's own schema; one active admin can use every door.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
 const mockAuthRole = vi.hoisted(() => ({ role: "ADMIN" as string }));
 const mockFresh = vi.hoisted(() => ({ fresh: true }));
 const mockConfig = vi.hoisted(() => ({
@@ -129,7 +130,7 @@ vi.mock("../../../lib/auth-helpers", async () => {
     typeof import("../../../lib/auth/backoffice-permissions")
   >("../../../lib/auth/backoffice-permissions");
   return {
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockAuthRole.role, surface)
         ? {
             session: {

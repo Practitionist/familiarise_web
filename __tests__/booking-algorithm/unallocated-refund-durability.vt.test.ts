@@ -3,17 +3,13 @@ import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import { Prisma } from "@prisma/client";
 import type { RefundOwedOutcome } from "../../lib/payments/operations/refund-owed";
 
-const mockDrive = await vi.hoisted(async () => {
-  const { RefundOwedOutcome } =
-    await import("../../lib/payments/operations/refund-owed");
-  return vi.fn<(...args: unknown[]) => Promise<RefundOwedOutcome>>(
-    async function () {
-      return {
-        kind: "settled",
-      };
-    },
-  );
-});
+const mockDrive = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<RefundOwedOutcome>>(async function () {
+    return {
+      kind: "settled",
+    };
+  }),
+);
 const mockFlush = vi.hoisted(() =>
   vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
 );

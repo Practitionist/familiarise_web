@@ -14,17 +14,19 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
 }));
 vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
-vi.mock("../../lib/auth/step-up", () => ({
-  requireFreshSession: async () =>
-    mockState.stale
-      ? (
-          await vi.importActual<typeof import("next/server")>("next/server")
-        ).NextResponse.json(
-          { error: "Confirm it is you", code: "REAUTH_REQUIRED" },
-          { status: 403 },
-        )
-      : null,
-}));
+vi.mock("../../lib/auth/step-up", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  return {
+    requireFreshSession: () =>
+      mockState.stale
+        ? NextResponse.json(
+            { error: "Confirm it is you", code: "REAUTH_REQUIRED" },
+            { status: 403 },
+          )
+        : null,
+  };
+});
 
 let mockViewer = vi.hoisted(() => "admin_a");
 vi.mock("../../lib/auth-helpers", () => ({

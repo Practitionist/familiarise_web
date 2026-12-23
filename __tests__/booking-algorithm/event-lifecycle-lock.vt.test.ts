@@ -27,14 +27,11 @@ import {
 } from "../../utils/appointmentlock";
 import type { MockRedis } from "../../lib/redis-mock";
 
-const { client } = await vi.hoisted(async () => {
-  const { MockRedis } = await import("../../lib/redis-mock");
-  return (
-    (await import("../../lib/redis")) as unknown as {
-      __test: { client: MockRedis };
-    }
-  ).__test;
-});
+const { client } = (
+  (await import("../../lib/redis")) as unknown as {
+    __test: { client: MockRedis };
+  }
+).__test;
 const KEY = "event-checkout:WEBINAR:web-1";
 
 beforeEach(() => client.clear());

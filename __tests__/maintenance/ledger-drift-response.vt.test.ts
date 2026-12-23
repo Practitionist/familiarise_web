@@ -51,31 +51,27 @@ import {
 } from "../../scripts/reconcile/ledger-drift-response";
 import type { ReconcileReport } from "../../scripts/reconcile/reconcile-ledgers";
 
-const report = await vi.hoisted(async () => {
-  const { ReconcileReport } =
-    await import("../../scripts/reconcile/reconcile-ledgers");
-  return (findings: ReconcileReport["findings"]): ReconcileReport => ({
-    id: "rep_1",
-    runAt: new Date("2026-10-20T03:55:00Z"),
-    scope: "full",
-    isBalanced: false,
-    durationMs: 1,
-    summary: {
-      orgsChecked: 0,
-      accountsChecked: 0,
-      assignmentsChecked: 0,
-      subscriptionsChecked: 0,
-      paymentsChecked: 0,
-      payoutsChecked: 0,
-      earningsPaymentsWithoutBookingTxn: 0,
-      discrepanciesCount: findings.length,
-      baselinedCount: 0,
-      unbaselinedCount: findings.length,
-      baselineExpiredCount: 0,
-      baselineProblems: [],
-    },
-    findings,
-  });
+const report = (findings: ReconcileReport["findings"]): ReconcileReport => ({
+  id: "rep_1",
+  runAt: new Date("2026-10-20T03:55:00Z"),
+  scope: "full",
+  isBalanced: false,
+  durationMs: 1,
+  summary: {
+    orgsChecked: 0,
+    accountsChecked: 0,
+    assignmentsChecked: 0,
+    subscriptionsChecked: 0,
+    paymentsChecked: 0,
+    payoutsChecked: 0,
+    earningsPaymentsWithoutBookingTxn: 0,
+    discrepanciesCount: findings.length,
+    baselinedCount: 0,
+    unbaselinedCount: findings.length,
+    baselineExpiredCount: 0,
+    baselineProblems: [],
+  },
+  findings,
 });
 
 const walletDrift: ReconcileReport["findings"][number] = {

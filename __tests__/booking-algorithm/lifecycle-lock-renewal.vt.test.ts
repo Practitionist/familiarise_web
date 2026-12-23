@@ -96,13 +96,10 @@ import { abandonBooking } from "@/lib/booking/abandon";
 import { withdrawApproval } from "@/lib/booking/lapse-approved-request";
 import prisma from "@/lib/prisma";
 
-const db = await vi.hoisted(async () => {
-  const { default: prisma } = await import("@/lib/prisma");
-  return prisma as unknown as {
-    appointment: { findFirst: Mock; findUnique: Mock };
-    consultation: { findUnique: Mock };
-  };
-});
+const db = prisma as unknown as {
+  appointment: { findFirst: Mock; findUnique: Mock };
+  consultation: { findUnique: Mock };
+};
 
 const CONSULTATION_ROW = {
   id: "consult-1",
