@@ -33,7 +33,9 @@ vi.mock("../../../lib/novu", () => {
     {
       // Vitest refuses a read of an export the mock does not have.
       has: (_target, prop) => prop !== "then",
-      get: (_target, prop) => (prop === "__esModule" ? true : noop),
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
@@ -46,7 +48,9 @@ vi.mock("../../../lib/email", () => {
     {
       // Vitest refuses a read of an export the mock does not have.
       has: (_target, prop) => prop !== "then",
-      get: (_target, prop) => (prop === "__esModule" ? true : noop),
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });

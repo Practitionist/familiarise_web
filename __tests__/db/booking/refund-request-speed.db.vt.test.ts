@@ -13,8 +13,8 @@ import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series.vt";
 import { refundDoor } from "./harness-edges.vt";
 import { gatewayKeysForSuite } from "./harness-webhook.vt";
 
-vi.mock("razorpay", () =>
-  vi.fn().mockImplementation(function () {
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
     return {
       orders: {
         fetchPayments: async () => ({
@@ -25,7 +25,7 @@ vi.mock("razorpay", () =>
       payments: {},
     };
   }),
-);
+}));
 vi.mock("../../../lib/novu/service", async () =>
   (
     await vi.importActual<typeof import("../../fixtures/noop-module.vt")>(
