@@ -716,8 +716,6 @@ A row that keeps nothing of the replaced plan (no payment, no held session, no h
 
 A reschedule keeps the row the same way, paid or free. When the move released its only session, the new time is written on the same booking, so links from before the move still open it and its `RescheduleRequest` history stays.
 
-The reschedule branch is narrower: it deletes a row only when the release emptied it and no `Payment` points at it, with the payment guard in the delete's own WHERE.
-
 ### Per-Day Session Cap
 
 Auto-allocation also enforces a per-day session cap -- one call per day for subscriptions and two for classes -- so a week's sessions are spread across days rather than stacked onto one. The cap buckets candidate slots by local day, matching the consultant's manual-allocation guard so that automatic and manual allocation agree at timezone boundaries (#898).
