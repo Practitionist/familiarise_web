@@ -1,6 +1,7 @@
 /**
  * A cancel for the organisation is no strike and names no expert; the active expert's own
- * is and does. The learner's refund is the same for every kind of booking.
+ * is and does. The learner's refund is the same for every kind of booking, and their list
+ * names the canceller of a webinar or class as the notice does.
  */
 import "../booking/harness-cancel-route";
 jest.mock("../../../lib/email/render", () =>
@@ -9,6 +10,8 @@ jest.mock("../../../lib/email/render", () =>
 import { NextRequest } from "next/server";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
+import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
+import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "../booking/harness";
 import { shownCancelBody } from "../booking/harness-cancel-quote";
@@ -149,6 +152,14 @@ async function cancelAs(
       select: { htmlBody: true },
     }),
   ]);
+  const learner = await prisma.learnerProfile.findUniqueOrThrow({
+    where: { userId: learnerUserId },
+    select: { id: true },
+  });
+  const listed = mapConsulteeEvents(
+    await readConsulteeEvents(learner.id, { kind: "personal" }),
+    new Date(),
+  ).find((row) => row.kind === "WEBINAR" || row.kind === "CLASS");
   const bells = notifyAppointmentCancelled.mock.calls as unknown as [
     string[],
     { cancelledBy: string },
@@ -162,6 +173,7 @@ async function cancelAs(
     page: detail?.appointment.statusHistory.find(
       (edge) => edge.toStatus === "CANCELLED",
     )?.by,
+    listed: listed?.meta?.split(" by ")[1],
     bells: [...new Set(bells.map(([, payload]) => payload.cancelledBy))],
     // The learner hears it whatever their switches say.
     learnerBell: bells.find(([to]) => to.includes(learnerUserId))?.[2],
@@ -180,6 +192,7 @@ const forTheOrganisation = (booking: Booking) => ({
   refundPaise: booking.refundPaise,
   refundSide: booking.refundNamesSide && "organisation",
   page: "OTHER",
+  listed: booking.refundNamesSide ? undefined : "the platform.",
   bells: ["system"],
   learnerBell: toldAlways(booking.learnerUserId),
   email: "Familiarise",
@@ -221,6 +234,7 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
       refundPaise: booking.refundPaise,
       refundSide: booking.refundNamesSide && "consultant",
       page: "CONSULTANT",
+      listed: booking.refundNamesSide ? undefined : "the host.",
       bells: ["consultant"],
       learnerBell: toldAlways(booking.learnerUserId),
       email: "Database tier consultant",
