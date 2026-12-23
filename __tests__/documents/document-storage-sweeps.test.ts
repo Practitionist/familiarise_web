@@ -77,6 +77,7 @@ jest.mock("../../lib/prisma", () => {
     },
     planMaterial: { findMany: jest.fn() },
     profileVerificationDocument: { findMany: jest.fn() },
+    blogSubmissionFile: { findMany: jest.fn(async () => []) },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
     certification: { findMany: jest.fn(async () => []) },
     expertProfile: { findMany: jest.fn(async () => []) },

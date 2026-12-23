@@ -326,7 +326,7 @@ export async function GET() {
         role: "Service provider that handles data for us",
         legalRole: "Data Processor",
         sharedData: [
-          "Account profile, authentication records, booking history, and the files you upload: profile images and intro video, certificate and verification documents, session documents and plan materials",
+          "Account profile, authentication records, booking history, and the files you upload: profile images and intro video, certificate and verification documents, session documents, plan materials and blog articles",
         ],
         purpose: "Stores your account data and files so the service can run.",
         purposeCodes: ["PRIMARY_PROCESSING"],
@@ -474,6 +474,8 @@ export async function GET() {
           digitalProductPurchases: filesExport.digitalProductPurchases,
           digitalProductPurchasesTruncated:
             filesExport.digitalProductPurchasesTruncated,
+          blogSubmissions: filesExport.blogSubmissions,
+          blogSubmissionsTruncated: filesExport.blogSubmissionsTruncated,
           ...support,
           dpdpGrievances: grievances,
           sessionAccessLog: sessionAccessLog.rows,

@@ -119,6 +119,8 @@ jest.mock("@/lib/prisma", () => {
     expertProfile: { findUnique: jest.fn(async () => ({ id: "cp1" })) },
     expertProfileVerification: { findMany: jest.fn(async () => []) },
     profileVerificationDocument: table,
+    blogSubmission: { findMany: jest.fn(async () => []) },
+    blogSubmissionFile: { findMany: jest.fn(async () => []) },
     user: {
       findUnique: jest.fn(async () => ({
         erasedAt: mockHooks.erased ? new Date(0) : null,
