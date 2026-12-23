@@ -190,9 +190,7 @@ describe("personal + workspace nav targets resolve", () => {
         .replace(/^\/support$/, "support"),
     );
     for (const dir of helpPages) {
-      expect(existsSync(join(process.cwd(), "app", dir, "page.tsx"))).toBe(
-        true,
-      );
+      expect(resolves(`../${dir}`)).toBe(true);
     }
   });
 });
