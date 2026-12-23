@@ -15,6 +15,7 @@ import {
   MOVABLE_PLAN,
   MOVING_EXPERT,
   MOVING_LEARNER,
+  NOTICES_LEARNER,
   PAID_PLAN,
   PASSWORD,
   REQUEST_EXPERT,
@@ -126,6 +127,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     MOVING_LEARNER,
     REQUESTING_LEARNER,
     TRIAL_LEARNER,
+    NOTICES_LEARNER,
   ]) {
     const learner = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: learner.id } });

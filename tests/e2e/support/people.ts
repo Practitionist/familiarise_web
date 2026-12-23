@@ -107,3 +107,9 @@ export const TRIAL_PLAN = {
   trialDurationMinutes: 30,
   trialPricePaise: 0,
 };
+
+// Only the notification journey changes this learner's preferences.
+export const NOTICES_LEARNER = {
+  name: "Noor Notices",
+  email: "noor.notices@e2e.example.invalid",
+};
