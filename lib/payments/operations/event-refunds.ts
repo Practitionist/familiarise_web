@@ -56,6 +56,7 @@ import {
   sessionsOwedPaiseFrom,
   unsentSessionsOwedPaiseFrom,
   incidentReturnsUndeliveredPaise,
+  sessionReturnsBeyondSharePaise,
   classEndRefundPaise,
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
@@ -848,6 +849,8 @@ type ReleasedSeatArgs = {
   undeliveredPaise?: number;
   /** The door's own count of sessions delivered, given with `undeliveredPaise`; absent, the sessions ended by `releasedAt`. */
   deliveredHeld?: number;
+  /** With `undeliveredPaise`, the price of each session number it holds under its unit. */
+  sessionPrices?: ReadonlyMap<number, number>;
   /** The caller already holds the payment row `FOR UPDATE`, so the share does not lock it again. */
   paymentLocked?: true;
 };
@@ -1160,6 +1163,23 @@ function sizeReleasedSeatFrom(
   const sessionMarker = ofOtherDoors(own.marker.refundOwedKey)
     ? own.marker
     : null;
+  // A session the learner took back was not given to them, so its refund never pays for another session.
+  const sold = sessions.isClass ? storedSessionsSold(seat ?? {}) : null;
+  const beyondShare = sold
+    ? sessionReturnsBeyondSharePaise({
+        paymentId: payment.id,
+        refunds: sessionRefunds,
+        marker: sessionMarker,
+        occurrences: sessions.occurrences,
+        sessionsSold: sold,
+        unitPaise: Math.floor(
+          Number(payment.amountPaise) / Math.max(sold.length, 1),
+        ),
+        releasedAt: args.releasedAt,
+        forfeitsInProgress: args.deliveredHeld !== undefined,
+        sessionPrices: args.sessionPrices,
+      })
+    : 0;
   // An incident's refund is a separate obligation, but a session it already returned is not returned again.
   const incident = incidentReturnsUndeliveredPaise({
     paymentId: payment.id,
@@ -1167,7 +1187,7 @@ function sizeReleasedSeatFrom(
     marker: sessionMarker,
     occurrences: sessions.occurrences,
     joinedAt,
-    sessionsSold: sessions.isClass ? storedSessionsSold(seat ?? {}) : null,
+    sessionsSold: sold,
     releasedAt: args.releasedAt,
   });
   // Every door that releases a seat computes its share here.
@@ -1176,7 +1196,8 @@ function sizeReleasedSeatFrom(
     amountPaise: releasedSeatOwedPaise({
       undeliveredPaise: refundPaise,
       sessionsOwedPaise:
-        sessionsOwedPaiseFrom(payment.id, sessionRefunds, sessionMarker) +
+        sessionsOwedPaiseFrom(payment.id, sessionRefunds, sessionMarker) -
+        beyondShare +
         incident.paise,
       payment,
       // The bank's figure nets the share once, whichever door releases the seat.

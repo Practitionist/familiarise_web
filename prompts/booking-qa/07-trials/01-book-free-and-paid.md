@@ -48,6 +48,8 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 2. As a persona with no consultee profile (H2, if H2 has none): open the step, pick a time and press **Book trial**.
 3. As B4 (after TR-01): open the step again, pick a time and press **Book trial**.
 4. `GET /api/trials/check-eligibility?learnerProfileId=…&consultantProfileId=…` (record the query shape from the network panel) for B4 and B2.
+5. Open the mentorship's own page (`/explore/programs/plans/subscriptions/<id>`) signed out, then as B4.
+6. Open `/checkout/plans/trial/<id>` for a booked, an expired and a cancelled trial of the same buyer.
 
 **Expect:**
 
@@ -55,6 +57,8 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 2. A refusal naming the missing learner profile (record the toast title and text).
 3. A "Not eligible" toast with the eligibility reason "You have already requested or completed a trial with this consultant".
 4. B4 ineligible with that reason; B2 eligible.
+5. Signed out: **Book a free 30-minute trial** (or its price) under **Start mentorship**, opening the expert page on this plan's trial step. B4: no trial button, and a line saying a trial was already booked or taken.
+6. "Your trial is booked" with **View your trial**; "The payment window closed" and "This trial was cancelled" with **Check trial availability** only while the buyer could book again. No page says "Trial unavailable".
 
 **Probe further:** steps 2 and 3: does the expert page hide the trial CTA up front, or only refuse after the buyer has picked a time? The latter is a MISSED-OPPORTUNITY.
 

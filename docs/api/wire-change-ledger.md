@@ -839,7 +839,7 @@ Nothing is renamed or removed. Two keys are added to every payout row a route re
 The database, for a direct reader:
 
 - The table `ExpertEarningsReversal`, append-only: one row per change to an expert earning's `refundedSharePaise`, with `amountPaise`, `refundedTotalPaise`, `fromStatus` (`EarningStatus`), `payoutId`, `cause` and `refundId` or `disputeId`.
-- The enums `EarningReversalCause` (`REFUND`, `CREDIT_RETURN`, `CHARGEBACK`) and `GatewayPayoutStatus`.
+- The enums `EarningReversalCause` (`REFUND`, `CREDIT_RETURN`, `CHARGEBACK`, `GOODWILL_COVERED`) and `GatewayPayoutStatus`.
 - On `ExpertPayout` and `OrganizationPayout`, the columns `gatewayStatus` and `gatewayStatusAt`.
 - The migrations are `20261214100000_expert_earnings_reversal` and `20261214100100_gateway_payout_status`; they only add.
 

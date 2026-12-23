@@ -99,7 +99,9 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
       "app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pay/route.ts#POST",
       "app/api/organizations/[orgId]/consent/route.ts#DELETE",
       "app/api/organizations/[orgId]/data-exports/route.ts#POST",
+      "app/api/organizations/[orgId]/invitations/[invitationId]/resend/route.ts#POST",
       "app/api/organizations/[orgId]/invitations/route.ts#POST",
+      "app/api/organizations/[orgId]/invitations/send-unsent/route.ts#POST",
       "app/api/organizations/[orgId]/members/bulk-import/route.ts#POST",
       "app/api/organizations/[orgId]/members/leave/route.ts#POST",
       // A payee freezing its own payouts is protective; a suspended org must still reach it.

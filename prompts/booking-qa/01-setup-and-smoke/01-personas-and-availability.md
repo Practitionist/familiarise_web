@@ -160,7 +160,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 - Record this as **DOC-DRIFT** against `_shared/personas-and-fixtures.md` F-AV4 and tell the coordinator the fixture now reads "custom, D…D+5, 10:15–12:15 NPT".
 - Does the editor itself warn before save that Kathmandu can't hold weekly hours, or only after the round trip? A pre-save hint is a MISSED-OPPORTUNITY if absent.
 - The custom calendar's dates are plain dates in the schedule's zone, not the browser's. With the browser in a zone behind UTC, check the date labels, the month shown and which day reads "in the past" follow Kathmandu, not the browser.
-- "N date(s) configured" copy: note the "(s)".
+- The date list follows the calendar's month ("Showing 16 of 48 dates."), with **Show all 48 dates**; **Save changes** stays pinned at the bottom.
 
 ## S-06 — Availability editor refusals worth knowing before anything else
 

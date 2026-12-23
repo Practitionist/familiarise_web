@@ -105,6 +105,19 @@ export function ownSeatStatusOf(
   return appointment?.participants?.[0]?.status ?? null;
 }
 
+/** The session numbers the viewer's own class seat was sold, on the same read. */
+export function ownSessionsSoldOf(
+  appointment:
+    | {
+        id: string;
+        participants?: ReadonlyArray<{ sessionsSold?: readonly number[] }>;
+      }
+    | null
+    | undefined,
+): readonly number[] {
+  return appointment?.participants?.[0]?.sessionsSold ?? [];
+}
+
 /** The viewer's seat no longer holds a place: given back, or held on a payment whose window closed. */
 export function seatLapsedOrReleased(
   vm: {

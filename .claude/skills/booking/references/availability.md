@@ -331,19 +331,27 @@ plans.
 **A draft's placed sessions hold time.** `buildOccupiedAppointmentFilter` has a
 second arm for a webinar and a class: status `DRAFT` with at least one session
 that is confirmed (`isTentative: false`) and passes `OCCUPYING_OCCURRENCE_WHERE`.
-Those are the rows the allocator writes for a draft and the rows
+Those are the rows the allocator and the plan editor write for a draft and the rows
 `occurrence_no_confirmed_overlap` already arbitrates, so every reader of the
 shared definition sees what the database enforces: the grid, the pre-save
 check, the auto search, checkout and capture, the trial and reschedule pickers,
 the co-host checks and the reconcile's double-booking scan. An accepted
 co-host is busy too, through `buildCohostCommitmentFilter`, which rides the same
-status scoping. A draft whose sessions are all tentative (the editor writes them
-so when a draft is saved with a start date, unchecked, and publishing re-checks
-them) holds nothing. The arm qualifies the appointment, not each row: a draft
+status scoping. The editor checks a draft's times before it writes them, as
+publishing does (`assertEditorTimesFree` in `lib/booking/editor-event-times.ts`):
+the host and every accepted co-host free, and each co-host's published hours
+covering the time. A refusal names the time and who is busy and saves nothing. A
+new date re-places a draft's sessions and a cleared one frees them, on the same
+booking row; a booking with a payment or a seat is never touched, and neither is
+an event another tab published since the save read it (`assertStillDraft`, re-read
+under the event lock, 409 `ILLEGAL_TRANSITION`). Only a draft
+saved before that rule has tentative sessions; they hold nothing until its time
+is changed or it is published, which checks and confirms them. The arm qualifies the appointment, not each row: a draft
 holding both confirmed and tentative live sessions would have both counted by
 the readers that then list its sessions with `OCCUPYING_OCCURRENCE_WHERE`; no
-writer produces that mix (the allocator's first save over an editor-saved draft
-is a re-plan that deletes the tentative rows). The draft never blocks itself:
+writer produces that mix. A draft holds time and runs nothing: a job that
+reminds about, judges, voids or cancels sessions reads through `NOT_DRAFT_EVENT`
+(`__tests__/booking/draft-event-runs-nothing.vt.test.ts`). The draft never blocks itself:
 a re-plan and a publish leave out the event's own appointment
 (`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
 sessions are busy to its next pick, as they must be. The weekly pattern form's
@@ -807,6 +815,11 @@ stores the selected type only, and the unselected type's note says so.
   picked them and the save was refused by the overlap constraint as "just
   booked", on every retry; a co-host of the draft saw nothing at all. A draft
   now occupies through its confirmed sessions (§5).
+- **A draft's times typed in the editor, unchecked and tentative.** The editor
+  wrote them without asking any calendar, so a draft could sit on a sold booking
+  or be sold over, and the host learned of it at publish; a new date moved the
+  class's period and left its sessions behind. The editor now holds them as
+  Timings does. Never write a draft's sessions tentative.
 - **Every hold painted "Booked", and one grid for every viewer.** A hold and an
   uncovered session read as an ordinary booking, and a learner saw each
   not-pickable reason as its own state. See the host-only flags (§4) and the

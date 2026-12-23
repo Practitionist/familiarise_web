@@ -9,6 +9,8 @@ import {
   getPlanBuyBlockedFor,
   getSubscriptionPlanDetail,
 } from "@/lib/data/plan-details";
+import prisma from "@/lib/prisma";
+import { trialOfferFor } from "@/lib/trials/plan-offer";
 import { SubscriptionDetails } from "./components/SubscriptionDetails";
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
@@ -67,15 +69,19 @@ export default async function SubscriptionDetailsPage({
   }
 
   // Read per request (the page is dynamic), so the flag is never stale.
-  const fullyBooked = await getPlanBuyBlockedFor(
-    plan.expertProfileId,
-    session?.user?.id ?? null,
-  );
+  const [fullyBooked, trialOffer] = await Promise.all([
+    getPlanBuyBlockedFor(plan.expertProfileId, session?.user?.id ?? null),
+    trialOfferFor(prisma, plan, session?.user ?? null),
+  ]);
 
   return (
     <>
       <PlanBreadcrumb plan={plan} />
-      <SubscriptionDetails plan={plan} fullyBooked={fullyBooked} />
+      <SubscriptionDetails
+        plan={plan}
+        fullyBooked={fullyBooked}
+        trialOffer={trialOffer}
+      />
     </>
   );
 }

@@ -100,7 +100,8 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
-import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
+import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { classSeriesMovable } from "@/lib/appointments/class-series-move";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -108,6 +109,7 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
+import { useClassSessionMoves } from "./ClassSessionMove";
 import {
   storedSessionNumbers,
   makeUpOf,
@@ -438,6 +440,16 @@ export function AppointmentDetailClient({
     unitLabel: null,
     onChanged: refreshDetail,
   });
+  const moveActions = useClassSessionMoves({
+    appointmentId,
+    classId: detail?.appointment.classId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
+    sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
+    role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    onChanged: refreshDetail,
+  });
   // A class names each session by its stored number; other kinds are numbered by date.
   const classSessions = detail?.appointment.class
     ? detail.appointment.occurrences
@@ -587,7 +599,11 @@ export function AppointmentDetailClient({
   const overflow = adapter
     .overflowItems(vm)
     .filter(
-      (item) => item.key !== "reschedule-proposal" && item.key !== "report",
+      (item) =>
+        item.key !== "reschedule-proposal" &&
+        item.key !== "report" &&
+        // This page has the move itself.
+        item.key !== SERIES_MOVE_KEY,
     )
     .filter(
       (item) => item.key !== "cancel" || postApproval || role === "consultee",
@@ -926,10 +942,7 @@ export function AppointmentDetailClient({
   const seriesMove =
     role === "consultant" &&
     classControls &&
-    vm.bucket !== "past" &&
-    vm.kind === "CLASS" &&
-    (vm.raw.liveSeats ?? 0) > 0 &&
-    rescheduleReleasable(detail.appointment.occurrences, now) &&
+    classSeriesMovable(vm, detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
@@ -1036,15 +1049,23 @@ export function AppointmentDetailClient({
           heldRowLabel={presentation.sessionRowLabel}
           rowActions={(session): SessionRowAction[] => [
             ...(classControls
-              ? classActions.rowActions(session.occurrenceId)
+              ? [
+                  ...moveActions.rowActions(session.occurrenceId),
+                  ...classActions.rowActions(session.occurrenceId),
+                ]
               : []),
             ...returnActions.rowActions(session.occurrenceId),
             ...dropActions.rowActions(session.occurrenceId),
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
-          footnote={returnActions.footnote ?? dropActions.footnote}
+          footnote={
+            moveActions.problem ??
+            returnActions.footnote ??
+            dropActions.footnote
+          }
           cancelledNote={classCancelledNote}
+          sessionNote={(session) => moveActions.rowNote(session.occurrenceId)}
           storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
@@ -1722,6 +1743,7 @@ export function AppointmentDetailClient({
       {adapter.renderDialogs()}
       {moveControl.dialog}
       {classActions.dialog}
+      {moveActions.dialog}
       {returnActions.dialog}
       {dropActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />

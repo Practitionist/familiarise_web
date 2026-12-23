@@ -19,7 +19,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Expect:**
 
-- Menu: no **Timings** (record what is there).
+- Menu: no **Timings** (record what is there). While a session is at least 24 hours away it has **Move upcoming sessions**, above **Cancel booking**, and it opens the class's detail page.
 - Detail page: no **Timings** either; **Move upcoming sessions** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Timings** and no **Move upcoming sessions**; either page showing both is a **BUG** (P2).
 - API: 409 `errorCode: "USE_RETIME"`, "This class already has 2 booked seats, so its times can't be re-planned. Use \"Move upcoming sessions\" to move it: attendees are told and may leave with a full refund." No change (R-03).
 
@@ -186,3 +186,51 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 **Steps:** `[two-browser]` as H2 start a series move while B1 checks out a seat; let both finish.
 
 **Expect:** both succeed; B1's seat lists the new times; B1 has no free leave if their seat was created after `movedAt`. Depth in 09 (`CC-`).
+
+## CL-50b — The host moves one session of a sold class
+
+**Docs under test:** `docs/decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md`; `lib/booking/class-session-move.ts`.
+
+**Setup:** `qa-CL-38` with B1 and B2 seated and one free seat (B3, 100 % code); H3 an accepted co-host. Note session 3's id, room and time.
+
+**Steps:**
+
+1. As H2, open the class. On session 3's row choose **Move this session**. Pick a time and read the box before saving. Save.
+2. Open session 3's menu again. Then the menu of a session under 24 hours away, and of a make-up.
+3. Open the picker for session 4 and look for a time outside H2's hours, a time H3 has not published, the time of session 5, and a day that already holds two sessions.
+4. Send the first POST again by hand, once with the same `Idempotency-Key` and once without. Then POST two sessions of which one is outside H3's hours.
+5. As ST and as H3, POST the same body.
+
+**Expect:**
+
+- Step 1: the picker offers only times at least 24 hours away. The box shows old → new, that the other sessions stay, and that learners may take this session's share back. After saving, only session 3 changed: same id, number and room, `movedAt` still null, `hostCancelledAt` null, no change to `retimeDeadlineAt`. One history row reads "Host moved this session from …".
+- B1, B2 and B3 each get one bell and one email with the old and new time and a link. B1 and B2 read that the share may be taken back until the session starts; B3 does not. A buyer whose payment is already refunded in full, or under an open bank dispute, gets the notice without that sentence. Nobody reads "Leave with a full refund".
+- Block `GET …/move-sessions` in the browser and reload, as H2 and as B1: a message with **Try again** shows, H2's **Move this session** is greyed, and both come back after the retry.
+- Step 2: the action is greyed with its reason: already moved once, starts in less than 24 hours, a make-up can't be moved. **Cancel this session** still works.
+- Step 3: the first is not listed, the second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
+- Step 4: both repeats answer 200 with the first answer and send nothing. The pair answers 409 `COHOST_OUTSIDE_HOURS` and moves neither.
+- Step 5: 403.
+
+**Probe further:** on a class nobody has bought there is no such action, and the POST answers 409 `USE_TIMINGS`.
+
+## CL-50c — A learner gives a moved session up
+
+**Setup:** after CL-50b. B1 paid ₹8,000 for eight sessions.
+
+**Steps:**
+
+1. As B1, open the class and read session 3's row. Choose **Can't make it? Get ₹1,000 back**, read the dialog, confirm.
+2. Reload. POST the same body to `…/occurrences/[session 3]/give-up` again, then with `amountPaise: 90000` as B2.
+3. As H2, cancel session 3. Owner-approved: set its `hostCancelledAt` 15 days back and run `settle-cancelled-sessions`.
+4. On a copy of the class, skip step 3: let session 3 be held without B1, then cancel the series as H2.
+5. As a learner who bought after the move, and as B3 (free seat), open the class.
+
+**Expect:**
+
+- Step 1: the row shows "Moved from" with the old time. One `Refund` of ₹1,000 keyed `occ:<session 3>:pay:<B1 payment>`; B1 keeps the seat. **Leave class** still quotes the normal ladder.
+- Step 2: the row reads that ₹1,000 was returned and offers nothing. The repeat answers the same refund. B2's answers 409 `MOVED_SHARE_CHANGED`.
+- Step 3: B1 gets nothing more for session 3; B2 gets one unit.
+- Step 4: B1's total is the ₹1,000 plus ₹1,000 for each session not held. A second ₹1,000 for session 3, or the first taken off the others, is a **BUG** (P1).
+- Step 5: the late buyer sees no old time and no offer. B3 sees the old time and no offer.
+
+**A credit seat:** the button names the session's credit. One `partial-credit:<payment>` item for a person, still one after a repeat and after step 3.

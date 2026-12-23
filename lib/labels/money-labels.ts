@@ -132,6 +132,7 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   WALLET: "Organisation wallet",
   PLATFORM_FEE: "Platform fee",
   PLATFORM_PROMO: "Platform promotions",
+  PLATFORM_GOODWILL: "Goodwill refunds",
   REFERRAL_CREDIT_LIABILITY: "Referral credit owed",
   DISCOUNT: "Discounts",
   EXPERT_PAYABLE: "Owed to expert",

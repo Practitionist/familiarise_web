@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import {
   buildScheduleModel,
@@ -18,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { useSession } from "@/lib/auth-client";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
+import { WAITLIST_RETURN_PARAM } from "@/lib/booking/interest/waitlist-return";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 import type { BatchCard } from "@/lib/booking/batch-cards";
 import {
@@ -231,8 +234,28 @@ function BatchPanel({
     ? checkoutUrl
     : `/auth/signin?callbackUrl=${encodeURIComponent(checkoutUrl)}`;
   const sessions = buildSessionsFromAppointment(batch.appointment);
+  // Back from signing in to this batch's waitlist: show the batch, not the page's top.
+  const returned =
+    useSearchParams()?.get(WAITLIST_RETURN_PARAM) === card.classId;
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (returned) panelRef.current?.scrollIntoView({ block: "center" });
+  }, [returned]);
+  const seatOpened =
+    returned && !!userId && !enrolled && !waiting && card.canEnrol;
   return (
-    <div className="space-y-4 rounded-2xl border border-border/80 p-5">
+    <div
+      ref={panelRef}
+      className={cn(
+        "space-y-4 rounded-2xl border border-border/80 p-5",
+        returned && "border-foreground/40",
+      )}
+    >
+      {seatOpened && (
+        <p role="status" className="text-sm font-medium text-foreground">
+          A seat is open in this batch now. You can enrol instead of waiting.
+        </p>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h3 className="font-medium text-foreground">{card.label}</h3>

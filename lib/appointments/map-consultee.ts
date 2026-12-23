@@ -27,7 +27,12 @@ import {
   liveOccurrences,
   occurrencesOfAppointment,
 } from "./occurrences";
-import { isReleasedSeat, normalizeStatus, ownSeatStatusOf } from "./status";
+import {
+  isReleasedSeat,
+  normalizeStatus,
+  ownSeatStatusOf,
+  ownSessionsSoldOf,
+} from "./status";
 import { bookingStatus } from "./booking-status";
 import {
   bucketFactsOf,
@@ -37,6 +42,7 @@ import {
   trialHoldFacts,
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
+import { seatProgress } from "./class-progress";
 import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import {
@@ -333,7 +339,13 @@ function mapClass(c: TConsulteeClass, now: Date, zone?: string): AppointmentVM {
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: groupProgress(occurrences, now),
+    group:
+      seatProgress(
+        ownSessionsSoldOf(target),
+        target?.occurrences ?? [],
+        liveOccurrences(occurrences),
+        now,
+      ) ?? groupProgress(occurrences, now),
     meta: null,
     organizationId: target?.organizationId ?? null,
     pendingPaymentUrl: null,

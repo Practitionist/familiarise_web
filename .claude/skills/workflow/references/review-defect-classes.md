@@ -88,7 +88,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** After an export, a send or a batch, the rows are marked done with the same broad predicate the work read earlier, so a row that started matching between the read and the mark is marked though the work never covered it.
 
-**Where it bites now.** `runGstOutwardRegisterExport` in `jobs/compliance/gst-outward-register-export.ts` stamps `gstr1ExportedAt` only on the ids `collectRows` read for the uploaded file, so a credit note issued in the period while the file uploaded stays unstamped.
+**Where it bites now.** `runGstOutwardRegisterExport` in `jobs/compliance/gst-outward-register-export.ts` stamps `gstr1ExportedAt` only on the ids `collectRows` read for the uploaded file, so a credit note issued in the period while the file uploaded stays unstamped. When a person marks the work done days later, the ids have to be stored with it: the TDS return export writes, after its CSV, one list that names the CSV and the ids in it (`tdsReturnCoverageSchema`), the download follows that list, and recording the filing in `app/api/admin/tds/route.ts` marks those ids and names the export it is for.
 
 **How to look for it.** For each `updateMany` the diff adds after a read-then-act sequence, compare its `where` with the read's: a period window, a status set or a "not yet marked" filter alone is the defect; `id: { in: <ids the work used> }` is the fix. A test should create a matching row between the read and the mark.
 

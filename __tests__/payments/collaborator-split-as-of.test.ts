@@ -101,6 +101,7 @@ function seatPayment(over: Row = {}): Row {
     amountPaise: SEAT,
     originalAmountPaise: SEAT,
     taxAmountPaise: 0,
+    goodwillCoveredPaise: 0,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     isMockPayment: false,

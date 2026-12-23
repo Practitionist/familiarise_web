@@ -315,6 +315,38 @@ it("a DRAFT plan is refused for a new sale with PLAN_NOT_PUBLISHED", async () =>
   expect(createPaymentIntent).not.toHaveBeenCalled();
 });
 
+it.each(["WEBINAR", "CLASS"] as const)(
+  "a DRAFT %s on a published plan is refused before any order",
+  async (appointmentType) => {
+    const event = {
+      id: "event-1",
+      status: "DRAFT",
+      webinarPlan: publishedPlan,
+      classPlan: publishedPlan,
+      appointment: { id: "appt-1", occurrences: [], participants: [] },
+    };
+    resetDouble({
+      "user.findUnique": () => buyerRow(),
+      "webinar.findUnique": () => event,
+      "class.findUnique": () => event,
+      "webinarPlan.findUnique": eventPlanLookup,
+      "classPlan.findUnique": eventPlanLookup,
+    });
+    const error = await refusal(
+      buildCheckoutInput({
+        appointmentType,
+        eventId: "event-1",
+        ...(appointmentType === "CLASS" ? { classSessionsShown: [1] } : {}),
+      }),
+    );
+    expect(error).toMatchObject({
+      httpStatus: 409,
+      code: "PLAN_NOT_PUBLISHED",
+    });
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  },
+);
+
 it("org-funded checkout refuses a non-ACTIVE membership with a typed 403", async () => {
   resetDouble({
     "user.findUnique": () => buyerRow(),

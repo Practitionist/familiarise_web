@@ -16,6 +16,7 @@ const mockGlobalFindMany = jest.fn();
 
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
   ...jest
     .requireActual("../fixtures/bulk-staging")
@@ -164,7 +165,7 @@ it("sendOrgWalletLowEmail delivers once when one of two roster members opted out
   expect(mockDeliver).toHaveBeenCalledWith(
     expect.objectContaining({ to: "owner_1@example.com" }),
     "ORG_WALLET_LOW",
-    { entityRef: "org:org_1", budgetMs: 10_000 },
+    expect.objectContaining({ entityRef: "org:org_1", budgetMs: 10_000 }),
   );
 });
 

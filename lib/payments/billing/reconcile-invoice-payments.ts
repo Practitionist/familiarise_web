@@ -229,6 +229,7 @@ async function reconcileOrgInvoicePaymentsUnlocked(
                 gatewayPaymentId: holding.paymentId,
                 gatewayOrderId: invoice.providerPaymentOrderId,
                 capturedPaise: holding.amountPaise,
+                captureTime: { kind: "payment_started", at: holding.startedAt },
                 notesOrganizationId: invoice.organizationId,
               });
               if (result.kind === "PAID") {

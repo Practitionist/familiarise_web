@@ -232,6 +232,7 @@ export const campaignListSchema = z.object({
       queued: z.number(),
       sent: z.number(),
       failed: z.number(),
+      unconfirmed: z.number(),
       skipped: z.array(z.object({ reason: z.string(), count: z.number() })),
     }),
   ),

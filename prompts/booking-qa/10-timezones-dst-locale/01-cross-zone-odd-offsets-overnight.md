@@ -302,7 +302,7 @@ WHERE s.id = :sid AND o."deletedAt" IS NULL ORDER BY 1;
 - Step 4: refused, typed availability code, no `Payment`.
 - H3's grid draws the step-2 session as one block across the midnight line; the tray splits chips per local day if the grid does that (record).
 
-**Probe further:** which day does H3's Home "today" list it under on Friday night? Which day does the per-day cap count for a plan session that starts 23:30? (Expect the start day.) The end-time labels carry the day they fall on: "11:30 PM – 12:30 AM (Sat 21 Nov)" on the appointments row, its drawer, the booking page, the proposal card and checkout, "11:30 pm – 12:30 am (Sat 21 Nov)" in the tray. An overnight range without its end day is a **BUG** (P2).
+**Probe further:** which day does H3's Home "today" list it under on Friday night? Which day does the per-day cap count for a plan session that starts 23:30? (Expect the start day.) The end-time labels carry the day they fall on: "11:30 PM – 12:30 AM (Sat 21 Nov)" on the Next up card, the appointments row, its drawer, the booking page, the proposal card and checkout, "11:30 pm – 12:30 am (Sat 21 Nov)" in the tray. An overnight range without its end day is a **BUG** (P2).
 
 ## TZ-17 — Sunday for one party, Monday for the other: "today" and "tomorrow"
 

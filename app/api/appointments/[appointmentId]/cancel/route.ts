@@ -67,7 +67,11 @@ import {
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
 import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
-import { lockPlanPayments } from "@/lib/booking/plan-advances";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
+import {
+  coverWithGoodwill,
+  owedWithoutGoodwillPaise,
+} from "@/lib/payments/operations/goodwill-cost";
 import {
   CANCELLED_FOR_ORGANISATION,
   recordActForOrg,
@@ -999,7 +1003,7 @@ export async function POST(
               // a paid booking with no refund.
               const observedStatus = await readRequestStatus(tx, appointment);
               if (appointment.mentorship)
-                await lockPlanPayments(tx, appointmentId);
+                await lockBookingPayments(tx, appointmentId);
               // #1695 — the quote's inputs (the next live session, the SUCCEEDED
               // payment and its refundable balance, the frozen policy) are read
               // under the lock, before the CAS terminalises the slots, on the
@@ -1224,6 +1228,19 @@ export async function POST(
                   paymentId: paidPayment.id,
                   outageVoidIds: bookingCtx?.outageVoidIds ?? [],
                   quote: quoteInput,
+                });
+              }
+              if (appointment.mentorship && quoteInput && paidPayment) {
+                await coverWithGoodwill(tx, {
+                  paymentId: paidPayment.id,
+                  owedPaise: owedWithoutGoodwillPaise(quoteInput, {
+                    goodwillPaise: paidPayment.goodwillPaise,
+                    removedShortPaise: bookingCtx?.removedShortPaise ?? 0,
+                  }),
+                  sendsPaise: quote?.refundPaise ?? 0,
+                  goodwillPaise: paidPayment.goodwillPaise,
+                  key: `cancel:${appointmentId}`,
+                  reason: "plan cancelled",
                 });
               }
               // Only the door that owns the marker drives it; a payment already

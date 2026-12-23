@@ -27,6 +27,11 @@ jest.mock("../../lib/enterprise/system-events", () => {
     recordSystemErrorSafe: recordSystemError,
   };
 });
+const queueCreditSession = jest.fn();
+jest.mock("../../lib/booking/credit-session-item", () => ({
+  queueCreditSessionTx: async (_tx: unknown, args: unknown) =>
+    queueCreditSession(args),
+}));
 jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
 jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: jest.fn(),
@@ -56,6 +61,7 @@ const mockOrder = { current: CARD_ORDER };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $transaction: async (run: (tx: unknown) => unknown) => run({}),
     appointmentOccurrence: {
       findFirst: async (args: { where: { startsAt?: { gt: Date } } }) => {
         const session = {
@@ -146,10 +152,10 @@ describe("a seat with no money in its session", () => {
       amountRefundedPaise: 0,
       rail: "CREDITS",
     });
-    expect(recordSystemError).toHaveBeenCalledTimes(1);
-    expect(recordSystemError.mock.calls[0][0]).toMatchObject({
-      category: "PAYMENT",
-    });
+    expect(queueCreditSession).toHaveBeenCalledWith(
+      expect.objectContaining({ occurrenceId: "occ-src", ordinal: 3 }),
+    );
+    expect(recordSystemError).not.toHaveBeenCalled();
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 });
