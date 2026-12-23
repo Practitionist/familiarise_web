@@ -503,8 +503,10 @@ jobs:
 
       - uses: ./.github/actions/setup-app
 
+      # No `--with-deps`: the runner image ships Chrome, so its libraries are there, and the
+      # package mirror can take minutes.
       - name: Install the browser
-        run: node_modules/.bin/playwright install --with-deps --only-shell chromium
+        run: node_modules/.bin/playwright install --only-shell chromium
 
       - name: Restore Next.js build cache
         uses: actions/cache@v6
