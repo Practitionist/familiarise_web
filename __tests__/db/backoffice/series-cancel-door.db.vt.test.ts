@@ -3,6 +3,7 @@
  * booking cancels it for everyone, each seat is paid what the dialog showed, and one audit row carries the
  * refunds. Closed money doors refuse it before anything is written.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedUser } from "../seed";
@@ -11,35 +12,56 @@ import {
   CLASS_UNDER_WAY as SHAPE,
   seatClassBuyer,
   seedClassUnderWay,
-} from "../booking/harness-class-series";
+} from "../booking/harness-class-series.vt";
 import { previewedCancel } from "../booking/harness-cancel-quote";
-import { opsAdmin } from "../booking/harness-edges";
+import { opsAdmin } from "../booking/harness-edges.vt";
 import {
   refundedPaise,
   refundOnRowsEachTest,
-} from "../booking/harness-refunds";
-import { sessionUser } from "../booking/harness-session";
+} from "../booking/harness-refunds.vt";
+import { sessionUser } from "../booking/harness-session.vt";
 import { readBookingOps } from "../../../lib/backoffice/booking-ops-read";
 import { readClassSeries } from "../../../lib/backoffice/class-series-read";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../booking/harness-session").authAsSessionUser(),
-  requireBackofficeSurface: jest
-    .requireActual("../booking/harness-edges")
-    .opsAdminAuthMock().requireBackofficeSurface,
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("../booking/harness-session.vt")>(
+      "../booking/harness-session.vt",
+    )
+  ).authAsSessionUser()),
+  requireBackofficeSurface: async () => ({
+    session: {
+      user: { id: opsAdmin.id, role: opsAdmin.role },
+      session: { createdAt: new Date() },
+    },
+  }),
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-session").rateLimitOff(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-session.vt")>(
+      "../booking/harness-session.vt",
+    )
+  ).rateLimitOff(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module.vt")>(
+      "../../fixtures/noop-module.vt",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module.vt")>(
+      "../../fixtures/noop-module.vt",
+    )
+  ).noopModule(),
 );
-const mockMaintenance = { phase: "OFF" };
-jest.mock("../../../lib/maintenance-edge", () => ({
-  ...jest.requireActual("../../../lib/maintenance-edge"),
+const mockMaintenance = vi.hoisted(() => ({ phase: "OFF" }));
+vi.mock("../../../lib/maintenance-edge", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/maintenance-edge")>(
+    "../../../lib/maintenance-edge",
+  )),
   getMaintenanceState: async () => mockMaintenance,
 }));
 
