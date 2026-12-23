@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
+  reportSentryMessage: undefined,
 }));
 vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (fn: () => unknown) => fn(),
@@ -45,16 +46,14 @@ vi.mock("../../utils/appointmentlock", () => {
     readonly code = "APPOINTMENT_BUSY";
     readonly httpStatus = 409;
   }
+  const withAppointmentLock = vi.fn(
+    async (_id: string, fn: () => Promise<unknown>) => fn(),
+  );
   return {
     __esModule: true,
     // A door takes its tiers through this; it hands back the double below.
-    requestLockTiers: async () => ({
-      withAppointmentLock: (await import("../../utils/appointmentlock"))
-        .withAppointmentLock,
-    }),
-    withAppointmentLock: vi.fn(
-      async (_id: string, fn: () => Promise<unknown>) => fn(),
-    ),
+    requestLockTiers: () => ({ withAppointmentLock }),
+    withAppointmentLock,
     renewAppointmentLock: vi.fn(async () => undefined),
     BookingLockUnavailableError: class extends Error {},
     AppointmentBusyError,

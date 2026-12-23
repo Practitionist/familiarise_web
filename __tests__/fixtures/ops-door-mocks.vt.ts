@@ -24,7 +24,7 @@ export function moneyBudgetModule(): object {
 }
 
 /** `lib/backoffice/refund-eligibility`: every door is open; eligibility has its own suite on real rows. */
-export async function openRefundDoorModule(): object {
+export async function openRefundDoorModule(): Promise<object> {
   const { assertTopUpOfPayment } = (await vi.importActual<
     typeof import("../../lib/backoffice/refund-eligibility")
   >(

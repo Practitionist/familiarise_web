@@ -56,7 +56,7 @@ const create = vi.hoisted(() =>
 );
 /** The refund row a key or id lookup finds: by default only the owed refund it settled by hand. */
 const mockRefundRow = vi.hoisted(() =>
-  vi.fn(async function (_a: unknown) {
+  vi.fn(async function (_a: unknown): Promise<Record<string, unknown> | null> {
     return {
       metadata: {
         settledOwed: {

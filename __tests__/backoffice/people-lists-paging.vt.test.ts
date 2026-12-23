@@ -341,7 +341,9 @@ type FindArgs = {
   orderBy?: unknown;
 };
 
-beforeEach(() => mockFindMany.mockClear());
+beforeEach(() => {
+  mockFindMany.mockClear();
+});
 
 describe.each(cases)("$name", (c) => {
   it("reads page 1 for a bad page, clamps the page size and ends its order on id", async () => {

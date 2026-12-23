@@ -67,7 +67,9 @@ beforeAll(() => {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
 });
-beforeEach(() => mockFetch.mockReset());
+beforeEach(() => {
+  mockFetch.mockReset();
+});
 afterEach(cleanup);
 
 it("shows a skeleton, not an empty card, until the settings load", async () => {

@@ -16,17 +16,18 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
-  () => ({
-    useBackofficeCapability: () => ({
-      basePath: "/dashboard/admin",
-      can: async (surface: BackofficeSurface) =>
-        (
-          await vi.importActual<
-            typeof import("@/lib/auth/backoffice-permissions")
-          >("@/lib/auth/backoffice-permissions")
-        ).hasBackofficePermission(mockRole, surface),
-    }),
-  }),
+  async () => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("@/lib/auth/backoffice-permissions")
+    >("@/lib/auth/backoffice-permissions");
+    return {
+      useBackofficeCapability: () => ({
+        basePath: "/dashboard/admin",
+        can: (surface: BackofficeSurface) =>
+          hasBackofficePermission(mockRole, surface),
+      }),
+    };
+  },
 );
 vi.mock("@/components/dashboard/backoffice/pricing/FeeScheduleTab", () => ({
   FeeScheduleTab: () => <p>fee schedule body</p>,

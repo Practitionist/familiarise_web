@@ -36,7 +36,7 @@ it.each([
   ["", null],
   ["50.01", null],
   ["-1", null],
-])("reads the fee %j%% as %j basis points", (raw, expected) => {
+])('reads the fee "$0"% as $1 basis points', (raw, expected) => {
   expect(parseFeePercent(raw)).toBe(expected);
 });
 
