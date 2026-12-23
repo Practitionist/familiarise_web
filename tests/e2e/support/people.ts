@@ -76,3 +76,15 @@ export const DECLINED_PLAN = {
   pricePaise: 0,
   durationInHours: 0.5,
 };
+
+/** Signs up during the journey, so the fixture never writes this account. */
+export const NEW_SIGN_UP = {
+  name: "Nisha Newcomer",
+  email: "nisha.newcomer@e2e.example.invalid",
+};
+
+/** Verified but never onboarded: the account a correct emailed code leaves behind. */
+export const UNONBOARDED_LEARNER = {
+  name: "Omar Onboarding",
+  email: "omar.onboarding@e2e.example.invalid",
+};

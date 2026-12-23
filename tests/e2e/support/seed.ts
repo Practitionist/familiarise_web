@@ -19,13 +19,15 @@ import {
   PASSWORD,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
+  UNONBOARDED_LEARNER,
 } from "./people";
 
-/** A signed-up, verified, onboarded account with a password and the consents sign-up records. */
+/** A verified account with a password and the consents sign-up records, onboarded unless told otherwise. */
 async function person(
   db: PrismaClient,
   { name, email }: { name: string; email: string },
   passwordHash: string,
+  { onboarded = true }: { onboarded?: boolean } = {},
 ) {
   const now = new Date();
   const user = await db.user.create({
@@ -33,11 +35,13 @@ async function person(
       name,
       email,
       emailVerified: true,
-      onboardingCompleted: true,
-      timezone: "Asia/Kolkata",
-      termsAcceptedAt: now,
-      privacyAcceptedAt: now,
-      adultConfirmedAt: now,
+      ...(onboarded && {
+        onboardingCompleted: true,
+        timezone: "Asia/Kolkata",
+        termsAcceptedAt: now,
+        privacyAcceptedAt: now,
+        adultConfirmedAt: now,
+      }),
     },
   });
   await db.account.create({
@@ -112,6 +116,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     const learner = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: learner.id } });
   }
+  await person(db, UNONBOARDED_LEARNER, passwordHash, { onboarded: false });
 
   const domain = await db.expertiseDomain.create({ data: { name: "Career" } });
   await verifiedExpert(db, EXPERT, passwordHash, domain.id, [
