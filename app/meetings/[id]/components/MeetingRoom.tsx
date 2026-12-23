@@ -462,7 +462,8 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
               }
               return (
                 <div className="min-h-0 flex-1 overflow-y-auto">
-                  {isHost && isOneToMany && (
+                  {/* A conduct removal ends a seat; an extra session holds none to end. */}
+                  {isHost && isOneToMany && !info.isExtraSession && (
                     <AttendeeModeration
                       eventTitle={info.offeringTitle ?? info.fallbackTitle}
                     />

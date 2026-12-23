@@ -46,6 +46,7 @@ mcp__streamio__app_get_rate_limits   {}
 1. **1 Occurrence = 1 Active Stream Call (`ADR-01`) & Stale-Link Aliasing**:
    - Every `AppointmentOccurrence` maps 1:1 to a `Meeting` row (`appointmentOccurrenceId @unique`). `Meeting.streamCallId` stores bare IDs (`occurrence-<uuid>`, rotating to `occurrence-<uuid>-r<base36>` on pre-start device-test resets or host reopens), never `default:`-prefixed strings.
    - `loadMeeting` (`lib/meetings/access.ts`) looks up `where: { streamCallId }` first and falls back to `parseOccurrenceIdFromCallId(callId)` (`occurrence-<uuid>`) so bookmarks and email calendar links route directly into active rotated call segments.
+   - A room's shape follows the booking that governs the session: read `roomAppointmentType` (`lib/meetings/room-type.ts`), never `appointment.appointmentType`, for settings, cap, roles and stage. An `EXTRA_SESSION` of a class is a class room, of a mentorship a 1:1 room; its plan, seats and hosts are the parent's (`withParentPlan`, `governingBooking`). Call `custom.roomType` is what the meeting page follows.
 2. **Never Call Stream RPCs Inside `prisma.$transaction` (`PG_POOL_MAX=1`)**:
    - `assertCanMintToken` (`actions/stream/chat/stream.action.ts`) refuses when the user row is missing, erased or banned; the Prisma delegates are called directly, never through optional chaining.
    - Execute all Stream network requests outside Prisma transactions wrapped in `withStreamCircuitBreaker`, and guard database transitions via conditional compare-and-set (`updateMany`).

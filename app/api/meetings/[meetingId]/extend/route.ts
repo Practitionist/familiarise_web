@@ -14,6 +14,7 @@ import {
   buildCallSettingsOverride,
   participantLimitsFromStream,
 } from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import { meetingControlLimiter } from "@/lib/rate-limit";
 import {
   getStreamVideoClient,
@@ -139,18 +140,6 @@ function resolveHostProfileId(
     appt?.trial?.expertProfileId ??
     null
   );
-}
-
-function resolveAppointmentType(
-  appt: ExtendAccessShape["appointment"],
-): string | null {
-  if (appt?.appointmentType) return appt.appointmentType;
-  if (appt?.webinar) return "WEBINAR";
-  if (appt?.class) return "CLASS";
-  if (appt?.consultation) return "CONSULTATION";
-  if (appt?.mentorship) return "MENTORSHIP";
-  if (appt?.trial) return "TRIAL";
-  return null;
 }
 
 /** Checked against the room end; the overlap EXCLUDE index sees only booked ends, never extensions. */
@@ -465,7 +454,7 @@ export async function POST(
     }
 
     const appt = access.appointment;
-    const appointmentType = resolveAppointmentType(appt);
+    const appointmentType = roomAppointmentType(appt);
     const startsAt = new Date(occurrence.startsAt);
     const bookedEndsAt = new Date(occurrence.endsAt);
     const mirrorArgs = {

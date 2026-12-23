@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import { meetingJoinLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import {
   getStreamVideoClient,
   streamErrorCode,
@@ -94,13 +95,7 @@ export async function POST(
     const role = access.coPresenter ? CO_PRESENTER_CALL_ROLE : CALL_MEMBER_ROLE;
     const resolvedCallId = toCallId(access.streamCallId ?? meetingId);
 
-    const appointmentType =
-      access.appointment?.appointmentType ??
-      (access.appointment?.webinar
-        ? "WEBINAR"
-        : access.appointment?.class
-          ? "CLASS"
-          : null);
+    const appointmentType = roomAppointmentType(access.appointment);
 
     await upsertUsersToStream([userId]);
     const appointmentId = access.appointment?.id;

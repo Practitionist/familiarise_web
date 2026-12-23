@@ -1,6 +1,4 @@
 /** A person's answer to a refund left to them: a refund under the row's own key, or "nothing owed"; either closes the row, which is kept. */
-import { z } from "zod";
-
 import {
   CLASS_END_REFUND_KEY_PREFIX,
   SEAT_SHARE_REFUND_KEY_PREFIX,
@@ -12,16 +10,18 @@ import {
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
-import { seatShareRowSchema } from "@/lib/payments/operations/seat-share-row";
+import {
+  classEndRowMessage,
+  classEndRowSchema,
+  PAYMENT_MONEY_SELECT,
+  paymentMoney,
+  seatShareRowMessage,
+  seatShareRowSchema,
+} from "@/lib/payments/operations/seat-share-row";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { OpsRefusal } from "./ops-refusal-error";
 
 const LIVE_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
-
-const classEndRowSchema = z.object({
-  paymentId: z.string(),
-  classId: z.string(),
-  unplacedPaise: z.number(),
-});
 
 /** A row as its answer reads it: the payment, the most a hand refund may send for it, and the refund key that names it. */
 export type UnrecordedShareRow = {
@@ -30,6 +30,18 @@ export type UnrecordedShareRow = {
   /** The row's own figure: the undelivered share, what a late refund's row held, or the class end's unplaced sessions. */
   sharePaise: number;
   refundKey: string;
+  /** The live refunds the row was written on. */
+  knownRefundIds: readonly string[];
+  /** The row's text with the payment's money as it stands. */
+  messageOf: (money: PaymentMoney) => string;
+};
+
+type PaymentMoney = ReturnType<typeof paymentMoney>;
+
+type ShareEvent = {
+  id: string;
+  correlationId: string | null;
+  context: unknown;
 };
 
 /** Whether a correlation id is one of the two rows a person sizes. */
@@ -42,11 +54,7 @@ export const unrecordedShareClosedKey = (rowId: string) =>
   `${UNRECORDED_SHARE_CLOSED_PREFIX}${rowId}`;
 
 /** The row's facts from its stored event, or null when the event is not such a row or its context does not parse. */
-export function unrecordedShareRowOf(e: {
-  id: string;
-  correlationId: string | null;
-  context: unknown;
-}): UnrecordedShareRow | null {
+export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
   if (e.correlationId?.startsWith(SEAT_SHARE_UNRECORDED_PREFIX)) {
     const row = seatShareRowSchema.safeParse(e.context);
     if (!row.success) return null;
@@ -55,6 +63,8 @@ export function unrecordedShareRowOf(e: {
       paymentId: row.data.paymentId,
       sharePaise: row.data.undeliveredPaise ?? row.data.late?.heldPaise ?? 0,
       refundKey: `${SEAT_SHARE_REFUND_KEY_PREFIX}${e.id}:pay:${row.data.paymentId}`,
+      knownRefundIds: row.data.refundIds,
+      messageOf: (money) => seatShareRowMessage(row.data, money),
     };
   }
   if (e.correlationId?.startsWith(CLASS_END_UNRECORDED_PREFIX)) {
@@ -66,6 +76,8 @@ export function unrecordedShareRowOf(e: {
       sharePaise: row.data.unplacedPaise,
       // A class-end key the class's own door and every later reader count; never the automatic marker's `class-end:<class>:pay:<payment>`.
       refundKey: `${CLASS_END_REFUND_KEY_PREFIX}${row.data.classId}:hand:pay:${row.data.paymentId}`,
+      knownRefundIds: row.data.refundIds,
+      messageOf: (money) => classEndRowMessage(row.data, money),
     };
   }
   return null;
@@ -124,7 +136,7 @@ export async function readUnrecordedShareRow(
 }
 
 /** Refuses a refund on a row an operator already answered "nothing owed". */
-export async function assertNotClosedNothingOwed(
+async function assertNotClosedNothingOwed(
   db: PrismaLike,
   row: UnrecordedShareRow,
 ): Promise<void> {
@@ -141,7 +153,7 @@ export async function assertNotClosedNothingOwed(
 }
 
 /** Refuses a hand refund while another door's refund is owed on the payment: that refund settles first, from its own row. */
-export async function assertNoOwedRefund(
+async function assertNoOwedRefund(
   db: PrismaLike,
   paymentId: string,
 ): Promise<void> {
@@ -157,12 +169,94 @@ export async function assertNoOwedRefund(
   }
 }
 
-/** The most this row's refund may send: its own figure, never more than the payment's refundable balance. */
-export function shareRefundCapPaise(
+/** The payment's money as an open row shows it, and the most the row's refund may send now. */
+export type ShareMoney = {
+  /** Every live refund on the payment, pending ones included. */
+  refundedPaise: number;
+  /** The part of it the row was not written on, by any door but this one. */
+  refundedSincePaise: number;
+  balancePaise: number;
+  capPaise: number;
+};
+
+/** The row's own figure less every refund it was not written on, never more than the payment's balance. */
+export function shareMoneyOf(
   row: UnrecordedShareRow,
-  refundablePaise: number,
-): number {
-  return Math.max(0, Math.min(row.sharePaise, refundablePaise));
+  { refunds, balancePaise }: PaymentMoney,
+): ShareMoney {
+  const sum = (of: typeof refunds) =>
+    of.reduce((total, r) => total + r.amountPaise, 0);
+  const refundedSincePaise = sum(
+    refunds.filter(
+      (r) =>
+        !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
+    ),
+  );
+  return {
+    refundedPaise: sum(refunds),
+    refundedSincePaise,
+    balancePaise,
+    capPaise: Math.max(
+      0,
+      Math.min(row.sharePaise - refundedSincePaise, balancePaise),
+    ),
+  };
+}
+
+/**
+ * Refuses a refund the row may not send as `db` reads it now. The door asks it
+ * to price the click, and the refund's own transaction asks it again.
+ */
+export async function assertShareRefundFits(
+  db: PrismaLike,
+  row: UnrecordedShareRow,
+  amountPaise: number,
+): Promise<void> {
+  await assertNotClosedNothingOwed(db, row);
+  await assertNoOwedRefund(db, row.paymentId);
+  const payment = await db.payment.findUnique({
+    where: { id: row.paymentId, deletedAt: null },
+    relationLoadStrategy: "join",
+    select: PAYMENT_MONEY_SELECT,
+  });
+  if (!payment) {
+    throw new OpsRefusal("PAYMENT_NOT_FOUND", "Payment not found.", 404);
+  }
+  const { capPaise } = shareMoneyOf(row, paymentMoney(payment));
+  if (amountPaise > capPaise) {
+    throw new OpsRefusal(
+      "AMOUNT_OVER_SHARE",
+      `At most ${formatCurrencyAmount(capPaise, "INR")} can be refunded from this row: its share less the refunds made since, within what is left on the payment.`,
+      422,
+    );
+  }
+}
+
+/** Each row's text and money as they stand, by event id, in one read of the payments; a row whose facts do not parse is absent. */
+export async function liveUnrecordedShares(
+  db: PrismaLike,
+  events: readonly ShareEvent[],
+): Promise<Map<string, { message: string; share: ShareMoney }>> {
+  const rows = events.flatMap((e) => unrecordedShareRowOf(e) ?? []);
+  if (rows.length === 0) return new Map();
+  const payments = await db.payment.findMany({
+    where: { id: { in: rows.map((r) => r.paymentId) } },
+    relationLoadStrategy: "join",
+    select: { id: true, ...PAYMENT_MONEY_SELECT },
+  });
+  return new Map(
+    rows.flatMap((row) => {
+      const payment = payments.find((p) => p.id === row.paymentId);
+      if (!payment) return [];
+      const money = paymentMoney(payment);
+      return [
+        [
+          row.id,
+          { message: row.messageOf(money), share: shareMoneyOf(row, money) },
+        ] as const,
+      ];
+    }),
+  );
 }
 
 /** "Nothing owed": closes the row with the operator's reason and sends nothing; refused once a refund under the row's key is reserved. */
@@ -210,9 +304,10 @@ export async function closeUnrecordedShareNothingOwed(
 }
 
 /** The open rows of a list read: the answered ones dropped. */
-export async function openUnrecordedShareEvents<
-  E extends { id: string; correlationId: string | null; context: unknown },
->(events: readonly E[], db: PrismaLike = prisma): Promise<E[]> {
+export async function openUnrecordedShareEvents<E extends ShareEvent>(
+  events: readonly E[],
+  db: PrismaLike = prisma,
+): Promise<E[]> {
   const rows = events.flatMap((e) => unrecordedShareRowOf(e) ?? []);
   const answered = await answeredUnrecordedShares(db, rows);
   return events.filter((e) => !answered.has(e.id));
