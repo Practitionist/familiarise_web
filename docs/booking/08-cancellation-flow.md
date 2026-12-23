@@ -1514,6 +1514,12 @@ See [the money HLD](../start-here/02-money-system-hld.md#10-refunds) and worked 
 - [Cancellation Payment Flow](../finance/30-refunds-disputes/01-refunds.md) -- Refund processing and earnings reversal
 - [Rescheduling Payment Flow](../finance/30-refunds-disputes/01-refunds.md) -- How payment is handled during reschedule
 
+## Free extra sessions
+
+The host may cancel an extra session of a class until it starts (`cancelClassExtraSession`, `lib/booking/class-extra-session.ts`). Its place in the allowance comes back. It is not a host miss: `hostCancelledAt` stays empty, so no strike, make-up or refund follows. Every confirmed learner gets the required bell and email, which say the class itself goes ahead.
+
+Cancelling the class, a ban of its host and a maintenance freeze all go through `transitionClassEvent`, which cancels the extras still ahead in the same transaction. They add nothing to the refund.
+
 ## Deprecated & Superseded Approaches
 
 1. **Computing the quote after the commit with no durable marker.** Replaced by the in-transaction quote and the refund-owed marker.

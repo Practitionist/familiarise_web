@@ -15,6 +15,7 @@ import {
   transitionParticipant,
   RELEASED_PARTICIPANT_STATUSES,
 } from "@/lib/booking/participants";
+import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { markAppointmentWindowsBooked } from "@/lib/booking/backup-interest";
 import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -2131,6 +2132,9 @@ async function confirmSeatAfterCapture(
       args.userId,
       new Date(),
     );
+    if (args.kind === "class") {
+      await syncExtraSeats(tx, args.appointmentId, args.now);
+    }
     return { kind: "confirmed" };
   }
   const fresh = await tx.appointmentParticipant.findFirst({
