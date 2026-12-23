@@ -14,8 +14,9 @@ export function appointmentsScreen(page: Page) {
     async showTab(name: "Upcoming" | "Cancelled") {
       await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
     },
-    booking: (title: string) => panel.getByRole("button", { name: title }),
-    listed: (text: string) => panel.getByText(text),
+    booking: (title: string) =>
+      panel.getByRole("button", { name: title, exact: true }),
+    listed: (text: string) => panel.getByText(text).first(),
     async cancelBooking(title: string) {
       await page
         .getByRole("button", { name: `More actions for ${title}` })
