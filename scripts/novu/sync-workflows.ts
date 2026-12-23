@@ -278,9 +278,8 @@ export function planNotes(
 }
 
 /**
- * Apply a plan. The cap counts live workflows, so a retirement precedes a
- * create on a full environment, but only ONE at a time: a create that fails
- * leaves at most one workflow gone, and a rerun completes the rest.
+ * Apply a plan. The cap counts live workflows, so on a full environment one retirement at a
+ * time precedes a create: a failed create leaves at most one gone, and a rerun completes it.
  */
 export async function writePlan(novu: Novu, items: PlanItem[]): Promise<void> {
   const pending = items.filter(
