@@ -164,7 +164,7 @@ export function RefusedOrphanPagesPanel({
     <Section
       variant="card"
       title="Storage files with no recording"
-      description="The nightly cleanup deletes nothing from a batch where no recording names any file, or where more than half the files would go. Check these files and delete the ones nobody needs."
+      description="The nightly cleanup deletes nothing from a batch where no recording names any file, or where more than half the files older than 2 days would go. Check these files and delete the ones nobody needs."
       actions={
         <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
           Hide

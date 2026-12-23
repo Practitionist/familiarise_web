@@ -1207,7 +1207,7 @@ function markOrphanPage(
 /**
  * One checkpointed page of `recordings/`: deletes objects older than two days
  * that no row names. Deletes nothing when no row names any key on the page or
- * when more than half the page would go, and keeps that page's cursor for staff
+ * when more than half of its old keys would go, and keeps that page's cursor for staff
  * review; a listing or database error, or a run budget spent before the last
  * delete, leaves the checkpoint where it was, so the next run lists the page again.
  */
@@ -1231,20 +1231,18 @@ async function deleteRecordingOrphanPage(
     return;
   }
   const named = await namedRecordingKeys(page.objects.map((o) => o.key));
-  const orphans = page.objects
-    .filter(
-      (o) =>
-        o.lastModified !== null &&
-        run.now.getTime() - o.lastModified.getTime() > ORPHAN_MIN_AGE_MS &&
-        !named.has(o.key),
-    )
-    .map((o) => o.key);
+  const old = page.objects.filter(
+    (o) =>
+      o.lastModified !== null &&
+      run.now.getTime() - o.lastModified.getTime() > ORPHAN_MIN_AGE_MS,
+  );
+  const orphans = old.map((o) => o.key).filter((key) => !named.has(key));
   progress.orphans = next;
-  run.result.orphanPageRefused = orphanPageRefusal({
-    keys: page.objects.length,
-    named: named.size,
-    orphans: orphans.length,
-  });
+  // The majority is judged over the old keys, so new uploads cannot dilute it.
+  run.result.orphanPageRefused = orphanPageRefusal(
+    { keys: old.length, named: named.size, orphans: orphans.length },
+    "old keys",
+  );
   markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
   if (orphans.length === 0 || run.result.orphanPageRefused) return;
   const { deleted, finished } = await deleteOrphanKeys(orphans, run);
