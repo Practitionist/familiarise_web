@@ -132,9 +132,9 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 ## CL-44 — The editor can't move a sold class's dates
 
-**Steps:** as H2, change `qa-CL-38`'s First session in the editor. Save. Then change only the title.
+**Steps:** as H2, open `qa-CL-38` in the editor and look for a date. Then PATCH `crud-with-plan` with another `startDate` via `evaluate_script`. Then change only the title in the editor.
 
-**Expect:** the date change → 409 "Cannot modify class schedule with enrolled participants. Use the reschedule workflow instead."; title → 200.
+**Expect:** the editor has no date. The hand-made date change → 409 "Cannot modify class schedule with enrolled participants. Use the reschedule workflow instead."; title → 200.
 
 **Probe further:** the copy points to "the reschedule workflow"; for a class the reschedule route answers 400 `USE_SESSION_CANCEL` ("Move a class session by cancelling it and scheduling a make-up."). Neither names **Move upcoming sessions**. **COPY** (P2).
 
@@ -254,3 +254,32 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - Step 5: the late buyer sees no old time and no offer. B3 sees the old time and no offer.
 
 **A credit seat:** the button names the session's credit. One `partial-credit:<payment>` item for a person, still one after a repeat and after step 3.
+
+## CL-50d — The host adds and cancels a free extra session
+
+**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/class-extra-session.ts`.
+
+**Setup:** a published class of eight one-hour sessions with B1 (paid) and B3 (free) seated; H3 an accepted co-host.
+
+**Steps:**
+
+1. As H2, open the class and find **Extra sessions**. Choose **Add an extra session**, look for a time outside H2's hours, a time H3 has not published and the time of session 5. Pick a free time, read the box, add it.
+2. As B1 and B3, open the class. Then as someone with no seat, open `GET …/extra-sessions` by hand.
+3. POST the same time and length again, with and without the `Idempotency-Key`. Then POST `minutes: 90`.
+4. As H2, add a second extra, then try a third. Cancel **Extra 1** and add another.
+5. Fifteen minutes before an extra, join as H2 and B1. After its start, look for its **Cancel**.
+6. As B1, leave the class, then open the extra's room link again. As B2, buy a seat, then look at the section.
+7. As H2, cancel the whole class while an extra is ahead.
+
+**Expect:**
+
+- Step 1: the section reads "0 of 2 used", then "1 of 2 used". The first time is not listed, the second reads "Outside a co-host's hours", the third "Booked". The box says it is free and that every learner is told.
+- B1 and B3 each get one bell with the time, linked to the class. No email, no payment, no refund and no change to the class's sessions or price.
+- Step 2: both see **Extra 1** with its time and no host control. The outsider gets 404.
+- Step 3: both repeats answer the first extra and send nothing. 90 minutes answers 400 `EVENT_TIME_INVALID`.
+- Step 4: the third is greyed ("You've used all 2"). The cancel sends B1 and B3 a bell and an email saying the class itself goes ahead. The new one is **Extra 3**.
+- Step 5: both enter the same room. A started extra has no **Cancel**.
+- Step 6: B1 can't enter. B2 sees the extra.
+- Step 7: the extra is cancelled with the class, and the class's cancel notice says so. Refunds count the sold sessions only. A strike, a make-up or money for an extra is a **BUG** (P1).
+
+**Probe further:** complete a class, add an extra inside 14 days of its last session, then ban H2 as an admin: the extra is cancelled and B1 is told. Banning H3 instead leaves it.

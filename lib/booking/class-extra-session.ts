@@ -379,8 +379,10 @@ export async function cancelClassExtraSession(args: {
   hosted: HostedClass;
   extraId: string;
   actorUserId: string;
+  /** Moderation ends it with its host's account; absent, the host side cancelled. */
+  byStaff?: true;
 }): Promise<{ extraId: string; allowed: number; used: number }> {
-  const { hosted, extraId, actorUserId } = args;
+  const { hosted, extraId, actorUserId, byStaff } = args;
   const classId = hosted.appointment.id;
 
   const write = async (tx: Tx) => {
@@ -420,11 +422,11 @@ export async function cancelClassExtraSession(args: {
       (id) => id !== actorUserId,
     );
     const team = await hostSideToTell(tx, hosted, [actorUserId, ...learners]);
-    const reason = "The class itself goes ahead as planned";
+    const goesAhead = "The class itself goes ahead as planned";
     const bell = {
       ...extraBell(hosted, session.startsAt),
-      reason,
-      cancelledBy: "consultant" as const,
+      reason: byStaff ? "MODERATION" : goesAhead,
+      cancelledBy: byStaff ? ("system" as const) : ("consultant" as const),
     };
     const opts = {
       tx,
@@ -436,7 +438,10 @@ export async function cancelClassExtraSession(args: {
       ...(learners.length > 0
         ? await notifyAppointmentCancelled(learners, bell, {
             ...opts,
-            required: { kind: "CANCELLED_BY_HOST", recipients: learners },
+            required: {
+              kind: byStaff ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
+              recipients: learners,
+            },
           })
         : []),
       ...(team.length > 0
@@ -451,8 +456,8 @@ export async function cancelClassExtraSession(args: {
             attendeeUserIds: learners,
             requiredFor: learners,
             startsAt: session.startsAt,
-            cancelledBy: bell.consultantName,
-            reason,
+            cancelledBy: byStaff ? "Familiarise" : bell.consultantName,
+            reason: byStaff ? "Account moderation" : goesAhead,
             dashboardUrl: bell.dashboardUrl,
           })
         : [];
