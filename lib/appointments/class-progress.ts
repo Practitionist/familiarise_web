@@ -57,10 +57,15 @@ interface GroupCount {
   scheduled?: number;
 }
 
+/** "25 of 36 scheduled · 11 left": the row and the planning page say it alike. */
+export function classScheduledLine(scheduled: number, total: number): string {
+  return `${scheduled} of ${total} scheduled · ${total - scheduled} left`;
+}
+
 /** The list row's count: how much of the plan has a time while some is missing, else done over total. */
 export function groupProgressLabel(group: GroupCount): string {
   return group.scheduled !== undefined && group.scheduled < group.total
-    ? `${group.scheduled} of ${group.total} scheduled`
+    ? classScheduledLine(group.scheduled, group.total)
     : `${group.completed}/${group.total} sessions`;
 }
 

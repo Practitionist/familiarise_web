@@ -13,10 +13,11 @@ import { useSession } from "@/lib/auth-client";
 // lazy-imports lib/meeting, so the Stream SDK stays off this bundle.
 import { useLazyJoinMeeting } from "@/hooks/scheduling/useLazyJoinMeeting";
 import type { AppointmentOccurrence } from "@prisma/client";
-import type {
-  AppointmentActionAdapter,
-  OverflowItem,
-  PrimaryAction,
+import {
+  destructiveLast,
+  type AppointmentActionAdapter,
+  type OverflowItem,
+  type PrimaryAction,
 } from "@/lib/appointments/adapter";
 import {
   CONSULTEE_JOIN_WINDOW_MS,
@@ -589,7 +590,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
         onClick: () => void joinNow(vm, vm.raw.rawOccurrences![0]),
       });
     }
-    return items;
+    return destructiveLast(items);
   };
 
   const invalidateBookings = () => {
