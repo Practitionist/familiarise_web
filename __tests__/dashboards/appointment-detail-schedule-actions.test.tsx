@@ -4,7 +4,7 @@
 
 /**
  * The schedule buttons beside a booking's sessions on the expert's booking
- * page: a class's "Move upcoming sessions" only once a seat is sold and a
+ * page: a class's "Move" only once a seat is sold and a
  * session can still move.
  */
 
@@ -130,8 +130,8 @@ beforeEach(() => {
   overflowItems = [];
 });
 
-describe("a class's Move upcoming sessions", () => {
-  const SERIES_MOVE = "Move upcoming sessions";
+describe("a class's Move", () => {
+  const SERIES_MOVE = "Move";
 
   it("shows on a sold class with a session at least 24 hours away", () => {
     expect(page(classDetail({ hoursOut: [5, 72], buyers: 2 }))).toContain(
@@ -242,8 +242,8 @@ function mentorshipDetail(
   } as unknown as TAppointmentDetail;
 }
 
-describe("a mentorship's Schedule remaining sessions", () => {
-  const PLACE_REST = "Schedule remaining sessions";
+describe("a mentorship's Set times", () => {
+  const PLACE_REST = "Set times";
   const item: OverflowItem = {
     key: "place-remaining",
     label: PLACE_REST,
@@ -261,15 +261,17 @@ describe("a mentorship's Schedule remaining sessions", () => {
     // Once, beside the sessions: never in the Manage booking row at the foot of the page.
     expect(html.split(PLACE_REST)).toHaveLength(2);
     expect(html.split('aria-label="Manage booking"')[0]).toContain(PLACE_REST);
+    expect(html).toContain('href="/allocate"');
   });
 
-  it("gives way to the banner's own Schedule the next N once nothing is upcoming", () => {
+  it("gives way to the banner's own Set times once nothing is upcoming", () => {
     overflowItems = [item];
     const html = page(
       mentorshipDetail([{ hoursOut: -20, status: "COMPLETED" }]),
     );
-    expect(html).toContain("Schedule the next 1");
-    expect(html).not.toContain(PLACE_REST);
+    // One door only: the banner's, never a second beside the sessions.
+    expect(html).toContain(PLACE_REST);
+    expect(html).not.toContain('href="/allocate"');
   });
 });
 
@@ -304,14 +306,14 @@ describe("an action that leads to another page", () => {
     overflowItems = [
       {
         key: "place-remaining",
-        label: "Schedule remaining sessions",
+        label: "Set times",
         href: "/allocate",
         onClick: () => undefined,
       },
     ];
     const html = upcoming();
-    expect(html).toMatch(link("/allocate", "Schedule remaining sessions"));
-    expect(html).not.toMatch(/<button[^>]*>Schedule remaining sessions/);
+    expect(html).toMatch(link("/allocate", "Set times"));
+    expect(html).not.toMatch(/<button[^>]*>Set times/);
   });
 
   it("is a link in the Manage booking row too", () => {
@@ -330,18 +332,18 @@ describe("an action that leads to another page", () => {
 
   it("stays a button when it opens a dialog, or is disabled", () => {
     overflowItems = [
-      { key: "retime", label: "Move to a new date", onClick: () => undefined },
+      { key: "retime", label: "Move", onClick: () => undefined },
       {
         key: "new-time",
-        label: "Place a new time",
+        label: "Set times",
         href: "/allocate",
         disabled: true,
         onClick: () => undefined,
       },
     ];
     const html = upcoming();
-    expect(html).toMatch(/<button[^>]*>Move to a new date<\/button>/);
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Place a new time/);
-    expect(html).not.toMatch(/<a [^>]*>Place a new time/);
+    expect(html).toMatch(/<button[^>]*>Move<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Set times/);
+    expect(html).not.toMatch(/<a [^>]*>Set times/);
   });
 });

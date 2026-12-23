@@ -4,7 +4,7 @@
 **Personas:** H1 (IST) allocating; B2 (Europe/London) viewing; B1 (IST) and ST for the authz probe.
 **Docs under test:** `docs/booking/16-recurring-events-journey.md` §4, `docs/booking/23-allocator-objective-earliest-fit.md`, `docs/calendar/allocate-heatmap-ux.md`, `lib/booking/allocation/refusal-copy.ts`, `lib/booking/entitlement.ts` (`subscriptionEntitlement`, `subscriptionCycleHeading`), `utils/scheduling-engine/sessionCaps.ts`.
 
-The allocate page is `/dashboard/consultant/[H1 cid]/requests/[rid]/allocate`, reached from Requests → **Schedule cycle 1**. Grid mechanics (hover preview, whole-session blocks, keyboard) are 02's (`HM-`). Here we test the **plan rules**: one plan week at a time, at most `sessionsPerWeek` in it, at most **1 a day** (in H1's zone), lead time 15 minutes for a paid plan, nothing after `planEndsAt`.
+The allocate page is `/dashboard/consultant/[H1 cid]/requests/[rid]/allocate`, reached from Requests → **Set times**. Grid mechanics (hover preview, whole-session blocks, keyboard) are 02's (`HM-`). Here we test the **plan rules**: one plan week at a time, at most `sessionsPerWeek` in it, at most **1 a day** (in H1's zone), lead time 15 minutes for a paid plan, nothing after `planEndsAt`.
 
 **How refusals come back:** the allocate route answers `{ error, errorCode, … }` (the key is `errorCode`, not `code` as on most other routes; note it once in the copy log). The plan-week checks are validator tags turned into plain copy: the HTTP answer is **400 with `errorCode: "VALIDATION_ERROR"`** and `error` set to the copy below. The tag (`PLAN_WEEK_FULL`, `OUTSIDE_PLAN_WEEK`, `PLAN_TOTAL_REACHED`, `DAILY_LIMIT`, `WEEKLY_LIMIT`, `TOO_SOON`, `CONFLICT`, `OUTSIDE_AVAILABILITY`) appears only in server logs and Sentry. A time taken between check and write is **409 `errorCode: "SLOT_TAKEN"`** ("One of these times was just booked. Pick another time and try again."). In the cases below, "400 `VALIDATION_ERROR`" means `errorCode`.
 
@@ -28,7 +28,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 
 **Steps:**
 
-1. As H1, open Requests. Read B2's row (badge, action, deadline). Click **Schedule cycle 1**.
+1. As H1, open Requests. Read B2's row (badge, action, deadline). Click **Set times**.
 2. Read the heading, the context chips (Plan `3 a week · 1 hr each` or similar, week, plan end, zone) and the tray (`0 of 3 times picked`).
 3. Click **Auto-schedule this week**.
 4. Read the toast, the heading and the grid.
@@ -43,7 +43,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
   - `Subscription.status` `PENDING → APPROVED`; a `BookingStatusHistory` row for it.
 - UI after: heading "Week 2 of 4 · pick 3 for <day0 + 7> – <day0 + 13> · 3 of 12 booked" (week 1 full, so week 2 is open).
 
-**Cross-check:** B2's Appointments lists 3 sessions in London time (09:00 IST shows as 03:30, the same date); B2's bell and an outbox row "sessions scheduled". H1's Home no longer shows "Schedule cycle 1". Requests row gone or changed (record). R-07 outbox for B2.
+**Cross-check:** B2's Appointments lists 3 sessions in London time (09:00 IST shows as 03:30, the same date); B2's bell and an outbox row "sessions scheduled". H1's Home no longer shows "Set times". Requests row gone or changed (record). R-07 outbox for B2.
 
 **Probe further (report anything odd):**
 

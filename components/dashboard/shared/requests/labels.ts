@@ -88,9 +88,9 @@ export const NEXT_CYCLE_BADGE = bookingStatusBadge(
   ),
 );
 
-/** "Schedule the next 2 · 4 of 24 booked" — sessions, never slots (#1639). */
+/** "Set times for the next 2 · 4 of 24 booked" — sessions, never slots (#1639). */
 export function nextCycleLine(entitlement: SubscriptionEntitlement): string {
-  return `Schedule the next ${entitlement.cycle.nextBatch} · ${entitlement.held} of ${entitlement.total} booked`;
+  return `Set times for the next ${entitlement.cycle.nextBatch} · ${entitlement.held} of ${entitlement.total} booked`;
 }
 
 /** A ranked sort pages a bounded window; say so when rows sit outside it. */

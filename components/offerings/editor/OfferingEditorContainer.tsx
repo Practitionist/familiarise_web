@@ -416,7 +416,15 @@ export function OfferingEditorContainer({
     <WaitingCountProvider
       value={{ plan: planWaiting, instance: instanceWaiting }}
     >
-      <SessionHostProvider expertProfileId={consultantId} event={ownEvent}>
+      <SessionHostProvider
+        expertProfileId={consultantId}
+        event={ownEvent}
+        movesAt={
+          saveCtx.soldAppointmentId
+            ? `/dashboard/consultant/${consultantId}/appointments/${saveCtx.soldAppointmentId}`
+            : undefined
+        }
+      >
         {publishRefusal && (
           <Alert variant="destructive" className="mb-4">
             <AlertTitle>

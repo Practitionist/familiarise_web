@@ -79,10 +79,10 @@ const ACTION_LABEL: Record<RowAction["kind"], string> = {
   decline: "Decline",
   remind: "Remind",
   withdraw: "Withdraw approval",
-  "allocate-next": "Allocate",
+  "allocate-next": "Set times",
   "propose-times": "Propose new times",
   "accept-proposal": "Accept new times",
-  "place-new-time": "Pick a new time",
+  "place-new-time": "Set times",
   "keep-original": "Keep the original time",
   "withdraw-proposal": "Withdraw my request",
 };
@@ -407,11 +407,10 @@ export function InboxRow({
   const isDesktop = useIsDesktop();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  // #1775 C-5 — "Schedule cycle 1" / "Schedule the next N" from the derivation.
+  // Approving a request with no agreed time means setting one.
   const labelFor = (action: RowAction): string =>
-    action.kind === "allocate-next" &&
-    presentation.nextAction.kind === "ALLOCATE"
-      ? presentation.nextAction.label
+    action.kind === "approve" && action.mode === "allocate"
+      ? "Set times"
       : ACTION_LABEL[action.kind];
 
   const linkFor = (action: RowAction): string | null => {

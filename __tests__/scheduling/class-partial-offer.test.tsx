@@ -96,7 +96,7 @@ describe("a class", () => {
     });
     expect(dialog).toHaveTextContent("Only 25 of 36 sessions fit");
     expect(dialog).toHaveTextContent(
-      "add the other 11 later from Timings. The class cannot be sold until every session is scheduled.",
+      "add the other 11 later with Set times. The class cannot be sold until every session is scheduled.",
     );
     expect(dialog).not.toHaveTextContent("nothing was saved");
     expect(within(dialog).queryByRole("link")).toBeNull();

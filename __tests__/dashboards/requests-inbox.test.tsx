@@ -89,7 +89,7 @@ describe("Requests inbox anatomy (A-4)", () => {
     );
     expect(html).toContain("Requested");
     expect(html).toContain("Awaiting payment");
-    expect(html).toContain("Schedule the next 1 · 4 of 24 booked");
+    expect(html).toContain("Set times for the next 1 · 4 of 24 booked");
     expect(html).not.toMatch(/\d+ slots/);
     // QA #1783 case 2 — every row carries a money line with an amount.
     const moneyLines = [
@@ -128,7 +128,7 @@ describe("Requests inbox anatomy (A-4)", () => {
     expect(actionsOf("t-awaiting")).toEqual({ primary: null, secondary: [] });
     const html = render(rows);
     expect(html).toContain(">Remind<");
-    expect(html).toContain(">Allocate<");
+    expect(html).toContain(">Set times<");
     expect(html).toContain(">Approve<");
   });
 

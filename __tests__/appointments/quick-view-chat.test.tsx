@@ -114,3 +114,33 @@ it("names the other person on the DM action, falling back to the role", () => {
   expect(messageLabel(null, "consultee")).toBe("Message Consultant");
   expect(messageLabel(" ", "consultant")).toBe("Message Consultee");
 });
+
+it("shows a greyed action with its reason in the quick view", () => {
+  const items: OverflowItem[] = [
+    {
+      key: "retime",
+      label: "Move",
+      disabled: true,
+      blockedBecause: "Starts in less than 24 hours. Cancel it instead.",
+      onClick: jest.fn(),
+    },
+  ];
+  render(
+    <AppointmentSheet
+      vm={classVm}
+      onOpenChange={jest.fn()}
+      onOpenChat={jest.fn()}
+      adapter={{
+        role: "consultant",
+        detailHref: () => null,
+        primaryAction: () => ({ kind: "view", label: "View" }),
+        overflowItems: () => items,
+        renderDialogs: () => null,
+      }}
+    />,
+  );
+
+  const move = screen.getByRole("button", { name: /^Move/ });
+  expect(move).toBeDisabled();
+  expect(move).toHaveTextContent("Starts in less than 24 hours.");
+});

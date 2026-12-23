@@ -206,7 +206,7 @@ export async function POST(
     if (!result.success) {
       return NextResponse.json(
         {
-          error: result.error ?? "Could not allocate slots for this booking.",
+          error: result.error ?? "Could not set the times for this booking.",
           code: result.errorCode,
           placeableSessions: result.placeableSessions,
           requiredSessions: result.requiredSessions,
@@ -237,7 +237,7 @@ export async function POST(
       { tags: { subsystem: "enterprise", route: "org_appointment_allocate" } },
     );
     return NextResponse.json(
-      { error: "Failed to allocate slots for organization booking." },
+      { error: "Could not set the times for this booking." },
       { status: 500 },
     );
   }

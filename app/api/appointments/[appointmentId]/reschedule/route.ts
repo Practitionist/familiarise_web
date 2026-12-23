@@ -554,7 +554,7 @@ async function requestReschedule(
           if (derivedType === "WEBINAR") {
             throw Object.assign(
               new Error(
-                'Pick the webinar\'s new date with "Move to a new date" instead.',
+                "A webinar is moved, not rescheduled. Use Move on its booking page.",
               ),
               { httpStatus: 400, code: "USE_RETIME" },
             );
@@ -562,7 +562,7 @@ async function requestReschedule(
           if (derivedType === "CLASS") {
             throw Object.assign(
               new Error(
-                "Move a class session by cancelling it and scheduling a make-up.",
+                "A class session is moved, not rescheduled. Use Move this session beside it, or cancel it and schedule a make-up.",
               ),
               { httpStatus: 400, code: "USE_SESSION_CANCEL" },
             );

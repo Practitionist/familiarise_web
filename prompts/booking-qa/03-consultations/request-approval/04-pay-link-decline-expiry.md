@@ -126,7 +126,7 @@ SELECT kind, recipients, "createdAt" FROM "NotificationOutbox" WHERE "entityRef"
 3. As B1, `PATCH … { status: "REJECTED" }` on B1's own pending request.
 4. As B1, `PATCH … { status: "CANCELLED" }`.
 
-**Expect:** 1: 409 "This booking was already confirmed. Place a new time, or cancel it to refund the client." 2: 409 `USE_RESCHEDULE_RESPOND`. 3: 403 "Only the consultant can decline a request. Cancel it instead." 4: 4xx "Cancelling bookings via status PATCH is not supported. Use POST /api/appointments/{appointmentId}/cancel instead." (that last message is developer text: COPY finding if a user can ever see it).
+**Expect:** 1: 409 "This booking was already confirmed. Set times, or cancel it to refund the client." 2: 409 `USE_RESCHEDULE_RESPOND`. 3: 403 "Only the consultant can decline a request. Cancel it instead." 4: 4xx "Cancelling bookings via status PATCH is not supported. Use POST /api/appointments/{appointmentId}/cancel instead." (that last message is developer text: COPY finding if a user can ever see it).
 
 ## CO-40 — A request nobody answers expires after 48 hours `[sweep]`
 

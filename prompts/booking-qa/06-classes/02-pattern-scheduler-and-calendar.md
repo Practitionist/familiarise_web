@@ -160,7 +160,7 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 - Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> of the 12 sessions still to schedule. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled."
 - Buttons: **Not now** and **Schedule <k> now**. A class dialog with no partial-save button, or one that says nothing was saved, is a **BUG** (P1).
-- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled · <12 − k> left". The row's action reads **Plan remaining <12 − k>**; on a wide screen it opens on the calendar with the same line. Opening on an empty weekly pattern with no count is a **BUG** (P2).
+- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled · <12 − k> left". The row's action reads **Set times**; on a wide screen it opens on the calendar with the same line. Opening on an empty weekly pattern with no count is a **BUG** (P2).
 - Step 3: the class can't sell. Checkout answers 409 `CLASS_NOT_SCHEDULED`, "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged." (a 500 here is **ERROR-HANDLING**).
 - Step 4: the second save adds. The booking URL is the same, every session saved in step 2 keeps its date and time, the new sessions fill the rest, and the sessions are numbered 1–12 in date order. A new booking id, a moved or dropped saved session, or a count that restarts at 12 to go is a **BUG** (P1). Nothing can be placed before the first saved session; the tray says so.
 
@@ -249,6 +249,6 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Steps:** open `/appointments/[aid]/timings` directly; read the panel. Open the Appointments row menu.
 
-**Expect:** panel "This event already has booked seats" with "Its times can't be re-planned here… Use "Move to a new date" (a webinar) or "Move upcoming sessions" (a class) on the event page instead…" and **Open the event**. The menu has no Timings.
+**Expect:** panel "This event already has booked seats" with "Its times can't be set again here… Use "Move" on the event page instead…" and **Open the event**. The menu has no Timings.
 
-**Probe further:** for a **class** the panel names **Move upcoming sessions**, the button on the detail page. A panel that still says "Re-time" is **COPY** (P2).
+**Probe further:** for a **class** the panel names **Move**, the button on the detail page. A panel that still says "Re-time" is **COPY** (P2).

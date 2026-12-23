@@ -153,7 +153,7 @@ describe("newTimeDoor", () => {
         consultationId: "cr-1",
       }),
     ).toEqual({
-      label: "Place a new time",
+      label: "Set times",
       href: "/dashboard/consultant/ca-expert/requests/cr-1/allocate?type=consultation",
     });
     expect(

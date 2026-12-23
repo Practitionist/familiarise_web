@@ -260,9 +260,9 @@ describe.each(KINDS)("a draft $kind typed in the editor", (door) => {
       expect(world.live()[0].startsAt).toEqual(START);
     });
 
-    it("never moves a booking a learner has paid into", async () => {
+    it("never moves a booking a learner holds a seat on", async () => {
       await door.create(START);
-      world.paid = 1;
+      world.seats = 1;
       const refused = await refusalOf(await door.edit({ start: LATER }));
       expect(refused.status).toBe(400);
       expect(world.live()[0].startsAt).toEqual(START);
@@ -387,5 +387,24 @@ describe("published with no times", () => {
     );
     expect(refused).toMatchObject({ status: 400, code: "EVENT_TIME_INVALID" });
     expect(world.live()).toHaveLength(1);
+  });
+});
+
+describe.each(KINDS)("a published $kind's time in the editor", (door) => {
+  const publishedThenMoved = async () => {
+    await door.create(START, "SCHEDULED");
+    return door.edit({ start: LATER, status: "SCHEDULED" });
+  };
+
+  it("is locked while someone holds a seat, and the refusal names Move", async () => {
+    world.seats = 1;
+    const refused = await refusalOf(await publishedThenMoved());
+    expect(refused.status).toBe(400);
+    expect(refused.error).toMatch(/Use Move on the booking page/);
+  });
+
+  it("is free once everyone who paid has left, as Set times has it", async () => {
+    world.paid = 2;
+    expect((await publishedThenMoved()).status).toBe(200);
   });
 });

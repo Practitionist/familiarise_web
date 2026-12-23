@@ -14,16 +14,16 @@
 
 **Steps:**
 
-1. As H1, open Appointments and B2's row menu, then B2's booking page; read the schedule actions on both. Click **Schedule remaining sessions** to open B2's allocate page (week 1 full from SU-35). Read the heading. Navigate to week 2, then week 3.
+1. As H1, open Appointments and B2's row menu, then B2's booking page; read the schedule actions on both. Click **Set times** to open B2's allocate page (week 1 full from SU-35). Read the heading. Navigate to week 2, then week 3.
 2. Pick 3 sessions in week 2. Save.
 3. Read the heading. Navigate to week 3 and click a free cell.
 4. Replay a manual body with 1 session in week 3.
 
 **Expect:**
 
-- Step 1: the row menu and the Sessions card header on the booking page both offer **Schedule remaining sessions**, leading to `/dashboard/consultant/[cid]/requests/[sid]/allocate?type=subscription`, while week-1 sessions are still upcoming; the booking reads Confirmed and H1 keeps Join (never "Awaiting scheduling"). B2's side shows nothing new. Heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside this booking's dates" or "Limit reached".
+- Step 1: the row menu and the Sessions card header on the booking page both offer **Set times**, leading to `/dashboard/consultant/[cid]/requests/[sid]/allocate?type=subscription`, while week-1 sessions are still upcoming; the booking reads Confirmed and H1 keeps Join (never "Awaiting scheduling"). B2's side shows nothing new. Heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside this booking's dates" or "Limit reached".
 - Step 2: 200; R-06 shows week 1 = 3, week 2 = 3.
-- Step 3: heading "Week 2 of 4 is set · next opens <first day of week 3> · 6 of 12 booked". Week 3 click → toast refusing it. With both weeks full, **Schedule remaining sessions** is gone from the row menu and the booking page; if it still shows and leads to this "is set" page, **BUG** (P2).
+- Step 3: heading "Week 2 of 4 is set · next opens <first day of week 3> · 6 of 12 booked". Week 3 click → toast refusing it. With both weeks full, **Set times** is gone from the row menu and the booking page; if it still shows and leads to this "is set" page, **BUG** (P2).
 - Step 4: 400 `VALIDATION_ERROR`, "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
 
 **Cross-check:** B2 sees 6 sessions across two weeks. The Requests row for B2 no longer asks for action (record its state).
@@ -56,7 +56,7 @@ COMMIT;
 
 **Expect:**
 
-- UI (H1): Requests badge "Next cycle open"; action **Schedule the next 3**; state line "Week done. Schedule the next 3." (the learner reads "Week done. <expert> is placing the next 3."). After a week in which no session was held (all returned or dropped) the line starts at "Schedule the next 3."; "Week done" there is **FALSE-INFO** (P3). The booking page shows that one banner action and no second "Schedule remaining sessions" button. In Appointments the plan is filed under Past (every placed session is over) and its row menu offers **Schedule remaining sessions**.
+- UI (H1): Requests badge "Next cycle open"; action **Set times**; state line "Week done. Schedule the next 3." (the learner reads "Week done. <expert> is placing the next 3."). After a week in which no session was held (all returned or dropped) the line starts at "Set times."; "Week done" there is **FALSE-INFO** (P3). The booking page shows that one banner action and no second "Set times" button. In Appointments the plan is filed under Past (every placed session is over) and its row menu offers **Set times**.
 - UI (allocate): heading "Week 2 of 4 · pick 3 for <range> · 3 of 12 booked".
 - UI (B3): the booking shows 3 completed sessions and that the next week is waiting on the expert (record copy).
 

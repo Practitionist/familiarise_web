@@ -325,6 +325,13 @@ it("Release for rescheduling opens the release dialog and posts the session and 
 });
 
 it("Release booking for rescheduling posts no session list", async () => {
+  fetchMock.mockImplementation(async (_input, init?: RequestInit) => ({
+    ok: true,
+    json: async () =>
+      init?.method
+        ? {}
+        : { ...opsView, type: "CONSULTATION", mentorshipId: null },
+  }));
   renderPage();
   fireEvent.click(
     await screen.findByRole("button", {

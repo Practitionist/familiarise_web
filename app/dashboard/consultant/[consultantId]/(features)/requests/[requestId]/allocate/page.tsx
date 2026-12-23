@@ -108,7 +108,7 @@ function parsePinnedAt(at: string | undefined): Date | null {
 
 /**
  * Names the booking, not the task. A consultant working three requests has
- * three of these tabs open, and "Allocate slots" on all of them tells them
+ * three of these tabs open, and "Set times" on all of them tells them
  * nothing (#1064).
  */
 export async function generateMetadata({
@@ -126,11 +126,11 @@ export async function generateMetadata({
   // same ownership check runs here — otherwise the tab title named the
   // offering and the buyer for any request id a signed-in consultant tried.
   if (!request || request.expertProfileId !== consultantId) {
-    return { title: "Allocate slots — Familiarise" };
+    return { title: "Set times — Familiarise" };
   }
 
   const who = request.consulteeName ? ` · ${request.consulteeName}` : "";
-  return { title: `Allocate: ${request.title}${who} — Familiarise` };
+  return { title: `Set times: ${request.title}${who} — Familiarise` };
 }
 
 export default async function AllocateSlotsPage({

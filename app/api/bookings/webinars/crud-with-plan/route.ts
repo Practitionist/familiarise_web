@@ -67,6 +67,7 @@ import {
   assertEditorTimesFree,
   assertStillDraft,
   releaseDraftSessions,
+  hasLearnerSeat,
 } from "@/lib/booking/editor-event-times";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import {
@@ -1148,13 +1149,7 @@ export async function PATCH(request: NextRequest) {
                       // move, so a checkout landing in between moved the time under a
                       // registrant who had just paid for the old one.
                       if (appointment) {
-                        const activePayments = await tx.payment.count({
-                          where: {
-                            appointmentId: appointment.id,
-                            paymentStatus: { notIn: ["FAILED", "EXPIRED"] },
-                          },
-                        });
-                        if (activePayments > 0) {
+                        if (await hasLearnerSeat(tx, appointment.id)) {
                           const liveSlots = (
                             await tx.appointmentOccurrence.findMany({
                               where: { appointmentId: appointment.id },

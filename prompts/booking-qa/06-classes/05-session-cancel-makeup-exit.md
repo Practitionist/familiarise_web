@@ -67,7 +67,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 **Probe further:**
 
 - Does the make-up keep the class's weekly look (the batch card) or show as an odd one-off?
-- No session ahead: on a class of its own, `qa-CL-53` (sold like `qa-CL-51`, one session already run by an owner-approved clock shift; never `qa-CL-51`, whose sessions CL-54 to CL-58 still need), cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move upcoming sessions** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
+- No session ahead: on a class of its own, `qa-CL-53` (sold like `qa-CL-51`, one session already run by an owner-approved clock shift; never `qa-CL-51`, whose sessions CL-54 to CL-58 still need), cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
 
 ## CL-54 — Make-up refusals
 
@@ -187,7 +187,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 ## CL-62 — The host can't cancel and move the same session at once
 
-**Steps:** cancel session 9, then try **Move upcoming sessions** while session 9 is cancelled and unmade-up.
+**Steps:** cancel session 9, then try **Move** while session 9 is cancelled and unmade-up.
 
 **Expect:** the series move counts only live, confirmed sessions at least 24 h away (`MOVABLE_SESSION_WHERE`), so session 9 isn't moved; its make-up machine still owes it. Record the GET count.
 

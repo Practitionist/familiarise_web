@@ -68,7 +68,7 @@ function openCancel(
           sessions: [],
         }}
         canCancel
-        canReschedule={false}
+        reschedule={null}
         isSubscription={false}
         trialId={kind === "TRIAL" ? "trial-1" : null}
       />

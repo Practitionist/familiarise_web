@@ -258,7 +258,7 @@ describe("a class nobody holds a seat on", () => {
       code: "USE_TIMINGS",
       httpStatus: 409,
       message:
-        "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead.",
+        "This class has no learners yet, so one session can't be cancelled on its own. Use Set times to change the class instead.",
     });
     expect(transition).not.toHaveBeenCalled();
   });

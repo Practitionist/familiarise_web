@@ -165,7 +165,7 @@ After every save: R-02 for the host, R-03 for the class appointment, R-05.
 
 **Steps:**
 
-1. As H2, open `qa-CL-01` → **Timings** and set Wednesday and Saturday 19:00 from the following Wednesday. Schedule.
+1. As H2, open `qa-CL-01` → **Set times** and set Wednesday and Saturday 19:00 from the following Wednesday. Schedule.
 2. Read the occurrences.
 
 **Expect:** 8 sessions on Wednesdays and Saturdays 19:00 IST (13:30Z), the old rows replaced, the same `Appointment.id`. R-05 zero rows.

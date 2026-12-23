@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo, type ReactNode } from "react";
+import Link from "next/link";
 import { useWatch, type Control, type FieldValues } from "react-hook-form";
 
 import {
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/form";
 import type { AvailabilityEvent } from "@/lib/scheduling/use-availability-window";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import type { FieldSpec } from "./manifest";
 
 /**
@@ -27,20 +29,24 @@ import type { FieldSpec } from "./manifest";
 const SessionHostContext = createContext<{
   expertProfileId: string;
   event?: AvailabilityEvent;
+  movesAt?: string;
 } | null>(null);
 
 export function SessionHostProvider({
   expertProfileId: consultantProfileId,
   event,
+  movesAt,
   children,
 }: Readonly<{
   expertProfileId: string;
   event?: AvailabilityEvent;
+  /** Where a sold event is moved; its time is then read-only here. */
+  movesAt?: string;
   children: ReactNode;
 }>) {
   const value = useMemo(
-    () => ({ expertProfileId: consultantProfileId, event }),
-    [consultantProfileId, event],
+    () => ({ expertProfileId: consultantProfileId, event, movesAt }),
+    [consultantProfileId, event, movesAt],
   );
   return (
     <SessionHostContext.Provider value={value}>
@@ -59,8 +65,40 @@ function toValue(value: unknown, minutes: number): SingleTimeValue | null {
   };
 }
 
+/** The time people booked, and the button that moves it. */
+function SoldTime({
+  at,
+  zone,
+  movesAt,
+}: Readonly<{ at: unknown; zone: string; movesAt: string }>) {
+  const value = toValue(at, 0);
+  return (
+    <div className="space-y-1 text-sm">
+      {value && (
+        <p className="font-medium text-foreground">
+          {formatInViewerZone(
+            new Date(value.startsAt),
+            zone,
+            "EEE d MMM yyyy, h:mm a",
+          )}
+        </p>
+      )}
+      <p className="text-muted-foreground">
+        People have booked this time, so it changes with Move on the booking
+        page, which tells them.{" "}
+        <Link
+          href={movesAt}
+          className="font-medium underline underline-offset-4"
+        >
+          Open the booking
+        </Link>
+      </p>
+    </div>
+  );
+}
+
 /**
- * A webinar's start or a class's first session, picked on the host's own
+ * A webinar's start, picked on the host's own
  * calendar with the event-time rules the server enforces. The form keeps an
  * ISO string.
  */
@@ -85,25 +123,31 @@ export function SessionTimeField<T extends FieldValues = FieldValues>({
             {spec.label}
             {spec.required && <RequiredMark />}
           </FormLabel>
-          <FormControl>
-            {host ? (
-              <SingleTimePicker
-                consultantId={host.expertProfileId}
-                zone={zone}
-                theme="light"
-                audience="host"
-                sessionMinutes={Math.round(hours * 60)}
-                purpose="create"
-                event={host.event}
-                value={toValue(field.value, Math.round(hours * 60))}
-                onChange={(picked) => field.onChange(picked?.startsAt ?? null)}
-              />
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                Save the offering first, then pick its time.
-              </p>
-            )}
-          </FormControl>
+          {host?.movesAt ? (
+            <SoldTime at={field.value} zone={zone} movesAt={host.movesAt} />
+          ) : (
+            <FormControl>
+              {host ? (
+                <SingleTimePicker
+                  consultantId={host.expertProfileId}
+                  zone={zone}
+                  theme="light"
+                  audience="host"
+                  sessionMinutes={Math.round(hours * 60)}
+                  purpose="create"
+                  event={host.event}
+                  value={toValue(field.value, Math.round(hours * 60))}
+                  onChange={(picked) =>
+                    field.onChange(picked?.startsAt ?? null)
+                  }
+                />
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Save the offering first, then pick its time.
+                </p>
+              )}
+            </FormControl>
+          )}
           {spec.description && (
             <FormDescription>{spec.description}</FormDescription>
           )}

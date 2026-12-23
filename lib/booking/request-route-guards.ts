@@ -270,7 +270,7 @@ export async function assertNotBeingMoved(
     throw intent === "decline"
       ? new BookingRuleError(
           "USE_CANCEL_ENDPOINT",
-          "This booking was already confirmed. Place a new time, or cancel it to refund the client.",
+          "This booking was already confirmed. Set times for it, or cancel it to refund the client.",
         )
       : new BookingRuleError(
           "PLACE_RELEASED_SESSIONS",

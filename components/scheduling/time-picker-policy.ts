@@ -285,7 +285,7 @@ export function manageTimingsPolicy(
     minLeadHours: 0,
     lead: { purpose: "allocate" },
     showReleasedSlots: false,
-    submitLabel: "Save timings",
+    submitLabel: "Set times",
     allowReleaseWithoutTime: false,
     calendarMode: "allocate",
     appliesInitialAllocationGuard: false,

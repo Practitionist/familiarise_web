@@ -61,8 +61,8 @@ export function PartialOfferDialog({
             {eventType === "class" ? (
               <>
                 {fits} of the {required} sessions still to schedule. Schedule{" "}
-                {fits} now and add the other {shortfall} later from Timings. The
-                class cannot be sold until every session is scheduled.
+                {fits} now and add the other {shortfall} later with Set times.
+                The class cannot be sold until every session is scheduled.
               </>
             ) : (
               <>

@@ -419,14 +419,14 @@ function reasonOf(
       if (f.planWait === "NEXT_CYCLE") {
         const next = f.nextBatch ?? 0;
         const wait = isExpert
-          ? `Schedule the next ${next}.`
+          ? `Set times for the next ${next}.`
           : `${cap(consultant)} is placing the next ${next}.`;
         return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
         return by
-          ? `Paid. Place the first sessions by ${dayTime(by)}.`
-          : "Place the sessions on the calendar.";
+          ? `Paid. Set times for the first sessions by ${dayTime(by)}.`
+          : "Set times for the sessions.";
       }
       if (f.planWait === "CYCLE_1" && by && by.getTime() <= now.getTime()) {
         return isLearner

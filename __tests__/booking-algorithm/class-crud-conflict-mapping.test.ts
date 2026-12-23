@@ -19,8 +19,11 @@ const mockTx = {
   classPlan: { create: jest.fn(), update: jest.fn() },
   class: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
   classContent: { deleteMany: jest.fn() },
-  appointment: { findMany: jest.fn().mockResolvedValue([]) },
-  payment: { count: jest.fn().mockResolvedValue(0) },
+  appointment: {
+    findMany: jest.fn().mockResolvedValue([]),
+    findUnique: jest.fn().mockResolvedValue({ id: "apt-1" }),
+  },
+  appointmentParticipant: { count: jest.fn().mockResolvedValue(0) },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
   appointmentOccurrence: {
     findFirst: jest.fn().mockResolvedValue(null),
@@ -126,7 +129,7 @@ function request(body: unknown) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockTx.payment.count.mockReset().mockResolvedValue(0);
+  mockTx.appointmentParticipant.count.mockReset().mockResolvedValue(0);
   mockTx.collaborator.findMany.mockReset().mockResolvedValue([]);
   mockTx.appointment.findMany.mockReset().mockResolvedValue([]);
   transaction.mockReset();
@@ -269,15 +272,15 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     });
   });
 
-  it("returns 400 when a paid class's scheduling period is moved", async () => {
-    // The payment count is now read INSIDE the transaction (#627).
-    mockTx.payment.count.mockResolvedValue(1);
+  it("returns 400 when a sold class's scheduling period is moved", async () => {
+    // Read inside the transaction, so a seat cannot land between.
+    mockTx.appointmentParticipant.count.mockResolvedValue(1);
 
     const response = await PATCH(request(patchBody));
 
     expect(response.status).toBe(400);
     const payload = await response.json();
-    expect(payload.error).toMatch(/reschedule workflow/i);
+    expect(payload.error).toMatch(/Use Move on the booking page/);
     // The move never reached the class row.
     expect(mockTx.class.update).not.toHaveBeenCalled();
   });

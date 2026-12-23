@@ -42,6 +42,7 @@ const state = {
   event: null as EventRow | null,
   events: 0,
   paid: 0,
+  seats: 0,
   cohosts: [] as { hours: "always" | "never" }[],
   beforeWrite: null as null | (() => void),
 };
@@ -66,8 +67,13 @@ export const world = {
     const start = state.event?.schedulingPeriodStartsAt as Date | null;
     return start?.toISOString() ?? null;
   },
+  /** Payments standing on the booking, whoever still holds a seat. */
   set paid(count: number) {
     state.paid = count;
+  },
+  /** Live learner seats on the booking. */
+  set seats(count: number) {
+    state.seats = count;
   },
   /** The event's live sessions, earliest first. */
   live: () =>
@@ -103,6 +109,7 @@ export function resetEditorWorld(): void {
     event: null,
     events: 0,
     paid: 0,
+    seats: 0,
     cohosts: [],
     beforeWrite: null,
   });
@@ -253,6 +260,12 @@ const models: Record<string, Record<string, unknown>> = {
       })),
   },
   payment: { count: async () => state.paid },
+  appointmentParticipant: {
+    count: async () => state.seats,
+    findMany: async () => [],
+    createMany: async () => ({ count: 1 }),
+    updateMany: async () => ({ count: 1 }),
+  },
   appointment: {
     findFirst: (a: never) => reads().appointment.findFirst(a),
     findMany: (a: never) => reads().appointment.findMany(a),

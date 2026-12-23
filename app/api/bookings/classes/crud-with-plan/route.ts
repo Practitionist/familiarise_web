@@ -55,6 +55,7 @@ import {
   assertStillDraft,
   ensureClassBooking,
   placeDraftClassSessions,
+  hasLearnerSeat,
 } from "@/lib/booking/editor-event-times";
 import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
 import { buildOccurrence } from "@/lib/appointments/occurrences";
@@ -1180,13 +1181,11 @@ export async function PATCH(request: NextRequest) {
                     const periodMoved = startChanged || endChanged;
 
                     if (periodMoved) {
-                      const activePayments = await tx.payment.count({
-                        where: {
-                          appointment: { classId: updatedClass.id },
-                          paymentStatus: { notIn: ["FAILED", "EXPIRED"] },
-                        },
+                      const booking = await tx.appointment.findUnique({
+                        where: { classId: updatedClass.id },
+                        select: { id: true },
                       });
-                      if (activePayments > 0) {
+                      if (booking && (await hasLearnerSeat(tx, booking.id))) {
                         throw new ScheduleLockedError(
                           CLASS_SCHEDULE_LOCKED_MESSAGE,
                         );
