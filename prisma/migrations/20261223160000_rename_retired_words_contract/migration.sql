@@ -67,4 +67,19 @@ UPDATE "Refund" SET "dedupeKey" = replace("dedupeKey", 'pending-subscription:', 
 UPDATE "SystemEvent" SET "context" = jsonb_set("context", '{strike}', '"EXPERT_NO_SHOW"')
   WHERE "context" ->> 'strike' = 'CONSULTANT_NO_SHOW';
 
+-- Bells not sent yet name their event; the new code knows only the new ids.
+UPDATE "NotificationOutbox"
+  SET "workflowId" = CASE "workflowId"
+    WHEN 'new-consultant-application' THEN 'new-expert-application'
+    ELSE replace("workflowId", 'subscription-', 'mentorship-')
+  END
+  WHERE "status" <> 'SENT'
+    AND "workflowId" IN (
+      'subscription-started',
+      'subscription-cancelled',
+      'subscription-renewed',
+      'subscription-unallocated-refunded',
+      'new-consultant-application'
+    );
+
 COMMIT;

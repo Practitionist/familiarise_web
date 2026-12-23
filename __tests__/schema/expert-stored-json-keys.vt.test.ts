@@ -1,11 +1,9 @@
 /**
  * @vitest-environment node
  *
- * Stored JSON keeps the spelling rows already carry: the audit before and after
- * images, the org audit details and the ledger finding details name the expert
- * foreign keys `consultantProfileId` and `consultantEarningsId`, though the Prisma
- * fields are `expertProfileId` and `expertEarningsId`. The org audit details are
- * pinned by `__tests__/db/enterprise/org-creates-event-offering.db.test.ts`.
+ * The audit before and after images name the expert by the same key as the Prisma
+ * field, `expertProfileId`. The org audit details are pinned by
+ * `__tests__/db/enterprise/org-creates-event-offering.db.test.ts`.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -87,7 +85,7 @@ describe("the fee-waiver doors' audit images", () => {
     expiresAt: new Date("2027-03-01T00:00:00Z"),
   });
 
-  it("stores the founding grant's after image under consultantProfileId", async () => {
+  it("stores the founding grant's after image under expertProfileId", async () => {
     mockTx.expertProfile.findUnique.mockResolvedValue({
       id: "cp_1",
       verificationStatus: "VERIFIED",
@@ -110,11 +108,11 @@ describe("the fee-waiver doors' audit images", () => {
     );
     expect(res.status).toBe(201);
     const { after } = loggedImages();
-    expect(after).toMatchObject({ consultantProfileId: "cp_1" });
-    expect(after).not.toHaveProperty("expertProfileId");
+    expect(after).toMatchObject({ expertProfileId: "cp_1" });
+    expect(after).not.toHaveProperty("consultantProfileId");
   });
 
-  it("stores a waiver grant's before and after images under consultantProfileId", async () => {
+  it("stores a waiver grant's before and after images under expertProfileId", async () => {
     mockTx.expertProfile.findFirst.mockResolvedValue({
       id: "cp_1",
       userId: "u_9",
@@ -130,9 +128,9 @@ describe("the fee-waiver doors' audit images", () => {
     });
     expect(res.status).toBe(200);
     const { before, after } = loggedImages();
-    expect(before).toMatchObject({ consultantProfileId: "cp_1" });
-    expect(after).toMatchObject({ consultantProfileId: "cp_1" });
-    expect(before).not.toHaveProperty("expertProfileId");
-    expect(after).not.toHaveProperty("expertProfileId");
+    expect(before).toMatchObject({ expertProfileId: "cp_1" });
+    expect(after).toMatchObject({ expertProfileId: "cp_1" });
+    expect(before).not.toHaveProperty("consultantProfileId");
+    expect(after).not.toHaveProperty("consultantProfileId");
   });
 });
