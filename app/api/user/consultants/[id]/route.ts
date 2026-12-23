@@ -614,9 +614,9 @@ export async function PUT(
               await writeProfile(tx);
 
               // Replace BOTH tables — the dormant arm must not keep stale rows.
-// PROOF               await tx.availabilityWindowWeekly.deleteMany({
-// PROOF                 where: { expertProfileId: id },
-// PROOF               });
+              await tx.availabilityWindowWeekly.deleteMany({
+                where: { expertProfileId: id },
+              });
               await tx.availabilityWindowCustom.deleteMany({
                 where: { expertProfileId: id },
               });

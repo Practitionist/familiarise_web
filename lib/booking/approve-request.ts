@@ -34,6 +34,7 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
       },
     },
     // Free at the price agreed at request; an older row reads the plan.
+    { agreedPricePaise: 0 },
     { agreedPricePaise: null, consultationPlan: { pricePaise: 0 } },
   ],
 };
