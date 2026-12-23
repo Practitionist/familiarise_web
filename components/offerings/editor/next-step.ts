@@ -18,8 +18,10 @@ export function nextStepAfterSave(args: {
   type: string;
   consultantId: string;
   saved: unknown;
+  /** An organisation's save returns to its catalog; it has no timings page. */
+  organizationId?: string;
 }): string | null {
-  if (args.type !== "class") return null;
+  if (args.type !== "class" || args.organizationId) return null;
   const saved = SavedClassSchema.safeParse(args.saved);
   if (!saved.success) return null;
   const { id, appointment } = saved.data;

@@ -389,6 +389,8 @@ export interface PartialAllocationOffer {
   requiredSessions: number;
   /** Which path asked: auto (what fits) or manual (what the expert picked). */
   mode: "auto" | "manual";
+  /** The search's own sentence, which says whether a co-host's hours were the limit. */
+  reason?: string;
 }
 
 // ============================================================================
@@ -1333,6 +1335,7 @@ export function useEventSlotAllocation(
               placeableSessions: placeable,
               requiredSessions: required,
               mode: "auto",
+              reason: response.error,
             });
             return;
           }

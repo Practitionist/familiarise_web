@@ -2,23 +2,17 @@
 
 import Link from "next/link";
 
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatForViewer } from "@/lib/time/viewer-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
 import type { HostedSession } from "@/lib/enterprise/removal-obligations";
-
-const startLabel = (startsAt: string | null) =>
-  startsAt
-    ? new Date(startsAt).toLocaleString("en-IN", {
-        timeZone: "Asia/Kolkata",
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : "No time booked yet";
 
 /** The bookings an expert still hosts here, each linked to the page that cancels it. */
 export function HostedSessionsList({
   orgId,
   sessions,
 }: Readonly<{ orgId: string; sessions: readonly HostedSession[] }>) {
+  const viewer = useViewerZone();
   if (sessions.length === 0) return null;
   return (
     <div
@@ -43,7 +37,10 @@ export function HostedSessionsList({
               {s.title}
             </Link>
             <span className="block text-muted-foreground">
-              {humanizeEnum(s.kind)} · {startLabel(s.startsAt)}
+              {humanizeEnum(s.kind)} ·{" "}
+              {s.startsAt
+                ? formatForViewer(s.startsAt, viewer, "EEE d MMM yyyy, h:mm a")
+                : "No time booked yet"}
             </span>
           </li>
         ))}

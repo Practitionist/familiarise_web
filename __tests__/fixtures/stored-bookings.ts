@@ -61,6 +61,7 @@ export const wrapper = (over: Row) => ({
   createdAt: later(-60_000),
   rescheduleRequests: [],
   participants: [],
+  statusHistory: [],
   consultation: null,
   mentorship: null,
   webinar: null,

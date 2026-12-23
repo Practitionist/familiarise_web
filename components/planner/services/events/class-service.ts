@@ -93,6 +93,7 @@ export class ClassService {
     classData: Partial<ClassEvent>,
     consultantId: string,
     startDate?: string | null,
+    organizationId?: string,
   ): Promise<ClassEvent> {
     try {
       const title = classData.classPlan?.title;
@@ -100,8 +101,8 @@ export class ClassService {
       const isUpdate = !!planId;
       const classId = classData.id ?? "";
 
-      // Check for duplicate title
-      if (title) {
+      // Check for duplicate title; only the expert may ask about their own plans.
+      if (title && !organizationId) {
         const isDuplicate = await this.checkDuplicateTitle(
           title,
           consultantId,
@@ -131,7 +132,7 @@ export class ClassService {
       const response = await fetch(endpoint, {
         method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
+        body: JSON.stringify({ ...requestBody, organizationId }),
       });
 
       if (!response.ok) {
@@ -235,6 +236,8 @@ export class ClassService {
         contentUrl: content.contentUrl,
         order: content.order,
         hoursAllotted: content.hoursAllotted,
+        sectionLabel: content.sectionLabel,
+        outcomes: content.outcomes,
       })),
       expertProfileId: consultantId,
       startDate: startDate,

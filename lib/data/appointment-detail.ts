@@ -112,6 +112,8 @@ const paymentDisplaySelect = {
   paymentGateway: true,
   receiptUrl: true,
   createdAt: true,
+  // A refund recorded with the cancel and not sent yet.
+  refundOwedPaise: true,
   userId: true,
   // #1365 — the buyer's tax invoice is the receipt; a link, not the row.
   // #1527 — its credit notes ride along so a refund can link its note.
@@ -153,7 +155,7 @@ const collaboratorsInclude = {
 /** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
 export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
 
-function historyActorSide(
+export function historyActorSide(
   {
     actorUserId,
     reason,

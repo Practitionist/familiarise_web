@@ -24,6 +24,7 @@ On Friday Asha publishes an eight-session class and presses "Do this later". Rav
 
 ## Limits
 
+- **An organisation's class form keeps its required "First session"**, and its class is created with every session dated. Organisations have no timings page yet, so an undated class would leave their manager with nowhere to set the times. The create route accepts both.
 - Classes already published are not changed.
 - The programs list has no order by date, so an undated class keeps its place there. Within a class page, an undated batch comes after dated ones. The sitemap still lists only classes with a session ahead.
 - "Take a waitlist when sold out" does not touch this list: an undated class always takes names, and turning the switch off keeps them until its dates are set.
