@@ -52,6 +52,8 @@ export type BackofficeSurface =
   | "users.read"
   | "users.verify"
   | "users.moderate"
+  // Articles experts submit for the blog: read, decide, mark published.
+  | "blog.review"
   // Operator roster: split from users.read because 2FA state and live sessions
   // are reconnaissance; its mutations deliberately reuse users.moderate.
   | "team.read"
@@ -141,6 +143,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "users.read": OPERATORS,
   "users.verify": OPERATORS,
   "users.moderate": ADMIN_ONLY,
+  // The doors keep approving a sensitive article, and clearing that flag, for admin.
+  "blog.review": OPERATORS,
   // The roster is readable by operators, mutated by admin only
   // (through `users.moderate`).
   "team.read": OPERATORS,

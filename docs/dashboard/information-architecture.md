@@ -22,7 +22,7 @@ This page records the words the dashboards use for their pages and the navigatio
 | Support cases                   | The conversations a person opens with the support team                                                                    | Booking requests                                                            |
 | Library                         | Only the buyer's or attendee's library                                                                                    | The organization Catalog, whose icon is `LayoutGrid` rather than `Library`  |
 
-In the consultant dashboard, Studio holds what the expert made (Recordings, Session documents and Products), Sell holds the plans the expert prices and schedules, Inbox holds what waits on an answer (Booking requests, Messages and Collaborations), and "My library" is the expert's buyer Library.
+In the consultant dashboard, Studio holds what the expert made (Recordings, Session documents, Products and Write for the blog), Sell holds the plans the expert prices and schedules, Inbox holds what waits on an answer (Booking requests, Messages and Collaborations), and "My library" is the expert's buyer Library.
 
 ## Current navigation trees
 
@@ -34,7 +34,7 @@ Each tree is built by a pure function, so the groups below are what the sidebar 
 - Inbox: Booking requests (badge), Messages (badge), Collaborations (`collaborations`)
 - Calendar: Appointments, Availability
 - Sell: 1:1 & subscriptions (`sell/sessions`), Group programs (`sell/programs`)
-- Studio: Recordings (hosted sessions, `recordings`), Session documents (`documents`), Products (`products`)
+- Studio: Recordings (hosted sessions, `recordings`), Session documents (`documents`), Products (`products`), Write for the blog (`blog`)
 - Money: Earnings & payouts, Invite & earn
 - Reputation: Reviews
 - My library (its own top-level item)
@@ -80,10 +80,10 @@ Organization settings is not a rail item. It opens from the avatar menu and from
 
 ### Back office (`buildBackofficeNav`)
 
-`/dashboard/admin` and `/dashboard/staff` are one route tree, `app/dashboard/(backoffice)/[tree]`. One builder (`lib/dashboard/backoffice-nav.ts`) lists every item with the surface its page gates on, and `can(cap, surface)` drops the ones the viewer's role or the tree's audience does not hold (`lib/auth/backoffice-permissions.ts`), so the staff tree is the admin tree reduced by the matrix. A page of tabs names its own gate instead of one surface: Pricing & referrals is listed for a viewer who is shown at least one of its tabs. An admin sees 24 items and staff 16. The sidebar is cosmetic; each page and route checks the same key again.
+`/dashboard/admin` and `/dashboard/staff` are one route tree, `app/dashboard/(backoffice)/[tree]`. One builder (`lib/dashboard/backoffice-nav.ts`) lists every item with the surface its page gates on, and `can(cap, surface)` drops the ones the viewer's role or the tree's audience does not hold (`lib/auth/backoffice-permissions.ts`), so the staff tree is the admin tree reduced by the matrix. A page of tabs names its own gate instead of one surface: Pricing & referrals is listed for a viewer who is shown at least one of its tabs. An admin sees 25 items and staff 18. The sidebar is cosmetic; each page and route checks the same key again.
 
 - Home (admin tree only; staff land on Support inbox)
-- Queues: Support inbox, Moderation (tabs: Reports, Products), Verification (tabs: Experts, Organizations), Compliance (admin; tabs: Erasure requests, Data breaches, Grievance summary)
+- Queues: Support inbox, Moderation (tabs: Reports, Products), Verification (tabs: Experts, Organizations), Blog submissions, Compliance (admin; tabs: Erasure requests, Data breaches, Grievance summary)
 - Customers: Users, Organizations (admin; tabs: All, Needs action, Leads), Appointments, Recordings
 - Money: Payments (tabs: Payments, Mentorships), Refunds (tabs for an admin: Needs action, All), Disputes, Payouts (tabs: Payouts, and for an admin Earnings and Organisations), Invoices & tax (tabs: B2C, B2B, and for an admin GST register and, behind `ENABLE_TDS_ADMIN_VIEW`, TDS), Pricing & referrals (tabs: Fee schedule, Programme economics, Fee waivers, Credits, and for an admin Trial pricing, Discount codes and Held referrals)
 - Growth: Announcements (admin), Newsletter (admin; tabs: Compose, Subscribers), Feedback

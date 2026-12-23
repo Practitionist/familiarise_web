@@ -126,6 +126,7 @@ jest.mock("../../lib/prisma", () => {
       },
       planMaterial: none,
       profileVerificationDocument: none,
+      blogSubmissionFile: none,
       supportCaseAttachment: none,
       // The image owners.
       user: {
