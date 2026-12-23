@@ -6,12 +6,14 @@
  * clicked; "Nothing owed" sends nothing. Either closes the row.
  */
 import "./harness-guard-mocks";
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { namesKnownObligation } from "../../../lib/payments/operations/refund-purpose";
 import { POST as refundShare } from "../../../app/api/admin/refunds/unrecorded-share/route";
 import { POST as closeShare } from "../../../app/api/admin/refunds/unrecorded-share/close/route";
 import { banLearner } from "./harness-ban";
+import { refundDoor } from "./harness-edges";
 import {
   classSeat,
   issue,
@@ -50,11 +52,11 @@ const shareRefund = (body: Record<string, unknown>) =>
 const nothingOwed = (body: Record<string, unknown>) =>
   call(closeShare, "/api/admin/refunds/unrecorded-share/close", body);
 
-/** The seat with ₹2,000 refunded by hand and no record, then parked by a ban; answers its row. */
-async function parkedSeat() {
+/** The seat with ₹2,000, or `sentPaise`, refunded by hand and no record, then parked by a ban; answers its row. */
+async function parkedSeat(sentPaise = 2 * UNIT) {
   const seat = await classSeat();
   expect(
-    (await issue({ paymentId: seat.paymentId, amountPaise: 2 * UNIT })).status,
+    (await issue({ paymentId: seat.paymentId, amountPaise: sentPaise })).status,
   ).toBe(200);
   expect((await banLearner(seat.userId)).failures).toEqual([]);
   await sweepNow(seat.paymentId);
@@ -158,4 +160,82 @@ describe("a released seat's refund left to a person", () => {
       listed: false,
     });
   });
+
+  it("takes a refund made after the row was written off what the row may send, and lists the payment as it stands", async () => {
+    const { paymentId, row } = await parkedSeat(UNIT);
+    expect((await issue({ paymentId, amountPaise: 2 * UNIT })).status).toBe(
+      200,
+    );
+
+    const listed = (await queueRows(paymentId)).find((r) => r.id === row.id);
+    const askFor = (amountPaise: number) =>
+      shareRefund({ rowId: row.id, paymentId, amountPaise });
+    const over = await askFor(UNDELIVERED - UNIT);
+    const within = await askFor(UNDELIVERED - 2 * UNIT);
+
+    expect({
+      share: listed && "share" in listed ? listed.share : null,
+      message: listed?.message,
+      over: [over.status, over.body.code],
+      within: within.status,
+      refundedInAllPaise: await refundedPaise(paymentId),
+    }).toEqual({
+      share: {
+        refundedPaise: 3 * UNIT,
+        refundedSincePaise: 2 * UNIT,
+        balancePaise: 5 * UNIT,
+        capPaise: UNDELIVERED - 2 * UNIT,
+      },
+      message: expect.stringContaining("Refundable balance: ₹5000.00."),
+      over: [422, "AMOUNT_OVER_SHARE"],
+      within: 200,
+      refundedInAllPaise: UNDELIVERED + UNIT,
+    });
+  });
+
+  it.each([
+    ["the card", (intent: string) => intent],
+    ["the organisation's balance", () => `org_dbtier_${randomUUID()}`],
+  ])(
+    "a refund landing between the price and the write is still taken off, on %s",
+    async (_rail, intentOf) => {
+      const { paymentId, row } = await parkedSeat(UNIT);
+      const { paymentIntent } = await prisma.payment.findUniqueOrThrow({
+        where: { id: paymentId },
+        select: { paymentIntent: true },
+      });
+      await prisma.payment.update({
+        where: { id: paymentId },
+        data: { paymentIntent: intentOf(paymentIntent) },
+      });
+      const { refundBookingPayment } = jest.requireActual<
+        typeof import("../../../lib/payments/operations/booking-refund")
+      >("../../../lib/payments/operations/booking-refund");
+      refundDoor.refundBookingPayment.mockImplementationOnce(
+        async (input: Parameters<typeof refundBookingPayment>[0]) => {
+          await prisma.refund.create({
+            data: {
+              paymentId,
+              amountPaise: BigInt(3 * UNIT),
+              status: "SUCCEEDED",
+              refundId: `rfnd_between_${randomUUID()}`,
+              dedupeKey: `admin-refund:ops:${paymentId}:${randomUUID()}`,
+              paymentGateway: "RAZORPAY",
+            },
+          });
+          return refundBookingPayment(input);
+        },
+      );
+
+      // ₹4,000 is left on the payment, so only the row's own figure refuses it.
+      const res = await shareRefund({
+        rowId: row.id,
+        paymentId,
+        amountPaise: 4 * UNIT,
+      });
+
+      expect([res.status, res.body.code]).toEqual([422, "AMOUNT_OVER_SHARE"]);
+      expect(await refundedPaise(paymentId)).toBe(4 * UNIT);
+    },
+  );
 });

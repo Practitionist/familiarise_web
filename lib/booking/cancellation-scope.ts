@@ -45,6 +45,7 @@ import {
   readPlanAdvancesPaise,
   readRemovedSessionsPaise,
 } from "@/lib/booking/plan-advances";
+import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
@@ -467,10 +468,11 @@ export async function resolveBookingRefundContext(
 /**
  * The clock state of a group event (or any booking with no refund context),
  * read on the caller's client so the cancel transaction sees its own snapshot.
+ * A class that still owes a session with no time is not delivered yet.
  */
 export async function readCancelWindowState(
   db: Db | Tx,
-  appointmentId: string,
+  { appointmentId, classId }: { appointmentId: string; classId: string | null },
   now: Date = new Date(),
 ): Promise<SessionWindowState> {
   const occurrences = await db.appointmentOccurrence.findMany({
@@ -480,9 +482,16 @@ export async function readCancelWindowState(
       endsAt: true,
       completionStatus: true,
       isTentative: true,
+      seatsSettledAt: true,
+      hostCancelledAt: true,
+      voidedAt: true,
     },
   });
-  return cancelWindowState(occurrences, now);
+  const state = cancelWindowState(occurrences, now);
+  if (state !== "DELIVERED" || !classId) return state;
+  return (await classOwesUntimedSession(db, classId, occurrences, now))
+    ? "BEFORE"
+    : state;
 }
 
 /**

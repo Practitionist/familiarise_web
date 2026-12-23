@@ -43,6 +43,7 @@ import {
 } from "@/lib/payments/dispute-status";
 import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
 import {
+  liveUnrecordedShares,
   openUnrecordedShareEvents,
   unrecordedShareRowOf,
 } from "./unrecorded-share";
@@ -58,10 +59,7 @@ import {
   DISPUTE_LOST_KEY_PREFIX,
   returnsUndeliveredSessionsOf,
 } from "@/lib/booking/class-series";
-import {
-  liveSeatShareMessages,
-  seatShareRowKey,
-} from "@/lib/payments/operations/seat-share-row";
+import { seatShareRowKey } from "@/lib/payments/operations/seat-share-row";
 
 /** #1834 — the settle sweep's key for a paid seat still HELD at settle time. */
 export const HELD_PAID_SEAT_PREFIX = "held-paid-seat:";
@@ -850,7 +848,7 @@ async function parkedSeatPayments(
     where: {
       correlationId: { in: [...new Set(paymentIds)].map(seatShareRowKey) },
     },
-    select: { id: true, correlationId: true, context: true },
+    select: { id: true, correlationId: true, context: true, createdAt: true },
   });
   const open = new Set(
     (await openUnrecordedShareEvents(events)).map((e) => e.id),
@@ -1068,8 +1066,8 @@ export async function readRefundNeedsHuman() {
     );
   }
   const unrecordedShares = await openUnrecordedShareEvents(unrecordedEvents);
-  // A parked seat's refunds and balance as they stand now, not as the door saw them.
-  const live = await liveSeatShareMessages(prisma, unrecordedShares);
+  // Each row's refunds, balance and cap as they stand now, not as the door saw them.
+  const live = await liveUnrecordedShares(prisma, unrecordedShares);
   const stuck = await readStuckOwedRefunds();
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
@@ -1082,8 +1080,9 @@ export async function readRefundNeedsHuman() {
     ...undatedSeats.map((e) => toItem(e, "incident-undated-seat")),
     ...unrecordedShares.map((e) => ({
       ...toItem(e, "seat-share-unrecorded"),
-      message: (e.correlationId && live.get(e.correlationId)) ?? e.message,
+      message: live.get(e.id)?.message ?? e.message,
       sharePaise: unrecordedShareRowOf(e)?.sharePaise ?? null,
+      share: live.get(e.id)?.share ?? null,
     })),
     ...figureMismatches.map((e) => ({
       ...toItem(e, "dispute-figure-mismatch"),

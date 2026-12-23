@@ -1024,7 +1024,10 @@ export async function POST(
               // outcome machinery's to settle, never a cancel's.
               const windowRefusal = cancelWindowRefusal(
                 bookingCtx?.windowState ??
-                  (await readCancelWindowState(tx, appointmentId)),
+                  (await readCancelWindowState(tx, {
+                    appointmentId,
+                    classId: appointment.classId,
+                  })),
                 { appointmentId },
                 isConsultantInitiated ? "host" : "buyer",
               );

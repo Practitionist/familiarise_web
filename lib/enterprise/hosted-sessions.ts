@@ -6,7 +6,7 @@ import {
   subscriptionEntitlement,
   subscriptionIsOver,
 } from "@/lib/booking/entitlement";
-import { classIsFinished } from "@/lib/booking/class-completion";
+import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isLiveSession } from "@/lib/booking/misses";
 import {
   MembershipGuardError,
@@ -138,14 +138,7 @@ async function owesUntimedSession(
     );
   }
   if (!row.class) return false;
-  // A class session lost to the host is owed a make-up or a refund; a class between batches owes the rest.
-  return (
-    row.occurrences.some(
-      (o) =>
-        o.seatsSettledAt === null &&
-        (o.hostCancelledAt !== null || o.voidedAt !== null),
-    ) || !(await classIsFinished(db, row.class.id, now))
-  );
+  return classOwesUntimedSession(db, row.class.id, row.occurrences, now);
 }
 
 async function hostedSession(

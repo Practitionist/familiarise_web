@@ -64,12 +64,12 @@ import {
   type SeatLedger,
 } from "@/lib/booking/class-series";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
-import { rupees } from "./owed-refund-failure";
 import { purposeRecorded, CLASS_END_UNRECORDED_PREFIX } from "./refund-purpose";
 import {
   LIVE_REFUND_STATUSES,
   recordSeatShareRowsTx,
-  refundsSoFarLine,
+  classEndRowMessage,
+  type ClassEndRow,
   type RowRefund,
 } from "./seat-share-row";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -1308,19 +1308,19 @@ async function classEndSharesTx(
   for (const { payment, owedPaise, ledger, live, balancePaise } of unrecorded) {
     const correlationId = correlationIdOf(payment.id);
     if (seen.some((e) => e.correlationId === correlationId)) continue;
-    const { heldCount, unplaced } = ledger;
+    const row: ClassEndRow = {
+      paymentId: payment.id,
+      classId,
+      sessionsSold: ledger.heldCount,
+      sessionsUnplaced: ledger.unplaced,
+      unplacedPaise: owedPaise,
+      balancePaise,
+    };
     events.push({
       category: "PAYMENT",
       severity: "WARN",
-      message: `Payment ${payment.id}: class ${classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${heldCount}; scheduled: ${heldCount - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(owedPaise)}. ${refundsSoFarLine(live)} Refundable balance: ${rupees(balancePaise)}. Work out what is still owed and refund it by hand.`,
-      context: {
-        paymentId: payment.id,
-        classId,
-        sessionsSold: heldCount,
-        sessionsUnplaced: unplaced,
-        unplacedPaise: owedPaise,
-        balancePaise,
-      },
+      message: classEndRowMessage(row, { refunds: live, balancePaise }),
+      context: row,
       correlationId,
     });
   }

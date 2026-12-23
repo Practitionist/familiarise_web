@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   answeredUnrecordedShares,
-  shareRefundCapPaise,
+  shareMoneyOf,
   unrecordedShareRowOf,
 } from "../../lib/backoffice/unrecorded-share";
 import {
@@ -27,9 +27,12 @@ const PAY = "0193b2c4-0000-7000-8000-000000000001";
 const ROW = "0193b2c4-0000-7000-8000-0000000000aa";
 const CLASS = "0193b2c4-0000-7000-8000-0000000000cc";
 
+const WRITTEN = new Date("2026-12-01T10:00:00Z");
+
 const seatRow = (context: Record<string, unknown>) =>
   unrecordedShareRowOf({
     id: ROW,
+    createdAt: WRITTEN,
     correlationId: `seat-share-unrecorded:${PAY}`,
     context: {
       paymentId: PAY,
@@ -44,7 +47,7 @@ const seatRow = (context: Record<string, unknown>) =>
 describe("unrecordedShareRowOf", () => {
   it("keys a released seat's refund to its row, and counts it as a seat refund of the payment", () => {
     const row = seatRow({ undeliveredPaise: 600_000 });
-    expect(row).toEqual({
+    expect(row).toMatchObject({
       id: ROW,
       paymentId: PAY,
       sharePaise: 600_000,
@@ -70,6 +73,7 @@ describe("unrecordedShareRowOf", () => {
   it("keys a class end's refund under the class, apart from its automatic marker key", () => {
     const row = unrecordedShareRowOf({
       id: ROW,
+      createdAt: WRITTEN,
       correlationId: `class-end-unrecorded:${CLASS}:pay:${PAY}`,
       context: {
         paymentId: PAY,
@@ -90,6 +94,7 @@ describe("unrecordedShareRowOf", () => {
     expect(
       unrecordedShareRowOf({
         id: ROW,
+        createdAt: WRITTEN,
         correlationId: `held-paid-seat:o-1:${PAY}`,
         context: { paymentId: PAY },
       }),
@@ -97,6 +102,7 @@ describe("unrecordedShareRowOf", () => {
     expect(
       unrecordedShareRowOf({
         id: ROW,
+        createdAt: WRITTEN,
         correlationId: `seat-share-unrecorded:${PAY}`,
         context: { cause: "a ban" },
       }),
@@ -104,12 +110,30 @@ describe("unrecordedShareRowOf", () => {
   });
 });
 
-describe("shareRefundCapPaise", () => {
+describe("shareMoneyOf", () => {
   const row = seatRow({ undeliveredPaise: 600_000 })!;
+  const refund = (amountPaise: number, hoursAfter: number, key = "ops:x") => ({
+    id: `${key}:${hoursAfter}`,
+    dedupeKey: key,
+    amountPaise,
+    status: "SUCCEEDED",
+    metadata: null,
+    createdAt: new Date(WRITTEN.getTime() + hoursAfter * 3_600_000),
+  });
+  const cap = (balancePaise: number, refunds: ReturnType<typeof refund>[]) =>
+    shareMoneyOf(row, { refunds, balancePaise, bankFigurePaise: 0 }).capPaise;
+
   it("is the row's share within what is left on the payment", () => {
-    expect(shareRefundCapPaise(row, 800_000)).toBe(600_000);
-    expect(shareRefundCapPaise(row, 400_000)).toBe(400_000);
-    expect(shareRefundCapPaise(row, -1)).toBe(0);
+    expect(cap(800_000, [])).toBe(600_000);
+    expect(cap(400_000, [])).toBe(400_000);
+    expect(cap(-1, [])).toBe(0);
+  });
+
+  it("takes off refunds made after the row was written, and neither earlier ones nor the row's own", () => {
+    expect(cap(700_000, [refund(100_000, -1)])).toBe(600_000);
+    expect(cap(700_000, [refund(100_000, 1)])).toBe(500_000);
+    expect(cap(700_000, [refund(100_000, 1, row.refundKey)])).toBe(600_000);
+    expect(cap(700_000, [refund(650_000, 1)])).toBe(0);
   });
 });
 

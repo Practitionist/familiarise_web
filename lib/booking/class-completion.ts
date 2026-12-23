@@ -46,6 +46,30 @@ export async function classIsFinished(
 }
 
 /**
+ * Whether the class still owes its learners a session with no live time: one
+ * the host missed that nobody has made up or refunded, or one sold and not
+ * placed. Whatever this answers yes for, a whole-class cancel can settle.
+ */
+export async function classOwesUntimedSession(
+  db: Pick<Tx, "class" | "appointmentOccurrence">,
+  classId: string,
+  sessions: readonly {
+    seatsSettledAt: Date | null;
+    hostCancelledAt: Date | null;
+    voidedAt: Date | null;
+  }[],
+  now: Date,
+): Promise<boolean> {
+  return (
+    sessions.some(
+      (s) =>
+        s.seatsSettledAt === null &&
+        (s.hostCancelledAt !== null || s.voidedAt !== null),
+    ) || !(await classIsFinished(db, classId, now))
+  );
+}
+
+/**
  * A cheap answer from the cohort read's own row. Rows are counted, not
  * ordinals, so it can say yes for a class that is not finished and never no
  * for one that is: only a yes goes on to the exact check in the transaction.

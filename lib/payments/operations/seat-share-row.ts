@@ -6,7 +6,7 @@
 import { Prisma, RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
-import type { PrismaLike, Tx } from "@/lib/prisma";
+import type { Tx } from "@/lib/prisma";
 import { recordSystemEventsTx } from "@/lib/enterprise/system-events";
 import {
   disputeAwaitsFigure,
@@ -167,6 +167,26 @@ export function seatShareRowMessage(row: SeatShareRow, money: RowMoney) {
   return `Payment ${row.paymentId}: the seat was released (${row.cause}) and nothing was refunded for it, because a refund on this payment does not record what it paid for. ${facts} Undelivered when released: ${rupees(row.undeliveredPaise ?? 0)}.${tail}`;
 }
 
+/** What a class end's row stores; `unplacedPaise` is what the class owed for the sessions it never scheduled. */
+export const classEndRowSchema = z.object({
+  paymentId: z.string(),
+  classId: z.string(),
+  sessionsSold: z.number(),
+  sessionsUnplaced: z.number(),
+  unplacedPaise: z.number(),
+  balancePaise: z.number(),
+});
+export type ClassEndRow = z.infer<typeof classEndRowSchema>;
+
+/** The class end row's text, from its stored facts and the money as it stands. */
+export function classEndRowMessage(
+  row: ClassEndRow,
+  money: Pick<RowMoney, "refunds" | "balancePaise">,
+): string {
+  const { sessionsSold: sold, sessionsUnplaced: unplaced } = row;
+  return `Payment ${row.paymentId}: class ${row.classId} ended and nothing was refunded for the sessions it never scheduled, because a refund on this payment does not record what it paid for. Sessions sold: ${sold}; scheduled: ${sold - unplaced}. Owed for the ${unplaced} never scheduled: ${rupees(row.unplacedPaise)}. ${refundsSoFarLine(money.refunds)} Refundable balance: ${rupees(money.balancePaise)}. Work out what is still owed and refund it by hand.`;
+}
+
 /** What a parked row keeps of the first door that parked the payment. */
 const firstParkSchema = z.object({
   cause: z.string(),
@@ -293,36 +313,3 @@ export const PAYMENT_MONEY_SELECT = {
     select: { amountPaise: true, status: true, deductedAmountPaise: true },
   },
 } satisfies Prisma.PaymentSelect;
-
-/**
- * Each listed row's message with the refunds, the bank's figure and the
- * balance read now, in one statement whatever the count; a row whose facts
- * do not parse keeps its stored message.
- */
-export async function liveSeatShareMessages(
-  db: PrismaLike,
-  events: readonly { correlationId: string | null; context: unknown }[],
-): Promise<Map<string, string>> {
-  const rows = new Map<string, SeatShareRow>();
-  for (const e of events) {
-    if (!e.correlationId?.startsWith(SEAT_SHARE_UNRECORDED_PREFIX)) continue;
-    const parsed = seatShareRowSchema.safeParse(e.context);
-    if (parsed.success) rows.set(e.correlationId, parsed.data);
-  }
-  if (rows.size === 0) return new Map();
-  const payments = await db.payment.findMany({
-    where: { id: { in: [...rows.values()].map((r) => r.paymentId) } },
-    relationLoadStrategy: "join",
-    select: { id: true, ...PAYMENT_MONEY_SELECT },
-  });
-  const messages = new Map<string, string>();
-  for (const [correlationId, row] of rows) {
-    const payment = payments.find((p) => p.id === row.paymentId);
-    if (!payment) continue;
-    messages.set(
-      correlationId,
-      seatShareRowMessage(row, paymentMoney(payment)),
-    );
-  }
-  return messages;
-}

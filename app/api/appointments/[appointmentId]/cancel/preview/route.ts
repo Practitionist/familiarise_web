@@ -362,11 +362,14 @@ export async function GET(
     }
 
     // Group events never reach the notice tiers or the viewer's own payment:
-    // the POST route refunds the entire roster in full. Quote that instead.
+    // the POST route refunds each seat what it was not delivered. Quote that.
     const groupEvent = groupEventOf(appointment);
     if (groupEvent) {
       const windowRefusal = cancelWindowRefusal(
-        await readCancelWindowState(prisma, appointment.id),
+        await readCancelWindowState(prisma, {
+          appointmentId: appointment.id,
+          classId: appointment.classId,
+        }),
         { appointmentId: appointment.id },
         actor.isConsultantInitiated ? "host" : "buyer",
       );
