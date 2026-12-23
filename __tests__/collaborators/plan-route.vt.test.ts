@@ -36,11 +36,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as classRoute from "@/app/api/collaborations/class/[planId]/route";
 import * as webinarRoute from "@/app/api/collaborations/webinar/[planId]/route";
 import { CollaborationError } from "@/lib/collaborators/service";
-import {
-  collaborationWorld,
-  member,
-  orgPlan,
-} from "../fixtures/collaboration-world.vt";
+import { member, orgPlan } from "../fixtures/collaboration-world.vt";
 
 const mockWorld = await vi.hoisted(async () => {
   const { collaborationWorld } =

@@ -26,7 +26,9 @@ vi.mock("@/lib/collaborators/notifications", async () => {
     typeof import("@/lib/collaborators/notifications")
   >("@/lib/collaborators/notifications");
   return {
-    stageCollaboratorNotifications: (...args: unknown[]) =>
+    stageCollaboratorNotifications: (
+      ...args: Parameters<typeof actual.stageCollaboratorNotifications>
+    ) =>
       mockStageNotices(...args) ??
       actual.stageCollaboratorNotifications(...args),
     sendOwedCohostEmails: actual.sendOwedCohostEmails,

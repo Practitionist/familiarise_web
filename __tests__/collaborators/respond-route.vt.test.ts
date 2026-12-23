@@ -30,7 +30,6 @@ import { NextRequest } from "next/server";
 import { PATCH } from "@/app/api/collaborations/[id]/respond/route";
 import { CollaborationError } from "@/lib/collaborators/service";
 import { BookingLockUnavailableError } from "@/utils/appointmentlock";
-import { collaborationWorld } from "../fixtures/collaboration-world.vt";
 
 const mockWorld = await vi.hoisted(async () => {
   const { collaborationWorld } =

@@ -83,10 +83,12 @@ vi.mock("../../lib/email", async () => {
   return {
     APPOINTMENT_REMINDER_EMAIL_TYPE: booking.APPOINTMENT_REMINDER_EMAIL_TYPE,
     EMAIL_BUDGET_MS: { JOB: 1 },
-    sendAppointmentReminderEmail: vi.fn(async (args: unknown) => {
-      mockStagedRefs.push(booking.reminderSpec(args).entityRef);
-      return { sent: 1, skipped: 0, failed: 0 };
-    }),
+    sendAppointmentReminderEmail: vi.fn(
+      async (args: Parameters<typeof booking.reminderSpec>[0]) => {
+        mockStagedRefs.push(booking.reminderSpec(args).entityRef);
+        return { sent: 1, skipped: 0, failed: 0 };
+      },
+    ),
   };
 });
 vi.mock("../../lib/cron/with-cron-lock", () => ({
@@ -207,7 +209,7 @@ it("skips the window whose email is already staged and still sends the other", a
 
 it("skips staged sessions in the cohort read, so a full window still reaches its tail", async () => {
   const window = await sessionsInOneHourWindow(30);
-  const original = slotFindMany.getMockImplementation();
+  const original = slotFindMany.getMockImplementation()!;
   slotFindMany.mockImplementation(serveCohort(window));
   stagedEmails.findMany.mockResolvedValue(
     window.slice(0, 25).map((s) => ({
@@ -222,7 +224,7 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
 });
 
 it("pages a window holding more sessions than one page until every reminder is staged", async () => {
-  const original = slotFindMany.getMockImplementation();
+  const original = slotFindMany.getMockImplementation()!;
   // No staged row is read back here, so only the run's own id exclusion moves the page on.
   slotFindMany.mockImplementation(
     serveCohort(await sessionsInOneHourWindow(60)),
@@ -238,7 +240,7 @@ it("pages a window holding more sessions than one page until every reminder is s
 });
 
 it("starts no session once the start deadline has passed", async () => {
-  const original = slotFindMany.getMockImplementation();
+  const original = slotFindMany.getMockImplementation()!;
   slotFindMany.mockImplementation(
     serveCohort(await sessionsInOneHourWindow(60)),
   );
@@ -359,7 +361,9 @@ describe("a moved session", () => {
           .map((entityRef) => ({ entityRef })),
     );
   }
-  let original: ReturnType<typeof slotFindMany.getMockImplementation>;
+  let original: NonNullable<
+    ReturnType<typeof slotFindMany.getMockImplementation>
+  >;
   let template: Awaited<ReturnType<typeof slotFindMany>>[number];
   /** One sweep with the session at `startsAt`, served through the cohort filter. */
   async function runAt(startsAt: Date) {
@@ -369,7 +373,7 @@ describe("a moved session", () => {
 
   beforeEach(async () => {
     [template] = await slotFindMany();
-    original = slotFindMany.getMockImplementation();
+    original = slotFindMany.getMockImplementation()!;
     mockStagedRefs.length = 0;
     readStagedRefs();
   });
@@ -438,7 +442,7 @@ it("reminds the class's paid seats, host and co-host of an extra session", async
     },
   };
   const read = slotFindMany as unknown as Mock;
-  const original = read.getMockImplementation();
+  const original = read.getMockImplementation()!;
   read.mockImplementation(async () => [extra]);
   await sendAppointmentReminders();
   read.mockImplementation(original);
