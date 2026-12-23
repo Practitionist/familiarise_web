@@ -37,6 +37,10 @@ jest.mock("../../lib/booking/class-sessions", () => ({
   onClassVoidConfirmed: jest.fn(async () => ({ bells: [], emails: [] })),
   prepareClassVoidEmail: jest.fn(async () => null),
 }));
+const mockHostMiss = jest.fn(async (..._args: unknown[]) => null);
+jest.mock("../../lib/booking/event-host-miss", () => ({
+  applyEventHostMissTx: (...args: unknown[]) => mockHostMiss(...args),
+}));
 const mockStandingFinding = jest.fn(async (_finding: unknown) => true);
 jest.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (finding: unknown) => mockStandingFinding(finding),
@@ -1584,4 +1588,86 @@ describe("ops set-outcome", () => {
       expect(strikes.rows).toHaveLength(0);
     },
   );
+});
+
+describe("an expert's absence from a webinar or a trial", () => {
+  /** Priya waited the hour, Hannah never came. */
+  const missed = (booking: "webinar" | "trial", overrides: Row = {}): Row => {
+    const plan = { expertProfile: { userId: "hannah" }, collaborators: [] };
+    return verdict(
+      "a",
+      {
+        completionStatus: "VOIDED",
+        outcome: "HOST_ABSENT",
+        appointment: {
+          classId: null,
+          consultationId: null,
+          mentorshipId: null,
+          organizationId: null,
+          participants: [{ userId: "priya", ...seatTimes(at(-600)) }],
+          consultation: null,
+          mentorship: null,
+          class: null,
+          extraOf: null,
+          webinar: booking === "webinar" ? { webinarPlan: plan } : null,
+          trial: booking === "trial" ? { mentorshipPlan: plan } : null,
+        },
+        ...overrides,
+      },
+      { presences: [{ userId: "priya", joinedAt: at(0), leftAt: at(60) }] },
+    );
+  };
+  const once = { occurrenceId: "a", now: NOW };
+
+  it.each(["webinar", "trial"] as const)(
+    "applies once a %s verdict's window closes, in the confirming transaction",
+    async (booking) => {
+      occurrences.rows.push(missed(booking));
+      const run = await confirmClosedOutcomes(NOW, () => false);
+      expect(run.confirmed).toBe(1);
+      expect(row("a").outcomeConfirmedAt).toEqual(NOW);
+      expect(mockHostMiss.mock.calls).toEqual([[expect.anything(), once]]);
+      await confirmClosedOutcomes(NOW, () => false);
+      expect(mockHostMiss).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["webinar", "trial"] as const)(
+    "applies when an operator confirms a %s verdict, or sets it",
+    async (booking) => {
+      occurrences.rows.push(missed(booking));
+      await confirmSessionOutcome(tx, {
+        occurrenceId: "a",
+        outcome: "HOST_ABSENT",
+        now: NOW,
+      });
+      expect(mockHostMiss.mock.calls).toEqual([[expect.anything(), once]]);
+
+      mockHostMiss.mockClear();
+      occurrences.rows.splice(0);
+      occurrences.rows.push(
+        missed(booking, { completionStatus: "COMPLETED", outcome: "HELD" }),
+      );
+      await setSessionOutcome(tx, {
+        occurrenceId: "a",
+        outcome: "HOST_ABSENT",
+        actorUserId: "ops",
+        now: NOW,
+      });
+      expect(mockHostMiss.mock.calls).toEqual([[expect.anything(), once]]);
+    },
+  );
+
+  it("does not apply to the learner's absence", async () => {
+    occurrences.rows.push(
+      missed("trial", { completionStatus: "COMPLETED", outcome: "HELD" }),
+    );
+    await setSessionOutcome(tx, {
+      occurrenceId: "a",
+      outcome: "LEARNER_ABSENT",
+      actorUserId: "ops",
+      now: NOW,
+    });
+    expect(mockHostMiss).not.toHaveBeenCalled();
+  });
 });
