@@ -49,7 +49,9 @@ vi.mock("../../../lib/booking/cancellation-scope", async () => {
   >("../../../lib/booking/cancellation-scope");
   return {
     ...actual,
-    resolveBookingRefundContext: async (...args: unknown[]) => {
+    resolveBookingRefundContext: async (
+      ...args: Parameters<typeof actual.resolveBookingRefundContext>
+    ) => {
       const ctx = await actual.resolveBookingRefundContext(...args);
       const run = racer.run;
       racer.run = null;

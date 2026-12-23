@@ -6,6 +6,8 @@
  * in its own currency and touches no rupee entry. Postgres refuses an over-refund.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
@@ -36,7 +38,7 @@ import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 /** The console user each request acts as. */
 const mockActor = vi.hoisted(() => ({
   id: "",
-  role: "ADMIN",
+  role: "ADMIN" as PlatformRole,
   signedInAt: new Date(),
 }));
 /** Every refund the fake gateway holds, as its account listing returns them. */
@@ -66,11 +68,11 @@ vi.mock("../../../lib/novu/stage-then-attempt", async () =>
   ).noFlushMock(),
 );
 vi.mock("../../../lib/payments/core/razorpay", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("./harness-webhook.vt")>(
       "./harness-webhook.vt",
     )
-  ).razorpayClientMock(),
+  ).razorpayClientMock()),
   listRazorpayRefundsCreatedBetween: async () => mockListedRefunds(),
 }));
 vi.mock("../../../lib/payments/index", async () =>
@@ -111,7 +113,7 @@ vi.mock("../../../lib/auth-helpers", async () => {
     ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
       "../../../lib/auth-helpers",
     )),
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockActor.role, surface)
         ? {
             session: {
@@ -136,10 +138,7 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 /** The gateway's refunds of each payment, and every refund request it was sent. */
-const refundsAt = await vi.hoisted(async () => {
-  const { GatewayRefund } = await import("./harness-webhook.vt");
-  return new Map<string, GatewayRefund[]>();
-});
+const refundsAt = vi.hoisted(() => new Map<string, GatewayRefund[]>());
 const refundRequests: Array<{
   gatewayPaymentId: string;
   idempotencyKey: string | null;

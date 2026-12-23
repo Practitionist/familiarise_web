@@ -45,7 +45,9 @@ vi.mock("../../../lib/email/senders/booking", async () => {
   >("../../../lib/email/senders/booking");
   return {
     ...actual,
-    stageAppointmentCancelledEmail: async (...args: unknown[]) => {
+    stageAppointmentCancelledEmail: async (
+      ...args: Parameters<typeof actual.stageAppointmentCancelledEmail>
+    ) => {
       await mockRunAfterPlanWrite();
       return actual.stageAppointmentCancelledEmail(...args);
     },
@@ -58,7 +60,9 @@ vi.mock("../../../lib/booking/plan-session-notices", async () => {
   >("../../../lib/booking/plan-session-notices");
   return {
     ...actual,
-    stagePlanSessionNotices: async (...args: unknown[]) => {
+    stagePlanSessionNotices: async (
+      ...args: Parameters<typeof actual.stagePlanSessionNotices>
+    ) => {
       await mockRunAfterPlanWrite();
       return actual.stagePlanSessionNotices(...args);
     },

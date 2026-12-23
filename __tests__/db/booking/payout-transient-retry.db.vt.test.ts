@@ -91,7 +91,7 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
   });
   // The run also sends any other suite's approved payouts; this expert's money went out under two references.
   const references = createPayout.mock.calls.map(
-    ([req]: [{ referenceId: string }]) => req.referenceId,
+    ([req]: { referenceId: string }[]) => req.referenceId,
   );
   expect(references.filter((r) => r === first.id)).toHaveLength(1);
   expect(references.filter((r) => r === second!.id)).toHaveLength(1);

@@ -12,6 +12,7 @@ import {
   it,
   vi,
 } from "vitest";
+import type { ReactElement } from "react";
 const mockSendLink = vi.hoisted(() => vi.fn());
 const mockAccountNotice = vi.hoisted(() => vi.fn());
 const mockOpsChat = vi.hoisted(() => vi.fn());
@@ -26,6 +27,12 @@ vi.mock("@simplewebauthn/server", async () => ({
   )),
   verifyRegistrationResponse: (...a: unknown[]) => mockVerifyRegistration(...a),
 }));
+// Node loads a package itself, where the mock above cannot reach; `?inline` makes Vite load this one.
+vi.mock("@better-auth/passkey", () =>
+  vi.importActual(
+    "../../node_modules/@better-auth/passkey/dist/index.mjs?inline",
+  ),
+);
 vi.mock("../../lib/auth/operators", () => ({
   sendOperatorSetupLink: vi.fn(async () => undefined),
 }));
@@ -45,7 +52,7 @@ vi.mock("../../lib/auth/security-email", async () => ({
   sendSecurityEventEmail: (...a: unknown[]) => mockAccountNotice(...a),
 }));
 vi.mock("../../lib/email/render", () => ({
-  renderEmail: async (element: unknown) => {
+  renderEmail: async (element: ReactElement) => {
     const { renderToStaticMarkup } =
       await vi.importActual<typeof import("react-dom/server")>(
         "react-dom/server",
@@ -227,7 +234,8 @@ const opsRows = (targetId: string) =>
     orderBy: { createdAt: "asc" },
   });
 
-beforeAll(assertDisposableDatabase);
+// Wrapped: Vitest reads a hook function's parameters as fixtures.
+beforeAll(() => assertDisposableDatabase());
 beforeEach(() => {
   vi.clearAllMocks();
   scheduled.length = 0;

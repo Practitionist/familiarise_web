@@ -45,7 +45,9 @@ vi.mock("../../../utils/appointmentlock", async () => {
   >("../../../utils/appointmentlock");
   return {
     ...actual,
-    lockRequestCap: async (...args: unknown[]) => {
+    lockRequestCap: async (
+      ...args: Parameters<typeof actual.lockRequestCap>
+    ) => {
       const lock = mockLeaseLost.current
         ? LOST_LEASE
         : await actual.lockRequestCap(...args);
@@ -54,10 +56,13 @@ vi.mock("../../../utils/appointmentlock", async () => {
       if (hook) await hook();
       return lock;
     },
-    renewRequestCap: async (lock: unknown, ...rest: unknown[]) =>
-      lock === LOST_LEASE ? undefined : actual.renewRequestCap(lock, ...rest),
-    unlockRequestCap: async (lock: unknown) =>
-      lock === LOST_LEASE ? undefined : actual.unlockRequestCap(lock),
+    renewRequestCap: async (
+      ...args: Parameters<typeof actual.renewRequestCap>
+    ) => (args[0] === LOST_LEASE ? undefined : actual.renewRequestCap(...args)),
+    unlockRequestCap: async (
+      ...args: Parameters<typeof actual.unlockRequestCap>
+    ) =>
+      args[0] === LOST_LEASE ? undefined : actual.unlockRequestCap(...args),
   };
 });
 
@@ -73,7 +78,9 @@ vi.mock("../../../lib/booking/request-caps", async () => {
   >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       const refusal = await actual.capacityRefusal(...args);
       await afterCount.current?.();
       return refusal;

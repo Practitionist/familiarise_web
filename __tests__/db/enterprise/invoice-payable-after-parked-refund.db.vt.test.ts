@@ -66,11 +66,11 @@ vi.mock("../../../lib/backoffice/money-limit", async () =>
   ).moneyBudgetMock(),
 );
 vi.mock("../../../lib/payments/core/razorpay", async () => ({
-  ...(
+  ...(await (
     await vi.importActual<typeof import("../booking/harness-webhook.vt")>(
       "../booking/harness-webhook.vt",
     )
-  ).razorpayClientMock(),
+  ).razorpayClientMock()),
   createRazorpayOrder: async (p: {
     amount: number;
     metadata: Record<string, string>;

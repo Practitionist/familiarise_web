@@ -104,6 +104,10 @@ const countsOf = (s: FakeSession) =>
   };
 
 export const fakeStreamClient = {
+  // Read by product code but not faked; Vitest refuses a read of a missing export.
+  getStreamChatClient: undefined,
+  isExpectedStreamError: undefined,
+  isRateLimitError: undefined,
   isStreamConfigured: () => true,
   withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
   streamHttpStatus: (e: { status?: number }) => e?.status ?? null,

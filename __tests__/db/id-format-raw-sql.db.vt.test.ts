@@ -28,25 +28,22 @@ function mockCapture(
   mockCaptured.push(sql);
   return sql;
 }
-const mockDb = await vi.hoisted(async () => {
-  const { Prisma } = await import("@prisma/client");
-  return {
-    $queryRaw: async (
-      first: TemplateStringsArray | Prisma.Sql,
-      ...values: unknown[]
-    ) => {
-      mockCapture(first, ...values);
-      return [];
-    },
-    $executeRaw: async (
-      first: TemplateStringsArray | Prisma.Sql,
-      ...values: unknown[]
-    ) => {
-      mockCapture(first, ...values);
-      return 0;
-    },
-  };
-});
+const mockDb = vi.hoisted(() => ({
+  $queryRaw: async (
+    first: TemplateStringsArray | Prisma.Sql,
+    ...values: unknown[]
+  ) => {
+    mockCapture(first, ...values);
+    return [];
+  },
+  $executeRaw: async (
+    first: TemplateStringsArray | Prisma.Sql,
+    ...values: unknown[]
+  ) => {
+    mockCapture(first, ...values);
+    return 0;
+  },
+}));
 // Lazy: the factory runs at import, before `mockDb` is initialised.
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,

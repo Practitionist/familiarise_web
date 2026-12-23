@@ -25,14 +25,17 @@ import {
 } from "./harness-host";
 import { sessionUser } from "./harness-edges.vt";
 
-vi.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
+const mockGateway = vi.hoisted(() => ({
   createPaymentIntent: vi.fn(async () => {
     await mockRejectIfAt("mint-gateway");
     const id = `order_${randomUUID()}`;
     return { id, client_secret: id };
   }),
   cancelPaymentIntent: vi.fn(async () => undefined),
+}));
+vi.mock("../../../lib/payments/index", () => ({
+  __esModule: true,
+  ...mockGateway,
 }));
 /** Set to a host's profile id to reject that expert between pricing and the lock. */
 /** Where a test rejects the expert from another connection, mid-way through a sale. */
@@ -59,7 +62,9 @@ vi.mock("../../../lib/payments/checkout/pricing", async () => {
   >("../../../lib/payments/checkout/pricing");
   return {
     ...actual,
-    calculateAmountAndValidate: async (...args: unknown[]) => {
+    calculateAmountAndValidate: async (
+      ...args: Parameters<typeof actual.calculateAmountAndValidate>
+    ) => {
       const priced = await actual.calculateAmountAndValidate(...args);
       await mockRejectIfAt("pricing");
       return priced;
@@ -72,7 +77,9 @@ vi.mock("../../../lib/payments/checkout/revalidate", async () => {
   >("../../../lib/payments/checkout/revalidate");
   return {
     ...actual,
-    revalidateInsideLock: async (...args: unknown[]) => {
+    revalidateInsideLock: async (
+      ...args: Parameters<typeof actual.revalidateInsideLock>
+    ) => {
       const read = await actual.revalidateInsideLock(...args);
       await mockRejectIfAt("locked-read");
       return read;
@@ -85,7 +92,9 @@ vi.mock("../../../utils/appointmentlock", async () => {
   >("../../../utils/appointmentlock");
   return {
     ...actual,
-    lockRequestCap: async (...args: unknown[]) => {
+    lockRequestCap: async (
+      ...args: Parameters<typeof actual.lockRequestCap>
+    ) => {
       const lock = await actual.lockRequestCap(...args);
       await mockRejectIfAt("request-lock");
       return lock;
@@ -98,7 +107,9 @@ vi.mock("../../../lib/payments/pricing/derive-checkout-amount", async () => {
   >("../../../lib/payments/pricing/derive-checkout-amount");
   return {
     ...actual,
-    deriveCheckoutAmount: async (...args: unknown[]) => {
+    deriveCheckoutAmount: async (
+      ...args: Parameters<typeof actual.deriveCheckoutAmount>
+    ) => {
       const derived = await actual.deriveCheckoutAmount(...args);
       await mockRejectIfAt("mint-pricing");
       return derived;
@@ -119,12 +130,9 @@ import {
 } from "../../../lib/moderation/side-effects";
 
 /** The gateway double, its call record cleared for the case about to run. */
-async function clearedGateway(): Promise<{ createPaymentIntent: Mock }> {
-  const gateway = (await import("../../../lib/payments/index")) as unknown as {
-    createPaymentIntent: Mock;
-  };
-  gateway.createPaymentIntent.mockClear();
-  return gateway;
+function clearedGateway(): typeof mockGateway {
+  mockGateway.createPaymentIntent.mockClear();
+  return mockGateway;
 }
 
 /** A paid trial held for a verified expert whose pay-link order lapsed, and its re-mint. */

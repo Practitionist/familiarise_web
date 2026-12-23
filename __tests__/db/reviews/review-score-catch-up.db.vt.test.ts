@@ -58,10 +58,12 @@ vi.mock("../../../lib/reviews", async () => {
   );
   return {
     ...actual,
-    recomputeConsultantRating: (tx: unknown, id: string, now?: Date) =>
-      mockFailing.has(id)
-        ? Promise.reject(new Error(`recompute of ${id} failed`))
-        : actual.recomputeConsultantRating(tx, id, now),
+    recomputeConsultantRating: (
+      ...args: Parameters<typeof actual.recomputeConsultantRating>
+    ) =>
+      mockFailing.has(args[1])
+        ? Promise.reject(new Error(`recompute of ${args[1]} failed`))
+        : actual.recomputeConsultantRating(...args),
   };
 });
 

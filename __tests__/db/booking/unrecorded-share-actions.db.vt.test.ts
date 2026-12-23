@@ -29,7 +29,7 @@ import {
   UNIT,
 } from "./harness-guard-races.vt";
 
-realWriterEachTest();
+await realWriterEachTest();
 
 /** A refund an operator sent with no record of what it paid for. */
 const plainRefund = (paymentId: string, paise: number) =>

@@ -43,22 +43,7 @@ const AT_0130_IST = new Date("2026-12-07T20:00:00.000Z");
 beforeEach(() => {
   vi.useFakeTimers({
     now: AT_0130_IST,
-    toNotFake: [
-      "hrtime",
-      "nextTick",
-      "performance",
-      "queueMicrotask",
-      "requestAnimationFrame",
-      "cancelAnimationFrame",
-      "requestIdleCallback",
-      "cancelIdleCallback",
-      "setImmediate",
-      "clearImmediate",
-      "setInterval",
-      "clearInterval",
-      "setTimeout",
-      "clearTimeout",
-    ],
+    toFake: ["Date"],
   });
 });
 afterEach(() => vi.useRealTimers());
