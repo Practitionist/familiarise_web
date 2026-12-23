@@ -6,6 +6,7 @@ import { format, resolveConfig } from "prettier";
 import { z } from "zod";
 
 import { INQUIRY_CATEGORIES } from "../../app/(pages)/constants";
+import { supportCategories } from "../../app/support/_data/support-categories";
 import type {
   SupportArticle,
   SupportSection,
@@ -130,16 +131,24 @@ function article(
   };
 }
 
-/** The categories that have Markdown, each in its `order`. */
+/** Categories in `supportCategories` order, each one's articles in its `order`. */
 export function loadHelpArticles(
   contentDir: string,
   processorFor: typeof createProcessor,
 ): SupportArticle[] {
   if (!existsSync(contentDir)) return [];
-  return readdirSync(contentDir, { withFileTypes: true })
+  const slugs = supportCategories.map((c) => c.slug);
+  const folders = readdirSync(contentDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
-    .map((entry) => entry.name)
-    .sort()
+    .map((entry) => entry.name);
+  const unknown = folders.find((name) => !slugs.includes(name));
+  if (unknown) {
+    throw new Error(
+      `content/help/${unknown}: unknown category; add it to supportCategories`,
+    );
+  }
+  return slugs
+    .filter((slug) => folders.includes(slug))
     .flatMap((category) => {
       const found = readSources(path.join(contentDir, category))
         .map((source) => article(category, source, processorFor))
@@ -153,18 +162,13 @@ export function loadHelpArticles(
 
 const ref = (a: SupportArticle) => `${a.category}/${a.slug}`;
 
-/** `current` supplies the articles still written by hand, as link targets. */
 export async function renderHelpModule(
   root: string,
   processorFor: typeof createProcessor,
-  current: readonly SupportArticle[],
 ): Promise<string> {
   const contentDir = path.join(root, "content", "help");
   const articles = loadHelpArticles(contentDir, processorFor);
-  const migrated = new Set(articles.map((a) => a.category));
-  const known = new Set(
-    [...articles, ...current.filter((a) => !migrated.has(a.category))].map(ref),
-  );
+  const known = new Set(articles.map(ref));
   for (const a of articles) {
     const missing = a.related.find((target) => !known.has(target));
     if (missing) {

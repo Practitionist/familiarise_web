@@ -5,12 +5,11 @@ import { fileURLToPath } from "node:url";
 
 import { createProcessor } from "@mdx-js/mdx";
 
-import { supportArticles } from "../../app/support/_data/support-content";
 import { GENERATED_FILE, renderHelpModule } from "../../lib/help/generate";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
-renderHelpModule(ROOT, createProcessor, supportArticles)
+renderHelpModule(ROOT, createProcessor)
   .then((source) => writeFileSync(path.join(ROOT, GENERATED_FILE), source))
   .catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
