@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const claims = vi.hoisted(() => new Set<string>());
 const mockStagePrepared = vi.hoisted(() => vi.fn());
 
@@ -113,7 +113,7 @@ describe("stageDocumentAndRecordingEmailOnce", () => {
 
   it("stages nothing for a recipient whose claim a concurrent run won", async () => {
     const prisma = (await import("../../lib/prisma")).default;
-    prisma.idempotencyRecord.findMany.mockResolvedValueOnce([]);
+    (prisma.idempotencyRecord.findMany as Mock).mockResolvedValueOnce([]);
     claims.add("stream.recording-ready|recording-ready:rec-1:u1");
 
     const staged = await stageDocumentAndRecordingEmailOnce(

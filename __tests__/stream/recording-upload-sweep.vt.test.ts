@@ -177,10 +177,13 @@ const r2 = vi.hoisted(() => ({
     key: string;
     uploadId: string;
     signal?: AbortSignal;
-  }) {
+  }): Promise<{ success: boolean; error?: string }> {
     return { success: true };
   }),
-  delete: vi.fn(async function (_o: { key: string; signal?: AbortSignal }) {
+  delete: vi.fn(async function (_o: {
+    key: string;
+    signal?: AbortSignal;
+  }): Promise<{ success: boolean; error?: string }> {
     return { success: true };
   }),
   list: vi.fn(),

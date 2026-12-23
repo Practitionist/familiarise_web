@@ -1,10 +1,6 @@
 /** @vitest-environment node */
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
 
 vi.mock("../../lib/stream/recording-transfer-service", () => ({
   transferRecordings: vi.fn(),
@@ -28,37 +24,13 @@ vi.mock("@sentry/nextjs", () => ({
 
 import { transferRecordings } from "../../lib/stream/recording-transfer-service";
 import { assertNotInMaintenance } from "../../lib/maintenance-cron";
+import * as workerModule from "../../netlify/functions/recording-transfer-background.mjs";
 import {
   initJobSentry,
   flushJobSentry,
 } from "../../lib/observability/job-sentry";
 
-function loadWorker() {
-  const file = path.join(
-    __dirname,
-    "../../netlify/functions/recording-transfer-background.mts",
-  );
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const exports: Partial<
-    typeof import("../../netlify/functions/recording-transfer-background.mjs")
-  > = {};
-  vm.runInNewContext(outputText, {
-    module: { exports },
-    exports,
-    require,
-    process,
-  });
-  if (!exports.default || !exports.config)
-    throw new Error("Missing worker exports");
-  return { run: exports.default, config: exports.config };
-}
-
-const worker = loadWorker();
+const worker = { run: workerModule.default, config: workerModule.config };
 const runTransfer = vi.mocked(transferRecordings, { deep: true });
 const guard = vi.mocked(assertNotInMaintenance, { deep: true });
 

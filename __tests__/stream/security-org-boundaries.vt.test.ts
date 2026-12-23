@@ -125,6 +125,10 @@ vi.mock("../../lib/cron/with-cron-lock", async () => ({
   ).runWithLease,
 }));
 
+// Loaded up front so that transforming these module graphs does not count against a test's timeout.
+import "../../actions/stream/chat/user.action";
+import "../../jobs/stream/wind-down-deactivated-orgs";
+
 describe("Stream security, consent gates, and organization boundaries", () => {
   beforeEach(() => {
     vi.clearAllMocks();

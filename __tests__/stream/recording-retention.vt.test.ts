@@ -559,7 +559,7 @@ describe("expireRecordings", () => {
 
     const armWhere = mockRecording.findMany.mock.calls.find(
       ([args]) => args.where.status === "AVAILABLE",
-    )[0].where;
+    )?.[0].where;
     expect(armWhere).toMatchObject({
       storageType: "PLATFORM",
       storagePath: { not: null },

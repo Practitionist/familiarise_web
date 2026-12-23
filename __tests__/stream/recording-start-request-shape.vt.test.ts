@@ -36,6 +36,9 @@ vi.mock("../../lib/stream-client", () => ({
   withStreamCircuitBreaker: (op: () => unknown) => op(),
 }));
 
+// Loaded up front so that transforming the module graph does not count against a test's timeout.
+import "../../lib/stream/recording-service";
+
 describe("RecordingService.startRecording", () => {
   it("starts a composite recording, a type Stream actually accepts", async () => {
     const { RecordingService } =

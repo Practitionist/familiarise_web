@@ -27,6 +27,7 @@ vi.mock("../../lib/auth", () => ({
 }));
 
 vi.mock("next/headers", () => ({
+  cookies: undefined,
   headers: async () => new Headers(),
 }));
 
@@ -49,9 +50,7 @@ vi.mock("../../lib/stream-client", () => ({
   getStreamVideoClient: vi.fn(function () {
     return {
       video: {
-        // #1270 review — the arguments are the assertion. This used to discard
-        // them, so the route could have ended `slot-abc` instead of the id the
-        // Meeting actually points at and every test still passed.
+        // The arguments are asserted: the route must end the call the Meeting points at.
         call: (...a: unknown[]) => {
           mockVideoCall(...a);
           return { end: (...b: unknown[]) => mockEnd(...b) };

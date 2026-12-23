@@ -73,9 +73,11 @@ it("writes one mark per appointment and plan, a batch at a time by id", async ()
     skip: 1,
     orderBy: { id: "asc" },
   });
-  const written = mockCreateMany.mock.calls.flatMap(
-    ([args]: [{ data: { scope: string; scopeId: string }[] }]) => args.data,
-  );
+  const written = (
+    mockCreateMany.mock.calls as [
+      { data: { scope: string; scopeId: string }[] },
+    ][]
+  ).flatMap(([args]) => args.data);
   expect(written).toHaveLength(BACKFILL_BATCH + 3);
   expect(written.at(-1)).toMatchObject({
     scope: "CLASS_PLAN",

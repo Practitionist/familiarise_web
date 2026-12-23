@@ -1,9 +1,5 @@
 /** @vitest-environment node */
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
-import vm from "node:vm";
-import ts from "typescript";
 const mockExpire = vi.hoisted(() => vi.fn());
 const mockRecover = vi.hoisted(() => vi.fn());
 const mockWindDown = vi.hoisted(() => vi.fn());
@@ -38,6 +34,7 @@ vi.mock("../../lib/observability/job-sentry", () => ({
   flushJobSentry: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("@sentry/nextjs", () => ({
+  getIsolationScope: undefined,
   captureException: vi.fn(),
   flush: vi.fn().mockResolvedValue(true),
   logger: { info: vi.fn() },
@@ -45,6 +42,7 @@ vi.mock("@sentry/nextjs", () => ({
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 import { STREAM_LIFECYCLE_JOBS } from "../../lib/cron/schedule";
 import { assertNotInMaintenance } from "../../lib/maintenance-cron";
+import * as workerModule from "../../netlify/functions/stream-maintenance-background.mjs";
 import { flushJobSentry } from "../../lib/observability/job-sentry";
 import { CronLockUnavailableError } from "../../lib/cron/cron-lock-errors";
 const mocks = new Map([
@@ -53,34 +51,7 @@ const mocks = new Map([
   ["wind-down-deactivated-orgs", mockWindDown],
   ["stream-sync", mockSync],
 ]);
-// Jest cannot import an .mts entry, so it runs the CommonJS transpile against these mocks.
-function loadWorker() {
-  const file = path.join(
-    __dirname,
-    "../../netlify/functions/stream-maintenance-background.mts",
-  );
-  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-    },
-  });
-  const exports: Partial<
-    typeof import("../../netlify/functions/stream-maintenance-background.mjs")
-  > = {};
-  vm.runInNewContext(outputText, {
-    module: { exports },
-    exports,
-    require,
-    process,
-    URL,
-    console,
-  });
-  if (!exports.default || !exports.config)
-    throw new Error("Missing worker exports");
-  return { run: exports.default, config: exports.config };
-}
-const worker = loadWorker();
+const worker = { run: workerModule.default, config: workerModule.config };
 const priorSecret = process.env.CRON_SECRET;
 beforeEach(() => {
   vi.clearAllMocks();

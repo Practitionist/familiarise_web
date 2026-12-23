@@ -20,7 +20,7 @@ afterEach(() => {
 
 it("accepts only background queue admission and passes the bearer without following redirects", async () => {
   const fetchMock = vi
-    .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+    .fn<(...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>>()
     .mockResolvedValue(new Response(null, { status: 202 }));
   global.fetch = fetchMock;
   await expect(dispatchBackgroundJob("transfer-recordings")).resolves.toEqual({
@@ -42,7 +42,7 @@ it("accepts only background queue admission and passes the bearer without follow
 
 it("names the admin who dispatched it, so the worker's row is not recorded as cron", async () => {
   const fetchMock = vi
-    .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+    .fn<(...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>>()
     .mockResolvedValue(new Response(null, { status: 202 }));
   global.fetch = fetchMock;
   await withRunContext(
@@ -74,7 +74,7 @@ it.each([200, 301, 401, 404, 500, 503])(
   "rejects HTTP %s instead of claiming a copy completed",
   async (status) => {
     global.fetch = vi
-      .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
+      .fn<(...args: Parameters<typeof fetch>) => ReturnType<typeof fetch>>()
       .mockResolvedValue(new Response(null, { status }));
     await expect(dispatchBackgroundJob("transfer-recordings")).rejects.toThrow(
       `HTTP ${status}`,
