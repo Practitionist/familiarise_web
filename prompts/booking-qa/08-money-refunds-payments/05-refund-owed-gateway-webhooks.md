@@ -233,9 +233,9 @@ WHERE split_part("eventId", ':', 3) IN ('qa-MO-63-1', 'qa-MO-63-2' /* plus the i
 
 ## MO-70 — A gateway-captured mentorship purchase confirms, first purchase and renewal `[local]`
 
-**Why it matters:** a mock payment skips capture validation, so only a real capture proves that a subscription's order notes match what the webhook expects; a mismatch parks a charged sale for an operator.
+**Why it matters:** a mock payment skips capture validation, so only a real capture proves that a mentorship's order notes match what the webhook expects; a mismatch parks a charged sale for an operator.
 
-**Setup (BLOCKED on preview; local with test keys and the webhook secret, owner):** B1 starts a non-mock subscription checkout (first purchase) and stops before paying. Record the payment id, order id and amount. Repeat once for a renewal of an active subscription (the renewal checkout), as a second row.
+**Setup (BLOCKED on preview; local with test keys and the webhook secret, owner):** B1 starts a non-mock mentorship checkout (first purchase) and stops before paying. Record the payment id, order id and amount. Repeat once for a renewal of an active mentorship (the renewal checkout), as a second row.
 
 **Steps:** for each row, copy the notes from the order the app actually minted (read them from the created order at the gateway, or from the stored payment row's source; never hand-write them) into a signed `payment.captured` for that order with a fresh event id (`qa-MO-70-1`, `qa-MO-70-2`), and post it.
 
@@ -278,7 +278,7 @@ FROM "ExpertEarnings" WHERE "paymentId" = :pid;
 
 **Why it matters:** MO-70 and MO-71 hand the handler the order's notes; only a real purchase shows what notes the payment entity carries and whether the door that confirms first can confirm on them.
 
-**Setup (local with test keys, owner-run; real gateway webhooks reach the server only through a tunnel, so record whether one was up):** three rows, each paid for real in Razorpay test mode through the browser, never Mock Pay and never a hand-posted delivery: B1 buys a subscription (first purchase); B1 renews an active subscription (the renewal checkout); B1 pays TR-04's held paid trial at its pay page (`/checkout/pay/<paymentId>`). Record each payment id, order id and gateway payment id.
+**Setup (local with test keys, owner-run; real gateway webhooks reach the server only through a tunnel, so record whether one was up):** three rows, each paid for real in Razorpay test mode through the browser, never Mock Pay and never a hand-posted delivery: B1 buys a mentorship (first purchase); B1 renews an active mentorship (the renewal checkout); B1 pays TR-04's held paid trial at its pay page (`/checkout/pay/<paymentId>`). Record each payment id, order id and gateway payment id.
 
 **Steps:** for each row:
 

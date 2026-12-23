@@ -11,7 +11,7 @@ order: 1
 
 ## Create your account
 
-Choose Sign up and register with your email address and a password, or continue with a linked social account where offered. You will pick a role — learner (learner) or expert (expert) — and can complete a short onboarding profile afterwards.
+Choose Sign up and register with your email address and a password, or continue with a linked social account where offered. You will pick a role — learner or expert — and can complete a short onboarding profile afterwards.
 
 Onboarding saves as you go, so you can leave and return without losing progress.
 

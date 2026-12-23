@@ -48,7 +48,7 @@ Newsletter broadcasts, announcements versus newsletter, the appointment waitlist
 ## Request decisions
 
 - Every decline of a consultation or mentorship request tells the buyer once, by bell and email, staged in the reject commit by `stageDeclineTx` (`lib/booking/decline-notice.ts`), which every decline door calls and which also stamps the refund owed; it is rendered before the commit opens with `prepareDeclineNotice`. It is the `appointment-cancelled` event and the `APPOINTMENT_CANCELLED` email with `declined`, required as `REQUEST_DECLINED`. Its money line comes from `declinedRequestMoneyText` (`lib/notifications/refund-wording.ts`) and never quotes an amount; a refund's own receipt carries the confirmed one, so the rejection refund sends no notice of its own.
-- A free consultation the expert approves gets the booked notice (`stageApprovedRequestNoticeTx`, `lib/payments/checkout/booked-notice.ts`) in the approval commit. A booking that checkout confirms itself (₹0, organisation-funded or mock) gets it at checkout, minus the receipt; do not special-case free bookings out of a new booking notice. On an organisation-funded rail the learner's copy names the payer (`paidBy`, its own bell trigger), unless the learner owes an overage on that booking; a mentorship bought before any session tells only its expert (`subscribed`), keyed `subscriptionBoughtKey(paymentId)` on the capture and checkout rails alike. Every booking email links `appointmentItemHref(appointmentId)`, except to a recipient whose seat has ended. When a recipient has no booking to open (a request without one, a released or refunded seat), build the bell's and the email's link with `bookingNoticeLink(null, <list>)` and name the row with `entityRef`; never pass a request id as `appointmentId`.
+- A free consultation the expert approves gets the booked notice (`stageApprovedRequestNoticeTx`, `lib/payments/checkout/booked-notice.ts`) in the approval commit. A booking that checkout confirms itself (₹0, organisation-funded or mock) gets it at checkout, minus the receipt; do not special-case free bookings out of a new booking notice. On an organisation-funded rail the learner's copy names the payer (`paidBy`, its own bell trigger), unless the learner owes an overage on that booking; a mentorship bought before any session tells only its expert (`subscribed`), keyed `mentorshipBoughtKey(paymentId)` on the capture and checkout rails alike. Every booking email links `appointmentItemHref(appointmentId)`, except to a recipient whose seat has ended. When a recipient has no booking to open (a request without one, a released or refunded seat), build the bell's and the email's link with `bookingNoticeLink(null, <list>)` and name the row with `entityRef`; never pass a request id as `appointmentId`.
 
 ## Add an event
 
@@ -128,7 +128,7 @@ None are pending. The native-mute reset, the subscriber PII scrub, the Productio
 
 ### Before the learner role sync
 
-Before the Novu sync that follows the learner role rename, rewrite the staged document-share notices. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "LEARNER"` in its `payload`, the relay forwards the payload as stored, and the synced template (`lib/novu/templates/b2c.ts`, workflow `document-uploaded`) compares `payload.uploadedByRole == 'LEARNER'`, so the notice would name the expert as the uploader. There is no code alias for the old value, so the owner runs this once, in order:
+Before the Novu sync that follows the learner role rename, rewrite the staged document-share notices. A `NotificationOutbox` row staged before the deploy keeps `uploadedByRole: "CONSULTEE"` in its `payload`, the relay forwards the payload as stored, and the synced template (`lib/novu/templates/b2c.ts`, workflow `document-uploaded`) compares `payload.uploadedByRole == 'LEARNER'`, so the notice would name the expert as the uploader. There is no code alias for the old value, so the owner runs this once, in order:
 
 1. Count, read-only (rows that are not `SENT` are the ones that can still send or be replayed):
 
@@ -136,7 +136,7 @@ Before the Novu sync that follows the learner role rename, rewrite the staged do
    SELECT status, count(*) FROM "NotificationOutbox"
    WHERE "workflowId" = 'document-uploaded'
      AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
-     AND payload ->> 'uploadedByRole' = 'LEARNER'
+     AND payload ->> 'uploadedByRole' = 'CONSULTEE'
    GROUP BY status;
    ```
 
@@ -148,13 +148,13 @@ Before the Novu sync that follows the learner role rename, rewrite the staged do
    SET payload = jsonb_set(payload, '{uploadedByRole}', '"LEARNER"')
    WHERE "workflowId" = 'document-uploaded'
      AND status IN ('PENDING', 'RETRY', 'DEAD_LETTER')
-     AND payload ->> 'uploadedByRole' = 'LEARNER';
+     AND payload ->> 'uploadedByRole' = 'CONSULTEE';
    COMMIT;
    ```
 
 3. Then sync: the Novu Sync workflow does it on merge, so run steps 1 and 2 before approving its `prod` run (or before merging to `dev`).
 
-No other stored payload carries a platform role value that a synced template compares: `uploadedByRole` is the only role-valued key a Novu template reads (the `role` keys on the collaborator and organisation notices are collaborator and organisation roles, not `PlatformRole`, and `cancelledByRole` is the lower-case `expert`/`learner` label). Rows already `SENT` are never re-sent. Stored role columns (`User.role`, `AppointmentParticipant.role` and the others) keep the value `LEARNER` in the database, which the Prisma client maps, so they need no update.
+No other stored payload carries a platform role value that a synced template compares: `uploadedByRole` is the only role-valued key a Novu template reads (the `role` keys on the collaborator and organisation notices are collaborator and organisation roles, not `PlatformRole`, and `cancelledByRole` is the lower-case `consultant`/`consultee` label). Rows already `SENT` are never re-sent. Stored role columns (`User.role`, `AppointmentParticipant.role` and the others) keep the value `CONSULTEE` in the database, which the Prisma client maps, so they need no update.
 
 ## Vendor configuration is not in the code
 

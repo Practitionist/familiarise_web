@@ -1,6 +1,6 @@
 # 02-availability-and-heatmap (HM-)
 
-Availability editing edge cases and the scheduling grid (heat map) on every page that shows it. This folder checks what the grid shows and lets you pick; what happens after a save (allocation, reschedule outcome) is 03-consultations and 04-subscriptions.
+Availability editing edge cases and the scheduling grid (heat map) on every page that shows it. This folder checks what the grid shows and lets you pick; what happens after a save (allocation, reschedule outcome) is 03-consultations and 04-mentorships.
 
 | File | Cases | What |
 | --- | --- | --- |

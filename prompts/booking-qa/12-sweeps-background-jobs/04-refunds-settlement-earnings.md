@@ -68,7 +68,7 @@
 
 **Steps:** NEEDS-OWNER-RUN `release-earnings`; run again.
 
-**Expect:** E1 → `READY`; the subscription earning → `READY`; MO-49's three and E5 stay `PENDING`. The organisation arm (OX's LearnPro row, if past hold) follows the same rules. Run 2: nothing new.
+**Expect:** E1 → `READY`; the mentorship earning → `READY`; MO-49's three and E5 stay `PENDING`. The organisation arm (OX's LearnPro row, if past hold) follows the same rules. Run 2: nothing new.
 
 **Aftermath:** H1's Earnings moves E1 from "Clears after your sessions and the hold" to "Cleared, less refunds, waiting for a payout".
 

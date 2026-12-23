@@ -15,7 +15,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Create your account",
         paragraphs: [
-          "Choose Sign up and register with your email address and a password, or continue with a linked social account where offered. You will pick a role — consultee (learner) or consultant (expert) — and can complete a short onboarding profile afterwards.",
+          "Choose Sign up and register with your email address and a password, or continue with a linked social account where offered. You will pick a role — learner or expert — and can complete a short onboarding profile afterwards.",
           "Onboarding saves as you go, so you can leave and return without losing progress.",
         ],
       },
@@ -153,7 +153,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "booking",
     title: "What session types can I book?",
     excerpt:
-      "1-on-1 consultations, subscriptions, classes, and webinars — how they differ.",
+      "1-on-1 consultations, mentorships, classes, and webinars — how they differ.",
     updated: "September 2026",
     contactCategory: "booking",
     related: ["booking/picking-slots", "payments/refunds-explained"],
@@ -165,7 +165,7 @@ export const generatedHelpArticles: SupportArticle[] = [
         ],
         list: [
           "1-on-1 consultation: a private session with one expert at a mutually agreed slot.",
-          "Subscription: ongoing mentoring over a period, with multiple sessions and anytime cancellation (current period is not refunded, access continues till period end).",
+          "Mentorship: ongoing mentoring over a period, with multiple sessions and anytime cancellation (current period is not refunded, access continues till period end).",
           "Class: a structured group course with a fixed schedule and tiered cancellation deadlines.",
           "Webinar: a large live event or workshop, usually a single date and time.",
         ],
@@ -260,14 +260,14 @@ export const generatedHelpArticles: SupportArticle[] = [
           "Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.",
         ],
         list: [
-          "Subscription: cancel anytime; the current period is not refunded, access continues till it ends.",
-          "Consultant-initiated cancellations always refund in full.",
+          "Mentorship: cancel anytime; the current period is not refunded, access continues till it ends.",
+          "Expert-initiated cancellations always refund in full.",
         ],
       },
       {
         heading: "No-shows",
         paragraphs: [
-          "If a session's host is absent for at least 15 minutes of the booked time, or for half of it on sessions shorter than 30 minutes, the session is voided. We tell both sides what we recorded, and apply it after a 48-hour window from our record, or sooner if you confirm it; if the call record is incomplete or the other side tells us otherwise, our team checks it first. For a one-to-one consultation, a host no-show is then refunded in full automatically. For a class, we first offer a free make-up session within 14 days. If you can't make it, choose \"Can't make it — refund this session\" on your booking before the make-up starts and that session is refunded; a make-up you miss without choosing is not refunded. If no make-up is scheduled within 14 days, that session is refunded automatically. A webinar has no make-up: its voided session is refunded automatically 14 days after we confirm the record. For subscriptions, a voided session is returned to your plan's allowance instead, and any voided session that's still unused when your plan or billing cycle ends is refunded automatically. If you miss the session as the learner, no refund applies, but we tell you what we recorded, with 48 hours from our record to report it — and a link to the recording, when your plan records sessions — in case something on our side kept you out; support can review and correct the outcome if it was recorded incorrectly. Sessions held outside the platform are marked inconclusive and handled case by case — contact support with evidence.",
+          "If a session's host is absent for at least 15 minutes of the booked time, or for half of it on sessions shorter than 30 minutes, the session is voided. We tell both sides what we recorded, and apply it after a 48-hour window from our record, or sooner if you confirm it; if the call record is incomplete or the other side tells us otherwise, our team checks it first. For a one-to-one consultation, a host no-show is then refunded in full automatically. For a class, we first offer a free make-up session within 14 days. If you can't make it, choose \"Can't make it — refund this session\" on your booking before the make-up starts and that session is refunded; a make-up you miss without choosing is not refunded. If no make-up is scheduled within 14 days, that session is refunded automatically. A webinar has no make-up: its voided session is refunded automatically 14 days after we confirm the record. For mentorships, a voided session is returned to your plan's allowance instead, and any voided session that's still unused when your plan or billing cycle ends is refunded automatically. If you miss the session as the learner, no refund applies, but we tell you what we recorded, with 48 hours from our record to report it — and a link to the recording, when your plan records sessions — in case something on our side kept you out; support can review and correct the outcome if it was recorded incorrectly. Sessions held outside the platform are marked inconclusive and handled case by case — contact support with evidence.",
         ],
       },
     ],
@@ -669,7 +669,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Verification documents, review, and how to resubmit after rejection.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/availability-and-pricing", "experts/reviews-feedback"],
     sections: [
       {
@@ -693,7 +693,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Weekly vs custom slots, pricing, and what narrowing availability does.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/booking-requests", "booking/picking-slots"],
     sections: [
       {
@@ -717,7 +717,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Approve, reject, or allocate slots — and what rejection triggers.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/availability-and-pricing", "booking/reschedule"],
     sections: [
       {
@@ -741,7 +741,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Weekly Tuesday payouts, holds, bank setup, TDS, and bank-return errors.",
     updated: "December 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/booking-requests", "payments/gst-invoices"],
     sections: [
       {
@@ -753,7 +753,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Hold periods and the minimum payout",
         paragraphs: [
-          "Each earning is held for a short period after the later of the payment and the end of the session, so a cancellation or refund can still be settled. The hold is 48 hours for consultations and webinars, 24 hours for classes, and 7 days for subscriptions; moving a session moves its release date with it.",
+          "Each earning is held for a short period after the later of the payment and the end of the session, so a cancellation or refund can still be settled. The hold is 48 hours for consultations and webinars, 24 hours for classes, and 7 days for mentorships; moving a session moves its release date with it.",
           "A payout is sent once your available balance reaches ₹250. Smaller balances stay available and join the next payout. An earning marked Refunded was returned to the learner after a cancellation and is not paid out. On bookings you sell yourself, Familiarise keeps a 20% platform fee; sessions an organisation pays for follow that organisation's agreement.",
         ],
       },
@@ -772,7 +772,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Public reviews vs private 1–5 ratings, replies, and low-score handling.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/become-expert", "booking/cancel-and-no-show"],
     sections: [
       {
@@ -796,7 +796,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Your expertise, headline, background, and credentials — and where each one lives.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/become-expert", "experts/create-offerings"],
     sections: [
       {
@@ -820,14 +820,14 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "The four offering types, drafts, publishing, duplicating, archiving, and deleting.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["booking/session-types", "experts/availability-and-pricing"],
     sections: [
       {
         heading: "Create and publish",
         paragraphs: [
-          "Open any Sell page, choose New, and pick a 1-on-1 consultation, a subscription, a webinar, or a class. Each editor asks for a title, description, topics, learning outcomes, prerequisites, who it is for, what is included, and a price, plus the scheduling details its type needs.",
-          "Save draft keeps an offering private while you work on it: drafts never appear on your public page. Publish makes it bookable. A published consultation or subscription can be taken back to draft, while a published webinar or class cannot.",
+          "Open any Sell page, choose New, and pick a 1-on-1 consultation, a mentorship, a webinar, or a class. Each editor asks for a title, description, topics, learning outcomes, prerequisites, who it is for, what is included, and a price, plus the scheduling details its type needs.",
+          "Save draft keeps an offering private while you work on it: drafts never appear on your public page. Publish makes it bookable. A published consultation or mentorship can be taken back to draft, while a published webinar or class cannot.",
         ],
       },
       {
@@ -843,15 +843,15 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "experts",
     title: "How do trial sessions work?",
     excerpt:
-      "Offering a trial on a subscription, how learners book it, and what happens after.",
+      "Offering a trial on a mentorship, how learners book it, and what happens after.",
     updated: "November 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/booking-requests", "experts/create-offerings"],
     sections: [
       {
         heading: "Offering a trial",
         paragraphs: [
-          "Trials belong to subscription plans. In the subscription editor, turn on Offer a trial session, choose a length between 15 and 120 minutes, and set a trial price in whole rupees. A small price usually means fewer no-shows, but ₹0 makes the trial free.",
+          "Trials belong to mentorship plans. In the mentorship editor, turn on Offer a trial session, choose a length between 15 and 120 minutes, and set a trial price in whole rupees. A small price usually means fewer no-shows, but ₹0 makes the trial free.",
         ],
       },
       {
@@ -864,7 +864,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "After the trial",
         paragraphs: [
-          "Once the trial is held, the learner can subscribe to the plan from your page. A trial that leads to a subscription is marked as converted.",
+          "Once the trial is held, the learner can subscribe to the plan from your page. A trial that leads to a mentorship is marked as converted.",
         ],
       },
     ],
@@ -876,7 +876,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "Co-delivering webinars and classes with other experts, their roles, and how revenue is split.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["experts/create-offerings", "experts/payouts"],
     sections: [
       {
@@ -906,7 +906,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     excerpt:
       "The Documents page, review statuses, and sending a response document.",
     updated: "September 2026",
-    contactCategory: "consultant",
+    contactCategory: "expert",
     related: ["recordings/uploading-documents", "experts/booking-requests"],
     sections: [
       {

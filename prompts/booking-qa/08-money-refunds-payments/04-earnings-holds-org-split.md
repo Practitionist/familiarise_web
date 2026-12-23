@@ -4,7 +4,7 @@
 **Personas:** H1, H2, H3, OX (LearnPro expert, payout SELF), OH (LearnPro owner), OS, AD, ST.
 **Docs under test:** `lib/payments/payouts/{constants,earnings-hold,earnings-hold-ops}.ts`, `scripts/earnings/release-earnings.ts`, `docs/booking/` money pages.
 
-Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payment `platformFeeBps`), hold after the anchor 48 h for consultations and webinars, 24 h for classes, 168 h for subscriptions; anchor = later of capture and the last live session's end; +3 days for a new expert (first paid earning < 30 days old or lifetime share < ₹10,000). LearnPro's rate card is platform 10 % / org 10 % / expert 80 % (seed).
+Defaults read from code: platform fee 20 % (`PLATFORM_FEE_PERCENTAGE`; per payment `platformFeeBps`), hold after the anchor 48 h for consultations and webinars, 24 h for classes, 168 h for mentorships; anchor = later of capture and the last live session's end; +3 days for a new expert (first paid earning < 30 days old or lifetime share < ₹10,000). LearnPro's rate card is platform 10 % / org 10 % / expert 80 % (seed).
 
 ## MO-43 — LearnPro-hosted booking: three shares that add up `[local]`
 

@@ -59,7 +59,7 @@
 
 ## UX-92 — Checkout by keyboard
 
-**Steps:** keyboard only through `/checkout/plans/consultation/[planId]` and the subscription checkout: the org payer selector, discount field, terms, pay button, mock pay (local).
+**Steps:** keyboard only through `/checkout/plans/consultation/[planId]` and the mentorship checkout: the org payer selector, discount field, terms, pay button, mock pay (local).
 
 **Expect:** every control reachable with a visible focus ring; errors announced and linked to fields; the pay button's name includes the amount or the amount is read just before it.
 

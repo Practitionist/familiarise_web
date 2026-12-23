@@ -8,7 +8,7 @@ Prove the environment can support the run before any lane spends a rate-limit to
 
 ## Personas and accounts
 
-All seed accounts come from the roster `docs/team/mock-credentials.md` at the repository root, but the personas are picked by query, not by name: one admin, one staff operator, at least four learners (Customers A, B and C plus the race customer; role LEARNER, onboarding completed, each with a rateable held occurrence whose outcome is not `NOBODY_JOINED`), one or two experts with published scores, and the owner of an organisation that has appointments. Some roster accounts are not onboarded, and a EXPERT account can carry a learner profile, so check role and onboarding for every pick. Sign in with curl jars (shared setup section 4). The sign-in limiter allows 30 per 15 minutes per IP, so sign each persona in exactly once.
+All seed accounts come from the roster `docs/team/mock-credentials.md` at the repository root, but the personas are picked by query, not by name: one admin, one staff operator, at least four learners (Customers A, B and C plus the race customer; role LEARNER, onboarding completed, each with a rateable held occurrence whose outcome is not `NOBODY_JOINED`), one or two experts with published scores, and the owner of an organisation that has appointments. Some roster accounts are not onboarded, and an EXPERT account can carry a learner profile, so check role and onboarding for every pick. Sign in with curl jars (shared setup section 4). The sign-in limiter allows 30 per 15 minutes per IP, so sign each persona in exactly once.
 
 ## Preconditions
 

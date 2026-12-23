@@ -1,6 +1,6 @@
 # 11-c · Notifications: consultations and mentorships, event by event
 
-**Needs:** the journeys in 03-consultations and 04-subscriptions; run each case right after the matching journey step (named per case) so the rows are fresh. `[local]` where money moves. `[sweep]` cases are NEEDS-OWNER-RUN off production.
+**Needs:** the journeys in 03-consultations and 04-mentorships; run each case right after the matching journey step (named per case) so the rows are fresh. `[local]` where money moves. `[sweep]` cases are NEEDS-OWNER-RUN off production.
 **Personas:** H1 (IST), B1 (IST), B2 (London), B3 (LA), ST.
 **Docs under test:** `lib/novu/templates/b2c.ts` (bell subject, body and recipients), `lib/novu/service.ts` (payload per zone), `lib/email/senders/booking.ts` and `lib/email/index.ts` (email subjects), `lib/novu/resolve-href.ts` (links), `lib/novu/policy.ts` (preferences).
 

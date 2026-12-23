@@ -30,7 +30,7 @@ Instead, recurring platform and organization billing is managed **in-house**:
    - Read `.claude/skills/finance/references/razorpay/references/not-used-here/subscriptions.md` and `references/not-used-here/customer-portal.md`.
    - Keep these verified official Razorpay Subscriptions API pitfalls in mind:
      - **Signature verification**: Subscription checkout signs `razorpay_payment_id + "|" + razorpay_subscription_id` (payment ID first, unlike Orders which sign `order_id + "|" + payment_id`).
-     - **Pause / Resume API**: `POST /v1/mentorships/:id/pause` takes `{ pause_at: "now" }` and `POST /v1/mentorships/:id/resume` takes `{ resume_at: "now" }`. (`pause_initiated_by` / `resume_initiated_by` are response-only fields, never request fields.) <!-- drift-ok -->
+     - **Pause / Resume API**: `POST /v1/subscriptions/:id/pause` takes `{ pause_at: "now" }` and `POST /v1/subscriptions/:id/resume` takes `{ resume_at: "now" }`. (`pause_initiated_by` / `resume_initiated_by` are response-only fields, never request fields.) <!-- drift-ok -->
      - **Cancel API on `razorpay@2.9.6`**: `razorpay.subscriptions.cancel(subId, cancelAtCycleEnd)` takes a **positional boolean** (`true` = end of cycle, `false` = immediate) as its second argument — passing `{ cancel_at_cycle_end: false }` is truthy in JS and silently inverts to `{ cancel_at_cycle_end: 1 }`!
-     - **`current_end` is `null` before activation**: On `created` and `authenticated` states, `current_end` is `null`; only populate period-end timestamps once `mentorship.activated` or `mentorship.charged` fires.
+     - **`current_end` is `null` before activation**: On `created` and `authenticated` states, `current_end` is `null`; only populate period-end timestamps once `subscription.activated` or `subscription.charged` fires.
      - **UPI / e-Mandate update restriction**: Razorpay does not allow `PATCH /v1/subscriptions/:id` on subscriptions authorized via UPI or Emandate.

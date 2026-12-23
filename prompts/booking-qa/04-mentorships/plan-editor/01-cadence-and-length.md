@@ -2,7 +2,7 @@
 
 **Needs:** F-AV1, F-AV2, F-PL1 (weeks and months plans). Preview OK (no money moves).
 **Personas:** H1 (IST), H2 (IST), B1 (IST) for the public view, B2 (Europe/London) for one buyer-side check.
-**Docs under test:** `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md` (decision 7), `docs/booking/16-recurring-events-journey.md` §2a, `schemas/plans.ts` (`PlanCadenceSchema`), `lib/booking/entitlement.ts` (`subscriptionPlanTotals`, `planLengthLabel`, `purchaseTermsOf`).
+**Docs under test:** `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md` (decision 7), `docs/booking/16-recurring-events-journey.md` §2a, `schemas/plans.ts` (`PlanCadenceSchema`), `lib/booking/entitlement.ts` (`mentorshipPlanTotals`, `planLengthLabel`, `purchaseTermsOf`).
 
 The editor lives at `/dashboard/expert/[cid]/offerings/mentorship/new` and `…/offerings/mentorship/[planId]/edit`. The "Pricing & cadence" section holds **Sessions per week**, **Session duration (hours)** and **Plan length**. Every new plan is a **weeks** plan (presets 4, 8, 12, 26, 52 weeks, or a custom 1–52). A plan already sold in months shows **Duration (months)** instead.
 

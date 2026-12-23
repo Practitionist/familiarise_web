@@ -2,7 +2,7 @@
 
 **Needs:** SU-23 (B2 holds H1's 4-week plan, `PENDING`, paid). F-AV1, F-BUSY. Preview OK for allocation itself (the purchase needed local).
 **Personas:** H1 (IST) allocating; B2 (Europe/London) viewing; B1 (IST) and ST for the authz probe.
-**Docs under test:** `docs/booking/16-recurring-events-journey.md` §4, `docs/booking/23-allocator-objective-earliest-fit.md`, `docs/calendar/allocate-heatmap-ux.md`, `lib/booking/allocation/refusal-copy.ts`, `lib/booking/entitlement.ts` (`subscriptionEntitlement`, `subscriptionCycleHeading`), `utils/scheduling-engine/sessionCaps.ts`.
+**Docs under test:** `docs/booking/16-recurring-events-journey.md` §4, `docs/booking/23-allocator-objective-earliest-fit.md`, `docs/calendar/allocate-heatmap-ux.md`, `lib/booking/allocation/refusal-copy.ts`, `lib/booking/entitlement.ts` (`mentorshipEntitlement`, `subscriptionCycleHeading`), `utils/scheduling-engine/sessionCaps.ts`.
 
 The allocate page is `/dashboard/expert/[H1 cid]/requests/[rid]/allocate`, reached from Requests → **Schedule cycle 1**. Grid mechanics (hover preview, whole-session blocks, keyboard) are 02's (`HM-`). Here we test the **plan rules**: one plan week at a time, at most `sessionsPerWeek` in it, at most **1 a day** (in H1's zone), lead time 15 minutes for a paid plan, nothing after `planEndsAt`.
 

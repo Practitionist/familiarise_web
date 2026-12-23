@@ -34,7 +34,7 @@ You are a FULLY AUTONOMOUS webhook testing specialist for this repo's `POST /api
 
 If a local server is running on `http://localhost:3000` and `RAZORPAY_WEBHOOK_SECRET` is set, send signed requests to `http://localhost:3000/api/webhooks/razorpay` using `openssl dgst -sha256 -hmac "$RAZORPAY_WEBHOOK_SECRET"`.
 
-Test the events this repo actually handles (NOT `mentorship.*`, which are unused here):
+Test the events this repo actually handles (NOT `subscription.*`, which are unused here):
 
 ### 1. `payment.captured`
 

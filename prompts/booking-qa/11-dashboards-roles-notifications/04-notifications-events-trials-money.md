@@ -4,7 +4,7 @@
 **Personas:** H1, H2 (IST), H3 (co-host), B1, B2, B3, DR, B4.
 **Docs under test:** as 11-c, plus `lib/booking/class-sessions.ts` (class bells), `lib/booking/event-retime.ts`, `lib/booking/class-retime.ts`, `lib/booking/event-waitlist.ts`, `lib/booking/backup-interest.ts`, `lib/trials/refund-bell.ts`, `emails/booking/ClassSessionEmail.tsx`, `emails/booking/TrialAndMentorshipEmail.tsx`.
 
-Use the notification block and N-3 from `03-notifications-consultations-subscriptions.md` for every case.
+Use the notification block and N-3 from `03-notifications-consultations-mentorships.md` for every case.
 
 ## DB-49 — A webinar seat is bought `[local]`
 

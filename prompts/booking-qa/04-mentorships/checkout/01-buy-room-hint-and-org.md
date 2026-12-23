@@ -1,8 +1,8 @@
-# 04-c · Subscriptions: buying a plan, the room hint and org-funded plans
+# 04-c · Mentorships: buying a plan, the room hint and org-funded plans
 
 **Needs:** F-AV1, F-PL1, F-BUSY; `qa-SU-14` (H2, 3/week × 2.5 h) and one H2 Mon/Wed/Fri evening booking from SU-20; `qa-SU-17` (H4, 1/week × 1 h). **[local]** for every paid purchase (mock payment).
 **Personas:** B1 (IST), B2 (Europe/London, GMT in November), B3 (America/Los_Angeles, PST), DR (Australia/Sydney, AEDT) for one zone probe; H1, H2, H4 hosts.
-**Docs under test:** `docs/booking/16-recurring-events-journey.md` §3, decision 6 and 7 in the scheduling ADR, `lib/payments/checkout/handlers/subscription.ts`, `lib/booking/entitlement.ts` (`firstCycleWindow`, `weeksPlanEndOf`), `lib/payments/checkout/renewal.ts` (`resolvePlanStart`).
+**Docs under test:** `docs/booking/16-recurring-events-journey.md` §3, decision 6 and 7 in the scheduling ADR, `lib/payments/checkout/handlers/mentorship.ts`, `lib/booking/entitlement.ts` (`firstCycleWindow`, `weeksPlanEndOf`), `lib/payments/checkout/renewal.ts` (`resolvePlanStart`).
 
 The buyer starts on the expert page (`/explore/experts/[cid]`): pick a plan, click **Start mentorship**, answer the dialog **When do you want to start?** ("Your expert schedules one cycle at a time; the first cycle starts on the date you pick."), then **Continue** to `/checkout/plans/mentorship/[planId]?…`.
 
@@ -209,7 +209,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 
 ## Part 2 — Org-funded plans
 
-**Needs:** F-AV1, F-PL1; Wipro (SPONSOR org, OS owner) with a `BillingAccount` on WALLET, INVOICE or LICENSE, an ACTIVE Program covering `SUBSCRIPTION` (or covering everything), an active `ProgramAssignment` for the learner, a live `SESSION_BOOKING` consent, and H1 on the Program's panel if the Program is curated. Preview OK: the sponsored rails skip the gateway. Money depth (wallet legs, invoices, reversal ledger) is 08 (`MO-`).
+**Needs:** F-AV1, F-PL1; Wipro (SPONSOR org, OS owner) with a `BillingAccount` on WALLET, INVOICE or LICENSE, an ACTIVE Program covering `MENTORSHIP` (or covering everything), an active `ProgramAssignment` for the learner, a live `SESSION_BOOKING` consent, and H1 on the Program's panel if the Program is curated. Preview OK: the sponsored rails skip the gateway. Money depth (wallet legs, invoices, reversal ledger) is 08 (`MO-`).
 **Personas:** B4 (Wipro learner, IST) or DR (Wipro learner, Sydney), OS (Wipro owner, IST), H1 (IST), ST.
 **Docs under test:** `docs/booking/17-org-funded-checkout.md`, `lib/payments/checkout/org-funding.ts`, `app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`.
 
@@ -261,7 +261,7 @@ Before the first case, read the org setup with SQL (no writes): `BillingAccount.
 **Expect:**
 
 - Step 1: 409 `EXPERT_APPROVAL_REQUIRED`, "The expert has to approve this booking before the organisation can set its times." No occurrences.
-- Step 2: the subscription is now `APPROVED`. The org route calls the allocator with `initialAllocation: true`, so expect 409 `ALREADY_ALLOCATED` (record the actual code and copy). No week-2 sessions.
+- Step 2: the mentorship is now `APPROVED`. The org route calls the allocator with `initialAllocation: true`, so expect 409 `ALREADY_ALLOCATED` (record the actual code and copy). No week-2 sessions.
 
 **Probe further:**
 
@@ -281,7 +281,7 @@ Before the first case, read the org setup with SQL (no writes): `BillingAccount.
 
 **Expect:**
 
-- API: 409 `PROGRAM_ASSIGNMENT_INACTIVE`, "No active program assignment covers this booking. Ask your organization admin to assign you to a Program that covers SUBSCRIPTION."
+- API: 409 `PROGRAM_ASSIGNMENT_INACTIVE`, "No active program assignment covers this booking. Ask your organization admin to assign you to a Program that covers MENTORSHIP."
 - DB: no `Mentorship`, no `Payment`.
 
 **Probe further:**

@@ -21,7 +21,7 @@ Quote every finding verbatim with its route and the element.
 | Area | Surfaces |
 | --- | --- |
 | Discovery and booking | expert page and booking dialog (the single-time picker for instant and review-first experts, "Show N taken times" and "Notify me", the mentorship dialog's start-date and trial steps), program pages, event pages (webinar, class), waitlist control |
-| Checkout | `/checkout/plans/{consultation,subscription,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]`, `/checkout/pay/[paymentId]`, success pages, org payer selector |
+| Checkout | `/checkout/plans/{consultation,mentorship,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]`, `/checkout/pay/[paymentId]`, success pages, org payer selector |
 | Expert scheduling | allocate page (grid, tray, context chips, partial dialog, phone notice), Manage timings (grid, pattern scheduler, stop panel), Move to a new date dialog, Move upcoming sessions dialog, class session cancel and make-up dialogs, expert reschedule page |
 | Learner scheduling | reschedule page (grid and phone day list), proposal card, free rebook page, return-a-session dialog |
 | Cancelling | consultation cancel dialog, mentorship cancel dialog, seat leave dialog, trial cancel dialog, expert cancel dialog, request withdraw, approval withdraw, decline |
@@ -146,8 +146,8 @@ Quote every finding verbatim with its route and the element.
 | Moving a sold group event | Re-time / Move to a new date / Move upcoming sessions / reschedule |
 | A plan's scheduling unit | plan week / week / cycle / month |
 | Ending a booking | Cancel / Leave / Withdraw / Decline / Remove |
-| The host | expert / expert / host / instructor |
-| The buyer | learner / learner / client / attendee / participant |
+| The host | expert / host / instructor |
+| The buyer | learner / client / attendee / participant |
 | Paying later | pay link / payment link / payment due |
 
 **Expect:** one word per concept on customer surfaces (operator surfaces may differ).

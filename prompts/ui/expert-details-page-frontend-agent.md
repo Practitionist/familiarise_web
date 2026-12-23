@@ -167,7 +167,7 @@ model ConsultationPlan {
   expertProfileId String
 }
 
-// Recurring mentorship subscriptions
+// Recurring mentorships
 model MentorshipPlan {
   id                     String
   title                  String

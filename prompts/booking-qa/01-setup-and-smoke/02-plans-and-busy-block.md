@@ -121,7 +121,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 ## S-13 — Feasibility signals while creating a mentorship (H2)
 
-**Why it matters:** the decision record promises "feasibility before money": an impossible plan can't be published, a draft saves with warnings. Depth (every reason, edits of published terms) lives in 04-subscriptions; this case proves the gate is wired and checks what the expert actually sees.
+**Why it matters:** the decision record promises "feasibility before money": an impossible plan can't be published, a draft saves with warnings. Depth (every reason, edits of published terms) lives in 04-mentorships; this case proves the gate is wired and checks what the expert actually sees.
 
 **Setup:** F-AV2 (H2: 3 × 180-min evenings, 2 × 120-min mornings).
 

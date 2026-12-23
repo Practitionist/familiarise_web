@@ -21,7 +21,7 @@ You are a FULLY AUTONOMOUS senior payment systems auditor specializing in this r
 
 ## Step 1: Read the Razorpay & RazorpayX Surface in This Repo
 
-Inspect the actual files in this repository (do not search for Drizzle or `/v1/mentorships` — neither is used here):
+Inspect the actual files in this repository (do not search for Drizzle or `/v1/subscriptions` — neither is used here):
 
 - **Core client & boot guards**:
   - `lib/payments/core/razorpay.ts` (`razorpayClient` nullable singleton, `verifyRazorpaySignature`, `verifyRazorpayWebhookSignature` with dual-secret rotation, `ensureRazorpayCustomer`, `assertNoTestKeysInLiveProduction`)
