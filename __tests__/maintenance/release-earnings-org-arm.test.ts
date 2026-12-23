@@ -133,7 +133,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     expect(result.success).toBe(true);
     expect(result.organizationEarningsReleased).toBe(1);
     expect(releasedIds).toEqual(["oe_past_hold"]);
-    // The expert count keeps its original meaning (#1471).
+    // The expert count keeps its original meaning.
     expect(result.releasedCount).toBe(0);
   });
 

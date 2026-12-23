@@ -114,7 +114,7 @@ export const APPOINTMENT_LIST_SELECT = {
         expiresAt: true,
         originStatus: true,
         initiatorRole: true,
-        // #1065 — only auto-allocate reads these; an expert placing times by
+        // only auto-allocate reads these; an expert placing times by
         // hand on the grid would otherwise have no idea one was stated, which
         // is the same "arrives carrying less information than the booking did"
         // complaint that motivated proposals in the first place.

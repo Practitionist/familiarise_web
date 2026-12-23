@@ -3,7 +3,7 @@
  */
 
 /**
- * #1067 — an expert testing the preview deploy was shown, verbatim:
+ * an expert testing the preview deploy was shown, verbatim:
  * "Loading chunk 99515 failed." That is a stale-deploy artefact: we shipped,
  * Netlify swapped the bundle, and their open tab's next `import()` asked for a
  * hash that no longer exists. A refresh fixes it outright, but every join

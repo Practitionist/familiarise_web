@@ -476,7 +476,7 @@ async function detectConsultantNoShowsUnlocked(
 
   // Bite after bite until a short cohort or the drain deadline; the cron lock
   // is held by the caller for the whole loop.
-  // TODO(#1319): mentorships are multi-session — a single-session expert
+  // TODO: mentorships are multi-session — a single-session expert
   // no-show is a partial refund of one session out of N, not a whole-booking
   // cancel. Deferred pending per-session refund design; consultations (the
   // single-session exclusive case) are handled above.

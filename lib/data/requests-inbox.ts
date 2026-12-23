@@ -130,7 +130,7 @@ const INBOX_APPOINTMENT_SELECT = {
     },
     organization: { select: { name: true } },
     // #1760 — the EXPIRED edge tells a lapsed pay link from an unanswered
-    // request. #1846 added the second arm: an expert's withdraw-approval now
+    // request. added the second arm: an expert's withdraw-approval now
     // ends in CANCELLED rather than EXPIRED, so the `toStatus: "EXPIRED"` filter
     // alone would drop the edge that says WHO ended the booking. Added, not
     // substituted — the EXPIRED edge is still what proves a pay link lapsed, and

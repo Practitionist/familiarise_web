@@ -158,7 +158,7 @@ describe("expiry sweep × live reschedule proposals", () => {
 
       await expireStaleRequests();
 
-      // #1554 — a mentorship owns ONE appointment, which may not exist yet
+      // a mentorship owns ONE appointment, which may not exist yet
       // (unallocated), so the guard is "no wrapper, or a wrapper with no open
       // proposal".
       const expectedGuard = {

@@ -168,7 +168,7 @@ function mapSubscription(
   now: Date,
   viewerId?: string | null,
 ): AppointmentVM {
-  // #1554 — one wrapper per mentorship, N occurrences.
+  // one wrapper per mentorship, N occurrences.
   const target = s.appointment ?? undefined;
   const occurrences = occurrencesOfAppointment(target);
   const status = normalizeStatus(s.status?.toString());

@@ -3,7 +3,7 @@
  */
 
 /**
- * #1775 PR-B — the lapse core and the expert's Withdraw approval.
+ * PR-B — the lapse core and the expert's Withdraw approval.
  *
  * `lapseApprovedRequest` is the per-row body of the 7-day pay-link sweep,
  * called by the sweep and by the withdraw routes. Both race orders are

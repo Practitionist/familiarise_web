@@ -236,7 +236,7 @@ export interface UseEventSlotAllocationOptions {
   /** #1012 — reschedule stale-tab precondition (tentative count at dialog open). */
   expectedTentativeSlotCount?: number;
 
-  /** #1766 — the mentorship already holds sessions; this run appends its
+  /** the mentorship already holds sessions; this run appends its
    * next cycle. The server derives the same answer; this only names intent. */
   topUp?: boolean;
 
@@ -1247,7 +1247,7 @@ export function useEventSlotAllocation(
     // The parameter is kept for interface stability with UnifiedCalendar.
     async (
       _availableSlots: CalendarInterval[],
-      // #1206 — the second attempt, sent only after the expert answered
+      // the second attempt, sent only after the expert answered
       // the "only N of M fit" confirm.
       allocateOptions?: { allowPartial?: boolean },
     ) => {

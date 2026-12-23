@@ -136,7 +136,7 @@ const DEFAULT_RUN_LIMITS: StaleRequestRunLimits = {
 };
 
 /**
- * #1775 C-3 — a paid plan's expert has 48 h from the capture to allocate
+ * a paid plan's expert has 48 h from the capture to allocate
  * cycle 1, or the buyer is refunded in full. Pre-`capturedAt` rows use createdAt.
  */
 export const PAID_UNALLOCATED_HOURS = 48;
@@ -421,7 +421,7 @@ export interface ExpireStaleRequestsResult {
   /** Paid consultations parked after a failed restore, cancelled with a full refund. */
   parkedConsultationsCancelled: number;
   subscriptionsExpired: number;
-  /** #1703 — expert nudges sent for paid, still-unscheduled mentorships. */
+  /** expert nudges sent for paid, still-unscheduled mentorships. */
   subscriptionNudgesSent: number;
   /** Experts alerted about a request lapsing within six hours. */
   requestExpiryAlertsSent: number;
@@ -665,7 +665,7 @@ async function expirePendingConsultations(
             },
           },
         },
-        // #1703 D2 — what the learner's expiry notice names.
+        // what the learner's expiry notice names.
         requestedBy: { select: { user: { select: { id: true, name: true } } } },
         consultationPlan: {
           select: {
@@ -759,7 +759,7 @@ async function expirePendingConsultations(
         );
         expiredIds.push(stale.id);
         slotsReleased += stagedForOne.released;
-        // #1703 D2 — after the commit: the learner learns nobody answered.
+        // after the commit: the learner learns nobody answered.
         if (stale.appointment && stale.requestedBy?.user) {
           await notifyConsulteeRequestExpired({
             appointmentId: stale.appointment.id,
@@ -855,7 +855,7 @@ async function expirePendingSubscriptions(
           },
         },
       },
-      // #1423 — this arm is now one transaction per mentorship rather than a
+      // this arm is now one transaction per mentorship rather than a
       // single bulk statement, so it takes the same per-run cap and
       // oldest-first drain as every other cohort in this file.
       orderBy: { requestedAt: "asc" },
@@ -1139,7 +1139,7 @@ async function releaseStaleRescheduledSlots(
   }
 }
 
-// #1589 N-P0-03 — what a learner notice names, read with the cohort so the
+// N-P0-03 — what a learner notice names, read with the cohort so the
 // notice can be staged after the CAS commits, as the PENDING arms already do.
 const EXPIRY_NOTICE_SELECT = {
   id: true,
@@ -1234,7 +1234,7 @@ async function expireApprovedUnallocatedSubscriptions(
         mentorshipPlan: EXPIRY_NOTICE_PLAN_SELECT,
       },
       // Same per-run cap and oldest-first drain as the cohorts above, now that
-      // this arm expires one mentorship per transaction (#1423).
+      // this arm expires one mentorship per transaction.
       orderBy: { updatedAt: "asc" },
       take: limits.maxRequests,
     });
@@ -1299,7 +1299,7 @@ async function expireApprovedUnallocatedSubscriptions(
           ),
         );
         expiredIds.push(subscription.id);
-        // #1589 N-P0-03 — after the commit: the learner learns why, and
+        // N-P0-03 — after the commit: the learner learns why, and
         // that the refund below follows.
         const notice = expiryNoticeFor(
           "subscription",
@@ -2532,7 +2532,7 @@ async function expireStaleRequestsUnlocked(
   );
   allErrors.push(...approvedUnallocated.errors);
 
-  // #1775 C-3 — paid plans the expert never allocated within 48 h.
+  // paid plans the expert never allocated within 48 h.
   // Admits its own rows against the same deadline and reports what it deferred.
   const paidUnallocated = await expireUnallocatedPaidSubscriptions(
     limits,
@@ -2540,7 +2540,7 @@ async function expireStaleRequestsUnlocked(
   );
   allErrors.push(...paidUnallocated.errors);
 
-  // #1703 — nudge the expert before that 30-day refund ever fires.
+  // nudge the expert before that 30-day refund ever fires.
   const nudges = await startArm(
     () => nudgeUnscheduledSubscriptions(limits, signal),
     {
@@ -2641,7 +2641,7 @@ async function expireStaleRequestsUnlocked(
     success: allErrors.length === 0,
     consultationsExpired: consultationResult.expired,
     parkedConsultationsCancelled: parkedResult.cancelled,
-    // #1423 — both mentorship arms count here. The APPROVED-unallocated arm
+    // both mentorship arms count here. The APPROVED-unallocated arm
     // used to be invisible in this field: the PENDING arm's bulk statement ran
     // unconditionally and its `count` was reported as the whole total, so the
     // summary never matched what the run actually expired.

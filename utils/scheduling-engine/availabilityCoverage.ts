@@ -9,7 +9,7 @@ import {
 } from "@/utils/schedule/weekly-projection";
 
 /**
- * #1320 — "is this booking window inside the expert's published
+ * "is this booking window inside the expert's published
  * availability?" answered against the UNION of their rows, not one row.
  * Pure, so checkout's validation and the tests share one implementation.
  */

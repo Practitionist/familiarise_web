@@ -479,7 +479,7 @@ describe("the call describes the session it belongs to", () => {
 
     await join(a);
 
-    // #1270 — the expert used to be stamped `host` and the learner
+    // the expert used to be stamped `host` and the learner
     // `user`. The live `default` call type has no `host` role at all, so that
     // expert held nothing; and once ensure-call-type-grants strips
     // `join-call` from `user`, the learner holds nothing either. Both sides

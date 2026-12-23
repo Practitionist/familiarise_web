@@ -1,5 +1,5 @@
 /**
- * The expert "Get paid" read (#1675 PR-Y2): payout accounts, tax info and
+ * The expert "Get paid" read: payout accounts, tax info and
  * the requirements derived from them. The RSC page seeds it and the
  * `/api/consultant/payout-setup` route answers the client refetch with the
  * same function, so the two can never drift.

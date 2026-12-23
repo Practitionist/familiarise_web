@@ -116,7 +116,7 @@ export interface ConsultantActionInput {
   pendingApprovals: number;
   /** Documents uploaded by learners and awaiting this expert's review. */
   documentsAwaitingReview?: number;
-  /** #1527 — a learner proposed new times; the expert answers. */
+  /** a learner proposed new times; the expert answers. */
   rescheduleReplies?: { appointmentId: string; counterpartName: string }[];
   /** #1569 — missed class sessions still owed a make-up, with the deadline. */
   owedMakeUps?: {
@@ -280,7 +280,7 @@ export interface ConsulteeActionInput {
 }
 
 /**
- * The learner's "Needs you" inbox (#1527 §7.1). A request still waiting on
+ * The learner's "Needs you" inbox. A request still waiting on
  * the expert (PENDING_APPROVAL) is deliberately absent: the learner cannot
  * move it, and Appointments › Waiting on expert already lists it.
  */

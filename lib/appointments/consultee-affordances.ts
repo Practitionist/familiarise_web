@@ -1,5 +1,5 @@
 /**
- * #1005 — which learner overflow actions are honest for each appointment kind.
+ * which learner overflow actions are honest for each appointment kind.
  *
  * Server routes already 403 impossible actions; the UI must not offer them.
  */

@@ -473,7 +473,7 @@ export async function assertCollaboratorsAvailable(
 }
 
 /**
- * #2010 — Throws ConsultantScheduleConflictError if the host expert has ANY
+ * Throws ConsultantScheduleConflictError if the host expert has ANY
  * live overlapping commitment across all 5 offering types (Consultation,
  * Mentorship, Webinar, Class, Trial), live tentative checkout holds, or
  * accepted co-host commitments on another plan.

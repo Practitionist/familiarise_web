@@ -79,7 +79,7 @@ export interface AvailabilityGridMarker {
    */
   nextHoldExpiry: Date | null;
   /**
-   * #1691 Item 2 — the primary expert's active scheduleType and userId,
+   * Item 2 — the primary expert's active scheduleType and userId,
    * returned alongside the ETag probe so the availability route only loads the
    * active availability window relation (weekly OR custom) on a cache miss.
    */
@@ -101,12 +101,12 @@ export interface AvailabilityGridWindow {
  *
  * `reach` is the set of appointments that can paint a cell on THIS window:
  * the ones the occupancy query reaches — the denormalized consultantProfileId
- * (#440), the expert's own seat (#1554), the learner's seat when given,
+ *, the expert's own seat, the learner's seat when given,
  * the expert's plan ownership (the same five arms as
  * `buildOccupiedAppointmentFilter`) and ACCEPTED co-host seats (AE-2 #784) —
  * intersected with "has an occurrence overlapping [startsAt, endsAt)".
  *
- * Window-scoped as of #1697 item 1: scoped to the expert alone, one
+ * Window-scoped as of item 1: scoped to the expert alone, one
  * booking flipped the ETag of every open calendar for that expert and
  * they all re-demanded full grids at once, serialised on a pool of one. Now
  * a booking six months out leaves this week's tag alone.

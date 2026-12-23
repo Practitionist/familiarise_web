@@ -595,7 +595,7 @@ export function AppointmentDetailClient({
   // "Review reschedule request" list affordance would only link back here.
   // "Report issue" opens the same per-appointment support thread as the
   // "Get help" button beside it — one entry point on this page.
-  // #1675 — "Cancel booking" only from CONFIRMED on: the expert answers
+  // "Cancel booking" only from CONFIRMED on: the expert answers
   // a request with Decline, and the payer's exit from one is a withdrawal.
   const overflow = adapter
     .overflowItems(vm)

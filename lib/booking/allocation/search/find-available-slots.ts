@@ -159,7 +159,7 @@ export async function findAvailableSlots(
   // Lets the occupancy predicate include appointments delivered under this
   // expert's own plans, matching what the availability grid counts.
   consultantProfileId?: string,
-  // #1065 — how the learner would like the replacement placed. Scores
+  // how the learner would like the replacement placed. Scores
   // candidates; absent (or all-null) leaves selection exactly as it was.
   preference?: AllocationPreference,
   // #1194 — identifies the walk in the truncation warning below.
@@ -278,7 +278,7 @@ export async function findAvailableSlots(
   // busy with ANOTHER expert. Without this, selection picks
   // consultant-free slots that then fail validateNoConflicts' learner check
   // (a graceful 400, but no placement and no retry). Mirrors the expert
-  // query above, scoped to the learner's seats (#1554) — bounded to
+  // query above, scoped to the learner's seats — bounded to
   // live intervals for the same reason.
   if (consulteeUserId) {
     const consulteeAppointments = await db.appointment.findMany({
@@ -770,7 +770,7 @@ export async function findAvailableSlots(
         },
       );
     }
-    // #1206 — whole SESSIONS, which is the unit the expert reasons in
+    // whole SESSIONS, which is the unit the expert reasons in
     // and the only unit a partial schedule can be measured in. The sweep
     // only ever places complete sessions, so this division is exact.
     const placeableSessions = Math.floor(selectedSlots.length / slotsPerCall);

@@ -499,7 +499,7 @@ export async function PATCH(
               }
               // Confirm existing tentative sessions. RESCHEDULED rows keep their
               // ORIGINAL startsAt; flipping them re-confirms the time the
-              // learner asked to leave (#1169 PR 2).
+              // learner asked to leave.
               if (subscription.appointment) {
                 await assertHeldTimesStillFree(tx, subscription.appointment.id);
                 await tx.appointmentOccurrence.updateMany({

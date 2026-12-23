@@ -1274,7 +1274,7 @@ export async function PATCH(request: NextRequest) {
                           },
                           select: { id: true },
                         });
-                        // #1554 — seat the (possibly transferred) owner as EXPERT.
+                        // seat the (possibly transferred) owner as EXPERT.
                         const owner = await tx.expertProfile.findUnique({
                           where: { id: ownerProfileId },
                           select: { userId: true },

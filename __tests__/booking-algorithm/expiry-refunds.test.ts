@@ -362,7 +362,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
 });
 
 /**
- * #1775 C-3 — a paid plan the expert never allocated within 48 h of the
+ * a paid plan the expert never allocated within 48 h of the
  * capture expires (UNALLOCATED_48H) and is refunded in full. The mocked read
  * honours the cohort's live-session and capture-clock predicates.
  */

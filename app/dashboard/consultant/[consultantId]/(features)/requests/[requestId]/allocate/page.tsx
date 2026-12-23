@@ -44,7 +44,7 @@ type PageProps = {
   // request that has never been scheduled — the ordinary case here.
   params: Promise<{ consultantId: string; requestId: string }>;
   // `at` pins the grid on one instant — the confirm dialog's "Pick another
-  // time" hand-off sends the learner's requested slot here (#1703 F5).
+  // time" hand-off sends the learner's requested slot here.
   searchParams: Promise<{ type?: string; at?: string }>;
 };
 

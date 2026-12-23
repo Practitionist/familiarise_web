@@ -350,7 +350,7 @@ export const timesConfirmed = (): AllocationToast => ({
 });
 
 /**
- * #1206 — the expert asked for a partial placement and got one. Says how
+ * the expert asked for a partial placement and got one. Says how
  * many sessions are still unscheduled, because "scheduled" on its own would
  * read as the whole plan.
  */

@@ -198,7 +198,7 @@ async function syncAvailabilitySlots(
   tx: Tx,
   timezone?: string,
 ) {
-  // #1326 — this path stored 0 for an expert with no onboarding timezone,
+  // this path stored 0 for an expert with no onboarding timezone,
   // so their whole published week projected as if they lived in UTC. One
   // resolver now answers for every write path, and a conflicting caller value
   // throws into the failed transaction rather than being written.

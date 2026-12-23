@@ -287,7 +287,7 @@ describe("readAllocationRequest slot payload", () => {
   });
 });
 
-// #1766 — the mentorship checkout page sends a START only; the window is
+// the mentorship checkout page sends a START only; the window is
 // the first cycle and the server derives it, so no client end travels.
 describe("mentorship checkout payload", () => {
   it("mentorship payload carries start only", () => {

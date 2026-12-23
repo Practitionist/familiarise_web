@@ -405,7 +405,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   });
 });
 
-// #1775 PR-B — a mentorship's week grid starts on its cycle's start day;
+// PR-B — a mentorship's week grid starts on its cycle's start day;
 // everything else keeps the Sunday the quota bucketing is pinned to.
 describe("weekStartFor (#1775)", () => {
   it("mentorship with a Wednesday cycle start → 3; consultation → 0", () => {

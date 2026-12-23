@@ -190,7 +190,7 @@ export interface BookingRefundQuoteInput {
   /** Gross less anything already given back. */
   refundablePaise: number;
   /**
-   * #1766 — the plan entitlement a mentorship was sold as. Null or absent
+   * the plan entitlement a mentorship was sold as. Null or absent
    * means the plan is unknown (a pre-Z2 row) and the quote falls back to the
    * allocated-slot proration above.
    */
@@ -411,7 +411,7 @@ export function quoteClassSeatRefund(input: {
 }
 
 /**
- * #1766 — the mentorship arm: refund the UNUSED entitlement against the
+ * the mentorship arm: refund the UNUSED entitlement against the
  * plan, not against the sessions that happened to be allocated.
  *
  * Progressive allocation means a 144-session plan may hold six slots when it

@@ -187,7 +187,7 @@ export async function autoAllocate(
 
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
-    // #1766 — a mentorship decides after its rows are read: with held
+    // a mentorship decides after its rows are read: with held
     // sessions the next cycle appends, so the flag is ignored there.
     if (mustBeUnscheduled(eventType, initialAllocation)) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
@@ -549,7 +549,7 @@ export async function autoAllocate(
       heldSlotStarts.push(...heldSlotStartsOf(batch.heldKeys));
     }
 
-    // #1206 — whole sessions, the unit the expert and the learner both
+    // whole sessions, the unit the expert and the learner both
     // read. `findAvailableSlots` only ever emits complete sessions, so both
     // divisions are exact. A partial run leaves the request APPROVED with
     // fewer sessions than the plan; the shortfall is derived here and at
@@ -784,7 +784,7 @@ export async function autoAllocate(
           deletedAppointmentIds, // AE-4
           stagedNotices,
           datesSet: await stageDatesSet(tx, eventType, appointments[0]),
-          // #1206 — the counts the toast, the learner notice and the
+          // the counts the toast, the learner notice and the
           // hourly retry sweep all read.
           ...(partialPlacement
             ? {

@@ -97,7 +97,7 @@ interface AppointmentListProps {
   canOpen?: (vm: AppointmentVM) => boolean;
   highlightedId?: string | null;
   registerRowRef?: (id: string, el: HTMLDivElement | null) => void;
-  /** Expert Requests URL for "In Requests" chips (#1527). */
+  /** Expert Requests URL for "In Requests" chips. */
   requestsHref?: string;
   emptyTitle: string;
   emptyDescription: string;

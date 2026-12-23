@@ -150,7 +150,7 @@ export async function createAppointments(
   let newOccurrenceIds: string[] = [];
   try {
     const relationField = getEventRelationField(eventType);
-    // #1554 — the purchase wrapper already exists for every mentorship
+    // the purchase wrapper already exists for every mentorship
     // (checkout minted it) and for a class the planner scheduled; attach to
     // it. The event FKs are @unique, so a second create would be a P2002.
     const wrapperId =

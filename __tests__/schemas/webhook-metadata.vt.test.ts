@@ -68,7 +68,7 @@ describe("validateWebhookMetadata — slot-key rename dual-read", () => {
 });
 
 /**
- * #1462 — a scheduling-period mentorship carries no direct slots, and the
+ * a scheduling-period mentorship carries no direct slots, and the
  * builder used to send `startsAt`/`endsAt` to the gateway as empty strings.
  * `z.string().datetime().optional()` admits an ABSENT key and rejects `""`, so
  * every capture for such a sale failed validation and was stamped

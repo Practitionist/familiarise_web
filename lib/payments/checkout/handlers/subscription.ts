@@ -64,7 +64,7 @@ export async function handleSubscriptionCheckout(
         bookingSource: "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: startDate,
         schedulingPeriodEndsAt: endDate,
-        // #1076 — caps bucket on the expert's days, not the column default.
+        // caps bucket on the expert's days, not the column default.
         schedulingTimezone,
         // #1766 — the entitlement, cadence and length are frozen at purchase.
         ...terms,

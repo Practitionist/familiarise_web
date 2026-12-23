@@ -259,7 +259,7 @@ describe("the 24 h expiry tells the learner", () => {
     );
   });
 
-  // #1732 — a mentorship's placeholder appointment has no tentative
+  // a mentorship's placeholder appointment has no tentative
   // occurrence, so only this cohort can see its lapsed link; it now EXPIREs
   // through the same CAS and notifies on the win.
   it("expires a mentorship's lapsed link through the shared CAS and notifies", async () => {

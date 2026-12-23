@@ -38,7 +38,7 @@ export const consultantPublicScalars = {
   verificationStatus: true,
   learnersHelpedCount: true,
   scheduleType: true,
-  // #1703 D1/D4 — how the expert takes bookings; not PII.
+  // D1/D4 — how the expert takes bookings; not PII.
   bookingMode: true,
   isAcceptingRequests: true,
   maxOpenRequests: true,
@@ -108,7 +108,7 @@ export const CONSULTANT_PII_FIELDS = [
  * of the allowlist for a product reason and rejected here for the same one.
  */
 export const CONSULTANT_INTERNAL_SCORE_FIELDS = [
-  // #1300 — the raw, unshrunk, unsuppressed mean: 5.0 for an expert with one
+  // the raw, unshrunk, unsuppressed mean: 5.0 for an expert with one
   // review and 0 for one with none, the two outcomes the publication threshold
   // exists to prevent. #1554 dropped the column; the name stays rejected here so
   // a producer that reintroduces it by hand fails closed.

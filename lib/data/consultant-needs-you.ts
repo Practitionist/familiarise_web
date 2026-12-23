@@ -26,7 +26,7 @@ import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
 export interface ConsultantNeedsYou {
   /** The Requests badge's own number: rows waiting on this expert's answer. */
   requestsToAnswer: number;
-  /** A learner proposed new times and waits on this expert (#1163). */
+  /** A learner proposed new times and waits on this expert. */
   rescheduleReplies: { appointmentId: string; counterpartName: string }[];
   /** #1569 — a host-cancelled or voided class session with no make-up yet. */
   owedMakeUps: {

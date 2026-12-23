@@ -125,7 +125,7 @@ const txStub = {
     findMany: jest.fn().mockResolvedValue([]),
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
-  // #1583 A-P0-01 — the mentorship confirm arm and its history row.
+  // A-P0-01 — the mentorship confirm arm and its history row.
   mentorship: {
     findUnique: subscriptionFindUnique,
     updateMany: subscriptionUpdateMany,
@@ -415,7 +415,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
   });
 });
 
-// #1583 A-P0-01 — a capture that lands on a mentorship the sweep has already
+// A-P0-01 — a capture that lands on a mentorship the sweep has already
 // REJECTED or EXPIRED is money for a booking nobody will deliver. The old arm
 // flagged only CANCELLED, so those two captures confirmed a dead request and
 // nobody refunded. PENDING stays the normal pre-allocation state and moves

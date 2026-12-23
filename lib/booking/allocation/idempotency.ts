@@ -316,7 +316,7 @@ export function matchesOrdinalSuffix(
 }
 
 /**
- * #1206 — a replay must not tell the learner the plan is complete.
+ * a replay must not tell the learner the plan is complete.
  *
  * `allocate()` derives the notification and the expert's toast from
  * `partial`, so returning the stored batch bare made every double-submit of a
@@ -342,7 +342,7 @@ export async function replayPartialCounts(
 ): Promise<Partial<AllocationResult>> {
   if (!isRecurringEventType(eventType)) return {};
 
-  // #1766 — a mentorship's total is the frozen entitlement, not the plan.
+  // a mentorship's total is the frozen entitlement, not the plan.
   const subscriptionRow =
     eventType === "subscription"
       ? await db.mentorship.findUnique({

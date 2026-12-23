@@ -38,7 +38,7 @@ import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-a
  */
 export interface ReleaseResult {
   success: boolean;
-  /** Expert earnings moved PENDING → READY. Unchanged in meaning (#1471). */
+  /** Expert earnings moved PENDING → READY. Unchanged in meaning. */
   releasedCount: number;
   /**
    * #1471 — host-organization earnings moved PENDING → READY. A separate

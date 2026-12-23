@@ -3,7 +3,7 @@ import { BookingHistoryEntity } from "@prisma/client";
 import { HISTORY_FROM_CREATED } from "@/lib/booking/transitions";
 
 /**
- * #1703 D4 — an expert's request response rate, read from
+ * an expert's request response rate, read from
  * BookingStatusHistory: of the PENDING → APPROVED / APPROVED_PENDING_PAYMENT /
  * REJECTED transitions in the last 30 days, the share that landed within 24 h
  * of the request's creation row. Read-only on Home; no ranking use yet.

@@ -128,7 +128,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           endsAt: true,
         },
       },
-      // #1554 — the roster is AppointmentParticipant; the expert's own row
+      // the roster is AppointmentParticipant; the expert's own row
       // is filtered out below.
       participants: {
         where: { status: { in: ["HELD", "CONFIRMED", "ATTENDED"] } },

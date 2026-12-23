@@ -164,7 +164,7 @@ export default async function OrgAppointmentDetailPage({
   }
 
   // 1. The caller is on it. Mirrors the learner detail page's participation
-  // test: requester, trial learner, or a live seat holder (#1554).
+  // test: requester, trial learner, or a live seat holder.
   const owns =
     profile !== null &&
     (appointment.consultation?.requestedBy?.id === profile.id ||

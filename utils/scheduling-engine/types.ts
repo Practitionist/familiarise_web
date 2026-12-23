@@ -266,7 +266,7 @@ export type AllocationErrorCode =
 export interface AllocationResult {
   success: boolean;
   /**
-   * #1775 B-9 — where a consultation / mentorship approval landed:
+   * where a consultation / mentorship approval landed:
    * `approved` (a settled wrapper) or `awaiting_payment` (the pay order is
    * minted after the commit). Absent for group events and on failure.
    */
@@ -371,7 +371,7 @@ export interface EventConfig {
   sessionDurationInHours?: number; // For subscriptions/classes (per session)
   sessionsPerWeek?: number; // For subscriptions/classes
   totalSessions?: number; // Authoritative session count from mentorship plan
-  /** #1766 — sessions this allocation may place: the mentorship's current
+  /** sessions this allocation may place: the mentorship's current
    * cycle `nextBatch`. When set, the period below is that cycle's window. */
   cycleTargetSessions?: number;
   schedulingPeriodStartsAt?: Date; // For subscriptions/classes

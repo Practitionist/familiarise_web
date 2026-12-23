@@ -1,5 +1,5 @@
 /**
- * #1675 — the learner's lapsed pay-links, the pure half. `expireLapsedPayLink`
+ * the learner's lapsed pay-links, the pure half. `expireLapsedPayLink`
  * (and the 7 d fallback in expire-stale-requests) moves an unpaid request from
  * APPROVED_PENDING_PAYMENT to EXPIRED with no reason on the history row, so
  * the lapse is told apart from the other EXPIRED edges (PENDING → EXPIRED when

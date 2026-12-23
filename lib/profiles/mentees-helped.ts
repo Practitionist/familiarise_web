@@ -31,7 +31,7 @@
  *   reschedule storm inflate the number.
  * - **Not every attendee.** An ACCEPTED collaborator on your own webinar is a
  *   consultant-side party and is already excluded from rating the host as a
- *   learner of their own event (#1580 C-P0-2). The same exclusion applies
+ *   learner of their own event. The same exclusion applies
  *   here, or an expert could raise their own public count by adding
  *   collaborators to their roster.
  *

@@ -72,7 +72,7 @@ function consulteeOwns(
 
 /**
  * Names the booking, not the task. "Reschedule" on a backgrounded tab does not
- * say which of a learner's sessions is being moved (#1064).
+ * say which of a learner's sessions is being moved.
  */
 export async function generateMetadata({
   params,

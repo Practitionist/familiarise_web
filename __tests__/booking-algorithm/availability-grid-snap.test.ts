@@ -241,7 +241,7 @@ describe("all four client save paths publish a bookable row", () => {
     ) as WeeklySlotApiFormat[];
     expect(onGrid(wire.startsAt)).toBe(true);
     expect(onGrid(wire.endsAt)).toBe(true);
-    // #1343 — the day key is the expert's LOCAL day, and snapping the
+    // the day key is the expert's LOCAL day, and snapping the
     // minutes must not change which day they said they meant.
     expect(wire.dayOfWeekforStartTimeInUTC).toBe("MONDAY");
   });

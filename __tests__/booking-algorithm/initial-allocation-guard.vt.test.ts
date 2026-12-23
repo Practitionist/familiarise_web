@@ -48,7 +48,7 @@ const mockPrisma = prisma as unknown as {
 
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
-// #1766 — a mentorship with held sessions appends its next cycle, so its
+// a mentorship with held sessions appends its next cycle, so its
 // guard is decided AFTER the wrapper's rows are read (an empty wrapper here).
 // The fixture therefore carries enough for fetchEventData to run.
 const SUBSCRIPTION_ROW = {

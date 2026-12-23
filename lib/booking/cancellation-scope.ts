@@ -125,7 +125,7 @@ export type BookingRefundContext = {
   /** Sessions still owed to the buyer. */
   sessionsRemaining: number;
   /**
-   * #1766 — the plan entitlement a mentorship was sold as (the frozen
+   * the plan entitlement a mentorship was sold as (the frozen
    * `Subscription.sessionsTotal`, or the plan's total for an older row); null
    * for every other booking, which quotes off its slots.
    */

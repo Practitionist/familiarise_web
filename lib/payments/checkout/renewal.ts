@@ -49,7 +49,7 @@ export function resolvePlanStart(
 }
 
 /**
- * #1743 — only an active or completed mentorship may be renewed; a PENDING /
+ * only an active or completed mentorship may be renewed; a PENDING /
  * APPROVED_PENDING_PAYMENT / SCHEDULED request has not run yet and cannot
  * anchor a successor cycle.
  */

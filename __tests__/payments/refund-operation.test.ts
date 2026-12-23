@@ -1716,7 +1716,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
 });
 
 // ===========================================================================
-// #1766 — mentorship tranches: the clawback consumes the newest cycle first
+// mentorship tranches: the clawback consumes the newest cycle first
 // ===========================================================================
 
 describe("applyRefundCascade — #1766 one clawback over the tranches, newest first", () => {

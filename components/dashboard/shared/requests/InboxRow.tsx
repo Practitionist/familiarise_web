@@ -216,7 +216,7 @@ export function rowActions(
   return { primary: null, secondary: [] };
 }
 
-/** One line, one time, always with its zone: the learner is often in another one (#1705). */
+/** One line, one time, always with its zone: the learner is often in another one. */
 export function formatDateTime(
   value: Date | string,
   viewer: ViewerZone,

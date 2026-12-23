@@ -182,10 +182,7 @@ export async function GET(
     });
 
     if (!basicConsultant) {
-      return NextResponse.json(
-        { error: "Expert not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
 
     // Determine access level
@@ -195,10 +192,7 @@ export async function GET(
 
     // Block public access to unverified profiles
     if (!isVerified && !isOwnProfile && !isAdmin) {
-      return NextResponse.json(
-        { error: "Expert not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
 
     // Determine which user fields to include based on access level
@@ -213,7 +207,7 @@ export async function GET(
       isPrivilegedAccess
         ? undefined
         : { visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] } };
-    // #1527 Q4 — 1:1 and mentorship plans also hide drafts (and archived
+    // 1:1 and mentorship plans also hide drafts (and archived
     // rows) from the public include.
     const oneOnOnePlanFilter = isPrivilegedAccess
       ? undefined

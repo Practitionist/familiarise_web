@@ -16,7 +16,7 @@ import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
- * #1775 — the expert nudges a learner who has an unpaid approval. The
+ * the expert nudges a learner who has an unpaid approval. The
  * live pay link is re-sent as it is (`pendingPaymentUrl`, the open order's
  * amount and expiry); nothing is minted. Once per 24 h per appointment, and
  * its outbox row carries its OWN email type so the sweep's automatic

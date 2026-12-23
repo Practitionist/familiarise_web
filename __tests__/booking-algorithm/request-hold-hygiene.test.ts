@@ -73,7 +73,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
     refundBookingPayment(...(a as [never])),
 }));
 
-// #1703 D2 — the learner's "nobody answered" notice rides after each commit.
+// the learner's "nobody answered" notice rides after each commit.
 const mockNotifyExpired = jest.fn();
 jest.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
@@ -222,7 +222,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     expect(result.success).toBe(true);
     expect(result.consultationsExpired).toBe(3);
     expect(result.consultationSlotsReleased).toBe(5);
-    // #1703 D2 — the 48 h expiry tells the learner (c1 carries a party).
+    // the 48 h expiry tells the learner (c1 carries a party).
     expect(mockNotifyExpired).toHaveBeenCalledTimes(1);
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({

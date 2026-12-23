@@ -1341,7 +1341,7 @@ describe("Auto allocation", () => {
     expect(starts.every((t: string) => t.startsWith("2025-01-07"))).toBe(true);
   });
 
-  // #1554 — a learner's booked call is ONE row spanning its whole hour. The
+  // a learner's booked call is ONE row spanning its whole hour. The
   // rehearsal defect (D1): the learner held 09:00–10:00 with the same
   // expert on another mentorship, the generator folded only 09:00 into
   // bookedSlots, proposed 09:30, and the validator refused it every time.

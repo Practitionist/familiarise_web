@@ -1,5 +1,5 @@
 /**
- * #1675 / #1527 W2 — the ONE derivation the expert Earnings page reads an
+ * the ONE derivation the expert Earnings page reads an
  * earning or a payout through: which of three buckets a row sits in
  * (Available, Pending, Paid out), the badge word, and the one line under it.
  * Before this module the page showed the machine's vocabulary (READY,

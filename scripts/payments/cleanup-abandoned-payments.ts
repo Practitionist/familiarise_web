@@ -713,7 +713,7 @@ async function expireRequestAndReleaseSlots(
       to: AppointmentStatus.EXPIRED,
     });
   } else if (appointment.mentorship) {
-    // #1554 — one wrapper per mentorship: the money predicate rides in the
+    // one wrapper per mentorship: the money predicate rides in the
     // CAS WHERE as "its wrapper carries no succeeded payment".
     await transitionSubscriptionRequest(tx, {
       where: {
@@ -1252,7 +1252,7 @@ async function expireOneLapsedRequest(
     }
     result.cleanedCount++;
     await flushBackupInterestNotices(outcome.holdNotices);
-    // #1703 D2 — after the commit: the learner learns the link lapsed.
+    // after the commit: the learner learns the link lapsed.
     const notice = request.appointment
       ? lapsedLinkNotice(kind, request, plan, request.appointment)
       : null;

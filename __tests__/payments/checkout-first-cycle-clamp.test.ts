@@ -3,7 +3,7 @@
  */
 
 /**
- * #1766 — a mentorship's scheduling window is the FIRST CYCLE only, derived
+ * a mentorship's scheduling window is the FIRST CYCLE only, derived
  * on the server from the client's start; the client's end is ignored, never
  * refused. The entitlement is frozen on the row at purchase.
  *
@@ -66,7 +66,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-/** A live mentorship of this plan the buyer already holds (#1766). */
+/** A live mentorship of this plan the buyer already holds. */
 function heldRow(completed: number) {
   return {
     sessionsTotal: 24,

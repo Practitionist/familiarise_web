@@ -100,7 +100,7 @@ interface RequestedSlotsDialogProps {
   /** The allocate page for this request — every "pick another time" exit
    * in the dialog is a real link there, never a disabled button. #1705 */
   allocateHref: string;
-  /** The expert's detail page for a conflicting booking they own (#1703 C8). */
+  /** The expert's detail page for a conflicting booking they own. */
   appointmentHrefFor?: (appointmentId: string) => string;
   onConfirm: (override: boolean) => Promise<void>;
   onCancel: () => void;

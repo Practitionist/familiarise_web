@@ -1,5 +1,5 @@
 /**
- * Refund a paid request the expert declined (#1004).
+ * Refund a paid request the expert declined.
  *
  * `REJECTED` is legally reachable from `PENDING` and
  * `APPROVED_PENDING_PAYMENT` (lib/booking/transitions.ts), and the

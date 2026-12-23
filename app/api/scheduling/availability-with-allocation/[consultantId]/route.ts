@@ -197,7 +197,7 @@ function isOwnLiveSession(o: {
 // matrix; consultantProfileId + persona: "EXPERT" identifies the org the
 // expert belongs to.
 //
-// #1851 decision 10 — only for the org's own members. With a learner named,
+// decision 10 — only for the org's own members. With a learner named,
 // that person must be an ACTIVE member of the SAME org: the busy/free oracle
 // used to answer for any user id on the platform.
 async function isOrgAdminOfConsultant(
@@ -356,8 +356,7 @@ export async function GET(
           error: new Refusal({
             code: "NOT_OWNER",
             httpStatus: 403,
-            userMessage:
-              "Only this expert can see their appointment details.",
+            userMessage: "Only this expert can see their appointment details.",
             devMessage:
               "Forbidden: appointment details require expert ownership",
             context: { consultantId, userId: session?.user?.id },
@@ -381,7 +380,7 @@ export async function GET(
       // BUSY — it carries no titles or names — so it is metadata, which ADR 20
       // does allow an org to see, and allocation is wrong without it: the grid
       // would paint cells green that validation then rejects. It answers only
-      // for a learner in the admin's own org (#1851 decision 10).
+      // for a learner in the admin's own org.
       const isSelf = session?.user?.id === requestedConsulteeUserId;
       // Role gates must read fresh even on the cached path: the cached
       // session can lag a demotion or ban by ~5 min (#1807), and this branch

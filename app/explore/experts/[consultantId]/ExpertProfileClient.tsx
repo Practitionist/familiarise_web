@@ -426,7 +426,7 @@ export function ExpertProfileClient({
               reviewCount={consultantDetails._count.reviews}
               publishedRating={consultantDetails.publishedRating}
               ratedReviewerCount={consultantDetails.ratedReviewerCount}
-              // #1300 — a review is about the EXPERT, so it is written on
+              // a review is about the EXPERT, so it is written on
               // their profile. It was only ever writable from the appointment
               // detail page, which contradicted the model. A client island
               // because eligibility is a per-user answer and this page is

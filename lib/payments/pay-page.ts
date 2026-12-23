@@ -161,7 +161,7 @@ function readPayPageRow(paymentId: string) {
 
 function detailHref(row: PayPageRow): string {
   const consulteeId = row.user.learnerProfile?.id;
-  // #1527 — a payer without a learner profile is an edge case (defensive,
+  // a payer without a learner profile is an edge case (defensive,
   // not the normal path); auto still resolves the viewer's own side.
   return consulteeId && row.appointmentId
     ? `/dashboard/consultee/${consulteeId}/appointments/${row.appointmentId}`

@@ -566,7 +566,7 @@ const createWebinarAppointment = (args: {
       args.consultantUserId,
     ),
     occurrences: {
-      // #1639 item 3 — the plan's expert is stamped, which is also what
+      // item 3 — the plan's expert is stamped, which is also what
       // puts a group-event row inside `occurrence_no_confirmed_overlap`.
       create: sessionRow({
         ordinal: 1,

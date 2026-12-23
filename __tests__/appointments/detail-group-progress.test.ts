@@ -3,7 +3,7 @@
  */
 
 /**
- * #1554 — a mentorship's "N of M" on the detail page counts LIVE calls,
+ * a mentorship's "N of M" on the detail page counts LIVE calls,
  * the same rule the learner list's group card applies. A dead row (one the
  * reschedule released, or a cancelled one) is not a session the buyer is
  * owed, so it belongs in neither the numerator nor the denominator.

@@ -76,7 +76,7 @@ export function buildPaymentMetadata(
     appointmentType: data.appointmentType,
     userId: userId,
     planId: data.planId,
-    // #1462 — every key below is conditional. A scheduling-period mentorship
+    // every key below is conditional. A scheduling-period mentorship
     // carries no direct slots, so `startsAt`/`endsAt` used to reach the gateway
     // as `""` and then failed `z.string().datetime().optional()` on the way
     // back in, stranding a captured sale as REQUIRES_MANUAL_RECOVERY.

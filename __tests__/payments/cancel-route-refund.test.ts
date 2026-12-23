@@ -67,7 +67,7 @@ const txStub = {
     findMany: jest.fn().mockResolvedValue([]),
     count: jest.fn().mockResolvedValue(0),
   },
-  // #1766 — a mentorship cancel stamps the undelivered earnings tranches in
+  // a mentorship cancel stamps the undelivered earnings tranches in
   // the same transaction.
   expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),

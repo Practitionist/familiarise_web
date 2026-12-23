@@ -3,7 +3,7 @@
  */
 
 /**
- * #1675 / #1527 W2 PR-Y — the expert Earnings summary renders three
+ * PR-Y — the expert Earnings summary renders three
  * tiles and one list from `earnings-state.ts`. One row per bucket and one
  * COMPLETED payout: the tile sums, the hold date, the payout walk's net figure,
  * and no raw enum word anywhere in the DOM.

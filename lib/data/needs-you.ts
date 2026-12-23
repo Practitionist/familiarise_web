@@ -105,7 +105,7 @@ export function consultationRequestWhere(
   };
 }
 
-// #1638 made Mentorship.appointment singular; the return is typed so the
+// made Mentorship.appointment singular; the return is typed so the
 // next relation rename fails tsc instead of the dashboard route (FAMILIARISE_WEB-3Y).
 export function pendingSubscriptionWhere(
   consultantProfileId: string,
@@ -334,7 +334,7 @@ export async function readPayoutSetupNeeded(
 }
 
 /**
- * #1766 — an APPROVED mentorship whose live cycle has finished: at least
+ * an APPROVED mentorship whose live cycle has finished: at least
  * one delivered session and no live SCHEDULED one. Whether entitlement is
  * left (remaining > 0) is decided in JS through the entitlement helper — the
  * predicate cannot count, so the caller filters after the read.

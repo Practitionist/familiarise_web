@@ -91,7 +91,7 @@ export function oneOnOnePlanDiscoverableWhere() {
 }
 
 /**
- * #1527 Q4 — `where` for the 1:1 and mentorship list GETs. The owner's
+ * `where` for the 1:1 and mentorship list GETs. The owner's
  * planner reads its own plans through them, so the owner keeps drafts and the
  * archived rows it restores from; every other viewer gets the discovery filter.
  */
@@ -116,7 +116,7 @@ export function oneOnOnePlanListWhere(
 const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "consultantId"] as const;
 
 /**
- * #1527 Q4 — a list filtered to one expert may be the owner's view with
+ * a list filtered to one expert may be the owner's view with
  * drafts in it, so it is never shared. The unfiltered list is, keyed on every
  * query it reads so no page or filter is answered with another's entry.
  */
@@ -168,7 +168,7 @@ export async function isPlanViewable(
      * absent keeps the previous behaviour exactly.
      */
     expertProfileId?: string | null;
-    /** #1527 Q4 — present on 1:1 and mentorship plans only. */
+    /** present on 1:1 and mentorship plans only. */
     status?: OfferingPlanStatus | null;
     /** The owner's public facts; null for an ownerless webinar or class plan. */
     expertProfile: {

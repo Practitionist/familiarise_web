@@ -46,7 +46,7 @@ describe("org appointment detail binds both ids", () => {
   });
 
   it("checks the caller is a party to the appointment", () => {
-    // Requester, trial learner, or a live seat holder (#1554) — the same
+    // Requester, trial learner, or a live seat holder — the same
     // test the learner detail page applies.
     expect(src).toContain("requestedBy?.id === profile.id");
     expect(src).toContain("trial?.learnerProfile?.id === profile.id");

@@ -175,7 +175,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       );
     }
 
-    // #1589 T-P1-02 — a lost link is re-minted on the learner's own read
+    // T-P1-02 — a lost link is re-minted on the learner's own read
     // while the pay window is open, so "unavailable" is no longer terminal.
     if (
       trial.learnerProfile.userId === session.user.id &&
@@ -545,8 +545,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         if (subscription.requestedById !== existingTrial.learnerProfileId) {
           return NextResponse.json(
             {
-              error:
-                "Mentorship must belong to the same learner as the trial",
+              error: "Mentorship must belong to the same learner as the trial",
               code: "VALIDATION_FAILED",
             },
             { status: 400 },

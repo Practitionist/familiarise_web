@@ -257,7 +257,7 @@ export function RescheduleProposalCard({
         : "New times were proposed for this booking";
   } else {
     // LEARNER-role proposals include org admins acting on the payer side
-    // (#1166), so a learner counterparty must not be told "you asked".
+    //, so a learner counterparty must not be told "you asked".
     heading =
       role === "consultant"
         ? "Your learner asked for new times"

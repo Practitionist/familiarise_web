@@ -67,7 +67,7 @@ export interface RequestDecision {
 }
 
 /**
- * #1775 — the expert's two actions on an unpaid approval, wired to the
+ * the expert's two actions on an unpaid approval, wired to the
  * remind / withdraw-approval routes by the detail page's mutations. Each
  * resolves on 2xx and throws an `ApiResponseError` otherwise.
  */

@@ -81,7 +81,7 @@ const txStub = {
     findUnique: jest.fn().mockResolvedValue(null),
     count: jest.fn().mockResolvedValue(0),
   },
-  // #1766 — a mentorship cancel stamps the undelivered earnings tranches.
+  // a mentorship cancel stamps the undelivered earnings tranches.
   expertEarnings: {
     findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -740,9 +740,7 @@ describe("the quote's own numbers hold up", () => {
   });
 
   it("does not call a fully undelivered mentorship prorated", async () => {
-    const c = CASES.find((x) =>
-      x.name.startsWith("a mentorship with every"),
-    )!;
+    const c = CASES.find((x) => x.name.startsWith("a mentorship with every"))!;
     const { preview } = await quoteThenCancel(c);
 
     expect(preview.prorated).toBe(false);

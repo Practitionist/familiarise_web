@@ -31,7 +31,7 @@ import { trialOfferFor, trialOfferPlanSelect } from "@/lib/trials/plan-offer";
 /**
  * Branded checkout page for a paid trial.
  *
- * LINKED as of #1167 from the surfaces that hold a trial id — the learner
+ * LINKED as of from the surfaces that hold a trial id — the learner
  * dashboard's pending-payments widget and the appointment sheet's "Pay now".
  * `Trial.pendingPaymentUrl` still stores the gateway pay-link (the
  * approval email opens it directly), and this page hands off to it; what

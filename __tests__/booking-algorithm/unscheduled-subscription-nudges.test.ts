@@ -3,7 +3,7 @@
  */
 
 /**
- * #1703 / #1775 C-4 — expert nudges for a paid plan that still has no
+ * expert nudges for a paid plan that still has no
  * session times: the stage is the latest of hour 12 / 24 / 36 since the
  * capture the row has reached, the
  * bell is keyed per stage through the notification outbox and the email

@@ -115,7 +115,7 @@ export const allocationRequestSchema = z
     // a label, so a name this runtime does not know is dropped, never refused.
     displayZone: timeZoneSchema.optional().catch(undefined),
 
-    // #1206 — the expert's explicit "place what fits now, the rest when
+    // the expert's explicit "place what fits now, the rest when
     // availability opens". Default false: a partial schedule is never chosen
     // on the learner's behalf, only after the shortfall has been shown.
     allowPartial: z

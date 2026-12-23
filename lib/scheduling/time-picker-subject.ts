@@ -45,7 +45,7 @@ export interface RescheduleSubject {
 /** Slots that a reschedule could still act on: ahead of now, not a tombstone, and not already dead. */
 function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
   const { appointment } = detail;
-  // #1554 — programme-wide is the wrapper's own rows: a mentorship or class
+  // programme-wide is the wrapper's own rows: a mentorship or class
   // is one Appointment carrying every session.
   const now = Date.now();
   return (

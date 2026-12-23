@@ -604,7 +604,7 @@ const BUSINESS_ERROR_ENTRIES = [
       "CLASS_PRICE_CHANGED",
       // A webinar whose session has started is no longer sold.
       "WEBINAR_STARTED",
-      // #1743 — mentorship renewal already linked to an active successor.
+      // mentorship renewal already linked to an active successor.
       "ALREADY_RENEWED",
       // A refunded seat cannot be bought again yet; a paused or unverified expert takes no new booking.
       "SEAT_REBUY_UNSUPPORTED",
@@ -689,7 +689,7 @@ const BUSINESS_ERROR_ENTRIES = [
     userMessage:
       "This session no longer matches its plan. Refresh and try again.",
   },
-  // #1527 Q4 — a new sale against a DRAFT 1:1 or mentorship plan.
+  // a new sale against a DRAFT 1:1 or mentorship plan.
   {
     code: "PLAN_NOT_PUBLISHED",
     errorType: ErrorTypes.BOOKING_RULE,

@@ -233,7 +233,7 @@ export interface BookingPresentationInput {
     sessionsRefunded?: number;
   } | null;
   names: { payer: string; consultant: string };
-  /** #1775 C-5 — a mentorship's entitlement summary (lib/booking/entitlement). */
+  /** a mentorship's entitlement summary (lib/booking/entitlement). */
   entitlement?: {
     remaining: number;
     nextBatch: number;
@@ -323,7 +323,7 @@ export function allocateDeadline(
   return new Date(clock.getTime() + ALLOCATE_WINDOW_MS);
 }
 
-/** #1775 C-5 — the plan's paid cycle 1, or its next cycle, awaits the expert. */
+/** the plan's paid cycle 1, or its next cycle, awaits the expert. */
 function allocationWait(
   input: BookingPresentationInput,
   live: OccurrenceInput[],

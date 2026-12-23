@@ -305,7 +305,7 @@ export async function validateSlotAvailability(
           { endsAt: { gt: slotStart } },
           { isTentative: true },
           // Filter by expert — only tentative rows whose booking seats
-          // this expert (#1554).
+          // this expert.
           ...(consultantUserId
             ? [
                 {

@@ -139,7 +139,7 @@ describe('the "UTC" branch agrees with the general path', () => {
 describe("no zone is answered by a different rule from the others", () => {
   it("an unusable zone is still a failed conversion, not a silent zero", () => {
     // The refactor leans on this: `formatSlotsForApi` decides between "omit this
-    // row" and "throw at the expert" purely by whether it got "" (#1125),
+    // row" and "throw at the expert" purely by whether it got "",
     // and its suite pins that an unresolvable zone throws rather than saves less.
     expect(convertTimezoneToUtc("09:00", DATES[1], "Not/AZone")).toBe("");
     expect(

@@ -3,7 +3,7 @@
  */
 
 /**
- * #1504 — the expert no-show refund was structurally unreachable.
+ * the expert no-show refund was structurally unreachable.
  *
  * `auto-complete-appointments` runs at :07 and claims every APPROVED/SCHEDULED
  * consultation whose slots ended more than an hour ago;

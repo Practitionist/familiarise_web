@@ -206,7 +206,7 @@ export async function lapseApprovedRequest(
 }
 
 // ---------------------------------------------------------------------------
-// #1775 — the expert's Withdraw: the lapse core on ONE row, on command.
+// the expert's Withdraw: the lapse core on ONE row, on command.
 // ---------------------------------------------------------------------------
 
 export const WITHDRAWN_BY_CONSULTANT_REASON =
@@ -306,8 +306,7 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
     throw new Refusal({
       code: "FORBIDDEN",
       httpStatus: 403,
-      userMessage:
-        "Only the expert who approved this request can withdraw it.",
+      userMessage: "Only the expert who approved this request can withdraw it.",
     });
   return { row, plan };
 }

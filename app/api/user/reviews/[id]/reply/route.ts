@@ -1,5 +1,5 @@
 /**
- * #1300 — the expert's right of reply.
+ * the expert's right of reply.
  *
  * `ConsultantReview.replyBody` / `repliedAt` / `replyDeletedAt` have existed since
  * #705 and ADR 25 listed the right of reply as a shipped consequence. It was not:

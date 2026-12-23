@@ -1,5 +1,5 @@
 /**
- * #1675 / #1527 W2 — the learner's own payment history: the one read the
+ * the learner's own payment history: the one read the
  * RSC page seeds react-query with and the API route answers with, so the
  * first paint and every refetch carry the same rows through the same
  * buyer-safe select. Each row also carries the input `derivePaymentPresentation`
@@ -327,7 +327,7 @@ export function paymentRowSelect(userId: string) {
           },
         },
         // #1760 — the EXPIRED edge tells a lapsed pay link from an
-        // unanswered request. #1846 added the second arm: an expert's
+        // unanswered request. added the second arm: an expert's
         // withdraw-approval now ends in CANCELLED, so the `toStatus: "EXPIRED"`
         // filter alone would drop the edge that names the expert who ended it.
         // Added rather than substituted — the EXPIRED edge is still what proves

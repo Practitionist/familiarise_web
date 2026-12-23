@@ -223,7 +223,7 @@ export async function manualAllocate(
 
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
-    // #1766 — a mentorship decides after its rows are read (see below).
+    // a mentorship decides after its rows are read (see below).
     if (mustBeUnscheduled(eventType, initialAllocation)) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }

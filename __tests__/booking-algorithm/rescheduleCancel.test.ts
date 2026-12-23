@@ -963,7 +963,7 @@ describe("Reschedule Route Handler - POST", () => {
 
   describe("MENTORSHIP", () => {
     it("should mark ALL mentorship slots tentative when no slotIds provided", async () => {
-      // #1554 — the mentorship is ONE wrapper; every session is a row on it.
+      // the mentorship is ONE wrapper; every session is a row on it.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 

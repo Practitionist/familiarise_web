@@ -183,7 +183,7 @@ export class ScheduleValidationService {
     slots: Date[],
     consultantUserId: string,
     consultantProfileId?: string,
-    // #1583 B-P1-06 — the requesting learner, so their own overlap on
+    // B-P1-06 — the requesting learner, so their own overlap on
     // another expert is a conflict here as it is in revalidateConflicts.
     consulteeUserId?: string,
   ): Promise<ValidationResult> {

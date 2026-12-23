@@ -44,7 +44,7 @@ export interface AllocationOptions {
    * on the event expert, so a learner sending it is silently downgraded.
    */
   override?: boolean;
-  /** #1766 — the mentorship already holds sessions; append the next cycle. */
+  /** the mentorship already holds sessions; append the next cycle. */
   topUp?: boolean;
   /**
    * The expert confirmed placing fewer sessions than the plan holds (recurring

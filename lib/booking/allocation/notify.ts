@@ -51,7 +51,7 @@ export async function stageAllocationNotices(
   eventType: EventType,
   eventId: string,
   /**
-   * #1206 — when only some of the plan's sessions were placed, the learner
+   * when only some of the plan's sessions were placed, the learner
    * must be told how many are scheduled and what happens to the rest.
    */
   partial?: {
@@ -76,7 +76,7 @@ export async function stageAllocationNotices(
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
   let context: {
     userIds: string[];
-    // #1206 — the partial notice goes to these only; the expert was
+    // the partial notice goes to these only; the expert was
     // already shown the shortfall and confirmed it.
     consulteeUserIds: string[];
     consultantName: string;

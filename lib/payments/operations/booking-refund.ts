@@ -645,7 +645,7 @@ async function refundFreeCreditPayment(
 }
 
 /**
- * #1771 K-5 — return N sessions of a credit-funded class seat or mentorship.
+ * return N sessions of a credit-funded class seat or mentorship.
  * The credits rail restores whole or not at all, so an ops partial return is
  * its own door: N × the booking's credit unit (capped at what is still
  * consumed), a ₹0 Refund row under the caller's key, and the booking journal

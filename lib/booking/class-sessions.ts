@@ -288,7 +288,7 @@ async function onExitRightTripped(
       payload: {
         planTitle: hosted.cls.classPlan.title,
         misses,
-        // #1527 — every seat holder here is a learner.
+        // every seat holder here is a learner.
         dashboardUrl,
       },
       dedupeKey: `exit-avail:${hosted.cls.id}:${userId}`,
@@ -1194,7 +1194,7 @@ export async function scheduleClassMakeUp(
                     dateTime: zoned(startsAt, zone),
                     leaveBy: zoned(leaveBy, zone),
                     clash: group.clash,
-                    // #1527 — every seat holder here is a learner.
+                    // every seat holder here is a learner.
                     dashboardUrl,
                   }),
                   `makeup:${sourceOccurrenceId}${group.clash ? ":clash" : ""}`,

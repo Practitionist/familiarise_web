@@ -189,7 +189,7 @@ import {
 } from "@/lib/booking/entitlement";
 
 /**
- * #1766 — the cycle shape a mentorship's earnings are split into: one
+ * the cycle shape a mentorship's earnings are split into: one
  * PENDING tranche per cycle, stamped by the completion path when the cycle's
  * last session completes. Null for anything that is not a mentorship with
  * a plan, so the caller falls back to the single whole-purchase row.
@@ -725,7 +725,7 @@ export async function resolvePaymentForEarnings(
 }
 
 /**
- * #1758 — Pre-transaction planner that reads rate card, expert profile,
+ * Pre-transaction planner that reads rate card, expert profile,
  * collaborator splits, trust-park status, mentorship tranches, and payment
  * legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
  * write ConsultantEarnings + OrganizationEarnings + the `booking:<paymentId>`

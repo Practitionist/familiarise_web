@@ -395,7 +395,7 @@ function processSubscription(
   subscription: TSubscriptionWithPlan,
   now: Date = new Date(),
 ): ProcessedEvent | null {
-  // #1554 — one wrapper per mentorship, N occurrences.
+  // one wrapper per mentorship, N occurrences.
   const nextAppointment = subscription.appointment;
   const allSlots: SlotWithContext[] = nextAppointment
     ? toSlotContexts(nextAppointment.occurrences ?? [], nextAppointment.id)

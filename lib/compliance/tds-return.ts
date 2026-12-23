@@ -189,7 +189,7 @@ export function buildTdsReturnDraft(
     totalAmountCreditedPaise += credited;
     totalTdsDeductedNetPaise += tds;
 
-    // #1354 — the type is part of the key, not decoration: an expert id and
+    // the type is part of the key, not decoration: an expert id and
     // an organisation id are drawn from different spaces and a collision would
     // merge two unrelated deductees onto one return line.
     const key = `${row.deducteeType}:${row.deducteeId}:${row.tdsSection ?? "UNKNOWN"}`;

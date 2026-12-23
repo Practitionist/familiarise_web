@@ -42,7 +42,7 @@ import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
 import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 
 /**
- * #1163 — the live proposal, so the learner SEES a consultant-initiated
+ * the live proposal, so the learner SEES a consultant-initiated
  * reschedule and can answer it (accept / decline / withdraw), instead of
  * "Awaiting schedule confirmation" forever.
  *
@@ -66,7 +66,7 @@ const liveProposalInclude = {
     initiatedById: true,
     proposedTimes: {
       orderBy: { startsAt: "asc" },
-      // #1163 — the learner card filters these to the current round.
+      // the learner card filters these to the current round.
       select: { startsAt: true, endsAt: true, round: true },
     },
   },

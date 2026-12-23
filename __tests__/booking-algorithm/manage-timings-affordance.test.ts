@@ -5,7 +5,7 @@
  * requirement and no acceptance from anyone, so it may only be offered where
  * nobody else has committed to a time. Where somebody has, the negotiated
  * Reschedule takes its place — the two are alternatives, and offering both
- * would hand an expert a way around the proposal (#1082).
+ * would hand an expert a way around the proposal.
  *
  * A webinar or class is re-planned only while no seat is live. Once a seat is
  * sold, a webinar moves by Re-time (attendees are told and may leave in full)

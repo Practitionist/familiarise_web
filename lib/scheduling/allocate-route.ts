@@ -249,7 +249,7 @@ export async function handleAllocate(
             // structured code to render a cause-specific toast instead of
             // guessing from the raw message string.
             errorCode: result.errorCode,
-            // #1206 — a SLOT_SHORTAGE the expert could still act on: the
+            // a SLOT_SHORTAGE the expert could still act on: the
             // client offers "allocate N now, the rest later" instead of a
             // dead end.
             placeableSessions: result.placeableSessions,

@@ -438,7 +438,7 @@ export async function PUT(
 }
 
 /**
- * Sole-owner archive/restore (#1494) — an expert stops selling a
+ * Sole-owner archive/restore — an expert stops selling a
  * subscription offering without the org-catalog bulk-archive path.
  */
 export async function PATCH(

@@ -55,7 +55,7 @@ export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
     { mentorshipPlan: { pricePaise: 0 } },
   ],
 };
-// #1554 — a mentorship may have no wrapper yet; then nothing is paid.
+// a mentorship may have no wrapper yet; then nothing is paid.
 export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
   OR: [
     { appointment: null },

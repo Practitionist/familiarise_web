@@ -388,7 +388,7 @@ async function detectDoubleBookings(now: Date): Promise<{
     >();
 
     for (const slot of confirmedSlots) {
-      // FIX #625: Resolve expert from all 5 appointment types
+      // Resolve expert from all 5 appointment types
       const {
         consultation,
         mentorship: subscription,

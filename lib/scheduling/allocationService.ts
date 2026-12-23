@@ -102,10 +102,10 @@ export interface AllocationRequest {
   initialAllocation?: boolean;
   /** #1012 — reschedule stale-tab precondition. */
   expectedTentativeSlotCount?: number;
-  /** #1206 — the expert's explicit "place what fits now". Only ever sent
+  /** the expert's explicit "place what fits now". Only ever sent
    * on the second attempt, after the server has said how many sessions fit. */
   allowPartial?: boolean;
-  /** #1766 — sent when the mentorship already holds sessions; the server
+  /** sent when the mentorship already holds sessions; the server
    * derives the same answer and appends the next cycle either way. */
   topUp?: boolean;
   /**
@@ -317,7 +317,7 @@ export class AllocationService {
           errorCode: data.errorCode ?? codeOf(data),
           takenSlotStarts: takenSlotStartsOf(data),
           httpStatus: response.status,
-          // #1206 — a shortage the expert can still act on.
+          // a shortage the expert can still act on.
           placeableSessions: data.placeableSessions,
           requiredSessions: data.requiredSessions,
         };

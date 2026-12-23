@@ -59,7 +59,7 @@ export function isLiveConfirmedOccurrence(
 }
 
 /**
- * #1766 — a mentorship with held (confirmed, live) sessions and no
+ * a mentorship with held (confirmed, live) sessions and no
  * reschedule in flight is placing its NEXT CYCLE: additive, never a replan.
  */
 export function isSubscriptionTopUp(

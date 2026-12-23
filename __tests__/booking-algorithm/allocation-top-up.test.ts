@@ -71,7 +71,7 @@ function confirmedOccurrence(ordinal: number, startISO: string) {
 
 const WRAPPER_ID = "apt-sub-topup";
 
-/** The mentorship's ONE purchase wrapper carrying its held calls (#1554). */
+/** The mentorship's ONE purchase wrapper carrying its held calls. */
 function wrapperWith(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
   return {
     id: WRAPPER_ID,

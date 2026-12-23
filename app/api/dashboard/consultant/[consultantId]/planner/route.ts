@@ -234,7 +234,7 @@ async function getClassParticipantCounts(
 
     for (const classEvent of classCounts) {
       // Unique users on the class's one wrapper (#1554).
-      // FIX #556: Exclude the expert host from participant count
+      // Exclude the expert host from participant count
       const uniqueUserIds = new Set<string>();
 
       for (const seat of classEvent.appointment?.participants ?? []) {
@@ -469,7 +469,7 @@ export async function GET(
     }
 
     // Participant counts for all events (owned + collaborated).
-    // FIX #556: the expert's own userId is excluded — reuse the
+    // the expert's own userId is excluded — reuse the
     // consultantUser already fetched for org-scope resolution above (the
     // old code re-fetched the identical row here).
     const classIds = classes.map((c) => c.id);
