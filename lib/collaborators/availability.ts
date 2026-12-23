@@ -484,23 +484,3 @@ export async function assertConsultantAvailableForWindows(
     );
   }
 }
-
-export async function assertConsultantAvailable(
-  db: Tx | typeof prisma,
-  params: {
-    expertProfileId: string;
-    consultantUserId?: string;
-    startsAt: Date;
-    endsAt: Date;
-    excludeAppointmentId?: string | null;
-  },
-): Promise<void> {
-  return assertConsultantAvailableForWindows(db, {
-    expertProfileId: params.expertProfileId,
-    consultantUserId: params.consultantUserId,
-    windows: [{ startsAt: params.startsAt, endsAt: params.endsAt }],
-    excludeAppointmentIds: params.excludeAppointmentId
-      ? [params.excludeAppointmentId]
-      : [],
-  });
-}
