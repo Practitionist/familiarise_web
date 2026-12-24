@@ -8,7 +8,7 @@ export default function Loading() {
       <div
         className={cn(
           WRAP,
-          "grid items-start gap-10 py-10 md:py-16 lg:grid-cols-[1fr_1.15fr] lg:gap-[5vw]",
+          "grid items-start gap-10 py-10 md:py-16 lg:grid-cols-2 lg:gap-[5vw] 2xl:grid-cols-[1.15fr_1fr]",
         )}
       >
         <div>

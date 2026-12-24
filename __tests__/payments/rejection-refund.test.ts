@@ -94,8 +94,14 @@ const tx = {
   systemEvent: { findFirst: async () => null },
   refund: { findFirst: async () => null },
   // No unpaid earnings yet: the hand top-up hold has nothing to freeze.
-  expertEarnings: { findMany: async () => [] },
-  organizationEarnings: { findMany: async () => [] },
+  expertEarnings: {
+    updateMany: async () => ({ count: 0 }),
+    findMany: async () => [],
+  },
+  organizationEarnings: {
+    updateMany: async () => ({ count: 0 }),
+    findMany: async () => [],
+  },
 } as never;
 
 /** The route's two halves: stamp in the reject commit, drive after it. */

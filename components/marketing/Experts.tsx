@@ -6,10 +6,10 @@ import {
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 
 import { TextLink } from "./CtaLink";
-import { Section } from "./Section";
+import { Section, SHELF } from "./Section";
 import type { Cta } from "./types";
 
-const SHOWN = 4;
+const SHOWN = 6;
 const MINIMUM = 3;
 
 /**
@@ -39,12 +39,12 @@ export async function Experts({
   if (experts.length < MINIMUM) return null;
   return (
     <Section title={title} intro={intro} flush={flush}>
-      <div className="-mx-5 flex snap-x gap-5 overflow-x-auto px-5 pb-2 lg:mx-0 lg:grid lg:grid-cols-4 lg:px-0">
+      <div className={SHELF}>
         {experts.map((expert) => (
           <ExpertMiniCard
             key={expert.id}
             expert={expert}
-            className="w-[78%] snap-center sm:w-[300px] lg:w-auto"
+            className="w-auto snap-center"
           />
         ))}
       </div>
