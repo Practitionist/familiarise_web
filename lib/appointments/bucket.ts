@@ -156,6 +156,17 @@ export function listedAt(vm: {
   return vm.nextAt ?? (kept ? new Date(kept) : null);
 }
 
+/** The day a row is filed under: its time, or for a seat given back the day it was. */
+export function filedAt(
+  vm: Parameters<typeof listedAt>[0] & {
+    seatReleasedAt?: Date | string | null;
+  },
+): Date | null {
+  return (
+    listedAt(vm) ?? (vm.seatReleasedAt ? new Date(vm.seatReleasedAt) : null)
+  );
+}
+
 /** What a row with no live session says in place of a time. */
 export function noSessionLabel(reason: NeedsActionReason | null): string {
   if (reason === "AWAITING_SCHEDULING") return "Awaiting scheduling";
