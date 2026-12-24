@@ -654,28 +654,45 @@ async function extraOf(parentAppointmentId: string, expertProfileId: string) {
   return id;
 }
 
-it("an extra session of a recorded class is not recorded, so nobody is asked and a learner comes on stage without an answer", async () => {
+it("an extra session of a class is recorded by the class's setting, and only on the yes of whoever can be heard", async () => {
   const host = await seedHost();
   const cls = await seedClassUnderWay(host, {
     price: 8_000,
     sessions: 4,
     delivered: 2,
   });
-  await prisma.class.update({
-    where: { id: cls.classId },
-    data: { classPlan: { update: { recordingEnabled: true } } },
-  });
+  const recorded = (recordingEnabled: boolean) =>
+    prisma.class.update({
+      where: { id: cls.classId },
+      data: { classPlan: { update: { recordingEnabled } } },
+    });
   const learner = await learnerOn(cls.appointmentId);
   const extraId = await extraOf(cls.appointmentId, host.expertProfileId);
   const room = await openRoom(extraId, host.userId);
   await room.enter(host.userId);
   await room.enter(learner);
 
+  await recorded(false);
   expect((await room.notice(learner)).required).toBe(false);
-  expect((await room.decide(learner, "GRANTED")).status).toBe(400);
-  expect((await room.stage(learner, "grant")).status).toBe(200);
-  expect(room.call.publishes(learner)).toBe(true);
   expect(await room.record()).toMatchObject({ code: "RECORDING_NOT_ENABLED" });
+
+  await recorded(true);
+  expect(await room.notice(learner)).toMatchObject({
+    required: true,
+    audience: "VIEWER",
+    decision: null,
+  });
+  // On stage they would be heard, so their own yes comes first.
+  expect((await room.stage(learner, "grant")).status).toBe(409);
+  expect(room.call.publishes(learner)).toBe(false);
+  expect((await room.decide(learner, "GRANTED")).status).toBe(200);
+  expect((await room.stage(learner, "grant")).status).toBe(200);
+  expect((await room.record()).status).toBe(200);
+  expect(room.call.recording).toBe(true);
+
+  await room.decide(learner, "DECLINED");
+  expect((await room.stop()).status).toBe(200);
+  expect((await room.record()).code).toBe("RECORDING_CONSENT_MISSING");
   expect(room.call.recording).toBe(false);
 });
 

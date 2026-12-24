@@ -43,9 +43,9 @@ export function withParentPlan<
   C,
   M,
   T extends {
-    class: C;
-    mentorship: M;
-    extraOf?: { class: C; mentorship: M } | null;
+    class?: C;
+    mentorship?: M;
+    extraOf?: { class?: C; mentorship?: M } | null;
   },
 >(appointment: T): T {
   const { extraOf } = appointment;

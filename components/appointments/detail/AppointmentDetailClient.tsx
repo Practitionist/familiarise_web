@@ -1720,6 +1720,9 @@ export function AppointmentDetailClient({
                 role={role}
                 canManage={classControls && (vm.raw.liveSeats ?? 0) > 0}
                 joinWindowMs={joinWindowMs}
+                recordingsHref={(id) =>
+                  resourceHrefs.recordings.replace(appointmentId, id)
+                }
               />
             )}
             {participantsCard}

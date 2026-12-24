@@ -393,3 +393,97 @@ describe("a class that hides past sessions from late joiners", () => {
     ).toBe(false);
   });
 });
+
+it("an extra session's recording reaches the class's learners, in their library and notices, and a later joiner only while the class shows past ones", async () => {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, {
+    price: 8_000,
+    sessions: 4,
+    delivered: 2,
+  });
+  const showPast = (lateJoinersGetPastRecordings: boolean) =>
+    prisma.class.update({
+      where: { id: cls.classId },
+      data: { classPlan: { update: { lateJoinersGetPastRecordings } } },
+    });
+  const ran = new Date(Date.now() - 2 * DAY_MS);
+  const joined = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS);
+  const buy = async (daysAgo: number) => {
+    const { userId, paymentId } = await seatClassBuyer(cls, {
+      price: 8_000,
+      sessions: 4,
+    });
+    const at = joined(daysAgo);
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { createdAt: at },
+    });
+    await prisma.appointmentParticipant.updateMany({
+      where: { paymentId },
+      data: { createdAt: at, holdStartedAt: at },
+    });
+    return { userId, paymentId };
+  };
+  const { userId: early, paymentId } = await buy(9);
+  const { userId: late } = await buy(1);
+  const extra = await prisma.appointment.create({
+    data: {
+      appointmentType: "EXTRA_SESSION",
+      extraOfAppointmentId: cls.appointmentId,
+      occurrences: {
+        create: {
+          ordinal: 1,
+          startsAt: ran,
+          endsAt: new Date(ran.getTime() + HOUR_MS),
+          isTentative: false,
+          expertProfileId: host.expertProfileId,
+          completionStatus: "COMPLETED",
+          outcome: "HELD",
+        },
+      },
+    },
+    include: { extraOf: { include: { class: true, mentorship: true } } },
+  });
+  const recordingId = await seedRecording(extra.id);
+  const audience = { ...extra, class: extra.extraOf!.class };
+
+  await showPast(false);
+  await stageAndSendRecordingReadyNotifications(audience, recordingId);
+  const told = await announcedTo(recordingId);
+  expect(told.bells).toContain(early);
+  expect(told.bells).not.toContain(late);
+  expect(await plays(early, recordingId, extra.id)).toBe(true);
+  expect(await plays(late, recordingId, extra.id)).toBe(false);
+
+  await showPast(true);
+  expect(await plays(late, recordingId, extra.id)).toBe(true);
+
+  for (const [userId, side] of [
+    [early, "learner"],
+    [host.userId, "expert"],
+  ] as const) {
+    const { groups } = await readRecordingLibrary({
+      userId,
+      owner: { kind: "personal", side },
+      query: parseLibraryQuery((key) => (key === "kind" ? "CLASS" : null)),
+    });
+    const group = groups.find((g) => g.session.appointmentId === extra.id);
+    expect(group?.session).toMatchObject({
+      kind: "CLASS",
+      bookingId: cls.appointmentId,
+    });
+    expect(group?.files.map((file) => file.title)).toEqual(["Extra 1"]);
+  }
+
+  // The seat on the class is what counts, not a copy left on the extra.
+  await prisma.appointmentParticipant.create({
+    data: {
+      appointmentId: extra.id,
+      userId: early,
+      role: "LEARNER",
+      status: "CONFIRMED",
+    },
+  });
+  await refund(paymentId, 8_000);
+  expect(await plays(early, recordingId, extra.id)).toBe(false);
+});
