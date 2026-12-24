@@ -51,7 +51,9 @@ These did not lower the peak with maps on: a V8 heap of 4096 or 3072 MB, two CPU
 - rely on the machine's size once a build log shows it;
 - a Netlify build machine with more memory;
 - building production on a GitHub Actions runner (16 GB on a public repository) and deploying the output to Netlify, which needs deploy, database and Sentry credentials there;
-- a Next.js release whose Turbopack build holds less.
+- Next.js 16: a trial build with maps peaked at 5.13 to 5.21 GiB and passed an 8 GiB limit, 3 of 3. Only the build was tried. It rejects `appDocumentPreloading`, which the cold-start guard sets, and deprecates `middleware.ts` and React 18.
+
+Building the maps on one machine and deploying the build of another does not work: a build with maps off names its client chunks differently from one with maps on. Two builds of one commit with maps on match only when the build id and `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` are fixed.
 
 ## How to measure
 
