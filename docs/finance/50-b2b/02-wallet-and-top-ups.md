@@ -35,7 +35,7 @@ stateDiagram-v2
 
 **Start.** `POST /api/organizations/[orgId]/billing-account/wallet/top-ups` needs `billing.manage` on an `ACTIVE` sponsor whose account is `WALLET` (409 otherwise), and at least ₹100.00 (10,000 paise). It writes the `PENDING` row before it asks Razorpay for an order, so every order has a row, and a refused order call deletes that row. The errors are 503 when no gateway key is set and 502 for a failed order call. An optional `clientIdempotencyKey` (a UUID) replays the same order instead of minting a second; the key is global, so another organisation's key is a 409, and two live requests on one key answer `TOPUP_IN_PROGRESS`. A replay on a paid or abandoned top-up is 409 `TOPUP_NOT_PENDING`.
 
-The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the dialog ends on "Top-up pending" without offering Continue again.
+The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order; it starts a new key after `TOPUP_NOT_PENDING`. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the dialog ends on "Top-up pending" without offering Continue again. An abort the page itself caused closes the dialog and shows nothing.
 
 **Confirm.** `payment.captured` reaches `handleOrgPaymentSuccess` (`app/api/webhooks/utils.ts`); the `verify` route reaches the same handler, and only for a captured INR payment on the order. The handler first compares the top-up's amount with the captured amount. A difference writes an audit row, answers 200 and credits nothing. It also leaves the row unstamped (see [mismatches](#recovery-jobs-and-mismatched-captures)).
 
@@ -44,7 +44,7 @@ The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay 
 1. stamps `capturedAt` and `gatewayPaymentId` outside the transaction, so the trace of captured money survives a rollback;
 2. claims `PENDING` to `CONFIRMED` with a conditional `updateMany`, so only one delivery credits;
 3. refuses a captured amount that differs from `amountPaise`, then row-locks the billing account;
-4. pays down the organisation's open shortfall receivable first and credits the wallet with the rest.
+4. pays down the organisation's open shortfall receivable first and credits the wallet with the rest; the receipt email shows the amount settled.
 
 The journal is keyed `topup:<clientIdempotencyKey>`, so a redelivery posts nothing:
 
@@ -83,7 +83,7 @@ sequenceDiagram
 
 Because the gateway's list is read first, a refund whose reply was lost is found and booked, never sent twice. A send the gateway never answered goes out again under the same idempotency key, and one the gateway itself failed goes out under a new key. A pending refund is waited for even if the wallet reopens. If the wallet is unfrozen before any refund was made, the top-up is credited after all. The same list is read before any late credit, so money an operator already refunded at the dashboard is not left in the wallet. While a refund is owed, the webhook's audit row says so, and owners are not told of a top-up that went back to the card. The refund webhook skips a `FAILED` top-up, and `confirmTopUp` books its refunds.
 
-The limits: the sweep looks back 30 days from the capture, so a refund still failing or pending after that is left to an operator. A refund the sweep completes writes no audit row. A replay of the client key on a `FAILED` top-up answers 409 rather than reviving it.
+The limits: the sweep looks back 30 days from the capture, so a refund still failing or pending after that is left to an operator. A refund the sweep completes writes no audit row, so it shows only on the top-up's note and in the ledger. A replay of the client key on a `FAILED` top-up answers 409 rather than reviving it.
 
 ### Why a late top-up is credited
 
@@ -102,7 +102,7 @@ The organisation meant to pay. The late-capture rule keeps that intent and only 
 
 ## Recovery jobs and mismatched captures
 
-Two jobs close the gap between captured money and credited wallet. Look for what the sweep does before it credits.
+Two jobs close the gap between captured money and credited wallet. Look for what the sweep does before it credits. A payment that reads `captured` or `refunded` proves the money was taken; `refunded` is how a late capture already returned to the card reads.
 
 ```mermaid
 flowchart TD
@@ -135,6 +135,7 @@ A capture on another order, for another amount, or for a row with no order id is
 | A parked-at column, a new status            | A schema or API status change for a case Razorpay should never produce       |
 | A marker in `WalletTopUp.notes`             | Free text that people edit, so a marker could be lost                        |
 | A "close as refunded" button, or manual SQL | The sweep already reads the payment; a person would only repeat what it sees |
+| Leave it listed, or clear `capturedAt`      | The alert repeats for 30 days, or a real fact is erased                      |
 
 **Example.** IIT Madras tops up ₹5,000.00 (500,000 paise) and a gateway fault captures ₹500.00 (50,000 paise). The top-up is never credited and is named in each run's alert. An operator refunds the ₹500.00 in the Razorpay dashboard. The next run reads `refunded`, sets `captureRefundedAt` and drops the row from the Backlog tab. The wallet and ledger never changed.
 
@@ -168,7 +169,7 @@ topup-refund:<gatewayRefundId>
 
 The wallet can only give back what its cache holds. Anything already spent is booked as `topup-refund-shortfall:<gatewayRefundId>`, `Dr ORG_RECEIVABLE / Cr WALLET`, and the next top-up pays it. No `Refund` row is written.
 
-- **The admin door** returns the organisation's own top-up money to the card, newest `CONFIRMED` top-ups first. It refuses a drifted wallet (409 `WALLET_DRIFTED`), freezes spend for the run and lifts the freeze only if this run set it and only operator-granted credit is left. It stops at the first gateway failure and answers 207 naming that top-up. A pending refund moves the balance only when it settles, so the answer reports what this run newly sent (`committedPaise`, `committedPendingPaise`); a lost reply counts as pending. Refunds an earlier run sent are reused, not repeated.
+- **The admin door** returns the organisation's own top-up money to the card, newest `CONFIRMED` top-ups first. It refuses a drifted wallet (409 `WALLET_DRIFTED`), freezes spend for the run and lifts the freeze only if this run set it and only operator-granted credit is left. Each refund carries the key `wallet-refund:<billingAccountId>:<topUpId>`. It stops at the first gateway failure and answers 207 naming that top-up. A pending refund moves the balance only when it settles, so the answer reports what this run newly sent (`committedPaise`, `committedPendingPaise`); a lost reply counts as pending. Refunds an earlier run sent are reused, not repeated.
 - **A refund made at the gateway** (the Razorpay dashboard, for example) is found by its `gatewayPaymentId` on the webhook and booked there.
 
 **Operator-granted credit stays.** `grantedWalletCreditPaise` is the net of the organisation's `WALLET_ADJUSTMENT` lines. It was never paid by card, so the door treats it as spent last, holds it back and reports it as `retainedGrantedCreditPaise`. It reads balance and granted credit in one snapshot before each refund. The figure is the lifetime net, so a grant already spent still holds back that much of a later top-up, and an operator refunds any such remainder by hand. With ₹10,000.00 (1,000,000 paise) in the wallet, of which ₹3,000.00 was granted, the door refunds ₹7,000.00 and leaves ₹3,000.00.
@@ -177,11 +178,11 @@ The wallet can only give back what its cache holds. Anything already spent is bo
 
 All three need `payments.manage`, a step-up sign-in and a reason ([admin money doors](../70-operations/02-admin-money-doors.md)).
 
-| Door under `/api/admin/billing-accounts/[billingAccountId]/` | Effect                                                                                                                              | Refusals                                                                      |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `wallet-adjustment`                                          | A signed correction: credit `Dr PLATFORM_PROMO / Cr WALLET`, debit `Dr WALLET / Cr PLATFORM_FEE`, keyed `walletadj:<account>:<key>` | Money-ops throttle; 409 `WALLET_INSUFFICIENT_FUNDS`, `IDEMPOTENCY_KEY_REUSED` |
-| `unfreeze`                                                   | Lifts a freeze                                                                                                                      | 409 `NOT_FROZEN` or `WALLET_STILL_DRIFTED`                                    |
-| `refund-remaining`                                           | Returns top-up money to the card                                                                                                    | Typed `REFUND` confirmation, money-ops throttle; 409 `WALLET_DRIFTED`         |
+| Door under `/api/admin/billing-accounts/[billingAccountId]/` | Effect                                                                                                                                                             | Refusals                                                                      |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| `wallet-adjustment`                                          | A signed correction: credit `Dr PLATFORM_PROMO / Cr WALLET`, debit `Dr WALLET / Cr PLATFORM_FEE`, keyed `walletadj:<account>:<key>`, a replay answering `replayed` | Money-ops throttle; 409 `WALLET_INSUFFICIENT_FUNDS`, `IDEMPOTENCY_KEY_REUSED` |
+| `unfreeze`                                                   | Lifts a freeze                                                                                                                                                     | 409 `NOT_FROZEN` or `WALLET_STILL_DRIFTED`                                    |
+| `refund-remaining`                                           | Returns top-up money to the card                                                                                                                                   | Typed `REFUND` confirmation, money-ops throttle; 409 `WALLET_DRIFTED`         |
 
 `adjustWallet` moves the cache and the journal together, so it cannot repair a drift. Use it to give or take real value, never to correct the cache.
 
@@ -210,6 +211,8 @@ The case where a refund is bigger than what is left is [example 4](05-worked-exa
 | Recovery jobs                                     | `scripts/cleanup/sweep-orphaned-topup-captures.ts`, `scripts/cleanup/cleanup-abandoned-org-top-ups.ts` |
 | Admin doors                                       | `app/api/admin/billing-accounts/[billingAccountId]/`                                                   |
 | Low-balance alert                                 | `jobs/billing/wallet-low-balance.ts`                                                                   |
+
+See also [the chart of accounts](../20-ledger/02-chart-of-accounts.md) and [integrity and reconciliation](../20-ledger/06-integrity-and-reconciliation.md).
 
 ## Deprecated & Superseded Approaches
 

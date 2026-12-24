@@ -88,14 +88,14 @@ erDiagram
 
 | Column                   | Question it answers                 | Notes                                                                                                                                       |
 | ------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `organizationId`         | Which organisation's member booked? | A reporting tag used by analytics, audit feeds and ledger attribution. It can be empty although organisation money moved (see below).       |
-| `billingAccountId`       | Whose account is charged?           | Set for the three sponsored rails. `BillingAccount.ownerOrgId` is the definitive owner.                                                     |
+| `organizationId`         | Which organisation's member booked? | A reporting tag used by analytics, audit feeds and ledger attribution.                                                                      |
+| `billingAccountId`       | Which billing account goes with it? | Set for any booking that names an organisation with an account, `PERSONAL` included. `ownerOrgId` is the definitive owner.                  |
 | `hostOrganizationId`     | Which organisation hosts the sale?  | Only with `ENABLE_HOST_ORGS`. The plan's owning organisation if the expert has an `ACTIVE` `EXPERT` membership there, else the oldest host. |
 | `billableToOrgInvoiceId` | Which invoice billed this accrual?  | Stamped when billed, empty before. The credit check and the rollup read it. Cancelling a draft or a re-billing void clears it.              |
 
 Sponsor and host can differ. A Wipro learner booking an expert hosted at LearnPro Academy debits Wipro's rail and credits LearnPro's `ORG_PAYABLE`, as two lines of one balanced journal that are never netted. The earnings split chooses its host separately, and for a consultation or mentorship it can differ from the column above ([which organisation is the host](03-rate-cards-and-overage.md#which-organisation-is-the-host)).
 
-**Who owns the wallet money.** The wallet is debited through `billingAccountId` whether or not the payment carries `organizationId`. The refund cascade therefore uses `payment.organizationId ?? ownerOrgId`, the owner that `walletCredit` returns, for both the audit row and the ledger line.
+**Who owns the wallet money.** The wallet is debited through `billingAccountId`, and checkout writes it together with `organizationId`. The refund cascade still uses `payment.organizationId ?? ownerOrgId`, the owner that `walletCredit` returns, so a row without the tag is attributed to the wallet's owner.
 
 ## Legs per rail
 
