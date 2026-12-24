@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import EnterprisePageLayout from "../_components/EnterprisePageLayout";
+import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
 import {
   EnterpriseAlternatingRows,
   EnterpriseFaqs,
@@ -23,7 +24,7 @@ const FAQS = [
   {
     question: "Can people choose their own mentors?",
     answer:
-      "Yes. That is the point of the open marketplace pitch: staff pick experts that match their role and goals. Programs can optionally restrict bookings to an allowlisted panel.",
+      "Yes. Staff pick experts from the marketplace to match their role and goals.",
   },
   {
     question: "How is this different from team training?",
@@ -35,14 +36,12 @@ const FAQS = [
 export default function CorporateMentorshipPage() {
   return (
     <EnterprisePageLayout
-      hero={{
+      hero={enterpriseHero({
         eyebrow: "Enterprise · Corporate mentorship",
-        brandLine: "Familiarise Enterprise",
         titleLead: "Structured mentorship your",
         titleAccent: "organisation funds.",
         subtitle:
           "A credit pool for 1:1 expert sessions — your people choose who to learn from, and finance keeps a single budget instead of a trail of personal expenses.",
-        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
         secondaryCta: {
           label: "All enterprise options",
           href: "/enterprise",
@@ -63,20 +62,18 @@ export default function CorporateMentorshipPage() {
           footnote:
             "Credit sizing and renewal are set on the program contract during onboarding.",
         },
-      }}
+      })}
       faqsJsonLd={FAQS}
       notice={orgBillingNotice}
-      closing={{
+      closing={enterpriseClosing({
         title: "Ready for organisation-funded mentorship?",
         description:
           "Tell us team size, monthly session volume, and domains. We will size a credit pool that matches how your people actually book.",
-        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
         secondaryCta: {
           label: "See team training",
           href: "/enterprise/team-training",
         },
-        reassurance: "Sales-assisted setup for Indian organisations on INR.",
-      }}
+      })}
     >
       <EnterpriseAlternatingRows
         eyebrow="Why credits"
