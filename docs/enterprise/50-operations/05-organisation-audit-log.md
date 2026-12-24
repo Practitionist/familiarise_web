@@ -46,7 +46,7 @@ flowchart TD
 
 ## 3. Which rows each role reads
 
-`auditRowScope(role)` in `lib/enterprise/audit-visibility.ts` turns the permission matrix into a query filter. A **money row** is any row in `CONTRACT`, `WALLET`, `INVOICE`, `PAYOUT` or `WEBHOOK`, plus `RATE_CARD_BUMPED`. Every other row is an operations row.
+On the screens and the CSV in section 4, `auditRowScope(role)` in `lib/enterprise/audit-visibility.ts` turns the permission matrix into a query filter. A **money row** is any row in `CONTRACT`, `WALLET`, `INVOICE`, `PAYOUT` or `WEBHOOK`, plus `RATE_CARD_BUMPED`. Every other row is an operations row.
 
 | Role                 | Operations rows | Money rows       | Draft invoice's row |
 | -------------------- | --------------- | ---------------- | ------------------- |
@@ -59,7 +59,7 @@ flowchart TD
 
 The grants are `audit.read.ops` and `audit.read.money`. A platform admin reads through the read-only owner stub ([API reference](01-api-reference.md#1-who-is-let-in)).
 
-## 4. The readers
+## 4. Where members read it
 
 | Reader             | Route under `/api/organizations/[orgId]` | Who gets in                                                   | Filters and paging                                                                                                                            | Words |
 | ------------------ | ---------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
@@ -141,7 +141,7 @@ Some rows are not only history: other code looks them up. Renaming such an actio
 
 **Decided** 19 November 2026 by the owner. **Enforced by** `visibleInvoiceWhere(role)` in `lib/enterprise/invoice-visibility.ts` and `auditRowScope(role)` in `lib/enterprise/audit-visibility.ts`.
 
-A draft is not issued, has no legal PDF and is not owed, so it tells a reader who cannot act on it nothing. Who may see it comes from the permission matrix: the holders of `billing.manage`, `OWNER` and `BILLING_ADMIN`. The rule covers the invoice list, detail, PDF, CSV export, a purchase order's linked invoices, the billing account's invoice count and the usage panel, which shows "On an invoice not yet issued" instead of the number. It also covers the audit row written when a draft is created, whose description names the draft. A request for a draft by id answers 404; a billing manager asking for a draft's PDF gets 409 `INVOICE_NOT_ISSUED`. Totals do not change, because "Outstanding" never counted drafts.
+A draft is not issued, has no legal PDF and is not owed, so it tells a reader who cannot act on it nothing. Who may see it comes from the permission matrix: the holders of `billing.manage`, `OWNER` and `BILLING_ADMIN`. The rule covers the invoice list, detail, PDF, CSV export, a purchase order's linked invoices, the billing account's invoice count and the usage panel, which shows "On an invoice not yet issued" instead of the number. On the Audit page, its CSV and the activity feeds it also covers the audit row written when a draft is created, whose description names the draft. A request for a draft by id answers 404; a billing manager asking for a draft's PDF gets 409 `INVOICE_NOT_ISSUED`. Totals do not change, because "Outstanding" never counted drafts.
 
 | Considered                        | Why not                                                                       |
 | --------------------------------- | ----------------------------------------------------------------------------- |
