@@ -3,7 +3,8 @@
  * session's room for the learner and no other room, on real Postgres through the
  * real join route and the pre-add of paid seats to open rooms.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import "./harness-room-routes";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -13,52 +14,13 @@ import {
   seatClassBuyer,
   seedClassUnderWay,
 } from "../booking/harness-class-series";
-import { inRoom, openExtra, openRoom, openRooms } from "./harness-open-rooms";
-
-vi.mock("../../../lib/stream-client", async () =>
-  (
-    await vi.importActual<typeof import("./harness-open-rooms")>(
-      "./harness-open-rooms",
-    )
-  ).openRoomsClient(),
-);
-vi.mock("../../../lib/novu", async () =>
-  (
-    await vi.importActual<typeof import("../../fixtures/noop-module")>(
-      "../../fixtures/noop-module",
-    )
-  ).noopModule(),
-);
-vi.mock("../../../lib/novu/stage-then-attempt", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).noFlushMock(),
-);
-vi.mock("../../../lib/rate-limit", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).rateLimitMock(),
-);
-vi.mock("../../../lib/compliance/dpdp", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/compliance/dpdp")>(
-    "../../../lib/compliance/dpdp",
-  )),
-  checkConsent: async () => true,
-}));
-vi.mock("../../../actions/stream/chat/user.action", () => ({
-  upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
-}));
-const mockCaller = vi.hoisted(() => ({ id: "" }));
-vi.mock("../../../lib/auth-helpers", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
-    "../../../lib/auth-helpers",
-  )),
-  requireApiAuth: async () => ({ session: { user: { id: mockCaller.id } } }),
-}));
+import {
+  caller,
+  inRoom,
+  openExtra,
+  openRoom,
+  openRooms,
+} from "./harness-open-rooms";
 
 import { POST as join } from "../../../app/api/meetings/[meetingId]/join/route";
 import {
@@ -138,7 +100,7 @@ const refund = (
   });
 
 async function joinAs(userId: string, callId: string) {
-  mockCaller.id = userId;
+  caller.id = userId;
   const res = await join(
     new NextRequest(`http://localhost/api/meetings/${callId}/join`, {
       method: "POST",

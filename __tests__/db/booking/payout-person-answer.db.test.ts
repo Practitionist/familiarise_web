@@ -4,92 +4,27 @@
  * hold, so the send gate reads the open items itself. An item that commits while
  * the send is deciding stops it too, and once it is answered the same payout goes.
  */
-import {
-  afterAll,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+// First: the payout doubles must be registered before any module below loads.
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import "./harness-payout-mock-setup";
 import { randomUUID } from "node:crypto";
 import prisma, { type Tx } from "../../../lib/prisma";
 import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
+import {
+  payoutDoublesForSuite,
+  razorpayX,
+  sendGate,
+} from "./harness-payout-mocks";
 import { spendReferralCredit } from "./harness-seat-leave";
 
-/** Runs once, right after the `left`-th send-gate read from now returns: the pause before the write that read authorises. */
-let mockAfterGate: { left: number; run: () => Promise<void> } | null =
-  vi.hoisted(() => null);
-vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () => {
-  const actual = await vi.importActual<
-    typeof import("../../../lib/payments/payouts/shared-lifecycle")
-  >("../../../lib/payments/payouts/shared-lifecycle");
-  return {
-    ...actual,
-    decidePayoutSend: async (
-      ...a: Parameters<typeof actual.decidePayoutSend>
-    ) => {
-      const verdict = await actual.decidePayoutSend(...a);
-      const hook = mockAfterGate;
-      if (hook && --hook.left === 0) {
-        mockAfterGate = null;
-        await hook.run();
-      }
-      return verdict;
-    },
-  };
-});
-vi.mock("../../../lib/redis", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/redis")>(
-    "../../../lib/redis",
-  )),
-  acquireLock: vi.fn(async () => "tok"),
-  releaseLock: vi.fn(async () => undefined),
-  isMockRedis: vi.fn(() => false),
-  checkRedisHealth: vi.fn(async () => true),
-}));
-vi.mock("../../../lib/cron/with-cron-lock", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
-    "../../../lib/cron/with-cron-lock",
-  )),
-  withCronLock: (
-    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
-      "../../fixtures/lock-mocks",
+vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () =>
+  (
+    await vi.importActual<typeof import("./harness-payout-mocks")>(
+      "./harness-payout-mocks",
     )
-  ).runWithLease,
-}));
-vi.mock("../../../lib/feature-flags", async () => ({
-  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
-    "../../../lib/feature-flags",
-  )),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  __esModule: true,
-  assertPayoutBalance: vi.fn(async function () {
-    return { ok: true };
-  }),
-}));
-const listPayouts = vi.hoisted(() => vi.fn());
-const createPayout = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/payments/payouts/razorpay-payouts", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../../lib/payments/payouts/razorpay-payouts")
-  >("../../../lib/payments/payouts/razorpay-payouts")),
-  isRazorpayPayoutsConfigured: () => true,
-  resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
-  getRazorpayPayoutsService: () => ({
-    listPayouts: (...a: unknown[]) => listPayouts(...a),
-    createPayout: (...a: unknown[]) => createPayout(...a),
-    fetchPayout: async () => {
-      throw new Error("not read in this suite");
-    },
-    determinePayoutMode: () => "IMPS",
-    generateIdempotencyKey: (id: string) => `idem_${id}`,
-  }),
-}));
+  ).sendGateMock(),
+);
 
 import { queuePartialCreditReturn } from "../../../lib/booking/plan-late-no-show-refund";
 import { closeUnrecordedShareNothingOwed } from "../../../lib/backoffice/unrecorded-share";
@@ -114,38 +49,28 @@ import {
 } from "../../../lib/payments/payouts/org-payout-service";
 import { handleStuckPayouts } from "../../../scripts/payouts/handle-stuck-payouts";
 
+const { createPayout } = razorpayX;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PRICE = 1_000_000;
 const SHARE = 900_000;
 
 let mine: Set<string>;
-let savedDebitAccount: string | undefined;
 openPayoutControlsForSuite();
 beforeAll(() => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
-  // The first sends here record this debit account, so the stuck-payout job may look them up.
-  savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
 });
-afterAll(() => {
-  if (savedDebitAccount === undefined) {
-    delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  } else {
-    process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
-  }
-});
+payoutDoublesForSuite();
 beforeEach(() => {
-  vi.clearAllMocks();
-  mockAfterGate = null;
+  sendGate.after = null;
   mine = new Set();
-  listPayouts.mockImplementation(async (q: { referenceId: string }) => {
-    if (!mine.has(q.referenceId)) throw new Error("not this suite's payout");
-    return { entity: "collection", items: [] };
-  });
-  createPayout.mockImplementation(async () => ({
-    id: `pout_${randomUUID()}`,
-    status: "queued",
-  }));
+  razorpayX.listPayouts.mockImplementation(
+    async (q?: { referenceId: string }) => {
+      if (!q || !mine.has(q.referenceId))
+        throw new Error("not this suite's payout");
+      return { entity: "collection", items: [] };
+    },
+  );
 });
 
 type Batched = { payoutId: string; paymentId: string; userId: string };
@@ -389,7 +314,7 @@ describe.each([
   it("an item that commits between the send's gate read and its write stops the send; once answered, the payout goes, once", async () => {
     const s = await batched(seatShare);
     // The second gate read is the send's, after the claim's.
-    mockAfterGate = {
+    sendGate.after = {
       left: 2,
       run: async () => {
         await prisma.$transaction((tx) => seatShare.write(tx, s));
@@ -397,7 +322,7 @@ describe.each([
     };
 
     await send(s.payoutId);
-    expect(mockAfterGate).toBeNull();
+    expect(sendGate.after).toBeNull();
     expect(createPayout).not.toHaveBeenCalled();
 
     await seatShare.answer(s);
