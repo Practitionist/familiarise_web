@@ -112,6 +112,7 @@ import {
   type PlanNoShowApplied,
 } from "./plan-no-show";
 import { applyEventHostMissTx } from "./event-host-miss";
+import { RETIME_TX_OPTIONS } from "./retime-leave";
 import { flushPlanSessionNotices } from "./plan-session-notices";
 import {
   AppointmentBusyError,
@@ -1416,7 +1417,7 @@ async function confirmEventHostMiss(
     return {
       notices: await applyEventHostMissTx(tx, { occurrenceId: row.id, now }),
     };
-  });
+  }, RETIME_TX_OPTIONS);
   if (!applied) return false;
   await flushPlanSessionNotices(applied.notices, "event-host-miss", failures);
   return true;

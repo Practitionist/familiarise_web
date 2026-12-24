@@ -224,6 +224,7 @@ export function HomeTab({
         documentsAwaitingReview: needsYou?.documentsAwaitingReview ?? 0,
         rescheduleReplies: needsYou?.rescheduleReplies ?? [],
         owedMakeUps: needsYou?.owedMakeUps ?? [],
+        missedWebinars: needsYou?.missedWebinars ?? [],
         collabInvites: needsYou?.collabInvites ?? 0,
         reviewsToReply: needsYou?.reviewsToReply ?? 0,
         upcomingSessions: allUpcomingAppointments.flatMap((a) =>
