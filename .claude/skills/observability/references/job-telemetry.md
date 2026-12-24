@@ -94,7 +94,7 @@ Export processing has a 50-minute budget and stale-request processing 60.
 Retained-order invoice recovery runs every four hours, at most five candidates
 per slot, with an 8.5-hour budget. These are execution-freshness
 policies, not per-obligation recovery or queue-drain guarantees. See
-[readiness and operating gates](../../../../docs/jobs/10-monitoring-and-tracing-failures.md#5-what-counts-as-ready)
+[readiness and operating gates](../../../../docs/jobs/08-monitoring-and-tracing-failures.md#5-what-counts-as-ready)
 before making an infrastructure readiness claim.
 
 Configure the external monitor with CRON_SECRET in a protected Authorization
