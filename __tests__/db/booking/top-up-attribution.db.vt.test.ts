@@ -306,7 +306,7 @@ describe("a released seat whose payment carries a refund that records no purpose
     return bought;
   }
 
-  it("sessions 3 to 5 voided, B's ₹2,000 preset and then B's row again for ₹1,000, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
+  it("sessions 3 to 5 voided, B's ₹2,000 preset and then B's stale row again for ₹1,000, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
     const { cls, userId, paymentId } = await seat();
     await voidOwed(cls.occurrenceIds[2], paymentId, 16);
     await voidOwed(cls.occurrenceIds[3], paymentId, 15);
@@ -316,10 +316,12 @@ describe("a released seat whose payment carries a refund that records no purpose
     );
     expect(b?.amountPaise).toBe(200_000);
     expect((await issuePreset(paymentId, b!)).status).toBe(200);
-    // The queue books the preset's top-up part to the older A, so B's row offers ₹1,000 again.
-    const again = (await offered(paymentId)).find((row) => row.ref === b!.ref);
-    expect(again?.amountPaise).toBe(100_000);
-    expect((await issuePreset(paymentId, again!)).status).toBe(200);
+    // The queue books the preset's top-up part to B, which it named; A's own row still offers ₹1,000.
+    expect((await offered(paymentId)).map((row) => row.ref)).toEqual([
+      expect.stringContaining(cls.occurrenceIds[3]),
+    ]);
+    const stale = { ref: b!.ref, amountPaise: 100_000 };
+    expect((await issuePreset(paymentId, stale)).status).toBe(200);
     expect(await refundedPaise(paymentId)).toBe(300_000);
 
     expect((await banLearner(userId)).failures).toEqual([]);

@@ -10,7 +10,7 @@
 
 import { beforeEach, expect, it, vi } from "vitest";
 const mockRecordSystemEvent = vi.hoisted(() => vi.fn(async () => undefined));
-const mockPlaceEarningsHolds = vi.hoisted(() => vi.fn(async () => ["placed"]));
+const mockPlaceHolds = vi.hoisted(() => vi.fn(async () => ["placed"]));
 
 vi.mock("../../lib/enterprise/system-events", async () => ({
   ...(await vi.importActual<
@@ -22,7 +22,7 @@ vi.mock("../../lib/payments/payouts/earnings-holds", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/earnings-holds")
   >("../../lib/payments/payouts/earnings-holds")),
-  placeEarningsHolds: (...a: unknown[]) => mockPlaceEarningsHolds(...(a as [])),
+  placeHoldPerEarning: (...a: unknown[]) => mockPlaceHolds(...(a as [])),
 }));
 vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: vi.fn(),
@@ -50,7 +50,9 @@ function txDouble(stamped: number) {
     },
     systemEvent: { findFirst: vi.fn(async () => null) },
     refund: { findFirst: vi.fn(async () => null) },
-    expertEarnings: { findMany: vi.fn(async () => [{ id: "ce-1" }]) },
+    expertEarnings: {
+      findMany: vi.fn(async () => [{ id: "ce-1", paymentId: "pay-held" }]),
+    },
     organizationEarnings: { findMany: vi.fn(async () => []) },
   } as unknown as Tx;
 }
@@ -73,14 +75,18 @@ it("queues only the freeze's own markers and holds the payment another door's re
       context: expect.objectContaining({ owedPaise: 49_000 }),
     }),
   );
-  expect(mockPlaceEarningsHolds).toHaveBeenCalledWith(
+  expect(mockPlaceHolds).toHaveBeenCalledWith(
     expect.anything(),
     "consultant",
-    ["ce-1"],
-    expect.objectContaining({
-      reason: "OPERATOR",
-      sourceRef: "owed-already-held:pay-held:freeze:apt-1:pay-held",
-    }),
+    new Map([
+      [
+        "ce-1",
+        expect.objectContaining({
+          sourceRef: "owed-already-held:pay-held:freeze:apt-1:pay-held",
+        }),
+      ],
+    ]),
+    "OPERATOR",
   );
 });
 
@@ -88,5 +94,5 @@ it("a freeze that owns every marker records nothing and holds nothing", async ()
   const queued = await stampFreezeRefunds(txDouble(2), "apt-1", payments);
   expect(queued).toHaveLength(2);
   expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-  expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+  expect(mockPlaceHolds).not.toHaveBeenCalled();
 });

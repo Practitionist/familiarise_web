@@ -18,7 +18,7 @@ vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
   const actual = await vi.importActual<
     typeof import("../../../lib/payments/payouts/earnings-holds")
   >("../../../lib/payments/payouts/earnings-holds");
-  return { ...actual, placeEarningsHolds: vi.fn(actual.placeEarningsHolds) };
+  return { ...actual, placeHoldPerEarning: vi.fn(actual.placeHoldPerEarning) };
 });
 
 import {
@@ -406,7 +406,7 @@ describe("a door whose refund another door's owed refund holds", () => {
   it("a hold that races rolls the door back: no earning is left HELD without an active hold", async () => {
     const s = await seedHeldPayment("PENDING");
     const place = (await import("../../../lib/payments/payouts/earnings-holds"))
-      .placeEarningsHolds as Mock;
+      .placeHoldPerEarning as Mock;
     const actual = (await vi.importActual<
       typeof import("../../../lib/payments/payouts/earnings-holds")
     >(
@@ -414,10 +414,14 @@ describe("a door whose refund another door's owed refund holds", () => {
     )) as typeof import("../../../lib/payments/payouts/earnings-holds");
     // The consultant rail holds its row; the org rail's row keeps moving.
     place
-      .mockImplementationOnce(actual.placeEarningsHolds)
+      .mockImplementationOnce(actual.placeHoldPerEarning)
       .mockImplementationOnce(
-        async (_db: unknown, side: "org", ids: string[]) => {
-          throw new actual.EarningsHoldRaceError(side, ids);
+        async (
+          _db: unknown,
+          side: "org",
+          holds: ReadonlyMap<string, unknown>,
+        ) => {
+          throw new actual.EarningsHoldRaceError(side, [...holds.keys()]);
         },
       );
 

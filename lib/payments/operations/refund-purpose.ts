@@ -18,7 +18,13 @@ export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
 /** Ops items for a class-end refund left to a person for the same reason, keyed `<prefix><classId>:pay:<payment>`: class end releases no seat. */
 export const CLASS_END_UNRECORDED_PREFIX = "class-end-unrecorded:";
 
-/** A person's "nothing owed" on one of those rows, keyed `<prefix><row event id>`: a later park writes a new row, which is open again. */
+/** Ops items for a credit payment whose undelivered share a person returns in part, keyed `<prefix><payment>`. */
+export const PARTIAL_CREDIT_PREFIX = "partial-credit:";
+
+/** The ops answer that a queued partial credit return owes nothing, keyed `<prefix><payment>`. */
+export const PARTIAL_CREDIT_CLOSED_PREFIX = "partial-credit-closed:";
+
+/** A person's "nothing owed" on a seat's or a class end's row, keyed `<prefix><row event id>`: a later park writes a new row, which is open again. */
 export const UNRECORDED_SHARE_CLOSED_PREFIX = "unrecorded-share-closed:";
 
 /**
