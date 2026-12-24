@@ -2,9 +2,9 @@
  * A dead hold frees its time by predicate, before any sweep.
  *
  * The JS predicate (allocator, /validate) and its SQL twin (the grid, checkout
- * step 1, the trial route) must agree on the two dead shapes: a hold whose
- * every payment is dead, and an unanswered request past the hold window the
- * request caps count by. A zero-payment appointment, a request inside its
+ * step 1, the trial route) must agree on the three dead shapes: a hold whose
+ * every payment is dead, an unanswered request past the hold window the
+ * request caps count by, and an unpaid trial past its pay deadline. A zero-payment appointment, a request inside its
  * window and a booking being moved keep blocking. The rest of the file pins
  * the lock-budget and lock-name decisions as source assertions, because a
  * regression there is a 504 under contention, which no unit test can observe.
@@ -26,10 +26,12 @@ import { join } from "node:path";
 import {
   BEING_MOVED_COUNTS,
   buildDeadHoldFilter,
+  LIVE_OCCUPANCY_READ,
 } from "../../utils/scheduling-engine/occupancyPolicy";
 import { BEING_MOVED } from "../../lib/data/needs-you";
 import { countActiveConsultationRequests } from "../../lib/booking/request-caps";
 import { isOccupiedByLiveAppointment } from "../../utils/scheduling-engine/ScheduleValidationService";
+import { matchesWhere, type Where } from "../fixtures/mem-db";
 
 const NOW = new Date("2026-09-02T10:00:00Z");
 const PAST = new Date("2026-09-02T09:00:00Z");
@@ -225,7 +227,7 @@ describe("buildDeadHoldFilter — the SQL twin", () => {
   it("a payment arm requires at least one payment row (every() is vacuous on none) and names both dead shapes", () => {
     const filter = buildDeadHoldFilter(NOW);
     const arms = ((filter.OR ?? []) as Array<Record<string, unknown>>).filter(
-      (arm) => arm.payments,
+      (arm) => arm.payments && !arm.trial,
     );
     expect(arms).toHaveLength(4);
     for (const arm of arms) {
@@ -248,8 +250,80 @@ describe("buildDeadHoldFilter — the SQL twin", () => {
     expect(JSON.stringify(arms)).toContain('"bookingSource":"DIRECT_CHECKOUT"');
   });
 
-  it("frees nothing beyond the payment arms and the two request arms", () => {
-    expect(buildDeadHoldFilter(NOW).OR).toHaveLength(6);
+  it("frees nothing beyond the payment arms, the two request arms and the trial arm", () => {
+    expect(buildDeadHoldFilter(NOW).OR).toHaveLength(7);
+  });
+});
+
+describe("an unpaid trial stops holding at its pay deadline", () => {
+  const pending = { paymentStatus: "PENDING" as const, expiresAt: PAST };
+  const trial = (
+    paymentDueAt: Date | null,
+    status: "AWAITING_PAYMENT" | "SCHEDULED" = "AWAITING_PAYMENT",
+  ) => ({ status, paymentDueAt });
+
+  it.each([
+    ["past its deadline with its order unpaid", trial(PAST), [pending], false],
+    ["past its deadline with no payment row", trial(PAST), [], false],
+    ["inside its pay window", trial(FUTURE), [pending], true],
+    ["with no deadline", trial(null), [pending], true],
+    [
+      "past its deadline with the money taken",
+      trial(PAST),
+      [{ paymentStatus: "SUCCEEDED" as const, expiresAt: PAST }],
+      true,
+    ],
+    ["already scheduled", trial(PAST, "SCHEDULED"), [], true],
+  ])(
+    "a trial %s reads the same to both twins",
+    (_, held, payments, occupied) => {
+      const row = {
+        consultation: null,
+        mentorship: null,
+        trial: held,
+        payments,
+      };
+      expect(isOccupiedByLiveAppointment(row, NOW)).toBe(occupied);
+      expect(!matchesWhere(row, buildDeadHoldFilter(NOW) as Where)).toBe(
+        occupied,
+      );
+    },
+  );
+
+  it("the SQL arm tests the deadline for null, so NOT cannot drop a trial without one", () => {
+    const arm = (buildDeadHoldFilter(NOW).OR as Where[]).find((a) => a.trial);
+    expect(arm).toEqual({
+      trial: {
+        is: {
+          status: "AWAITING_PAYMENT",
+          paymentDueAt: { not: null, lt: NOW },
+        },
+      },
+      payments: { none: { paymentStatus: "SUCCEEDED" } },
+    });
+  });
+
+  it("every reader of the JS twin subtracts a lapsed trial in SQL or selects its status and deadline", () => {
+    // The shared read leaves the trial out, so each read that spreads it filters.
+    expect(LIVE_OCCUPANCY_READ).not.toHaveProperty("trial");
+    expect(
+      read("utils/scheduling-engine/ScheduleValidationService.ts"),
+    ).toContain("{ NOT: lapsedTrialHold(now) }");
+    const finder = read(
+      "lib/booking/allocation/search/find-available-slots.ts",
+    );
+    expect(finder).toContain("{ NOT: lapsedTrialHold(occupancyClock) }");
+    expect(finder).toContain("buildExpertOccupancyWhere(");
+    const route = read(
+      "app/api/scheduling/availability-with-allocation/[expertId]/route.ts",
+    );
+    const reads = route.match(
+      /payments: \{ select: \{ expiresAt: true, paymentStatus: true \} \}/g,
+    );
+    const trials = route.match(
+      /trial: \{\s*select: \{\s*status: true,\s*paymentDueAt: true/g,
+    );
+    expect(trials).toHaveLength(reads?.length ?? 0);
   });
 });
 
