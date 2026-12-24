@@ -35,7 +35,7 @@ const attempt = (
 ) => ({
   lane: id,
   attempt: n,
-  branch: `claude/vitest-${id}-try${n}`,
+  branch: `claude/playwright-${id}-try${n}`,
   ageHours,
   pr: pr && { number: n, state: pr },
 });
@@ -49,7 +49,7 @@ describe("lane states", () => {
       lane: "booking-changes",
       attempt: 12,
     });
-    expect(parseBranch("claude/vitest-batch-2")).toBeNull();
+    expect(parseBranch("claude/playwright-batch-2")).toBeNull();
     expect(parseBranch("dev")).toBeNull();
   });
 
@@ -139,7 +139,7 @@ describe("claiming", () => {
 
     const { claim } = await import("../../scripts/dev/lane");
     const cwd = process.cwd();
-    const branch = "claude/vitest-x-try1";
+    const branch = "claude/playwright-x-try1";
     Object.assign(process.env, {
       GIT_AUTHOR_NAME: "t",
       GIT_AUTHOR_EMAIL: "t@example.invalid",
@@ -159,7 +159,7 @@ describe("claiming", () => {
 });
 
 describe("lane lists", () => {
-  const lists = ["vitest-migration", "playwright", "docs-revamp"]
+  const lists = ["playwright", "docs-revamp"]
     .map((skill) => `.claude/skills/${skill}/lanes.json`)
     .filter((file) => fs.existsSync(file));
 

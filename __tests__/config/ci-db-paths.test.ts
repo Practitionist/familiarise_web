@@ -43,7 +43,6 @@ it.each([
   "jobs/email/x.ts",
   "scripts/appointments/x.ts",
   "app/api/checkout/route.ts",
-  "jest.db.config.ts",
   "vitest.db.config.mts",
   "vitest.env.ts",
   "package-lock.json",

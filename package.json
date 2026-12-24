@@ -37,12 +37,11 @@
     "test:race:parallel": "npx tsx tests/typescript/race-conditions/master-runner.ts parallel",
     "start": "next start",
     "start-watch": "WATCHPACK_POLLING=true next start",
-    "test": "jest",
-    "test:watch": "jest --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "cron:reference": "tsx scripts/maintenance/generate-cron-reference.ts",
     "cron:reference:check": "tsx scripts/maintenance/generate-cron-reference.ts --check",
-    "cron:coverage": "tsx scripts/maintenance/check-job-coverage.ts",
-    "test:vitest": "vitest run"
+    "cron:coverage": "tsx scripts/maintenance/check-job-coverage.ts"
   },
   "dependencies": {
     "@better-auth/core": "1.7.30",

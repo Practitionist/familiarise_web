@@ -19,7 +19,7 @@ export default defineConfig({
     // Off for the negative control, which shows the probes can still see a leak.
     setupFiles: process.env.VITEST_LEAK_NO_RESET
       ? []
-      : ["./vitest.env.ts", "./jest.setup.ts", "./vitest.setup.ts"],
+      : ["./vitest.env.ts", "./vitest.setup.ts"],
     maxWorkers: 1,
     sequence: { ...base.test?.sequence, sequencer: ByName },
   },

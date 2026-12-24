@@ -27,9 +27,7 @@ describe("pre-push-checks.sh", () => {
       fs.chmodSync(copy, 0o755);
     }
     // The first step waits to be interrupted; every tool records that it ran.
-    for (const tool of "prisma tsc eslint prettier tsx jest vitest".split(
-      " ",
-    )) {
+    for (const tool of "prisma tsc eslint prettier tsx vitest".split(" ")) {
       const wait = tool === "prisma" ? "sleep 30" : "";
       fs.writeFileSync(
         path.join(repo, "node_modules/.bin", tool),
