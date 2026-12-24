@@ -38,7 +38,7 @@ it("a consultation: an overlap is named with the buyer's own time, an adjacent o
     new Date(startsAt.getTime() + minutes * 60_000).toISOString();
   const consultation = (from: number) => ({
     appointmentType: "CONSULTATION" as const,
-    planId: "another-plan",
+    planId: "0198f000-0000-7000-8000-000000000001",
     startsAt: at(from),
     endsAt: at(from + 60),
   });
