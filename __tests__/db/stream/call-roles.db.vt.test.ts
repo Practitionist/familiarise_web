@@ -3,6 +3,7 @@
  * stage route, the payment pre-add and a collaborator's removal all read the rows the
  * app reads, and the fake Stream answers who can then publish.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
@@ -32,23 +33,30 @@ import {
 import {
   acceptedCoInstructor,
   seedClassUnderWay,
-} from "../booking/harness-class-series";
+} from "../booking/harness-class-series.vt";
 import { seedWebinar } from "../booking/harness-seats";
 import { seedOrgWithExpert, type SeededOrg } from "../enterprise/harness-org";
 import { seedUser } from "../seed";
 import { fakeRooms } from "./harness-call-roles";
 
-jest.mock(
+vi.mock(
   "../../../lib/stream-client",
-  () => jest.requireActual("./harness-call-roles").fakeRoomsClient,
+  async () =>
+    (
+      await vi.importActual<typeof import("./harness-call-roles")>(
+        "./harness-call-roles",
+      )
+    ).fakeRoomsClient,
 );
-const mockCaller: { user: Record<string, unknown> | null } = { user: null };
-jest.mock("../../../lib/auth-server", () => ({
+const mockCaller: { user: Record<string, unknown> | null } = vi.hoisted(() => ({
+  user: null,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () => (mockCaller.user ? { user: mockCaller.user } : null),
 }));
 /** The Owner who edits memberships through the members route. */
-const mockOperator = { id: "", membershipId: "" };
-jest.mock("../../../lib/auth-helpers", () => ({
+const mockOperator = vi.hoisted(() => ({ id: "", membershipId: "" }));
+vi.mock("../../../lib/auth-helpers", () => ({
   isPrivileged: () => false,
   requireOrgAccess: async () => ({
     member: { id: mockOperator.membershipId, role: "OWNER" },
@@ -57,18 +65,22 @@ jest.mock("../../../lib/auth-helpers", () => ({
   }),
   requireApiAuth: async () => ({ session: { user: mockCaller.user } }),
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-jest.mock("../../../lib/maintenance", () => ({
+vi.mock("../../../lib/maintenance", () => ({
   getMaintenanceState: async () => ({ phase: "OFF" }),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
-  ...jest.requireActual("../../../lib/compliance/dpdp"),
+vi.mock("../../../lib/compliance/dpdp", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/compliance/dpdp")>(
+    "../../../lib/compliance/dpdp",
+  )),
   checkConsent: async () => true,
 }));
-jest.mock("../../../actions/stream/chat/user.action", () => ({
+vi.mock("../../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: async () => ({ users: {}, droppedIds: [] }),
 }));
 
