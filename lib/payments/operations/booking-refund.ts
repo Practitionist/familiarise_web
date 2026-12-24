@@ -133,7 +133,7 @@ import {
   refundMetadataSchema,
   type HandSettledOwed,
 } from "@/schemas/refund-metadata";
-import { paysTopUpsTx } from "./top-up-attribution";
+import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import { releaseCreditReturnHoldTx } from "./partial-credit";
 
 import {
@@ -743,7 +743,7 @@ export async function restoreSessionCredits(input: {
               "ALREADY_FULLY_REFUNDED",
             );
           }
-          const { ledger, eligible, seatLive } = isSubscription
+          const bounds = isSubscription
             ? await subscriptionCreditBounds(tx, appointmentId, creditValue)
             : await classSeatCreditBounds(
                 tx,
@@ -751,19 +751,11 @@ export async function restoreSessionCredits(input: {
                 appointmentId,
                 creditValue,
               );
-          assertReturnable(payment.id, ledger, input.sessions, {
+          const { seatLive } = bounds;
+          const asked = returnablePaise(payment.id, bounds, input.sessions, {
             creditValue,
             stillUsed,
-            eligible,
-            seatLive,
           });
-          const unit = Number(ledger.unitPaise);
-          // Returning the last purchased session when none was delivered gives back the unit's rounding remainder too.
-          const returnsLast =
-            eligible === ledger.heldCount &&
-            unit * input.sessions ===
-              unit * eligible - (creditValue - stillUsed);
-          const asked = returnsLast ? stillUsed : unit * input.sessions;
           const refundRow = await tx.refund.create({
             data: {
               paymentId: payment.id,
@@ -931,10 +923,17 @@ async function classSeatCreditBounds(
     creditValue,
   );
   const seatLive = !!seat && !["CANCELLED", "REFUNDED"].includes(seat.status);
-  const eligible = seatLive
-    ? await missedUnmadeSessions(tx, appointmentId, seat.sessionsSold)
-    : Math.max(0, ledger.heldCount - ledger.deliveredHeld);
-  return { ledger, eligible, seatLive };
+  const eligiblePaise = seatLive
+    ? (await missedUnmadeSessions(tx, appointmentId, seat.sessionsSold)).reduce(
+        (sum, ordinal) => sum + (ledger.prices.get(ordinal) ?? 0),
+        0,
+      )
+    : ledger.undeliveredPaise;
+  return {
+    unitPaise: Number(ledger.unitPaise),
+    eligiblePaise,
+    seatLive,
+  };
 }
 
 /**
@@ -968,12 +967,12 @@ async function subscriptionCreditBounds(
   const total = row?.mentorship ? sessionsTotalOf(row.mentorship) : 0;
   const status = row?.mentorship?.status;
   const seatLive = status !== "CANCELLED" && status !== "COMPLETED";
+  const unitPaise = Math.floor(creditValue / Math.max(total, 1));
+  const eligible = seatLive ? 0 : Math.max(0, total - delivered);
   return {
-    ledger: {
-      unitPaise: BigInt(creditValue) / BigInt(Math.max(total, 1)),
-      heldCount: total,
-    },
-    eligible: seatLive ? 0 : Math.max(0, total - delivered),
+    unitPaise,
+    // With none delivered the whole credit comes back, the unit's rounding remainder included.
+    eligiblePaise: eligible === total ? creditValue : unitPaise * eligible,
     seatLive,
   };
 }
@@ -997,7 +996,7 @@ async function missedUnmadeSessions(
   tx: Tx,
   appointmentId: string,
   sessionsSold: readonly number[],
-): Promise<number> {
+): Promise<number[]> {
   const rows = await tx.appointmentOccurrence.findMany({
     where: { appointmentId, isTentative: false, deletedAt: null },
     select: {
@@ -1010,52 +1009,54 @@ async function missedUnmadeSessions(
       seatsSettledAt: true,
     },
   });
-  return rows.filter(
-    (o) =>
+  return sessionsSold.filter(
+    (ordinal) =>
       // #1569 — a voided session is a miss exactly like a host cancel.
-      (o.hostCancelledAt || o.voidedAt) &&
-      !o.seatsSettledAt &&
-      sessionsSold.includes(o.ordinal) &&
-      !rows.some(
-        (m) => m.id !== o.id && m.ordinal === o.ordinal && isLiveSession(m),
-      ),
-  ).length;
+      rows.some(
+        (o) =>
+          o.ordinal === ordinal &&
+          (o.hostCancelledAt || o.voidedAt) &&
+          !o.seatsSettledAt,
+      ) && !rows.some((m) => m.ordinal === ordinal && isLiveSession(m)),
+  );
 }
 
 /**
- * #1771 K-5 — an ops return is bounded: a live seat by its missed, unmade
- * sessions; a released seat by every undelivered one. Less what came back.
+ * #1771 K-5 — what an ops return of `sessions` gives back, bounded: a live seat
+ * by its missed, unmade sessions; a released seat by every undelivered one.
+ * Less what came back. A return that leaves less than one more session gives
+ * that rounding remainder back too.
  */
-function assertReturnable(
+function returnablePaise(
   paymentId: string,
-  ledger: { unitPaise: bigint },
-  sessions: number,
-  bound: {
-    creditValue: number;
-    stillUsed: number;
-    eligible: number;
+  bounds: {
+    unitPaise: number;
+    eligiblePaise: number;
     seatLive: boolean;
   },
-): void {
-  const unit = Number(ledger.unitPaise);
+  sessions: number,
+  credit: { creditValue: number; stillUsed: number },
+): number {
+  const { unitPaise: unit, eligiblePaise, seatLive } = bounds;
   if (unit <= 0) {
     throw new RefundValidationError(
       `Payment ${paymentId} holds no session to return`,
       "NOTHING_TO_RETURN",
     );
   }
-  const alreadyReturned = bound.creditValue - bound.stillUsed;
-  const owed = unit * bound.eligible - alreadyReturned;
-  if (unit * sessions > owed) {
+  const owed = eligiblePaise - (credit.creditValue - credit.stillUsed);
+  const asked = unit * sessions;
+  if (asked > owed) {
     const max = Math.max(0, Math.floor(owed / unit));
-    const which = bound.seatLive
+    const which = seatLive
       ? "missed sessions that were not made up"
       : "undelivered sessions";
     throw new RefundValidationError(
-      `While this seat is ${bound.seatLive ? "live" : "released"}, credit comes back only for ${which}: at most ${max} more`,
+      `While this seat is ${seatLive ? "live" : "released"}, credit comes back only for ${which}: at most ${max} more`,
       "AMOUNT_EXCEEDS_REFUNDABLE",
     );
   }
+  return owed - asked < unit ? owed : asked;
 }
 
 /**
@@ -1567,6 +1568,12 @@ async function refundInternalFundedPayment(
           handPaise: requested,
           settled: settledOwed,
         });
+        const paysSession = await paysSessionTx(
+          tx,
+          payment.id,
+          input.paysSession,
+          { handPaise: requested, settled: settledOwed },
+        );
         const refundRow = await tx.refund.create({
           data: {
             paymentId: payment.id,
@@ -1592,6 +1599,7 @@ async function refundInternalFundedPayment(
               seatIntent: seatIntentOf(input),
               ...(settledOwed ? { settledOwed } : {}),
               ...(paysTopUps ? { paysTopUps } : {}),
+              ...(paysSession ? { paysSession } : {}),
             } as Prisma.InputJsonValue,
           },
         });

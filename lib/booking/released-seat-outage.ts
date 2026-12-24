@@ -28,6 +28,7 @@ import { occurrenceRefundKey } from "./class-sessions";
 import {
   isDelivered,
   refundPaidForPaise,
+  sessionPrices,
   storedSessionsSold,
 } from "./class-series";
 import { INCIDENT_UNDATED_SEAT_PREFIX } from "./incident-keys";
@@ -166,23 +167,25 @@ export function releasedSeatOutagePaise(args: {
   if (forThis.waits) return 0;
 
   const paid = Number(payment.amountPaise);
-  const unit = Math.floor(paid / sold.length);
+  const prices = sessionPrices(paid, sold);
+  const worth = (numbers: Iterable<number>) =>
+    [...numbers].reduce((sum, n) => sum + (prices.get(n) ?? 0), 0);
   const advances = live
     .filter((r) => r.createdAt > releasedAt)
     .reduce((sum, r) => sum + moneyOnlyPaise(r), 0);
   const balance = owedBalancePaise(paid, payment);
-  const keptUnits = sold.filter((n) =>
+  const kept = sold.filter((n) =>
     sessions.some(
       (s) => s.ordinal === n && isDelivered(s, releasedAt) && !isRuined(s),
     ),
-  ).length;
+  );
   const returned = paid - balance - goodwillPaise(live);
   return Math.max(
     0,
     Math.min(
-      unit - forThis.paise,
-      unit * ruined.size - paidFor(ruined).paise - advances,
-      paid - unit * keptUnits - returned,
+      worth([ordinal]) - forThis.paise,
+      worth(ruined) - paidFor(ruined).paise - advances,
+      paid - worth(kept) - returned,
       balance,
     ),
   );
@@ -290,7 +293,7 @@ export async function releasedSeatsOwed(
     });
     if (!releasedAt) {
       if (sold.includes(occ.ordinal)) {
-        await reportUndatedSeat(tx, occ, payment, sold.length);
+        await reportUndatedSeat(tx, occ, payment, sold);
       }
       continue;
     }
@@ -335,11 +338,11 @@ async function reportUndatedSeat(
   tx: Tx,
   occ: RuinedClassSession,
   payment: SeatPayment,
-  sessionsSold: number,
+  sold: readonly number[],
 ): Promise<void> {
   const paid = Number(payment.amountPaise);
   const unitPaise = Math.min(
-    Math.floor(paid / sessionsSold),
+    sessionPrices(paid, sold).get(occ.ordinal) ?? 0,
     owedBalancePaise(paid, payment),
   );
   const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${occ.id}:${payment.id}`;

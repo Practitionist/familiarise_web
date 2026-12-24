@@ -148,10 +148,14 @@ const paymentsOfSession = (occurrenceId: string) =>
     appointment: { occurrences: { some: { id: occurrenceId } } },
   }) satisfies Prisma.PaymentWhereInput;
 
-/** The payments refunded for this session: a refund under a key that names it, or a hand refund recorded as paying one. */
+/**
+ * The payments refunded for this session: a refund under a key that names it, or a hand refund recorded as paying one.
+ * `paidFor` as `refundSettlesPaise` leaves out a payment a hand refund paid only a part of the session to.
+ */
 export async function paymentsRefundedForSession(
   tx: Pick<Tx, "refund">,
   occurrenceId: string,
+  paidFor: typeof refundPaidForPaise = refundPaidForPaise,
 ): Promise<ReadonlySet<string>> {
   const refunds = await tx.refund.findMany({
     where: {
@@ -169,7 +173,7 @@ export async function paymentsRefundedForSession(
     refunds
       .filter(
         (r) =>
-          refundPaidForPaise(r, r.paymentId, (key) =>
+          paidFor(r, r.paymentId, (key) =>
             refundNamesSession(key, occurrenceId),
           ) > 0,
       )

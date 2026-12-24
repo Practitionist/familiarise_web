@@ -5,9 +5,14 @@ import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  namesKnownObligation,
+  namesSeatRelease,
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
+import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
+import { refundPaidForPaise } from "@/lib/booking/class-series";
+import { sessionKeyOccurrence } from "@/lib/booking/session-number-refunds";
 import {
   lockPaymentsTx,
   releasePaymentHolds,
@@ -42,8 +47,12 @@ export type UnrecordedShareRow = {
   /** The row's own figure: the undelivered share, what a late refund's row held, or the class end's unplaced sessions. */
   sharePaise: number;
   refundKey: string;
+  /** What refunds sent before the row had already returned of its figure. */
+  returnedPaise: number;
   /** The live refunds the row was written on. */
   knownRefundIds: readonly string[];
+  /** Whether a refund for this session is of another share: the seat had the session, so the row's figure leaves it out. */
+  leavesOut: (occurrenceId: string) => boolean;
   /** The row's text with the payment's money as it stands. */
   messageOf: (money: PaymentMoney) => string;
 };
@@ -76,7 +85,9 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
       holdRef: e.correlationId,
       sharePaise: row.data.undeliveredPaise ?? row.data.late?.heldPaise ?? 0,
       refundKey: seatShareRefundKey(e.id, row.data.paymentId),
+      returnedPaise: row.data.returnedPaise,
       knownRefundIds: row.data.refundIds,
+      leavesOut: (id) => row.data.deliveredOccurrenceIds.includes(id),
       messageOf: (money) => seatShareRowMessage(row.data, money),
     };
   }
@@ -89,7 +100,11 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
       holdRef: e.correlationId,
       sharePaise: row.data.unplacedPaise,
       refundKey: classEndHandRefundKey(row.data.classId, row.data.paymentId),
+      // The class end's figure is already net of what the class paid back for these sessions.
+      returnedPaise: 0,
       knownRefundIds: row.data.refundIds,
+      // Every session with a row was scheduled, and the figure is for those that never were.
+      leavesOut: () => true,
       messageOf: (money) => classEndRowMessage(row.data, money),
     };
   }
@@ -223,26 +238,50 @@ export type ShareMoney = {
   capPaise: number;
 };
 
-/** The row's own figure less every refund it was not written on, never more than the payment's balance. */
+/**
+ * What one refund sent after the row paid of its share: money its key or its
+ * record names for the seat's release or a session the figure counts, and any
+ * part that records no purpose, which may be this share's. A refund for a
+ * session the seat had, an incident's or a goodwill's, is of another share.
+ */
+function paidOfSharePaise(
+  row: UnrecordedShareRow,
+  refund: PaymentMoney["refunds"][number],
+): number {
+  const ofShare = (key: string) => {
+    const session = sessionKeyOccurrence(key, row.paymentId);
+    return session === null ? namesSeatRelease(key) : !row.leavesOut(session);
+  };
+  const unrecordedPaise = namesKnownObligation(refund.dedupeKey)
+    ? 0
+    : Math.max(0, refund.amountPaise - handRecordedPaise(refund.metadata));
+  return refundPaidForPaise(refund, row.paymentId, ofShare) + unrecordedPaise;
+}
+
+/** The row's own figure less every refund that paid of that share, never more than the payment's balance, which counts them all. */
 export function shareMoneyOf(
   row: UnrecordedShareRow,
   { refunds, balancePaise }: PaymentMoney,
 ): ShareMoney {
   const sum = (of: typeof refunds) =>
     of.reduce((total, r) => total + r.amountPaise, 0);
-  const refundedSincePaise = sum(
-    refunds.filter(
-      (r) =>
-        !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
-    ),
+  const since = refunds.filter(
+    (r) => !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
+  );
+  const paidSincePaise = since.reduce(
+    (total, r) => total + paidOfSharePaise(row, r),
+    0,
   );
   return {
     refundedPaise: sum(refunds),
-    refundedSincePaise,
+    refundedSincePaise: sum(since),
     balancePaise,
     capPaise: Math.max(
       0,
-      Math.min(row.sharePaise - refundedSincePaise, balancePaise),
+      Math.min(
+        row.sharePaise - row.returnedPaise - paidSincePaise,
+        balancePaise,
+      ),
     ),
   };
 }
@@ -270,7 +309,7 @@ export async function assertShareRefundFits(
   if (amountPaise > capPaise) {
     throw new OpsRefusal(
       "AMOUNT_OVER_SHARE",
-      `At most ${formatCurrencyAmount(capPaise, "INR")} can be refunded from this row: its share less the refunds made since, within what is left on the payment.`,
+      `At most ${formatCurrencyAmount(capPaise, "INR")} can be refunded from this row: its share less the refunds that already paid for it, within what is left on the payment.`,
       422,
     );
   }

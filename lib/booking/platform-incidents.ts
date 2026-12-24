@@ -44,7 +44,7 @@ import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { storedSessionsSold } from "./class-series";
+import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import {
   lateOutageShortfall,
@@ -616,7 +616,10 @@ async function answeredSeats(
   if (occ.completionStatus !== "VOIDED") return new Set();
   if (occ.seatsSettledAt) return "every-seat";
   const { classId, webinarId } = occ.appointment;
-  if (classId) return paymentsRefundedForSession(tx, occ.id);
+  // A part of the session's price a person returned leaves the rest of the session owed.
+  if (classId) {
+    return paymentsRefundedForSession(tx, occ.id, refundSettlesPaise);
+  }
   // A webinar seat is refunded its remaining balance, so what it already got back counts there.
   if (webinarId) return new Set();
   return (await voidRefundExists(tx, occ.id)) ? "every-seat" : new Set();

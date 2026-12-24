@@ -42,13 +42,6 @@ vi.mock("../../lib/email/senders/booking", () => ({
 vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
 }));
-vi.mock("../../lib/booking/class-series", () => ({
-  SEAT_SHARE_REFUND_KEY_PREFIX: undefined,
-  DISPUTE_LOST_KEY_PREFIX: undefined,
-  CLASS_END_REFUND_KEY_PREFIX: undefined,
-  ADMIN_EVENT_REFUND_KEY_PREFIX: undefined,
-  seatLedger: async () => ({ unitPaise: BigInt(10_000) }),
-}));
 
 const CLASS_SESSION = vi.hoisted(() => ({
   id: "occ-5",
@@ -103,9 +96,17 @@ vi.mock("../../lib/prisma", () => {
             createdAt: new Date("2026-08-01T00:00:00Z"),
           })),
       // Nothing refunded yet: the whole seat is still refundable.
-      findUnique: async () => ({ refunds: [], disputes: [] }),
+      findUnique: async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        userId: `u-${where.id}`,
+        amountPaise: 80_000,
+        refundOwedKey: null,
+        refunds: [],
+        disputes: [],
+      }),
     },
     appointmentParticipant: {
+      findFirst: async () => ({ sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8] }),
       // Each buyer's one seat row, linked to `seatPaymentId` when a case sets it.
       findMany: async ({ where }: { where: { userId: { in: string[] } } }) =>
         where.userId.in.map((userId) => ({

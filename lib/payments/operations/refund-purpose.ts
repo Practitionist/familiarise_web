@@ -1,6 +1,6 @@
 /**
  * Whether every refund on a payment says what it paid for: its key names the
- * obligation, or its record (`settledOwed` and `paysTopUps`) accounts for all of it.
+ * obligation, or its record (`settledOwed`, `paysTopUps`, `paysSession`) accounts for all of it.
  */
 import {
   ADMIN_EVENT_REFUND_KEY_PREFIX,
@@ -9,7 +9,7 @@ import {
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
-import { handRefundPaidSchema } from "./top-up-record";
+import { handRecordedPaise } from "./top-up-record";
 import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
@@ -111,10 +111,5 @@ export type PaymentRefund = {
 /** Whether a refund's whole amount is accounted for: by its key, or by what its record says it settled and paid. */
 export function purposeRecorded(refund: PaymentRefund): boolean {
   if (namesKnownObligation(refund.dedupeKey)) return true;
-  const meta = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = meta.success
-    ? (meta.data.settledOwed?.settledPaise ?? 0) +
-      (meta.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return recorded >= Number(refund.amountPaise);
+  return handRecordedPaise(refund.metadata) >= Number(refund.amountPaise);
 }

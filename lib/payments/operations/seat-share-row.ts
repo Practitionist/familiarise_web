@@ -69,6 +69,10 @@ export const seatShareRowSchema = z.object({
   firstCause: z.string().optional(),
   firstParkedAt: z.string().optional(),
   late: lateRefundSchema.optional(),
+  /** What refunds sent before the row had returned of its figure, each for a session it counts. */
+  returnedPaise: z.number().default(0),
+  /** The sessions the seat was delivered before its release: a refund for one of them is not of this share. */
+  deliveredOccurrenceIds: z.array(z.string()).default([]),
   refundIds,
 });
 export type SeatShareRow = z.infer<typeof seatShareRowSchema>;

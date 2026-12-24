@@ -57,7 +57,10 @@ async function lateSharesThenHeld(): Promise<Seat> {
         amountPaise: CLASS.price,
         paymentIntent: "order_late",
       },
-      { started: [third, fourth], soldCount: CLASS.sessions },
+      {
+        started: [third, fourth],
+        sold: Array.from({ length: CLASS.sessions }, (_, i) => i + 1),
+      },
     ),
   );
   await sweepNow(seat.paymentId);

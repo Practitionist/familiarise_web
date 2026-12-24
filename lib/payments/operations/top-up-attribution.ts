@@ -6,7 +6,16 @@ import { RefundStatus } from "@prisma/client";
 import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
-import type { HandSettledOwed, PaidTopUp } from "@/schemas/refund-metadata";
+import {
+  readSessionShare,
+  sessionKeyOccurrence,
+} from "@/lib/booking/session-number-refunds";
+import type {
+  HandSettledOwed,
+  PaidSessionPart,
+  PaidTopUp,
+} from "@/schemas/refund-metadata";
+import { RefundValidationError } from "./refund";
 import type { OwedMarkerInput } from "./refund-owed";
 import { handRefundPaidSchema, topUpDoorKey } from "./top-up-record";
 
@@ -91,9 +100,11 @@ async function recordedTopUpUnpaidPaise(
       continue;
     }
     const meta = handRefundPaidSchema.safeParse(r.metadata);
-    for (const t of meta.success ? (meta.data.paysTopUps ?? []) : []) {
+    const { paysTopUps = [], paysSession } = meta.success ? meta.data : {};
+    for (const t of paysTopUps) {
       if (t.ref === ref) paid += t.paise;
     }
+    if (paysSession?.key === doorKey) paid += paysSession.paise;
   }
   const nettedPaise = [...netted.values()].reduce((a, b) => a + b, 0);
   return Math.max(0, held.data.owedPaise - settledPaise - nettedPaise - paid);
@@ -120,4 +131,34 @@ export async function paysTopUpsTx(
     await recordedTopUpUnpaidPaise(tx, paymentId, ref, doorKey),
   );
   return paise > 0 ? [{ ref, paise }] : null;
+}
+
+/**
+ * The part of one class session's price an operator's hand refund pays,
+ * recorded beside `settledOwed`: what is left of the refund after the owed
+ * refund it settled first. Refused unless it leaves some of the session owed: a
+ * refund that settles the session goes under the session's own key.
+ */
+export async function paysSessionTx(
+  tx: Tx,
+  paymentId: string,
+  key: string | undefined,
+  args: { handPaise: number; settled: HandSettledOwed | null },
+): Promise<PaidSessionPart | null> {
+  if (!key) return null;
+  const paise = args.handPaise - (args.settled?.settledPaise ?? 0);
+  if (paise <= 0) return null;
+  const occurrence = await tx.appointmentOccurrence.findUnique({
+    where: { id: sessionKeyOccurrence(key, paymentId) ?? "" },
+    select: { appointmentId: true, ordinal: true },
+  });
+  const share =
+    occurrence && (await readSessionShare(tx, { ...occurrence, paymentId }));
+  if (!share || paise >= share.outstandingPaise) {
+    throw new RefundValidationError(
+      "What this session still owes has changed. Open the refund again.",
+      "SESSION_ALREADY_REFUNDED",
+    );
+  }
+  return { key, paise };
 }
