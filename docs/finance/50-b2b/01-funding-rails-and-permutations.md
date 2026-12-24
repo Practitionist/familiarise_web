@@ -121,7 +121,7 @@ A new programme defaults to `CHARGE_ORG` on an `INVOICE` sponsor and to `BLOCK` 
 
 ## Refunds across the seam
 
-A sponsored booking is refunded inside the ledger, never through the gateway. The cascade (`applyRefundCascade`, `lib/payments/operations/refund.ts`) reverses the funding leg and writes audit rows on the organisation.
+The sponsor's payment for a booking is refunded inside the ledger, never through the gateway. When the member paid an over-cap part (`CHARGE_MEMBER`), that is a separate card payment, and a full refund of the booking also stamps an owed refund on it, which goes back to the card. The cascade (`applyRefundCascade`, `lib/payments/operations/refund.ts`) reverses the funding leg and writes audit rows on the organisation.
 
 | Leg or situation            | Money effect                                                                                                 | Audit row          |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------ |

@@ -113,11 +113,11 @@ sequenceDiagram
   H->>D: every 6 h, SUCCEEDED with no invoice
   H->>D: mint in its own transaction
   R->>D: 2nd of the month, mint what is left
-  R->>D: read the month's documents
+  R->>D: read documents issued in the month
   R->>D: upload CSV, then stamp reported
 ```
 
-`heal-consumer-invoices` (`healConsumerInvoices`) runs at 01:50, 07:50, 13:50 and 19:50 UTC, up to 25 payments a run. It takes `SUCCEEDED`, non-deleted payments of the last 90 days with no invoice, not organisation-funded, with something to invoice, no pending or succeeded refund, and unchanged for 15 minutes (time for the capture's own mint). It starts at a random payment id and wraps, so payments it keeps declining cannot starve the rest. If the capture mints the same payment at once, the loser hits the unique `paymentId` and its counter increment rolls back, so no number is lost. It is a financial job with a fail-closed lock. While the GSTIN is unset it reads nothing and records a skip; a malformed or wrong-state GSTIN fails the run once, not once per payment; failures go to Sentry as one event per run.
+`heal-consumer-invoices` (`healConsumerInvoices`) runs at 01:50, 07:50, 13:50 and 19:50 UTC, up to 25 payments a run. It takes `SUCCEEDED`, non-deleted payments of the last 90 days with no invoice, not organisation-funded, with something to invoice, no pending or succeeded refund, and unchanged for 15 minutes (time for the capture's own mint). It starts at a random payment id and wraps, so payments it keeps declining cannot starve the rest. If the capture mints the same payment at once, the loser hits the unique `paymentId` and its counter increment rolls back, so no number is lost. An invoice is dated the day it is minted, and the register reads by that date, so a January payment healed on 2 February is in February's register, with its supply date still in January. It is a financial job with a fail-closed lock. While the GSTIN is unset it reads nothing and records a skip; a malformed or wrong-state GSTIN fails the run once, not once per payment; failures go to Sentry as one event per run.
 
 Every GST job (healer, register, e-invoice, accrual settlement) records an unset GSTIN as `skipped: "PLATFORM_GSTIN not configured"` with HTTP 200 and no Sentry event. While the GSTIN is unset the daily ops digest lists these as a note and `/api/health/jobs` does not page; once it is set, a config skip pages. `generate-subscription-invoices` logs the skip but records a completed run. A payment older than 90 days is minted by hand.
 

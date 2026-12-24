@@ -89,7 +89,7 @@ curl -sS -X POST -H "Authorization: Bearer $CRON_SECRET" \
   "$APP_URL/api/cleanup/sweep-stuck-webhook-events?limit=50"
 ```
 
-A good answer is 200 with your row counted in `recovered`. A 207 means rows in `stillFailing`: read `errors`. A 409 means a run holds the lease, so wait. A 503 with a `phase` is maintenance.
+A 200 means only that nothing in the run is still failing. `recovered` is a count without ids, and rows it deferred or gave up on also answer 200, so confirm your own row and its effect in step 4. A 207 means rows in `stillFailing`: read `errors`. A 409 means a run holds the lease, so wait. A 503 with a `phase` is maintenance.
 
 **Confirm a lost capture.** Run `reconcile-payment-status` the same way. It asks Razorpay about `PENDING` payments and confirms real captures through `handlePaymentSuccess`; a late capture is honoured only if the 1:1 slot is still free and not started, the seat still fits, and the sale or enrolment is still open, and is refunded otherwise ([the cases](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-that-arrive-at-the-wrong-moment)). A 207 from this job is not a failure: it means rows were confirmed or need a look. A 500 means `errors`. Read three lists in its answer:
 
@@ -115,7 +115,7 @@ The row reads `isProcessed = true` with an empty `error`. Then check the effect:
 
 ## During an outage, and how long rows last
 
-The Razorpay route answers 503 while the database is unreachable, so Razorpay retries with backoff for 24 hours. After that only the sweep and the reconcilers can recover the event.
+The Razorpay route answers 503 while the database is unreachable, so Razorpay retries with backoff for 24 hours. The sweep reads only stored events, and an event refused with 503 every time was never stored. For that one, wait for the reconciler that owns the money (it asks Razorpay), or resend the event from the Razorpay dashboard once the database is back.
 
 Resending from the Razorpay dashboard is safe while our row exists: the receiver dedupes on `eventId`, which Razorpay keeps across resends. A processed or terminal row ignores the resend, so requeue a terminal one instead. `archive-webhook-events` deletes processed and failed rows one calendar year after receipt (processing logs are kept a year under the DPDP Rules 2025), and finished `WebhookOutbox` rows after 30 days. After that the event can only be rebuilt from the gateway, and a resend is processed afresh, protected only by the handlers' own idempotency.
 

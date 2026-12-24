@@ -140,7 +140,7 @@ ORDER BY "capturedAt" LIMIT 25;
 
 **Fix.** `sweep-orphaned-topup-captures` (every 15 minutes) re-runs the idempotent `confirmTopUp` for captures 5 minutes to 30 days old. It credits only a payment Razorpay recorded on the row's order, at the row's amount. Run it by hand to skip the wait.
 
-- **It answers 200** with the row in `recredited`: done.
+- **It answers 200**: `recredited` is a count and may be another top-up. Read your row again; it is done when the row is `CONFIRMED` and the wallet balance rose by the amount.
 - **A 207** means a top-up is still not credited, or does not match: read `errors`. A late capture whose card refund could not be sent is listed there.
 - **Mismatched order or amount** (named in the sweep's alert): it is never credited. Check the payment in the Razorpay dashboard, refund the captured amount to the card there, and record the refund in the support case. The next sweep reads the payment as refunded, sets `captureRefundedAt` and the row leaves the Backlog.
 - **Older than 30 days** the sweep no longer reads the row, so a refund made later is not seen and it stays listed. Stop and ask.

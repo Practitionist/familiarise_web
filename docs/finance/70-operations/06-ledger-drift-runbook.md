@@ -52,7 +52,7 @@ flowchart TB
 | Usage counters        | `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT`, `CREDIT_POOL_CONSUMED_DRIFT`, `OVERAGE_COUNT_DRIFT`, `OVERAGE_CHARGESTATUS_INTEGRITY`, `OVERAGE_SETTLEMENT_MISMATCH`, `ACTIVE_SEAT_COUNT_DRIFT` | The journal is sound; a counter or a status moved without its companion write. A charged then refunded overage waiting for its credit note explains `OVERAGE_COUNT_DRIFT`                                                                                                                                         |
 | Tax and age           | `ORG_INVOICE_GST_MISMATCH`, `PENDING_TRUST_PARK_STALE`, `CLAWBACK_RECEIVABLE_STALE`                                                                                                     | Detect only. A stale park needs the sponsor verified or the invoice paid. A stale clawback is recovered from later payouts, or recorded or written off through the debt doors ([organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md#repayment-and-write-off)). Age releases nothing |
 
-If `details.unit` is set, the `*Paise` fields hold counts, not money.
+Read `details.unit` before the `*Paise` fields. `paise` is money. Any other value (`engagements`, `events`, `seats`, `transactions`) means those fields hold counts.
 
 ## Step 3: correct
 

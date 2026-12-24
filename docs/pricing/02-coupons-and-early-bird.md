@@ -43,7 +43,7 @@ A seller code works out the net price first, and that net price is the base of e
 | The seller's own link (10 %)          |       ₹80.00 |        ₹720.00 |              ₹33.42 |                ₹46.58 |
 | The marketplace (20 %)                |      ₹160.00 |        ₹640.00 |              ₹33.42 |               ₹126.58 |
 
-The sale cannot turn negative while the fee rate exceeds the gateway rate, because both scale with the net price; a fee-waived sale loses the gateway cost with or without a code. The approved rates are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register).
+The gateway charges on the total with GST and the fee is taken on the net price, so on a registered platform the fee rate must exceed the gateway rate times 1.18: 3.54 % becomes about 4.18 % of the net. A 4 % fee on a ₹1,000.00 net sale is ₹40.00 against ₹41.78 of gateway cost. Above that rate no discount turns a sale negative, because both scale with the net price; a fee-waived sale loses the gateway cost with or without a code. The approved rates are kept in Notion (Familiarise / Finance and Pricing / Finance Lever Register).
 
 **Look again when** bookings get seller codes.
 
