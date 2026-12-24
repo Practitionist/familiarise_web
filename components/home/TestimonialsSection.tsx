@@ -25,11 +25,8 @@ function TestimonialCard({
         className,
       )}
     >
-      <p
-        role="img"
-        aria-label={`${review.rating} out of 5 stars`}
-        className="flex gap-1"
-      >
+      <p className="flex gap-1">
+        <span className="sr-only">{review.rating} out of 5 stars</span>
         {[1, 2, 3, 4, 5].map((n) => (
           <Star
             key={n}
@@ -41,8 +38,8 @@ function TestimonialCard({
           />
         ))}
       </p>
-      <blockquote className="line-clamp-6 flex-1 font-headline text-[clamp(1.1875rem,1.5vw,2.25rem)] leading-snug">
-        “{review.reviewDescription?.trim()}”
+      <blockquote className="flex-1 font-headline text-[clamp(1.1875rem,1.5vw,2.25rem)] leading-snug">
+        <p className="line-clamp-6">“{review.reviewDescription?.trim()}”</p>
       </blockquote>
       <figcaption className="flex items-center gap-3 md:text-[clamp(1.0625rem,1vw,1.4375rem)]">
         <span
@@ -114,6 +111,7 @@ export function TestimonialsSection({
           label="reviews"
           title={title}
           aside={note}
+          focusRows
           rows={
             half
               ? [

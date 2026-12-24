@@ -181,7 +181,7 @@ function AdvancedFiltersImpl({
       <div>
         <Label className={FIELD_LABEL}>Price</Label>
         <Select value={currentPriceRange} onValueChange={handlePriceChange}>
-          <SelectTrigger className={FIELD_TRIGGER}>
+          <SelectTrigger aria-label="Price" className={FIELD_TRIGGER}>
             <SelectValue placeholder="Any price" />
           </SelectTrigger>
           <SelectContent className="z-[1200]">
@@ -208,7 +208,7 @@ function AdvancedFiltersImpl({
             onFiltersChange({ language: v === "all" ? undefined : v })
           }
         >
-          <SelectTrigger className={FIELD_TRIGGER}>
+          <SelectTrigger aria-label="Language" className={FIELD_TRIGGER}>
             <SelectValue placeholder="All languages" />
           </SelectTrigger>
           <SelectContent className="z-[1200]">
@@ -225,7 +225,7 @@ function AdvancedFiltersImpl({
       <div>
         <Label className={FIELD_LABEL}>Level</Label>
         <Select value={selectedLevel} onValueChange={onLevelChange}>
-          <SelectTrigger className={FIELD_TRIGGER}>
+          <SelectTrigger aria-label="Level" className={FIELD_TRIGGER}>
             <SelectValue placeholder="All levels" />
           </SelectTrigger>
           <SelectContent className="z-[1200]">

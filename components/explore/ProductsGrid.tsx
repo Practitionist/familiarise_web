@@ -175,7 +175,7 @@ export async function ProductsGrid({
                     <summary
                       className={`flex min-h-11 cursor-pointer list-none items-center gap-2.5 font-bold [&::-webkit-details-marker]:hidden ${FOCUS}`}
                     >
-                      What’s inside
+                      <span>What’s inside</span>
                       <span aria-hidden="true" className="text-xl">
                         <span className="group-open/more:hidden">+</span>
                         <span className="hidden group-open/more:inline">−</span>

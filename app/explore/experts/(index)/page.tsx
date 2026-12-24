@@ -43,6 +43,34 @@ export const metadata: Metadata = {
   alternates: { canonical: "/explore/experts" },
 };
 
+/** Stands in for the list until the browser has read the address. */
+function ListLoading({
+  stats,
+  featuredExperts,
+}: Readonly<{
+  stats: ReturnType<typeof buildExpertHeroStats>;
+  featuredExperts: Awaited<ReturnType<typeof getCuratedExperts>>;
+}>) {
+  return (
+    <>
+      <ExpertsHead stats={stats}>
+        <div className="h-[3.75rem] rounded-xl border-2 border-page-line" />
+      </ExpertsHead>
+      {featuredExperts.length > 0 && (
+        <FeaturedExperts experts={featuredExperts} />
+      )}
+      <div className={cn(WRAP, "space-y-4 py-9")} aria-busy="true">
+        {["first", "second", "third", "fourth"].map((row) => (
+          <div
+            key={row}
+            className="h-44 animate-pulse rounded-[20px] bg-zinc-100 motion-reduce:animate-none"
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 export default async function ExploreExperts() {
   // These used to degrade to empty rows on a transient timeout. This route is ISR,
   // so that empty page would be cached and served to everyone until the window
@@ -68,20 +96,10 @@ export default async function ExploreExperts() {
       {/* The list reads the address, so it renders in the browser; the fallback keeps the top of the page in the HTML. */}
       <Suspense
         fallback={
-          <>
-            <ExpertsHead stats={stats}>
-              <div className="h-[3.75rem] rounded-xl border-2 border-page-line" />
-            </ExpertsHead>
-            {shelves && <FeaturedExperts experts={featuredExperts} />}
-            <div className={cn(WRAP, "space-y-4 py-9")} aria-busy="true">
-              {Array.from({ length: 4 }, (_, i) => (
-                <div
-                  key={i}
-                  className="h-44 animate-pulse rounded-[20px] bg-zinc-100 motion-reduce:animate-none"
-                />
-              ))}
-            </div>
-          </>
+          <ListLoading
+            stats={stats}
+            featuredExperts={shelves ? featuredExperts : []}
+          />
         }
       >
         <ExpertsInteractiveContent

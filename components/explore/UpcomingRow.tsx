@@ -11,11 +11,11 @@ const DAY = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
 });
 const MONTH = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short",
   month: "short",
   timeZone: "Asia/Kolkata",
 });
 const TIME = new Intl.DateTimeFormat("en-IN", {
-  weekday: "short",
   hour: "numeric",
   minute: "2-digit",
   timeZone: "Asia/Kolkata",
@@ -43,11 +43,11 @@ export function UpcomingRow({
     <li className="border-b-[1.5px] border-page-line">
       <Link
         href={program.href}
-        className="group grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-4 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep md:grid-cols-[6rem_minmax(0,1.8fr)_minmax(0,1fr)_8.5rem] md:gap-x-5 xl:grid-cols-[6rem_minmax(0,1.9fr)_minmax(0,1.2fr)_minmax(0,.9fr)_minmax(0,1fr)_8rem]"
+        className="group grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-4 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep md:grid-cols-[7rem_minmax(0,1.8fr)_minmax(0,1fr)_8.5rem] md:gap-x-5 xl:grid-cols-[7rem_minmax(0,1.9fr)_minmax(0,1.2fr)_minmax(0,.9fr)_minmax(0,1fr)_8rem]"
       >
         <time
           dateTime={program.startsAt}
-          className="row-span-5 self-start leading-tight md:row-span-3 md:self-center xl:row-span-1"
+          className="row-span-5 self-start whitespace-nowrap leading-tight md:row-span-3 md:self-center xl:row-span-1"
         >
           <span className="block font-headline text-4xl font-extrabold tracking-[-0.05em] text-page-deep md:text-5xl">
             {DAY.format(starts)}

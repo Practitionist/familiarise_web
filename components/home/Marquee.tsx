@@ -17,14 +17,21 @@ function MarqueeTrack({
   reverse,
   paused,
   seconds,
+  focusLabel,
 }: Readonly<{
   children: ReactNode;
   reverse: boolean;
   paused: boolean;
   seconds: number;
+  focusLabel?: string;
 }>) {
   return (
     <div
+      {...(focusLabel && {
+        role: "group",
+        "aria-label": focusLabel,
+        tabIndex: 0,
+      })}
       className={cn(
         "flex w-max py-2.5 focus-within:[animation-play-state:paused] hover:[animation-play-state:paused] motion-reduce:w-auto",
         reverse ? "animate-marquee-reverse" : "animate-marquee",
@@ -64,6 +71,7 @@ export function Marquee({
   aside,
   rows,
   label,
+  focusRows = false,
 }: Readonly<{
   id: string;
   title: ReactNode;
@@ -72,6 +80,8 @@ export function Marquee({
   rows: readonly MarqueeRow[];
   /** What moves, for the button's name: "experts". */
   label: string;
+  /** For cards with nothing to focus: the row takes focus, so a keyboard can scroll it when movement is off. */
+  focusRows?: boolean;
 }>) {
   const [paused, setPaused] = useState(false);
   const action = paused ? "Play movement" : "Pause movement";
@@ -108,6 +118,7 @@ export function Marquee({
               reverse={row.reverse ?? false}
               paused={paused}
               seconds={row.seconds}
+              focusLabel={focusRows ? `Row of ${label}` : undefined}
             >
               {row.items}
             </MarqueeTrack>

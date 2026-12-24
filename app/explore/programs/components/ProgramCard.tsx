@@ -139,6 +139,8 @@ const CHIP =
 
 /** The list reads carry topic names, which the shared plan type does not declare. */
 const topicNames = z.array(z.object({ name: z.string() })).catch([]);
+const topicsOf = (program: Program) =>
+  topicNames.parse("topics" in program ? program.topics : []);
 
 const DATE = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
@@ -171,7 +173,7 @@ function Picture({
 }>) {
   return (
     <div className={cn("relative overflow-hidden bg-page-deep", className)}>
-      {hasPicture(program) && (
+      {hasPicture(program) ? (
         <Image
           src={program.imageUrl}
           alt=""
@@ -179,6 +181,15 @@ function Picture({
           className="object-cover"
           sizes={sizes}
         />
+      ) : (
+        kind && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-4 bottom-3 line-clamp-2 font-headline text-[clamp(1.5rem,2vw,2.5rem)] font-extrabold leading-[1.05] tracking-[-0.04em] text-page-soft"
+          >
+            {topicsOf(program)[0]?.name}
+          </span>
+        )
       )}
       {kind && (
         <span className="absolute left-3 top-3 rounded-full bg-white px-3 py-0.5 text-[0.8125rem] font-bold text-page-deep">
@@ -370,7 +381,7 @@ function ResultCard({
   const level = [LEVEL_LABEL[program.level], program.language]
     .filter(Boolean)
     .join(" · ");
-  const topics = topicNames.parse("topics" in program ? program.topics : []);
+  const topics = topicsOf(program);
   const startLine = isClassProgram(program)
     ? classStartLine(program, next)
     : next && classStartLine(program, next);

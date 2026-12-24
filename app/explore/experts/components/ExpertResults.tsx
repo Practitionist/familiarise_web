@@ -133,7 +133,7 @@ function ExpertResultsImpl({
               </div>
             );
           })
-        : experts.map(row)}
+        : experts.map((expert, index) => row(expert, index))}
 
       {experts.length === 0 && (
         <EmptyState chips={chips} onClearAll={onClearAll} />

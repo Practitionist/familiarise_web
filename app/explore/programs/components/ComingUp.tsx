@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import Link from "next/link";
 
 import { UpcomingRow } from "@/components/explore/UpcomingRow";
@@ -33,13 +33,32 @@ export function byWeek(programs: UpcomingProgram[]) {
   return [...weeks];
 }
 
+/** A phone shows the first three of a week, then the rest on request. */
 function Rows({ programs }: Readonly<{ programs: UpcomingProgram[] }>) {
+  const [all, setAll] = useState(false);
+  const hidden = programs.length - 3;
   return (
-    <ul>
-      {programs.map((program) => (
-        <UpcomingRow key={program.id} program={program} picture />
-      ))}
-    </ul>
+    <>
+      <ul
+        className={cn(
+          !all && "[&>li:nth-child(n+4)]:hidden md:[&>li:nth-child(n+4)]:block",
+        )}
+      >
+        {programs.map((program) => (
+          <UpcomingRow key={program.id} program={program} picture />
+        ))}
+      </ul>
+      {hidden > 0 && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((now) => !now)}
+          className={cn(TEXT_LINK, "mt-2 md:hidden")}
+        >
+          {all ? "Show fewer" : `Show ${hidden} more this week`}
+        </button>
+      )}
+    </>
   );
 }
 

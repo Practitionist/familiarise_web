@@ -73,6 +73,7 @@ function SearchBarImpl({
   return (
     <form
       role="search"
+      aria-label={label}
       onSubmit={submit}
       className={cn("flex gap-2.5", className)}
     >
