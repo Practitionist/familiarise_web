@@ -90,7 +90,7 @@ vi.mock("../../../actions/stream/chat/channel.action", () => ({
 }));
 
 import { allocate } from "../../../lib/booking/allocation";
-import { PATCH as patchPlan } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
+import { PATCH as patchPlan } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { learnerCancels } from "./harness-class-series";
 
@@ -166,7 +166,7 @@ async function decide(plan: Plan, status: "APPROVED" | "REJECTED") {
   actAsHost(plan);
   const res = await patchPlan(
     new NextRequest(
-      `http://localhost/api/bookings/subscriptions/${plan.mentorshipId}`,
+      `http://localhost/api/bookings/mentorships/${plan.mentorshipId}`,
       {
         method: "PATCH",
         body: JSON.stringify({ status }),

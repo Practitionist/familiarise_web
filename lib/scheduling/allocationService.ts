@@ -431,7 +431,7 @@ export class AllocationService {
     slots: string[],
   ): Promise<ValidationResponse> {
     return this.postForValidation(
-      `/api/bookings/subscriptions/${mentorshipId}/validate`,
+      `/api/bookings/mentorships/${mentorshipId}/validate`,
       slots,
       "mentorship",
       "Failed to validate mentorship slots",

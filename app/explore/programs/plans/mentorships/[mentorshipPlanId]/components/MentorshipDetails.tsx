@@ -194,7 +194,7 @@ export function MentorshipDetails({
                   </div>
                 ) : (
                   <Button asChild className="w-full h-11">
-                    <Link href={`/checkout/plans/subscription/${plan.id}`}>
+                    <Link href={`/checkout/plans/mentorship/${plan.id}`}>
                       Start mentorship
                     </Link>
                   </Button>

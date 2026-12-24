@@ -75,7 +75,7 @@ const SEGMENTS = [
     found: PUBLIC_PLAN,
   },
   {
-    dir: "app/explore/programs/plans/subscriptions/[mentorshipPlanId]",
+    dir: "app/explore/programs/plans/mentorships/[mentorshipPlanId]",
     param: "mentorshipPlanId",
     found: PUBLIC_PLAN,
   },

@@ -61,7 +61,7 @@ vi.mock("../../../lib/stream/access-revocation", async () =>
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchMentorship } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { resolveGoHref } from "../../../lib/dashboard/go";
 

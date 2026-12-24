@@ -517,7 +517,7 @@ export default function MentorshipPricingToggle({
                     className="w-full bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-11 text-sm transition-all duration-200"
                   >
                     <Link
-                      href={`/explore/programs/plans/subscriptions/${selectedPlanDetails.id}`}
+                      href={`/explore/programs/plans/mentorships/${selectedPlanDetails.id}`}
                     >
                       <BookOpen className="w-4 h-4 mr-2" />
                       Open details

@@ -66,7 +66,7 @@ async function renewalStartFor(
 }
 
 /**
- * GET /api/plans/subscriptions/[mentorshipPlanId]/feasibility
+ * GET /api/plans/mentorships/[mentorshipPlanId]/feasibility
  *
  * What a buyer is told at checkout about the expert's room for this plan over
  * its first weeks, counting today's bookings and other sold plans' unplaced

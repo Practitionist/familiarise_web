@@ -88,7 +88,7 @@ function serve(payments: unknown[]) {
   global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     requests.push(url);
-    const body = url.startsWith("/api/admin/subscriptions")
+    const body = url.startsWith("/api/admin/mentorships")
       ? {
           mentorships: [],
           stats: { activeCount: 0, expiringCount: 0, expiredCount: 0 },
@@ -283,7 +283,7 @@ describe("the Mentorships tab", () => {
     );
     expect(screen.getByRole("tab", { name: "Payments" })).toBeInTheDocument();
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(requests[0].startsWith("/api/admin/subscriptions?")).toBe(true);
+    expect(requests[0].startsWith("/api/admin/mentorships?")).toBe(true);
     expect(paramsOf(requests[0])).toEqual({
       status: "active",
       limit: "20",
@@ -303,7 +303,7 @@ describe("the Mentorships tab", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByText("Mentorships")).toBeNull();
     expect(
-      requests.some((url) => url.startsWith("/api/admin/subscriptions")),
+      requests.some((url) => url.startsWith("/api/admin/mentorships")),
     ).toBe(false);
   });
 });

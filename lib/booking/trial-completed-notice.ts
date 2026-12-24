@@ -25,7 +25,7 @@ export interface TrialCompletedParties {
 
 /** The plan the trial was for, where the learner continues with the expert. */
 export function trialContinueUrl(mentorshipPlanId: string): string {
-  return `${getAppUrl()}/checkout/plans/subscription/${encodeURIComponent(mentorshipPlanId)}`;
+  return `${getAppUrl()}/checkout/plans/mentorship/${encodeURIComponent(mentorshipPlanId)}`;
 }
 
 /** The learner's "Continue with {expert}" email; none when the trial has no learner. */

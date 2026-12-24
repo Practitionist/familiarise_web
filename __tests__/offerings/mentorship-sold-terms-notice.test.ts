@@ -43,6 +43,6 @@ it("asks the plan GET for the live-client count when loading a mentorship", () =
     "utf8",
   );
   expect(loader).toContain(
-    "`/api/plans/subscriptions/${id}?include=activeClients`",
+    "`/api/plans/mentorships/${id}?include=activeClients`",
   );
 });

@@ -69,7 +69,7 @@ vi.mock(
   () => ({ ConsultationDetails: () => null }),
 );
 vi.mock(
-  "../../app/explore/programs/plans/subscriptions/[mentorshipPlanId]/components/MentorshipDetails",
+  "../../app/explore/programs/plans/mentorships/[mentorshipPlanId]/components/MentorshipDetails",
   () => ({ MentorshipDetails: () => null }),
 );
 vi.mock(
@@ -119,7 +119,7 @@ const PAGES = [
     name: "mentorship",
     load: () =>
       asPage(
-        import("../../app/explore/programs/plans/subscriptions/[mentorshipPlanId]/page"),
+        import("../../app/explore/programs/plans/mentorships/[mentorshipPlanId]/page"),
       ),
     fetcher: mockGetMentorshipPlanDetail,
     params: { mentorshipPlanId: "plan-1" },

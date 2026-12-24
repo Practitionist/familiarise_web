@@ -43,8 +43,8 @@ vi.mock("../../../lib/novu/service", async () =>
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchConsultationList } from "../../../app/api/bookings/consultations/route";
-import { PATCH as patchMentorship } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
-import { PATCH as patchMentorshipList } from "../../../app/api/bookings/subscriptions/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
+import { PATCH as patchMentorshipList } from "../../../app/api/bookings/mentorships/route";
 import {
   countOpenRequestsForCap,
   countRequestsToAnswer,

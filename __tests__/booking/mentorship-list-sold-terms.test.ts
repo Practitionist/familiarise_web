@@ -29,7 +29,7 @@ vi.mock("../../lib/auth-helpers", async () => ({
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
-import { GET } from "@/app/api/bookings/subscriptions/route";
+import { GET } from "@/app/api/bookings/mentorships/route";
 
 const plan = {
   id: "plan-1",
@@ -60,7 +60,7 @@ it("returns the frozen cadence and length for sold plans, the plan's for older r
     },
   ]);
   const res = await GET(
-    new NextRequest("http://localhost/api/bookings/subscriptions"),
+    new NextRequest("http://localhost/api/bookings/mentorships"),
   );
   expect(res.status).toBe(200);
   const { data } = await res.json();

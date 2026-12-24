@@ -78,7 +78,7 @@ import {
 import {
   GET as mentorshipGet,
   PATCH as mentorshipPatch,
-} from "@/app/api/plans/subscriptions/[mentorshipPlanId]/route";
+} from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
 import { PATCH as webinarPatch } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import { PATCH as classPatch } from "@/app/api/plans/classes/[classPlanId]/route";
 

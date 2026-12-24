@@ -46,7 +46,7 @@ vi.mock("../../../lib/novu/service", async () =>
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchMentorship } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 
 const patch = (url: string) =>
   new NextRequest(url, {
@@ -99,7 +99,7 @@ describe.each(["consultation", "mentorship"] as const)(
             )
           : await patchMentorship(
               patch(
-                `http://localhost/api/bookings/subscriptions/${booking.mentorshipId}`,
+                `http://localhost/api/bookings/mentorships/${booking.mentorshipId}`,
               ),
               {
                 params: Promise.resolve({

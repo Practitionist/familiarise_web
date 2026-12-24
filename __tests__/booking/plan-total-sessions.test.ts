@@ -25,8 +25,8 @@ describe("planTotalSessions", () => {
   });
 
   it.each([
-    "app/api/plans/subscriptions/route.ts",
-    "app/api/plans/subscriptions/[mentorshipPlanId]/route.ts",
+    "app/api/plans/mentorships/route.ts",
+    "app/api/plans/mentorships/[mentorshipPlanId]/route.ts",
   ])("%s derives a 1:1 plan's totals from its weeks", (file) => {
     const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
     expect(source).toContain("mentorshipPlanTotals(");

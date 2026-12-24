@@ -118,7 +118,7 @@ vi.mock("../../../lib/payments/pricing/derive-checkout-amount", async () => {
 });
 
 import { POST as requestTrial } from "../../../app/api/trials/route";
-import { PATCH as patchMentorship } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
 import { mintApprovalPaymentAfterCommit } from "../../../lib/booking/approve-request";
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -633,7 +633,7 @@ describe("an approval refused for an unverified expert", () => {
 
     const res = await patchMentorship(
       new NextRequest(
-        `https://x.test/api/bookings/subscriptions/${request.mentorshipId}`,
+        `https://x.test/api/bookings/mentorships/${request.mentorshipId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },

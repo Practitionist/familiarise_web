@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Query contract for the two request lists (`/api/bookings/consultations`,
- * `/api/bookings/subscriptions`). #1704 — bare `parseInt` let `?page=abc`
+ * `/api/bookings/mentorships`). #1704 — bare `parseInt` let `?page=abc`
  * reach Prisma as NaN (a 500) and the status/sort params were cast, not
  * checked. The clamp matches `listAppointmentsScoped` (1..100, default 10).
  */

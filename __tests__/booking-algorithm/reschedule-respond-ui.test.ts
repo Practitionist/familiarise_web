@@ -127,7 +127,7 @@ describe("#1163 — the expert inbox answers proposals", () => {
     expect(inbox).toContain(
       "declineRequest({ id: row.id, type: requestType(row) })",
     );
-    expect(requestDecision).toContain("/api/bookings/subscriptions/");
+    expect(requestDecision).toContain("/api/bookings/mentorships/");
     expect(requestDecision).toContain('JSON.stringify({ status: "REJECTED" })');
     expect(inbox).toContain("decline.isPending");
     expect(inbox).toContain("AlertDialog");

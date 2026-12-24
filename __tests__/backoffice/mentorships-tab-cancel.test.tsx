@@ -144,7 +144,7 @@ describe("Mentorships tab operator cancel", () => {
   it("marks a mentorship with no booking cancelled through the audited admin door", async () => {
     serve(null);
     const { url, body } = await cancelWithReason("Cancel mentorship");
-    expect(url).toBe("/api/admin/subscriptions");
+    expect(url).toBe("/api/admin/mentorships");
     expect(body).toEqual({
       mentorshipId: "sub-1",
       action: "CANCEL",

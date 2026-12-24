@@ -201,7 +201,7 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/appointments/*/documents",
   "/api/appointments/*/feedback",
   "/api/bookings/consultations",
-  "/api/bookings/subscriptions",
+  "/api/bookings/mentorships",
   "/api/bookings/webinars",
   "/api/bookings/classes",
   "/api/bookings/*/allocate",

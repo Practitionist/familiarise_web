@@ -111,7 +111,7 @@ describe("booking expert projection (behavioural)", () => {
       mentorshipPlan: { expertProfile: { id: "cp" } },
     });
     const { GET } =
-      await import("../../app/api/bookings/subscriptions/[mentorshipId]/route");
+      await import("../../app/api/bookings/mentorships/[mentorshipId]/route");
     const res = await GET(new NextRequest("http://x/"), {
       params: Promise.resolve({ mentorshipId: ID }),
     });
@@ -152,13 +152,13 @@ describe("booking expert projection (source)", () => {
       "PARTY_PROFILE_SELECT",
     ],
     [
-      "app/api/bookings/subscriptions/[mentorshipId]/route.ts",
+      "app/api/bookings/mentorships/[mentorshipId]/route.ts",
       "PARTY_PROFILE_SELECT",
     ],
     ["app/api/bookings/consultations/route.ts", "PROFILE_WITH_USER_SELECT"],
     ["app/api/bookings/consultations/route.ts", "PARTY_PROFILE_SELECT"],
-    ["app/api/bookings/subscriptions/route.ts", "PROFILE_WITH_USER_SELECT"],
-    ["app/api/bookings/subscriptions/route.ts", "PARTY_PROFILE_SELECT"],
+    ["app/api/bookings/mentorships/route.ts", "PROFILE_WITH_USER_SELECT"],
+    ["app/api/bookings/mentorships/route.ts", "PARTY_PROFILE_SELECT"],
     ["app/api/bookings/classes/[classId]/route.ts", "PROFILE_WITH_USER_SELECT"],
     [
       "app/api/bookings/webinars/[webinarId]/route.ts",

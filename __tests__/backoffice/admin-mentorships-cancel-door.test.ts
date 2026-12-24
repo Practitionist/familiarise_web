@@ -69,11 +69,11 @@ const cancel = () =>
 
 // Loaded after the door list above exists: the route registers its door on import.
 beforeAll(async () => {
-  await import("@/app/api/admin/subscriptions/route");
+  await import("@/app/api/admin/mentorships/route");
 });
 beforeEach(() => vi.clearAllMocks());
 
-describe("POST /api/admin/subscriptions CANCEL", () => {
+describe("POST /api/admin/mentorships CANCEL", () => {
   it("refuses a mentorship that has a booking and writes nothing", async () => {
     m.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",

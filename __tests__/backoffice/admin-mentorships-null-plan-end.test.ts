@@ -34,7 +34,7 @@ vi.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { GET } from "@/app/api/admin/subscriptions/route";
+import { GET } from "@/app/api/admin/mentorships/route";
 
 const NOW = new Date("2026-10-29T12:00:00.000Z");
 const DAY = 24 * 3_600_000;
@@ -68,16 +68,14 @@ afterEach(() => vi.useRealTimers());
 
 const call = (status: string) =>
   GET(
-    new NextRequest(
-      `http://localhost/api/admin/subscriptions?status=${status}`,
-    ),
+    new NextRequest(`http://localhost/api/admin/mentorships?status=${status}`),
   );
 
 const nullArmIds = (where: {
   appointment: { mentorship: { OR: { id?: { in: string[] } }[] } };
 }) => where.appointment.mentorship.OR.find((arm) => arm.id)?.id?.in;
 
-describe("GET /api/admin/subscriptions — rows without a stored plan end", () => {
+describe("GET /api/admin/mentorships — rows without a stored plan end", () => {
   it.each([
     ["expired", ["sub-ended"]],
     ["expiring_soon", ["sub-soon"]],

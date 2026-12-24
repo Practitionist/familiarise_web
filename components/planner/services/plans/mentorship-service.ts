@@ -45,7 +45,7 @@ export class MentorshipService {
       }
 
       const response = await fetch(
-        `/api/bookings/subscriptions/check-duplicate-title?${params}`,
+        `/api/bookings/mentorships/check-duplicate-title?${params}`,
       );
       if (!response.ok) {
         const errorData = await response.json();
@@ -72,7 +72,7 @@ export class MentorshipService {
   ): Promise<MentorshipPlanEvent[]> {
     try {
       const response = await fetch(
-        `/api/plans/subscriptions?consultantId=${consultantId}`,
+        `/api/plans/mentorships?consultantId=${consultantId}`,
       );
 
       if (!response.ok) {
@@ -109,8 +109,8 @@ export class MentorshipService {
 
       const isUpdate = !!planData.mentorshipPlan.id;
       const endpoint = isUpdate
-        ? `/api/plans/subscriptions/${planData.mentorshipPlan.id}`
-        : "/api/plans/subscriptions";
+        ? `/api/plans/mentorships/${planData.mentorshipPlan.id}`
+        : "/api/plans/mentorships";
       const method = isUpdate ? "PUT" : "POST";
 
       // Build request body - keep null values to allow clearing fields
@@ -177,7 +177,7 @@ export class MentorshipService {
    */
   static async deleteMentorshipPlan(planId: string): Promise<boolean> {
     try {
-      const response = await fetch(`/api/plans/subscriptions/${planId}`, {
+      const response = await fetch(`/api/plans/mentorships/${planId}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
       });

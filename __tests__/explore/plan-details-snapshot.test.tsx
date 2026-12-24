@@ -123,7 +123,7 @@ it("links a mentorship plan to the mentorships page", () => {
   renderSnapshot({ activeServiceTab: "mentorship" });
   expect(detailsLink()).toHaveAttribute(
     "href",
-    "/explore/programs/plans/subscriptions/m1",
+    "/explore/programs/plans/mentorships/m1",
   );
 });
 
@@ -167,5 +167,5 @@ it("lists the plan's own inclusions and its roadmap", () => {
   expect(screen.queryByText("Module 5")).toBeNull();
   expect(
     screen.getByRole("link", { name: "+1 more on the plan page" }),
-  ).toHaveAttribute("href", "/explore/programs/plans/subscriptions/m1");
+  ).toHaveAttribute("href", "/explore/programs/plans/mentorships/m1");
 });

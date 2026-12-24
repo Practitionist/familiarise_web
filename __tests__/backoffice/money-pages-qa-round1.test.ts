@@ -138,7 +138,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { GET as earningsGet } from "../../app/api/admin/earnings/route";
-import { GET as mentorshipsGet } from "../../app/api/admin/subscriptions/route";
+import { GET as mentorshipsGet } from "../../app/api/admin/mentorships/route";
 import { GET as invoicesGet } from "../../app/api/admin/invoices/route";
 import PaymentsParent from "../../app/dashboard/(backoffice)/[tree]/payments/page";
 import DisputesParent from "../../app/dashboard/(backoffice)/[tree]/disputes/page";
@@ -162,7 +162,7 @@ it("pages 160 earnings that share 40 creation times without a repeat or a gap", 
 describe("an unknown status filter is a 400", () => {
   it.each([
     ["earnings", earningsGet, "/api/admin/earnings?status=BOGUS"],
-    ["mentorships", mentorshipsGet, "/api/admin/subscriptions?status=BOGUS"],
+    ["mentorships", mentorshipsGet, "/api/admin/mentorships?status=BOGUS"],
     ["org invoices", invoicesGet, "/api/admin/invoices?status=BOGUS"],
     [
       "consumer invoices",
@@ -175,7 +175,7 @@ describe("an unknown status filter is a 400", () => {
 
   it.each([
     ["earnings", earningsGet, "/api/admin/earnings?status=HELD"],
-    ["mentorships", mentorshipsGet, "/api/admin/subscriptions?status=expired"],
+    ["mentorships", mentorshipsGet, "/api/admin/mentorships?status=expired"],
     ["org invoices", invoicesGet, "/api/admin/invoices?status=OVERDUE"],
     [
       "org invoices, every status",

@@ -106,7 +106,7 @@ export function useMentorshipCheckout(
     staleTime: 60_000,
     retry: false,
     queryFn: async (): Promise<MentorshipResponse> => {
-      const response = await fetch(`/api/plans/subscriptions/${planId}`);
+      const response = await fetch(`/api/plans/mentorships/${planId}`);
       if (!response.ok) {
         throw planLoadError(response.status);
       }
@@ -165,7 +165,7 @@ export function useMentorshipCheckout(
       const params = query.toString();
       const qs = params ? `?${params}` : "";
       const response = await fetch(
-        `/api/plans/subscriptions/${planId}/feasibility${qs}`,
+        `/api/plans/mentorships/${planId}/feasibility${qs}`,
       );
       if (!response.ok) return null;
       return planFeasibilitySchema.parse(await response.json());

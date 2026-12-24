@@ -465,7 +465,7 @@ function lowSessionMentorships(eventsData: TLearnerEventsResponse) {
             : `All sessions completed in ${title}`,
         body: `Continue working with ${consultantName} by renewing your mentorship.`,
         ctaLabel: "Renew mentorship",
-        ctaHref: `/checkout/plans/subscription/${planId}?renewsMentorshipId=${sub.id}`,
+        ctaHref: `/checkout/plans/mentorship/${planId}?renewsMentorshipId=${sub.id}`,
       },
     ];
   });

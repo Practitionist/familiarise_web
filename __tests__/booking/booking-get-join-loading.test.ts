@@ -49,7 +49,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET as classDetail } from "@/app/api/bookings/classes/[classId]/route";
 import { GET as webinarDetail } from "@/app/api/bookings/webinars/[webinarId]/route";
-import { GET as mentorshipDetail } from "@/app/api/bookings/subscriptions/[mentorshipId]/route";
+import { GET as mentorshipDetail } from "@/app/api/bookings/mentorships/[mentorshipId]/route";
 import { GET as appointmentDetail } from "@/app/api/scheduling/appointments/[appointmentId]/route";
 import { GET as classList } from "@/app/api/bookings/classes/route";
 import { GET as webinarList } from "@/app/api/bookings/webinars/route";

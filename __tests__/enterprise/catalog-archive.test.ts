@@ -102,7 +102,7 @@ describe("archived plans leave public discovery", () => {
     // everyone but the owner's planner), never the event-plan filter.
     for (const rel of [
       "app/api/plans/consultations/route.ts",
-      "app/api/plans/subscriptions/route.ts",
+      "app/api/plans/mentorships/route.ts",
     ]) {
       const src = read(rel);
       expect(src).toContain("readOneOnOnePlanList(");

@@ -26,7 +26,7 @@ const consultationsRoute = read(
   "app/api/bookings/consultations/[consultationId]/route.ts",
 );
 const mentorshipsRoute = read(
-  "app/api/bookings/subscriptions/[mentorshipId]/route.ts",
+  "app/api/bookings/mentorships/[mentorshipId]/route.ts",
 );
 // #1775 C-7 — a paid trial mints at request, not on accept.
 const trialRequestRoute = read("app/api/trials/route.ts");

@@ -115,7 +115,7 @@ vi.mock("@/lib/booking/batch-cards", () => ({
 import WebinarCheckoutPage from "@/app/checkout/plans/webinar/[planId]/page";
 import ClassCheckoutPage from "@/app/checkout/plans/class/[planId]/page";
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
-import MentorshipCheckoutPage from "@/app/checkout/plans/subscription/[planId]/page";
+import MentorshipCheckoutPage from "@/app/checkout/plans/mentorship/[planId]/page";
 import { firstCycleLines } from "@/app/checkout/plans/adapters/first-cycle-lines";
 import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 
@@ -162,7 +162,7 @@ const PLANS: Record<string, unknown> = {
     data: { ...basePlan, classes: [{ id: "c1", appointment: null }] },
   },
   "/api/plans/consultations/plan1": { data: basePlan },
-  "/api/plans/subscriptions/plan1": {
+  "/api/plans/mentorships/plan1": {
     data: { ...basePlan, totalSessions: 8 },
   },
 };
@@ -321,7 +321,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -375,7 +375,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? feasibility.then((zone) => ({
             ok: true,
             status: 200,
@@ -415,7 +415,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? { ok: false, status: 500, json: async () => ({}) }
         : routed(input),
     );
@@ -446,7 +446,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -480,7 +480,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -524,7 +524,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,

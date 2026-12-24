@@ -3,7 +3,7 @@
  */
 
 /**
- * POST /api/plans/subscriptions reads the roadmap (`mentorshipContents`) from
+ * POST /api/plans/mentorships reads the roadmap (`mentorshipContents`) from
  * the request body, which the plan schema does not carry, and creates the plan
  * with each item's hours defaulted to one.
  */
@@ -58,7 +58,7 @@ vi.mock(
 );
 
 import { NextRequest } from "next/server";
-import { POST } from "@/app/api/plans/subscriptions/route";
+import { POST } from "@/app/api/plans/mentorships/route";
 
 /** A plan body the real schema accepts, with a roadmap of two sessions. */
 const PLAN = {
@@ -91,7 +91,7 @@ const PLAN = {
 
 const post = (body: unknown) =>
   POST(
-    new NextRequest("http://localhost/api/plans/subscriptions", {
+    new NextRequest("http://localhost/api/plans/mentorships", {
       method: "POST",
       body: JSON.stringify(body),
     }),
@@ -103,7 +103,7 @@ beforeEach(() => {
   mockCreate.mockResolvedValue({ id: "plan-1" });
 });
 
-describe("POST /api/plans/subscriptions", () => {
+describe("POST /api/plans/mentorships", () => {
   it("creates the plan with the roadmap of the body", async () => {
     const res = await post(PLAN);
 

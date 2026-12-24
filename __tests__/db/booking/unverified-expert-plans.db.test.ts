@@ -45,7 +45,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { GET as listConsultationPlans } from "../../../app/api/plans/consultations/route";
-import { GET as listMentorshipPlans } from "../../../app/api/plans/subscriptions/route";
+import { GET as listMentorshipPlans } from "../../../app/api/plans/mentorships/route";
 import { GET as listWebinarPlans } from "../../../app/api/plans/webinars/route";
 import { GET as listClassPlans } from "../../../app/api/plans/classes/route";
 import { GET as getWebinarPlan } from "../../../app/api/plans/webinars/[webinarPlanId]/route";
@@ -61,7 +61,7 @@ import {
   getProgramCounts,
 } from "../../../lib/data/explore-programs";
 import { GET as checkTrialEligibility } from "../../../app/api/trials/check-eligibility/route";
-import { GET as checkPlanFeasibility } from "../../../app/api/plans/subscriptions/[mentorshipPlanId]/feasibility/route";
+import { GET as checkPlanFeasibility } from "../../../app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route";
 import { listIndexableEventPlanIds } from "../../../lib/data/indexable-plans";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import { stageSeatOpenedNotices } from "../../../lib/booking/event-waitlist";
@@ -157,7 +157,7 @@ describe("an unverified expert's plans", () => {
       await listedIds(listConsultationPlans, "/api/plans/consultations", id),
     ).toEqual([]);
     expect(
-      await listedIds(listMentorshipPlans, "/api/plans/subscriptions", id),
+      await listedIds(listMentorshipPlans, "/api/plans/mentorships", id),
     ).toEqual([]);
     expect(
       await listedIds(
@@ -172,7 +172,7 @@ describe("an unverified expert's plans", () => {
       await listedIds(listConsultationPlans, "/api/plans/consultations", id),
     ).toEqual([plans.consultation.id]);
     expect(
-      await listedIds(listMentorshipPlans, "/api/plans/subscriptions", id),
+      await listedIds(listMentorshipPlans, "/api/plans/mentorships", id),
     ).toEqual([plans.mentorship.id]);
   }, 30_000);
 
@@ -407,7 +407,7 @@ describe("an unverified expert's plans", () => {
     const feasibility = () =>
       checkPlanFeasibility(
         new NextRequest(
-          `https://x.test/api/plans/subscriptions/${mentorship.id}/feasibility`,
+          `https://x.test/api/plans/mentorships/${mentorship.id}/feasibility`,
         ),
         { params: Promise.resolve({ mentorshipPlanId: mentorship.id }) },
       );
@@ -479,7 +479,7 @@ describe("an unverified expert's plans", () => {
     viewAs(null);
     for (const [list, path] of [
       [listConsultationPlans, "/api/plans/consultations"],
-      [listMentorshipPlans, "/api/plans/subscriptions"],
+      [listMentorshipPlans, "/api/plans/mentorships"],
     ] as const) {
       const res = await list(new NextRequest(`https://x.test${path}?page=2`));
       expect(res.headers.get("Cache-Control")).toMatch(/^public, s-maxage=/);

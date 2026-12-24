@@ -16,14 +16,14 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 
 const ROUTES = [
-  "app/api/bookings/subscriptions/[mentorshipId]/route.ts",
+  "app/api/bookings/mentorships/[mentorshipId]/route.ts",
   "app/api/bookings/consultations/[consultationId]/route.ts",
 ];
 
 describe("request detail routes", () => {
   it("export no PUT handler", async () => {
     const mentorship =
-      await import("../../app/api/bookings/subscriptions/[mentorshipId]/route");
+      await import("../../app/api/bookings/mentorships/[mentorshipId]/route");
     const consultation =
       await import("../../app/api/bookings/consultations/[consultationId]/route");
     expect("PUT" in mentorship).toBe(false);

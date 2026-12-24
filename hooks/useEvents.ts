@@ -158,7 +158,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         const [consultationsRes, mentorshipsRes, webinarsRes, classesRes] =
           await Promise.all([
             fetch(`/api/bookings/consultations?${queryParam}`),
-            fetch(`/api/bookings/subscriptions?${queryParam}`),
+            fetch(`/api/bookings/mentorships?${queryParam}`),
             fetch(`/api/bookings/webinars?${queryParam}`),
             fetch(`/api/bookings/classes?${queryParam}`),
           ]);

@@ -46,7 +46,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { GET as consultations } from "@/app/api/bookings/consultations/check-duplicate-title/route";
-import { GET as mentorships } from "@/app/api/bookings/subscriptions/check-duplicate-title/route";
+import { GET as mentorships } from "@/app/api/bookings/mentorships/check-duplicate-title/route";
 import { GET as webinars } from "@/app/api/bookings/webinars/check-duplicate-title/route";
 import { GET as classes } from "@/app/api/bookings/classes/check-duplicate-title/route";
 

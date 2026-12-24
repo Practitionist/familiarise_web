@@ -100,7 +100,7 @@ import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { planEndOf } from "@/lib/booking/entitlement";
 import { planPublishFeasibility } from "@/lib/booking/feasibility";
-import { PUT } from "@/app/api/plans/subscriptions/[mentorshipPlanId]/route";
+import { PUT } from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
 
 const db = prisma as unknown as {
   mentorshipPlan: { findUnique: Mock };
@@ -109,7 +109,7 @@ const db = prisma as unknown as {
 
 const put = (body: unknown) =>
   PUT(
-    new NextRequest("http://localhost/api/plans/subscriptions/plan-1", {
+    new NextRequest("http://localhost/api/plans/mentorships/plan-1", {
       method: "PUT",
       body: JSON.stringify(body),
     }),

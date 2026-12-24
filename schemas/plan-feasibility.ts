@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The buyer-facing feasibility read (`GET /api/plans/subscriptions/[id]/feasibility`). */
+/** The buyer-facing feasibility read (`GET /api/plans/mentorships/[id]/feasibility`). */
 export const planFeasibilitySchema = z.object({
   verdict: z.enum(["impossible", "tight", "ok"]),
   firstWeekPlaceable: z.number().int().nonnegative(),

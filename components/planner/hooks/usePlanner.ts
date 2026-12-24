@@ -69,7 +69,7 @@ function useOfferingWrite<TInput>(
 
 const PLAN_PATH = {
   consultation: "/api/plans/consultations",
-  mentorship: "/api/plans/subscriptions",
+  mentorship: "/api/plans/mentorships",
   webinar: "/api/plans/webinars",
   class: "/api/plans/classes",
 } as const;
@@ -100,7 +100,7 @@ export function useArchiveOffering(
  */
 const DELETE_PATH = {
   consultation: "/api/plans/consultations",
-  mentorship: "/api/plans/subscriptions",
+  mentorship: "/api/plans/mentorships",
   webinar: "/api/bookings/webinars",
   class: "/api/bookings/classes",
 } as const;

@@ -39,7 +39,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { assessExpertFeasibility } from "@/lib/booking/feasibility";
-import { GET } from "@/app/api/plans/subscriptions/[mentorshipPlanId]/feasibility/route";
+import { GET } from "@/app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route";
 
 const db = prisma as unknown as {
   mentorshipPlan: { findUnique: Mock };
@@ -71,7 +71,7 @@ const ownPlan = (
 const read = (qs = "", planId = PLAN_ID) =>
   GET(
     new NextRequest(
-      `http://localhost/api/plans/subscriptions/plan-1/feasibility${qs}`,
+      `http://localhost/api/plans/mentorships/plan-1/feasibility${qs}`,
     ),
     { params: Promise.resolve({ mentorshipPlanId: planId }) },
   );

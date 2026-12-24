@@ -152,7 +152,7 @@ export async function declineRequest(
 ): Promise<void> {
   const endpoint =
     request.type === AppointmentsType.MENTORSHIP
-      ? `/api/bookings/subscriptions/${request.id}`
+      ? `/api/bookings/mentorships/${request.id}`
       : `/api/bookings/consultations/${request.id}`;
   const response = await fetch(endpoint, {
     method: "PATCH",

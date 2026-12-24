@@ -21,7 +21,7 @@ import type { OfferingType } from "./manifest";
 const PLAN_PATH: Record<OfferingType, (id: string) => string> = {
   consultation: (id) => `/api/plans/consultations/${id}`,
   // The author also learns how many live buyers keep their current terms.
-  mentorship: (id) => `/api/plans/subscriptions/${id}?include=activeClients`,
+  mentorship: (id) => `/api/plans/mentorships/${id}?include=activeClients`,
   // The host-only editor reads: the public plan GET is CDN-cached.
   webinar: (id) => `/api/plans/webinars/${id}/editor`,
   class: (id) => `/api/plans/classes/${id}/editor`,

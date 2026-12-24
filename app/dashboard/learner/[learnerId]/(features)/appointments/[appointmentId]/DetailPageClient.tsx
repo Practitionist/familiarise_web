@@ -346,7 +346,7 @@ export function LearnerExtraActions({
       {canRenewMentorship && !showLowSessionRenewalNudge && (
         <Button variant="outline" size="sm" asChild>
           <Link
-            href={`/checkout/plans/subscription/${mentorshipPlanId}?renewsMentorshipId=${mentorshipId}`}
+            href={`/checkout/plans/mentorship/${mentorshipPlanId}?renewsMentorshipId=${mentorshipId}`}
           >
             <RotateCcw className="mr-1.5 h-4 w-4" />
             Renew Mentorship
@@ -452,7 +452,7 @@ function LearnerNotices({
           <span>{renewalNudgeMessage}</span>
           <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
             <Link
-              href={`/checkout/plans/subscription/${mentorshipPlanId}?renewsMentorshipId=${mentorshipId}`}
+              href={`/checkout/plans/mentorship/${mentorshipPlanId}?renewsMentorshipId=${mentorshipId}`}
             >
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
               Renew now
