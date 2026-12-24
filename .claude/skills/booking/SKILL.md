@@ -115,7 +115,8 @@ it, and a restore that moved sessions stamps `RescheduleRequest.restoredAt`, so
 the request costs no reschedule. The restore can meet the overlap constraint
 when the original time was taken: withdraw answers 409 `ORIGINAL_TIME_TAKEN` and
 leaves the proposal open, a decline still commits and parks the parent
-(`parkParentForUnrestoredEnding`), and the sweep expires without the restore and
+(`parkParentForUnrestoredEnding`, in a savepoint: a database error caught without
+one rolls the `DECLINED` back at COMMIT with no error), and the sweep expires without the restore and
 counts `proposalsExpiredUnrestored`.
 
 Every party release opens a `RescheduleRequest`, with or without proposed times.

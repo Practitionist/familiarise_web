@@ -61,6 +61,7 @@ function makeTxStub() {
   return {
     // A restore re-anchors the payout hold; these bookings carry no earnings.
     appointment: { findUnique: vi.fn().mockResolvedValue(null) },
+    $executeRaw: vi.fn(async () => 0),
     rescheduleRequest: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
