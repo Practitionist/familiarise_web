@@ -8,6 +8,7 @@
  * `scripts/ci/docs-baseline.json` holds what already broke rules 1, 2 and 4. A new
  * finding fails, and so does an entry that no longer occurs, so it only shrinks.
  * `--update-baseline` rewrites it; adding or raising an entry also needs `--allow-new`.
+ * `--base <ref>` also compares it with that branch's copy: the totals may not rise.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -63,10 +64,10 @@ function safeDecode(target: string): string | null {
 
 /** A leading `/` is repo-root-relative; anything else is relative to the page. */
 function resolveLink(dir: string, target: string): string {
-  const joined = target.startsWith("/")
-    ? target.slice(1)
-    : path.posix.join(dir, target);
-  return joined.replace(/\/$/, "");
+  const joined = path.posix.join(
+    ...(target.startsWith("/") ? [".", target] : [dir, target]),
+  );
+  return joined.replace(/\/$/, "") || ".";
 }
 
 type Hit = Pick<Finding, "rule" | "target">;
@@ -272,9 +273,43 @@ function comparePages(
   }
 }
 
+const total = (record: Record<string, number>) =>
+  Object.values(record).reduce((sum, n) => sum + n, 0);
+
+/** A renamed page keeps the totals, so only an added allowance raises them. */
+export function compareWithBase(now: Baseline, then: Baseline): string[] {
+  const errors: string[] = [];
+  const rose = (what: string, a: number, b: number) => {
+    if (a <= b) return;
+    errors.push(
+      staleEntry(`${what} rose from ${b} to ${a}; the list may only shrink`),
+    );
+  };
+  rose("known findings", total(now.findings), total(then.findings));
+  rose(
+    "known long pages",
+    Object.keys(now.pages).length,
+    Object.keys(then.pages).length,
+  );
+  for (const [page, words] of Object.entries(now.pages)) {
+    rose(`words allowed for ${page}`, words, then.pages[page] ?? words);
+  }
+  return errors;
+}
+
+/** The baseline as the base branch has it, or null when it has none. */
+function baselineAt(root: string, base: string | undefined): Baseline | null {
+  if (!base || base === "all") return null;
+  const listed = git(root, "ls-tree", "--name-only", base, "--", BASELINE);
+  if (listed.trim() === "") return null;
+  return baselineSchema.parse(
+    JSON.parse(git(root, "show", `${base}:${BASELINE}`)),
+  );
+}
+
 export function checkDrift(
   root: string,
-  options: { update?: boolean; allowNew?: boolean } = {},
+  options: { update?: boolean; allowNew?: boolean; base?: string } = {},
 ): { failed: boolean; lines: string[] } {
   const file = path.join(root, BASELINE);
   const baseline: Baseline = fs.existsSync(file)
@@ -314,7 +349,9 @@ export function checkDrift(
     };
   }
 
-  const errors = [...fixed, ...fresh, ...stale];
+  const then = baselineAt(root, options.base);
+  const raised = then ? compareWithBase(baseline, then) : [];
+  const errors = [...fixed, ...fresh, ...stale, ...raised];
   return {
     failed: errors.length > 0,
     lines: [
@@ -332,6 +369,9 @@ if (process.argv[1] && /check-docs-drift/.test(process.argv[1])) {
     {
       update: process.argv.includes("--update-baseline"),
       allowNew: process.argv.includes("--allow-new"),
+      base: process.argv.includes("--base")
+        ? process.argv[process.argv.indexOf("--base") + 1]
+        : undefined,
     },
   );
   console.log(lines.join("\n"));

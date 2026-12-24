@@ -152,6 +152,44 @@ it("finds fenced blocks and counts only the words outside them", () => {
   ]);
 });
 
+it("finds a diagram inside a quote", () => {
+  const { blocks } = splitPage("> ```mermaid\n> flowchart TD\n> ```\n");
+  expect(blocks).toEqual([
+    { lang: "mermaid", line: 1, body: "flowchart TD\n" },
+  ]);
+});
+
+it("resolves links from the repository root", () => {
+  write("README.md", "");
+  write("docs/a.md", "[repository](/) [readme](/docs/../README.md)\n");
+  expect(check().failed).toBe(false);
+});
+
+it("refuses an allowance the base branch does not have", () => {
+  write("docs/a.md", "[x](gone.md)\n");
+  record();
+  const base = repo.commit();
+  const against = () => checkDrift(repo.dir, { base });
+  expect(against().failed).toBe(false);
+
+  write("docs/b.md", `${words(3001)}[y](gone-too.md)\n`);
+  record();
+  const { failed, lines } = against();
+  expect(failed).toBe(true);
+  expect(lines.join("\n")).toContain("known findings rose from 1 to 2");
+  expect(lines.join("\n")).toContain("known long pages rose from 0 to 1");
+});
+
+it("lets a page with a known finding be renamed", () => {
+  write("docs/a.md", "[x](gone.md)\n");
+  record();
+  const base = repo.commit();
+  unlinkSync(path.join(repo.dir, "docs/a.md"));
+  write("docs/b.md", "[x](gone.md)\n");
+  record();
+  expect(checkDrift(repo.dir, { base }).failed).toBe(false);
+});
+
 // The real parser needs a network install; this stands in for it from the same folder.
 function fakeParser(): string {
   const dir = path.join(repo.dir, ".git", "parser");
@@ -173,21 +211,31 @@ function diagrams(...args: string[]) {
   );
 }
 
-it("fails on a broken diagram in a changed page only", () => {
-  write("docs/old.md", "```mermaid\nBROKEN\n```\n");
+const BROKEN = "text\n\n```mermaid\nBROKEN\n```\n";
+
+it("counts diagrams in changed pages, or in every page", () => {
+  write("docs/old.md", BROKEN);
   const base = repo.commit();
-  expect(diagrams(base, "--count").stdout.trim()).toBe("0");
-
-  write("docs/new.md", "text\n\n```mermaid\nBROKEN\n```\n");
+  write("docs/new.md", BROKEN);
   expect(diagrams(base, "--count").stdout.trim()).toBe("1");
+  expect(diagrams("all", "--count").stdout.trim()).toBe("2");
+});
 
-  const unparsed = diagrams(base);
-  expect(unparsed.status).toBe(0);
-  expect(unparsed.stdout).toContain("npm install --prefix");
+it("says how to get the parser when it has none", () => {
+  const base = repo.commit();
+  write("docs/new.md", BROKEN);
+  const { status, stdout } = diagrams(base);
+  expect(status).toBe(0);
+  expect(stdout).toContain("npm ci --prefix");
+});
 
-  const parsed = diagrams(base, fakeParser());
-  expect(parsed.status).toBe(1);
-  expect(parsed.stdout).toMatch(/docs\/new\.md(:|,line=)3\b/);
-  expect(parsed.stdout).toContain("Parse error on line 1");
-  expect(parsed.stdout).not.toContain("docs/old.md");
+it("fails on a broken diagram in a changed page only", () => {
+  write("docs/old.md", BROKEN);
+  const base = repo.commit();
+  write("docs/new.md", BROKEN);
+  const { status, stdout } = diagrams(base, fakeParser());
+  expect(status).toBe(1);
+  expect(stdout).toMatch(/docs\/new\.md(:|,line=)3\b/);
+  expect(stdout).toContain("Parse error on line 1");
+  expect(stdout).not.toContain("docs/old.md");
 });

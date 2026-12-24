@@ -419,7 +419,7 @@
     "docs/observability/three-layers.md": 3345,
     "docs/onboarding/01-system-reference.md": 6245,
     "docs/onboarding/03-availability-contract.md": 3720,
-    "docs/prisma/01-migrations-guide.md": 8672,
+    "docs/prisma/01-migrations-guide.md": 8663,
     "docs/prisma/02-schema-freeze-and-migration-cutover.md": 7284,
     "docs/prisma/03-baseline-changes-overview.md": 4368,
     "docs/prisma/04-baseline-drops.md": 5009,

@@ -28,15 +28,16 @@ export function repoFiles(root: string): string[] {
 export const isDocPage = (file: string): boolean =>
   /^(docs|\.claude\/skills)\/.*\.md$/.test(file);
 
-/** Splits a page into its lines outside code fences and its fenced blocks. */
+/** Splits a page into its lines outside code fences and its fenced blocks, quoted ones included. */
 export function splitPage(text: string): Page {
   const page: Page = { prose: [], blocks: [] };
   let open: { fence: string; block: Block } | null = null;
-  text.split("\n").forEach((raw, i) => {
+  text.split("\n").forEach((whole, i) => {
+    const raw = whole.replace(/^(?:\s{0,3}> ?)+/, "");
     const mark = /^\s*(`{3,}(?=[^`]*$)|~{3,})\s*(\S*)/.exec(raw);
     if (!open) {
       if (!mark) {
-        page.prose.push({ line: i + 1, text: raw });
+        page.prose.push({ line: i + 1, text: whole });
         return;
       }
       open = {

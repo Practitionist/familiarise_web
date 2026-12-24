@@ -49,7 +49,8 @@ npx prettier --write <changed files>
 
 - Known old findings and long pages are in `scripts/ci/docs-baseline.json`. A new one fails CI, and the list may only shrink.
 - A page not in the list may hold 3,000 words. An exception needs a reason in that file.
+- CI does not check the `#heading` part of a link. Search for the heading yourself.
 - CI parses every diagram in a changed file. To see one drawn: `npx -y @mermaid-js/mermaid-cli -i <file> -o /tmp/out.svg`.
 - Suites that read docs: `git grep -l 'docs/' -- __tests__`.
-- The Sonar gate must pass: `sonar qg status -p Practitionist_familiarise_web --pull-request <n>`.
+- After the pull request is open, the Sonar gate must pass: `sonar qg status -p Practitionist_familiarise_web --pull-request <n>`.
 - CodeRabbit reviews the pull request. Run its CLI only when it is already installed. Triage: `.claude/skills/workflow/references/pr-comment-triage.md`.

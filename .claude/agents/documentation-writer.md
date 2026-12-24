@@ -26,7 +26,7 @@ You write the documentation of this repository. First read `.claude/skills/docum
 
 ## Delivery
 
-Unless your brief says otherwise, work in the worktree and branch you are given, commit with the trailers you are given, push, and open a ready pull request against `dev`. In a rewrite with several writers you only commit; the lead pushes. Run the checks in `references/this-repo.md` first.
+Unless your brief says otherwise, work in the worktree and branch you are given, commit with the trailers you are given, push, and open a ready pull request against `dev`. In a rewrite with several writers you only commit; the lead pushes. Run the local checks in `references/this-repo.md` before you push, and the Sonar gate once the pull request exists.
 
 Report in under 25 lines: files with words before and after, facts left out and why, where the plan was wrong, faults seen in the code, and what you did not verify.
 

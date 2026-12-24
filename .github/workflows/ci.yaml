@@ -134,7 +134,7 @@ jobs:
         # New broken links, overlong pages and broken diagrams fail; the known ones are in
         # scripts/ci/docs-baseline.json.
         env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || needs.changes.outputs.before || github.event.before || 'origin/dev' }}
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || needs.changes.outputs.before || 'all' }}
         run: bash scripts/ci/docs-ratchets.sh "$BASE"
 
       - name: Suites that read docs
@@ -282,7 +282,7 @@ jobs:
         # New broken links, overlong pages and broken diagrams fail; the known ones are in
         # scripts/ci/docs-baseline.json.
         env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || needs.changes.outputs.before || github.event.before || 'origin/dev' }}
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || needs.changes.outputs.before || 'all' }}
         run: bash scripts/ci/docs-ratchets.sh "$BASE"
 
       - name: Migration lock-risk lint (Squawk)

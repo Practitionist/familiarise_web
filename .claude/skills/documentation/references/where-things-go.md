@@ -5,10 +5,11 @@ Ask the questions in order and stop at the first yes.
 ```mermaid
 flowchart TD
   accTitle: Choosing the home of a fact
-  accDescr: Work to do goes to an issue, private knowledge to the wiki, a local reason to a code comment, an instruction for agents to an agent file, and everything about how the system works to docs.
+  accDescr: Work to do goes to an issue, private values and reasoning to the wiki while the mechanism continues down the chart, a local reason to a code comment, an instruction for agents to an agent file, and everything about how the system works to docs.
   A{Is it work to do, a plan or a bug?} -->|yes| I[Issue]
   A -->|no| B{Would a competitor gain from it,<br/>or can the owner change it<br/>without a code change?}
-  B -->|yes| W[Private wiki]
+  B -->|yes| W[Value and reasoning:<br/>private wiki]
+  B -.->|the mechanism and<br/>the setting's name| C
   B -->|no| C{Does it explain only this<br/>line, function or file?}
   C -->|yes| K[Code comment]
   C -->|no| D{Is it an order to agents:<br/>do this, never that?}
@@ -25,7 +26,7 @@ flowchart TD
 ```ts
 /**
  * Receives every payment event from the gateway. Events repeat and arrive out of order.
- * Never confirm a payment here directly: confirmPayment() is the only writer.
+ * Never confirm a payment here directly: handlePaymentSuccess() is the only writer for card captures.
  * A row is stored before it is handled, so a crash is picked up by the sweep.
  * Flow and failure cases: docs/finance/10-money-in/02-capture-confirmation-and-webhooks.md
  */

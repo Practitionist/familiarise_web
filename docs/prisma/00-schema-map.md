@@ -752,7 +752,7 @@ erDiagram
         boolean waitlistEnabled
         int waitlistMax
     }
-    ClassBatch {
+    ClassBatch["Class"] {
         string id
         string classPlanId
         ScheduledEventStatus status
@@ -813,7 +813,7 @@ erDiagram
         string id
         ScheduledEventStatus status
     }
-    ClassBatch {
+    ClassBatch["Class"] {
         string id
         ScheduledEventStatus status
     }

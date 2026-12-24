@@ -1,7 +1,7 @@
 /**
  * CI ratchet: every ```mermaid block in a docs or skills page changed against a base parses.
  *
- *   check-docs-diagrams.ts <base-ref> [parser-dir] [--count]
+ *   check-docs-diagrams.ts <base-ref | all> [parser-dir] [--count]
  *
  * `mermaid` is not a dependency: `parser-dir` is a folder it was installed into
  * with `npm install --prefix`. Without one, the check only says how to get it.
@@ -12,7 +12,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
-import { git, isDocPage, report, splitPage } from "./docs-markdown";
+import { git, isDocPage, repoFiles, report, splitPage } from "./docs-markdown";
 
 const fn = <T>() => z.custom<T>((v) => v instanceof Function);
 const jsdomModule = z.object({
@@ -24,11 +24,20 @@ const mermaidModule = z.object({
 
 function changedDiagrams(root: string, base: string) {
   const list = (...args: string[]) => git(root, ...args, "-z").split("\0");
-  const files = [
-    ...list("diff", "--name-only", "--diff-filter=ACMR", "--merge-base", base),
-    ...list("ls-files", "--others", "--exclude-standard"),
-  ].filter(isDocPage);
-  return files.flatMap((file) =>
+  const files =
+    base === "all"
+      ? repoFiles(root)
+      : [
+          ...list(
+            "diff",
+            "--name-only",
+            "--diff-filter=ACMR",
+            "--merge-base",
+            base,
+          ),
+          ...list("ls-files", "--others", "--exclude-standard"),
+        ];
+  return files.filter(isDocPage).flatMap((file) =>
     splitPage(fs.readFileSync(path.join(root, file), "utf8"))
       .blocks.filter((b) => b.lang === "mermaid")
       .map((block) => ({ file, ...block })),
@@ -58,8 +67,8 @@ async function main(): Promise<void> {
   if (!dir) {
     return console.log(
       `${summary}, not parsed. To parse them:\n` +
-        `  npm install --prefix /tmp/mermaid --no-save --ignore-scripts mermaid@11.17.2\n` +
-        `  npx tsx scripts/ci/check-docs-diagrams.ts ${base} /tmp/mermaid`,
+        `  cp -R scripts/ci/diagram-parser /tmp/ && npm ci --prefix /tmp/diagram-parser --ignore-scripts\n` +
+        `  npx tsx scripts/ci/check-docs-diagrams.ts ${base} /tmp/diagram-parser`,
     );
   }
 
