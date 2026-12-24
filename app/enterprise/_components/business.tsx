@@ -63,7 +63,9 @@ export function Rows({
           className="grid gap-2 border-t-[1.5px] border-page-line py-6 md:grid-cols-[1fr_1.6fr] md:gap-[5vw]"
         >
           <dt className={SUBHEADING}>{item.title}</dt>
-          <dd className="max-w-[36em] text-lg md:text-xl">{item.text}</dd>
+          <dd className="max-w-[36em] text-lg md:text-xl [@media(min-width:1700px)]:text-2xl">
+            {item.text}
+          </dd>
         </div>
       ))}
     </dl>

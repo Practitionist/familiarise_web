@@ -25,10 +25,11 @@ Load the `copywriting` skill too. The headline decides the layout, so write it f
 3. **One pair of colours per page:** a deep one that carries white text and a soft tint. Take one from `palettes.ts` or pass a new pair to `Shell`. White text on the deep colour and dark text on the tint must both reach 4.5:1.
 4. **Hanken Grotesk extra bold for headlines, Sora for the rest.** Sentence case everywhere.
 5. **Rich, not thin.** The owner rejects squeezed pages and also pages that look too simple. Keep the section padding in `Section`, keep the depth of the page you replace, and fold detail away instead of deleting it.
-6. **Pictures: real screens first, then licensed photos of real places and objects.** Never caption a stock person as a user or an expert. Never invent people, logos, ratings or numbers.
-7. **Phone first.** Unprefixed classes are the phone; add `md:` and `lg:`. `max-md:` and the other `max-*` variants do nothing here because the Tailwind config has `raw` screens.
-8. **Server components.** Only the part people use is `"use client"`.
-9. **A figure on the page is worked out by the code that charges it** (`computeRefundPct`, `prorate`, the active fee schedule), never typed in.
+6. **Edge to edge.** Content lines up with the navbar at every screen size: use `WRAP`, never a `max-w-*` on a page or section. Fill wide screens with more columns and bigger headlines. Two things stay narrower: paragraphs and form fields, for reading, and the picture or demo on the hero's `Stage`, which sits at about 980 to 1,120 px in the middle of its full-width band.
+7. **Pictures: real screens first, then licensed photos of real places and objects.** Never caption a stock person as a user or an expert. Never invent people, logos, ratings or numbers.
+8. **Phone first.** Unprefixed classes are the phone; add `md:` and `lg:`. `max-md:` and the other `max-*` variants do nothing here because the Tailwind config has `raw` screens.
+9. **Server components.** Only the part people use is `"use client"`.
+10. **A figure on the page is worked out by the code that charges it** (`computeRefundPct`, `prorate`, the active fee schedule), never typed in.
 
 ## What makes a page look machine-made
 
@@ -42,7 +43,7 @@ These are tools, not adverts. Results or the thing for sale start in the first s
 
 ## Before you call it done
 
-1. Look at every page yourself at 1440 and 390 px with `.claude/skills/design/scripts/page-shots.cjs`. Passing tests say nothing about how it looks.
+1. Look at every page yourself at 1920, 1440 and 390 px with `.claude/skills/design/scripts/page-shots.mjs`. Passing tests say nothing about how it looks.
 2. Nothing wider than the screen, no broken picture, no price or button text split over two lines.
 3. Every slider, tab and link was tried, including its lowest and highest value.
 4. One `<h1>`, one `<main>`, a label on every control, visible focus, `aria-live` on a result that changes.
