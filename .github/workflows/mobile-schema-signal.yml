@@ -1,0 +1,151 @@
+# Tells the mobile repository when the schema changes, and tells a schema pull
+# request what it would break there.
+#
+# The mobile backend (Practitionist/familiarise_mobile) reads this database
+# through its own generated client, built from a pinned copy of
+# prisma/schema.prisma and prisma/sql/. A model, column or enum value changed
+# here can break it with no change on its side.
+#
+# Two jobs, neither of which can fail a pull request or block a merge:
+#
+#   notify   After a schema change lands on dev, send a `web_schema_changed`
+#            event to the mobile repository, which opens its sync pull request.
+#   impact   On a schema pull request, compare the base schema with the
+#            branch's and comment with the differences that are breaking for
+#            models and enums the mobile backend uses.
+#
+# Both need the MOBILE_REPO_TOKEN secret: a token for the mobile repository
+# with permission to read its contents and to send it a repository dispatch.
+# Without the secret each job prints a notice and passes.
+#
+# Cost: the workflow-level `paths` filter means only a change to the schema or
+# its SQL sidecars starts it; draft pull requests run nothing; each job is a
+# single Linux job of well under a minute with no `npm ci`. The comparison is
+# schema file to schema file and never reads a database.
+
+name: Mobile schema signal
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-schema-signal-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - "prisma/schema.prisma"
+      - "prisma/sql/**"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "prisma/schema.prisma"
+
+env:
+  MOBILE_REPO: Practitionist/familiarise_mobile
+
+jobs:
+  notify:
+    name: Notify the mobile repository
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.MOBILE_REPO_TOKEN }}
+      WEB_SHA: ${{ github.sha }}
+    steps:
+      - name: Send web_schema_changed
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::notice::MOBILE_REPO_TOKEN is not set; the mobile repository was not notified. Its daily sync still runs."
+            exit 0
+          fi
+          gh api "repos/$MOBILE_REPO/dispatches" \
+            --method POST \
+            -f event_type=web_schema_changed \
+            -f "client_payload[sha]=$WEB_SHA"
+          echo "Sent web_schema_changed for $WEB_SHA to $MOBILE_REPO."
+
+  impact:
+    name: Mobile impact of a schema change
+    # Same-repository branches only: the job holds a token for another
+    # repository. Draft pull requests run nothing.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.draft == false &&
+      github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      MOBILE_TOKEN: ${{ secrets.MOBILE_REPO_TOKEN }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The mobile repository owns the comparison and the list of what it
+      # uses; this job only runs them. They are read as files and laid out the
+      # way the tool expects, with the base branch's schema as its pinned copy.
+      - name: Fetch the mobile repository's schema tool and usage manifest
+        id: fetch
+        run: |
+          if [ -z "$MOBILE_TOKEN" ]; then
+            echo "::notice::MOBILE_REPO_TOKEN is not set; mobile impact was not checked."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          root="$RUNNER_TEMP/mobile"
+          mkdir -p "$root/scripts/schema" "$root/backend/prisma"
+          fetch() {
+            GH_TOKEN="$MOBILE_TOKEN" gh api "repos/$MOBILE_REPO/contents/$1" \
+              -H "Accept: application/vnd.github.raw" > "$2"
+          }
+          if fetch scripts/schema/schema_tools.py "$root/scripts/schema/schema_tools.py" \
+            && fetch backend/prisma/usage-manifest.json "$root/backend/prisma/usage-manifest.json"; then
+            git show "$BASE_SHA:prisma/schema.prisma" > "$root/backend/prisma/schema.prisma"
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The mobile repository's schema tool or usage manifest could not be read; mobile impact was not checked."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compare the base schema with this branch's
+        if: steps.fetch.outputs.ready == 'true'
+        run: |
+          python3 "$RUNNER_TEMP/mobile/scripts/schema/schema_tools.py" \
+            drift --against prisma/schema.prisma --json > "$RUNNER_TEMP/drift.json"
+          python3 scripts/ci/mobile-schema-impact.py "$RUNNER_TEMP/drift.json" > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md"
+
+      # One comment, found by its marker and updated in place. Nothing is
+      # posted when there is nothing to report and no earlier comment to
+      # correct.
+      - name: Post or update the comment
+        if: steps.fetch.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          marker='<!-- mobile-schema-impact -->'
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq "[.[] | select(.body | startswith(\"$marker\")) | .id] | first // empty")"
+          if [ -n "$existing" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$existing" --method PATCH \
+              -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
+            echo "Updated comment $existing."
+          elif grep -q '^| ' "$RUNNER_TEMP/comment.md"; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --method POST \
+              -F "body=@$RUNNER_TEMP/comment.md" > /dev/null
+            echo "Posted a comment."
+          else
+            echo "Nothing to report."
+          fi
