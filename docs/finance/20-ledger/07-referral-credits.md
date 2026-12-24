@@ -42,7 +42,7 @@ stateDiagram-v2
 | **Reopen** | the expert or the platform refunded a buyer's booking, so the referee may qualify again                                      |
 | **Void**   | the buyer's own refund, a lost dispute, no delivery in the window, self-dealing, a shared payer, or a lifetime or yearly cap |
 
-A vested credit expires `creditExpiryDays` later. A `PENDING` credit holds nothing in the ledger.
+A `VOID` credit returns to `PENDING` only if it never vested, was never reversed and was never used. A vested credit expires `creditExpiryDays` later. A `PENDING` credit holds nothing in the ledger.
 
 ## 3. Spending at checkout
 
@@ -75,7 +75,7 @@ The booking's debit offsets the draw's credit, so the reward's cost stays recogn
 
 ## 5. Refunds and restoring credits
 
-`reverseCreditsForPayment` returns credit when a payment is refunded or ends unpaid. A full refund returns all of it. A partial one returns the same proportion as the cumulative refunded amount, so rounding does not drift. Who caused it decides what a lapsed credit gets.
+`reverseCreditsForPayment` returns credit when a payment is refunded or ends unpaid. A full refund returns all of it. A partial one returns the same proportion as the cumulative refunded amount, measured against the usage's `originalAmountPaise`, which a restore never rewrites, so rounding does not drift. Who caused it decides what a lapsed credit gets.
 
 ```mermaid
 flowchart TB
@@ -105,7 +105,7 @@ flowchart TB
 
 If the platform loses a chargeback on the referee's qualifying payment, the reward was earned on money that came back. `settleLostDispute` calls `voidVestedReferralRewards` in the verdict's own transaction. The referrer's bonus credit, and every credit restored from it, loses its unused balance, and a `VESTED` one becomes `VOID`. The used part stands as a promotion cost, and any fee waivers from that referral end.
 
-For the credit above, `referral-reverse:` lowers the liability by 38,355, and the row ends with `amountPaise` 11,645 and nothing remaining. A second delivery of the verdict finds it already reversed. A balance that moves during the settlement aborts it, so the webhook is retried.
+For the credit above, `referral-reverse:` lowers the liability by 38,355, and the row ends with `amountPaise` 11,645 and nothing remaining. A spent, reserved or expired credit with nothing to void is still stamped reversed, so a later restore stays unspendable. A second delivery of the verdict finds it already reversed. A balance that moves during the settlement aborts it, so the webhook is retried.
 
 ## 7. Expiry and breakage
 

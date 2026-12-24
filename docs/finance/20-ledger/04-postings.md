@@ -114,6 +114,8 @@ The member or the organisation pays for going over a programme cap. In the examp
 | Charge paid after all (`overage-recarve:`)               | Dr `DISCOUNT` / Cr `WALLET`, and `ORG_RECEIVABLE` for what is still open                       |
 | Member pays after the base was invoiced                  | Dr `DISCOUNT` / Cr `ORG_RECEIVABLE`, by the credit note's total (`overage-recarve-invoice:`)   |
 
+Paying after invoicing moves no `GST_PAYABLE`. With no credit note nothing posts, and a system error asks for a manual check.
+
 The child accrual exists when the booking cannot carry the charge on its own `OVERAGE_INVOICE_ACCRUAL` leg. When it can, the booking journal posts it.
 
 ## 7. Refunds: `refund:<refundId>`
@@ -139,7 +141,8 @@ flowchart TB
 - `DISCOUNT` returns `floor(booked × refund ÷ amountPaise)`; the completing refund returns what is left.
 - Each leg returns `floor(leg × refund ÷ amountPaise)`, the last taking the remainder ([legs](03-payment-legs.md#5-how-a-refund-is-split-across-legs)). An accrual credits `ORG_RECEIVABLE`, or `PLATFORM_FEE` if a forgiving void already wrote it off.
 - The GST cutoff is CGST s.34(2): 30 November after the supply's financial year. After it the platform bears the tax.
-- A failed posting rolls the whole cascade back. The gateway redelivery or `reconcile-refunds` retries it.
+- The payables are debited by what the earnings reversal actually applied, not by what was requested, so the journal and the earnings rows agree.
+- A failed posting rolls the whole cascade back and records a `LEDGER` system error, which is where an operator looks. The gateway redelivery or `reconcile-refunds` retries it.
 
 **Example: the ₹1,180.00 card booking refunded in three parts.**
 
@@ -204,6 +207,8 @@ The dispute's lifecycle is in [chargebacks](../30-refunds-disputes/02-chargeback
 | Returned payout's own clawbacks (`clawback-void:`)                                       | the mirror, for the part not yet recovered                                        |
 | Debt repaid by bank transfer                                                             | Dr `CASH` / Cr `EXPERT_RECEIVABLE`, at most what is owed                          |
 | Debt written off                                                                         | Dr `EXPERT_DEBT_WRITE_OFF` / Cr `EXPERT_RECEIVABLE`, at most what is owed         |
+
+Recovery keys run `clawback-recovery:`, `clawback-recovery-release:`, `clawback-recovery-retake:` (a failed payout the gateway later confirms), then `clawback-recovery-release:<payoutId>:retake`. A reduction at the send is `clawback-recovery-release:<payoutId>:send:<n>`.
 
 The gross excludes any recovered clawback. An organisation payout checks `amount + TDS + recovered = netPayoutPaise` before posting. If 10 bps were withheld on Hannah's ₹800.00, `payout:` would post Dr `EXPERT_PAYABLE` 80,000 / Cr `CASH` 79,920, `TDS_PAYABLE` 80. Whether to withhold is in [TDS withholding](../40-payouts/06-tds-withholding.md).
 

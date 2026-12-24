@@ -36,7 +36,7 @@ The capture fee is the one deliberate exception: two sources can report differen
 
 1. Find where it surfaced. A webhook keeps the error on its `WebhookEvent` row and is retried until stamped `gave up:` after 168 hours. Refunds, earnings and clawbacks also write a `LEDGER` system error. The wallet adjustment door answers 409 `IDEMPOTENCY_KEY_REUSED`.
 2. Compare both sides with the source rows: the refund, the earnings, the gateway report.
-3. If the posted journal is wrong, post a separately authorised compensating journal under its own key, naming the original, for the difference only: here Dr `PLATFORM_FEE` 10,000 / Cr `EXPERT_PAYABLE` 10,000.
+3. If the posted journal is wrong, post a separately authorised compensating journal under its own key, naming the original, for the difference only: here Dr `PLATFORM_FEE` 10,000 / Cr `EXPERT_PAYABLE` 10,000. Link it to the same payment, invoice or payout, because later refunds read a payment's journals by `paymentId` and kind (`refundReversalBasis`).
 4. Then finish the stuck step. A caller that only recomputes will conflict again.
 
 ## The audit run
@@ -64,7 +64,7 @@ flowchart TB
   B -->|"new finding or<br/>bad baseline"| BAD
 ```
 
-- A run does a bounded slice and saves `nextStep` and `cursor`. Unfinished answers 200 `RUNNING` and is not a verdict. A failed comparison answers 500 and keeps its place; nothing is skipped.
+- A run does a bounded slice and saves `nextStep` and `cursor`. Unfinished answers 200 `RUNNING` and is not a verdict. A failed comparison or wallet freeze answers 500 and keeps its page for a retry; nothing is skipped.
 - Pages hold at most 100 records, each compared in one read-only Repeatable Read snapshot. The whole audit is not one snapshot.
 - A scheduled run reuses a report completed the same UTC day. An admin run audits afresh, so a correction can be verified.
 - One fail-closed Postgres lease covers both callers; a held lease answers 409.

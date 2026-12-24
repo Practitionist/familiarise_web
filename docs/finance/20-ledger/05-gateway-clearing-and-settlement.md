@@ -34,9 +34,9 @@ flowchart TB
 
 ## The fee journal
 
-`postGatewayFee` (`lib/payments/ledger/gateway-fee.ts`) books the fee once per capture. The capture webhook calls it when the event carries the fee; the settlement job calls it for any capture the webhook missed.
+`postGatewayFee` (`lib/payments/ledger/gateway-fee.ts`) books the fee once per capture. The capture webhook calls it when the event carries the fee; the settlement job calls it for any capture the webhook missed, before it stores the page's lines, so a failed posting leaves them unstored and they are read again.
 
-- **The first booking stands.** A later or racing writer with other figures posts nothing and gets the booked total back. The settlement line then reads `FEE_MISMATCH`.
+- **The first booking stands.** A later or racing writer posts nothing and gets the booked total back. The line reads `FEE_MISMATCH` only when the webhook booked first and the report differs. When the settlement job booked first, a later webhook with other figures is never flagged.
 - The GST split is clamped to between zero and the fee. A different split of the same total is not flagged.
 - Moving the books to Razorpay's figure is a person's separately authorised journal under its own key, naming `gatewayfee:<pay_id>`.
 
@@ -75,6 +75,7 @@ sequenceDiagram
 
 ### Reading the report
 
+- The position is kept in the job's checkpoint. A missing or unreadable one restarts the walk from the stored lines.
 - The walk goes one IST day at a time, from the day after the last day read in full to yesterday. A missed day is caught up, and `daysBehind` counts what is left.
 - A day is read in pages until a short page. One cut by a bound or the deadline resumes at the same page.
 - Once nothing older is unread, the last two days are read again for late rows.
@@ -121,6 +122,8 @@ stateDiagram-v2
   AMOUNT_MISMATCH --> MATCHED: booked later
   UNMATCHED --> FEE_MISMATCH: fee differs
 ```
+
+A parked refund's line reads `AMOUNT_MISMATCH` until the refund succeeds, and a `Payment` with the same `pay_` id is matched before a `ParkedCapture`. A run that stores disagreeing lines raises one Sentry warning.
 
 What the report said is never edited; only the match changes. `FEE_MISMATCH` does not clear itself, because neither the booked fee nor the line changes.
 
