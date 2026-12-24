@@ -200,7 +200,29 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 
 **Probe further:** is there a "report a problem" path for a buyer whose host never showed? Where?
 
-## WE-55 — Folder cleanup
+## WE-55 — The host missed the webinar: new date, leave, or refund [sweep] [local]
+
+**Setup:** two paid webinars with B2 and B3 seated; owner-approved shift so each ended, with a verdict of host absent confirmed today.
+
+**Steps:**
+
+1. As B2, open the booking and leave.
+2. As H2, open the first webinar: "Set a new date". Pick a time 10 days ahead. Open the dialog again.
+3. As B1, buy a seat on the new date. As B3, open the leave dialog, then as B1.
+4. Leave the second webinar with no new date and shift its confirmation back 3 days. Run `settle-cancelled-sessions` (NEEDS-OWNER-RUN on a preview).
+5. Repeat step 2's webinar with the new date missed and confirmed too, then run the job.
+
+**Expect:**
+
+- Both sides got a bell and an email: buyers may leave or wait, the host has until a named time.
+- B2 is refunded in full. The picker offers nothing past 14 days after the confirmation or inside 24 hours, warns on H2's own closed hours and blocks a co-host's.
+- After step 2 the menu reads "Move to a new date", with both moves left. The missed session shows as cancelled.
+- B3 is offered a full refund until the new start; B1 gets the ordinary terms.
+- Steps 4 and 5: every seat still held is refunded once, B2 is not refunded again, and running the job twice adds nothing.
+
+**Verification SQL:** `SELECT "completionStatus", outcome, "seatsSettledAt", "startsAt" FROM "AppointmentOccurrence" WHERE "appointmentId" = :aid;` and one `Refund` row per payment.
+
+## WE-56 — Folder cleanup
 
 **Steps:** cancel through the product every `qa-WE-` webinar still scheduled; archive their plans; R-09 for mock-payment rows only, with owner approval; remove the H3/H4 collaborator rows you created (through the UI where possible).
 

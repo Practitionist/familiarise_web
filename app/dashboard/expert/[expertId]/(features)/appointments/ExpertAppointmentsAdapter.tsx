@@ -23,6 +23,7 @@ import {
   allowsAgreedShortNotice,
   rescheduleReleasable,
 } from "@/lib/booking/reschedule-proposals";
+import { openNewDateWindow } from "@/lib/booking/misses";
 import {
   allocatePageHref,
   newTimeDoor,
@@ -170,6 +171,22 @@ function canOfferRetime(
     isConfirmedStatus(vm.status) &&
     allowsRetime(vm.kind, rawOccurrences),
   );
+}
+
+/** The window a host who missed their webinar has to set a new date, from every row of its one appointment. */
+function newDateOffer(
+  vm: AppointmentVM,
+  lifecycleOk: boolean,
+  inactive: boolean,
+  now: Date,
+) {
+  return vm.kind === "WEBINAR" &&
+    vm.appointmentId &&
+    lifecycleOk &&
+    !inactive &&
+    isConfirmedStatus(vm.status)
+    ? openNewDateWindow(vm.raw.appointment?.occurrences ?? [], now)
+    : null;
 }
 
 function canOfferDocuments(vm: AppointmentVM): boolean {
@@ -537,6 +554,12 @@ export function useExpertAppointmentsAdapter(
         label: "Move to a new date",
         onClick: () => openDialog(vm, "retime"),
       });
+    } else if (newDateOffer(vm, lifecycleOk, inactive, now)) {
+      items.push({
+        key: "retime",
+        label: "Set a new date",
+        onClick: () => openDialog(vm, "retime"),
+      });
     }
     // The move itself is on the class's own page.
     if (
@@ -639,6 +662,10 @@ export function useExpertAppointmentsAdapter(
             title={activeVm.title}
             expertId={expertId}
             sessionMinutes={sessionMinutesOf(activeVm)}
+            newDate={openNewDateWindow(
+              activeVm.raw.appointment?.occurrences ?? [],
+              now,
+            )}
             webinarId={activeVm.raw.appointment?.webinarId ?? undefined}
             appointmentId={activeVm.appointmentId ?? undefined}
             isLoading={actions.isLoading}

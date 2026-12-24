@@ -21,6 +21,7 @@ import {
 } from "@/components/scheduling/SingleTimePicker";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatForViewer } from "@/lib/time/viewer-zone";
 
 const MovesSchema = z.object({ movesLeft: z.number().int().nonnegative() });
 
@@ -37,6 +38,8 @@ interface RetimeDialogProps {
   /** The webinar being moved: its own session reads free, its co-hosts' time busy. */
   webinarId?: string;
   appointmentId?: string;
+  /** Set when the host missed this webinar: the picker then sets its one new date, which is not a move. */
+  newDate?: { offerBy: Date; latestStart: Date } | null;
   isLoading?: boolean;
 }
 
@@ -55,15 +58,17 @@ export function RetimeDialog({
   sessionMinutes,
   webinarId,
   appointmentId,
+  newDate = null,
   isLoading = false,
 }: Readonly<RetimeDialogProps>) {
-  const { zone } = useViewerZone();
+  const viewer = useViewerZone();
+  const { zone } = viewer;
   const [picked, setPicked] = useState<SingleTimeValue | null>(null);
 
   // When it can't be read the picker still shows, and the server decides.
   const moves = useQuery({
     queryKey: ["webinar-moves-left", appointmentId],
-    enabled: isOpen && !!appointmentId,
+    enabled: isOpen && !!appointmentId && !newDate,
     staleTime: 0,
     queryFn: async () => {
       const response = await fetchWithIdentity(
@@ -73,7 +78,8 @@ export function RetimeDialog({
       return MovesSchema.parse(await response.json());
     },
   });
-  const usedUp = moves.data?.movesLeft === 0;
+  const movesLeft = newDate ? undefined : moves.data?.movesLeft;
+  const usedUp = movesLeft === 0;
 
   const close = () => {
     setPicked(null);
@@ -86,7 +92,9 @@ export function RetimeDialog({
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <CalendarClock className="h-5 w-5 text-amber-500" />
-            Move this webinar to a new date
+            {newDate
+              ? "Set a new date for this webinar"
+              : "Move this webinar to a new date"}
           </AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2">
@@ -95,8 +103,9 @@ export function RetimeDialog({
                 keeps its length.
               </p>
               <p className="text-muted-foreground">
-                Everyone enrolled is told and keeps their seat. Anyone who
-                can&apos;t make the new time can leave with a full refund.
+                {newDate
+                  ? `Set it by ${formatForViewer(newDate.offerBy, viewer, "EEE d MMM, h:mm a")}, or every seat is refunded. Everyone keeps their seat and may leave with a full refund until the new webinar starts. You can set a new date once.`
+                  : "Everyone enrolled is told and keeps their seat. Anyone who can't make the new time can leave with a full refund."}
               </p>
               <p className="text-muted-foreground text-sm">
                 To end the webinar and refund everyone now, use{" "}
@@ -112,7 +121,7 @@ export function RetimeDialog({
             full.
           </p>
         )}
-        {moves.data?.movesLeft === 1 && (
+        {movesLeft === 1 && (
           <p className="text-sm text-muted-foreground">
             A sold webinar moves at most twice. This is the last time you can
             move it.
@@ -126,14 +135,15 @@ export function RetimeDialog({
             audience="host"
             sessionMinutes={sessionMinutes}
             purpose="retime"
-            event={webinarId ? { webinarId, moving: true } : undefined}
+            event={webinarId ? { webinarId, moving: !newDate } : undefined}
+            latestStart={newDate?.latestStart}
             value={picked}
             onChange={setPicked}
           />
         )}
         <AlertDialogFooter>
           <AlertDialogCancel onClick={close} disabled={isLoading}>
-            Keep the date
+            {newDate ? "Not now" : "Keep the date"}
           </AlertDialogCancel>
           {!usedUp && (
             <Button
@@ -148,10 +158,10 @@ export function RetimeDialog({
               {isLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  Moving...
+                  {newDate ? "Saving..." : "Moving..."}
                 </>
               ) : (
-                "Move webinar"
+                <>{newDate ? "Set the new date" : "Move webinar"}</>
               )}
             </Button>
           )}
