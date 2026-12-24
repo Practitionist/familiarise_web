@@ -240,7 +240,7 @@ describe("ending a class early", () => {
         code: "CLASS_END_NOT_ALLOWED",
         message: expect.stringMatching(words),
       });
-      expect(w.cls.status).toBe(over.status ?? "SCHEDULED");
+      expect(w.cls.status).toBe("status" in over ? over.status : "SCHEDULED");
       await expect(previewClassEndEarly(hosted)).resolves.toMatchObject({
         refusal: expect.stringMatching(words),
         refundPaise: null,

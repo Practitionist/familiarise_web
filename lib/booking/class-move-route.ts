@@ -29,9 +29,8 @@ export async function hostedClassOrRefusal(appointmentId: string) {
     } as const;
   }
   const gate = await hostRefusal(auth.session, "class", hosted.cls.id);
-  return "refusal" in gate
-    ? gate
-    : ({ session: auth.session, hosted, host: gate.host } as const);
+  if (gate.refusal) return { refusal: gate.refusal } as const;
+  return { session: auth.session, hosted, host: gate.host } as const;
 }
 
 /** The same host, for the free extra sessions of a class or a mentorship. */
@@ -48,9 +47,8 @@ export async function extraParentOrRefusal(appointmentId: string) {
     } as const;
   }
   const gate = await hostRefusal(auth.session, parent.kind, parent.eventId);
-  return "refusal" in gate
-    ? gate
-    : ({ session: auth.session, parent } as const);
+  if (gate.refusal) return { refusal: gate.refusal } as const;
+  return { session: auth.session, parent } as const;
 }
 
 /** The plan's expert or an operator of its host organisation, else the refusal; a co-host is neither. */

@@ -1,7 +1,6 @@
 // @vitest-environment node
 /** A cancelled class's notice says that its extra sessions are cancelled with it, and only when it had some ahead. */
-import { expect, it, vi } from "vitest";
-
+import { expect, it } from "vitest";
 
 import {
   hasExtrasAhead,
