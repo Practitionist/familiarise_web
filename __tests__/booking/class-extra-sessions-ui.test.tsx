@@ -67,6 +67,7 @@ const extra = (ordinal: number, startsAt: string, cancelled = false) => ({
   startsAt,
   endsAt: new Date(Date.parse(startsAt) + HOUR).toISOString(),
   cancelled,
+  hasRecording: false,
 });
 const AHEAD = "2099-03-10T06:00:00.000Z";
 const answer = (extras: unknown[], over = {}) => ({
@@ -91,6 +92,7 @@ const show = (role: "expert" | "learner", canAdd = true) =>
         expertProfileId="profile-1"
         role={role}
         canManage={canAdd}
+        recordingsHref={(id) => `/bookings/${id}/recordings`}
       />
     </QueryClientProvider>,
   );
@@ -239,3 +241,18 @@ it("says so with a retry when the extras can't be read, and offers no add", asyn
     screen.queryByRole("button", { name: "Add an extra session" }),
   ).toBeNull();
 });
+
+it.each(["expert", "learner"] as const)(
+  "links the %s to the recording of an extra that has one they may see",
+  async (role) => {
+    mock.answer = answer([
+      { ...extra(1, "2020-03-10T06:00:00.000Z"), hasRecording: true },
+      extra(2, "2020-03-12T06:00:00.000Z"),
+    ]);
+    show(role);
+    const links = await screen.findAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/bookings/extra-1/recordings",
+    ]);
+  },
+);

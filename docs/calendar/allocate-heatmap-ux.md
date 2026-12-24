@@ -106,6 +106,10 @@ The two reschedule pages and the free rebook pass `pageScroll` to the grid, so n
 
 The allocate grid needs a wide screen. Below it the page offers `MobileAutoSchedule`: the plan-week line the grid's tray uses (`mentorshipCycleHeading`), the zone, and "Auto-schedule 2 sessions". When only some of the sessions fit, it opens the same "Only 1 of 2 sessions fit" question as the grid (`PartialOfferDialog`) and places nothing until "Schedule 1 now" is pressed. When none fit it links to the hours page.
 
+### On a phone, a webinar or class gets its times one by one
+
+The page behind "Set times" for a webinar or class (`ManageTimingsClient`) shows `MobileSetTimes` instead of the week grid below 1024 px. It uses `SingleTimePicker`, inside the host's published hours, and saves by hand through the allocator like the grid. A webinar gets its one time. A class with some sessions scheduled asks only for the ones still missing: the picker leaves out the saved sessions, the times already picked and the days that are full, and the button reads "Set 1 of 2" until every one is picked. The allocator adds a hand pick of at most the missing count, so the scheduled sessions stay. A class with nothing scheduled opens on the weekly pattern and, by hand, is saved only when every session has a time. A time someone took meanwhile leaves the list and the reason shows; the other picks stay. The screen is chosen once, when the page opens, so turning the phone never loses the picks.
+
 ## 10. Saved picks, the leave guard and Next request
 
 The allocate surfaces (the grid that owns its save) keep the unsaved picks for the browser tab. `lib/scheduling/pick-draft.ts` stores them in `sessionStorage` under `scheduling-picks:<eventType>:<eventId>` as ISO UTC instants, with whether the expert was placing outside their hours, and reads them back through a Zod schema. `UnifiedCalendar` restores the draft once, when the grid has this booking's own sessions (`eventSlotsLoaded` from `useCalendarData`) and a loaded week: `recheckPickDraft` reads the instants as whole sessions and keeps a session only when every half-hour of it is still placeable by the grid's own resolver (`describeAtom`, `atomIsPlaceable`). The expert is told how many were dropped. A pick in a week that is not loaded yet is restored and judged when that week is shown, by the same "Just taken" check as any other pick. The draft is removed when nothing is picked (after a save or Clear), on Cancel, and when the booking can no longer take the picks. It holds only the instants and the switch, never a name, a price or a session's state; it lives as long as the browser tab and is not cleared on sign-out, and the next visit re-checks every pick before using it.
@@ -116,6 +120,7 @@ The allocate page links on to the next booking that awaits the expert: its serve
 
 ## Deprecated & Superseded Approaches
 
+- **A webinar's times on a computer only.** On a phone the page behind "Set times" said "Please access this on desktop for now", and a part-scheduled class could only be planned again from a weekly pattern, which replaced its sessions. Both now use `MobileSetTimes`.
 - **A phone top-up that placed part of a week without asking.** It sent `allowPartial` with the first request. It now asks first, as the grid does.
 - **Three scroll areas on a reschedule page.** The session list, the grid and the tray each scrolled inside a page of fixed height, which left a sliver of the grid and could push the submit out of view.
 - **A draft's placed sessions painted Open.** Only a published webinar or class counted as busy, so the sessions the allocator had confirmed for a draft read as free time on every grid and were refused only at save. They now read as booked, labelled "Draft class" for their host.

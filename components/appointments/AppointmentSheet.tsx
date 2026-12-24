@@ -29,6 +29,7 @@ import type {
   NeedsActionReason,
 } from "@/lib/appointments/view-model";
 import { bookingPayHref } from "@/lib/appointments/trial-checkout-href";
+import { cn } from "@/utils/tailwind";
 import { isExternalPayHref } from "@/lib/payments/pay-link-href";
 import { useZonedFormat } from "@/lib/time/zoned-format";
 import { SUPPORT_PATH } from "@/lib/appointments/new-time-door";
@@ -60,10 +61,7 @@ function NeedsNewTimeNote({
     vm.raw.appointment?.consultationId ?? vm.raw.appointment?.mentorshipId;
   if (role === "expert" && isApprovedStatus(vm.status) && requestId) {
     return (
-      <>
-        This booking has no session time any more. Use Place a new time to pick
-        one.
-      </>
+      <>This booking has no session time any more. Use Set times to pick one.</>
     );
   }
   const lead =
@@ -349,9 +347,18 @@ export function AppointmentSheet({
                           size="sm"
                           disabled={item.disabled}
                           onClick={item.onClick}
-                          className={destructiveClassName}
+                          className={cn(
+                            destructiveClassName,
+                            item.blockedBecause &&
+                              "col-span-2 h-auto flex-col whitespace-normal py-2",
+                          )}
                         >
                           {item.label}
+                          {item.blockedBecause && (
+                            <span className="text-xs font-normal">
+                              {item.blockedBecause}
+                            </span>
+                          )}
                         </Button>
                       );
                     })}

@@ -16,7 +16,7 @@ Use the notification block and N-3 from `03-notifications-consultations-mentorsh
 
 ## DB-50 — A sold webinar is re-timed
 
-**Trigger:** WE-34 (H2 moves `qa-WE-05` with **Move to a new date**).
+**Trigger:** WE-34 (H2 moves `qa-WE-05` with **Move**).
 
 **Expect:** each seat holder: `APPOINTMENT_RESCHEDULED` `outcome MOVED` with `leaveBy`: "Your webinar for <title> moved from <old> to <new>. Keep your seat — nothing to do. Can't make it? Leave with a full refund until <leaveBy>." Attendees with a clash also get "You already have a session then." Email "Your webinar has moved".
 
@@ -24,7 +24,7 @@ Use the notification block and N-3 from `03-notifications-consultations-mentorsh
 
 ## DB-51 — A class series move
 
-**Trigger:** CL-41 (H2 → **Move upcoming sessions**).
+**Trigger:** CL-41 (H2 → **Move**).
 
 **Expect:** one MOVED bell per seat holder (not one per session), with the first moved session's old and new time or a summary; `leaveBy` = `Class.retimeBy`. Email per seat.
 

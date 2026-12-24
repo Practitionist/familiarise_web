@@ -116,9 +116,57 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
+describe("BookingOpsPanel offers no release the server refuses", () => {
+  const releases = () => screen.queryAllByRole("button", { name: /^Release/ });
+
+  it("offers none on an extra session, and names it", async () => {
+    serve(view({ type: "EXTRA_SESSION", mentorshipId: null }));
+    renderPanel();
+    expect(
+      await screen.findByText(
+        "This extra session can't be released from here.",
+      ),
+    ).toBeInTheDocument();
+    expect(releases()).toHaveLength(0);
+  });
+
+  it.each(["WEBINAR", "CLASS", "TRIAL"] as const)(
+    "offers none on a %s, and says who moves it",
+    async (type) => {
+      serve(view({ type, mentorshipId: null }));
+      renderPanel();
+      expect(
+        await screen.findByText(/can't be released from here/),
+      ).toBeTruthy();
+      expect(releases()).toHaveLength(0);
+    },
+  );
+
+  it("offers a mentorship's sessions one by one, never the whole plan", async () => {
+    serve(
+      view({ sessions: [session("a", 1, 3 * DAY), session("b", 2, 10 * DAY)] }),
+    );
+    renderPanel();
+    await screen.findAllByRole("button", { name: "Release for rescheduling" });
+    expect(releases()).toHaveLength(2);
+  });
+
+  it.each(["CONSULTATION", "MENTORSHIP"] as const)(
+    "greys the release of a %s session inside 24 hours, with the reason",
+    async (type) => {
+      serve(view({ type, sessions: [session("soon", 1, DAY / 2)] }));
+      renderPanel();
+      expect(
+        await screen.findByText("Starts in less than 24 hours."),
+      ).toBeTruthy();
+      releases().forEach((button) => expect(button).toBeDisabled());
+    },
+  );
+});
+
 describe("BookingOpsPanel reschedule door", () => {
-  it("releases the whole booking through the staff door with a reason", async () => {
-    serve(view());
+  it("releases a consultation through the staff door with a reason", async () => {
+    serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
       await screen.findByRole("button", {
@@ -175,7 +223,7 @@ describe("BookingOpsPanel reschedule door", () => {
   });
 
   it("says the expert places the new time after a release, and that nothing puts the old one back", async () => {
-    serve(view());
+    serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
       await screen.findByRole("button", {

@@ -483,7 +483,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
     expect(expert.bookingState.state).toBe("AWAITING_ALLOCATION");
     expect(expert.nextAction).toEqual({
       kind: "ALLOCATE",
-      label: "Schedule cycle 1",
+      label: "Set times",
       deadline: new Date("2026-09-21T12:00:00Z"),
     });
     expect(
@@ -508,7 +508,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
     );
     expect(presentation.nextAction).toEqual({
       kind: "ALLOCATE",
-      label: "Schedule the next 4",
+      label: "Set times",
     });
   });
 
@@ -562,7 +562,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
       ["last week was held and this one is empty", 8, [0, 1], []],
     ])("says the week is done when %s", (_when, days, held, returned) => {
       const said = waiting(days, held, returned);
-      expect(said.expert).toMatch(/^Week done\. Schedule the next \d\.$/);
+      expect(said.expert).toMatch(/^Week done\. Set times for the next \d\.$/);
       expect(said.learner).toMatch(
         /^Week done\. Ethan is placing the next \d\.$/,
       );
@@ -573,7 +573,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
       ["nothing was held last week", 15, [0, 1], [8, 9]],
     ])("claims no week when %s", (_when, days, held, returned) => {
       expect(waiting(days, held, returned)).toEqual({
-        expert: "Schedule the next 2.",
+        expert: "Set times for the next 2.",
         learner: "Ethan is placing the next 2.",
         action: "ALLOCATE",
       });

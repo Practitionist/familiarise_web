@@ -11,9 +11,9 @@ Read `../README.md` and `../_shared/*.md` first.
 | [`01-find-create-and-picker.md`](01-find-create-and-picker.md) | WE-01 – WE-14 | 14 | F-AV2, F-AV4, a confirmed H2 session |
 | [`02-drafts-seats-waitlist.md`](02-drafts-seats-waitlist.md) | WE-15 – WE-28 | 14 | `qa-WE-05`, F-PL2 free webinar; `[local]` |
 | [`03-sold-retime.md`](03-sold-retime.md) | WE-29 – WE-41 | 13 | `qa-WE-05` with 2 seats; clock shifts; `[local]` |
-| [`04-cancel-cohost-completion.md`](04-cancel-cohost-completion.md) | WE-42 – WE-55 | 14 | paid seats, H3, `[local]`, `[sweep]` |
+| [`04-cancel-cohost-completion.md`](04-cancel-cohost-completion.md) | WE-42 – WE-56 | 15 | paid seats, H3, `[local]`, `[sweep]` |
 
-Total: 55 cases.
+Total: 56 cases.
 
 ## Fixtures and personas
 

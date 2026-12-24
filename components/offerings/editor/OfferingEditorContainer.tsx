@@ -403,6 +403,11 @@ export function OfferingEditorContainer({
       <SessionHostProvider
         expertProfileId={expertId}
         event={ownEvent}
+        movesAt={
+          saveCtx.soldAppointmentId
+            ? `/dashboard/expert/${expertId}/appointments/${saveCtx.soldAppointmentId}`
+            : undefined
+        }
         // Only the expert may go outside their own hours, as the server decides.
         ownHoursOnly={
           organizationId !== undefined &&
