@@ -21,7 +21,7 @@ What does a checkout write on the booking, and what releases it? A card checkout
 | Webinar      | none                                                                                               | The event's shared wrapper (created on the first sale) | A learner seat, `HELD`, with its refund window stamped |
 | Class        | none                                                                                               | The class wrapper, which holds every session           | A learner seat, `HELD`, with the session numbers sold  |
 
-The wrapper also records the organisation and, for a 1:1 or plan, the cancellation policy version the sale is governed by. A webinar or class wrapper is shared, so it carries the host's organisation and no buyer's policy. The opening `BookingStatusHistory` row is written with a consultation or mentorship. No handler adds an occurrence to a webinar or class.
+The wrapper also records the organisation and, for a 1:1 or plan, the cancellation policy version the sale is governed by. A webinar or class wrapper is shared, so it carries the host's organisation and no buyer's policy. The opening `BookingStatusHistory` row is written with a consultation or mentorship. No handler adds an occurrence to a webinar or class. A webinar sells only while published, with a session not yet started (409 `WEBINAR_STARTED`) and a free place (409 `EVENT_FULL`); a class while published, not ended and with a free place.
 
 A checkout with no gateway (organisation wallet, invoice or licence, a ₹0 order, or the development mock) skips the hold: the consultation is born `APPROVED`, seats `CONFIRMED`, the occurrence not tentative and the payment `SUCCEEDED`. A mentorship stays `PENDING` until the expert places its sessions, and a completed trial with the same expert converts now instead of at capture ([trials](./09-trials.md#7-completion-and-conversion)).
 
@@ -111,6 +111,8 @@ The page calls an order free when its total is zero and no referral credit appli
 | Open the payment sheet on that first click         | The buyer would pay under a button that said "Confirm booking" |
 | Ask the server whether it is free before the click | A second pricing read of numbers the page already shows        |
 | Require a billing state on a free order            | No invoice is ever issued for it                               |
+
+The pay button is busy from the first click, so a slow pre-check never looks ignored and cannot run twice. Checkout prints the plan level as a label and every time in the buyer's profile zone.
 
 **Example.** Charlotte opens Hannah's free 30-minute consultation. The total reads ₹0, one button confirms it and she lands on her dashboard with no gateway step.
 
