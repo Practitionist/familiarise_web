@@ -475,9 +475,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
 
-  # Browser journeys on a production build, a throwaway Postgres and Redis, with every vendor
-  # off and no secret. Not a required check: `test-and-build` does not wait for it, and
-  # `continue-on-error` keeps a red journey from failing the run. docs/testing/playwright.md.
+  # Browser journeys on a production build, a throwaway Postgres and Redis, with a
+  # stand-in for Razorpay, every other vendor off and no secret. Not a required check:
+  # `test-and-build` does not wait for it, and `continue-on-error` keeps a red journey from
+  # failing the run. docs/testing/playwright.md.
   e2e:
     name: Browser journeys
     needs: changes

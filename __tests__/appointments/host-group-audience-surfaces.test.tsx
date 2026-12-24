@@ -234,9 +234,14 @@ describe("the expert Home (Today and Upcoming Sessions)", () => {
     expect(screen.getAllByText("Priya Nair").length).toBeGreaterThan(0);
   });
 
-  it("shows a co-host the owner's name", () => {
+  it("heads a co-host's row with the offering, and names its owner below", () => {
     renderHome("cp_guest", [webinar]);
-    expect(screen.getAllByText("Aarav Anderson").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("heading", { name: /^Webinar - / }).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText("with Aarav Anderson").length).toBeGreaterThan(
+      0,
+    );
   });
 });
 
