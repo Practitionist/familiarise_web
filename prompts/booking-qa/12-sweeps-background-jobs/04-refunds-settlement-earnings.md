@@ -100,7 +100,7 @@
 
 ## SW-32 — Opening more hours places nothing by itself `[sweep]`
 
-**Why it matters:** nothing goes on a calendar unless a person clicks (`docs/decisions/2026-11-19-booking-audit-decisions.md`); a job that placed the missing sessions again would put time on both calendars without asking.
+**Why it matters:** nothing goes on a calendar unless a person clicks (`docs/booking/16-recurring-events-journey.md`); a job that placed the missing sessions again would put time on both calendars without asking.
 
 **How to run now:** not provable on a preview. Local run by the owner: `reconcile-occurrence-availability`. The reminder that replaced automatic placing is covered by the mocked suite `__tests__/booking/week-nudge-scan.test.ts`.
 

@@ -166,7 +166,7 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 
 ## SU-77b — The expert adds and cancels a free extra session
 
-**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`. The class twin is CL-50d.
+**Docs under test:** `docs/booking/28-extra-sessions.md`; `lib/booking/extra-session-doors.ts`. The class twin is CL-50d.
 
 **Setup:** B1's approved plan of 10 one-hour sessions with H1, some placed. Give B1 another booking with someone else inside H1's published hours, next week.
 

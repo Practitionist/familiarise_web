@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-12, 2026-11-13 and 2026-11-14). Everything below is **built** on the branch `feat/train1-booking-states` unless it says otherwise.
 - **Date**: 2026-11-14
 - **Author**: Platform engineering
-- **Related**: [The booking follow-up train](2026-11-12-booking-follow-up-train.md) (decisions 4 to 7), [One target lifecycle per product](2026-11-13-product-lifecycles.md) (decision 5), [The appointment detail page](../dashboard/appointment-detail-page.md), [Booking state machines](../booking/18-state-machines.md)
+- **Related**: [bookable times](../booking/03-interval-math-and-calculations.md) (decisions 4 to 7), [state machines](../booking/18-state-machines.md) (decision 5), [The appointment detail page](../dashboard/appointment-detail-page.md), [Booking state machines](../booking/18-state-machines.md)
 
 ## Context
 

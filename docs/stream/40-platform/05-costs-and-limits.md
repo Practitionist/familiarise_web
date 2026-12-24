@@ -65,15 +65,16 @@ Stream's [Maker Account](https://getstream.io/maker-account/) waives the chat su
 
 ## Limits the design works within
 
-| Limit                                 | Value                                                               |
-| ------------------------------------- | ------------------------------------------------------------------- |
-| people in a webinar or class          | 200 seats; room cap is capacity plus 5                              |
-| people in a 1:1 call                  | 6 sessions                                                          |
-| batches to Stream                     | 100 users or members a request, 10 requests at once                 |
-| Stream's per-minute ceilings for chat | [lifecycle](../10-chat/02-channel-lifecycle.md#streams-ceilings)    |
-| deleting users                        | 6 requests a minute, so the daily sync spaces them 10 seconds apart |
-| Stream's own recording copy           | 14 days                                                             |
-| Stream's attendance detail            | 90 days                                                             |
+| Limit                                                      | Value                                                                    |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| people in a webinar or class                               | 200 seats; room cap is capacity plus 5                                   |
+| people in a 1:1 call                                       | 6 sessions                                                               |
+| batches to Stream                                          | 100 users or members a request, 10 requests at once                      |
+| Stream's per-minute ceilings for chat                      | [lifecycle](../10-chat/02-channel-lifecycle.md#streams-ceilings)         |
+| Stream's per-minute reads for video, seen in November 2026 | call and participant lists 1,000; session statistics and call reports 60 |
+| deleting users                                             | 6 requests a minute, so the daily sync spaces them 10 seconds apart      |
+| Stream's own recording copy                                | 14 days                                                                  |
+| Stream's attendance detail                                 | 90 days                                                                  |
 
 A `429` from Stream is a quota, not an outage, and does not open the circuit breaker ([server calls](01-clients-and-tokens.md#server-calls-and-stream-outages)).
 
