@@ -166,6 +166,8 @@ export function documentSourcesFor(
 
 export interface LibrarySession {
   appointmentId: string;
+  /** The booking to open: an extra session's is its class or mentorship. Absent means this one. */
+  bookingId?: string;
   kind: LibraryKind;
   title: string;
   /** The first live session, or a mentorship's start. */

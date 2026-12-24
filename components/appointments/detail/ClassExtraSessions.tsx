@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useState } from "react";
 import { z } from "zod";
 
@@ -51,6 +52,7 @@ const ExtrasSchema = z.object({
       startsAt: z.string(),
       endsAt: z.string(),
       cancelled: z.boolean(),
+      hasRecording: z.boolean(),
     }),
   ),
 });
@@ -69,6 +71,7 @@ export function ClassExtraSessions({
   role,
   canManage,
   joinWindowMs,
+  recordingsHref,
 }: Readonly<{
   appointmentId: string;
   classId: string;
@@ -77,6 +80,8 @@ export function ClassExtraSessions({
   /** The viewer acts for the class's host, not a co-host. */
   canManage: boolean;
   joinWindowMs?: number;
+  /** The recordings page of one booking, on this viewer's side. */
+  recordingsHref: (appointmentId: string) => string;
 }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -223,6 +228,16 @@ export function ClassExtraSessions({
                 )}
                 {state === "ended" && (
                   <span className="text-sm text-muted-foreground">Ended</span>
+                )}
+                {extra.hasRecording && (
+                  <Button variant="outline" size="sm" asChild>
+                    <Link
+                      href={recordingsHref(extra.id)}
+                      aria-label={`Watch the recording of Extra ${extra.ordinal}`}
+                    >
+                      Recording
+                    </Link>
+                  </Button>
                 )}
                 {state === "joinable" && (
                   <Button
