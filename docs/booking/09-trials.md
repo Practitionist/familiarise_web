@@ -138,9 +138,9 @@ An organisation that only pays has no say, and no staff door for a trial exists 
 - **One transaction.** Under the appointment lock: the status move from the status the caller read, the expert's strike, any open reschedule declined, the session and seats moved to `CANCELLED` and tombstoned (nothing is deleted), and the refund-owed marker. The unpaid order of a held trial dies first, in the capture's own lock order, and is cancelled at Razorpay after the commit.
 - **Quote first.** A paid trial shows its refund quote (`GET /api/trials/[trialId]/cancel/preview`) and `DELETE` refunds exactly the confirmed figure. A missing figure answers 409 `REFUND_QUOTE_REQUIRED` and a stale one 409 `REFUND_QUOTE_CHANGED`, both with the current quote. A click made on an unpaid screen is refused even at ₹0 once the trial is paid ("Your payment just went through"). A client that does not say whether it saw a paid trial is checked on the amount alone.
 - **Refund.** The marker (`trial-cancel:<trialId>:<paymentId>`) is driven after the commit, and `retry-auto-refunds` drives it again if the gateway leg fails. The learner's earnings hold starts only once the refund settles.
-- **Answer.** Only the trial's id and status, plus what moved. The learner's notes are never returned by the cancel or its preview.
+- **Answer.** Only the trial's id and status, plus what moved. The learner's notes are never returned by the cancel or its preview. A free booking says there is nothing to refund rather than quoting ₹0.
 - **Strike.** Only the trial's own expert cancelling a `SCHEDULED` trial records `EXPERT_CANCEL`, free or paid.
-- **Notices.** The other party is told. On a host, organisation or staff cancel of a paid trial the learner also gets one refund bell: "processed", or "started" while the gateway is still settling.
+- **Notices.** The other party is told. An organisation's cancel reaches the learner and the expert whatever their switches say, and the history names the member with `CANCELLED_FOR_ORGANISATION`. On a host, organisation or staff cancel of a paid trial the learner also gets one refund bell: "processed", or "started" while the gateway is still settling. Users can turn other trial notices off (`NotificationPreference.trialNotifications`).
 
 `PATCH` cancels only an unpaid trial: a `SCHEDULED` one answers 409 `USE_CANCEL_ENDPOINT` and a paid one 409 `REFUND_QUOTE_REQUIRED`. Its write requires no payment on the row, so a capture that commits first turns it into a 409.
 
@@ -153,6 +153,7 @@ Each side may move a trial **once** (`MAX_TRIAL_RESCHEDULES_PER_SIDE`), through 
 - **Who and when.** Only the learner or the expert (403 `TRIAL_PARTY_ONLY`, even for an organisation operator, who may cancel but not move). The trial must be `SCHEDULED`, and the old and new times both at least 24 hours away. A booking with a live pay link cannot be moved (409 `PAY_LINK_LIVE`).
 - **Always a named time.** A trial has no allocator, so the request must carry the new window (400 `PROPOSAL_REQUIRED`), and no surface offers "Set times" on a trial.
 - **Confirming.** `confirmTrialProposal` (`lib/booking/trial-reschedule.ts`) moves the released session in one transaction after checking length, lead, open hours and both calendars. A learner's proposal confirms at once if it passes, and otherwise is withdrawn with 409 `TIMES_TAKEN` or `TIME_NOT_BOOKABLE`. An expert's proposal waits for the learner to accept or decline.
+- **While a move is open** the session is released (`RESCHEDULED`, tentative) and the trial stays `SCHEDULED`.
 - **Restoring.** Decline, withdraw and expiry put the session back and stamp `restoredAt`, so the request costs no move. A cancel declines an open request in its own commit.
 - **Caps.** A second move by the learner answers 422 `MAX_RESCHEDULES_EXCEEDED`, by the expert 409 `EXPERT_RESCHEDULE_CAP`.
 
@@ -170,6 +171,8 @@ A completed trial becomes `CONVERTED` in two ways:
 | `PATCH` with `status: "CONVERTED"`  | Expert or staff only. Needs `mentorshipId` for the same plan and learner, and that mentorship approved or completed                                       |
 
 `Trial.convertedToMentorshipId` is unique. A lost race leaves the capture untouched.
+
+Readers that ask whether a pair may book read its blocking trial; readers that show history read every row. The list, book, read, update and cancel routes are under `app/api/trials`, and `/api/trials/stats` answers only the expert it is about, or staff.
 
 ## 8. Decisions
 
