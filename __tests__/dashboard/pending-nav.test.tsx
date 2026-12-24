@@ -4,15 +4,22 @@
  * the route the server rendered, and a new active key, back/forward, a
  * modified click or a click on the active item leaves nothing pending.
  */
+import { describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-let mockPathname = "/s/settings/account";
-jest.mock("next/navigation", () => ({
+let mockPathname = vi.hoisted(() => "/s/settings/account");
+vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("next/link", () => jest.requireActual("../fixtures/still-next-link"));
+vi.mock(
+  "next/link",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/still-next-link")>(
+      "../fixtures/still-next-link",
+    ),
+);
 
 import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { SettingsLayout } from "@/components/dashboard/SettingsLayout";
@@ -151,7 +158,7 @@ describe("adopting navs swap in the skeleton on a plain click", () => {
   it("SellPageShell: tab click highlights it and swaps the list for the skeleton", () => {
     render(
       <SellPageShell
-        consultantId="c1"
+        expertId="c1"
         title="Programs"
         description="d"
         tabs={{

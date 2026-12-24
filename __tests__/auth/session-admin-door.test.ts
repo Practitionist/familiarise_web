@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,15 +11,16 @@
  *   through the moderation ban path, which shares the same helper.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const sessionFindMany = jest.fn();
-const sessionDeleteMany = jest.fn();
-const opsActionLogCreate = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const sessionFindMany = vi.hoisted(() => vi.fn());
+const sessionDeleteMany = vi.hoisted(() => vi.fn());
+const opsActionLogCreate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     session: {
@@ -32,16 +33,16 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockRequireBackofficeSurface = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireBackofficeSurface = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireBackofficeSurface: (...a: unknown[]) =>
     mockRequireBackofficeSurface(...a),
 }));
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -69,7 +70,7 @@ const post = (userId: string, body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetMockRedis();
 });
 
@@ -111,11 +112,15 @@ describe("POST /api/admin/users/[userId]/sessions/revoke (#1856)", () => {
   it("revokes one session with a reason and writes the audit row", async () => {
     authedAdmin();
     sessionDeleteMany.mockResolvedValue({ count: 1 });
-    opsActionLogCreate.mockImplementation(
-      async ({ data }: { data: object }) => ({
+    opsActionLogCreate.mockImplementation(async function ({
+      data,
+    }: {
+      data: object;
+    }) {
+      return {
         ...data,
-      }),
-    );
+      };
+    });
 
     const res = await post("u9", {
       reason: "compromised account, ticket 123",
@@ -146,11 +151,15 @@ describe("POST /api/admin/users/[userId]/sessions/revoke (#1856)", () => {
   it("revokes all sessions when no sessionId is given", async () => {
     authedAdmin();
     sessionDeleteMany.mockResolvedValue({ count: 4 });
-    opsActionLogCreate.mockImplementation(
-      async ({ data }: { data: object }) => ({
+    opsActionLogCreate.mockImplementation(async function ({
+      data,
+    }: {
+      data: object;
+    }) {
+      return {
         ...data,
-      }),
-    );
+      };
+    });
 
     const res = await post("u9", { reason: "account takeover containment" });
 

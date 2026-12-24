@@ -1,10 +1,11 @@
-/** @jest-environment node */
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findUnique: jest.fn(), findMany: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    expertProfile: { findMany: jest.fn() },
+    orgMembership: { findUnique: vi.fn(), findMany: vi.fn() },
+    appointment: { findMany: vi.fn() },
+    expertProfile: { findMany: vi.fn() },
   },
 }));
 import {
@@ -15,13 +16,15 @@ import {
   visibleCaseAccess,
   visibleCaseWhere,
 } from "../../lib/support/case-access";
-const prismaMock = jest.requireMock<{
-  default: {
-    orgMembership: { findUnique: jest.Mock; findMany: jest.Mock };
-    appointment: { findMany: jest.Mock };
-    expertProfile: { findMany: jest.Mock };
-  };
-}>("../../lib/prisma").default;
+const prismaMock = (
+  (await import("../../lib/prisma")) as unknown as {
+    default: {
+      orgMembership: { findUnique: Mock; findMany: Mock };
+      appointment: { findMany: Mock };
+      expertProfile: { findMany: Mock };
+    };
+  }
+).default;
 const membership = prismaMock.orgMembership;
 const appointment = prismaMock.appointment;
 const expertProfile = prismaMock.expertProfile;
@@ -33,7 +36,7 @@ const personal = {
   externalRequesterEmail: null,
 };
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   membership.findMany.mockResolvedValue([]);
   membership.findUnique.mockResolvedValue(null);
   appointment.findMany.mockResolvedValue([]);

@@ -1,14 +1,17 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The Backlog lists a payment whose automatic refund gave up ("Auto-refund
  * stuck:"), beside parked captures, until a refund is pending or paid.
  */
 
-const NOW = new Date("2026-11-23T10:00:00Z");
-const HOUR = 3_600_000;
-const STUCK =
-  "Auto-refund stuck: capture landed after the seat was released. Booking NOT confirmed.";
+import { expect, it, vi } from "vitest";
+const NOW = vi.hoisted(() => new Date("2026-11-23T10:00:00Z"));
+const HOUR = vi.hoisted(() => 3_600_000);
+const STUCK = vi.hoisted(
+  () =>
+    "Auto-refund stuck: capture landed after the seat was released. Booking NOT confirmed.",
+);
 
 /** A Prisma double whose missing model or method throws instead of reading as absent. */
 function strict<T extends object>(name: string, impl: T): T {
@@ -23,43 +26,51 @@ function strict<T extends object>(name: string, impl: T): T {
 }
 
 type PaymentWhere = { description?: { startsWith?: string } };
-const isStuckRead = (where: PaymentWhere) =>
-  where.description?.startsWith === "Auto-refund stuck:";
+const isStuckRead = vi.hoisted(
+  () => (where: PaymentWhere) =>
+    where.description?.startsWith === "Auto-refund stuck:",
+);
 
 /** The row the queue's payment `select` returns. */
-const mockStuck = {
+const mockStuck = vi.hoisted(() => ({
   id: "pay-stuck",
   description: STUCK,
   capturedAt: new Date(NOW.getTime() - 5 * HOUR),
   createdAt: new Date(NOW.getTime() - 6 * HOUR),
   _count: { refunds: 3 },
-};
+}));
 
-const mockEmpty = (name: string) =>
-  strict(name, {
-    findMany: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
-  });
-const mockPaymentFindMany = jest.fn(async (args: { where: PaymentWhere }) =>
-  isStuckRead(args.where) ? [mockStuck] : [],
+const mockEmpty = vi.hoisted(
+  () => (name: string) =>
+    strict(name, {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+    }),
 );
-const mockDb = strict("prisma", {
-  payment: strict("payment", {
-    findMany: mockPaymentFindMany,
-    count: jest.fn(async () => 0),
+const mockPaymentFindMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: PaymentWhere }) =>
+    isStuckRead(args.where) ? [mockStuck] : [],
+  ),
+);
+const mockDb = vi.hoisted(() =>
+  strict("prisma", {
+    payment: strict("payment", {
+      findMany: mockPaymentFindMany,
+      count: vi.fn(async () => 0),
+    }),
+    expertPayout: mockEmpty("expertPayout"),
+    organizationPayout: mockEmpty("organizationPayout"),
+    organizationInvoice: mockEmpty("organizationInvoice"),
+    dispute: mockEmpty("dispute"),
+    webhookEvent: mockEmpty("webhookEvent"),
+    emailOutbox: mockEmpty("emailOutbox"),
+    notificationOutbox: mockEmpty("notificationOutbox"),
+    parkedCapture: mockEmpty("parkedCapture"),
+    walletTopUp: mockEmpty("walletTopUp"),
+    $queryRaw: vi.fn(async () => []),
   }),
-  expertPayout: mockEmpty("consultantPayout"),
-  organizationPayout: mockEmpty("organizationPayout"),
-  organizationInvoice: mockEmpty("organizationInvoice"),
-  dispute: mockEmpty("dispute"),
-  webhookEvent: mockEmpty("webhookEvent"),
-  emailOutbox: mockEmpty("emailOutbox"),
-  notificationOutbox: mockEmpty("notificationOutbox"),
-  parkedCapture: mockEmpty("parkedCapture"),
-  walletTopUp: mockEmpty("walletTopUp"),
-  $queryRaw: jest.fn(async () => []),
-});
-jest.mock("@/lib/prisma", () => ({
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;

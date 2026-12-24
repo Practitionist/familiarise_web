@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A webinar or class seat runs at its event's time: a sent startsAt/endsAt is a 400, never a 500. */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { checkoutSchema } from "@/schemas/checkout";
 import { acquireCheckoutLock } from "@/lib/payments/checkout/locks";

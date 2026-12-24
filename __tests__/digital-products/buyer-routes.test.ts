@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,15 +12,24 @@
  * minted under: the buyer's stored relationship, else the expert's own link.
  */
 
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { NextRequest } from "next/server";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), fmt: (s: TemplateStringsArray) => s.join("") },
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), fmt: (s: TemplateStringsArray) => s.join("") },
 }));
-jest.mock("../../lib/redis", () => {
+vi.mock("../../lib/redis", () => {
   const held = new Map<string, string>();
   return {
     __esModule: true,
@@ -43,23 +52,38 @@ jest.mock("../../lib/redis", () => {
     checkRedisHealth: async () => true,
   };
 });
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: {
-      user: { id: "buyer_1", expertProfileId: null, role: "USER" },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "buyer_1", expertProfileId: null, role: "USER" },
+      },
+    };
+  }),
   isPrivileged: () => false,
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
+  eligibilityLimiter: undefined,
+  newsletterLimiter: undefined,
+  availabilityLimiter: undefined,
+  availabilityGridLimiter: undefined,
+  orgWalletTopUpLimiter: undefined,
+  searchLimiter: undefined,
+  streamApiLimiter: undefined,
+  streamJoinLimiter: undefined,
+  sessionMgmtLimiter: undefined,
+  inviteAcceptIpLimiter: undefined,
+  ssoDomainCheckLimiter: undefined,
   applyRateLimit: async () => null,
   checkoutLimiter: {},
   digitalProductDownloadLimiter: {},
   getClientIp: () => "203.0.113.1",
   isBypassableIp: () => false,
 }));
-jest.mock("../../lib/maintenance-edge", () => ({
-  ...jest.requireActual("../../lib/maintenance-edge"),
+vi.mock("../../lib/maintenance-edge", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/maintenance-edge")>(
+    "../../lib/maintenance-edge",
+  )),
   getMaintenanceState: async () => ({
     phase: "OFF",
     reason: null,
@@ -67,11 +91,13 @@ jest.mock("../../lib/maintenance-edge", () => ({
     bypassSecret: null,
   }),
 }));
-const stageReceipt = jest.fn(async (_tx: unknown, _receipt: unknown) => [
-  { staged: { id: "fe_1" } },
-]);
-const flushReceipt = jest.fn();
-jest.mock("../../lib/digital-products/purchase-email", () => ({
+const stageReceipt = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _receipt: unknown) => [
+    { staged: { id: "fe_1" } },
+  ]),
+);
+const flushReceipt = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/digital-products/purchase-email", () => ({
   prepareDigitalProductReceipt: async (input: { purchaseId: string }) => ({
     purchaseId: input.purchaseId,
   }),
@@ -79,23 +105,25 @@ jest.mock("../../lib/digital-products/purchase-email", () => ({
     stageReceipt(tx, receipt),
   flushDigitalProductReceipt: (...a: unknown[]) => flushReceipt(...a),
 }));
-jest.mock("../../lib/payments/core/saved-card-customer", () => ({
+vi.mock("../../lib/payments/core/saved-card-customer", () => ({
   savedCardCustomerId: async () => undefined,
 }));
-let mintCount = 0;
-const createRazorpayOrder = jest.fn(async () => {
-  mintCount += 1;
-  await new Promise((r) => setTimeout(r, 20));
-  return { id: `order_${mintCount}`, amount: 59_000, currency: "INR" };
-});
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  createRazorpayOrder: (...a: unknown[]) => createRazorpayOrder(...(a as [])),
-  cancelRazorpayOrder: jest.fn(async () => "no_live_payment"),
-}));
-const presign = jest.fn(
-  (_opts: Record<string, unknown>) => "https://r2/signed",
+let mintCount = vi.hoisted(() => 0);
+const createRazorpayOrder = await vi.hoisted(async () =>
+  vi.fn(async () => {
+    mintCount += 1;
+    await new Promise((r) => setTimeout(r, 20));
+    return { id: `order_${mintCount}`, amount: 59_000, currency: "INR" };
+  }),
 );
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  createRazorpayOrder: (...a: unknown[]) => createRazorpayOrder(...(a as [])),
+  cancelRazorpayOrder: vi.fn(async () => "no_live_payment"),
+}));
+const presign = vi.hoisted(() =>
+  vi.fn((_opts: Record<string, unknown>) => "https://r2/signed"),
+);
+vi.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedGetUrl: (opts: Record<string, unknown>) => presign(opts),
 }));
 
@@ -109,15 +137,27 @@ interface Row {
   refundWindowAcknowledgedAt?: Date;
   attributionSource?: string | null;
 }
-const rows: Row[] = [];
-const relationshipFind = jest.fn(
-  async (_args: unknown): Promise<{ source: string } | null> => null,
+const rows: Row[] = vi.hoisted(() => []);
+const relationshipFind = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<{ source: string } | null> => null),
 );
-const referralFind = jest.fn(async () => null);
-const referralUpdate = jest.fn(async () => ({ count: 0 }));
-const stamp = jest.fn(async () => ({ count: 1 }));
-const downloadCreate = jest.fn(async () => ({}));
-const product = {
+const referralFind = vi.hoisted(() => vi.fn(async () => null));
+const referralUpdate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 0 };
+  }),
+);
+const stamp = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { count: 1 };
+  }),
+);
+const downloadCreate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const product = vi.hoisted(() => ({
   id: "dp_1",
   expertProfileId: "cp_owner" as string | null,
   organizationId: null as string | null,
@@ -125,8 +165,8 @@ const product = {
   status: "PUBLISHED",
   takenDownAt: null,
   pricePaise: 50_000,
-};
-const lockPurchase = jest.fn();
+}));
+const lockPurchase = vi.hoisted(() => vi.fn());
 const asset = (version: number, status: string) => ({
   id: `as_${version}`,
   lineageId: "lin_1",
@@ -137,8 +177,8 @@ const asset = (version: number, status: string) => ({
   mimeType: "application/pdf",
   product: { expertProfileId: "cp_owner", takenDownAt: null },
 });
-const assetFindFirst = jest.fn();
-const purchaseModel = {
+const assetFindFirst = vi.hoisted(() => vi.fn());
+const purchaseModel = vi.hoisted(() => ({
   findFirst: async ({ where }: { where: Partial<Row> }) =>
     rows.find(
       (r) =>
@@ -164,12 +204,12 @@ const purchaseModel = {
     hit.forEach((r) => Object.assign(r, data));
     return { count: hit.length };
   },
-};
-const deliverable = { ok: true };
-const selling = { ok: true };
-const org = { status: "ACTIVE", canHost: true };
-const memberRole = { role: null as string | null };
-const tx = {
+}));
+const deliverable = vi.hoisted(() => ({ ok: true }));
+const selling = vi.hoisted(() => ({ ok: true }));
+const org = vi.hoisted(() => ({ status: "ACTIVE", canHost: true }));
+const memberRole = vi.hoisted(() => ({ role: null as string | null }));
+const tx = vi.hoisted(() => ({
   $queryRaw: (...a: unknown[]) => lockPurchase(...a),
   $executeRaw: async () => 1,
   digitalProduct: {
@@ -181,7 +221,9 @@ const tx = {
             organizationId: product.organizationId,
           }
         : null,
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
     // The claim's re-read under the lock.
     findUnique: async () => ({ ...product }),
   },
@@ -191,8 +233,8 @@ const tx = {
   },
   digitalProductPurchase: { ...purchaseModel, updateMany: stamp },
   digitalProductDownload: { create: downloadCreate },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findUnique: async () => ({ country: "IN" }) },
@@ -249,7 +291,7 @@ const req = (viaToken?: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   rows.length = 0;
   mintCount = 0;
   deliverable.ok = true;
@@ -380,7 +422,7 @@ it("answers the owner's own purchase and claim with OWN_PRODUCT and the owner co
       user: { id: "owner_1", expertProfileId: "cp_owner", role: "USER" },
     },
   } as Awaited<ReturnType<typeof requireApiAuth>>;
-  jest.mocked(requireApiAuth).mockResolvedValueOnce(asOwner);
+  vi.mocked(requireApiAuth, { deep: true }).mockResolvedValueOnce(asOwner);
   const bought = await purchase(req(), params);
   expect(bought.status).toBe(400);
   expect(await bought.json()).toEqual({
@@ -388,7 +430,7 @@ it("answers the owner's own purchase and claim with OWN_PRODUCT and the owner co
     error: "This is your own product — buyers will see a Buy button here.",
   });
   product.pricePaise = 0;
-  jest.mocked(requireApiAuth).mockResolvedValueOnce(asOwner);
+  vi.mocked(requireApiAuth, { deep: true }).mockResolvedValueOnce(asOwner);
   const claimed = await claim(req(), params);
   expect(claimed.status).toBe(400);
   expect((await claimed.json()).code).toBe("OWN_PRODUCT");
@@ -557,10 +599,8 @@ it("sells an organisation's product to a member but never to its catalog manager
 
 describe("the fee source a paid purchase of an expert's product stores", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const via = (consultantProfileId: string, at = new Date()) =>
-    decodeURIComponent(
-      expertShareHref(consultantProfileId, at).split("via=")[1],
-    );
+  const via = (expertProfileId: string, at = new Date()) =>
+    decodeURIComponent(expertShareHref(expertProfileId, at).split("via=")[1]);
   const mintedSource = async (viaToken?: string) => {
     rows.length = 0;
     expect((await purchase(req(viaToken), params)).status).toBe(201);
@@ -655,7 +695,7 @@ describe("the fee source a paid purchase of an expert's product stores", () => {
     product.organizationId = "org_a";
     memberRole.role = "LEARNER";
     const request = req(via("cp_owner"));
-    const readCookie = jest.spyOn(request.cookies, "get");
+    const readCookie = vi.spyOn(request.cookies, "get");
     expect((await purchase(request, params)).status).toBe(201);
     expect(rows[0].attributionSource).toBeNull();
     expect(readCookie).not.toHaveBeenCalled();
@@ -677,8 +717,8 @@ it("charges the current price of a product whose page strikes through an earlier
       now: new Date("2026-11-10T00:00:00Z"),
     }),
   ).toBe(80_000);
-  const history = { findMany: jest.fn(async () => recorded) };
-  Object.assign(jest.requireMock("../../lib/prisma").default, {
+  const history = { findMany: vi.fn(async () => recorded) };
+  Object.assign((await import("../../lib/prisma")).default, {
     digitalProductPriceChange: history,
   });
   Object.assign(tx, { digitalProductPriceChange: history });

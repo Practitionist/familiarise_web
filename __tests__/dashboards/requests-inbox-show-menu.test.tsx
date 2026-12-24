@@ -3,6 +3,15 @@
  * writes `?chip=`, All clears it, and hovering an option prefetches its list.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import "../fixtures/requests-inbox-render-world";
 import { act, fireEvent, screen } from "@testing-library/react";
 
@@ -15,7 +24,7 @@ import {
 } from "../fixtures/requests-inbox-render";
 
 let payload: RequestsInboxPayload;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeAll(async () => {
   stubDesktopMatchMedia();
@@ -23,19 +32,21 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: NOW, advanceTimers: true });
+  vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => payload,
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    };
+  });
   globalThis.fetch = fetchMock;
   window.history.replaceState(null, "", "/?type=consultation");
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 function mount() {
@@ -62,7 +73,7 @@ describe("Requests inbox Show menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show: All" }));
     fireEvent.pointerEnter(screen.getByRole("button", { name: /Declined/ }));
     await act(async () => {
-      jest.advanceTimersByTime(200);
+      vi.advanceTimersByTime(200);
     });
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((u) => u.includes("chip=declined"))).toBe(true);

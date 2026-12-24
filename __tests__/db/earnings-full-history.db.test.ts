@@ -2,16 +2,27 @@
  * The expert's earnings past one page, on real Postgres: the attribution and
  * repeat-learner figures cover every row of an account with over 1,000, by the
  * same rules row by row, and the (createdAt, id) cursor walks rows of one
- * instant without a skip or a repeat.
+ * instant without a skip or a repeat. The export splits a financial year at
+ * 00:00 IST on 1 April.
  */
 import { randomUUID } from "node:crypto";
 import type { EarningStatus, PaymentAttributionSource } from "@prisma/client";
+import { NextRequest } from "next/server";
+import { expect, it, vi, type Mock } from "vitest";
 
+import { GET as exportCsv } from "../../app/api/expert/earnings/export/route";
+import { getSession } from "../../lib/auth-server";
 import { newId } from "../../lib/ids/new-id";
 import prisma from "../../lib/prisma";
-import { readAttributionAndRepeatStats } from "../../lib/data/consultant-earnings-analytics";
-import { readPersonalEarningsPage } from "../../lib/data/consultant-earnings-history";
-import { seedConsultee, seedHost } from "./booking/harness";
+import { readAttributionAndRepeatStats } from "../../lib/data/expert-earnings-analytics";
+import { readPersonalEarningsPage } from "../../lib/data/expert-earnings-history";
+import { seedLearner, seedHost } from "./booking/harness";
+
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
+  earningsExportLimiter: {},
+}));
 
 type Seed = {
   userId: string;
@@ -75,9 +86,9 @@ const reverse = (paymentId: string, paise: number) =>
 it("covers every earning of an account with over 1,000, by the row rules", async () => {
   const host = await seedHost();
   const [once, twice, sponsored] = await Promise.all([
-    seedConsultee(),
-    seedConsultee(),
-    seedConsultee(),
+    seedLearner(),
+    seedLearner(),
+    seedLearner(),
   ]);
   const { id: organizationId } = await prisma.organization.create({
     data: {
@@ -171,7 +182,16 @@ it("answers zeros for an expert with no earnings", async () => {
 
 it("walks one bucket through rows of one instant, each once and newest first", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
+  const other = await seedHost();
+  const { id: organizationId } = await prisma.organization.create({
+    data: {
+      name: "Database tier buyer",
+      slug: `db-tier-${randomUUID()}`,
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
   const shared = new Date("2026-06-01T10:00:00.123Z");
   await seedEarnings(host.expertProfileId, [
     ...Array.from({ length: 5 }, () => ({
@@ -180,9 +200,17 @@ it("walks one bucket through rows of one instant, each once and newest first", a
     })),
     { userId: buyer.userId, createdAt: new Date("2026-06-02T10:00:00Z") },
     { userId: buyer.userId, createdAt: shared, status: "PENDING" },
+    { userId: buyer.userId, createdAt: shared, organizationId },
+  ]);
+  await seedEarnings(other.expertProfileId, [
+    { userId: buyer.userId, createdAt: shared },
   ]);
   const expected = await prisma.expertEarnings.findMany({
-    where: { expertProfileId: host.expertProfileId, status: "READY" },
+    where: {
+      expertProfileId: host.expertProfileId,
+      status: "READY",
+      payment: { organizationId: null },
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true },
   });
@@ -203,4 +231,49 @@ it("walks one bucket through rows of one instant, each once and newest first", a
 
   expect(seen).toEqual(expected.map((r) => r.id));
   expect(seen).toHaveLength(6);
+});
+
+it("splits a financial year at 00:00 IST on 1 April, for both kinds of record", async () => {
+  const host = await seedHost();
+  const buyer = await seedLearner();
+  await seedEarnings(
+    host.expertProfileId,
+    [
+      "2026-03-31T18:29:59.999Z",
+      "2026-03-31T18:30:00.000Z",
+      "2027-03-31T18:29:59.999Z",
+      "2027-03-31T18:30:00.000Z",
+    ].map((at) => ({ userId: buyer.userId, createdAt: new Date(at) })),
+  );
+  await prisma.tDSRecord.createMany({
+    data: [
+      { financialYear: "2026-27", quarter: 1 },
+      { financialYear: "2025-26", quarter: 4 },
+    ].map((period) => ({
+      ...period,
+      expertProfileId: host.expertProfileId,
+      cumulativeAmountCreditedPaise: BigInt(5_000_000),
+      tdsAmountPaise: BigInt(5_000),
+      tdsRateBps: 10,
+      createdAt: new Date("2026-06-20T00:00:00Z"),
+    })),
+  });
+  (getSession as Mock).mockResolvedValue({
+    user: { id: host.userId, expertProfileId: host.expertProfileId },
+  });
+  const lines = async (query: string) => {
+    const res = await exportCsv(
+      new NextRequest(`http://test/api/expert/earnings/export${query}`),
+    );
+    return (await res.text()).trimEnd().split("\n").slice(1);
+  };
+
+  expect(
+    (await lines("?fy=2026-27")).map((l) => l.split(",").slice(0, 4).join(",")),
+  ).toEqual([
+    "EARNING,2026-27,Q4,31 Mar 2027",
+    "EARNING,2026-27,Q1,1 Apr 2026",
+    "TDS_DEDUCTION,2026-27,Q1,20 Jun 2026",
+  ]);
+  expect(await lines("")).toHaveLength(6);
 });

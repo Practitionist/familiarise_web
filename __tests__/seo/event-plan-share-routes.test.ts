@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,19 +7,20 @@
  * anonymous visitor: a plan only anyone may see names itself in it.
  */
 
-const mockGetWebinarPlan = jest.fn();
-const mockGetClassPlan = jest.fn();
-const mockCanView = jest.fn();
-const mockRender = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetWebinarPlan = vi.hoisted(() => vi.fn());
+const mockGetClassPlan = vi.hoisted(() => vi.fn());
+const mockCanView = vi.hoisted(() => vi.fn());
+const mockRender = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/data/plan-details", () => ({
+vi.mock("../../lib/data/plan-details", () => ({
   getWebinarPlanDetail: (...a: unknown[]) => mockGetWebinarPlan(...a),
   getClassPlanDetail: (...a: unknown[]) => mockGetClassPlan(...a),
 }));
-jest.mock("../../lib/data/plan-viewable", () => ({
+vi.mock("../../lib/data/plan-viewable", () => ({
   canViewPlanDetail: (...a: unknown[]) => mockCanView(...a),
 }));
-jest.mock("../../lib/seo/event-plan-share-image", () => ({
+vi.mock("../../lib/seo/event-plan-share-image", () => ({
   SHARE_IMAGE_SIZE: { width: 1200, height: 630 },
   SHARE_IMAGE_CONTENT_TYPE: "image/png",
   renderEventPlanShareImage: (...a: unknown[]) => mockRender(...a),
@@ -35,7 +36,7 @@ const plan = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetWebinarPlan.mockResolvedValue(plan);
   mockGetClassPlan.mockResolvedValue(plan);
 });

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,103 +8,110 @@
  * never as a 400 the gateway retries.
  */
 
-const afterCallbacks: Array<() => unknown> = [];
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const afterCallbacks: Array<() => unknown> = vi.hoisted(() => []);
 // The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
-jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
-  endIfRefundedAtGateway: jest.fn(async () => false),
+vi.mock("../../lib/payments/webhooks/gateway-refunded-capture", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/gateway-refunded-capture")
+  >("../../lib/payments/webhooks/gateway-refunded-capture")),
+  endIfRefundedAtGateway: vi.fn(async () => false),
 }));
-jest.mock("next/server", () => ({
-  ...jest.requireActual("next/server"),
+vi.mock("next/server", async () => ({
+  ...(await vi.importActual<typeof import("next/server")>("next/server")),
   after: (cb: () => unknown) => {
     afterCallbacks.push(cb);
   },
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  setTag: jest.fn(),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  setTag: vi.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  getCurrentScope: () => ({ setTag: vi.fn() }),
   logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
     fmt: (strings: TemplateStringsArray, ...values: unknown[]) =>
       strings.reduce((acc, s, i) => acc + s + String(values[i] ?? ""), ""),
   },
 }));
 
-const logWebhookEvent = jest.fn();
-const markWebhookEventProcessed = jest.fn();
-const handleRefundCreated = jest.fn();
-const handlePaymentSuccess = jest.fn();
-jest.mock("../../app/api/webhooks/utils", () => ({
+const logWebhookEvent = vi.hoisted(() => vi.fn());
+const markWebhookEventProcessed = vi.hoisted(() => vi.fn());
+const handleRefundCreated = vi.hoisted(() => vi.fn());
+const handlePaymentSuccess = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/utils", () => ({
   __esModule: true,
   logWebhookEvent: (...a: unknown[]) => logWebhookEvent(...a),
-  isDbHealthy: jest.fn().mockResolvedValue(true),
+  isDbHealthy: vi.fn().mockResolvedValue(true),
   markWebhookEventProcessed: (...a: unknown[]) =>
     markWebhookEventProcessed(...a),
   handleRefundCreated: (...a: unknown[]) => handleRefundCreated(...a),
   handlePaymentSuccess: (...a: unknown[]) => handlePaymentSuccess(...a),
-  handlePaymentFailure: jest.fn(),
-  handleOrgPaymentSuccess: jest.fn(),
-  handleOrgPaymentFailure: jest.fn(),
-  handleDisputeCreated: jest.fn(),
-  handleDisputeUpdated: jest.fn(),
-  handleRazorpayPayoutWebhook: jest.fn(),
+  handlePaymentFailure: vi.fn(),
+  handleOrgPaymentSuccess: vi.fn(),
+  handleOrgPaymentFailure: vi.fn(),
+  handleDisputeCreated: vi.fn(),
+  handleDisputeUpdated: vi.fn(),
+  handleRazorpayPayoutWebhook: vi.fn(),
   DeferSignal: class DeferSignal {},
 }));
 
-jest.mock("../../app/api/webhooks/razorpay/signature", () => ({
-  isPayoutEventName: jest.fn().mockReturnValue(false),
-  matchRazorpayWebhookSecret: jest.fn().mockReturnValue("current"),
-  resolveRazorpayPaymentSecrets: jest.fn().mockReturnValue(["secret"]),
-  resolveRazorpayXSecrets: jest.fn().mockReturnValue([]),
+vi.mock("../../app/api/webhooks/razorpay/signature", () => ({
+  isPayoutEventName: vi.fn().mockReturnValue(false),
+  matchRazorpayWebhookSecret: vi.fn().mockReturnValue("current"),
+  resolveRazorpayPaymentSecrets: vi.fn().mockReturnValue(["secret"]),
+  resolveRazorpayXSecrets: vi.fn().mockReturnValue([]),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemEvent: jest.fn(),
-  recordSystemEventSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemEvent: vi.fn(),
+  recordSystemEventSafe: vi.fn(),
 }));
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
   errorMessageOf: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findFirst: jest.fn().mockResolvedValue(null) },
-    webhookEvent: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    payment: { findFirst: vi.fn().mockResolvedValue(null) },
+    webhookEvent: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
   },
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => null,
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
-jest.mock("../../lib/payments/ledger/gateway-fee", () => ({
-  postGatewayFee: jest.fn(),
+vi.mock("../../lib/payments/ledger/gateway-fee", () => ({
+  postGatewayFee: vi.fn(),
 }));
-jest.mock("../../lib/payments/payer-instruments", () => ({
-  recordPayerInstruments: jest.fn(),
+vi.mock("../../lib/payments/payer-instruments", () => ({
+  recordPayerInstruments: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
-  handleOverageMemberSuccess: jest.fn(),
-  handleOverageMemberFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
+  handleOverageMemberSuccess: vi.fn(),
+  handleOverageMemberFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
-  handleDigitalProductPurchaseSuccess: jest.fn(),
-  handleDigitalProductPurchaseFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/digital-product-purchase", () => ({
+  handleDigitalProductPurchaseSuccess: vi.fn(),
+  handleDigitalProductPurchaseFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
-  handleFundAccountValidationWebhook: jest.fn(),
+vi.mock("../../lib/payments/payouts/reverse-penny-drop", () => ({
+  handleFundAccountValidationWebhook: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
-  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
+vi.mock("../../lib/payments/webhooks/capture-rail", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/capture-rail")
+  >("../../lib/payments/webhooks/capture-rail")),
+  resolveCaptureRail: vi.fn(async function () {
+    return { rail: "booking" };
+  }),
 }));
 
 import * as Sentry from "@sentry/nextjs";
@@ -142,7 +149,7 @@ const refundEntity = (over: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   afterCallbacks.length = 0;
   logWebhookEvent.mockResolvedValue({ isNew: true, claim: CLAIM });
   markWebhookEventProcessed.mockResolvedValue(undefined);
@@ -400,13 +407,17 @@ describe("a capture another door is confirming", () => {
 
     expect(handlePaymentSuccess).toHaveBeenCalledTimes(1);
     expect(markWebhookEventProcessed).not.toHaveBeenCalled();
-    expect(jest.mocked(prisma.webhookEvent.updateMany)).toHaveBeenCalledWith(
+    expect(
+      vi.mocked(prisma.webhookEvent.updateMany, { deep: true }),
+    ).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ eventId: "evt-locked" }),
         data: { deferCount: { increment: 1 } },
       }),
     );
-    expect(jest.mocked(Sentry.captureException)).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(Sentry.captureException, { deep: true }),
+    ).not.toHaveBeenCalled();
     expect(reportSentryError).not.toHaveBeenCalled();
   });
 
@@ -432,10 +443,11 @@ describe("a capture another door is confirming", () => {
       "canceling statement due to lock timeout",
       CLAIM,
     );
-    expect(jest.mocked(prisma.webhookEvent.updateMany)).not.toHaveBeenCalled();
-    expect(jest.mocked(Sentry.captureException)).toHaveBeenCalledWith(
-      rowLockTimeout,
-      expect.anything(),
-    );
+    expect(
+      vi.mocked(prisma.webhookEvent.updateMany, { deep: true }),
+    ).not.toHaveBeenCalled();
+    expect(
+      vi.mocked(Sentry.captureException, { deep: true }),
+    ).toHaveBeenCalledWith(rowLockTimeout, expect.anything());
   });
 });

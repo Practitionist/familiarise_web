@@ -44,15 +44,15 @@ The first request to each route on a preview may cold-boot for 30 to 60 seconds.
 
 ## 3. Seed roster
 
-The authoritative account list and the shared seed password are in `docs/team/mock-credentials.md` at the repository root. Do not copy ids or emails beyond that roster into any committed file, and do not hard-code personas in a lane: the roster is a pointer, and account roles can differ from what a surname suggests (for example `olivia.anderson` has role CONSULTANT with a consultee profile, and some independent consultees are not onboarded).
+The authoritative account list and the shared seed password are in `docs/team/mock-credentials.md` at the repository root. Do not copy ids or emails beyond that roster into any committed file, and do not hard-code personas in a lane: the roster is a pointer, and account roles can differ from what a surname suggests (for example `olivia.anderson` has role EXPERT with a learner profile, and some independent learners are not onboarded).
 
-Lane 01 picks every persona by query and writes the ids to `{AUDIT_DIR}/fixtures.json`, which is gitignored. A usable customer is a user with role CONSULTEE and onboarding completed, who has a held occurrence (outcome other than `NOBODY_JOINED`, someone attended) that can still be rated. Confirm exact column names in `information_schema.columns` before querying.
+Lane 01 picks every persona by query and writes the ids to `{AUDIT_DIR}/fixtures.json`, which is gitignored. A usable customer is a user with role LEARNER and onboarding completed, who has a held occurrence (outcome other than `NOBODY_JOINED`, someone attended) that can still be rated. Confirm exact column names in `information_schema.columns` before querying.
 
 ### Fixtures the lanes need and do not create themselves
 
 | Fixture | Used by | How to get it |
 | --- | --- | --- |
-| Three rateable consultee and consultant pairs without a review | Lanes 04 and 05 | Query held occurrences. If an occurrence is `NOBODY_JOINED`, ratings are refused by design; to use it, record its outcome, set it to NULL, and restore it in lane 06. |
+| Three rateable learner and expert pairs without a review | Lanes 04 and 05 | Query held occurrences. If an occurrence is `NOBODY_JOINED`, ratings are refused by design; to use it, record its outcome, set it to NULL, and restore it in lane 06. |
 | A ticket that already holds five attachments | SFR-02-15 | Insert five `SupportTicketAttachment` rows on a tagged ticket by SQL, copying the live column list; remove them in cleanup. |
 | A booking with a refund in progress | SFR-02-26 | Query for a `Refund` in a non-terminal status. Never insert a refund: money rows are not fixtures. If none exists, assess the case from code and mark the live part BLOCKED. |
 | A third live review for admin deletion | SFR-05-10 | See the review plan in lane 05. |
@@ -70,14 +70,14 @@ Use the chrome-devtools MCP with one page. Open `{PREVIEW_URL}/auth/signin`, fil
 
 ```bash
 mkdir -p /tmp/qa-{PR_NUMBER}
-curl -s -c /tmp/qa-{PR_NUMBER}/consultee1.jar \
+curl -s -c /tmp/qa-{PR_NUMBER}/learner1.jar \
   -H "Content-Type: application/json" \
   -H "Origin: {PREVIEW_URL}" \
-  -d '{"email":"<consultee email from fixtures.json>","password":"<seed password>"}' \
+  -d '{"email":"<learner email from fixtures.json>","password":"<seed password>"}' \
   "{PREVIEW_URL}/api/auth/sign-in/email"
 ```
 
-Every later call sends `-b /tmp/qa-{PR_NUMBER}/consultee1.jar -H "Origin: {PREVIEW_URL}"`. Mutating calls without the `Origin` header are rejected. Reuse jars; never sign in again just to refresh. A staff or admin operator may have a single-session policy, but a second sign-in did not revoke the first jar on 2026-10-09; if a jar returns 401, sign in again and replace it, and record whether revocation happened.
+Every later call sends `-b /tmp/qa-{PR_NUMBER}/learner1.jar -H "Origin: {PREVIEW_URL}"`. Mutating calls without the `Origin` header are rejected. Reuse jars; never sign in again just to refresh. A staff or admin operator may have a single-session policy, but a second sign-in did not revoke the first jar on 2026-10-09; if a jar returns 401, sign in again and replace it, and record whether revocation happened.
 
 ---
 
@@ -161,7 +161,7 @@ Limits are keyed per route and per user, not shared across routes. Read the limi
 
 Planning rules:
 
-1. Plan at least four consultee accounts for the whole run (Customers A, B and C plus the race customer) so that one exhausted route key does not block a later lane. Spend each account's tokens per route deliberately and note the spend per route in the report.
+1. Plan at least four learner accounts for the whole run (Customers A, B and C plus the race customer) so that one exhausted route key does not block a later lane. Spend each account's tokens per route deliberately and note the spend per route in the report.
 2. A deduplicated platform-escalation replay still burns a token of its own key.
 3. Run every limiter-exhaustion case last in its lane, because exhaustion locks that route for the account for up to an hour.
 4. Never sign in more than needed; reuse jars and the single browser session.
@@ -172,7 +172,7 @@ Planning rules:
 ## 7. Fixture tagging and cleanup discipline
 
 1. Tag every text field you control with `{RUN_TAG}`: ticket subject and description, reply bodies, review text, feedback text, report descriptions, moderator notes.
-2. Before any update of an existing row, `select` the original values and store them in the report. For a `ConsultantProfile` that means every score column (`publishedRatingOneToOne`, `publishedRatingGroup`, `ratedClientsOneToOne`, `ratedEventsGroup`) and `ratingAggregatedAt`. A recompute is not a restore: restore with an explicit `update` to the recorded values and re-read to verify.
+2. Before any update of an existing row, `select` the original values and store them in the report. For an `ExpertProfile` that means every score column (`publishedRatingOneToOne`, `publishedRatingGroup`, `ratedClientsOneToOne`, `ratedEventsGroup`) and `ratingAggregatedAt`. A recompute is not a restore: restore with an explicit `update` to the recorded values and re-read to verify.
 3. Rows that cannot be edited back to a no-op (immutable revision tables) are removed by deleting their parent.
 4. Besides the domain tables, sweep `"FailedEmail"` (a queued retry would re-send mail) and `"NotificationOutbox"` (match on `entityRef`, on recipient and time, and on payload text).
 5. The ticket reference counter is not rewound; record how many references the run consumed.

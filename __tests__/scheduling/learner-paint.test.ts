@@ -2,6 +2,7 @@
  * A learner's grid paints every reason a time cannot be picked as one "Not
  * available" look. Paint only: no state resolves to it and nothing pickable hides.
  */
+import { describe, expect, it } from "vitest";
 import { buildGridBlocks } from "@/lib/scheduling/grid-blocks";
 import {
   BUYER_LEGEND_KEYS,

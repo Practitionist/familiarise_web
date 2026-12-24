@@ -2,15 +2,16 @@
  * The profile fetch gating the Stream connect retries with capped backoff and,
  * once its budget is spent, surfaces a typed failure that Retry can clear.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
-const mockFetchUserDetails = jest.fn();
-const mockReport = jest.fn();
+const mockFetchUserDetails = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/user", () => ({
+vi.mock("../../lib/user", () => ({
   fetchUserDetails: (...args: unknown[]) => mockFetchUserDetails(...args),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
 
@@ -20,18 +21,18 @@ const user = { id: "u1", name: "U One" };
 
 async function advance(ms: number) {
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(ms);
+    await vi.advanceTimersByTimeAsync(ms);
   });
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   mockFetchUserDetails.mockReset();
   mockReport.mockReset();
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("useUserData", () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * deterministic channel cheap and safe on a money-adjacent surface.
  */
 
+import { describe, expect, it } from "vitest";
 import { FlowchartResolver } from "@/lib/support/resolvers/flowchart-resolver";
 import { flowForCategory, flowsForContext } from "@/lib/support/flows";
 import { decideEscalation } from "@/lib/support/escalation";
@@ -188,7 +189,7 @@ describe("flow availability by context", () => {
     expect(conduct.reason).toBe("org_conduct_dispute");
   });
 
-  it("splits the consultee invoice branch into download and a GST correction escalation", async () => {
+  it("splits the learner invoice branch into download and a GST correction escalation", async () => {
     const flow = flowForCategory(ctx(), "PAYMENT_STATUS")!;
     const r = new FlowchartResolver(flow);
     const prompt = await r.resolveTurn(ctx(), "start", {

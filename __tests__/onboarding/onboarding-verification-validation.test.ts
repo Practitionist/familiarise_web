@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #1869 — the write path validates verification fields.
  *
@@ -9,6 +9,7 @@
  * `z.array(z.any())` — not insecure, but a schema that claimed to validate
  * nothing it did not.
  */
+import { describe, expect, it } from "vitest";
 import {
   normaliseLinkedinProfileUrl,
   linkedinProfileUrlSchema,
@@ -77,8 +78,7 @@ describe("normaliseLinkedinProfileUrl", () => {
 
   it.each(accept)("accepts and canonicalises %s", (input, expected) => {
     // Asserted as a whole object rather than `ok` then a guarded `url`: an
-    // unconditional assertion that also pins the absence of a `reason` field,
-    // and it satisfies jest/no-conditional-expect, which blocks `next build`.
+    // unconditional assertion that also pins the absence of a `reason` field.
     expect(normaliseLinkedinProfileUrl(input)).toEqual({
       ok: true,
       url: expected,
@@ -202,7 +202,7 @@ describe("linkedinProfileUrlFormSchema", () => {
   it("treats an omitted input as absent, not invalid", () => {
     // Regression: replacing `.optional().or(z.literal(""))` with a bare union
     // made every payload that simply omits the field fail with "Required" —
-    // which is a consultee, a staff member, and any consultant who has not
+    // which is a learner, a staff member, and any expert who has not
     // reached the verification step.
     expect(linkedinProfileUrlFormSchema.parse(undefined)).toBeUndefined();
   });
@@ -236,7 +236,7 @@ describe("OnboardingBaseSchema — server boundary", () => {
   };
 
   it("accepts a minimal payload with no LinkedIn and no documents", () => {
-    // The common case: a consultee, or a consultant before the last step.
+    // The common case: a learner, or an expert before the last step.
     const result = OnboardingBaseSchema.safeParse(minimal);
     expect(result.success).toBe(true);
   });

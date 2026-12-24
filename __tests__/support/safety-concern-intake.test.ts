@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,7 +8,8 @@
  * files under the session topic and is withheld from organization views.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { FlowchartResolver } from "@/lib/support/resolvers/flowchart-resolver";
 import { flowForCategory, flowsForContext } from "@/lib/support/flows";

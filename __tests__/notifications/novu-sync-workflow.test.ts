@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -9,11 +10,7 @@ import {
   renderManifest,
   type Manifest,
 } from "@/scripts/novu/manifest-diff";
-import {
-  planNotes,
-  unnamedRetirements,
-  type Plan,
-} from "@/scripts/novu/sync-workflows";
+import { planNotes, type Plan } from "@/scripts/novu/sync-workflows";
 
 const ROOT = path.join(__dirname, "..", "..");
 
@@ -70,7 +67,7 @@ describe("novu-sync.yml", () => {
   });
 });
 
-describe("what a CI run stops on and reports", () => {
+describe("what a CI run reports", () => {
   const plans: Plan[] = [
     { action: "retire", id: "old-a", reason: "" },
     { action: "retire", id: "old-b", reason: "" },
@@ -78,12 +75,6 @@ describe("what a CI run stops on and reports", () => {
     { action: "update", id: "payment", changed: ["name", "in_app.body"] },
     { action: "create", id: "refund" },
   ];
-
-  it("stops on a retirement the run does not name", () => {
-    expect(unnamedRetirements(plans, "")).toEqual(["old-a", "old-b"]);
-    expect(unnamedRetirements(plans, "old-a")).toEqual(["old-b"]);
-    expect(unnamedRetirements(plans, "old-a, old-b")).toEqual([]);
-  });
 
   it("names an overwrite only for a field the code left alone", () => {
     const notes = planNotes(plans, { payment: ["in_app.body"] });
@@ -104,7 +95,7 @@ describe("manifest-diff", () => {
     expect(describeChanges(renderManifest(), renderManifest())).toEqual([]);
   });
 
-  it("names the changed event, a new family, a removed one and a new event", () => {
+  it("names the changed event, a new workflow and one no longer written", () => {
     const doc = (body: string) => ({
       name: "Payments",
       steps: [{ controlValues: { body } }],
@@ -112,12 +103,10 @@ describe("manifest-diff", () => {
     const when = (text: string) =>
       `{% case payload.event %}{% when 'payment-failed' %}${text}{% endcase %}`;
     const base: Manifest = {
-      families: { payment: doc(when("Old")), trial: doc("x") },
-      events: ["payment-failed"],
+      workflows: { payment: doc(when("Old")), trial: doc("x") },
     };
     const head: Manifest = {
-      families: { payment: doc(when("New")), refund: doc("y") },
-      events: ["payment-failed", "refund-failed"],
+      workflows: { payment: doc(when("New")), refund: doc("y") },
     };
 
     expect(changedFields(base, head)).toEqual({ payment: ["in_app.body"] });
@@ -126,8 +115,7 @@ describe("manifest-diff", () => {
       "  before: Old",
       "  after:  New",
       "create refund",
-      "removed from the code (the keyed plan says its fate): trial",
-      "new event, a live workflow of this id is retired: refund-failed",
+      "no longer written by the code (left in place): trial",
     ]);
   });
 });

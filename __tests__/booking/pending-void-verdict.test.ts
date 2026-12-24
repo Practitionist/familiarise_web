@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a class remedy waits for the unconfirmed negative void that
 // settles last, an unknown verdict time last of all, and for none otherwise.
 
+import { expect, it } from "vitest";
 import {
   pendingVerdictMessage,
   pendingVoidVerdict,

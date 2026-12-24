@@ -10,7 +10,7 @@ last-reviewed: 2026-06-15
 
 ## Context
 
-Every consultant on the platform today operates in India Standard Time, which
+Every expert on the platform today operates in India Standard Time, which
 does not observe daylight saving. Despite that, the slot model had begun to
 carry a half-built "DST-proof source of truth": `SlotOfAvailabilityWeekly` had
 gained nullable `timezone`, `localStartMinutes`, `localEndMinutes`,
@@ -25,7 +25,7 @@ risk and implying a DST-safety the code did not actually provide.
 
 Timezone handling is pinned to a single non-DST zone, Asia/Kolkata, for launch.
 The frozen `utcOffsetMinutes` on each weekly slot is the source of truth and is
-correct at `+330` for every consultant the platform has. The core slot math
+correct at `+330` for every expert the platform has. The core slot math
 stays: the overnight resolver (`utils/schedule/overnight.ts`), the `Intl`-based
 offset lookup, and all `formatInTimeZone` display formatting are needed in any
 timezone and are unaffected.
@@ -50,7 +50,7 @@ The full timezone implementation — storing each slot's local wall-clock window
 plus its IANA TZID and materializing UTC per occurrence, the seven #503
 hardening items, and the #502 `Temporal` evaluation — is consolidated into a
 single post-MVP issue, #872, which supersedes #503 and #502. It is revisited
-when the first consultant in a daylight-saving timezone onboards, at which point
+when the first expert in a daylight-saving timezone onboards, at which point
 the frozen offset stops being sufficient and the local-plus-zone representation
 becomes load-bearing.
 

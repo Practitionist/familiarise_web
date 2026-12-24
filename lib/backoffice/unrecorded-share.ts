@@ -1,37 +1,63 @@
 /** A person's answer to a refund left to them: a refund under the row's own key, or "nothing owed"; either closes the row, which is kept. */
-import {
-  CLASS_END_REFUND_KEY_PREFIX,
-  SEAT_SHARE_REFUND_KEY_PREFIX,
-} from "@/lib/booking/class-series";
+import type { RefundStatus } from "@prisma/client";
+
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
   CLASS_END_UNRECORDED_PREFIX,
+  MISSED_SESSION_UNDECIDED_PREFIX,
+  namesKnownObligation,
+  namesSeatRelease,
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
+import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
+import { refundPaidForPaise } from "@/lib/booking/class-series";
+import { sessionKeyOccurrence } from "@/lib/booking/session-number-refunds";
+import { expertAbsentRefundKey } from "@/lib/booking/expert-absent-refund";
+import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
+  lockPaymentsTx,
+  releasePaymentHolds,
+  type PaymentHold,
+} from "@/lib/payments/payouts/payment-hold";
+import {
+  classEndHandRefundKey,
   classEndRowMessage,
   classEndRowSchema,
+  missedSessionRowMessage,
+  missedSessionRowSchema,
   PAYMENT_MONEY_SELECT,
   paymentMoney,
+  PERSON_SIZES_NOTE,
+  seatShareRefundKey,
+  seatShareRowKey,
   seatShareRowMessage,
   seatShareRowSchema,
 } from "@/lib/payments/operations/seat-share-row";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { OpsRefusal } from "./ops-refusal-error";
 
-const LIVE_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
+const LIVE_REFUND_STATUSES = [
+  "PENDING",
+  "SUCCEEDED",
+] as const satisfies readonly RefundStatus[];
 
 /** A row as its answer reads it: the payment, the most a hand refund may send for it, and the refund key that names it. */
 export type UnrecordedShareRow = {
   id: string;
   paymentId: string;
+  /** The key of the row's hold on the payment's earnings. */
+  holdRef: string;
   /** The row's own figure: the undelivered share, what a late refund's row held, or the class end's unplaced sessions. */
   sharePaise: number;
   refundKey: string;
+  /** What refunds sent before the row had already returned of its figure. */
+  returnedPaise: number;
   /** The live refunds the row was written on. */
   knownRefundIds: readonly string[];
+  /** Whether a refund under this key, or recorded as paying it, paid for what the row's figure counts. */
+  ofShare: (key: string) => boolean;
   /** The row's text with the payment's money as it stands. */
   messageOf: (money: PaymentMoney) => string;
 };
@@ -44,11 +70,12 @@ type ShareEvent = {
   context: unknown;
 };
 
-/** Whether a correlation id is one of the two rows a person sizes. */
+/** Whether a correlation id is one of the rows a person sizes. */
 export const isUnrecordedShareRow = (correlationId: string | null) =>
   !!correlationId &&
   (correlationId.startsWith(SEAT_SHARE_UNRECORDED_PREFIX) ||
-    correlationId.startsWith(CLASS_END_UNRECORDED_PREFIX));
+    correlationId.startsWith(CLASS_END_UNRECORDED_PREFIX) ||
+    correlationId.startsWith(MISSED_SESSION_UNDECIDED_PREFIX));
 
 export const unrecordedShareClosedKey = (rowId: string) =>
   `${UNRECORDED_SHARE_CLOSED_PREFIX}${rowId}`;
@@ -61,9 +88,17 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
     return {
       id: e.id,
       paymentId: row.data.paymentId,
+      holdRef: e.correlationId,
       sharePaise: row.data.undeliveredPaise ?? row.data.late?.heldPaise ?? 0,
-      refundKey: `${SEAT_SHARE_REFUND_KEY_PREFIX}${e.id}:pay:${row.data.paymentId}`,
+      refundKey: seatShareRefundKey(e.id, row.data.paymentId),
+      returnedPaise: row.data.returnedPaise,
       knownRefundIds: row.data.refundIds,
+      ofShare: (key) => {
+        const session = sessionKeyOccurrence(key, row.data.paymentId);
+        return session === null
+          ? namesSeatRelease(key)
+          : !row.data.deliveredOccurrenceIds.includes(session);
+      },
       messageOf: (money) => seatShareRowMessage(row.data, money),
     };
   }
@@ -73,11 +108,34 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
     return {
       id: e.id,
       paymentId: row.data.paymentId,
+      holdRef: e.correlationId,
       sharePaise: row.data.unplacedPaise,
-      // A class-end key the class's own door and every later reader count; never the automatic marker's `class-end:<class>:pay:<payment>`.
-      refundKey: `${CLASS_END_REFUND_KEY_PREFIX}${row.data.classId}:hand:pay:${row.data.paymentId}`,
+      refundKey: classEndHandRefundKey(row.data.classId, row.data.paymentId),
+      // The class end's figure is already net of what the class paid back for these sessions.
+      returnedPaise: 0,
       knownRefundIds: row.data.refundIds,
+      // Every session with a row was scheduled, and the figure is for those that never were.
+      ofShare: (key) =>
+        sessionKeyOccurrence(key, row.data.paymentId) === null &&
+        namesSeatRelease(key),
       messageOf: (money) => classEndRowMessage(row.data, money),
+    };
+  }
+  if (e.correlationId?.startsWith(MISSED_SESSION_UNDECIDED_PREFIX)) {
+    const row = missedSessionRowSchema.safeParse(e.context);
+    if (!row.success) return null;
+    const { paymentId, occurrenceId } = row.data;
+    return {
+      id: e.id,
+      paymentId,
+      holdRef: e.correlationId,
+      sharePaise: row.data.sharePaise,
+      refundKey: expertAbsentRefundKey(occurrenceId, paymentId),
+      // The figure is already net of what was returned for the session.
+      returnedPaise: 0,
+      knownRefundIds: row.data.refundIds,
+      ofShare: (key) => refundNamesSession(key, occurrenceId),
+      messageOf: (money) => missedSessionRowMessage(row.data, money),
     };
   }
   return null;
@@ -87,12 +145,13 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
 export async function answeredUnrecordedShares(
   db: PrismaLike,
   rows: readonly UnrecordedShareRow[],
+  answeredBy: readonly RefundStatus[] = LIVE_REFUND_STATUSES,
 ): Promise<Set<string>> {
   if (rows.length === 0) return new Set();
   const refunds = await db.refund.findMany({
     where: {
       dedupeKey: { in: rows.map((r) => r.refundKey) },
-      status: { in: [...LIVE_REFUND_STATUSES] },
+      status: { in: [...answeredBy] },
     },
     select: { dedupeKey: true },
   });
@@ -113,6 +172,42 @@ export async function answeredUnrecordedShares(
       )
       .map((r) => r.id),
   );
+}
+
+/** The holds a payment's rows still keep on its earnings, for earnings written after the rows: a refund under a row's key ends its hold only once settled. */
+export async function holdsOfUnansweredShares(
+  db: PrismaLike,
+  paymentId: string,
+): Promise<PaymentHold[]> {
+  const events = await db.systemEvent.findMany({
+    where: {
+      OR: [
+        { correlationId: seatShareRowKey(paymentId) },
+        {
+          correlationId: {
+            startsWith: CLASS_END_UNRECORDED_PREFIX,
+            endsWith: `:pay:${paymentId}`,
+          },
+        },
+        {
+          correlationId: {
+            startsWith: MISSED_SESSION_UNDECIDED_PREFIX,
+            endsWith: `:pay:${paymentId}`,
+          },
+        },
+      ],
+    },
+    select: { id: true, correlationId: true, context: true },
+  });
+  const rows = events.flatMap((e) => unrecordedShareRowOf(e) ?? []);
+  const answered = await answeredUnrecordedShares(db, rows, ["SUCCEEDED"]);
+  return rows
+    .filter((row) => !answered.has(row.id))
+    .map(({ holdRef }) => ({
+      paymentId,
+      sourceRef: holdRef,
+      note: PERSON_SIZES_NOTE,
+    }));
 }
 
 /** The row an operator answers, read by its event id; refused when it is not such a row or names another payment. */
@@ -147,7 +242,7 @@ async function assertNotClosedNothingOwed(
   if (closed) {
     throw new OpsRefusal(
       "ROW_CLOSED",
-      "This row was already answered: nothing owed. Refund from the payment's page if that has changed.",
+      "This row was already answered with nothing owed from it. Refund from the payment's page if that has changed.",
     );
   }
 }
@@ -179,26 +274,48 @@ export type ShareMoney = {
   capPaise: number;
 };
 
-/** The row's own figure less every refund it was not written on, never more than the payment's balance. */
+/**
+ * What one refund sent after the row paid of its share: money its key or its
+ * record names for the seat's release or a session the figure counts, and any
+ * part that records no purpose, which may be this share's. A refund for a
+ * session the seat had, an incident's or a goodwill's, is of another share.
+ */
+function paidOfSharePaise(
+  row: UnrecordedShareRow,
+  refund: PaymentMoney["refunds"][number],
+): number {
+  const unrecordedPaise = namesKnownObligation(refund.dedupeKey)
+    ? 0
+    : Math.max(0, refund.amountPaise - handRecordedPaise(refund.metadata));
+  return (
+    refundPaidForPaise(refund, row.paymentId, row.ofShare) + unrecordedPaise
+  );
+}
+
+/** The row's own figure less every refund that paid of that share, never more than the payment's balance, which counts them all. */
 export function shareMoneyOf(
   row: UnrecordedShareRow,
   { refunds, balancePaise }: PaymentMoney,
 ): ShareMoney {
   const sum = (of: typeof refunds) =>
     of.reduce((total, r) => total + r.amountPaise, 0);
-  const refundedSincePaise = sum(
-    refunds.filter(
-      (r) =>
-        !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
-    ),
+  const since = refunds.filter(
+    (r) => !row.knownRefundIds.includes(r.id) && r.dedupeKey !== row.refundKey,
+  );
+  const paidSincePaise = since.reduce(
+    (total, r) => total + paidOfSharePaise(row, r),
+    0,
   );
   return {
     refundedPaise: sum(refunds),
-    refundedSincePaise,
+    refundedSincePaise: sum(since),
     balancePaise,
     capPaise: Math.max(
       0,
-      Math.min(row.sharePaise - refundedSincePaise, balancePaise),
+      Math.min(
+        row.sharePaise - row.returnedPaise - paidSincePaise,
+        balancePaise,
+      ),
     ),
   };
 }
@@ -226,7 +343,7 @@ export async function assertShareRefundFits(
   if (amountPaise > capPaise) {
     throw new OpsRefusal(
       "AMOUNT_OVER_SHARE",
-      `At most ${formatCurrencyAmount(capPaise, "INR")} can be refunded from this row: its share less the refunds made since, within what is left on the payment.`,
+      `At most ${formatCurrencyAmount(capPaise, "INR")} can be refunded from this row: its share less the refunds that already paid for it, within what is left on the payment.`,
       422,
     );
   }
@@ -259,7 +376,7 @@ export async function liveUnrecordedShares(
   );
 }
 
-/** "Nothing owed": closes the row with the operator's reason and sends nothing; refused once a refund under the row's key is reserved. */
+/** "Nothing owed": closes the row with the operator's reason, ends its hold on the earnings and sends nothing; refused once a refund under the row's key is reserved. */
 export async function closeUnrecordedShareNothingOwed(
   tx: Tx,
   input: {
@@ -269,9 +386,10 @@ export async function closeUnrecordedShareNothingOwed(
     reason: string;
   },
 ): Promise<{ paymentId: string; alreadyClosed: boolean }> {
+  await readUnrecordedShareRow(tx, input);
+  // A refund reservation or a new row under way on the payment commits first; the row is then read again.
+  await lockPaymentsTx(tx, [input.paymentId]);
   const row = await readUnrecordedShareRow(tx, input);
-  // A refund reservation under way on the payment commits first, and is then seen below.
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${row.paymentId}::uuid FOR UPDATE`;
   const answered = await answeredUnrecordedShares(tx, [row]);
   if (answered.has(row.id)) {
     const closed = await tx.systemEvent.findFirst({
@@ -300,6 +418,12 @@ export async function closeUnrecordedShareNothingOwed(
     },
     correlationId: unrecordedShareClosedKey(row.id),
   });
+  await releasePaymentHolds(
+    tx,
+    [row.paymentId],
+    [row.holdRef],
+    input.initiatedByUserId,
+  );
   return { paymentId: row.paymentId, alreadyClosed: false };
 }
 

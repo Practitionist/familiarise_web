@@ -40,7 +40,7 @@ Link a worker guide when its implementation is present; keep proposed activation
 
 Regenerate the job inventory from executable sources after registry or schedule changes, with `npm run cron:reference`; `npm run cron:reference:check` fails when [the inventory](./01-cron-jobs-reference.md) is stale, and `__tests__/maintenance/cron-reference.test.ts` reads the same file. Keep this index and the architecture guide focused on behavior and invariants; per-job bounds and provider policy belong in their linked domain guide. A future developer should be able to understand the design without reading historical issues.
 
-Use the repository Jest configuration, a matching isolated Prisma client when a worktree schema differs, TypeScript, lint and changed-file formatting. Validate same-job overlap, cross-job races, sequential replay, stale ownership, unavailable dependencies and more-than-one-slice progress. Use mocks or a disposable database. Accepted deployed execution, source deadlines, measured backlog progress and real alert delivery remain separate rollout checks.
+Use the repository Vitest configuration, a matching isolated Prisma client when a worktree schema differs, TypeScript, lint and changed-file formatting. Validate same-job overlap, cross-job races, sequential replay, stale ownership, unavailable dependencies and more-than-one-slice progress. Use mocks or a disposable database. Accepted deployed execution, source deadlines, measured backlog progress and real alert delivery remain separate rollout checks.
 
 The numbered pages here are contiguous from 01. When a page is inserted or removed, renumber the pages after it and update every link in the same commit.
 

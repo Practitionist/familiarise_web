@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,41 +7,57 @@
  * its arms, and reports its failures once per run.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import "../booking-algorithm/setup";
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
-  refundBookingPayment: jest.fn(),
+  refundBookingPayment: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/booking-expiry-test-doubles")
-    .bookingExpiryPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<
+      typeof import("../fixtures/booking-expiry-test-doubles")
+    >("../fixtures/booking-expiry-test-doubles")
+  ).bookingExpiryPrismaModule(),
 );
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
-const driveRefundOwed = jest.fn(async (..._a: unknown[]) => ({
-  kind: "refunded",
-}));
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
-  ...jest.requireActual("../fixtures/booking-expiry-test-doubles")
-    .refundOwedTestModule,
+const driveRefundOwed = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      kind: "refunded",
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/refund-owed", async () => ({
+  ...(
+    await vi.importActual<
+      typeof import("../fixtures/booking-expiry-test-doubles")
+    >("../fixtures/booking-expiry-test-doubles")
+  ).refundOwedTestModule,
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
 }));
 
-const lapseApprovedRequest = jest.fn();
-jest.mock("../../lib/booking/lapse-approved-request", () => ({
+const lapseApprovedRequest = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/lapse-approved-request", () => ({
   lapseApprovedRequest: (...a: unknown[]) => lapseApprovedRequest(...a),
 }));
 
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
@@ -51,8 +67,8 @@ import { SWEEP_START_DEADLINE_MS } from "../../lib/cron/run-deadline";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
 
 const consultations = prisma.consultation as unknown as {
-  findMany: jest.Mock;
-  updateMany: jest.Mock;
+  findMany: Mock;
+  updateMany: Mock;
 };
 
 type CohortRead = {
@@ -87,11 +103,11 @@ const expiredWrites = () =>
     .map((args) => args.where.id);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   consultations.findMany.mockResolvedValue([]);
   consultations.updateMany.mockResolvedValue({ count: 1 });
-  (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
-  (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
+  (prisma.mentorship.findMany as Mock).mockResolvedValue([]);
+  (prisma.appointment.findMany as Mock).mockResolvedValue([]);
 });
 
 it("a row that fails does not stop the rows after it, and the run reports the failures once", async () => {
@@ -163,7 +179,7 @@ it("starts no arm once the run's deadline has passed", async () => {
 it("stops starting rows when the deadline passes inside an arm", async () => {
   stalePendingConsultations(["cons-1", "cons-2", "cons-3"]);
   const startedAt = Date.now();
-  const now = jest.spyOn(Date, "now");
+  const now = vi.spyOn(Date, "now");
   consultations.updateMany.mockImplementation(async () => {
     // The first row's write runs the clock past the run's deadline.
     now.mockReturnValue(startedAt + SWEEP_START_DEADLINE_MS + 1);
@@ -181,12 +197,12 @@ it("stops starting rows when the deadline passes inside an arm", async () => {
 
 it("a refund owed by a row admitted before the deadline is not driven after it", async () => {
   stalePendingConsultations(["cons-1", "cons-2"]);
-  const paymentsOf = prisma.$queryRaw as jest.Mock;
+  const paymentsOf = prisma.$queryRaw as Mock;
   paymentsOf.mockResolvedValue([
     { id: "pay-1", refundOwedKey: null, refundOwedPaise: null },
   ]);
   const startedAt = Date.now();
-  const now = jest.spyOn(Date, "now");
+  const now = vi.spyOn(Date, "now");
   consultations.updateMany.mockImplementation(async () => {
     now.mockReturnValue(startedAt + SWEEP_START_DEADLINE_MS + 1);
     return { count: 1 };
@@ -205,7 +221,7 @@ it("a refund owed by a row admitted before the deadline is not driven after it",
 });
 
 it("the stale-slot release checks the deadline before each booking's transaction", async () => {
-  const occurrences = prisma.appointmentOccurrence.findMany as jest.Mock;
+  const occurrences = prisma.appointmentOccurrence.findMany as Mock;
   const at = new Date();
   occurrences.mockImplementation(
     async (args: { orderBy?: { updatedAt?: string } }) =>
@@ -220,8 +236,8 @@ it("the stale-slot release checks the deadline before each booking's transaction
         : [],
   );
   const startedAt = Date.now();
-  const now = jest.spyOn(Date, "now");
-  const transactions = prisma.$transaction as jest.Mock;
+  const now = vi.spyOn(Date, "now");
+  const transactions = prisma.$transaction as Mock;
   transactions.mockImplementationOnce(async () => {
     // The first booking's release runs the clock past the run's deadline.
     now.mockReturnValue(startedAt + SWEEP_START_DEADLINE_MS + 1);

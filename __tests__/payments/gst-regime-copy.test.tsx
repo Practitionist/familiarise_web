@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -11,7 +12,7 @@ import { BillingStateSelect } from "@/app/checkout/components/BillingStateSelect
 import { BuyerPriceProvider } from "@/components/pricing/BuyerPriceProvider";
 import { pricingFaqs, pricingHowItWorks } from "@/app/(pages)/constants";
 
-const props = { value: null, onChange: jest.fn(), required: true, error: null };
+const props = { value: null, onChange: vi.fn(), required: true, error: null };
 
 function renderSelect(gstRegistered: boolean) {
   render(

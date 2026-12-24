@@ -65,9 +65,9 @@ reviews:
         server-side and tolerate retries without duplicate profiles or consent.
         Org invitation acceptance must not substitute for expert verification or
         grant operator privileges. Lazy learner profiles may legitimately be null;
-        preserve the existing ensureConsulteeProfile flow. Keep verification
+        preserve the existing ensureLearnerProfile flow. Keep verification
         documents private and enforce ownership on upload and read.
-    - path: "{lib/{booking,appointments,scheduling,trials,offerings,plans,time}/**,utils/{schedule,scheduling-engine}/**,utils/appointmentlock.ts,utils/dateTimeUtils.ts,app/api/{appointments,bookings,scheduling,trials,plans}/**,components/{appointments,booking,planner,plans,schedule,scheduling,events,offerings}/**,hooks/scheduling/**,schemas/{appointments,slots,trials,subscriptions,plans}.ts,schemas/slotAllocation/**,scripts/{appointments,trials}/**,__tests__/{booking,booking-algorithm,appointments,scheduling,schedule,trials}/**}"
+    - path: "{lib/{booking,appointments,scheduling,trials,offerings,plans,time}/**,utils/{schedule,scheduling-engine}/**,utils/appointmentlock.ts,utils/dateTimeUtils.ts,app/api/{appointments,bookings,scheduling,trials,plans}/**,components/{appointments,booking,planner,plans,schedule,scheduling,events,offerings}/**,hooks/scheduling/**,schemas/{appointments,slots,trials,mentorships,plans}.ts,schemas/slotAllocation/**,scripts/{appointments,trials}/**,__tests__/{booking,booking-algorithm,appointments,scheduling,schedule,trials}/**}"
       instructions: |
         Preserve expected-state CAS transitions and existing lock order, isolation
         and bounded retries. The host overlap exclusion does not protect tentative

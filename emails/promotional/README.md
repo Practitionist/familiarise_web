@@ -2,7 +2,7 @@
 
 ## Content Rules
 
-- No invented numbers: every figure (sign-ups, consultants onboarded, savings, response times) must come from real data on the day you send.
+- No invented numbers: every figure (sign-ups, experts onboarded, savings, response times) must come from real data on the day you send.
 - No false deadlines: never say access is closing, ending soon or a last chance unless a real, dated cutoff exists.
 - Attributed testimonials only: quote a real person who agreed to be quoted, with their name, or leave the quote out.
 
@@ -16,31 +16,31 @@ This folder contains 14 professional cold email templates for launching Familiar
 
 ```
 emails/promotional/
-├── consultant/
+├── expert/
 │   ├── initial/
-│   │   ├── consultant-initial-v1.md (Professional tone)
-│   │   ├── consultant-initial-v2.md (Collaborative tone)
-│   │   └── consultant-initial-v3.md (Value-focused)
+│   │   ├── expert-initial-v1.md (Professional tone)
+│   │   ├── expert-initial-v2.md (Collaborative tone)
+│   │   └── expert-initial-v3.md (Value-focused)
 │   ├── followup/
-│   │   └── consultant-followup-v1.md (Day 3 soft reminder)
+│   │   └── expert-followup-v1.md (Day 3 soft reminder)
 │   ├── specialized/
-│   │   ├── consultant-webinar-specialist.md (Webinar hosts)
-│   │   └── consultant-course-creator.md (Course creators)
+│   │   ├── expert-webinar-specialist.md (Webinar hosts)
+│   │   └── expert-course-creator.md (Course creators)
 │   └── reengagement/
-│       └── consultant-reengagement.md (Day 14 final attempt)
+│       └── expert-reengagement.md (Day 14 final attempt)
 │
-├── consultee/
+├── learner/
 │   ├── initial/
-│   │   ├── consultee-initial-v1.md (Benefit-focused)
-│   │   ├── consultee-initial-v2.md (Educational angle)
-│   │   └── consultee-initial-v3.md (Price-focused)
+│   │   ├── learner-initial-v1.md (Benefit-focused)
+│   │   ├── learner-initial-v2.md (Educational angle)
+│   │   └── learner-initial-v3.md (Price-focused)
 │   ├── followup/
-│   │   └── consultee-followup-v1.md (Day 3 curiosity)
+│   │   └── learner-followup-v1.md (Day 3 curiosity)
 │   ├── specialized/
-│   │   ├── consultee-career-switcher.md (Career changers)
-│   │   └── consultee-entrepreneur.md (Startup founders)
+│   │   ├── learner-career-switcher.md (Career changers)
+│   │   └── learner-entrepreneur.md (Startup founders)
 │   └── reengagement/
-│       └── consultee-reengagement.md (Day 14 helpful exit)
+│       └── learner-reengagement.md (Day 14 helpful exit)
 │
 └── README.md (This file)
 ```
@@ -51,53 +51,53 @@ emails/promotional/
 
 ## Recommended Campaign Flow
 
-### For Consultants:
+### For Experts:
 
 **Week 1:**
 
 - Day 0: Send initial email (choose v1, v2, or v3 based on audience)
-- Day 3: Send `consultant-followup-v1.md` to non-responders
+- Day 3: Send `expert-followup-v1.md` to non-responders
 
 **Week 2:**
 
-- Day 14: Send `consultant-reengagement.md` to non-responders
+- Day 14: Send `expert-reengagement.md` to non-responders
 
 **Specialized Campaigns:**
 
-- Use `consultant-webinar-specialist.md` for webinar hosts
-- Use `consultant-course-creator.md` for course creators
+- Use `expert-webinar-specialist.md` for webinar hosts
+- Use `expert-course-creator.md` for course creators
 
 ---
 
-### For Consultees:
+### For Learners:
 
 **Week 1:**
 
 - Day 0: Send initial email (choose v1, v2, or v3 based on audience)
-- Day 3: Send `consultee-followup-v1.md` to non-responders
+- Day 3: Send `learner-followup-v1.md` to non-responders
 
 **Week 2:**
 
-- Day 14: Send `consultee-reengagement.md` to non-responders
+- Day 14: Send `learner-reengagement.md` to non-responders
 
 **Specialized Campaigns:**
 
-- Use `consultee-career-switcher.md` for career changers
-- Use `consultee-entrepreneur.md` for startup founders
+- Use `learner-career-switcher.md` for career changers
+- Use `learner-entrepreneur.md` for startup founders
 
 ---
 
 ## Which Version to Use?
 
-### Consultant Initial Emails:
+### Expert Initial Emails:
 
-| Version | Best For                                        | Tone          | Key Message                  |
-| ------- | ----------------------------------------------- | ------------- | ---------------------------- |
-| v1      | Professional consultants, established practices | Professional  | Complete platform features   |
-| v2      | Early adopters, tech-savvy                      | Collaborative | Build together, transparency |
-| v3      | High earners paying platform fees               | Value-focused | Save money, keep revenue     |
+| Version | Best For                                    | Tone          | Key Message                  |
+| ------- | ------------------------------------------- | ------------- | ---------------------------- |
+| v1      | Professional experts, established practices | Professional  | Complete platform features   |
+| v2      | Early adopters, tech-savvy                  | Collaborative | Build together, transparency |
+| v3      | High earners paying platform fees           | Value-focused | Save money, keep revenue     |
 
-### Consultee Initial Emails:
+### Learner Initial Emails:
 
 | Version | Best For                                      | Tone            | Key Message              |
 | ------- | --------------------------------------------- | --------------- | ------------------------ |
@@ -111,7 +111,7 @@ emails/promotional/
 
 Before sending ANY email, replace these variables:
 
-- `[Consultant Name]` or `[Consultee Name]` - First name
+- `[Expert Name]` or `[Learner Name]` - First name
 - `[Your Name]` - Sender's name
 - `[CTA Link]` - Appropriate URL
 - `[PERSONALIZED REASON]` - Why you're reaching out (re-engagement only)
@@ -157,7 +157,7 @@ For each email template, monitor:
 
 ### Do's:
 
-- Segment your lists (consultants vs. consultees)
+- Segment your lists (experts vs. learners)
 - Personalize beyond just first name when possible
 - Space emails appropriately (3-7 day gaps)
 - Track which emails get replies and iterate
@@ -180,7 +180,7 @@ These templates work with:
 - **SendGrid** - HTML conversion needed
 - **HubSpot** - Import as email templates
 - **Lemlist** - Perfect for personalized campaigns
-- **Reply.io** - Great for B2B consultant outreach
+- **Reply.io** - Great for B2B expert outreach
 - **Apollo.io** - Good for finding emails + sending
 
 ---
@@ -228,4 +228,4 @@ Good luck with your launch! 🚀
 
 **Last updated:** 2025-11-02
 **Created by:** Claude Code for Familiarise Launch Campaign
-**Total templates:** 14 (7 consultant + 7 consultee)
+**Total templates:** 14 (7 expert + 7 learner)

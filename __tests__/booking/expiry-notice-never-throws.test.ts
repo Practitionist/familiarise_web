@@ -1,42 +1,49 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The expiry notice resolves when its bell or its email cannot be sent, so
  * the sweep that awaits it goes on to drive the refund in the same run.
  */
-const notifyAppointmentCancelled = jest.fn(async (..._a: unknown[]) => []);
-const sendAppointmentCancelledEmail = jest.fn(async (..._a: unknown[]) => ({}));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/novu/service", () => ({
+import { expect, it, vi } from "vitest";
+const notifyAppointmentCancelled = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => []),
+);
+const sendAppointmentCancelledEmail = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+);
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/novu/service", () => ({
   notifyAppointmentCancelled: (...a: unknown[]) =>
     notifyAppointmentCancelled(...a),
 }));
-jest.mock("@/lib/novu/outbox", () => ({ attemptTrigger: jest.fn() }));
-jest.mock("@/lib/email", () => ({
+vi.mock("@/lib/novu/outbox", () => ({ attemptTrigger: vi.fn() }));
+vi.mock("@/lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
   sendAppointmentCancelledEmail: (...a: unknown[]) =>
     sendAppointmentCancelledEmail(...a),
 }));
-jest.mock("@/lib/email/senders/booking", () => ({
-  stageAppointmentCancelledEmail: jest.fn(),
+vi.mock("@/lib/email/senders/booking", () => ({
+  stageAppointmentCancelledEmail: vi.fn(),
 }));
-jest.mock("@/lib/email/send-to-recipients", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("@/lib/email/send-to-recipients", () => ({
+  attemptStaged: vi.fn(),
 }));
 
 import {
-  notifyConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
   UNANSWERED_REQUEST_REASON,
 } from "@/lib/booking/expiry-notices";
 
 const notice = {
   appointmentId: "apt-1",
   organizationId: null,
-  consulteeUserId: "user-1",
-  consultantName: "Expert",
-  consulteeName: "Learner",
+  learnerUserId: "user-1",
+  expertName: "Expert",
+  learnerName: "Learner",
   planTitle: "Plan",
   appointmentType: "CONSULTATION" as const,
   startsAt: null,
@@ -47,7 +54,7 @@ it.each([
   ["the bell", notifyAppointmentCancelled],
   ["the email", sendAppointmentCancelledEmail],
 ])("resolves when %s cannot be sent", async (_label, send) => {
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   send.mockRejectedValueOnce(new Error("provider down"));
-  await expect(notifyConsulteeRequestExpired(notice)).resolves.toBeUndefined();
+  await expect(notifyLearnerRequestExpired(notice)).resolves.toBeUndefined();
 });

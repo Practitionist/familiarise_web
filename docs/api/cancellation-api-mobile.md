@@ -6,7 +6,7 @@ This document describes how to implement booking cancellation with structured re
 
 ## Overview
 
-When a user cancels a consultation or subscription, we now capture a structured cancellation reason for analytics and customer service purposes.
+When a user cancels a consultation or mentorship, we now capture a structured cancellation reason for analytics and customer service purposes.
 
 ---
 
@@ -21,16 +21,16 @@ enum CancellationReason {
   PERSONAL_EMERGENCY       // Unexpected personal situation
   NO_LONGER_NEEDED         // User no longer needs the service
 
-  // Consultant-initiated
-  EXPERT_UNAVAILABLE   // Consultant can't make it
-  EXPERT_EMERGENCY     // Consultant has an emergency
+  // Expert-initiated
+  EXPERT_UNAVAILABLE   // Expert can't make it
+  EXPERT_EMERGENCY     // Expert has an emergency
 
   // System-initiated
   PAYMENT_FAILED           // Payment couldn't be processed
   EXPIRED                  // Booking expired
 
   // Issue-related
-  EXPERT_ISSUE         // Problem with the consultant (stored only; the cancel routes reject it)
+  EXPERT_ISSUE         // Problem with the expert (stored only; the cancel routes reject it)
   TECHNICAL_ISSUE          // Platform technical problems (stored only; the cancel routes reject it)
 
   // Other
@@ -211,7 +211,7 @@ class ApiClient {
 
 ## Database Changes
 
-The cancellation is stored on the Consultation/Subscription model:
+The cancellation is stored on the Consultation/Mentorship model:
 
 ```typescript
 model Consultation {

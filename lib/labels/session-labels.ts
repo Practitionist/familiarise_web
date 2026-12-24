@@ -1,13 +1,13 @@
 /**
  * Shared user-facing labels for the personal-dashboard session lifecycle —
- * the consultant/consultee sibling of `lib/labels/org-labels.ts`.
+ * the expert/learner sibling of `lib/labels/org-labels.ts`.
  *
  * Every badge that renders an appointment / trial / slot / document /
  * recording / payment / refund / earning / payout / referral / newsletter /
  * verification status pulls its label + colour pair from here. Before this
  * module the same enums were styled by eight independent inline maps
- * (consultant appointments BADGE_STYLES, earnings statusConfig, referrals
- * map, consultee statusConfig.ts, BookingHistoryTab, PaymentsTab,
+ * (expert appointments BADGE_STYLES, earnings statusConfig, referrals
+ * map, learner statusConfig.ts, BookingHistoryTab, PaymentsTab,
  * FeedbackSupportTab, VerificationStatusBadge) that drifted apart and left
  * real DB states unmapped (EarningStatus.PENDING_TRUST rendered
  * `undefined`; ReferralStatus.QUALIFIED/FRAUDULENT fell through to raw
@@ -153,6 +153,14 @@ export const SESSION_OUTCOME_LABEL: Record<OccurrenceOutcome, string> = {
   OFFLINE: "No call on record",
 };
 
+/** The word for a voided session on customer screens, with the staff badge's "Missed" for the rest. */
+export function voidedSessionLabel(outcome: string | null | undefined): string {
+  if (outcome === "PLATFORM_OUTAGE" || outcome === "HOST_ABSENT") {
+    return SESSION_OUTCOME_LABEL[outcome];
+  }
+  return outcome === "CUT_SHORT" ? "Cut short" : SLOT_STATUS_BADGE.VOIDED.label;
+}
+
 export const slotStatusBadge = (
   status: OccurrenceCompletionStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(SLOT_STATUS_BADGE, status);
@@ -263,7 +271,7 @@ export const recordingStatusBadge = (
 // ───────────────────────────── PaymentStatus (+ derived display) ─────────────────────────────
 // Prisma PaymentStatus never reaches REFUNDED — refunds live on the Refund
 // relation. Consumer-facing surfaces render a DERIVED display status so a
-// refunded payment doesn't read "Succeeded" forever; the consultee payments
+// refunded payment doesn't read "Succeeded" forever; the learner payments
 // API computes it (REFUNDED / PARTIALLY_REFUNDED when SUCCEEDED refunds
 // exist against the payment).
 
@@ -491,9 +499,9 @@ export const referralStatusBadge = (
 ): StatusBadgeStyle => resolve(REFERRAL_STATUS_BADGE, status);
 
 // ───────────────────────────── ExpertVerificationStatus ─────────────────────────────
-// PENDING_VERIFICATION is ACTIONABLE (the consultant must complete/submit
+// PENDING_VERIFICATION is ACTIONABLE (the expert must complete/submit
 // their verification from Settings) — the old overlay's passive "Awaiting
-// Verification" copy contradicted SettingsTab and stranded new consultants.
+// Verification" copy contradicted SettingsTab and stranded new experts.
 
 export const VERIFICATION_STATUS_BADGE: Record<
   ExpertVerificationStatus,
@@ -552,7 +560,7 @@ export const PLATFORM_FEEDBACK_CATEGORY_LABEL: Record<
  * Resolve the display name of the org sponsoring a booking/payment from the
  * session's membership list. Returns null when the record isn't org-funded
  * so callers can skip the "Sponsored ·" badge entirely. Previously copied
- * inline in 4 components (consultant AppointmentsTab/HomeTab, consultee
+ * inline in 4 components (expert AppointmentsTab/HomeTab, learner
  * BookingHistoryTab/PaymentsTab).
  */
 export function resolveSponsoringOrgName(

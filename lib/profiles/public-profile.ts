@@ -6,7 +6,7 @@ export const publicProfileFacts = {
   deletedAt: true,
 } as const;
 
-/** Whether `/explore/experts/<id>` serves this profile: the `where` of `getConsultantDetail`. */
+/** Whether `/explore/experts/<id>` serves this profile: the `where` of `getExpertDetail`. */
 export function isPublicExpertProfile(profile: {
   verificationStatus: ExpertVerificationStatus;
   deletedAt: Date | null;

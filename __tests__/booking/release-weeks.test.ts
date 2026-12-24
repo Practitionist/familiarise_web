@@ -2,6 +2,7 @@
  * A release moves one plan week at a time: a set of sessions across two plan
  * weeks is refused, and the picker starts with the earliest week's sessions.
  */
+import { expect, it } from "vitest";
 import {
   earliestWeekSessions,
   spansPlanWeeks,

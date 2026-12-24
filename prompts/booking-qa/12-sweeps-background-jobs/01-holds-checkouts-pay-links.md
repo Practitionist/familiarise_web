@@ -18,7 +18,7 @@ Windows from code: a direct checkout holds 30 min (`DIRECT_CHECKOUT_HOLD_MS`); a
 SELECT "jobName", environment, outcome, count(*) AS runs, max("startedAt") AS last_run
 FROM "SystemJobExecution"
 WHERE "jobName" IN ('cleanup-abandoned-payments','cleanup-tentative-occurrences','reconcile-payment-status','expire-stale-requests','expire-reschedule-proposals','expire-unpaid-trials',
-  'auto-complete-appointments','detect-consultant-no-shows','send-appointment-reminders','retry-auto-refunds','reconcile-pending-refunds',
+  'auto-complete-appointments','detect-expert-no-shows','send-appointment-reminders','retry-auto-refunds','reconcile-pending-refunds',
   'settle-cancelled-sessions','release-earnings','sync-payment-earnings','reconcile-occurrence-availability','settle-platform-incidents')
   AND "startedAt" > now() - interval '24 hours'
 GROUP BY "jobName", environment, outcome ORDER BY "jobName", last_run DESC;

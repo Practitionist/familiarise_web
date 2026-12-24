@@ -1,38 +1,54 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 
 import { resolveBookingRefundContext } from "../../lib/booking/cancellation-scope";
-import { stampTranchesOnCancel } from "../../lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "../../lib/booking/mentorship-cycle";
 import {
   softCancelTrialAppointmentInTx,
   stampTrialEarningsOnCancel,
 } from "../../lib/trials/cancellation";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
-      findFirst: jest.fn(),
+      findFirst: vi.fn(),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
     },
-    rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
-    refund: { findMany: jest.fn().mockResolvedValue([]) },
+    rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
+    refund: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
+
+// The ticker is run in a VM, whose `require` cannot load TypeScript under Vitest.
+const tickerImports: Record<string, unknown> = {
+  "node:crypto": await import("node:crypto"),
+  zod: await import("zod"),
+  "../../lib/cron/schedule": await import("../../lib/cron/schedule"),
+  "../../lib/cron/failure-streak":
+    await import("../../lib/cron/failure-streak"),
+  "../../lib/cron/job-outcome": await import("../../lib/cron/job-outcome"),
+  "../../lib/cron/deploy-context":
+    await import("../../lib/cron/deploy-context"),
+  "../../lib/cron/fleet-switch": await import("../../lib/cron/fleet-switch"),
+  "../../lib/observability/betterstack-telemetry":
+    await import("../../lib/observability/betterstack-telemetry"),
+};
 
 function loadCronTicker(): {
   buildFailedTargetEvent: (failed: {
@@ -62,21 +78,26 @@ function loadCronTicker(): {
   vm.runInNewContext(outputText, {
     module: mod,
     exports: mod.exports,
-    require,
+    require: (id: string) => {
+      const loaded = tickerImports[id];
+      if (!loaded)
+        throw new Error(`cron-tick imports an unlisted module ${id}`);
+      return loaded;
+    },
   });
   return mod.exports;
 }
 
 describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe("F-4.12 (User Decision A1) — Reschedule notice floor prevents cancellation tier laundering", () => {
-    it("clamps hoursUntilNextSession to the consultee's own short-notice move of this session", async () => {
+    it("clamps hoursUntilNextSession to the learner's own short-notice move of this session", async () => {
       const nowMs = Date.now();
       const rescheduleMoment = new Date(nowMs - 22 * 60 * 60 * 1000);
-      // The released slot started 6 hours after the consultee moved it.
+      // The released slot started 6 hours after the learner moved it.
       const tombstonedStart = new Date(
         rescheduleMoment.getTime() + 6 * 60 * 60 * 1000,
       );
@@ -84,7 +105,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
       const futureStart = new Date(nowMs + 120 * 60 * 60 * 1000);
       const futureEnd = new Date(futureStart.getTime() + 60 * 60 * 1000);
 
-      (prisma.appointment.findFirst as jest.Mock).mockResolvedValueOnce({
+      (prisma.appointment.findFirst as Mock).mockResolvedValueOnce({
         id: "apt-1",
         cancellationPolicy: null,
         payments: [
@@ -106,12 +127,12 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           },
         ],
         mentorship: null,
-        consultation: { requestedBy: { userId: "consultee-1" } },
+        consultation: { requestedBy: { userId: "learner-1" } },
         trial: null,
       });
       // The release record the reschedule wrote; the released row itself is
       // gone once the new time was allocated.
-      (prisma.rescheduleRequest.findMany as jest.Mock).mockResolvedValueOnce([
+      (prisma.rescheduleRequest.findMany as Mock).mockResolvedValueOnce([
         {
           status: "ACCEPTED",
           createdAt: rescheduleMoment,
@@ -121,9 +142,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           releasedOccurrenceIds: ["occ-old"],
         },
       ]);
-      (
-        prisma.appointmentOccurrence.findMany as jest.Mock
-      ).mockResolvedValueOnce([]);
+      (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValueOnce([]);
 
       const ctx = await resolveBookingRefundContext(
         { consultationId: "cons-1" },
@@ -131,13 +150,13 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
         prisma as never,
       );
 
-      // Without the floor it would be ~120 hours; the consultee's own move gave 6.
+      // Without the floor it would be ~120 hours; the learner's own move gave 6.
       expect(ctx.hoursUntilNextSession).toBe(6);
     });
 
     it("never substitutes the floor for a missing live session", async () => {
       const nowMs = Date.now();
-      (prisma.appointment.findFirst as jest.Mock).mockResolvedValueOnce({
+      (prisma.appointment.findFirst as Mock).mockResolvedValueOnce({
         id: "apt-1",
         cancellationPolicy: null,
         payments: [
@@ -159,7 +178,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
           },
         ],
         mentorship: null,
-        consultation: { requestedBy: { userId: "consultee-1" } },
+        consultation: { requestedBy: { userId: "learner-1" } },
         trial: null,
       });
 
@@ -178,7 +197,7 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
     it("releases trial occurrences in softCancelTrialAppointmentInTx and stamps holdUntilAt on both expertEarnings and organizationEarnings in stampTrialEarningsOnCancel", async () => {
       const tx = {
         appointmentOccurrence: {
-          findMany: jest.fn().mockResolvedValue([
+          findMany: vi.fn().mockResolvedValue([
             {
               id: "occ-1",
               completionStatus: "SCHEDULED",
@@ -186,41 +205,41 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
               endsAt: new Date("2026-06-12T10:30:00.000Z"),
             },
           ]),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-          updateManyAndReturn: jest
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+          updateManyAndReturn: vi
             .fn()
             .mockResolvedValue([{ id: "occ-1", appointmentId: "apt-trial-1" }]),
         },
         bookingStatusHistory: {
-          create: jest.fn().mockResolvedValue({ id: "hist-1" }),
-          createMany: jest.fn().mockResolvedValue({ count: 1 }),
+          create: vi.fn().mockResolvedValue({ id: "hist-1" }),
+          createMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         appointment: {
-          update: jest.fn().mockResolvedValue({ id: "apt-trial-1" }),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          update: vi.fn().mockResolvedValue({ id: "apt-trial-1" }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         appointmentParticipant: {
-          findMany: jest.fn().mockResolvedValue([]),
-          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-          updateManyAndReturn: jest.fn().mockResolvedValue([]),
+          findMany: vi.fn().mockResolvedValue([]),
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+          updateManyAndReturn: vi.fn().mockResolvedValue([]),
         },
         expertEarnings: {
-          updateMany: jest
+          updateMany: vi
             .fn()
             .mockResolvedValueOnce({ count: 1 })
             .mockResolvedValueOnce({ count: 0 }),
           // One payee waiting, then none once stamped.
-          findMany: jest
+          findMany: vi
             .fn()
             .mockResolvedValueOnce([{ expertProfileId: "cp" }])
             .mockResolvedValueOnce([]),
-          findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
-          aggregate: jest.fn().mockResolvedValue({
+          findFirst: vi.fn().mockResolvedValue({ createdAt: new Date(0) }),
+          aggregate: vi.fn().mockResolvedValue({
             _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
           }),
         },
         organizationEarnings: {
-          updateMany: jest
+          updateMany: vi
             .fn()
             .mockResolvedValueOnce({ count: 1 })
             .mockResolvedValueOnce({ count: 0 }),
@@ -264,26 +283,26 @@ describe("Area 4 — Lifecycle & Money Spine Fixes (F-4.1 through F-4.17)", () =
     });
   });
 
-  describe("F-4.9 & F-4.13 (User Decision A4) — Subscription cancellation stamps both consultant & organization earnings", () => {
-    it("stamps holdUntilAt on remaining unstamped consultant tranches and organization earnings and is idempotent on repeat calls", async () => {
+  describe("F-4.9 & F-4.13 (User Decision A4) — Subscription cancellation stamps both expert & organization earnings", () => {
+    it("stamps holdUntilAt on remaining unstamped expert tranches and organization earnings and is idempotent on repeat calls", async () => {
       const now = new Date("2026-06-10T10:00:00.000Z");
       const tx = {
         expertEarnings: {
-          updateMany: jest
+          updateMany: vi
             .fn()
             .mockResolvedValueOnce({ count: 2 })
             .mockResolvedValueOnce({ count: 0 }),
-          findMany: jest
+          findMany: vi
             .fn()
             .mockResolvedValueOnce([{ expertProfileId: "cp" }])
             .mockResolvedValueOnce([]),
-          findFirst: jest.fn().mockResolvedValue({ createdAt: new Date(0) }),
-          aggregate: jest.fn().mockResolvedValue({
+          findFirst: vi.fn().mockResolvedValue({ createdAt: new Date(0) }),
+          aggregate: vi.fn().mockResolvedValue({
             _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
           }),
         },
         organizationEarnings: {
-          updateMany: jest
+          updateMany: vi
             .fn()
             .mockResolvedValueOnce({ count: 1 })
             .mockResolvedValueOnce({ count: 0 }),

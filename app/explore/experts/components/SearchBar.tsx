@@ -36,7 +36,7 @@ interface SearchBarProps {
  * - `onSearch` propagation to the parent is debounced by 300 ms so the
  *   `filters.search` mutation (which becomes a React Query key change)
  *   only fires once per typing burst. Without this debounce the
- *   listing would refetch `/api/user/consultants` on every keystroke.
+ *   listing would refetch `/api/user/experts` on every keystroke.
  * - `localValue` re-syncs from `initialSearch` whenever the parent's
  *   value changes (e.g. clearing the Search chip / clear-all) so the
  *   input doesn't get stuck on stale text.

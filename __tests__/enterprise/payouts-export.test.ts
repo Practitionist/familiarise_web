@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,31 +8,32 @@
  * streaming.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    organizationPayout: { findMany: jest.fn() },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    ledgerTransaction: { findMany: jest.fn() },
+    organizationPayout: { findMany: vi.fn() },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    ledgerTransaction: { findMany: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
 import { requireOrgAccess } from "../../lib/auth-helpers";
 import { GET } from "../../app/api/organizations/[orgId]/payouts/export/route";
 
-const m = jest.mocked(prisma) as unknown as {
-  organizationPayout: { findMany: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  ledgerTransaction: { findMany: jest.Mock };
+const m = vi.mocked(prisma, { deep: true }) as unknown as {
+  organizationPayout: { findMany: Mock };
+  orgAuditLog: { create: Mock };
+  ledgerTransaction: { findMany: Mock };
 };
-const mockedAccess = requireOrgAccess as jest.Mock;
+const mockedAccess = requireOrgAccess as Mock;
 
 const ROW = {
   id: "po_1",
@@ -54,7 +55,7 @@ beforeEach(() => {
   // resetAllMocks (not clearAllMocks): the keyset contract can stop
   // consuming a test's queued pages mid-queue, and clearAllMocks leaves
   // stale ResolvedValueOnce entries that poison the NEXT test's first pull.
-  jest.resetAllMocks();
+  vi.resetAllMocks();
   m.orgAuditLog.create.mockResolvedValue({});
   m.ledgerTransaction.findMany.mockResolvedValue([]);
   mockedAccess.mockResolvedValue({
@@ -107,7 +108,7 @@ describe("GET /payouts/export", () => {
   });
 
   it("ends a failed export with a notice row, because a plain link has no other signal", async () => {
-    jest.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     m.organizationPayout.findMany.mockRejectedValue(new Error("timeout"));
     const lines = (await (await drive()).text()).trim().split("\n");
     expect(lines).toHaveLength(2);

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+
 const linkSchema = z.object({ label: z.string(), path: z.string() });
 
 const actionSchema = z.discriminatedUnion("kind", [
@@ -8,6 +10,8 @@ const actionSchema = z.discriminatedUnion("kind", [
     gatewayPaymentId: z.string(),
     heldText: z.string(),
     step: z.enum(["first_attempt", "resend_attempt", "waiting"]),
+    /** The word the refund route requires for this capture. */
+    confirmWord: z.literal(TYPED_CONFIRM_WORDS.refund).optional(),
   }),
   z.object({ kind: z.literal("webhookRequeue"), webhookEventId: z.string() }),
   z.object({ kind: z.literal("emailRetry"), emailId: z.string() }),

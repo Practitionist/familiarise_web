@@ -2,6 +2,7 @@
  * The unsent composer text is kept per channel in sessionStorage, so the chat layout unmounting
  * after a long socket outage does not lose it; an emptied composer (a send) clears it.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { StateStore } from "stream-chat";
 
@@ -24,7 +25,7 @@ function makeComposer(cid: string, userID: string | undefined = "user-a") {
 }
 
 let composer: FakeComposer;
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useMessageComposerController: () => composer,
 }));
 
@@ -106,12 +107,12 @@ describe("ComposerDraftPersistence", () => {
   });
 
   it("keeps working when sessionStorage throws", () => {
-    const getItem = jest
+    const getItem = vi
       .spyOn(Storage.prototype, "getItem")
       .mockImplementation(() => {
         throw new Error("denied");
       });
-    const setItem = jest
+    const setItem = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(() => {
         throw new Error("quota");

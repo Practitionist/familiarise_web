@@ -21,6 +21,7 @@
  * select object each arm reaches for.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

@@ -3,7 +3,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { ScheduleType } from "@prisma/client";
-import { ConsultantAllocationData } from "@/utils/scheduling-engine/types";
+import { ExpertAllocationData } from "@/utils/scheduling-engine/types";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import {
   buildAvailabilityIndex,
@@ -28,11 +28,11 @@ import {
  */
 export function isWithinAvailability(
   candidate: Date,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   walk?: AllocationWalkContext,
 ): boolean {
-  if (consultant.scheduleType === ScheduleType.WEEKLY) {
-    return weeklyAvailabilityCoverage(consultant, walk).covers(
+  if (expert.scheduleType === ScheduleType.WEEKLY) {
+    return weeklyAvailabilityCoverage(expert, walk).covers(
       candidate.getTime(),
       candidate.getTime() + SCHEDULING_INTERVAL_MS,
     );
@@ -40,50 +40,48 @@ export function isWithinAvailability(
   // CUSTOM schedule: the candidate's own atom must fit inside ONE published
   // range. That used to be a linear `.some()` with two `new Date()` per row per
   // call, run once per candidate start × row × day of the window — the reason a
-  // consultant with a few hundred published rows could push this past the edge
+  // expert with a few hundred published rows could push this past the edge
   // ceiling. The merged index is built once per allocation (below) and then
   // binary-searched, which is exactly equivalent: a contiguous atom lies inside
   // a union of ranges if and only if it lies inside one connected component.
   return indexCoversAtom(
-    customAvailabilityIndex(consultant, walk),
+    customAvailabilityIndex(expert, walk),
     candidate.getTime(),
   );
 }
 
-/** The consultant's projectable weekly rows; refused ones are reported by the caller. */
+/** The expert's projectable weekly rows; refused ones are reported by the caller. */
 export function projectableWeeklyRows(
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
 ): ProjectableWeeklyRow[] {
-  return partitionWeeklyRows(consultant.availabilityWindowsWeekly).usable;
+  return partitionWeeklyRows(expert.availabilityWindowsWeekly).usable;
 }
 
 export function weeklyAvailabilityCoverage(
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   walk?: AllocationWalkContext,
 ): WeeklyCoverage {
   if (walk?.weeklyCoverage) return walk.weeklyCoverage;
-  const coverage = createWeeklyCoverage(projectableWeeklyRows(consultant));
+  const coverage = createWeeklyCoverage(projectableWeeklyRows(expert));
   if (walk) walk.weeklyCoverage = coverage;
   return coverage;
 }
 
 /**
- * The consultant's custom rows as one merged interval list, built on first use
+ * The expert's custom rows as one merged interval list, built on first use
  * and then carried on the walk. A walk without a context (a direct unit call)
  * builds it per call, which is what the test that calls the predicate directly
  * asserts about.
  */
 export function customAvailabilityIndex(
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   walk?: AllocationWalkContext,
 ): AvailabilityInterval[] {
   if (!walk) {
-    return buildAvailabilityIndex(consultant.availabilityWindowsCustom);
+    return buildAvailabilityIndex(expert.availabilityWindowsCustom);
   }
   if (!walk.customIndex) {
-    walk.customIndex = buildAvailabilityIndex(
-      consultant.availabilityWindowsCustom,
-    );
+    walk.customIndex = buildAvailabilityIndex(expert.availabilityWindowsCustom);
   }
   return walk.customIndex;
 }
@@ -108,7 +106,7 @@ export function customAvailabilityIndex(
  */
 export function candidateStartsInRow(
   rowStart: Date,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   /**
    * Epoch ms of this row's own end; the walk stops here (#1194). Required —
    * every live caller has the row it is walking, and the optional form was
@@ -132,7 +130,7 @@ export function candidateStartsInRow(
       boundedByRow = true;
       break;
     }
-    if (!isWithinAvailability(candidate, consultant, walk)) {
+    if (!isWithinAvailability(candidate, expert, walk)) {
       boundedByRow = true;
       break;
     }
@@ -150,9 +148,9 @@ export function candidateStartsInRow(
     );
     if (
       next.getTime() + SCHEDULING_INTERVAL_MS <= rowEndMs &&
-      isWithinAvailability(next, consultant, walk)
+      isWithinAvailability(next, expert, walk)
     ) {
-      reportRowWalkTruncated(rowStart, rowEndMs, consultant, walk);
+      reportRowWalkTruncated(rowStart, rowEndMs, expert, walk);
     }
   }
 
@@ -162,13 +160,13 @@ export function candidateStartsInRow(
 /**
  * #1194 — one breadcrumb + one structured warning per truncated row, so a
  * SLOT_SHORTAGE that was really a scan ceiling is attributable to a
- * consultant and an event instead of being indistinguishable from a genuinely
+ * expert and an event instead of being indistinguishable from a genuinely
  * full calendar.
  */
 export function reportRowWalkTruncated(
   rowStart: Date,
   rowEndMs: number,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   walk?: AllocationWalkContext,
 ): void {
   // One report per row per allocation. A walk with no context (a direct unit
@@ -182,7 +180,7 @@ export function reportRowWalkTruncated(
     rowStart: rowStart.toISOString(),
     rowEnd: new Date(rowEndMs).toISOString(),
     cap: MAX_CANDIDATE_STARTS_PER_ROW,
-    consultantUserId: consultant.userId,
+    expertUserId: expert.userId,
     expertProfileId: walk?.expertProfileId ?? null,
     eventType: walk?.eventType ?? null,
     eventId: walk?.eventId ?? null,
@@ -211,15 +209,15 @@ export function reportRowWalkTruncated(
  */
 export function reportSearchBudgetSpent(
   budget: SearchBudget,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   walk?: AllocationWalkContext,
 ): void {
   const detail = {
     budgetMs: budget.limitMs,
     spentMs: budget.spentMs(),
-    consultantUserId: consultant.userId,
+    expertUserId: expert.userId,
     expertProfileId: walk?.expertProfileId ?? null,
-    customRows: consultant.availabilityWindowsCustom.length,
+    customRows: expert.availabilityWindowsCustom.length,
     eventType: walk?.eventType ?? null,
     eventId: walk?.eventId ?? null,
   };

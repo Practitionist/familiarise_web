@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,19 +8,20 @@
  * stays gated, and erasure still stops both. The real-Postgres twin of these
  * pins is `__tests__/db/required-notices.db.test.ts`.
  */
-const mockFindMany = jest.fn();
-const mockUpsert = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockUpsert = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
     notificationOutbox: { upsert: (...args: unknown[]) => mockUpsert(...args) },
   },
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
-  getNovuClient: () => ({ trigger: jest.fn(), triggerBulk: jest.fn() }),
+  getNovuClient: () => ({ trigger: vi.fn(), triggerBulk: vi.fn() }),
 }));
 
 import { resolveRecipientBellPolicy } from "@/lib/novu/policy";
@@ -75,11 +76,13 @@ const user = (id: string, erased = false) => ({
 beforeEach(() => {
   mockFindMany.mockReset();
   mockUpsert.mockReset();
-  mockUpsert.mockImplementation(async ({ create }) => ({
-    id: create.transactionId,
-    ...create,
-    attempts: 0,
-  }));
+  mockUpsert.mockImplementation(async function ({ create }) {
+    return {
+      id: create.transactionId,
+      ...create,
+      attempts: 0,
+    };
+  });
 });
 
 describe("the bell gate", () => {
@@ -107,11 +110,11 @@ describe("the bell gate", () => {
         {
           ...notificationScope(null),
           appointmentType: "CONSULTATION",
-          consultantName: "Expert",
-          consulteeName: "Buyer",
+          expertName: "Expert",
+          learnerName: "Buyer",
           planTitle: "Plan",
           dashboardUrl: "/dashboard",
-          cancelledBy: "consultant",
+          cancelledBy: "expert",
         },
         { deferAttempt: true, required: { kind, recipients: ["buyer"] } },
       );
@@ -147,10 +150,10 @@ describe("the email gate", () => {
 
 describe("refund cause", () => {
   it("marks only the host side's refunds as required", () => {
-    expect(refundNoticeKind(cancelRefundReason(100, "consultant"))).toBe(
+    expect(refundNoticeKind(cancelRefundReason(100, "expert"))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
-    expect(refundNoticeKind(cancelRefundReason(50, "consultee"))).toBeNull();
+    expect(refundNoticeKind(cancelRefundReason(50, "learner"))).toBeNull();
     expect(
       refundNoticeKind(wholeEventCancelRefundReason("class", "host ill")),
     ).toBe("REFUND_FROM_HOST_CANCEL");
@@ -185,7 +188,7 @@ describe("refund cause", () => {
     expect(refundNoticeKind(CLASS_SESSION_REFUND_REASON.VOIDED)).toBeNull();
     expect(refundNoticeKind(CLASS_SESSION_REFUND_REASON.OWN_CANCEL)).toBeNull();
     const tier = { tierRefundPct: 100, creditRestoresInFull: false };
-    expect(refundNoticeKind(trialCancelRefundReason("consultant", tier))).toBe(
+    expect(refundNoticeKind(trialCancelRefundReason("expert", tier))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
     expect(
@@ -195,7 +198,7 @@ describe("refund cause", () => {
       "REFUND_FROM_STAFF_CANCEL",
     );
     expect(
-      refundNoticeKind(trialCancelRefundReason("consultee", tier)),
+      refundNoticeKind(trialCancelRefundReason("learner", tier)),
     ).toBeNull();
   });
 });
@@ -220,8 +223,8 @@ describe("copy", () => {
       {
         ...notificationScope(null),
         appointmentType: "CONSULTATION",
-        consultantName: "Expert",
-        consulteeName: "Buyer",
+        expertName: "Expert",
+        learnerName: "Buyer",
         planTitle: "Plan",
         dashboardUrl: "/dashboard",
         outcome: "PROPOSED",
@@ -239,7 +242,7 @@ describe("copy", () => {
 
 describe("credit-funded refunds keep their cause", () => {
   it("a host's or staff cancel of a credit-funded booking is required; the learner's own is not", () => {
-    expect(refundNoticeKind(creditCancelRefundReason(100, "consultant"))).toBe(
+    expect(refundNoticeKind(creditCancelRefundReason(100, "expert"))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
     expect(
@@ -249,7 +252,7 @@ describe("credit-funded refunds keep their cause", () => {
       "REFUND_FROM_STAFF_CANCEL",
     );
     expect(
-      refundNoticeKind(creditCancelRefundReason(50, "consultee")),
+      refundNoticeKind(creditCancelRefundReason(50, "learner")),
     ).toBeNull();
   });
 });

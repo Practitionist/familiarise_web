@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 // Home's "requests to answer" count, its Requests card and the tab its links
@@ -7,28 +7,41 @@
 // its buyer is neither counted, listed on Home nor landed on.
 
 // The reads reach payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .clawbackNoticesModule(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@/lib/payments/payouts/clawback-notifications", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).clawbackNoticesModule(),
 );
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).inboxPrismaModule(),
 );
-jest.mock("next/navigation", () => ({
-  ...jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .inboxNavigationModule(),
+vi.mock("next/navigation", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).inboxNavigationModule(),
   useSearchParams: () => new URLSearchParams(),
   useParams: () => ({}),
 }));
-jest.mock("../../lib/auth-client", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").signedOutAuthModule(),
+vi.mock("../../lib/auth-client", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).signedOutAuthModule(),
 );
-jest.mock("../../lib/auth/personal-dashboard-access", () => ({
+vi.mock("../../lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: async () => ({}),
 }));
-jest.mock("../../lib/time/viewer-zone-server", () => ({
+vi.mock("../../lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => ({ zone: "Asia/Kolkata", own: true }),
   getPersonalViewerZone: async () => ({ zone: "Asia/Kolkata", own: true }),
 }));
@@ -60,7 +73,7 @@ import {
   type InboxType,
   type RequestsInboxPayload,
 } from "@/lib/dashboard/requests-inbox-state";
-import RequestsPage from "@/app/dashboard/consultant/[consultantId]/(features)/requests/page";
+import RequestsPage from "@/app/dashboard/expert/[expertId]/(features)/requests/page";
 import {
   RequestsInbox,
   type RequestsInboxProps,
@@ -71,20 +84,20 @@ import {
   NOW,
   awaitingConsultation,
   movingConsultation,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
   serveInboxFixture,
 } from "../fixtures/requests-inbox";
 import { stubDesktopMatchMedia } from "../fixtures/requests-inbox-render";
 
-const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const db = prisma as unknown as Record<string, Record<string, Mock>>;
 
 type Rows = Parameters<typeof serve>[0];
 
-function serveRows(consultations: Rows, subscriptions: Rows) {
+function serveRows(consultations: Rows, mentorships: Rows) {
   const models = {
     consultation: serve(consultations),
-    mentorship: serve(subscriptions),
+    mentorship: serve(mentorships),
     trial: serve([]),
   };
   for (const [model, rows] of Object.entries(models)) {
@@ -108,7 +121,7 @@ const readTab = async (type: InboxType): Promise<RequestsInboxPayload> =>
 
 /** The inbox route's 200 body for each tab, or `body` for every tab. */
 function serveRoute(body?: unknown) {
-  global.fetch = jest.fn(async (url: string) => {
+  global.fetch = vi.fn(async (url: string) => {
     const type = new URL(url, "http://test").searchParams.get("type");
     if (!isInboxType(type)) throw new Error(`unexpected tab ${type}`);
     const json = body ?? (await readTab(type));
@@ -117,10 +130,12 @@ function serveRoute(body?: unknown) {
 }
 
 beforeEach(() => {
-  serveRows([], [paidUnallocatedSubscription]);
+  serveRows([], [paidUnallocatedMentorship]);
   db.orgMembership.findMany.mockResolvedValue([]);
   db.expertProfile = {
-    findUnique: jest.fn(async () => ({ isAcceptingRequests: true })),
+    findUnique: vi.fn(async function () {
+      return { isAcceptingRequests: true };
+    }),
   };
   serveRoute();
 });
@@ -138,7 +153,7 @@ const renderWithQueries = (ui: ReactElement) =>
 
 async function renderPreview() {
   renderWithQueries(<RequestsInboxPreview expertProfileId={CP} />);
-  // Two reads in a row: the subscription tab waits on the consultation counts.
+  // Two reads in a row: the mentorship tab waits on the consultation counts.
   await waitFor(
     () => expect(screen.queryByText("Loading requests")).toBeNull(),
     { timeout: 8000 },
@@ -162,7 +177,7 @@ function propsOf<P>(node: ReactNode, type: JSXElementConstructor<P>): P | null {
 /** What a Requests URL without `type` shows: the tab passed down and the tabs seeded. */
 async function openRequests(search: Record<string, string> = {}) {
   const tree = await RequestsPage({
-    params: Promise.resolve({ consultantId: CP }),
+    params: Promise.resolve({ expertId: CP }),
     searchParams: Promise.resolve(search),
   });
   const inbox = propsOf<RequestsInboxProps>(tree, RequestsInbox);
@@ -182,7 +197,7 @@ it("lists the paid plan the Home count includes", async () => {
 
 describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
   beforeEach(() =>
-    serveRows([awaitingConsultation], [paidUnallocatedSubscription]),
+    serveRows([awaitingConsultation], [paidUnallocatedMentorship]),
   );
 
   it("is counted once, and Home lists only the plan", async () => {
@@ -192,10 +207,10 @@ describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
     expect(screen.queryByText(/Career chat/)).toBeNull();
   }, 10_000);
 
-  it("opens Subscriptions, the tab holding the counted row", async () => {
+  it("opens Mentorships, the tab holding the counted row", async () => {
     const { landingType, seededTabs } = await openRequests();
-    expect(landingType).toBe("subscription");
-    expect(seededTabs).toEqual(["subscription"]);
+    expect(landingType).toBe("mentorship");
+    expect(seededTabs).toEqual(["mentorship"]);
   });
 
   it("still opens a tab the link names", async () => {
@@ -226,35 +241,35 @@ describe("the tab a Requests link without `type` opens", () => {
     expect((await openRequests()).landingType).toBe("consultation");
     expect(
       landingInboxType(
-        { consultation: 0, subscription: 0 },
+        { consultation: 0, mentorship: 0 },
         (await readTab("consultation")).meta.counts,
       ),
     ).toBe("consultation");
     expect(
       landingInboxType(
-        { consultation: 0, subscription: 0 },
-        { consultation: 0, subscription: 0, trial: 3 },
+        { consultation: 0, mentorship: 0 },
+        { consultation: 0, mentorship: 0, trial: 3 },
       ),
     ).toBe("trial");
-    expect(landingInboxType({ consultation: 1, subscription: 2 })).toBe(
+    expect(landingInboxType({ consultation: 1, mentorship: 2 })).toBe(
       "consultation",
     );
   });
 
   it("keeps its filter after a reload once the counts change", () => {
-    // Bare /requests landed on Subscriptions; the expert picks "Next cycle".
-    const written = nextInboxSearch("", { chip: "next-cycle" }, "subscription");
+    // Bare /requests landed on Mentorships; the expert picks "Next cycle".
+    const written = nextInboxSearch("", { chip: "next-cycle" }, "mentorship");
     // A consultation arrives, so a bare link would now land on Consultations.
     const reloaded = readInboxParams(
       (key) => new URLSearchParams(written).get(key),
-      landingInboxType({ consultation: 1, subscription: 1 }),
+      landingInboxType({ consultation: 1, mentorship: 1 }),
     );
     expect([reloaded.type, reloaded.chip]).toEqual([
-      "subscription",
+      "mentorship",
       "next-cycle",
     ]);
     // A tab the URL already names is left alone.
-    expect(nextInboxSearch("type=trial", { sort: "new" }, "subscription")).toBe(
+    expect(nextInboxSearch("type=trial", { sort: "new" }, "mentorship")).toBe(
       "type=trial&sort=new",
     );
   });
@@ -263,14 +278,14 @@ describe("the tab a Requests link without `type` opens", () => {
 describe("an inbox body the renderers cannot draw", () => {
   // Valid metadata around a row cut short.
   const truncated = async () => {
-    const { meta } = await readTab("subscription");
+    const { meta } = await readTab("mentorship");
     return { rows: [{ id: "r-1", kind: "consultation" }], meta };
   };
 
   it("is refused while every real row kind parses", async () => {
     const kinds = new Set<string>();
     const collect = async () => {
-      for (const type of ["consultation", "subscription", "trial"] as const) {
+      for (const type of ["consultation", "mentorship", "trial"] as const) {
         const { rows } = parseRequestsInboxPayload(await readTab(type));
         for (const row of rows) kinds.add(row.kind);
       }
@@ -280,8 +295,8 @@ describe("an inbox body the renderers cannot draw", () => {
     await collect();
     expect([...kinds].sort()).toEqual([
       "consultation",
+      "mentorship",
       "next-cycle",
-      "subscription",
       "trial",
     ]);
     const body = await truncated();

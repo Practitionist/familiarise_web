@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,25 +8,26 @@
  * the page and the route cannot disagree.
  */
 
-const mockSponsorAdmins = new Set<string>();
-const mockSuspended = jest.fn(async () => false);
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../utils/appointmentlock", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSponsorAdmins = vi.hoisted(() => new Set<string>());
+const mockSuspended = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
-  withAppointmentLock: jest.fn(),
+  withAppointmentLock: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  resolveEventHostActor: jest.fn(
+vi.mock("../../lib/auth-helpers", () => ({
+  resolveEventHostActor: vi.fn(
     async (session: { user: { expertProfileId: string | null } }) =>
-      session.user.expertProfileId === "cp-1" ? "consultant" : null,
+      session.user.expertProfileId === "cp-1" ? "expert" : null,
   ),
 }));
-jest.mock("../../lib/booking/org-actor", () => ({
-  isOrgAdminOfAppointment: jest.fn(async (userId: string) =>
+vi.mock("../../lib/booking/org-actor", () => ({
+  isOrgAdminOfAppointment: vi.fn(async (userId: string) =>
     mockSponsorAdmins.has(userId),
   ),
 }));
-jest.mock("../../lib/enterprise/suspended-member-sessions", () => ({
+vi.mock("../../lib/enterprise/suspended-member-sessions", () => ({
   isSuspendedInFundingOrg: (...a: unknown[]) => mockSuspended(...(a as [])),
 }));
 
@@ -39,9 +40,9 @@ import {
   type TAppointmentDetail,
 } from "@/lib/data/appointment-detail";
 
-const sessionOf = (id: string, consultantProfileId: string | null = null) =>
+const sessionOf = (id: string, expertProfileId: string | null = null) =>
   ({
-    user: { id, role: "LEARNER", expertProfileId: consultantProfileId },
+    user: { id, role: "LEARNER", expertProfileId },
   }) as unknown as Session;
 
 const LEARNER = sessionOf("u-buyer");

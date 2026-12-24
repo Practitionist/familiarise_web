@@ -1,23 +1,27 @@
 /** The booking and payout-account models `scrubUser` counts and updates, answering as for a user with nothing held. */
+import { vi } from "vitest";
 export function quietBookingModels() {
-  const none = () => jest.fn(async () => ({ count: 0 }));
+  const none = () =>
+    vi.fn(async function () {
+      return { count: 0 };
+    });
   return {
     payoutAccount: { updateMany: none() },
     learnerProfile: { updateMany: none() },
-    trial: { updateMany: none(), count: jest.fn(async () => 0) },
-    consultation: { updateMany: none(), count: jest.fn(async () => 0) },
-    mentorship: { count: jest.fn(async () => 0) },
-    appointment: { count: jest.fn(async () => 0) },
+    trial: { updateMany: none(), count: vi.fn(async () => 0) },
+    consultation: { updateMany: none(), count: vi.fn(async () => 0) },
+    mentorship: { count: vi.fn(async () => 0) },
+    appointment: { count: vi.fn(async () => 0) },
     // An ended collaboration marks the plan's chats in the scrub's transaction.
-    chatChannelDirtyMark: { createMany: jest.fn() },
+    chatChannelDirtyMark: { createMany: vi.fn() },
   };
 }
 
 /** The collaborator model for a user on one webinar team: the scrub ends the row as REMOVED. */
 export function endedCollaboratorModel() {
   return {
-    findMany: jest.fn(async () => [{ id: "c-1" }]),
-    updateManyAndReturn: jest.fn(async () => [
+    findMany: vi.fn(async () => [{ id: "c-1" }]),
+    updateManyAndReturn: vi.fn(async () => [
       {
         id: "c-1",
         expertProfileId: "cp-1",
@@ -38,25 +42,25 @@ export function erasureClient<Outbox>(
 ) {
   return {
     user: {
-      findUnique: jest.fn(async () => ({
-        id: "u1",
-        erasedAt: null,
-        pseudonymousId: null,
-        ...userRow,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "u1",
+          erasedAt: null,
+          pseudonymousId: null,
+          ...userRow,
+        };
+      }),
     },
-    orgMembership: { findMany: jest.fn(async () => []) },
-    payoutAccount: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: vi.fn(async () => []) },
+    payoutAccount: { findMany: vi.fn(async () => []) },
     streamRevocationOutbox,
-    $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
-      fn(tx),
-    ),
+    $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
   };
 }
 
 /** A transaction's raw reads: the scrub's membership lock finds none, any other lock read finds its row. */
 export function lockReads() {
-  return jest.fn(async (sql: TemplateStringsArray, ..._values: unknown[]) =>
+  return vi.fn(async (sql: TemplateStringsArray, ..._values: unknown[]) =>
     sql.join("").includes('"OrgMembership"') ? [] : [{ ready: true }],
   );
 }

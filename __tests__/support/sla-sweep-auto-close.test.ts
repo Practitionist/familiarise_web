@@ -1,97 +1,122 @@
-/** @jest-environment node */
-const mockReleaseEarnings = jest.fn(
-  async (_db: unknown, _side: string, ids: string[]) => ({
-    released: ids,
-    restored: new Map(),
+/** @vitest-environment node */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockReleaseEarnings = vi.hoisted(() =>
+  vi.fn(async function (_db: unknown, _side: string, ids: string[]) {
+    return {
+      released: ids,
+      restored: new Map(),
+    };
   }),
 );
-const mockReportSentryError = jest.fn();
-const mockMoneyDoorsRefusal = jest.fn();
-jest.mock("../../lib/support/conduct-removal-case", () => ({
-  hasConductRemovalLapse: jest.fn(async () => false),
-  sweepConductRemovalDeadlines: jest.fn(async () => ({ lapsed: 0 })),
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+const mockMoneyDoorsRefusal = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/support/conduct-removal-case", () => ({
+  hasConductRemovalLapse: vi.fn(async () => false),
+  sweepConductRemovalDeadlines: vi.fn(async function () {
+    return { lapsed: 0 };
+  }),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  ...jest.requireActual("../../lib/support/case-service"),
+vi.mock("../../lib/support/case-service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/support/case-service")>(
+    "../../lib/support/case-service",
+  )),
   moneyDoorsRefusal: () => mockMoneyDoorsRefusal(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(
     async (_job: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
   ),
 }));
-jest.mock("../../lib/support/problem-cascade", () => ({
+vi.mock("../../lib/support/problem-cascade", () => ({
   HELD_OPEN_SCAN_FACTOR: 2,
-  cascadeResolvedProblems: jest.fn(async () => ({
-    cascaded: 0,
-    heldOpen: [],
-    bells: [],
-    emails: [],
-  })),
+  cascadeResolvedProblems: vi.fn(async function () {
+    return {
+      cascaded: 0,
+      heldOpen: [],
+      bells: [],
+      emails: [],
+    };
+  }),
 }));
-jest.mock("../../lib/support/evidence-retention", () => ({
-  purgeExpiredSupportEvidence: jest.fn(async () => ({
-    casesPurged: 0,
-    filesDeleted: 0,
-  })),
+vi.mock("../../lib/support/evidence-retention", () => ({
+  purgeExpiredSupportEvidence: vi.fn(async function () {
+    return {
+      casesPurged: 0,
+      filesDeleted: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/support/chat-sweep", () => ({
-  sweepSupportChatAccess: jest.fn(async () => ({
-    ended: 0,
-    joined: 0,
-    left: 0,
-    boundaries: 0,
-    notices: 0,
-  })),
+vi.mock("../../lib/support/chat-sweep", () => ({
+  sweepSupportChatAccess: vi.fn(async function () {
+    return {
+      ended: 0,
+      joined: 0,
+      left: 0,
+      boundaries: 0,
+      notices: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/payouts/earnings-holds", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/earnings-holds"),
+vi.mock("../../lib/payments/payouts/earnings-holds", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/earnings-holds")
+  >("../../lib/payments/payouts/earnings-holds")),
   releaseEarningsHolds: (db: unknown, side: string, ids: string[]) =>
     mockReleaseEarnings(db, side, ids),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email", () => ({
-  deliver: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/email", () => ({
+  deliver: vi.fn(async function () {
+    return { success: true };
+  }),
   DEFAULT_FROM_ADDRESS: "support@example.test",
   EMAIL_BUDGET_MS: { JOB: 1000 },
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/observability/standing-finding", () => ({
-  reportStandingFinding: jest.fn(async () => true),
+vi.mock("../../lib/observability/standing-finding", () => ({
+  reportStandingFinding: vi.fn(async () => true),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
-    supportCase: { updateMany: jest.fn() },
-    supportCaseEvent: { findMany: jest.fn(), create: jest.fn() },
-    supportCaseChatAccess: { findMany: jest.fn(), updateMany: jest.fn() },
-    earningsHold: { findMany: jest.fn() },
-    opsActionLog: { create: jest.fn() },
-    supportFinancialRecommendation: { findFirst: jest.fn() },
+    supportCase: { updateMany: vi.fn() },
+    supportCaseEvent: { findMany: vi.fn(), create: vi.fn() },
+    supportCaseChatAccess: { findMany: vi.fn(), updateMany: vi.fn() },
+    earningsHold: { findMany: vi.fn() },
+    opsActionLog: { create: vi.fn() },
+    supportFinancialRecommendation: { findFirst: vi.fn() },
   };
   const db = {
     supportCase: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
       fields: { resolvedAt: "resolvedAt" },
     },
-    dispute: { findMany: jest.fn(async () => []) },
-    user: { findMany: jest.fn(async () => []) },
-    notificationOutbox: { findMany: jest.fn(async () => []) },
-    emailOutbox: { findMany: jest.fn(async () => []) },
-    moderationReport: { findMany: jest.fn(async () => []) },
-    supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
-    $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+    dispute: { findMany: vi.fn(async () => []) },
+    user: { findMany: vi.fn(async () => []) },
+    notificationOutbox: { findMany: vi.fn(async () => []) },
+    emailOutbox: { findMany: vi.fn(async () => []) },
+    moderationReport: { findMany: vi.fn(async () => []) },
+    supportCaseEvidenceRequest: { findMany: vi.fn(async () => []) },
+    $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     tx,
   };
   return {
@@ -106,18 +131,22 @@ import { runSupportSlaSweep } from "../../lib/support/sla-sweep";
 import { NOT_UNDECIDED_APPEAL } from "../../lib/support/case-service";
 
 type MockDb = {
-  supportCase: { findMany: jest.Mock; updateMany: jest.Mock };
-  $transaction: jest.Mock;
+  supportCase: { findMany: Mock; updateMany: Mock };
+  $transaction: Mock;
   tx: {
-    supportCase: { updateMany: jest.Mock };
-    supportCaseEvent: { findMany: jest.Mock; create: jest.Mock };
-    supportCaseChatAccess: { findMany: jest.Mock; updateMany: jest.Mock };
-    earningsHold: { findMany: jest.Mock };
-    opsActionLog: { create: jest.Mock };
-    supportFinancialRecommendation: { findFirst: jest.Mock };
+    supportCase: { updateMany: Mock };
+    supportCaseEvent: { findMany: Mock; create: Mock };
+    supportCaseChatAccess: { findMany: Mock; updateMany: Mock };
+    earningsHold: { findMany: Mock };
+    opsActionLog: { create: Mock };
+    supportFinancialRecommendation: { findFirst: Mock };
   };
 };
-const db = jest.requireMock<{ default: MockDb }>("../../lib/prisma").default;
+const db = await vi.hoisted(
+  async () =>
+    ((await import("../../lib/prisma")) as unknown as { default: MockDb })
+      .default,
+);
 const now = new Date("2026-10-22T00:00:00Z");
 const holdApplied = {
   id: "hold-event",
@@ -129,13 +158,11 @@ const holdApplied = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.$transaction.mockImplementation(
     (run: (tx: MockDb["tx"]) => Promise<unknown>) => run(db.tx),
   );
-  jest
-    .spyOn(globalThis, "fetch")
-    .mockRejectedValue(new Error("Network denied"));
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Network denied"));
   db.supportCase.findMany.mockImplementation(
     async (args: { where: { status?: unknown } }) =>
       args.where.status === "RESOLVED" ? [{ id: "case" }] : [],
@@ -157,7 +184,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 const eventsOfKind = (kind: string) =>
@@ -169,9 +196,7 @@ it("releases the auto-closed case's payout holds as the system actor and ends it
   const result = await runSupportSlaSweep({ now, limit: 20 });
 
   expect(result.success).toBe(true);
-  expect(mockReleaseEarnings).toHaveBeenCalledWith(db.tx, "consultant", [
-    "ce1",
-  ]);
+  expect(mockReleaseEarnings).toHaveBeenCalledWith(db.tx, "expert", ["ce1"]);
   expect(eventsOfKind("HOLD_RELEASED")).toEqual([
     expect.objectContaining({
       caseId: "case",
@@ -376,9 +401,9 @@ describe("the auto-close scan", () => {
     expect(result.errors).toEqual([]);
     expect(result.autoCloseHeldOpen).toBe(1);
     expect(
-      db.tx.supportCase.updateMany.mock.calls.map(
-        ([args]: [{ where: { id: string } }]) => args.where.id,
-      ),
+      (
+        db.tx.supportCase.updateMany.mock.calls as [{ where: { id: string } }][]
+      ).map(([args]) => args.where.id),
     ).toEqual(["b", "c"]);
   });
 
@@ -394,9 +419,9 @@ describe("the auto-close scan", () => {
 
     expect(result.autoClosedCount).toBe(2);
     expect(
-      db.tx.supportCase.updateMany.mock.calls.map(
-        ([args]: [{ where: { id: string } }]) => args.where.id,
-      ),
+      (
+        db.tx.supportCase.updateMany.mock.calls as [{ where: { id: string } }][]
+      ).map(([args]) => args.where.id),
     ).toEqual(["a", "b"]);
   });
 });
@@ -681,7 +706,7 @@ it("does not stamp or query auto-close candidates after earlier arms consume the
 
 it("stops admission after a slow attempt and leaves later rows unstamped", async () => {
   const rows = durableAutoCloseRows(2, 0);
-  const clock = jest.spyOn(Date, "now").mockReturnValue(1_000);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
   db.tx.supportFinancialRecommendation.findFirst.mockImplementationOnce(
     async () => {
       clock.mockReturnValue(17_000);
@@ -711,7 +736,7 @@ it("advances the progress CAS even when two runs share the same clock millisecon
   const row = rows[0];
   if (!row) throw new Error("Missing candidate");
   row.autoCloseLastAttemptAt = new Date(1_000);
-  jest.spyOn(Date, "now").mockReturnValue(1_000);
+  vi.spyOn(Date, "now").mockReturnValue(1_000);
   await runSupportSlaSweep({ now, limit: 1 });
   expect(row.autoCloseLastAttemptAt?.getTime()).toBe(1_001);
   await runSupportSlaSweep({ now, limit: 1 });

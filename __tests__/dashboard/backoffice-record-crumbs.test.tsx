@@ -3,6 +3,7 @@
  * the record. The list name is read from the nav tree, so renaming a sidebar
  * item renames its crumb.
  */
+import { expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
 import { Breadcrumbs } from "@/components/dashboard/PageScaffold";

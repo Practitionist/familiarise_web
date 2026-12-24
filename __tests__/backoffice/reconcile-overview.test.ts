@@ -1,11 +1,14 @@
-/** @jest-environment node */
-const findReport = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "admin-1" } },
-  })),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const findReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin-1" } },
+    };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     ledgerReconciliationReport: {
@@ -16,7 +19,7 @@ jest.mock("../../lib/prisma", () => ({
 import { GET } from "../../app/api/admin/reconcile/route";
 import { reconcileOverviewSchema } from "../../schemas/backoffice/reconciliation";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 it.each(["RUNNING", "FAILED", "COMPLETED"])(
   "exposes %s separately from the ledger verdict",
   async (status) => {

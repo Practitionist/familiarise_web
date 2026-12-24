@@ -1,38 +1,47 @@
-/** @jest-environment node */
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "viewer" } },
-  })),
-  requireOrgAccess: jest.fn(async () => ({
-    member: { status: "ACTIVE", role: "OWNER" },
-  })),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "viewer" } },
+    };
+  }),
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { status: "ACTIVE", role: "OWNER" },
+    };
+  }),
 }));
-jest.mock("../../lib/support/case-actions", () => ({
-  evidenceRecipientsByAppointment: jest.fn(
+vi.mock("../../lib/support/case-actions", () => ({
+  evidenceRecipientsByAppointment: vi.fn(
     async (_db: unknown, ids: string[]) =>
       new Map(ids.map((id) => [id, [{ id: "viewer", name: "Expert" }]])),
   ),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  ...jest.requireActual("../../lib/support/case-access"),
-  visibleCaseAccess: jest.fn(async () => ({
-    where: { deletedAt: null, submitterUserId: "viewer" },
-    canCorrespond: () => true,
-  })),
+vi.mock("../../lib/support/case-access", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/support/case-access")>(
+    "../../lib/support/case-access",
+  )),
+  visibleCaseAccess: vi.fn(async function () {
+    return {
+      where: { deletedAt: null, submitterUserId: "viewer" },
+      canCorrespond: () => true,
+    };
+  }),
 }));
-jest.mock("../../lib/support/case-read", () => ({
+vi.mock("../../lib/support/case-read", () => ({
   PLAN_TITLE_SELECT: {},
-  planTitle: jest.fn(() => "Session"),
+  planTitle: vi.fn(() => "Session"),
 }));
-jest.mock("../../lib/api/support-http", () => ({
+vi.mock("../../lib/api/support-http", () => ({
   supportError: ({ status }: { status: number }) =>
     new Response(JSON.stringify({ error: "Invalid request" }), { status }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCaseEvidenceRequest: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "evidence-1",
           prompt: "Attendance timeline",
@@ -44,12 +53,10 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     },
     supportCase: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 42),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 42),
     },
-    $transaction: jest.fn(async (fn: (tx: object) => Promise<unknown>) =>
-      fn({}),
-    ),
+    $transaction: vi.fn(async (fn: (tx: object) => Promise<unknown>) => fn({})),
   },
 }));
 
@@ -60,7 +67,7 @@ import { evidenceRecipientsByAppointment } from "@/lib/support/case-actions";
 import { GET as evidenceList } from "@/app/api/support/evidence/route";
 import { GET as requestList } from "@/app/api/support/requests/route";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("keeps organization evidence recipient-only and matches sponsor or delivery host", async () => {
   const response = await evidenceList(
@@ -92,7 +99,7 @@ it("keeps organization evidence recipient-only and matches sponsor or delivery h
 });
 
 it("refuses organization evidence before reading requests when membership access is denied", async () => {
-  jest.mocked(requireOrgAccess).mockResolvedValueOnce({
+  vi.mocked(requireOrgAccess, { deep: true }).mockResolvedValueOnce({
     error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
   });
   const response = await evidenceList(
@@ -105,9 +112,9 @@ it("refuses organization evidence before reading requests when membership access
 });
 
 it("hides an evidence request when the recipient no longer delivers the session", async () => {
-  jest
-    .mocked(evidenceRecipientsByAppointment)
-    .mockResolvedValueOnce(new Map([["appointment-1", []]]));
+  vi.mocked(evidenceRecipientsByAppointment, {
+    deep: true,
+  }).mockResolvedValueOnce(new Map([["appointment-1", []]]));
   const response = await evidenceList(
     new NextRequest("https://example.test/api/support/evidence"),
   );

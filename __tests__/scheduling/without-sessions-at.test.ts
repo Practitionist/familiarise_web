@@ -2,6 +2,7 @@
  * A named time removes the whole picked session that holds it: contiguous
  * picks are cut into sessions from the run's first slot, as the grid counts them.
  */
+import { expect, it } from "vitest";
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
 import { withoutSessionsAt } from "@/lib/scheduling/intervalSelectionValidation";
 

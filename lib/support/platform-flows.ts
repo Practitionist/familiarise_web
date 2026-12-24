@@ -35,7 +35,7 @@ export interface PlatformSupportContext {
   isOperator: boolean;
   /** Caller holds billing.read in an ACTIVE membership (finance roles included). */
   isBillingReader: boolean;
-  /** Caller has a live consultant profile, so earns and is taxed on payouts. */
+  /** Caller has a live expert profile, so earns and is taxed on payouts. */
   isExpert: boolean;
   /** The caller's ACTIVE-membership org ids (attribution candidates). */
   organizationIds: string[];

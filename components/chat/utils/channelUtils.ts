@@ -277,7 +277,7 @@ export function filterChannelsByTerm(
 /**
  * The `?orgScope=` selection as a Stream channel filter. Stream channels
  * created by the enterprise wiring carry a `custom.organization_id`, and
- * without this a consultant in Acme + Zeta sees every chat cross-tenanted in
+ * without this an expert in Acme + Zeta sees every chat cross-tenanted in
  * one inbox (#674). Lives here rather than inline in ChatSidebar so the
  * initial fetch and the load-more page share one definition and can never
  * disagree about which tenant is on screen.

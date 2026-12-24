@@ -1,9 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * What the webhook and checkout schemas accept and refuse, as a table of real payload shapes.
  * A zod upgrade must leave every row as it is.
  */
+import { expect, it } from "vitest";
 import type { z } from "zod";
 import {
   consumerStateCodeSchema,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,45 +9,55 @@
  */
 
 import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockedFunction,
+} from "vitest";
+import {
   applyReversal,
   clawBackCompletedOrgPayout,
 } from "@/lib/payments/operations/reversal-engine";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
 
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn().mockResolvedValue({
+vi.mock("../../lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn().mockResolvedValue({
     legsReversed: 1,
-    consultantEarningsReversed: 1,
+    expertEarningsReversed: 1,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
   }),
 }));
 // #1583 C-P1-09 — the clawback's ledger posting, rejectable per test.
-const mockPostLedgerTxn = jest.fn();
-jest.mock("../../lib/payments/ledger/post", () => ({
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
   };
 });
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-const mockedCascade = applyRefundCascade as jest.MockedFunction<
+const mockedCascade = applyRefundCascade as MockedFunction<
   typeof applyRefundCascade
 >;
 
-beforeEach(() => mockedCascade.mockClear());
+beforeEach(() => {
+  mockedCascade.mockClear();
+});
 
 describe("applyReversal — BOOKING", () => {
   it("delegates to applyRefundCascade with the payment id", async () => {
@@ -75,13 +85,13 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
   it("propagates a rejected ledger posting instead of committing an unbalanced journal", async () => {
     const tx = {
       organizationPayout: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValue({ id: "payout-1", clawbackInitiatedAt: null }),
-        update: jest.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
       },
-      orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-      tDSRecord: { findFirst: jest.fn().mockResolvedValue(null) },
+      orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+      tDSRecord: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     mockPostLedgerTxn.mockRejectedValueOnce(new Error("journal unbalanced"));
 
@@ -103,13 +113,13 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
   it("books the clawback as a receivable from the host org, never as cash", async () => {
     const tx = {
       organizationPayout: {
-        findUnique: jest
+        findUnique: vi
           .fn()
           .mockResolvedValue({ id: "payout-1", clawbackInitiatedAt: null }),
-        update: jest.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
       },
-      orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-      tDSRecord: { findFirst: jest.fn().mockResolvedValue(null) },
+      orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+      tDSRecord: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     mockPostLedgerTxn.mockResolvedValueOnce({
       transactionId: "txn",
@@ -153,16 +163,16 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
     const created: Record<string, unknown>[] = [];
     const tx = {
       organizationPayout: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           id: "payout-1",
           clawbackInitiatedAt: null,
           netPayoutPaise: 100_000,
         }),
-        update: jest.fn().mockResolvedValue({}),
+        update: vi.fn().mockResolvedValue({}),
       },
-      orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
+      orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
       tDSRecord: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: "tds-1",
           financialYear: "2026-27",
           quarter: 3,
@@ -172,13 +182,13 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
           cumulativeAmountCreditedPaise: 100_000,
           isReportedInForm26Q: false,
         }),
-        findMany: jest.fn().mockResolvedValue([]),
-        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        findMany: vi.fn().mockResolvedValue([]),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           created.push(data);
           return { id: "tds-rev-1", ...data };
         }),
       },
-      tdsAdjustment: { create: jest.fn().mockResolvedValue({}) },
+      tdsAdjustment: { create: vi.fn().mockResolvedValue({}) },
     };
     mockPostLedgerTxn.mockResolvedValueOnce({
       transactionId: "txn",
@@ -237,9 +247,9 @@ describe("applyReversal — PAYOUT_CLAWBACK", () => {
       },
     );
     const tx = {
-      organizationPayout: { update: jest.fn().mockResolvedValue({}) },
-      orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-      tDSRecord: { findFirst: jest.fn().mockResolvedValue(null) },
+      organizationPayout: { update: vi.fn().mockResolvedValue({}) },
+      orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+      tDSRecord: { findFirst: vi.fn().mockResolvedValue(null) },
     };
     for (const orgEarningsId of ["oe-a", "oe-b"]) {
       await clawBackCompletedOrgPayout(tx as never, {

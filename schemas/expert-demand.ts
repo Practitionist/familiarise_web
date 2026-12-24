@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The owner-only demand read behind the "You're in demand" banner (`GET /api/user/consultants/[id]/demand`). */
+/** The owner-only demand read behind the "You're in demand" banner (`GET /api/user/experts/[id]/demand`). */
 export const expertDemandSchema = z.object({
   isAcceptingRequests: z.boolean(),
   bookingMode: z.enum(["INSTANT", "REQUEST"]),

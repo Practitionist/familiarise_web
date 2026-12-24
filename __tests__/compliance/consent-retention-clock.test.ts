@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,12 +19,13 @@
  *    data.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 
-const mockFindFirst = jest.fn();
-const mockUpdateMany = jest.fn();
+const mockFindFirst = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consentArtifact: {
@@ -34,9 +35,9 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemEvent: jest.fn(),
+  recordSystemEvent: vi.fn(),
 }));
 
 import {
@@ -167,7 +168,7 @@ describe("consent audit retention clock", () => {
     // America/New_York, which is the zone Netlify's own docs warn about for
     // serverless scheduling.
     const before = new Date("2026-03-08T07:00:00.000Z");
-    jest.useFakeTimers({ now: before });
+    vi.useFakeTimers({ now: before });
     try {
       await withdrawConsent({ userId: "u1" });
       const { auditRetainedUntil } = (
@@ -180,7 +181,7 @@ describe("consent audit retention clock", () => {
       );
       expect(auditRetainedUntil.toISOString()).toBe(expected.toISOString());
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -235,8 +236,10 @@ describe("consent audit retention clock", () => {
 
   it("never shortens an existing auditRetainedUntil deadline and supports an interactive transaction client", async () => {
     const farFuture = new Date("2040-01-01T00:00:00.000Z");
-    const txUpdateMany = jest.fn(async () => ({ count: 1 }));
-    const txFindMany = jest.fn(async () => [{ auditRetainedUntil: farFuture }]);
+    const txUpdateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
+    const txFindMany = vi.fn(async () => [{ auditRetainedUntil: farFuture }]);
     const txClient = {
       consentArtifact: {
         findMany: txFindMany,

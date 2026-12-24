@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,30 +7,43 @@
  * id that is not a uuid, before any read, instead of letting the native uuid
  * column raise a 500.
  */
-jest.mock("@/lib/auth-helpers", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u-1", expertProfileId: "cp-1" } },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-jest.mock("@/lib/api/idempotency", () => ({
+vi.mock("@/lib/api/idempotency", () => ({
   withIdempotency: (
     req: Request,
     _opts: unknown,
     handler: (body: unknown) => Promise<Response>,
   ) => req.json().then(handler),
 }));
-const dropSessionToPlan = jest.fn(async () => ({}));
-const returnSessionToPlan = jest.fn(async () => ({}));
-jest.mock("@/lib/booking/session-drop", () => ({
-  ...jest.requireActual("@/lib/booking/session-drop"),
+const dropSessionToPlan = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const returnSessionToPlan = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+vi.mock("@/lib/booking/session-drop", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/session-drop")>(
+    "@/lib/booking/session-drop",
+  )),
   dropSessionToPlan: (...a: unknown[]) => dropSessionToPlan(...(a as [])),
 }));
-jest.mock("@/lib/booking/session-return", () => ({
-  ...jest.requireActual("@/lib/booking/session-return"),
+vi.mock("@/lib/booking/session-return", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/session-return")>(
+    "@/lib/booking/session-return",
+  )),
   returnSessionToPlan: (...a: unknown[]) => returnSessionToPlan(...(a as [])),
 }));
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * resolution a menu choice actually asks the SFU for.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { CallingState } from "@stream-io/video-client";
 
 import { describeCallingState } from "../../lib/stream/connection-state";
@@ -85,8 +86,8 @@ describe("incoming video quality maps to what the SFU is asked for", () => {
   });
 
   const makeCall = () => ({
-    setIncomingVideoEnabled: jest.fn(),
-    setPreferredIncomingVideoResolution: jest.fn(),
+    setIncomingVideoEnabled: vi.fn(),
+    setPreferredIncomingVideoResolution: vi.fn(),
   });
   // Only the two setters are exercised, so the stub stands in for the SDK Call.
   const asCall = (stub: ReturnType<typeof makeCall>) =>
@@ -105,7 +106,7 @@ describe("incoming video quality maps to what the SFU is asked for", () => {
     applyIncomingVideoSetting(asCall(call), "auto");
 
     // Re-enabling is what undoes both a previous "audio only" and a previous
-    // manual cap — the SDK clears the subscription overrides on enable.
+    // manual cap — the SDK clears the mentorship overrides on enable.
     expect(call.setIncomingVideoEnabled).toHaveBeenCalledWith(true);
     expect(call.setPreferredIncomingVideoResolution).not.toHaveBeenCalled();
   });

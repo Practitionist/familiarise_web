@@ -31,31 +31,30 @@
    - Supabase MCP: reads run freely, several batched into one `execute_sql` call. On familiarise-dev, data writes (`INSERT`, `UPDATE`, `DELETE`, `MERGE`) also run without a prompt; DDL there, and every write on familiarise-prod, another project or a call with no `project_id`, needs the owner's approval in the session, shown by the prompt from `.claude/hooks/supabase-sql-gate.ts` (bypass-permissions mode blocks it instead). MCP DDL is only for an owner-approved emergency, written as a migration in the same pull request.
 4. **Locking (`Postgres` vs `Upstash Redis`)**:
    - Cron mutual exclusion (`withCronLock` in `lib/cron/with-cron-lock.ts`) is backed by Postgres (`SystemJobExecution` lease). Do not add Redis locks for cron jobs.
-   - Upstash Redis (`lib/redis.ts`, `lib/rate-limit.ts`, `utils/appointmentlock.ts`) is used only for request rate limiting, maintenance-mode / `ops:active_cron_platform` edge state, and short-lived interactive checkout/payout mutexes.
+   - Upstash Redis (`lib/redis.ts`, `lib/rate-limit.ts`, `utils/appointmentlock.ts`) is used only for request rate limiting, maintenance-mode / `ops:active_cron_platform` edge state, and short-lived interactive checkout/payout mutexes. It may also hold short-lived state of a live meeting room (questions, room chat, who is on stage) that expires by itself and never decides a right.
 5. **Dual-Boot Multi-Host Portability (`Platform X <-> Hot-Standby Netlify`)**:
    - Keep `netlify.toml` and `netlify/functions/cron-tick.mts` intact alongside any container (`Dockerfile`) or platform (`vercel.json`) config so every `prod`/`dev` SHA builds cleanly on both active compute and hot-standby Netlify (`< 90s` failback; see `docs/deployment/README.md`).
    - Resolve the client IP once in edge middleware by runtime (the rightmost `x-forwarded-for` hop on Netlify's edge and generic proxies, `x-vercel-forwarded-for` **only** when `process.env.VERCEL === "1"`, `fly-client-ip` **only** on Fly) and stamp it as `x-familiarise-client-ip`; route handlers, Better Auth and the sign-in throttle trust **only** that middleware-stamped header (`lib/request-ip.ts`), so every path that reads the IP must stay inside the middleware matcher. Netlify sets `NETLIFY` on the build machine only, so `next.config.mjs` inlines it and runtime code must read it as a literal `process.env.NETLIFY`. Include standard `Vary: Cookie` alongside `Netlify-Vary` on public cookie-aware routes; exclude `sharp`/`@img` in `next.config.mjs` **only** on `NETLIFY === "true" || VERCEL === "1"`; and use direct Supabase Storage presigned URLs (`createSignedUploadUrl`) for any binary upload or download `> 4 MB`.
 6. **One Statement per Nested Read (Join Loading)**:
-   - Every statement crosses from the Singapore functions to the Mumbai database (about 63 ms). A request-path Prisma read with three or more relation levels, or any `_count`, passes `relationLoadStrategy: "join"`, and a nested list read by index (`[0]`) has an explicit `orderBy`. **New or edited reads follow this in the same PR**: `__tests__/schema/join-loading-ratchet.vt.test.ts` fails on a new unjoined read, and an intentional exclusion carries `// join-loading: allow <reason>` directly above the read (a stale or reasonless allow comment also fails, so converting a read means deleting its comment). Details and the per-batch log: `docs/performance/06-database-round-trips-and-join-loading.md`.
+   - Every statement crosses from the Singapore functions to the Mumbai database (about 63 ms). A request-path Prisma read with three or more relation levels, or any `_count`, passes `relationLoadStrategy: "join"`, and a nested list read by index (`[0]`) has an explicit `orderBy`. **New or edited reads follow this in the same PR**: `__tests__/schema/join-loading-ratchet.test.ts` fails on a new unjoined read, and an intentional exclusion carries `// join-loading: allow <reason>` directly above the read (a stale or reasonless allow comment also fails, so converting a read means deleting its comment). Details and the per-batch log: `docs/performance/06-database-round-trips-and-join-loading.md`.
 7. **Row Ids Are UUIDv7**: mint a row id with `newId()` (`lib/ids/new-id.ts`) or, in raw SQL, `uuidv7()`; `crypto.randomUUID()` only for a secret, token, nonce or idempotency key, listed in `scripts/ci/check-uuid-v4-mints.ts`.
 
 ## 3. Cloudtop Worktree & Dependency Hygiene
 
 1. **Own `node_modules` per Worktree**:
    - Create and remove worktrees with `scripts/dev/worktree.sh add <branch> [base]` and `remove <name>`: each gets its own copy of the main checkout's `node_modules` (hard links on Linux, clones on macOS) and its own `.prisma`, so `npx prisma generate` there touches no other. Never symlink `node_modules`. A hard-linked tree must never be written in place: a branch that changes `package.json` or the lockfile deletes its `node_modules` and runs `npm ci` in that worktree.
-   - Run `tsc`, a wide `jest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
+   - Run `tsc`, a wide `vitest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
 2. **Minimum Patched Versions**:
    - Never downgrade `next` (`>= 15.5.27`) or `sharp` (`>= 0.35.5`).
 3. **Verification Commands**:
    - Typecheck: `npx tsc --noEmit`
    - Lint: `npm run lint` (errors fail CI; warnings are advisory)
    - Format check: `npm run format:check`
-   - Targeted test: `npx vitest run path/to/x.vt.test.ts`, or `npx jest path/to/x.test.ts` for a file that has not moved.
+   - Targeted test: `npx vitest run path/to/x.test.ts`.
    - Browser journeys: Playwright specs in `tests/e2e/`, run by CI's `Browser journeys` job; `scripts/dev/e2e-local.sh` runs them with Docker (it builds the app, so the owner or CI runs it). Rules: `docs/testing/playwright.md`.
    - The owner runs `next dev`, `next build` and the database-writing `npm run db:*` scripts (seed, recompute-ratings); `db-migrate.yml` applies migrations once the owner approves the run a merge starts. `.claude/settings.json` deny rules block their usual command forms, and `prisma db push`, for Claude Code in every permission mode (the rules match command text, so they are a guard, not a boundary); `prisma migrate resolve` is denied and `prisma migrate deploy` asks first, so a rehearsal on a local database stays possible; `npm run db:generate` and the loopback-only `npm run db:migrate:dev` stay usable.
-4. **Jest Is Being Removed**:
-   - New unit tests are Vitest (`__tests__/**/*.vt.test.ts[x]`); CI fails a pull request that raises the number of Jest test files.
-   - The last batch deletes the Jest configs, packages and leftovers: `docs/testing/jest-to-vitest.md`.
+4. **Unit Tests Are Vitest**:
+   - Tests are `__tests__/**/*.test.ts[x]`; one that needs a real Postgres is `__tests__/db/**/*.db.test.ts`. See `docs/testing/vitest.md`.
 
 ## 4. Engineering, Documentation & Review Practices
 
@@ -65,7 +64,7 @@
 2. **React & Sentry Discipline**:
    - List every effect dependency; never suppress `react-hooks/exhaustive-deps`. Never write `ref.current` during render — React is 18.3 (no `useEffectEvent`), so sync latest-value refs in an effect declared before the one that reads them.
    - Never capture to Sentry per row inside a loop or sweep; collect failures and report once per run. All errors share the free plan's 5,000/month quota.
-3. **Documentation Split**: keep 80–85% of every doc on the current architecture and 10–15% in a closing `## Deprecated & Superseded Approaches`. Details: `docs/AGENTS.md`.
+3. **Documentation Split**: keep 80–85% of every doc on the current architecture and 10–15% in a closing `## Deprecated & Superseded Approaches`. A decision is written beside the part it explains, never as a new file in `docs/decisions/`. Details: `docs/AGENTS.md`.
 4. **Contiguous Numbering Discipline**:
    - Whenever a numbered file, folder, subfolder, seed phase, or index table entry (`x, x+1, x+2`) is deleted or inserted, immediately renumber all subsequent items (`x+2` -> `x+1`, etc.) and update all imports and cross-references in the same commit so numbering remains strictly contiguous with zero gaps or duplicates.
 5. **CodeRabbit CLI & PR Comment Triage**:

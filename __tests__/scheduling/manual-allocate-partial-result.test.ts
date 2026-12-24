@@ -2,6 +2,7 @@
  * A partial placement's counts reach the caller of the client's manual
  * allocate, so the save can say how many sessions are still to be placed.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import { AllocationAlgorithms } from "@/lib/scheduling/allocationAlgorithms";
 import { AllocationService } from "@/lib/scheduling/allocationService";
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
@@ -15,10 +16,10 @@ const oneHour: CalendarInterval[] = [0, 1].map((i) => ({
   isBooked: false,
 }));
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("passes a partial placement's counts through", async () => {
-  jest.spyOn(AllocationService, "allocateSlots").mockResolvedValue({
+  vi.spyOn(AllocationService, "allocateSlots").mockResolvedValue({
     success: true,
     partial: true,
     placedSessions: 3,
@@ -40,9 +41,9 @@ it("passes a partial placement's counts through", async () => {
 });
 
 it("reports no partial placement after a full save", async () => {
-  jest
-    .spyOn(AllocationService, "allocateSlots")
-    .mockResolvedValue({ success: true });
+  vi.spyOn(AllocationService, "allocateSlots").mockResolvedValue({
+    success: true,
+  });
   const result = await AllocationAlgorithms.manualAllocate(oneHour, {
     eventType: "consultation",
     eventId: "event-1",

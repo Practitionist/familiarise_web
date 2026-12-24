@@ -2,10 +2,11 @@
  * "Place outside my hours" is offered only where the booking has no co-host:
  * the allocate page (a 1:1 or a mentorship), never Manage timings or a move.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
+vi.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   SafeUnifiedCalendar: (props: { outsideHoursAllowed?: boolean }) => (
     <div
       data-testid="week-grid"
@@ -13,7 +14,7 @@ jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
     />
   ),
 }));
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
 
@@ -22,8 +23,8 @@ import {
   allocatePolicy,
   manageTimingsPolicy,
   rebookIncidentPolicy,
-  rescheduleConsultantPolicy,
-  rescheduleConsulteePolicy,
+  rescheduleExpertPolicy,
+  rescheduleLearnerPolicy,
   type TimePickerPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
@@ -50,7 +51,7 @@ async function offered(
     <TimePicker
       policy={policy}
       subject={{
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         eventType,
         eventId: `${eventType}-1`,
         sessionDurationInHours: 1,
@@ -65,7 +66,7 @@ async function offered(
 }
 
 describe("where placing outside the published hours is offered", () => {
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "the allocate page offers it for a %s",
     async (eventType) => {
       expect(
@@ -86,8 +87,8 @@ describe("where placing outside the published hours is offered", () => {
   it("no move or rebook offers it", () => {
     expect(
       [
-        rescheduleConsulteePolicy(handlers, { settled: true }),
-        rescheduleConsultantPolicy(handlers, { settled: true }),
+        rescheduleLearnerPolicy(handlers, { settled: true }),
+        rescheduleExpertPolicy(handlers, { settled: true }),
         rebookIncidentPolicy(handlers),
         manageTimingsPolicy(handlers),
       ].map((policy) => policy.placesOutsideHours),

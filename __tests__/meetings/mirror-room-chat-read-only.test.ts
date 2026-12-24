@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,10 +7,15 @@
  * the room mirror reads the chat's row and posts only into a chat that is open.
  */
 
-const sendMessage = jest.fn(async () => ({ message: { id: "stream-msg-1" } }));
-const findUnique = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const sendMessage = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { message: { id: "stream-msg-1" } };
+  }),
+);
+const findUnique = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     chatChannel: { findUnique: (...a: unknown[]) => findUnique(...a) },
@@ -19,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   getStreamChatClient: () => ({ channel: () => ({ sendMessage }) }),
 }));
@@ -36,7 +41,7 @@ const mirror = () =>
     roomMessageId: "room-msg-1",
   });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("posts nothing into a read-only chat and records no message id", async () => {
   findUnique.mockResolvedValue({ frozenAt: new Date(), purgedAt: null });

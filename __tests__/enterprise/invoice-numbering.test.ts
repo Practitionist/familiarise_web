@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Per-org sequential invoice numbering (CGST Rule 46). Covers the pure
  * helpers; concurrency is validated separately at the integration layer
- * because Jest doesn't expose a real Postgres for the
+ * because the unit tier has no real Postgres for the
  * INSERT ... ON CONFLICT ... RETURNING pattern.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   indianFiscalYear,
   generateOrgInvoiceNumber,
@@ -46,7 +47,7 @@ describe("generateOrgInvoiceNumber", () => {
       // #776 — allocateOrgInvoiceSeq now uses the ORM upsert (no raw SQL) and
       // returns `nextSeq - 1`, so a mocked allocation N maps to nextSeq = N + 1.
       orgInvoiceCounter: {
-        upsert: jest.fn().mockImplementation(async () => {
+        upsert: vi.fn().mockImplementation(async () => {
           if (i >= allocations.length) {
             throw new Error("ran out of mock allocations");
           }

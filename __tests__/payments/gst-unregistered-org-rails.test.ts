@@ -1,98 +1,119 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: while PLATFORM_GSTIN is unset, organisation-funded money is refused with
 // GST_REGISTRATION_REQUIRED and the org invoice jobs skip without writing an invoice.
 
 // Built inside the factory: lib/auth reads the client at import, before module-level consts exist.
-jest.mock("@/lib/prisma", () => {
-  const write = jest.fn();
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@/lib/prisma", () => {
+  const write = vi.fn();
   return {
     __esModule: true,
     write,
     default: {
       billingAccount: {
-        findFirst: jest.fn(async () => ({
-          id: "ba_1",
-          fundingSource: "WALLET",
-        })),
+        findFirst: vi.fn(async function () {
+          return {
+            id: "ba_1",
+            fundingSource: "WALLET",
+          };
+        }),
       },
       walletTopUp: { findUnique: write, create: write },
       organization: {
-        findUnique: jest.fn(async () => ({
-          id: "org_1",
-          status: "ACTIVE",
-          deletedAt: null,
-          billingAccountId: "ba_1",
-          dataResidencyRegion: "IN",
-          taxInfo: { gstStateCode: "06", gstin: null, hsnDefault: null },
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "org_1",
+            status: "ACTIVE",
+            deletedAt: null,
+            billingAccountId: "ba_1",
+            dataResidencyRegion: "IN",
+            taxInfo: { gstStateCode: "06", gstin: null, hsnDefault: null },
+          };
+        }),
         findMany: write,
       },
-      billingSubscription: { findMany: jest.fn(), updateMany: write },
+      billingSubscription: { findMany: vi.fn(), updateMany: write },
       organizationInvoice: { create: write },
       $transaction: write,
       $executeRaw: write,
     },
   };
 });
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
   startSpan: (_opts: unknown, fn: () => unknown) => fn(),
-  getCurrentScope: () => ({ setTag: jest.fn() }),
-  metrics: { count: jest.fn() },
+  getCurrentScope: () => ({ setTag: vi.fn() }),
+  metrics: { count: vi.fn() },
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@/lib/redis", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@/lib/redis", () => ({
   __esModule: true,
   default: {},
   withCircuitBreaker: (fn: () => unknown) => fn(),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({})),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {};
+  }),
 }));
-jest.mock("@/lib/payments/core/razorpay", () => ({
+vi.mock("@/lib/payments/core/razorpay", () => ({
   createRazorpayOrder: (...a: unknown[]) => mockWrite(...a),
 }));
-jest.mock("@/lib/api/organizations/wallet", () => ({
+vi.mock("@/lib/api/organizations/wallet", () => ({
   initiateTopUp: (...a: unknown[]) => mockWrite(...a),
 }));
-jest.mock("@/lib/payments/billing/invoice-numbering", () => ({
+vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: (...a: unknown[]) => mockWrite(...a),
 }));
-const mockFundingSource = jest.fn();
-jest.mock("@/lib/payments/checkout/org-funding", () => ({
-  resolveOrgFunding: jest.fn(async (validatedData: unknown) => ({
-    validatedData,
-    organizationId: "org_1",
-    programAssignmentId: null,
-    fundingProgramId: null,
-    callerMembershipId: "m_1",
-    referralCreditsDropped: false,
-    billingAccountId: "ba_1",
-    fundingSource: mockFundingSource(),
-    creditEffectiveLimit: null,
-  })),
+const mockFundingSource = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/payments/checkout/org-funding", () => ({
+  resolveOrgFunding: vi.fn(async function (validatedData: unknown) {
+    return {
+      validatedData,
+      organizationId: "org_1",
+      programAssignmentId: null,
+      fundingProgramId: null,
+      callerMembershipId: "m_1",
+      referralCreditsDropped: false,
+      billingAccountId: "ba_1",
+      fundingSource: mockFundingSource(),
+      creditEffectiveLimit: null,
+    };
+  }),
   readInvoiceExposurePaise: (...a: unknown[]) => mockWrite(...a),
-  assertWithinInvoiceCreditLimit: jest.fn(),
+  assertWithinInvoiceCreditLimit: vi.fn(),
 }));
-jest.mock("@/lib/payments/checkout/pricing", () => ({
+vi.mock("@/lib/payments/checkout/pricing", () => ({
   calculateAmountAndValidate: (...a: unknown[]) => mockWrite(...a),
 }));
-jest.mock("@/lib/payments/checkout/locks", () => ({
+vi.mock("@/lib/payments/checkout/locks", () => ({
   getPlanDataForLock: (...a: unknown[]) => mockWrite(...a),
   acquireCheckoutLock: (...a: unknown[]) => mockWrite(...a),
-  releaseCheckoutLock: jest.fn(),
+  releaseCheckoutLock: vi.fn(),
   lockBuyerSeatAtoms: (...a: unknown[]) => mockWrite(...a),
 }));
-jest.mock("@/lib/payments/checkout/commit", () => ({
+vi.mock("@/lib/payments/checkout/commit", () => ({
   commitCheckout: (...a: unknown[]) => mockWrite(...a),
 }));
 
@@ -109,7 +130,10 @@ import { settleInvoiceAccruals } from "@/jobs/billing/settle-invoice-accruals";
 import type { CheckoutInput } from "@/schemas/checkout";
 import prisma, { type Tx } from "@/lib/prisma";
 
-const mockWrite: jest.Mock = jest.requireMock("@/lib/prisma").write;
+const mockWrite: Mock = await vi.hoisted(
+  async () =>
+    ((await import("@/lib/prisma")) as unknown as { write: Mock }).write,
+);
 
 const refusal = { code: "GST_REGISTRATION_REQUIRED", httpStatus: 403 };
 let previousGstin: string | undefined;
@@ -119,7 +143,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   delete process.env.PLATFORM_GSTIN;
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   mockWrite.mockClear();
 });
 afterAll(() => {
@@ -187,7 +211,7 @@ it("the accrual rollup skips an org as unregistered", async () => {
 
 it("the subscription invoice job issues nothing while unregistered", async () => {
   // The renewal-reminder read finds nothing; the due read finds one subscription.
-  (prisma.billingSubscription.findMany as unknown as jest.Mock)
+  (prisma.billingSubscription.findMany as unknown as Mock)
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([{ id: "sub_1" }]);
 

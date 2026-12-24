@@ -6,28 +6,35 @@
  * does it while payouts are stopped or the expert is paused. Under a cap per
  * payout each earning names the window whose payout takes it.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
 
-import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
-import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
+import { readEarningsSchedule } from "../../../lib/data/expert-earnings-schedule";
+import { buildExpertEarningsPayload } from "../../../lib/data/expert-earnings-analytics";
 import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
 import {
   batchPayoutTimes,
@@ -58,7 +65,7 @@ async function seedExpert(isVerified = true) {
 
 /** One READY earning of `sharePaise` on its own card payment. */
 async function addReadyEarning(expertProfileId: string, sharePaise: number) {
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const gross = sharePaise + 10_000;
   const payment = await prisma.payment.create({
     data: {
@@ -97,7 +104,7 @@ async function seedReadyEarning(sharePaise: number) {
 /** The schedule as the page derives it, from the two reads the page makes. */
 async function pageSchedule(expertProfileId: string, now: Date) {
   const rows = await readEarningsSchedule(expertProfileId, now);
-  const earnings = await buildConsultantEarningsPayload(expertProfileId);
+  const earnings = await buildExpertEarningsPayload(expertProfileId);
   return deriveEarningsSchedule(
     { rows, livePayoutsEnabled: true },
     {
@@ -353,7 +360,7 @@ it("above the cap the earnings read names what Tuesday's payout takes, as the mi
     for (const share of [300_000, 150_000, 100_000]) {
       await addReadyEarning(above, share);
     }
-    const read = await buildConsultantEarningsPayload(above);
+    const read = await buildExpertEarningsPayload(above);
     expect([read.eligibility.readyAmount, read.nextBatchTakesPaise]).toEqual([
       550_000, 450_000,
     ]);
@@ -363,7 +370,7 @@ it("above the cap the earnings read names what Tuesday's payout takes, as the mi
       await addReadyEarning(atCap, share);
     }
     expect(
-      (await buildConsultantEarningsPayload(atCap)).nextBatchTakesPaise,
+      (await buildExpertEarningsPayload(atCap)).nextBatchTakesPaise,
     ).toBeNull();
 
     await runWindow(nextPayoutBatchAt(now));

@@ -2,6 +2,15 @@
  * In a browser, a dropped request the SDK's own handler caught is noise; the same
  * error captured by our code, tagged or not, reaches Sentry.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+// Vitest resolves the server build in every environment; this file runs the browser SDK.
+vi.mock(
+  "@sentry/nextjs",
+  async () =>
+    await vi.importActual(
+      "../../node_modules/@sentry/nextjs/build/cjs/index.client.js",
+    ),
+);
 import * as Sentry from "@sentry/nextjs";
 
 import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";

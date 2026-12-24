@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,16 +9,17 @@
  * else is given the counts alone.
  */
 
-const mockIncident = {
-  count: jest.fn(),
-  findMany: jest.fn(),
-};
-const mockRemedy = {
-  groupBy: jest.fn(),
-  findMany: jest.fn(),
-};
-const mockSignalReads = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockIncident = vi.hoisted(() => ({
+  count: vi.fn(),
+  findMany: vi.fn(),
+}));
+const mockRemedy = vi.hoisted(() => ({
+  groupBy: vi.fn(),
+  findMany: vi.fn(),
+}));
+const mockSignalReads = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     // The outage suggestions read three more tables; they are empty here.
@@ -37,16 +38,16 @@ jest.mock("@/lib/prisma", () => ({
     };
   },
 }));
-const mockSurface = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
+const mockSurface = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockSurface(...a),
 }));
-jest.mock("@/lib/backoffice/ops-action-log", () => ({
-  withOpsAction: () => jest.fn(),
+vi.mock("@/lib/backoffice/ops-action-log", () => ({
+  withOpsAction: () => vi.fn(),
 }));
-jest.mock("@/lib/booking/platform-incidents", () => ({
-  declareIncident: jest.fn(),
-  incidentWindowSchema: jest.fn(),
+vi.mock("@/lib/booking/platform-incidents", () => ({
+  declareIncident: vi.fn(),
+  incidentWindowSchema: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -75,7 +76,7 @@ const incident = (id: string, settledAt: Date | null) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSurface.mockResolvedValue({
     session: { user: { id: "op-1", role: "ADMIN" } },
   });
@@ -263,7 +264,7 @@ describe("GET /api/admin/incidents", () => {
   });
 
   it.each(["STAFF", "SUPPORT_LEAD", undefined])(
-    "sends the role %p the counts alone, and reads no remedy for them",
+    "sends the role %j the counts alone, and reads no remedy for them",
     async (role) => {
       const incident = await firstIncident(role);
       expect(incident.remedies.failed).toBe(14);

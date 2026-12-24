@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,27 +11,41 @@
  * they pass. The handlers themselves are mocked so we are testing routing only.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
 
-const handleRazorpayPayoutWebhook = jest.fn().mockResolvedValue(undefined);
-const handleDisputeUpdated = jest.fn().mockResolvedValue(undefined);
-const markWebhookEventProcessed = jest.fn().mockResolvedValue(undefined);
-const handlePaymentSuccess = jest.fn().mockResolvedValue(undefined);
-const handleRefundCreated = jest.fn().mockResolvedValue(undefined);
+const handleRazorpayPayoutWebhook = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const handleDisputeUpdated = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const markWebhookEventProcessed = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const handlePaymentSuccess = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const handleRefundCreated = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
 
 // The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
-jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
-  endIfRefundedAtGateway: jest.fn(async () => false),
+vi.mock("../../lib/payments/webhooks/gateway-refunded-capture", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/gateway-refunded-capture")
+  >("../../lib/payments/webhooks/gateway-refunded-capture")),
+  endIfRefundedAtGateway: vi.fn(async () => false),
 }));
-jest.mock("../../app/api/webhooks/utils", () => ({
+vi.mock("../../app/api/webhooks/utils", () => ({
+  DeferSignal: undefined,
   __esModule: true,
-  handlePaymentFailure: jest.fn(),
+  handlePaymentFailure: vi.fn(),
   handlePaymentSuccess: (...args: unknown[]) => handlePaymentSuccess(...args),
-  handleOrgPaymentSuccess: jest.fn(),
-  handleOrgPaymentFailure: jest.fn(),
+  handleOrgPaymentSuccess: vi.fn(),
+  handleOrgPaymentFailure: vi.fn(),
   handleRefundCreated: (...args: unknown[]) => handleRefundCreated(...args),
-  handleDisputeCreated: jest.fn(),
+  handleDisputeCreated: vi.fn(),
   handleDisputeUpdated: (...args: unknown[]) => handleDisputeUpdated(...args),
   markWebhookEventProcessed: (...args: unknown[]) =>
     markWebhookEventProcessed(...args),
@@ -40,19 +54,23 @@ jest.mock("../../app/api/webhooks/utils", () => ({
 }));
 
 // Routing reads the app's rows; in this suite handlers are mocked and every order is a booking payment's.
-jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
-  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
+vi.mock("../../lib/payments/webhooks/capture-rail", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/capture-rail")
+  >("../../lib/payments/webhooks/capture-rail")),
+  resolveCaptureRail: vi.fn(async function () {
+    return { rail: "booking" };
+  }),
 }));
 
-jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
+vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   __esModule: true,
-  handleOverageMemberSuccess: jest.fn(),
-  handleOverageMemberFailure: jest.fn(),
+  handleOverageMemberSuccess: vi.fn(),
+  handleOverageMemberFailure: vi.fn(),
 }));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 function payoutEnvelope(status: string) {
@@ -395,10 +413,11 @@ describe("refund events carry the refunded payment through to the handler", () =
   );
 });
 
-describe("refund and dispute events hand the handler the currency the gateway sent", () => {
-  const { handleDisputeCreated } = jest.requireMock<{
-    handleDisputeCreated: jest.Mock;
-  }>("../../app/api/webhooks/utils");
+describe("refund and dispute events hand the handler the currency the gateway sent", async () => {
+  const { handleDisputeCreated } =
+    (await import("../../app/api/webhooks/utils")) as unknown as {
+      handleDisputeCreated: Mock;
+    };
   const refundEvent = (event: string, currency: unknown) => ({
     event,
     payload: {

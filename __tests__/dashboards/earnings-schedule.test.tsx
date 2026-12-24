@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,13 +8,14 @@
  * dated, or payouts that are not live, carry no date.
  */
 
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   deriveEarningsSchedule,
   type EarningsScheduleRow,
 } from "@/lib/dashboard/earnings-schedule";
-import { EarningsScheduleView } from "@/app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSchedule";
+import { EarningsScheduleView } from "@/app/dashboard/expert/[expertId]/(features)/earnings/EarningsSchedule";
 
 // ₹12,000 mentorship, four weeks of one session, 20% fee: ₹9,600 in four ₹2,400 parts.
 const PART = 240_000;
@@ -25,7 +26,7 @@ let lastOrder = 0;
 /** A row of one earning, each newer than the last, unless `earnings` is given. */
 const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => {
   const base: Omit<EarningsScheduleRow, "earnings"> = {
-    planType: "subscription",
+    planType: "mentorship",
     planId: "plan_1",
     title: "Career mentorship",
     appointmentId: "appt_1",

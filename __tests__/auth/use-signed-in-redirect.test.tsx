@@ -1,22 +1,23 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   authClient: { getSession: () => mockGetSession() },
 }));
-const mockForget = jest.fn();
-jest.mock("../../lib/auth-remembered", () => ({
+const mockForget = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-remembered", () => ({
   forgetAuthState: () => mockForget(),
 }));
-const mockReplace = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockReplace = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: mockReplace }),
 }));
 
@@ -28,7 +29,7 @@ type StoreUser = Parameters<typeof useSignedInRedirect>[0];
 
 let container: HTMLDivElement;
 let root: Root;
-const refetch = jest.fn();
+const refetch = vi.fn();
 const targetFor = () => "/dashboard";
 
 function Probe({ user }: { user: StoreUser }) {
@@ -43,7 +44,7 @@ async function render(user: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   container = document.createElement("div");
   root = createRoot(container);
 });

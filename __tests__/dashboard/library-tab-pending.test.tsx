@@ -3,17 +3,24 @@
  * highlight and the panel becomes the loading skeleton, while `aria-current`
  * stays on the page the server last rendered. A new-tab click changes nothing.
  */
+import { expect, it, vi } from "vitest";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("next/link", () => jest.requireActual("../fixtures/still-next-link"));
+vi.mock(
+  "next/link",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/still-next-link")>(
+      "../fixtures/still-next-link",
+    ),
+);
 
 import { LibraryTabNav } from "@/components/dashboard/library/LibraryTabNav";
 
-const BASE = "/dashboard/consultee/c1/library";
+const BASE = "/dashboard/learner/c1/library";
 const TABS = ["purchases", "recordings", "documents"] as const;
 
 function Nav({ active }: Readonly<{ active: (typeof TABS)[number] }>) {

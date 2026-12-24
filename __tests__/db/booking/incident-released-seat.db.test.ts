@@ -4,6 +4,7 @@
  * one session is never paid twice. An ₹8,000 class seat, 8 sessions, 2
  * delivered; the incident voids session 3.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";

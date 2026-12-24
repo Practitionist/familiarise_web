@@ -1,3 +1,13 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -8,12 +18,12 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-const mockPost = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+const mockPost = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockPost(...args),
 }));
 
@@ -103,11 +113,13 @@ beforeEach(() => {
     configurable: true,
     value: () => "00000000-0000-4000-8000-000000000001",
   });
-  global.fetch = jest.fn().mockImplementation(async (input: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ data: input.includes("/preview") ? preview : base }),
-  }));
+  global.fetch = vi.fn().mockImplementation(async function (input: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ data: input.includes("/preview") ? preview : base }),
+    };
+  });
   mockToast.mockClear();
   mockPost.mockReset().mockResolvedValue({
     ok: true,
@@ -286,13 +298,15 @@ it("shows an admin reviewer no room-left line, since no limit binds them", async
 
 it("takes a preview without the room-left figure as unavailable, not as no limit", async () => {
   const { roomLeftPaise: _omitted, ...withoutRoom } = preview;
-  (global.fetch as jest.Mock).mockImplementation(async (input: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: input.includes("/preview") ? withoutRoom : base,
-    }),
-  }));
+  (global.fetch as Mock).mockImplementation(async function (input: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: input.includes("/preview") ? withoutRoom : base,
+      }),
+    };
+  });
   const client = renderPanel(base, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   await waitFor(() =>

@@ -189,7 +189,7 @@ export function deriveActionCenter(
       key: `member-billed-overage:${name}`,
       severity: "warning",
       title: `Programme ${name} bills members for overage`,
-      body: "Charging members is no longer offered: the member pays after the session while the consultant is paid on the full price. Switch the programme to BLOCK or CHARGE_ORG.",
+      body: "Charging members is no longer offered: the member pays after the session while the expert is paid on the full price. Switch the programme to BLOCK or CHARGE_ORG.",
       ctaLabel: "Edit programme",
       ctaHref: `${base}/programs`,
     });

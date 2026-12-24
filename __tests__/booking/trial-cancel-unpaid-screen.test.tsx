@@ -6,6 +6,7 @@
  * A cancel that never reaches the server is reported through the real Sentry setup.
  */
 
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -17,32 +18,46 @@ import {
   type ScriptedDelivery,
 } from "../fixtures/sentry-fake-transport";
 
-const mockToast = jest.fn();
-jest.mock("next/navigation", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerNavigationModule(),
+// A screen runs the browser SDK; without this a jsdom file is given the server build.
+vi.mock("@sentry/nextjs", async () =>
+  vi.importActual(
+    "../../node_modules/@sentry/nextjs/build/cjs/index.client.js",
+  ),
 );
-jest.mock("@/lib/auth-client", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerSessionModule(),
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerNavigationModule(),
 );
-jest.mock("@/hooks/scheduling/useLazyJoinMeeting", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").lazyJoinModule(),
+vi.mock("@/lib/auth-client", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerSessionModule(),
 );
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/scheduling/useLazyJoinMeeting", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).lazyJoinModule(),
+);
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/components/appointments/consultee/useEventActions", () => ({
-  useEventActions: () => ({ handleCancelConfirm: jest.fn(), isLoading: false }),
+vi.mock("@/components/appointments/learner/useEventActions", () => ({
+  useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
 
 type Row = Record<string, unknown>;
-const mockRows: Record<string, Row[]> = {};
+const mockRows: Record<string, Row[]> = vi.hoisted(() => ({}));
 const mockFind = (model: string) => (args: Row) =>
   Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: () => Promise.resolve([]) },
@@ -54,15 +69,15 @@ jest.mock("@/lib/prisma", () => ({
     trial: { findMany: (a: Row) => mockFind("trial")(a) },
   },
 }));
-jest.mock("@/lib/appointments/report-anomalies", () => ({
+vi.mock("@/lib/appointments/report-anomalies", () => ({
   bookingAnomalies: () => [],
   scheduleAnomalyReport: () => undefined,
 }));
 
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import type { TrialRefundQuote } from "@/lib/trials/cancellation";
 import { TrialCancelBodySchema } from "@/schemas/trials";
 import { initSentry } from "../../sentry.shared.config";
@@ -83,7 +98,7 @@ const PAID_QUOTE: TrialRefundQuote = {
 };
 
 function Harness({ vm }: { vm: AppointmentVM }) {
-  const adapter = useConsulteeAppointmentsAdapter();
+  const adapter = useLearnerAppointmentsAdapter();
   const cancel = adapter.overflowItems(vm).find((i) => i.key === "cancel");
   return (
     <>
@@ -97,12 +112,12 @@ function Harness({ vm }: { vm: AppointmentVM }) {
 
 it("an unpaid screen sends expectedPaid: false and a landed payment closes the dialog on 'Your payment just went through'", async () => {
   mockRows.trial = [storedTrial(true)];
-  const [vm] = mapConsulteeEvents(
-    await readConsulteeEvents("cee-1", { kind: "personal" }),
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
     NOW,
   );
-  // The body trial DELETE answers (pinned in __tests__/trials/trial-consultant-cancel.test.ts).
-  const fetchMock = jest.fn().mockResolvedValue({
+  // The body trial DELETE answers (pinned in __tests__/trials/trial-expert-cancel.test.ts).
+  const fetchMock = vi.fn().mockResolvedValue({
     ok: false,
     status: 409,
     json: async () => ({
@@ -158,11 +173,11 @@ it("a cancel that never reaches the server is reported, though it reads like a d
     transport: scriptedStatusTransport([], sent),
   });
   mockRows.trial = [storedTrial(true)];
-  const [vm] = mapConsulteeEvents(
-    await readConsulteeEvents("cee-1", { kind: "personal" }),
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
     NOW,
   );
-  globalThis.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+  globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     if (init?.method === "DELETE") throw new TypeError("Failed to fetch");
     return { ok: true, status: 200, json: async () => PAID_QUOTE };
   }) as unknown as typeof fetch;

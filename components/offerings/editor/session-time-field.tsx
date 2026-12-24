@@ -32,7 +32,7 @@ const SessionHostContext = createContext<{
 } | null>(null);
 
 export function SessionHostProvider({
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   event,
   ownHoursOnly,
   children,
@@ -43,8 +43,8 @@ export function SessionHostProvider({
   children: ReactNode;
 }>) {
   const value = useMemo(
-    () => ({ expertProfileId: consultantProfileId, event, ownHoursOnly }),
-    [consultantProfileId, event, ownHoursOnly],
+    () => ({ expertProfileId, event, ownHoursOnly }),
+    [expertProfileId, event, ownHoursOnly],
   );
   return (
     <SessionHostContext.Provider value={value}>
@@ -92,7 +92,7 @@ export function SessionTimeField<T extends FieldValues = FieldValues>({
           <FormControl>
             {host ? (
               <SingleTimePicker
-                consultantId={host.expertProfileId}
+                expertId={host.expertProfileId}
                 zone={zone}
                 theme="light"
                 audience="host"

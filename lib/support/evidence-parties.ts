@@ -9,7 +9,7 @@ export const CAPTURED_PAYMENT_WHERE = {
 } as const;
 
 export interface BookingParties {
-  /** Consultant seats, plan consultants and accepted PRESENTER collaborators; crew never. */
+  /** Expert seats, plan experts and accepted PRESENTER collaborators; crew never. */
   deliveringIds: Set<string>;
   /** Organizations hosting delivery through the booking's captured payments. */
   hostOrganizationIds: Set<string>;

@@ -3,15 +3,12 @@
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import { memo, type RefObject } from "react";
-import type { IConsultantCardData } from "@/types/consultant";
-import { ConsultantCard } from "./ConsultantCard";
-import {
-  groupConsultantsByDomain,
-  type IExpertsMetaData,
-} from "../utils";
+import type { IExpertCardData } from "@/types/expert";
+import { ExpertCard } from "./ExpertCard";
+import { groupExpertsByDomain, type IExpertsMetaData } from "../utils";
 
 interface ExpertResultsProps {
-  consultants: IConsultantCardData[];
+  experts: IExpertCardData[];
   metadata: IExpertsMetaData | null;
   isLoading: boolean;
   isRefetching: boolean;
@@ -19,7 +16,7 @@ interface ExpertResultsProps {
   /** When non-null, results are grouped by domain header. */
   groupByDomainId: string | null;
   sentinelRef: RefObject<HTMLDivElement>;
-  onSelect?: (consultant: IConsultantCardData) => void;
+  onSelect?: (expert: IExpertCardData) => void;
 }
 
 function EmptyState() {
@@ -51,7 +48,7 @@ function EmptyState() {
  * observes.
  */
 function ExpertResultsImpl({
-  consultants,
+  experts,
   metadata,
   isLoading,
   isRefetching,
@@ -60,18 +57,15 @@ function ExpertResultsImpl({
   sentinelRef,
   onSelect,
 }: Readonly<ExpertResultsProps>) {
-  const grouped = groupConsultantsByDomain(consultants);
-  const showEmpty = consultants.length === 0 && !isLoading && !isRefetching;
+  const grouped = groupExpertsByDomain(experts);
+  const showEmpty = experts.length === 0 && !isLoading && !isRefetching;
 
   // Initial load: show card-grid anatomy instead of a spinner overlay.
-  if ((isLoading || isRefetching) && consultants.length === 0) {
+  if ((isLoading || isRefetching) && experts.length === 0) {
     return (
       <div className="mt-8 min-h-[400px] space-y-6">
         {Array.from({ length: 5 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-36 animate-pulse rounded-xl bg-muted"
-          />
+          <div key={i} className="h-36 animate-pulse rounded-xl bg-muted" />
         ))}
       </div>
     );
@@ -80,7 +74,7 @@ function ExpertResultsImpl({
   return (
     <div className="mt-8 min-h-[400px] relative">
       {/* Soft refetch veil — keep stale results visible (no spinner CLS). */}
-      {isRefetching && consultants.length > 0 && (
+      {isRefetching && experts.length > 0 && (
         <div
           className="pointer-events-none absolute inset-0 z-10 rounded-2xl bg-background/40"
           aria-hidden
@@ -90,8 +84,8 @@ function ExpertResultsImpl({
       {groupByDomainId ? (
         <>
           {metadata?.domains.map((domain) => {
-            const domainConsultants = grouped[domain.id] || [];
-            if (domainConsultants.length === 0) return null;
+            const domainExperts = grouped[domain.id] || [];
+            if (domainExperts.length === 0) return null;
 
             return (
               <motion.div
@@ -108,15 +102,15 @@ function ExpertResultsImpl({
                     {domain.name}
                   </h3>
                   <span className="px-3 py-1 bg-muted rounded-full text-sm text-muted-foreground">
-                    {domainConsultants.length} expert
-                    {domainConsultants.length !== 1 ? "s" : ""}
+                    {domainExperts.length} expert
+                    {domainExperts.length !== 1 ? "s" : ""}
                   </span>
                 </div>
                 <div className="space-y-6">
-                  {domainConsultants.map((consultant) => (
-                    <ConsultantCard
-                      key={consultant.id}
-                      consultant={consultant}
+                  {domainExperts.map((expert) => (
+                    <ExpertCard
+                      key={expert.id}
+                      expert={expert}
                       metadata={metadata}
                       onSelect={onSelect}
                     />
@@ -128,9 +122,9 @@ function ExpertResultsImpl({
         </>
       ) : (
         <div className="space-y-6">
-          {consultants.map((consultant, index) => (
+          {experts.map((expert, index) => (
             <motion.div
-              key={consultant.id}
+              key={expert.id}
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -139,8 +133,8 @@ function ExpertResultsImpl({
                 delay: Math.min(index * 0.05, 0.6),
               }}
             >
-              <ConsultantCard
-                consultant={consultant}
+              <ExpertCard
+                expert={expert}
                 metadata={metadata}
                 onSelect={onSelect}
               />
@@ -157,10 +151,7 @@ function ExpertResultsImpl({
       {isLoadingMore && (
         <div className="space-y-4 py-6">
           {[1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-28 animate-pulse rounded-xl bg-muted"
-            />
+            <div key={i} className="h-28 animate-pulse rounded-xl bg-muted" />
           ))}
         </div>
       )}

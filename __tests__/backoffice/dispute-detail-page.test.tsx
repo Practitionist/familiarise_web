@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,6 +7,15 @@
  * what was sent, one deadline, and the links out to Razorpay and the trace.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -17,13 +26,13 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockCanManage = true;
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+let mockCanManage = vi.hoisted(() => true);
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/disputes/d1",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -35,8 +44,8 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { DisputeDetailPage } from "../../components/dashboard/shared/DisputeDetailPage";
@@ -91,19 +100,17 @@ const originalFetch = global.fetch;
 let calls: { url: string; init?: RequestInit }[] = [];
 function renderDispute(body: unknown, patchStatus = 200) {
   calls = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), init });
-      if (init?.method === "PATCH") {
-        return {
-          ok: patchStatus < 400,
-          status: patchStatus,
-          json: async () => ({}),
-        };
-      }
-      return { ok: true, status: 200, json: async () => body };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init });
+    if (init?.method === "PATCH") {
+      return {
+        ok: patchStatus < 400,
+        status: patchStatus,
+        json: async () => ({}),
+      };
+    }
+    return { ok: true, status: 200, json: async () => body };
+  }) as unknown as typeof fetch;
   return render(
     <QueryClientProvider
       client={
@@ -306,7 +313,7 @@ describe("notes and deadline", () => {
     expect(text.match(/Respond by/g)).toHaveLength(1);
   });
 
-  it("uses no Stripe, Payment Intent, door or Consultant wording", async () => {
+  it("uses no Stripe, Payment Intent, door or Expert wording", async () => {
     renderDispute(detail());
     await screen.findByRole("heading", { level: 1 });
     const text = document.body.textContent ?? "";

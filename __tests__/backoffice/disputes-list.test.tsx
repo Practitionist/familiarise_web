@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,6 +7,15 @@
  * respond, and one summary line in place of the alert and the tiles.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -17,15 +26,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-let mockSearch = new URLSearchParams();
-let mockCanManage = true;
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+let mockCanManage = vi.hoisted(() => true);
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   usePathname: () => "/dashboard/admin/money/disputes",
   useSearchParams: () => mockSearch,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -36,8 +45,8 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { DisputesPage } from "../../components/dashboard/shared/DisputesPage";
@@ -80,7 +89,7 @@ const originalFetch = global.fetch;
 let requests: string[] = [];
 function serve(disputes: unknown[], dueThisWeek = 0) {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     requests.push(String(input));
     return {
       ok: true,
@@ -246,7 +255,7 @@ describe("what it shows", () => {
   });
 
   it("links the payer, opens the dispute from the row, and copies the dispute id without opening it", async () => {
-    const writeText = jest.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
@@ -260,7 +269,7 @@ describe("what it shows", () => {
     const rowLink =
       document.querySelector<HTMLAnchorElement>("a[data-row-link]");
     expect(rowLink?.getAttribute("href")).toBe("/dashboard/admin/disputes/a");
-    const opened = jest.fn((e: MouseEvent) => e.preventDefault());
+    const opened = vi.fn((e: MouseEvent) => e.preventDefault());
     rowLink?.addEventListener("click", opened);
 
     fireEvent.click(

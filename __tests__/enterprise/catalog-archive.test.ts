@@ -21,6 +21,7 @@
  * where-clause each surface reaches for.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -89,19 +90,19 @@ describe("archived plans leave public discovery", () => {
   it("every explore query for an event plan uses that helper", () => {
     const src = read(EXPLORE);
     // The plain visibility helper would let an archived plan through here; only
-    // ConsultationPlan / SubscriptionPlan surfaces may still use it, and this
+    // ConsultationPlan / MentorshipPlan surfaces may still use it, and this
     // file queries neither.
     expect(src).not.toContain("marketplaceVisibilityWhere(");
     expect(src).toContain("eventPlanDiscoverableWhere(");
   });
 
-  it("the 1:1 and subscription lists compose the 1:1 filter", () => {
+  it("the 1:1 and mentorship lists compose the 1:1 filter", () => {
     // #1527 Q4 — both models now carry archivedAt and a draft status, so their
     // public lists go through oneOnOnePlanListWhere (discovery filter for
     // everyone but the owner's planner), never the event-plan filter.
     for (const rel of [
       "app/api/plans/consultations/route.ts",
-      "app/api/plans/subscriptions/route.ts",
+      "app/api/plans/mentorships/route.ts",
     ]) {
       const src = read(rel);
       expect(src).toContain("readOneOnOnePlanList(");

@@ -4,6 +4,7 @@
  * any change to mode, event, or slots must mint a fresh key.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import {

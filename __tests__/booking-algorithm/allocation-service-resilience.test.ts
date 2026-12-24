@@ -7,11 +7,12 @@
  * toast) instead of reporting a status-less network error.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { AllocationService } from "@/lib/scheduling/allocationService";
@@ -21,9 +22,7 @@ import { AllocationService } from "@/lib/scheduling/allocationService";
 const EVENT_ID = "123e4567-e89b-12d3-a456-426614174000";
 
 function mockFetch(response: unknown) {
-  global.fetch = jest
-    .fn()
-    .mockResolvedValue(response) as unknown as typeof fetch;
+  global.fetch = vi.fn().mockResolvedValue(response) as unknown as typeof fetch;
 }
 
 describe("allocateSlots with non-JSON error bodies", () => {
@@ -57,7 +56,7 @@ describe("allocateSlots with non-JSON error bodies", () => {
     });
 
     const result = await AllocationService.allocateSlots(
-      "subscription",
+      "mentorship",
       EVENT_ID,
       [],
       { isAuto: true },
@@ -80,7 +79,7 @@ describe("allocateSlots with non-JSON error bodies", () => {
     });
 
     const result = await AllocationService.allocateSlots(
-      "subscription",
+      "mentorship",
       EVENT_ID,
       [],
       { isAuto: true },
@@ -155,7 +154,7 @@ describe("allocateSlots with malformed 2xx bodies (fail-closed)", () => {
 
 describe("allocateSlots with a non-UUID event id (fail-closed guard)", () => {
   it("refuses with friendly copy that never leaks the id or internals", async () => {
-    const fetchSpy = jest.fn();
+    const fetchSpy = vi.fn();
     global.fetch = fetchSpy as unknown as typeof fetch;
 
     const result = await AllocationService.allocateSlots(
@@ -182,12 +181,13 @@ describe("allocateSlots with a non-UUID event id (fail-closed guard)", () => {
  */
 describe("fetchEventSlots when the page moves on mid-read", () => {
   it("returns the quiet empty result without reporting", async () => {
-    const { reportSentryError } = jest.requireMock(
-      "../../lib/observability/report",
-    ) as { reportSentryError: jest.Mock };
+    const { reportSentryError } =
+      (await import("../../lib/observability/report")) as unknown as {
+        reportSentryError: Mock;
+      };
     reportSentryError.mockClear();
     const controller = new AbortController();
-    global.fetch = jest.fn().mockImplementation(() => {
+    global.fetch = vi.fn().mockImplementation(() => {
       controller.abort();
       return Promise.reject(new TypeError("Failed to fetch"));
     }) as unknown as typeof fetch;
@@ -195,7 +195,7 @@ describe("fetchEventSlots when the page moves on mid-read", () => {
     const result = await AllocationService.fetchEventSlots(
       "consultation",
       EVENT_ID,
-      "consultant-1",
+      "expert-1",
       controller.signal,
     );
 
@@ -204,11 +204,12 @@ describe("fetchEventSlots when the page moves on mid-read", () => {
   });
 
   it("reports an un-aborted network failure as expected, then throws", async () => {
-    const { reportSentryError } = jest.requireMock(
-      "../../lib/observability/report",
-    ) as { reportSentryError: jest.Mock };
+    const { reportSentryError } =
+      (await import("../../lib/observability/report")) as unknown as {
+        reportSentryError: Mock;
+      };
     reportSentryError.mockClear();
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockRejectedValue(
         new TypeError("Failed to fetch"),
@@ -224,11 +225,12 @@ describe("fetchEventSlots when the page moves on mid-read", () => {
   });
 
   it("still reports a real fault", async () => {
-    const { reportSentryError } = jest.requireMock(
-      "../../lib/observability/report",
-    ) as { reportSentryError: jest.Mock };
+    const { reportSentryError } =
+      (await import("../../lib/observability/report")) as unknown as {
+        reportSentryError: Mock;
+      };
     reportSentryError.mockClear();
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockRejectedValue(new Error("boom")) as unknown as typeof fetch;
 

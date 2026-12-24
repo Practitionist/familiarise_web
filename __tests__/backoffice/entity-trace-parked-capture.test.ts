@@ -1,24 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A capture no order names is traced by its gateway payment id, and a capture with more refunds than the trace
  * shows reports the cut. A parked capture keeps the currency the gateway sent, so its rows name that, never INR.
  */
+import { expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
-const mockAt = new Date("2026-12-01T10:00:00.000Z");
-let mockCurrency = "INR";
-const mockRefunds = Array.from({ length: 51 }, (_, i) => ({
-  id: `pcr_${i}`,
-  gatewayRefundId: `rfnd_${i}`,
-  amountMinor: 100,
-  status: "FAILED",
-  opsActionId: null,
-  createdAt: mockAt,
-  updatedAt: new Date(mockAt.getTime() + i * 1000),
-}));
+const mockAt = vi.hoisted(() => new Date("2026-12-01T10:00:00.000Z"));
+let mockCurrency = vi.hoisted(() => "INR");
+const mockRefunds = vi.hoisted(() =>
+  Array.from({ length: 51 }, (_, i) => ({
+    id: `pcr_${i}`,
+    gatewayRefundId: `rfnd_${i}`,
+    amountMinor: 100,
+    status: "FAILED",
+    opsActionId: null,
+    createdAt: mockAt,
+    updatedAt: new Date(mockAt.getTime() + i * 1000),
+  })),
+);
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const empty = {
     findMany: async () => [],
     findFirst: async () => null,

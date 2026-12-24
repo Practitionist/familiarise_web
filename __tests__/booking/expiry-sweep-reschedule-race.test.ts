@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,7 +10,7 @@
  * expires any PENDING consultation older than 48h by `requestedAt`. Because
  * `requestedAt` kept its ORIGINAL value across the flip, every rescheduled
  * consultation older than two days was auto-EXPIRED and fully refunded by the
- * next hourly run — while its proposal was still open and the consultant was
+ * next hourly run — while its proposal was still open and the expert was
  * still expected to answer it. The proposal system budgets its own 72h
  * lifetime; the two clocks raced and the sweep always won.
  *
@@ -20,32 +20,37 @@
  * window between the two statements).
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../booking-algorithm/setup";
 
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
   refundBookingPayment: (...a: unknown[]) =>
     refundBookingPayment(...(a as [never])),
 }));
 
-jest.mock("../../lib/prisma", () => {
-  const { bookingExpiryPrismaModels } = jest.requireActual(
-    "../fixtures/booking-expiry-test-doubles",
-  );
+vi.mock("../../lib/prisma", async () => {
+  const { bookingExpiryPrismaModels } = await vi.importActual<
+    typeof import("../fixtures/booking-expiry-test-doubles")
+  >("../fixtures/booking-expiry-test-doubles");
   const db: Record<string, unknown> = {
     ...bookingExpiryPrismaModels(),
-    $queryRaw: jest.fn(async () => []),
-    $disconnect: jest.fn(),
+    $queryRaw: vi.fn(async () => []),
+    $disconnect: vi.fn(),
   };
   // The payment-pending arm now expires each request in its own transaction.
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 });
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
 import prisma from "../../lib/prisma";
@@ -62,10 +67,10 @@ const openStatusFilter = { status: { in: [...RESCHEDULE_OPEN_STATUSES] } };
 
 describe("expiry sweep × live reschedule proposals", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
+    vi.clearAllMocks();
+    (prisma.consultation.findMany as Mock).mockResolvedValue([]);
+    (prisma.mentorship.findMany as Mock).mockResolvedValue([]);
+    (prisma.appointment.findMany as Mock).mockResolvedValue([]);
   });
 
   it("the open-status list is non-empty, or every guard below is vacuous", () => {
@@ -82,7 +87,7 @@ describe("expiry sweep × live reschedule proposals", () => {
     it("excludes bookings with a live proposal from the cohort READ", async () => {
       await expireStaleRequests();
 
-      const cohortRead = (prisma.consultation.findMany as jest.Mock).mock.calls
+      const cohortRead = (prisma.consultation.findMany as Mock).mock.calls
         .map(([args]) => args)
         .find(
           (args) =>
@@ -107,21 +112,19 @@ describe("expiry sweep × live reschedule proposals", () => {
     });
 
     it("re-checks the guard at WRITE time, not just at read time", async () => {
-      (prisma.consultation.findMany as jest.Mock).mockImplementation(
+      (prisma.consultation.findMany as Mock).mockImplementation(
         async ({ select }: { select?: Prisma.ConsultationSelect }) =>
           select?.id === true && Object.keys(select).length === 1
             ? []
             : [{ id: "cons-1", appointment: { id: "apt-1" } }],
       );
-      (prisma.consultation.updateMany as jest.Mock).mockResolvedValue({
+      (prisma.consultation.updateMany as Mock).mockResolvedValue({
         count: 1,
       });
 
       await expireStaleRequests();
 
-      const terminalWrite = (
-        prisma.consultation.updateMany as jest.Mock
-      ).mock.calls
+      const terminalWrite = (prisma.consultation.updateMany as Mock).mock.calls
         .map(([args]) => args)
         .find((args) => args?.data?.status === AppointmentStatus.EXPIRED);
 
@@ -138,27 +141,27 @@ describe("expiry sweep × live reschedule proposals", () => {
     });
   });
 
-  describe("PENDING subscriptions", () => {
+  describe("PENDING mentorships", () => {
     it("excludes whole-subscription reschedules from both the read and the write", async () => {
-      (prisma.mentorship.findMany as jest.Mock)
+      (prisma.mentorship.findMany as Mock)
         .mockResolvedValueOnce([
           {
             id: "sub-1",
             requestedAt: new Date("2026-01-01"),
             requestedBy: { user: { name: "Buyer", email: "" } },
             mentorshipPlan: {
-              expertProfile: { user: { name: "Consultant", email: "" } },
+              expertProfile: { user: { name: "Expert", email: "" } },
             },
           },
         ])
         .mockResolvedValueOnce([]);
-      (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
+      (prisma.mentorship.updateMany as Mock).mockResolvedValue({
         count: 1,
       });
 
       await expireStaleRequests();
 
-      // #1554 — a subscription owns ONE appointment, which may not exist yet
+      // a mentorship owns ONE appointment, which may not exist yet
       // (unallocated), so the guard is "no wrapper, or a wrapper with no open
       // proposal".
       const expectedGuard = {
@@ -172,15 +175,13 @@ describe("expiry sweep × live reschedule proposals", () => {
         ],
       };
 
-      const cohortRead = (prisma.mentorship.findMany as jest.Mock).mock.calls
+      const cohortRead = (prisma.mentorship.findMany as Mock).mock.calls
         .map(([args]) => args)
         .find((args) => args?.where?.status === AppointmentStatus.PENDING);
       expect(cohortRead).toBeDefined();
       expect(cohortRead.where.OR).toEqual(expectedGuard.OR);
 
-      const terminalWrite = (
-        prisma.mentorship.updateMany as jest.Mock
-      ).mock.calls
+      const terminalWrite = (prisma.mentorship.updateMany as Mock).mock.calls
         .map(([args]) => args)
         .find((args) => args?.data?.status === AppointmentStatus.EXPIRED);
       expect(terminalWrite).toBeDefined();
@@ -188,14 +189,14 @@ describe("expiry sweep × live reschedule proposals", () => {
     });
   });
 
-  it("an APPROVED subscription with one COMPLETED occurrence is in neither cohort (#1766)", async () => {
+  it("an APPROVED mentorship with one COMPLETED occurrence is in neither cohort (#1766)", async () => {
     await expireStaleRequests();
 
     // The APPROVED expiry sweep excludes any wrapper that ever held a
     // non-tentative row; a COMPLETED row is exactly that, so a plan whose first
     // cycle was delivered and is waiting on its next cycle is left alone.
     // #1775 C-4 — the nudge now reads the paid PENDING cohort instead.
-    const approvedReads = (prisma.mentorship.findMany as jest.Mock).mock.calls
+    const approvedReads = (prisma.mentorship.findMany as Mock).mock.calls
       .map(([args]) => args)
       .filter(
         (args) =>
@@ -257,23 +258,23 @@ describe("expiry sweep × live reschedule proposals", () => {
   it("still expires and refunds a genuinely stale booking with no proposal", async () => {
     // The guard must not have turned the sweep into a no-op: with no live
     // proposal the cohort is still collected, expired and refunded.
-    (prisma.mentorship.findMany as jest.Mock)
+    (prisma.mentorship.findMany as Mock)
       .mockResolvedValueOnce([
         {
           id: "sub-stale",
           requestedAt: new Date("2026-01-01"),
           requestedBy: { user: { name: "Buyer", email: "" } },
           mentorshipPlan: {
-            expertProfile: { user: { name: "Consultant", email: "" } },
+            expertProfile: { user: { name: "Expert", email: "" } },
           },
         },
       ])
       .mockResolvedValueOnce([]) // Partial-marker presence probe
       .mockResolvedValueOnce([]);
-    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
-    (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
+    (prisma.appointment.findMany as Mock).mockResolvedValue([
       {
         id: "apt-stale",
         payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }],

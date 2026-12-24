@@ -3,22 +3,23 @@
  * owning a digital product is deactivated rather than deleted, and after it
  * tells the manager which of the two happened, from the route's answer.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 import { DangerZoneCard } from "@/app/dashboard/organization/[orgId]/settings/GeneralPanel";
 
 function closeWith(reply: { status: number; body?: unknown }) {
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "DELETE") {
       return {
         ok: reply.status < 400,
@@ -57,12 +58,14 @@ async function confirm() {
 
 beforeEach(() => {
   // The leave dialog is a responsive modal; jsdom has no media queries.
-  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: false,
-    media: query,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  }));
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
   mockPush.mockReset();
   mockToast.mockReset();
 });

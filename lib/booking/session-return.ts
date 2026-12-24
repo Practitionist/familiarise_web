@@ -1,5 +1,5 @@
 /**
- * D8/D9 — the consultee returns one live subscription session to the plan.
+ * D8/D9 — the learner returns one live mentorship session to the plan.
  *
  * The session is released through the CAS helper to CANCELLED without a
  * tombstone (it stays countable, frees the expert's time and its ordinal), the
@@ -29,7 +29,7 @@ import {
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { goHref } from "@/lib/dashboard/go";
 import { BookingRuleError } from "./booking-rule-error";
-import { subscriptionPlanEnd } from "./entitlement";
+import { mentorshipPlanEnd } from "./entitlement";
 import {
   RETURN_BLOCK_COPY,
   RETURN_CAP,
@@ -241,9 +241,8 @@ export async function releaseToPlan(
 }
 
 /** The plan end one release moves to: 7 days after the end as it stands. */
-export const extendedPlanEnd = (
-  sub: Parameters<typeof subscriptionPlanEnd>[0],
-) => new Date(subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS);
+export const extendedPlanEnd = (sub: Parameters<typeof mentorshipPlanEnd>[0]) =>
+  new Date(mentorshipPlanEnd(sub).getTime() + RETURN_EXTENSION_MS);
 
 export async function returnSessionToPlan(args: {
   appointmentId: string;
@@ -329,7 +328,7 @@ export async function returnSessionToPlan(args: {
           }
 
           const expert = sub.mentorshipPlan.expertProfile?.user;
-          const consulteeName = sub.requestedBy?.user?.name ?? "Your client";
+          const learnerName = sub.requestedBy?.user?.name ?? "Your client";
           const reason =
             "they returned it to their plan, so it can be booked again";
           const dashboardUrl = goHref("expert", "requests");
@@ -346,9 +345,9 @@ export async function returnSessionToPlan(args: {
               payload: {
                 appointmentType: "mentorship session",
                 planTitle: sub.mentorshipPlan.title,
-                consultantName: expert.name ?? "Consultant",
-                consulteeName,
-                cancelledBy: consulteeName,
+                expertName: expert.name ?? "Expert",
+                learnerName,
+                cancelledBy: learnerName,
                 reason,
                 dateTime: formatNotificationDateTime(occ.startsAt, zone),
                 dashboardUrl,
@@ -360,7 +359,7 @@ export async function returnSessionToPlan(args: {
               userIds: [expert.id],
               attendeeUserIds: [],
               startsAt: occ.startsAt,
-              cancelledBy: consulteeName,
+              cancelledBy: learnerName,
               reason,
               dashboardUrl,
             });

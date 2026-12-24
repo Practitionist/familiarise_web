@@ -8,35 +8,40 @@
  * discount is a computed price cut whose only hold is the buyer's one live
  * welcome-order slot, so the re-mint clears it and the slot frees.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => {
+  createPaymentIntent: vi.fn(async () => {
     const id = `order_${randomUUID()}`;
     return { id, client_secret: id };
   }),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
+vi.mock("../../../lib/email", () => {
+  const noop = vi.fn(async function () {
+    return { success: true };
+  });
   return new Proxy(
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
@@ -61,13 +66,13 @@ async function seedApprovedCheckoutWithCredit(
   status: "PENDING" | "EXPIRED" = "PENDING",
 ) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 3 * 24 * 60 * MIN);
   startsAt.setUTCMinutes(0, 0, 0);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -90,7 +95,7 @@ async function seedApprovedCheckoutWithCredit(
   ]);
   const credit = await prisma.referralCredit.create({
     data: {
-      userId: consultee.userId,
+      userId: learner.userId,
       amountPaise: BigInt(CREDIT_PAISE),
       usedAmountPaise: BigInt(CREDIT_PAISE),
       remainingAmountPaise: BigInt(0),
@@ -127,7 +132,7 @@ async function seedApprovedCheckoutWithCredit(
   });
   return {
     host,
-    consultee,
+    learner,
     request,
     creditId: credit.id,
     codeId: code.id,
@@ -152,7 +157,7 @@ async function anotherWelcomeOrder(seeded: Seeded) {
   const other = await seedOneToOne(
     "consultation",
     seeded.host,
-    seeded.consultee,
+    seeded.learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
     {
       status: "PENDING",
@@ -219,7 +224,7 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
       appointmentId: null,
     });
 
-    const refund = refundBookingPayment as jest.Mock;
+    const refund = refundBookingPayment as Mock;
     refund.mockClear();
     await handlePaymentSuccess(
       seeded.oldIntent,

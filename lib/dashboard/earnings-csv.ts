@@ -8,9 +8,9 @@ import { escapeCsvField } from "@/lib/csv/keyset-export";
 import { PAYOUT_ZONE } from "@/lib/dashboard/earnings-state";
 import { planTypeTitle } from "@/lib/labels/plan-labels";
 import type {
-  ConsultantEarningRow,
-  ConsultantTdsRecordRow,
-} from "@/lib/data/consultant-earnings-analytics";
+  ExpertEarningRow,
+  ExpertTdsRecordRow,
+} from "@/lib/data/expert-earnings-analytics";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 const COLUMNS = [
@@ -23,7 +23,7 @@ const COLUMNS = [
   "Attribution / Filing Status",
   "Gross Amount (INR)",
   "Platform Fee (INR)",
-  "Net Consultant Share (INR)",
+  "Net Expert Share (INR)",
   "FY Cumulative Credited (INR)",
   "TDS Deducted (INR)",
   "TDS Rate (%)",
@@ -37,8 +37,8 @@ export const EARNINGS_CSV_HEADER = `\uFEFF${COLUMNS.map(escapeCsvField).join(","
 
 /** A line of the file. */
 export type EarningsCsvRow =
-  | { type: "EARNING"; earning: ConsultantEarningRow }
-  | { type: "TDS"; record: ConsultantTdsRecordRow };
+  | { type: "EARNING"; earning: ExpertEarningRow }
+  | { type: "TDS"; record: ExpertTdsRecordRow };
 
 const rupees = (paise: number) => (paise / 100).toFixed(2);
 
@@ -66,7 +66,7 @@ export function earningTitle(e: {
   return e.title ?? (type ? planTypeTitle(type) : "Booking");
 }
 
-function earningSourceLabel(e: ConsultantEarningRow): string {
+function earningSourceLabel(e: ExpertEarningRow): string {
   if (e.sponsorOrgName) return `Sponsored (${e.sponsorOrgName})`;
   const isWaived =
     e.grossAmountPaise > 0 &&

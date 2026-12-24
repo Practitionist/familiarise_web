@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,8 @@
  * revives a left free seat on its earlier payment, and it answers with that
  * payment's own stored intent, never a fresh one stored nowhere.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import { writeCheckoutPayment } from "@/lib/payments/checkout/commit/payment-row";
@@ -34,10 +35,16 @@ const leftFreeSeat: PriorSeatPayment = {
   conductStands: false,
 };
 
-const linkSeat = jest.fn(async () => ({ count: 1 }));
+const linkSeat = vi.fn(async function () {
+  return { count: 1 };
+});
 const tx = {
   appointmentParticipant: { updateMany: linkSeat },
-  appointmentWaitlist: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  appointmentWaitlist: {
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
 } as unknown as Tx;
 
 /** A zero-amount webinar order; `listPaise` is what the event costs today. */

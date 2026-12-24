@@ -10,7 +10,7 @@ import { MAKEUP_WINDOW_DAYS, type NegativeMoneyOutcome } from "./misses";
 export type NoticeSide = "host" | "learner";
 
 export type NoticeBooking =
-  "consultation" | "subscription" | "trial" | "class" | "webinar";
+  "consultation" | "mentorship" | "trial" | "class" | "webinar";
 
 /** Where a seat's refund goes, from its payment's funding legs: the refund cascade reverses each leg to its source. */
 export type RefundDestination = "you" | "organisation" | "split";
@@ -46,6 +46,8 @@ export interface ProposedNoticeInput {
   hasRecording: boolean;
   /** A plan session's expert absence: whether its confirmation would reopen the plan (`planNoShowReopens`). */
   planReopens?: boolean;
+  /** The class was cancelled after this session, so no make-up or lapse refund follows. */
+  classCancelled?: boolean;
 }
 
 const SUBJECT: Record<NegativeMoneyOutcome, Record<NoticeSide, string>> = {
@@ -107,7 +109,7 @@ const WEBINAR_SEATS_REFUNDED = `each seat booked before the session started is r
 /** What a void does once its verdict is confirmed, by the kind of booking; only a class has a make-up. */
 function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
   switch (input.booking) {
-    case "subscription":
+    case "mentorship":
       return side === "learner"
         ? "the session goes back to your plan's allowance"
         : "the session goes back to the learner's plan allowance";
@@ -129,6 +131,11 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
         ? PRIOR_REFUND[input.priorRefund]
         : "it counts as a missed session";
     case "class":
+      if (input.classCancelled) {
+        return side === "learner" && input.priorRefund
+          ? PRIOR_REFUND[input.priorRefund]
+          : "it counts as a missed session, with no make-up because the class was cancelled";
+      }
       if (side === "host") {
         return `it counts as a missed session: you then have ${MAKEUP_WINDOW_DAYS} days to hold a make-up, or that session is refunded automatically`;
       }
@@ -143,7 +150,7 @@ function voidRemedy(input: ProposedNoticeInput, side: NoticeSide): string {
 
 /** An expert's absence from a plan session: confirming it records a strike and extends a plan still open. */
 const isPlanNoShow = (input: ProposedNoticeInput) =>
-  input.outcome === "HOST_ABSENT" && input.booking === "subscription";
+  input.outcome === "HOST_ABSENT" && input.booking === "mentorship";
 
 /** An expert's absence from a webinar or a trial: confirming it records a strike. */
 const isEventHostMiss = (input: ProposedNoticeInput) =>

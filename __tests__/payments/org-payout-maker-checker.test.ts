@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,12 @@
  * admin who started a batch by hand co-approves it. Disbursement sends every
  * pending payout, whoever approved it, and never counts the administrators.
  */
-const WINDOW = new Date("2026-11-02T20:00:00.000Z");
-const OLD = new Date(WINDOW.getTime() - 3 * 24 * 60 * 60 * 1000);
-const earning = {
+import { beforeEach, expect, it, vi } from "vitest";
+const WINDOW = vi.hoisted(() => new Date("2026-11-02T20:00:00.000Z"));
+const OLD = vi.hoisted(
+  () => new Date(WINDOW.getTime() - 3 * 24 * 60 * 60 * 1000),
+);
+const earning = vi.hoisted(() => ({
   id: "oe-1",
   organizationId: "org-a",
   createdAt: OLD,
@@ -19,94 +22,130 @@ const earning = {
   orgSharePaise: 90_000,
   refundedAmountPaise: 0,
   currency: "INR",
-};
-let pending: Record<string, unknown>[] = [];
-let stale: Record<string, unknown>[] = [];
-let approvalRow: Record<string, unknown> | null = null;
+}));
+let pending: Record<string, unknown>[] = vi.hoisted(() => []);
+let stale: Record<string, unknown>[] = vi.hoisted(() => []);
+let approvalRow: Record<string, unknown> | null = vi.hoisted(() => null);
 /** Users with an OrgMembership row in the payout's organisation. */
-let mockMembers: string[] = [];
-const recordEvent = jest.fn(async (..._args: unknown[]) => undefined);
-
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+let mockMembers: string[] = vi.hoisted(() => []);
+const recordEvent = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
 );
-jest.mock("../../lib/prisma", () => {
+
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
+);
+vi.mock("../../lib/prisma", () => {
   const client = {
     platformPayoutConfig: {
       findUnique: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .OPEN_CONTROLS_ROW,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).OPEN_CONTROLS_ROW,
     },
     organizationEarnings: {
-      groupBy: jest.fn(async () => [
+      groupBy: vi.fn(async () => [
         {
           organizationId: earning.organizationId,
           _count: 1,
           _min: { createdAt: earning.createdAt },
         },
       ]),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      findMany: jest.fn(async () => [earning]),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findMany: vi.fn(async () => [earning]),
     },
     organizationPayoutAccount: {
-      findUnique: jest.fn(async () => ({ status: "VERIFIED" })),
+      findUnique: vi.fn(async function () {
+        return { status: "VERIFIED" };
+      }),
     },
     organizationPayout: {
-      findUnique: jest.fn(async ({ where }: { where: { id?: string } }) =>
+      findUnique: vi.fn(async ({ where }: { where: { id?: string } }) =>
         where.id ? (approvalRow ?? { status: "APPROVED" }) : null,
       ),
-      findMany: jest
+      findMany: vi
         .fn()
         .mockImplementation(
           async ({ where }: { where: { status: unknown } }) =>
             where.status === "PROCESSING" ? stale : pending,
         ),
-      create: jest.fn(async ({ data }: { data: object }) => ({
-        id: "op-1",
-        ...data,
-      })),
-      update: jest.fn(async () => ({})),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      create: vi.fn(async function ({ data }: { data: object }) {
+        return {
+          id: "op-1",
+          ...data,
+        };
+      }),
+      update: vi.fn(async function () {
+        return {};
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    organization: { findUnique: jest.fn(async () => null) },
+    organization: { findUnique: vi.fn(async () => null) },
     orgMembership: {
-      findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
+      findFirst: vi.fn(async ({ where }: { where: { userId: string } }) =>
         mockMembers.includes(where.userId) ? { id: "membership" } : null,
       ),
     },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
-    $transaction: jest.fn(
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    $transaction: vi.fn(
       async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(client),
     ),
   };
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/enterprise/system-events", () => ({
-  ...jest.requireActual("../../lib/enterprise/system-events"),
+vi.mock("../../lib/enterprise/system-events", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/enterprise/system-events")
+  >("../../lib/enterprise/system-events")),
   recordSystemEventSafe: (...args: unknown[]) => recordEvent(...args),
 }));
-jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
-  findRazorpayPayoutByReference: jest.fn(async () => ({ kind: "none" })),
+vi.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
+  getRazorpayPayoutStatus: undefined,
+  findRazorpayPayoutByReference: vi.fn(async function () {
+    return { kind: "none" };
+  }),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
-  getRazorpayPayoutsService: jest.fn(() => ({})),
+vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/razorpay-payouts")
+  >("../../lib/payments/payouts/razorpay-payouts")),
+  getRazorpayPayoutsService: vi.fn(function () {
+    return {};
+  }),
   debitAccountFingerprint: () => "debit-account:test",
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/maintenance", () => ({
-  getActiveOrgMaintenanceWindow: jest.fn(async () => null),
+vi.mock("../../lib/maintenance", () => ({
+  getActiveOrgMaintenanceWindow: vi.fn(async () => null),
 }));
-jest.mock("../../lib/compliance/tds", () => ({
-  ...jest.requireActual("../../lib/compliance/tds"),
-  resolveEffectiveTdsRate: jest.fn(async () => 0.001),
+vi.mock("../../lib/compliance/tds", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/compliance/tds")>(
+    "../../lib/compliance/tds",
+  )),
+  resolveEffectiveTdsRate: vi.fn(async () => 0.001),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  recoverClawbackOnPayout: jest.fn(async () => 0),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  recoverClawbackOnPayout: vi.fn(async () => 0),
 }));
 
 import prisma from "@/lib/prisma";
@@ -117,10 +156,10 @@ import {
 } from "@/lib/payments/payouts/org-payout-service";
 import { PayoutMakerCheckerError } from "@/lib/payments/payouts/shared-lifecycle";
 
-const payouts = jest.mocked(prisma.organizationPayout);
+const payouts = vi.mocked(prisma.organizationPayout, { deep: true });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   pending = [];
   stale = [];
   approvalRow = null;

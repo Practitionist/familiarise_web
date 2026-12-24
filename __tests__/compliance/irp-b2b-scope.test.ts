@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * E-invoicing is B2B-only: the IRP uploader never selects an invoice that
  * carries no buyer GSTIN (a B2C supply), whatever else is pending.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { irpCandidateWhere } from "@/jobs/compliance/irp-uploader";
 

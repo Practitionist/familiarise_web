@@ -7,6 +7,7 @@
  * deadlocking against the history rows their writes insert, so the exit email
  * goes out once and a miss racing the whole-event cancel lets both commit. Real Postgres, the real seat-leave door.
  */
+import { expect, it } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "./harness";

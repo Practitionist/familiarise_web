@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,21 +11,22 @@
  * number of grouped rows of it, and says so when the quarter holds more.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
-const mockViewer = { id: "admin-1", role: "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
+const mockViewer = vi.hoisted(() => ({ id: "admin-1", role: "ADMIN" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
 }));
 
 // What an invoice still owes is the settlement helper's figure; the route only passes it on.
-const mockOutstanding = jest.fn();
-jest.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
+const mockOutstanding = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
   outstandingPaiseByInvoice: (...args: unknown[]) => mockOutstanding(...args),
 }));
 
@@ -45,7 +46,7 @@ function mockModel(model: string) {
     count: async (args: unknown) => mockCounts[record("count", args)] ?? 0,
   };
 }
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consumerInvoice: mockModel("consumerInvoice"),
@@ -611,7 +612,7 @@ describe("TDS quarter view", () => {
   });
 
   it.each(["", "&quarter=0", "&quarter=5", "&quarter=2.5", "&quarter=second"])(
-    "answers 400 for the quarter %p and reads nothing",
+    "answers 400 for the quarter %j and reads nothing",
     async (quarter) => {
       const res = await get(tdsGet, `${QUARTER}${quarter}`);
       expect(res.status).toBe(400);
@@ -735,13 +736,13 @@ describe("a TDS quarter with more grouped rows than one read takes", () => {
 });
 
 describe("TDS quarters waiting to be filed", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("lists closed quarters with an unfiled record, oldest first, and leaves the open quarter out", async () => {
     // 15 November 2026 in India: FY 2026-27 Q3 is open.
-    jest
-      .useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] })
-      .setSystemTime(new Date("2026-11-15T06:00:00.000Z"));
+    vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] }).setSystemTime(
+      new Date("2026-11-15T06:00:00.000Z"),
+    );
     mockRows["tDSRecord.groupBy"] = [
       {
         financialYear: "2026-27",

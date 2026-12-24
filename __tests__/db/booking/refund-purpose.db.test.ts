@@ -3,6 +3,7 @@
  * top, on real Postgres through each back-office door. The first comes off what the plan pays back later, the second
  * never does, and all refunds together stop at what was paid. A ₹6,000 plan of four ₹1,500 sessions, two past.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -46,8 +47,8 @@ beforeAll(async () => {
   admin = (await seedUser("ADMIN")) as typeof admin;
 });
 /** Every refund runs through the real writer; the plans here are paid from an organisation's wallet, so nothing leaves the machine. */
-beforeEach(() => {
-  const writer = jest.requireActual<
+beforeEach(async () => {
+  const writer = await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
   >("../../../lib/payments/operations/booking-refund");
   refundDoor.refundBookingPayment.mockReset();
@@ -191,7 +192,7 @@ const CLOSES: typeof LATER = {
     const cancel = async () => {
       sessionUser.current = {
         id: plan.host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: plan.host.expertProfileId,
         learnerProfileId: null,
         name: "Host",

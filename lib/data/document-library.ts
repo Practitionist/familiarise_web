@@ -165,7 +165,7 @@ function sessionsWhere(
   if (plans) {
     hasFiles.push(
       { consultation: { consultationPlanId: { in: plans.consultation } } },
-      { mentorship: { mentorshipPlanId: { in: plans.subscription } } },
+      { mentorship: { mentorshipPlanId: { in: plans.mentorship } } },
     );
   }
 
@@ -199,7 +199,7 @@ function firstStart(
 
 interface ReadablePlans {
   consultation: string[];
-  subscription: string[];
+  mentorship: string[];
 }
 
 /** Plans with a material the viewer may open (and matching `q`), resolved once so later filters are id lists. */
@@ -225,7 +225,7 @@ async function readablePlans(
   });
   return {
     consultation: [...new Set(rows.flatMap((r) => r.consultationPlanId ?? []))],
-    subscription: [...new Set(rows.flatMap((r) => r.mentorshipPlanId ?? []))],
+    mentorship: [...new Set(rows.flatMap((r) => r.mentorshipPlanId ?? []))],
   };
 }
 
@@ -507,7 +507,7 @@ export async function readDocumentLibrary(args: {
 
   const pagePlans = {
     consultation: rows.flatMap((r) => r.consultation?.consultationPlanId ?? []),
-    subscription: rows.flatMap((r) => r.mentorship?.mentorshipPlanId ?? []),
+    mentorship: rows.flatMap((r) => r.mentorship?.mentorshipPlanId ?? []),
   };
   const materials = plans
     ? await prisma.planMaterial.findMany({
@@ -522,8 +522,8 @@ export async function readDocumentLibrary(args: {
             },
             {
               mentorshipPlanId: {
-                in: pagePlans.subscription.filter((id) =>
-                  plans.subscription.includes(id),
+                in: pagePlans.mentorship.filter((id) =>
+                  plans.mentorship.includes(id),
                 ),
               },
             },

@@ -24,7 +24,7 @@ import { timeRangeParts } from "@/lib/time/time-range";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -39,7 +39,7 @@ interface AppointmentRowProps {
   sponsoredLabel?: string | null;
   onOpen?: (vm: AppointmentVM) => void;
   highlighted?: boolean;
-  /** Consultant Requests URL: pre-confirmation rows link there (#1527). */
+  /** Expert Requests URL: pre-confirmation rows link there. */
   requestsHref?: string;
   registerRef?: (el: HTMLDivElement | null) => void;
 }
@@ -79,9 +79,13 @@ export function AppointmentRow({
           named: !viewerZone.own,
         })
       : null;
+  // A seat given back has no time of its own; its line says when it ended.
+  const noTimeLabel = vm.seatReleasedAt
+    ? null
+    : noSessionLabel(vm.needsActionReason);
   const timeLabel = shownAt
     ? (hours?.from ?? formatForViewer(shownAt, viewerZone, "h:mm a"))
-    : noSessionLabel(vm.needsActionReason);
+    : noTimeLabel;
 
   const open = onOpen ? () => onOpen(vm) : undefined;
   const opensRow = action.kind === "view" && !action.onClick && !action.href;

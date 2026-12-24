@@ -1,25 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1775 PR-A — the Requests inbox read and its HTTP twin. One fixture (a
- * PENDING consultation, an APPROVED_PENDING_PAYMENT subscription, a
- * next-cycle subscription and an AWAITING_PAYMENT trial) served by a
+ * PENDING consultation, an APPROVED_PENDING_PAYMENT mentorship, a
+ * next-cycle mentorship and an AWAITING_PAYMENT trial) served by a
  * where-aware prisma mock, so the same rows answer the read and the route.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(),
-  isPrivileged: jest.fn(() => false),
-  forbiddenResponse: jest.fn(
+  requireApiAuth: vi.fn(),
+  isPrivileged: vi.fn(() => false),
+  forbiddenResponse: vi.fn(
     (message: string) =>
       new Response(JSON.stringify({ error: message }), { status: 403 }),
   ),
 }));
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).inboxPrismaModule(),
 );
 
 import { NextRequest } from "next/server";
@@ -39,7 +44,7 @@ import {
   CP,
   NOW,
   hoursAhead,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
   serveInboxFixture,
 } from "../fixtures/requests-inbox";
@@ -47,7 +52,7 @@ import {
 type MockPrisma = Parameters<typeof serveInboxFixture>[0];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serveInboxFixture(prisma as unknown as MockPrisma);
 });
 const read = (args: Partial<Parameters<typeof readRequestsInbox>[0]> = {}) =>
@@ -62,10 +67,10 @@ const read = (args: Partial<Parameters<typeof readRequestsInbox>[0]> = {}) =>
 
 describe("readRequestsInbox (A-1)", () => {
   it("a paid, unplaced plan is due at capture + 48 h, not the request hold (#1775 C-5)", async () => {
-    const one = serve([paidUnallocatedSubscription]);
-    (prisma.mentorship.findMany as jest.Mock).mockImplementation(one.findMany);
-    (prisma.mentorship.count as jest.Mock).mockImplementation(one.count);
-    const { rows } = await read({ type: "subscription" });
+    const one = serve([paidUnallocatedMentorship]);
+    (prisma.mentorship.findMany as Mock).mockImplementation(one.findMany);
+    (prisma.mentorship.count as Mock).mockImplementation(one.count);
+    const { rows } = await read({ type: "mentorship" });
     const row = rows.find((r) => r.id === "s-paid");
     // The fixture payment was created 2 h before NOW and has no capturedAt.
     expect(row?.deadline).toEqual(hoursAhead(46));
@@ -79,9 +84,9 @@ describe("readRequestsInbox (A-1)", () => {
 
   it("names every kind, derives each deadline and buckets the four rows", async () => {
     const consultations = await read({ type: "consultation" });
-    const subscriptions = await read({ type: "subscription" });
+    const mentorships = await read({ type: "mentorship" });
     const trials = await read({ type: "trial" });
-    const rows = [...consultations.rows, ...subscriptions.rows, ...trials.rows];
+    const rows = [...consultations.rows, ...mentorships.rows, ...trials.rows];
     // Priority within a bucket: amount desc, then the nearer clock first.
     expect(rows.map((r) => [r.id, r.kind])).toEqual([
       ["c-pending", "consultation"],
@@ -102,7 +107,7 @@ describe("readRequestsInbox (A-1)", () => {
       "waiting-on-them",
       "waiting-on-them",
     ]);
-    // The subscription's words: the next batch and the booked count, never "slots".
+    // The mentorship's words: the next batch and the booked count, never "slots".
     expect(byId["s-next"].entitlement).toMatchObject({
       total: 24,
       held: 4,
@@ -110,9 +115,9 @@ describe("readRequestsInbox (A-1)", () => {
       cycle: { nextBatch: 1 },
     });
     expect(byId["t-awaiting"].amountPaise).toBe(50000);
-    expect(subscriptions.meta).toMatchObject({
+    expect(mentorships.meta).toMatchObject({
       total: 1,
-      counts: { consultation: 2, subscription: 1, trial: 1 },
+      counts: { consultation: 2, mentorship: 1, trial: 1 },
     });
     // The presentation reads the row through money-state, not a status switch.
     const { bookingState, moneyState } = deriveBookingPresentation(
@@ -134,7 +139,7 @@ describe("readRequestsInbox (A-1)", () => {
     expect(chipped.rows.map((r) => r.id)).toEqual(["c-awaiting"]);
     expect(chipped.meta.total).toBe(1);
     // Deadline pages in SQL by the request clock, oldest first, id tiebreaker.
-    const call = (prisma.consultation.findMany as jest.Mock).mock.calls.find(
+    const call = (prisma.consultation.findMany as Mock).mock.calls.find(
       ([args]) => args.orderBy,
     )![0];
     expect(call.orderBy).toEqual([{ requestedAt: "asc" }, { id: "asc" }]);
@@ -147,7 +152,7 @@ describe("readRequestsInbox (A-1)", () => {
     });
   });
 
-  it("the bucket rule: only a REQUESTED row is the consultant's to answer", () => {
+  it("the bucket rule: only a REQUESTED row is the expert's to answer", () => {
     expect(
       inboxBucketOf(
         { kind: "consultation", deadline: hoursAhead(30) },
@@ -160,7 +165,7 @@ describe("readRequestsInbox (A-1)", () => {
     ).toBe("answer-today");
     expect(
       inboxBucketOf(
-        { kind: "subscription", deadline: hoursAhead(6) },
+        { kind: "mentorship", deadline: hoursAhead(6) },
         "AWAITING_PAYMENT",
         NOW,
       ),
@@ -194,12 +199,12 @@ describe("inbox URL state (QA #1783 case 3)", () => {
 });
 
 describe("GET /api/bookings/inbox (A-2)", () => {
-  const session = (consultantProfileId: string) => ({
+  const session = (expertProfileId: string) => ({
     session: {
       user: {
         id: "u-1",
-        role: "CONSULTANT",
-        expertProfileId: consultantProfileId,
+        role: "EXPERT",
+        expertProfileId,
       },
     },
   });
@@ -207,16 +212,16 @@ describe("GET /api/bookings/inbox (A-2)", () => {
     getInbox(new NextRequest(`http://localhost/api/bookings/inbox?${query}`));
 
   it("answers 400 for a sort it does not know", async () => {
-    (requireApiAuth as jest.Mock).mockResolvedValue(session(CP));
+    (requireApiAuth as Mock).mockResolvedValue(session(CP));
     const res = await call(`expertProfileId=${CP}&sort=xyz`);
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("VALIDATION_ERROR");
   });
 
-  it("answers 403 for a foreign consultantProfileId and no-store for its own", async () => {
-    (requireApiAuth as jest.Mock).mockResolvedValue(session("cp-other"));
+  it("answers 403 for a foreign expertProfileId and no-store for its own", async () => {
+    (requireApiAuth as Mock).mockResolvedValue(session("cp-other"));
     expect((await call(`expertProfileId=${CP}`)).status).toBe(403);
-    (requireApiAuth as jest.Mock).mockResolvedValue(session(CP));
+    (requireApiAuth as Mock).mockResolvedValue(session(CP));
     const res = await call(`expertProfileId=${CP}&type=trial`);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -228,7 +233,7 @@ describe("GET /api/bookings/inbox (A-2)", () => {
 
 describe("countRequestsToAnswer", () => {
   it("sums the REQUESTED arms only; a trial never waits on the expert", async () => {
-    const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+    const m = prisma as unknown as Record<string, Record<string, Mock>>;
     m.consultation.count.mockResolvedValue(2);
     m.mentorship.count.mockResolvedValue(3);
     m.trial.count.mockResolvedValue(4);

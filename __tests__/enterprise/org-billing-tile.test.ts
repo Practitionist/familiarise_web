@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,35 @@
  * payment tagged to the org is not counted, and SUCCEEDED refunds are netted out.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({ error: null })),
+import { expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return { error: null };
+  }),
 }));
-jest.mock("../../lib/payments/wallet-freeze", () => ({
-  isWalletFrozen: jest.fn(async () => false),
+vi.mock("../../lib/payments/wallet-freeze", () => ({
+  isWalletFrozen: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    billingAccount: { findFirst: jest.fn(async () => null) },
-    paymentLeg: { aggregate: jest.fn() },
-    payment: { aggregate: jest.fn() },
-    refund: { aggregate: jest.fn() },
+    billingAccount: { findFirst: vi.fn(async () => null) },
+    paymentLeg: { aggregate: vi.fn() },
+    payment: { aggregate: vi.fn() },
+    refund: { aggregate: vi.fn() },
     organizationInvoice: {
-      aggregate: jest.fn(async () => ({
-        _sum: { totalPaise: null },
-        _count: { _all: 0 },
-      })),
-      findFirst: jest.fn(async () => null),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { totalPaise: null },
+          _count: { _all: 0 },
+        };
+      }),
+      findFirst: vi.fn(async () => null),
     },
     organization: {
-      findUnique: jest.fn(async () => ({ paymentTermsDays: 30 })),
+      findUnique: vi.fn(async function () {
+        return { paymentTermsDays: 30 };
+      }),
     },
   },
 }));
@@ -38,11 +45,11 @@ import { GET } from "../../app/api/organizations/[orgId]/billing/route";
 import prisma from "@/lib/prisma";
 
 it("counts only org-rail payments and reports them net of refunds", async () => {
-  (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.payment.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 100_000 },
     _count: { _all: 2 },
   });
-  (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.refund.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 40_000 },
   });
 
@@ -55,7 +62,7 @@ it("counts only org-rail payments and reports them net of refunds", async () => 
   const body = await res.json();
 
   expect(body.monthToDate).toEqual({ net: 60_000, paymentCount: 2 });
-  const paymentWhere = (prisma.payment.aggregate as jest.Mock).mock.calls[0][0]
+  const paymentWhere = (prisma.payment.aggregate as Mock).mock.calls[0][0]
     .where;
   expect(paymentWhere).toMatchObject({
     organizationId: "org-1",
@@ -64,28 +71,26 @@ it("counts only org-rail payments and reports them net of refunds", async () => 
     },
     paymentStatus: "SUCCEEDED",
   });
-  expect((prisma.refund.aggregate as jest.Mock).mock.calls[0][0].where).toEqual(
-    {
-      status: "SUCCEEDED",
-      payment: paymentWhere,
-    },
-  );
+  expect((prisma.refund.aggregate as Mock).mock.calls[0][0].where).toEqual({
+    status: "SUCCEEDED",
+    payment: paymentWhere,
+  });
 });
 
 it("reports pendingCharges net of refund reversal legs, the figure the credit-limit exposure reads", async () => {
-  (prisma.billingAccount.findFirst as jest.Mock).mockResolvedValueOnce({
+  (prisma.billingAccount.findFirst as Mock).mockResolvedValueOnce({
     id: "ba-1",
     fundingSource: "INVOICE",
     creditLimitPaise: null,
   });
-  (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.payment.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 0 },
     _count: { _all: 3 },
   });
-  (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.refund.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 0 },
   });
-  (prisma.paymentLeg.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.paymentLeg.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 70_000 },
   });
 
@@ -96,8 +101,7 @@ it("reports pendingCharges net of refund reversal legs, the figure the credit-li
   const body = await res.json();
 
   expect(body.pendingCharges).toEqual({ amount: 70_000, paymentCount: 3 });
-  const where = (prisma.paymentLeg.aggregate as jest.Mock).mock.calls[0][0]
-    .where;
+  const where = (prisma.paymentLeg.aggregate as Mock).mock.calls[0][0].where;
   expect(where.source.in).toEqual(
     expect.arrayContaining([
       "INVOICE_ACCRUAL_REVERSAL",
@@ -107,21 +111,21 @@ it("reports pendingCharges net of refund reversal legs, the figure the credit-li
 });
 
 it.each([null, 0])(
-  "reports zero pendingCharges when the net accrual sums to %p",
+  "reports zero pendingCharges when the net accrual sums to %j",
   async (amountPaise) => {
-    (prisma.billingAccount.findFirst as jest.Mock).mockResolvedValueOnce({
+    (prisma.billingAccount.findFirst as Mock).mockResolvedValueOnce({
       id: "ba-1",
       fundingSource: "INVOICE",
       creditLimitPaise: null,
     });
-    (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
+    (prisma.payment.aggregate as Mock).mockResolvedValue({
       _sum: { amountPaise: 0 },
       _count: { _all: 0 },
     });
-    (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+    (prisma.refund.aggregate as Mock).mockResolvedValue({
       _sum: { amountPaise: 0 },
     });
-    (prisma.paymentLeg.aggregate as jest.Mock).mockResolvedValueOnce({
+    (prisma.paymentLeg.aggregate as Mock).mockResolvedValueOnce({
       _sum: { amountPaise },
     });
 
@@ -139,13 +143,13 @@ it.each([null, 0])(
 
 it("starts month-to-date at 00:00 IST on the 1st, in that day's first 5.5 hours", async () => {
   // 01:30 IST on 1 December is still 30 November in UTC.
-  jest.useFakeTimers({ now: new Date("2026-11-30T20:00:00.000Z") });
+  vi.useFakeTimers({ now: new Date("2026-11-30T20:00:00.000Z") });
   try {
-    (prisma.payment.aggregate as jest.Mock).mockClear().mockResolvedValue({
+    (prisma.payment.aggregate as Mock).mockClear().mockResolvedValue({
       _sum: { amountPaise: 0 },
       _count: { _all: 0 },
     });
-    (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+    (prisma.refund.aggregate as Mock).mockResolvedValue({
       _sum: { amountPaise: 0 },
     });
     await GET(
@@ -155,23 +159,23 @@ it("starts month-to-date at 00:00 IST on the 1st, in that day's first 5.5 hours"
       },
     );
     expect(
-      (prisma.payment.aggregate as jest.Mock).mock.calls[0][0].where.createdAt,
+      (prisma.payment.aggregate as Mock).mock.calls[0][0].where.createdAt,
     ).toEqual({ gte: new Date("2026-11-30T18:30:00.000Z") });
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
 });
 
 it("says what is missing from the registered address, and nothing once it is whole", async () => {
-  (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.payment.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 0 },
     _count: { _all: 0 },
   });
-  (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+  (prisma.refund.aggregate as Mock).mockResolvedValue({
     _sum: { amountPaise: 0 },
   });
   const problemFor = async (taxInfo: Record<string, string | null> | null) => {
-    (prisma.organization.findUnique as jest.Mock).mockResolvedValueOnce({
+    (prisma.organization.findUnique as Mock).mockResolvedValueOnce({
       paymentTermsDays: 30,
       dataResidencyRegion: "IN",
       name: "Acme",

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * shares a prefix with a minted one matches nothing.
  */
 
+import { expect, it, vi } from "vitest";
 import type { PrismaLike } from "../../lib/prisma";
 import { resolveCaptureRail } from "../../lib/payments/webhooks/capture-rail";
 
@@ -23,15 +24,15 @@ const topUp = {
   billingAccount: { ownerOrgId: "org-1" },
 };
 
-const walletTopUpFindUnique = jest.fn(
+const walletTopUpFindUnique = vi.fn(
   async ({ where }: { where: { gatewayOrderId?: string } }) =>
     where.gatewayOrderId === topUp.gatewayOrderId ? topUp : null,
 );
 
 const db = {
-  digitalProductPurchase: { findUnique: jest.fn(async () => null) },
-  payment: { findUnique: jest.fn(async () => null) },
-  organizationInvoice: { findUnique: jest.fn(async () => null) },
+  digitalProductPurchase: { findUnique: vi.fn(async () => null) },
+  payment: { findUnique: vi.fn(async () => null) },
+  organizationInvoice: { findUnique: vi.fn(async () => null) },
   walletTopUp: { findUnique: walletTopUpFindUnique },
 } as unknown as PrismaLike;
 

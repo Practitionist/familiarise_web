@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,9 +9,15 @@
  * (clause p), and an export's endorsement (the export proviso).
  */
 
-jest.mock(
+import { describe, expect, it, vi } from "vitest";
+vi.mock(
   "@react-pdf/renderer",
-  () => jest.requireActual("../fixtures/react-pdf-lines").reactPdfMock,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/react-pdf-lines")>(
+        "../fixtures/react-pdf-lines",
+      )
+    ).reactPdfMock,
 );
 
 import {

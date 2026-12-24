@@ -1,23 +1,24 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /** POST /api/compliance/grievances keeps its auth, limit and validation, and files a privacy case. */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-const mockAuth = jest.fn();
-const mockLimit = jest.fn();
-const mockFile = jest.fn();
-const mockTx = { tag: "tx" };
-jest.mock("@/lib/auth-helpers", () => ({
+const mockAuth = vi.hoisted(() => vi.fn());
+const mockLimit = vi.hoisted(() => vi.fn());
+const mockFile = vi.hoisted(() => vi.fn());
+const mockTx = vi.hoisted(() => ({ tag: "tx" }));
+vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: () => mockAuth(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   spamLimiter: { tag: "spam" },
   applyRateLimit: (...args: unknown[]) => mockLimit(...args),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (tx: unknown) => unknown) => fn(mockTx) },
 }));
-jest.mock("@/lib/support/create-ticket", () => ({
+vi.mock("@/lib/support/create-ticket", () => ({
   createGrievanceCaseTx: (...args: unknown[]) => mockFile(...args),
 }));
 
@@ -36,7 +37,7 @@ const COMPLAINT = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAuth.mockResolvedValue({ session: { user: { id: "u-1" } } });
   mockLimit.mockResolvedValue(null);
   mockFile.mockResolvedValue({ referenceNumber: "FAM-2026-000042" });

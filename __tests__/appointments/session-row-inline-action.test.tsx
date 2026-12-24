@@ -1,6 +1,7 @@
 // Invariant: a session row's first action shows at rest at every width, and an
 // action that opens a page is a real link to it.
 
+import { expect, it } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 

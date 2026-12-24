@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import {
   admissionHolds,
   credentialMailBlocked,
@@ -151,9 +152,9 @@ describe("passSendingGate with quota reserves", () => {
         planLimitOpsActionId: "ops-1",
         ...extra,
       }),
-      emailOutbox: { count: jest.fn().mockResolvedValue(7) },
+      emailOutbox: { count: vi.fn().mockResolvedValue(7) },
       opsActionLog: {
-        findUnique: jest.fn().mockResolvedValue({ actor: { name: "Asha" } }),
+        findUnique: vi.fn().mockResolvedValue({ actor: { name: "Asha" } }),
       },
     });
     expect(await readSendingStopView(reader(49), now, true)).toMatchObject({
@@ -187,8 +188,8 @@ describe("passSendingGate with quota reserves", () => {
   ])("warns that the reserve is off: %s", async (_, extra, key, warned) => {
     const reader = {
       ...fakeStopStore(null, { monthlyLimit: 3_000, ...extra }),
-      emailOutbox: { count: jest.fn().mockResolvedValue(0) },
-      opsActionLog: { findUnique: jest.fn() },
+      emailOutbox: { count: vi.fn().mockResolvedValue(0) },
+      opsActionLog: { findUnique: vi.fn() },
     };
     expect((await readSendingStopView(reader, now, key)).reserveOff).toBe(
       warned,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -23,6 +23,7 @@
  * own id (lib/support/flow-walk.ts).
  */
 
+import { describe, expect, it } from "vitest";
 import { walkFlow } from "@/lib/support/flow-walk";
 import { flowForCategory } from "@/lib/support/flows";
 import type { SupportContext } from "@/lib/support/types";

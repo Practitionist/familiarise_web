@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,35 +8,38 @@
  * (capturedAt + gatewayPaymentId set outside the tx, still PENDING or FAILED). Pins the
  * query shape + the recredit/already-confirmed/failure accounting.
  */
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     walletTopUp: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    $executeRaw: jest.fn(async () => 1),
+    $executeRaw: vi.fn(async () => 1),
   },
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
 }));
 /** The recorded payment as Razorpay reports it: by default the top-up's own ₹500 capture. */
-const mockReadCapture = jest.fn();
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const mockReadCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay", () => ({
   readRazorpayPaymentCapture: (...a: unknown[]) => mockReadCapture(...a),
 }));
-const mockReport = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReport(...a),
 }));
 
 // #476 — the sweep cores are now wrapped in withCronLock; pass through so
 // these unit tests exercise the sweep logic, not the lock (covered in
 // with-cron-lock.test.ts).
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(
     (
       _job: string,
       _opts: unknown,
@@ -52,10 +55,9 @@ import prisma from "../../lib/prisma";
 import { confirmTopUp } from "../../lib/api/organizations/wallet";
 import { sweepOrphanedTopupCaptures } from "../../scripts/cleanup/sweep-orphaned-topup-captures";
 
-const mockFindMany = (
-  prisma as unknown as { walletTopUp: { findMany: jest.Mock } }
-).walletTopUp.findMany;
-const mockConfirm = confirmTopUp as jest.Mock;
+const mockFindMany = (prisma as unknown as { walletTopUp: { findMany: Mock } })
+  .walletTopUp.findMany;
+const mockConfirm = confirmTopUp as Mock;
 
 const orphan = (o: Record<string, unknown> = {}) => ({
   clientIdempotencyKey: "we_1",
@@ -66,7 +68,7 @@ const orphan = (o: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLease.controller = new AbortController();
   mockReadCapture.mockResolvedValue({
     status: "captured",
@@ -252,7 +254,7 @@ describe("a capture is credited only as Razorpay recorded it", () => {
       { id: "asc" },
     ]);
     const stamped = (
-      prisma as unknown as { $executeRaw: jest.Mock }
+      prisma as unknown as { $executeRaw: Mock }
     ).$executeRaw.mock.calls.map((call) => call.slice(1));
     expect(stamped).toEqual([["row_1"], ["row_2"]]);
   });
@@ -261,7 +263,7 @@ describe("a capture is credited only as Razorpay recorded it", () => {
     mockFindMany.mockResolvedValue([orphan({ id: "row_1" })]);
     mockConfirm.mockResolvedValue({ confirmed: true, balanceAfter: 50000 });
     (
-      prisma as unknown as { $executeRaw: jest.Mock }
+      prisma as unknown as { $executeRaw: Mock }
     ).$executeRaw.mockRejectedValueOnce(new Error("connection reset"));
 
     const r = await sweepOrphanedTopupCaptures();
@@ -272,7 +274,7 @@ describe("a capture is credited only as Razorpay recorded it", () => {
 
 describe("a mismatch Razorpay reports refunded in full", () => {
   const mockUpdateMany = (
-    prisma as unknown as { walletTopUp: { updateMany: jest.Mock } }
+    prisma as unknown as { walletTopUp: { updateMany: Mock } }
   ).walletTopUp.updateMany;
 
   it("is closed once, never credited, and noted in the run's one alert", async () => {

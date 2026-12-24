@@ -2,7 +2,7 @@
 
 /**
  * Shared body for the app-router `error.tsx` boundaries of the dashboard
- * trees (organization / consultant / consultee).
+ * trees (organization / expert / learner).
  *
  * Next.js 15 requires a file-convention `error.tsx` per segment to catch
  * errors thrown during server rendering or from React Server Components —
@@ -27,11 +27,11 @@ import { ErrorState } from "@/components/dashboard/ErrorState";
 export interface DashboardRouteErrorProps {
   error: Error & { digest?: string };
   reset: () => void;
-  /** Log-line scope, e.g. "dashboard/consultant". */
+  /** Log-line scope, e.g. "dashboard/expert". */
   scope: string;
-  /** Structured-log event name, e.g. "consultant_dashboard_error". */
+  /** Structured-log event name, e.g. "expert_dashboard_error". */
   event: string;
-  /** The route param identifying the entity (orgId / consultantId / …). */
+  /** The route param identifying the entity (orgId / expertId / …). */
   entityKey: string;
   entityId: string;
   title: string;

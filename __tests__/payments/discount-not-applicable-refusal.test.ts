@@ -1,36 +1,43 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A discount code on an order whose take cannot fund promo (a live fee waiver or a host-org
 // seller) is refused in pricing with DISCOUNT_NOT_APPLICABLE, so commit never spends a use.
 
-const tx = {
+import { beforeEach, expect, it, vi } from "vitest";
+const tx = vi.hoisted(() => ({
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "buyer",
-      learnerProfile: { id: "ce-1", billingStateCode: null },
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "buyer",
+        learnerProfile: { id: "ce-1", billingStateCode: null },
+      };
+    }),
   },
-  mentorshipPlan: { findUnique: jest.fn() },
+  mentorshipPlan: { findUnique: vi.fn() },
   discountCode: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
   },
-  platformFeeSchedule: { findFirst: jest.fn() },
-  referralProgramConfig: { findUnique: jest.fn() },
-  expertCustomerRelationship: { findUnique: jest.fn() },
-  expertFeeWaiver: { findFirst: jest.fn() },
-  orgMembership: { findFirst: jest.fn() },
-};
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/checkout-open-order-edges")
-    .prismaOnTx(() => tx),
+  platformFeeSchedule: { findFirst: vi.fn() },
+  referralProgramConfig: { findUnique: vi.fn() },
+  expertCustomerRelationship: { findUnique: vi.fn() },
+  expertFeeWaiver: { findFirst: vi.fn() },
+  orgMembership: { findFirst: vi.fn() },
+}));
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<
+      typeof import("../fixtures/checkout-open-order-edges")
+    >("../fixtures/checkout-open-order-edges")
+  ).prismaOnTx(() => tx),
 );
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_HOST_ORGS: true,
 }));
 
@@ -47,7 +54,7 @@ const input: CheckoutInput = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.mentorshipPlan.findUnique.mockResolvedValue({
     id: "plan-1",
     pricePaise: 100_000,

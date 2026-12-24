@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,15 +8,16 @@
  * report itself follows the ended session the page names.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findUnique: jest.fn() },
-    user: { findUnique: jest.fn() },
-    recording: { findFirst: jest.fn(async () => null) },
-    orgMembership: { findFirst: jest.fn(async () => null) },
+    appointment: { findUnique: vi.fn() },
+    user: { findUnique: vi.fn() },
+    recording: { findFirst: vi.fn(async () => null) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
     // #1852 — the support context reads the caller's seat org on a webinar.
-    appointmentParticipant: { findUnique: jest.fn(async () => null) },
+    appointmentParticipant: { findUnique: vi.fn(async () => null) },
   },
 }));
 
@@ -25,8 +26,8 @@ import { buildSupportContext } from "@/lib/support/context";
 import { flowsForContext } from "@/lib/support/flows";
 
 const mockPrisma = prisma as unknown as {
-  appointment: { findUnique: jest.Mock };
-  user: { findUnique: jest.Mock };
+  appointment: { findUnique: Mock };
+  user: { findUnique: Mock };
 };
 
 const PAST_START = new Date(Date.now() - 3 * 3_600_000);

@@ -1,23 +1,28 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: one ledger transaction ensures its distinct accounts with one ordered insert on the caller's client.
 
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { ledgerAccountId, postLedgerTxn } from "@/lib/payments/ledger/post";
 import type { PrismaLike } from "@/lib/prisma";
 
 it("dedupes repeated accounts into one createMany and keeps each entry on its account", async () => {
-  const createMany = jest.fn(async () => ({ count: 2 }));
-  const create = jest.fn(async () => ({ id: "ltxn_1" }));
+  const createMany = vi.fn(async function () {
+    return { count: 2 };
+  });
+  const create = vi.fn(async function () {
+    return { id: "ltxn_1" };
+  });
   const db = {
     ledgerAccount: { createMany },
-    ledgerTransaction: { findUnique: jest.fn(async () => null), create },
+    ledgerTransaction: { findUnique: vi.fn(async () => null), create },
   } as unknown as PrismaLike;
   const wallet = { kind: "WALLET" as const, organizationId: "org_1" };
   const cash = { kind: "CASH" as const };

@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #776 — CGST/SGST intra-state split must net exactly. The prior
  * `Math.round(taxPaise/2)` on both legs over-stated odd-tax invoices by 1 paise.
  */
+import { describe, expect, it } from "vitest";
 import { deriveGstBreakdown } from "@/lib/compliance/gst";
 
 const intra = (subtotalPaise: number) =>

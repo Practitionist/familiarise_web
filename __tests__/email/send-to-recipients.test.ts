@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,22 +8,23 @@
  * with List-Unsubscribe, and the counts say which was which.
  */
 
-const mockDeliver = jest.fn();
-const mockAttempt = jest.fn();
-const mockCaptureMessage = jest.fn();
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockAttempt = vi.hoisted(() => vi.fn());
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", () => ({
   deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
-  stage: jest.fn(),
+  stage: vi.fn(),
   attempt: (...args: unknown[]) => mockAttempt(...args),
 }));
 
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: jest.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: vi.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
 }));
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 
@@ -53,11 +54,11 @@ const blocked: EmailRecipient = {
   allowed: false,
 };
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 it("delivers to allowed recipients with one-click headers and skips the rest", async () => {
   mockDeliver.mockResolvedValue({ success: true, data: {} });
-  jest.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
 
   const result = await sendToRecipients({
     recipients: [allowed, blocked],
@@ -168,15 +169,16 @@ describe("attemptStaged", () => {
   });
 
   it("reports a fan-out's render failures once, not once per recipient", async () => {
-    const { renderEmail } = jest.requireMock<{ renderEmail: jest.Mock }>(
-      "../../lib/email/render",
-    );
-    const sentry = jest.requireMock<{ captureException: jest.Mock }>(
-      "@sentry/nextjs",
-    );
+    const { renderEmail } =
+      (await import("../../lib/email/render")) as unknown as {
+        renderEmail: Mock;
+      };
+    const sentry = (await import("@sentry/nextjs")) as unknown as {
+      captureException: Mock;
+    };
     renderEmail.mockRejectedValueOnce(new Error("template threw"));
     renderEmail.mockRejectedValueOnce(new Error("template threw"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await sendToRecipients({
       recipients: [allowed, allowed],

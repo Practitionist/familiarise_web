@@ -4,24 +4,34 @@
  * before the sweep's lapse transaction runs. The lapse CAS repeats "no order
  * still live", so the request stays payable and the fresh order stays PENDING.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/booking/expiry-notices", () => ({
+vi.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
-  notifyConsulteeRequestExpired: jest.fn(async () => undefined),
+  notifyLearnerRequestExpired: vi.fn(async () => undefined),
+  PAY_LINK_LAPSED_REASON: undefined,
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule({
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule({
     success: true,
   }),
 );
@@ -42,7 +52,7 @@ async function seedLapsedApproval() {
   return seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     sessionInThreeDays(),
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -75,7 +85,7 @@ function reissue(paymentId: string) {
 /** Runs `between` after the sweep's cohort read returns, before its lapse write. */
 function afterCohortRead(between: () => Promise<unknown>) {
   const read = prisma.consultation.findMany.bind(prisma.consultation);
-  return jest
+  return vi
     .spyOn(prisma.consultation, "findMany")
     .mockImplementationOnce((async (args: Parameters<typeof read>[0]) => {
       const rows = await read(args);
@@ -84,7 +94,7 @@ function afterCohortRead(between: () => Promise<unknown>) {
     }) as unknown as typeof read);
 }
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("the pay-link sweep and a link reissued after its read", () => {
   it("leaves the request payable and the fresh order live", async () => {

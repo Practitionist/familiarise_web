@@ -5,6 +5,7 @@
  * to requestChangedElsewhere() no longer carry a second title in the map.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import {
@@ -46,8 +47,8 @@ describe("validation failure copy", () => {
   });
 
   it("keeps the current page as callbackUrl on the sign-in link", () => {
-    expect(signInHref("/dashboard/consultant/c1/requests")).toBe(
-      "/auth/signin?callbackUrl=%2Fdashboard%2Fconsultant%2Fc1%2Frequests",
+    expect(signInHref("/dashboard/expert/c1/requests")).toBe(
+      "/auth/signin?callbackUrl=%2Fdashboard%2Fexpert%2Fc1%2Frequests",
     );
   });
 });
