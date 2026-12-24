@@ -144,7 +144,7 @@ const tdsRow = {
 const quarterTwo = {
   financialYear: "2026-27",
   quarter: 2,
-  totalConsultants: 1,
+  totalExperts: 1,
   totalAmountCredited: 4_000_000,
   totalTDSDeducted: 35_000,
   totalRecords: 3,

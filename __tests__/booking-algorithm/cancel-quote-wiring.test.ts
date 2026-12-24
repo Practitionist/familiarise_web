@@ -1,13 +1,13 @@
 /**
- * The cancellation quote has to reach the consultee, and it has to give up.
+ * The cancellation quote has to reach the learner, and it has to give up.
  *
- * R13 — `CancelConfirmationDialog` only fetches the quote when it is handed an
- * `appointmentId`. The consultant adapter passed one from the start; the
- * consultee adapter never did, so `previewEnabled` was false for the exact side
+ * `CancelConfirmationDialog` only fetches the quote when it is handed an
+ * `appointmentId`. The expert adapter passed one from the start; the
+ * learner adapter never did, so `previewEnabled` was false for the exact side
  * of the booking whose money the quote describes, and every learner saw the
  * generic policy sentence instead of their number.
  *
- * R18 — the fetch had no deadline, and the confirm button is disabled while it
+ * The fetch had no deadline, and the confirm button is disabled while it
  * loads. A hung preview therefore locked someone out of cancelling their own
  * booking behind a spinner that never stopped.
  *
@@ -23,14 +23,14 @@ import path from "path";
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
-const consulteeAdapter = read(
-  "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+const learnerAdapter = read(
+  "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
 );
-const consultantAdapter = read(
-  "app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter.tsx",
+const expertAdapter = read(
+  "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
 );
 const dialog = read(
-  "components/appointments/consultee/CancelConfirmationDialog.tsx",
+  "components/appointments/learner/CancelConfirmationDialog.tsx",
 );
 
 /** The props block of the one `<CancelConfirmationDialog …>` in a file. */
@@ -42,15 +42,15 @@ function cancelDialogProps(source: string): string {
   return source.slice(start, end);
 }
 
-describe("R13 — the consultee adapter forwards appointmentId to the quote", () => {
+describe("R13 — the learner adapter forwards appointmentId to the quote", () => {
   it("passes activeVm.appointmentId, so previewEnabled can be true", () => {
-    expect(cancelDialogProps(consulteeAdapter)).toContain(
+    expect(cancelDialogProps(learnerAdapter)).toContain(
       "appointmentId={activeVm.appointmentId}",
     );
   });
 
-  it("matches the consultant adapter, which never had the gap", () => {
-    expect(cancelDialogProps(consultantAdapter)).toContain(
+  it("matches the expert adapter, which never had the gap", () => {
+    expect(cancelDialogProps(expertAdapter)).toContain(
       "appointmentId={activeVm.appointmentId}",
     );
   });
@@ -78,21 +78,19 @@ describe("R18 — the quote gives up rather than spinning forever", () => {
   });
 });
 
-describe("the consultant cancels someone else's booking", () => {
-  it("the consultant adapter opens the dialog as the consultant", () => {
-    expect(cancelDialogProps(consultantAdapter)).toContain(
-      'viewerRole="consultant"',
-    );
-    expect(cancelDialogProps(consulteeAdapter)).not.toContain("viewerRole");
+describe("the expert cancels someone else's booking", () => {
+  it("the expert adapter opens the dialog as the expert", () => {
+    expect(cancelDialogProps(expertAdapter)).toContain('viewerRole="expert"');
+    expect(cancelDialogProps(learnerAdapter)).not.toContain("viewerRole");
   });
 
   it("names the client's full refund and the reliability cost, never 'You paid'", () => {
-    const consultantArm = dialog.slice(
-      dialog.indexOf("const consultantRefundLine"),
+    const expertArm = dialog.slice(
+      dialog.indexOf("const expertRefundLine"),
       dialog.indexOf("const renderRefundLine"),
     );
-    expect(consultantArm).toContain("gets a full refund");
+    expect(expertArm).toContain("gets a full refund");
     expect(dialog).toContain("{EXPERT_CANCEL_RELIABILITY_LINE}");
-    expect(consultantArm).not.toContain("You paid");
+    expect(expertArm).not.toContain("You paid");
   });
 });

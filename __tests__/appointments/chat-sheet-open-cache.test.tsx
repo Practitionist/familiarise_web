@@ -70,7 +70,7 @@ const tagLookups = () =>
 const target = {
   kind: "dm" as const,
   title: "Message Liam Anderson",
-  messagesHref: "/dashboard/consultee/c/messages",
+  messagesHref: "/dashboard/learner/c/messages",
   counterpartyUserId: "liam",
   appointmentId: "apt-1",
 };

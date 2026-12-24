@@ -9,7 +9,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface NewReviewEmailProps {
-  consultantName: string;
+  expertName: string;
   reviewerName: string;
   rating: number;
   /** The first 140 characters of the review text, when there is any. */
@@ -26,7 +26,7 @@ export function newReviewSubject({
 }
 
 export default function NewReviewEmail({
-  consultantName,
+  expertName,
   reviewerName,
   rating,
   excerpt,
@@ -37,7 +37,7 @@ export default function NewReviewEmail({
   return (
     <EmailLayout preview={subject} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{subject}</Text>
-      <Text style={paragraph}>Hi {consultantName},</Text>
+      <Text style={paragraph}>Hi {expertName},</Text>
       <Text style={paragraph}>
         {reviewerName} rated their time with you{" "}
         <strong>{rating} out of 5</strong>.

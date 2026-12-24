@@ -1,5 +1,5 @@
 /**
- * A completed trial converts only when the subscription is paid: checkout
+ * A completed trial converts only when the mentorship is paid: checkout
  * start leaves it COMPLETED (so an abandoned checkout never counts as a
  * conversion), and the capture links it, once.
  */

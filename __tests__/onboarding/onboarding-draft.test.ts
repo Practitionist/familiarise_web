@@ -152,7 +152,7 @@ describe("prepareDraftForPersist", () => {
     ).toBeNull();
   });
 
-  it("accepts a realistic filled consultant form", () => {
+  it("accepts a realistic filled expert form", () => {
     const payload = {
       path: "EXPERT",
       name: "Ada",
@@ -727,7 +727,7 @@ describe("payload generation marker", () => {
   it("quarantines a payload saved before the role became a path", () => {
     expect(
       readStoredDraftPayload({
-        role: "CONSULTANT",
+        role: "EXPERT",
         [ONBOARDING_DRAFT_VERSION_KEY]: 2,
       }),
     ).toEqual({ payload: {}, reason: "VERSION" });

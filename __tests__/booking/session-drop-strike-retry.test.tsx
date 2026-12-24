@@ -10,14 +10,14 @@ import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { useSubscriptionDropActions } from "@/components/appointments/detail/SubscriptionDropControls";
+import { useMentorshipDropActions } from "@/components/appointments/detail/MentorshipDropControls";
 import { dropConfirmCopy } from "@/lib/booking/session-drop-rules";
 import { SessionDropSchema } from "@/schemas/appointments";
 
 const HOUR = 3_600_000;
 
 function Harness() {
-  const actions = useSubscriptionDropActions({
+  const actions = useMentorshipDropActions({
     appointmentId: "appt-1",
     // The browser reads this session as 25 hours away; the server's clock says less than 24.
     sessions: [

@@ -6,14 +6,14 @@ Passwords: non-operator seed users share the seed default password in `prisma/se
 
 | Alias | Account | Role and use | Profile time zone for the suite |
 | --- | --- | --- | --- |
-| **H1** | `hannah.anderson@yahoo.com` | Independent consultant. Main 1:1 host: consultations, subscriptions, trials | `Asia/Kolkata` (UTC+05:30) |
-| **H2** | `grace.anderson@outlook.com` | Independent consultant. Group host: webinars, classes | `Asia/Kolkata` |
-| **H3** | `james.anderson@protonmail.com` | Independent consultant. Co-host, busy-host conflicts, DST host | `America/New_York` (DST) |
-| **H4** | `ethan.anderson@gmail.com` | Spare consultant. Odd-offset zone | `Asia/Kathmandu` (UTC+05:45) |
-| **B1** | `charlotte.brown@protonmail.com` | Consultee. Main buyer | `Asia/Kolkata` |
-| **B2** | `daniel.brown@gmail.com` | Consultee. Second buyer (races, seats) | `Europe/London` (DST) |
-| **B3** | `david.brown@outlook.com` | Consultee. Third buyer, fills seats, creates "Busy" blocks | `America/Los_Angeles` (DST) |
-| **B4** | `patrick.anderson@outlook.com` | Wipro LEARNER, plain consultee | `Asia/Kolkata` |
+| **H1** | `hannah.anderson@yahoo.com` | Independent expert. Main 1:1 host: consultations, mentorships, trials | `Asia/Kolkata` (UTC+05:30) |
+| **H2** | `grace.anderson@outlook.com` | Independent expert. Group host: webinars, classes | `Asia/Kolkata` |
+| **H3** | `james.anderson@protonmail.com` | Independent expert. Co-host, busy-host conflicts, DST host | `America/New_York` (DST) |
+| **H4** | `ethan.anderson@gmail.com` | Spare expert. Odd-offset zone | `Asia/Kathmandu` (UTC+05:45) |
+| **B1** | `charlotte.brown@protonmail.com` | Learner. Main buyer | `Asia/Kolkata` |
+| **B2** | `daniel.brown@gmail.com` | Learner. Second buyer (races, seats) | `Europe/London` (DST) |
+| **B3** | `david.brown@outlook.com` | Learner. Third buyer, fills seats, creates "Busy" blocks | `America/Los_Angeles` (DST) |
+| **B4** | `patrick.anderson@outlook.com` | Wipro LEARNER, plain learner | `Asia/Kolkata` |
 | **DR** | `olivia.anderson@gmail.com` | Wipro LEARNER, also used for dual-role gates (verify roles by SQL first) | `Australia/Sydney` (southern DST) |
 | **OS** | `samantha.anderson@yahoo.com` | OWNER of Wipro (SPONSOR org): sponsor allocation, org spend | `Asia/Kolkata` |
 | **OH** | `daniel.anderson@outlook.com` | OWNER of LearnPro Academy (HOST org): org-hosted experts, org earnings | `Asia/Kolkata` |
@@ -24,7 +24,7 @@ Passwords: non-operator seed users share the seed default password in `prisma/se
 
 Rules:
 
-- **Record ids first.** At the start of a run, run recipe R-01 in [sql-recipes.md](sql-recipes.md) to capture each persona's `userId`, `consultantProfileId`, `consulteeProfileId`, `timezone` and org memberships. Put them at the top of your report.
+- **Record ids first.** At the start of a run, run recipe R-01 in [sql-recipes.md](sql-recipes.md) to capture each persona's `userId`, `expertProfileId`, `learnerProfileId`, `timezone` and org memberships. Put them at the top of your report.
 - **Time zones.** If a persona's `User.timezone` differs from the column above and a case depends on it, change it through **Settings → Profile/Preferences** in the UI (that's itself a test: the change must show everywhere at once). Restore it at the end. Only fall back to SQL with owner approval.
 - **Browser zone vs profile zone.** The app should render in the profile zone, not the browser's. Where the DevTools MCP can emulate a time zone, run the zone cases once with the browser in a different zone from the profile and report any surface that follows the browser instead.
 - **Don't change H1/H2 availability outside the fixture cases.** Other cases depend on it. If you must, restore it and say so.
@@ -35,16 +35,16 @@ Every booking state change must agree across these surfaces. "Cross-check" in a 
 
 | Surface | Route |
 | --- | --- |
-| Consultant home (Needs-you, today) | `/dashboard/consultant/[consultantId]/home` |
-| Consultant requests and allocate | `/dashboard/consultant/[consultantId]/requests`, `…/requests/[rid]/allocate` |
-| Consultant appointments | `/dashboard/consultant/[consultantId]/appointments`, `…/appointments/[aid]`, `…/[aid]/timings`, `…/[aid]/reschedule` |
-| Consultant availability | `/dashboard/consultant/[consultantId]/availability` |
-| Consultant offerings and selling | `…/offerings/[type]/new`, `…/offerings/[type]/[id]/edit`, `…/sell/sessions`, `…/sell/programs` |
-| Consultant earnings | `/dashboard/consultant/[consultantId]/earnings` |
-| Consultee home | `/dashboard/consultee/[consulteeId]/home` |
-| Consultee appointments | `/dashboard/consultee/[consulteeId]/appointments`, `…/[aid]`, `…/[aid]/reschedule`, `…/[aid]/rebook` |
-| Consultee payments and refunds | `/dashboard/consultee/[consulteeId]/payments` |
-| Public expert page and checkout | `/explore/experts/[consultantId]`, `/explore/programs/plans/…`, `/checkout/plans/{consultation,subscription,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]` |
+| Expert home (Needs-you, today) | `/dashboard/expert/[expertId]/home` |
+| Expert requests and allocate | `/dashboard/expert/[expertId]/requests`, `…/requests/[rid]/allocate` |
+| Expert appointments | `/dashboard/expert/[expertId]/appointments`, `…/appointments/[aid]`, `…/[aid]/timings`, `…/[aid]/reschedule` |
+| Expert availability | `/dashboard/expert/[expertId]/availability` |
+| Expert offerings and selling | `…/offerings/[type]/new`, `…/offerings/[type]/[id]/edit`, `…/sell/sessions`, `…/sell/programs` |
+| Expert earnings | `/dashboard/expert/[expertId]/earnings` |
+| Learner home | `/dashboard/learner/[learnerId]/home` |
+| Learner appointments | `/dashboard/learner/[learnerId]/appointments`, `…/[aid]`, `…/[aid]/reschedule`, `…/[aid]/rebook` |
+| Learner payments and refunds | `/dashboard/learner/[learnerId]/payments` |
+| Public expert page and checkout | `/explore/experts/[expertId]`, `/explore/programs/plans/…`, `/checkout/plans/{consultation,mentorship,webinar,class}/[planId]`, `/checkout/plans/trial/[trialId]` |
 | Org workspace / org dashboard | `/dashboard/org-workspace/[id]/…`, `/dashboard/organization/[orgId]/{home,my-program,compensation}` |
 | Staff back office | `/dashboard/staff/…` (fixed segment: bookings, refunds, parked sessions, support) |
 | Admin | `/dashboard/admin/…` (maintenance, System health, analytics) |
@@ -61,9 +61,9 @@ Create these through the UI. Each later folder says which it needs.
 - **F-PL1 — H1 plans:**
   - consultation 60 min, priced (₹500);
   - consultation 30 min, free;
-  - consultation 90 min, priced (request/approval cases use it; booking mode is per expert, `ConsultantProfile.bookingMode` under Settings → Booking, not per plan; folder 03 flips H1 to request mode and flips it back at the end);
-  - subscription **weeks** plan: 4 weeks × 3/week × 60 min, priced, free 30-min trial;
-  - subscription **months** plan: 2 months × 2/week × 90 min, priced, paid trial (₹100). The editor only makes weeks plans, so S-12 creates this one through `POST /api/plans/subscriptions`.
+  - consultation 90 min, priced (request/approval cases use it; booking mode is per expert, `ExpertProfile.bookingMode` under Settings → Booking, not per plan; folder 03 flips H1 to request mode and flips it back at the end);
+  - mentorship **weeks** plan: 4 weeks × 3/week × 60 min, priced, free 30-min trial;
+  - mentorship **months** plan: 2 months × 2/week × 90 min, priced, paid trial (₹100). The editor only makes weeks plans, so S-12 creates this one through `POST /api/plans/mentorships`.
 - **F-PL2 — H2 plans:**
   - webinar 90 min, capacity 5, priced;
   - webinar 60 min, free;

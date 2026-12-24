@@ -367,24 +367,24 @@ describe("computeRefundPct", () => {
         ),
     );
 
-  it("answers a rung of the ladder, a percentage within 0..100, and the consultant percentage when the expert cancels", () => {
+  it("answers a rung of the ladder, a percentage within 0..100, and the expert percentage when the expert cancels", () => {
     fc.assert(
       fc.property(
         ladder,
         fc.integer({ min: 0, max: 10_000 }),
         fc.double({ min: -50, max: 1_000, noNaN: true }),
         fc.boolean(),
-        (tiers, consultantBps, hours, byConsultant) => {
+        (tiers, expertBps, hours, byExpert) => {
           const terms: CancellationPolicyTerms = {
             ...PLATFORM_DEFAULT_TERMS,
             tiers,
-            consultantInitiatedPct: consultantBps / 100,
+            expertInitiatedPct: expertBps / 100,
           };
-          const pct = computeRefundPct(terms, hours, byConsultant);
+          const pct = computeRefundPct(terms, hours, byExpert);
           expect(pct).toBeGreaterThanOrEqual(0);
           expect(pct).toBeLessThanOrEqual(100);
-          const allowed = byConsultant
-            ? [consultantBps / 100]
+          const allowed = byExpert
+            ? [expertBps / 100]
             : [0, ...tiers.map((t) => t.refundPct)];
           expect(allowed).toContain(pct);
         },
@@ -452,16 +452,14 @@ describe("sequences of partial refunds", () => {
       }),
       expertBps: fc.integer({ min: 0, max: 10_000 }),
     })
-    .map(
-      ({ hours, bps, expertBps: consultantBps }): CancellationPolicyTerms => ({
-        ...PLATFORM_DEFAULT_TERMS,
-        tiers: tiersFromBps([
-          ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
-          { hoursBefore: 0, refundBps: bps[3] },
-        ]),
-        consultantInitiatedPct: consultantBps / 100,
-      }),
-    );
+    .map(({ hours, bps, expertBps }): CancellationPolicyTerms => ({
+      ...PLATFORM_DEFAULT_TERMS,
+      tiers: tiersFromBps([
+        ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
+        { hoursBefore: 0, refundBps: bps[3] },
+      ]),
+      expertInitiatedPct: expertBps / 100,
+    }));
 
   const attempt = fc.record({
     policy: terms,
@@ -473,8 +471,8 @@ describe("sequences of partial refunds", () => {
     ),
     slotsTotal: fc.integer({ min: 0, max: 12 }),
     sessionsRemainingFrac: fc.double({ min: 0, max: 1, noNaN: true }),
-    isSubscription: fc.boolean(),
-    isConsultantInitiated: fc.boolean(),
+    isMentorship: fc.boolean(),
+    isExpertInitiated: fc.boolean(),
     isFreeCreditFunded: fc.boolean(),
     outcome: fc.constantFrom("SUCCEEDED", "SUCCEEDED", "PENDING", "FAILED"),
   });
@@ -500,8 +498,8 @@ describe("sequences of partial refunds", () => {
               sessionsRemaining: Math.floor(
                 a.slotsTotal * a.sessionsRemainingFrac,
               ),
-              isSubscription: a.isSubscription,
-              isConsultantInitiated: a.isConsultantInitiated,
+              isMentorship: a.isMentorship,
+              isExpertInitiated: a.isExpertInitiated,
               isFreeCreditFunded: a.isFreeCreditFunded,
               grossPaise: gross,
               refundablePaise: refundable,
@@ -543,7 +541,7 @@ describe("sequences of partial refunds", () => {
     );
   });
 
-  it("a subscription cancelled before any session is delivered or scheduled refunds the whole gross at the default ladder", () => {
+  it("a mentorship cancelled before any session is delivered or scheduled refunds the whole gross at the default ladder", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: MAX_PAISE }),
@@ -555,8 +553,8 @@ describe("sequences of partial refunds", () => {
             slotsTotal: 0,
             sessionsRefunded: 0,
             sessionsRemaining: sessionsTotal,
-            isSubscription: true,
-            isConsultantInitiated: false,
+            isMentorship: true,
+            isExpertInitiated: false,
             isFreeCreditFunded: false,
             grossPaise: gross,
             refundablePaise: gross,
@@ -571,7 +569,7 @@ describe("sequences of partial refunds", () => {
     );
   });
 
-  it("a subscription refund stays within the gross, the refundable balance and the undelivered share", () => {
+  it("a mentorship refund stays within the gross, the refundable balance and the undelivered share", () => {
     const NOW = Date.parse("2026-06-01T00:00:00Z");
     fc.assert(
       fc.property(
@@ -597,8 +595,8 @@ describe("sequences of partial refunds", () => {
             slotsTotal: startHours.length,
             sessionsRefunded: 0,
             sessionsRemaining: sessionsTotal - sessionsCompleted,
-            isSubscription: true,
-            isConsultantInitiated: false,
+            isMentorship: true,
+            isExpertInitiated: false,
             isFreeCreditFunded: false,
             grossPaise: gross,
             refundablePaise: refundable,
@@ -645,7 +643,7 @@ describe("sequences of partial refunds", () => {
             );
             const quote = quoteClassSeatRefund({
               policy,
-              isConsultantInitiated: false,
+              isExpertInitiated: false,
               remaining: startHours.map((h) => ({
                 startsAtMs: NOW + h * 3_600_000,
                 pricePaise: unit,

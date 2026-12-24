@@ -205,8 +205,8 @@ const CONSULTATION: PlanMaterialsConfig = {
   planModel: "consultationPlan",
 };
 const MENTORSHIP: PlanMaterialsConfig = {
-  planType: "subscription",
-  planIdField: "subscriptionPlanId",
+  planType: "mentorship",
+  planIdField: "mentorshipPlanId",
   planModel: "mentorshipPlan",
 };
 

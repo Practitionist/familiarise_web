@@ -491,7 +491,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     }
 
     // Batch: find all related user IDs in a few queries instead of N+1
-    const resultConsultantProfileIds = users
+    const resultExpertProfileIds = users
       .map((u) => u.expertProfileId)
       .filter((id): id is string => !!id);
     const resultLearnerProfileIds = users
@@ -518,7 +518,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
     // Build parallel batched relationship queries
     const relationshipQueries: Promise<void>[] = [];
 
-    // Current user is consultant → find consultees among results
+    // Current user is expert → find learners among results
     if (currentUser.expertProfileId && resultLearnerProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
@@ -535,7 +535,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           })
           .then(addRequesterIds),
         // No `schedulingPeriodEndsAt` bound: under the ever-transacted rule a
-        // lapsed subscription is still a relationship that happened, and the
+        // lapsed mentorship is still a relationship that happened, and the
         // window used to make this disagree with the search routes about who
         // counts as connected. Same set everywhere now — see
         // lib/stream/dm-eligibility.ts.
@@ -555,14 +555,14 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
       );
     }
 
-    // Current user is consultee → find consultants among results
-    if (currentUser.learnerProfileId && resultConsultantProfileIds.length > 0) {
+    // Current user is learner → find experts among results
+    if (currentUser.learnerProfileId && resultExpertProfileIds.length > 0) {
       relationshipQueries.push(
         prisma.consultation
           .findMany({
             where: {
               consultationPlan: {
-                expertProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultExpertProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
@@ -575,7 +575,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
           .findMany({
             where: {
               mentorshipPlan: {
-                expertProfileId: { in: resultConsultantProfileIds },
+                expertProfileId: { in: resultExpertProfileIds },
               },
               requestedById: currentUser.learnerProfileId,
               status: dmEligibleStatusFilter(),
@@ -589,7 +589,7 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
 
     // NOTE: no shared-slot arm here, matching `canDirectMessage` (PR #1188
     // review). Co-membership of an event slot used to mark fellow attendees as
-    // "related", which put consultee↔consultee rows into search that the open
+    // "related", which put learner↔learner rows into search that the open
     // route's eligibility gate then refused — a row you can see but cannot
     // click, and one step toward re-opening peer DMs. Event chat goes through
     // the team channel via the open route's event arm.
@@ -659,5 +659,5 @@ export const searchUsersWithRelationships = async (searchTerm: string) => {
  * booking?" and global PII search to any browser. The rule's one implementation
  * is `canDirectMessage` in `lib/stream/dm-eligibility.ts`; user-facing search
  * goes through the session-scoped `searchUsersWithRelationships` or the
- * `/api/stream/search-consultees` route.
+ * `/api/stream/search-learners` route.
  */

@@ -77,7 +77,7 @@ const reviewReportRow = () => ({
     id: "rev-1",
     rating: 1,
     reviewDescription: "Terrible, would not recommend at all.",
-    expertProfile: { user: { name: "Consultant Kay" } },
+    expertProfile: { user: { name: "Expert Kay" } },
   },
   actions: [
     {
@@ -119,7 +119,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
     });
   });
 
-  it("returns the review's consultant name and the action's staff name in the response", async () => {
+  it("returns the review's expert name and the action's staff name in the response", async () => {
     findMany.mockResolvedValue([reviewReportRow()]);
 
     const body = await (await GET(req())).json();
@@ -127,7 +127,7 @@ describe("GET /api/staff/moderation/reports — naming the subject and the actor
 
     expect(report.review).toMatchObject({
       rating: 1,
-      expertProfile: { user: { name: "Consultant Kay" } },
+      expertProfile: { user: { name: "Expert Kay" } },
     });
     expect(report.latestAction).toMatchObject({
       actionType: "REVIEW_REMOVED",

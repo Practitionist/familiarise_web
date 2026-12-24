@@ -79,7 +79,7 @@ describe("checkConsent — fail-closed (#701)", () => {
 /**
  * #1472 — the pre-taxonomy kebab-case codes are still on disk (no backfill:
  * pre-MVP reset). A consent record is a legal artifact, so the gate that
- * decides whether a consultant can be booked must recognise every code the
+ * decides whether an expert can be booked must recognise every code the
  * platform ever wrote for that purpose, and a narrow withdrawal must reach the
  * same rows the gate reads.
  */

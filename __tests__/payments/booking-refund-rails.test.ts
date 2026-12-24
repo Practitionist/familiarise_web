@@ -10,7 +10,7 @@
  * that no gateway can resolve, so every org-funded 1:1 cancellation died on
  * UNKNOWN_GATEWAY in Phase 2 — before the cascade ran. Nothing was reversed:
  * the wallet was never credited back, the invoice accrual never netted down,
- * the program engagement never returned to the cap, and the consultant's
+ * the program engagement never returned to the cap, and the expert's
  * earnings stayed payable. The cancel route swallowed it as "refunded 0".
  *
  * Pinned here:
@@ -545,7 +545,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     mockTxPaymentFindUnique.mockResolvedValueOnce({
       refundOwedKey: "cancel:appt-1:pay-1",
       refundOwedPaise: null,
-      refundOwedReason: cancelRefundReason(100, "consultant"),
+      refundOwedReason: cancelRefundReason(100, "expert"),
       refundOwedAttempts: 0,
     });
 
@@ -573,7 +573,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     await refundBookingPayment({
       paymentId: PAYMENT_ID,
       amountPaise: 40_000,
-      reason: cancelRefundReason(40, "consultee", {
+      reason: cancelRefundReason(40, "learner", {
         sessions: 2,
         refundPaise: 40_000,
       }),
@@ -585,7 +585,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
     expect(mockStageRefundProcessedEmail.mock.calls[0][1]).toMatchObject({
       amountPaise: 40_000,
-      reason: cancelRefundReason(40, "consultee", {
+      reason: cancelRefundReason(40, "learner", {
         sessions: 2,
         refundPaise: 40_000,
       }),

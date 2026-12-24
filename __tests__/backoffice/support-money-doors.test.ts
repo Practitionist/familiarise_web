@@ -369,7 +369,7 @@ describe("support hold door audit", () => {
       holdId: "hold-1",
       paymentId: "pay-1",
       replayed: false,
-      consultantEarningIds: ["ce-1"],
+      expertEarningIds: ["ce-1"],
       orgEarningIds: ["oe-1"],
       cancelledPayoutIds: [],
     });
@@ -393,7 +393,7 @@ describe("support hold door audit", () => {
       holdId: "hold-1",
       paymentId: "pay-1",
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
       cancelledPayoutIds: [],
     });

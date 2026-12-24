@@ -27,9 +27,9 @@ const page = (row: object) => ({
 const EXPERT_PAYOUT = page({
   id: "payout-1",
   expertProfileId: "profile-1",
-  consultantUserId: "user-1",
-  consultantName: "Asha Rao",
-  consultantEmail: null,
+  expertUserId: "user-1",
+  expertName: "Asha Rao",
+  expertEmail: null,
   amountPaise: 900_000,
   currency: "INR",
   status: "PENDING",

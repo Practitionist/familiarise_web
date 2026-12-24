@@ -80,7 +80,7 @@ function mountEditor() {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
       <DigitalProductEditorContainer
-        home={{ kind: "consultant", consultantId: "cp_1" }}
+        home={{ kind: "expert", expertId: "cp_1" }}
         product={product}
       />
     </QueryClientProvider>,

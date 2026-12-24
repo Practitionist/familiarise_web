@@ -50,7 +50,7 @@ vi.mock("../../lib/redis", async () => ({
 
 beforeAll(() => assertDisposableDatabase());
 import { NextRequest } from "next/server";
-import { POST as addAccount } from "../../app/api/consultant/payout-accounts/route";
+import { POST as addAccount } from "../../app/api/expert/payout-accounts/route";
 import { seedHost } from "./booking/harness";
 import { assertDisposableDatabase } from "./guard";
 import { seedUser } from "./seed";

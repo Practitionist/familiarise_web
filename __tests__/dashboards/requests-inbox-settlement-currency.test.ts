@@ -26,7 +26,7 @@ import {
   NOW,
   awaitingConsultation,
   awaitingTrial,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
 } from "../fixtures/requests-inbox";
 
@@ -43,14 +43,14 @@ function serveProjected(model: string, rows: Parameters<typeof serve>[0]) {
 
 beforeEach(() => {
   serveProjected("consultation", [awaitingConsultation]);
-  serveProjected("mentorship", [paidUnallocatedSubscription]);
+  serveProjected("mentorship", [paidUnallocatedMentorship]);
   serveProjected("trial", [awaitingTrial]);
   m.orgMembership.findMany.mockResolvedValue([]);
 });
 
 it.each([
   ["consultation", 1],
-  ["subscription", 1],
+  ["mentorship", 1],
   ["trial", 0],
 ] as const)(
   "a %s row and each of its %i payments name INR",

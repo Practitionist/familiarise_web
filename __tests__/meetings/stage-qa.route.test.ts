@@ -141,7 +141,7 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
 
   it("rejects Q&A actions on TRIAL sessions (403 trial_chat_disabled)", async () => {
     mockMeetingAccess({
-      userId: "user_consultee",
+      userId: "user_learner",
       role: "participant",
       meetingId: "occurrence-slot-1",
       streamCallId: "occurrence-slot-1",
@@ -308,7 +308,7 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
   it("mirrors 1:1 CONSULTATION chat messages into canonical DM channel", async () => {
     mockGuardMeetingRoute.mockResolvedValue({
       ok: true,
-      userId: "user_consultee_99",
+      userId: "user_learner_99",
       meetingId: "occurrence-consult-1",
       access: {
         role: "participant",
@@ -319,14 +319,14 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
           consultation: {
             consultationPlan: {
               organizationId: null,
-              expertProfile: { userId: "user_consultant_1" },
+              expertProfile: { userId: "user_expert_1" },
             },
           },
         },
       },
     });
-    mockFindFirstParticipant.mockResolvedValue({ userId: "user_consultee_99" });
-    mockFindUniqueUser.mockResolvedValue({ name: "Consultee User" });
+    mockFindFirstParticipant.mockResolvedValue({ userId: "user_learner_99" });
+    mockFindUniqueUser.mockResolvedValue({ name: "Learner User" });
 
     const res = await POST(
       makeReq({ action: "send_chat", text: "Hello before screen share!" }),

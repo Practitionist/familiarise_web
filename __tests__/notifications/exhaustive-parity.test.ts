@@ -25,10 +25,10 @@ import {
   type DocumentAndRecordingEmailKind,
 } from "@/emails/booking/DocumentAndRecordingEmail";
 import {
-  TrialAndSubscriptionEmail,
-  trialAndSubscriptionSubject,
-  type TrialAndSubscriptionEmailKind,
-} from "@/emails/booking/TrialAndSubscriptionEmail";
+  TrialAndMentorshipEmail,
+  trialAndMentorshipSubject,
+  type TrialAndMentorshipEmailKind,
+} from "@/emails/booking/TrialAndMentorshipEmail";
 import {
   OrgContractAndSeatEmail,
   orgContractAndSeatSubject,
@@ -364,7 +364,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
             kind,
             recipientName: "Meera",
             planTitle: "System Design Cohort",
-            consultantName: "Dr. Rao",
+            expertName: "Dr. Rao",
             startsAtText: "Mon, 12 Oct, 7:00 PM IST",
             amountText: "INR 2,500",
             recordingUrl: "https://familiarisenow.com/recording",
@@ -375,7 +375,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       }
     });
 
-    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndSubscriptionEmail kinds", () => {
+    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndMentorshipEmail kinds", () => {
       const docKinds: DocumentAndRecordingEmailKind[] = [
         "DOCUMENT_UPLOADED",
         "DOCUMENT_REVIEWED",
@@ -408,26 +408,26 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         expect(html).toContain(subject);
       }
 
-      const trialKinds: TrialAndSubscriptionEmailKind[] = [
+      const trialKinds: TrialAndMentorshipEmailKind[] = [
         "TRIAL_COMPLETED",
         "TRIAL_CANCELLED",
-        "SUBSCRIPTION_STARTED",
-        "SUBSCRIPTION_RENEWED",
+        "MENTORSHIP_STARTED",
+        "MENTORSHIP_RENEWED",
       ];
       for (const kind of trialKinds) {
-        const subject = trialAndSubscriptionSubject({
+        const subject = trialAndMentorshipSubject({
           kind,
           planTitle: "Backend Mentorship",
-          consultantName: "Vikram",
-          consulteeName: "Rohan",
+          expertName: "Vikram",
+          learnerName: "Rohan",
         });
         const html = renderToStaticMarkup(
-          React.createElement(TrialAndSubscriptionEmail, {
+          React.createElement(TrialAndMentorshipEmail, {
             kind,
             recipientName: "Diya",
             planTitle: "Backend Mentorship",
-            consultantName: "Vikram",
-            consulteeName: "Rohan",
+            expertName: "Vikram",
+            learnerName: "Rohan",
             startsAtText: "Fri, 16 Oct, 6:00 PM IST",
             nextBatch: 4,
             remainingSessions: 8,

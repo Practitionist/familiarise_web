@@ -8,7 +8,7 @@ import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { refundOnRowsEachTest } from "./harness-refunds";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/novu", async () =>
   (
@@ -38,7 +38,7 @@ async function seedVoid(
   const booking = await seedOneToOne(
     "consultation",
     await seedHost(),
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt: new Date(endsAt.getTime() - HOUR_MS), endsAt },
     {
       status: "APPROVED",

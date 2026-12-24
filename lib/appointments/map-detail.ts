@@ -2,7 +2,7 @@
  * Detail-payload mapper: readAppointmentDetail's { appointment }
  * → one AppointmentVM so the detail page reuses
  * the shared timeline/badge/action machinery. Role decides the counterpart:
- * consultees see the consultant; consultants see the consultee (or the plan
+ * learners see the expert; experts see the learner (or the plan
  * host for group events).
  */
 
@@ -29,7 +29,7 @@ import {
   occurrencesOfAppointment,
 } from "./occurrences";
 import { normalizeStatus } from "./status";
-import { planProgressOf } from "./subscription-progress";
+import { planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import {
@@ -47,7 +47,7 @@ import {
   type OccurrenceLike,
 } from "./view-model";
 
-type Role = "consultee" | "consultant";
+type Role = "learner" | "expert";
 
 function person(
   user: { name?: string | null; image?: string | null } | null | undefined,
@@ -59,14 +59,14 @@ function person(
 function eventOf(appointment: TDetailAppointment): {
   title: string;
   status: string;
-  consultant: PersonVM;
+  expert: PersonVM;
   expertProfileId: string | null;
-  consultee: PersonVM | null;
+  learner: PersonVM | null;
   pendingPaymentUrl: string | null;
   collaborators: AppointmentVM["collaborators"];
 } {
   const consultation = appointment.consultation;
-  const subscription = appointment.mentorship;
+  const mentorship = appointment.mentorship;
   const webinar = appointment.webinar;
   const cls = appointment.class;
   const trial = appointment.trial;
@@ -75,12 +75,12 @@ function eventOf(appointment: TDetailAppointment): {
     return {
       title: trial.mentorshipPlan?.title ?? "Trial",
       status: normalizeStatus(trial.status?.toString()),
-      consultant: person(
+      expert: person(
         trial.mentorshipPlan?.expertProfile?.user,
-        "Unknown Consultant",
+        "Unknown Expert",
       ),
       expertProfileId: trial.mentorshipPlan?.expertProfile?.id ?? null,
-      consultee: person(trial.learnerProfile?.user, "Unknown User"),
+      learner: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
     };
@@ -89,27 +89,27 @@ function eventOf(appointment: TDetailAppointment): {
     return {
       title: consultation.consultationPlan?.title ?? "Consultation",
       status: normalizeStatus(consultation.status?.toString()),
-      consultant: person(
+      expert: person(
         consultation.consultationPlan?.expertProfile?.user,
-        "Unknown Consultant",
+        "Unknown Expert",
       ),
       expertProfileId: consultation.consultationPlan?.expertProfile?.id ?? null,
-      consultee: person(consultation.requestedBy?.user, "Unknown User"),
+      learner: person(consultation.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: consultation.pendingPaymentUrl ?? null,
       collaborators: [],
     };
   }
-  if (subscription) {
+  if (mentorship) {
     return {
-      title: subscription.mentorshipPlan?.title ?? "Subscription",
-      status: normalizeStatus(subscription.status?.toString()),
-      consultant: person(
-        subscription.mentorshipPlan?.expertProfile?.user,
-        "Unknown Consultant",
+      title: mentorship.mentorshipPlan?.title ?? "Mentorship",
+      status: normalizeStatus(mentorship.status?.toString()),
+      expert: person(
+        mentorship.mentorshipPlan?.expertProfile?.user,
+        "Unknown Expert",
       ),
-      expertProfileId: subscription.mentorshipPlan?.expertProfile?.id ?? null,
-      consultee: person(subscription.requestedBy?.user, "Unknown User"),
-      pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
+      expertProfileId: mentorship.mentorshipPlan?.expertProfile?.id ?? null,
+      learner: person(mentorship.requestedBy?.user, "Unknown User"),
+      pendingPaymentUrl: mentorship.pendingPaymentUrl ?? null,
       collaborators: [],
     };
   }
@@ -117,9 +117,9 @@ function eventOf(appointment: TDetailAppointment): {
   return {
     title: plan?.title ?? (webinar ? "Webinar" : "Class"),
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
-    consultant: person(plan?.expertProfile?.user, "Unknown Consultant"),
+    expert: person(plan?.expertProfile?.user, "Unknown Expert"),
     expertProfileId: plan?.expertProfile?.id ?? plan?.expertProfileId ?? null,
-    consultee: null,
+    learner: null,
     pendingPaymentUrl: null,
     collaborators: (plan?.collaborators ?? []).map((c) => ({
       name: c.expertProfile?.user?.name ?? "Collaborator",
@@ -134,7 +134,7 @@ export function mapAppointmentDetail(
   detail: TAppointmentDetail & { rosterVisible?: boolean },
   role: Role,
   now: Date = new Date(),
-  viewerConsultantId?: string,
+  viewerExpertId?: string,
   /** The signed-in user: their own seat is the only one a learner's view reads. */
   viewerUserId?: string | null,
 ): { vm: AppointmentVM } {
@@ -150,10 +150,10 @@ export function mapAppointmentDetail(
   // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
   const entitlement = bookingEntitlement(appointment, now);
-  const subscriptionGroup =
+  const mentorshipGroup =
     appointment.appointmentType === "MENTORSHIP"
       ? planProgressOf({
-          subscription: appointment.mentorship,
+          mentorship: appointment.mentorship,
           status: facts.status,
           appointments: all,
           live,
@@ -166,7 +166,7 @@ export function mapAppointmentDetail(
     (p) => p.role === "LEARNER",
   ).length;
   const classPlanSessions =
-    role === "consultant" &&
+    role === "expert" &&
     detail.rosterVisible !== false &&
     classTakesSessions(appointment.class, liveSeats, now)
       ? appointment.class?.classPlan?.totalSessions
@@ -177,25 +177,25 @@ export function mapAppointmentDetail(
       : classProgress(occurrences, classPlanSessions);
 
   const isCollaboratorViewer =
-    role === "consultant" &&
+    role === "expert" &&
     Boolean(
-      viewerConsultantId &&
+      viewerExpertId &&
       facts.expertProfileId &&
-      facts.expertProfileId !== viewerConsultantId,
+      facts.expertProfileId !== viewerExpertId,
     );
 
   const counterpart =
-    role === "consultee"
-      ? facts.consultant
-      : (facts.consultee ??
+    role === "learner"
+      ? facts.expert
+      : (facts.learner ??
         (isCollaboratorViewer
-          ? facts.consultant
+          ? facts.expert
           : {
               name:
                 appointment.appointmentType === "WEBINAR"
                   ? "Registered attendees"
                   : "Enrolled learners",
-              image: facts.consultant.image,
+              image: facts.expert.image,
               audience: true,
             }));
 
@@ -220,7 +220,7 @@ export function mapAppointmentDetail(
   // manager, presenter, staff) is matched by user id, and with no id there is none.
   const group = !!appointment.webinar || !!appointment.class;
   const ownSeat =
-    role === "consultee" && group
+    role === "learner" && group
       ? appointment.participants.find(
           (p) =>
             p.role === "LEARNER" &&
@@ -241,7 +241,7 @@ export function mapAppointmentDetail(
         appointment,
       })
     : listStatusFacts(appointment, occurrences, {
-        side: role === "consultee" ? "REQUESTER" : "CONSULTANT",
+        side: role === "learner" ? "REQUESTER" : "EXPERT",
       });
   const bucketInput = bucketFactsOf(
     {
@@ -276,7 +276,7 @@ export function mapAppointmentDetail(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: isGroup
-      ? (subscriptionGroup ??
+      ? (mentorshipGroup ??
         (classPlan
           ? {
               total: classPlan.total,
@@ -308,7 +308,7 @@ export function mapAppointmentDetail(
       null,
     // A seat's held order is the learner's own; a host never pays one.
     pendingPaymentId:
-      !appointment.trial && (role === "consultee" || !group)
+      !appointment.trial && (role === "learner" || !group)
         ? payablePaymentId(appointment.payments)
         : null,
     collaborators: facts.collaborators,

@@ -1,7 +1,7 @@
 /**
  * A 1:1 session, request or trial starts at most 90 days ahead. Every door a
  * buyer or an expert places a 1:1 through refuses a later start with the same
- * sentence; a subscription's plan weeks follow their own period rule.
+ * sentence; a mentorship's plan weeks follow their own period rule.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import "../booking-algorithm/setup";
 import { ScheduleType } from "@prisma/client";
 import type { ZodSafeParseResult } from "zod";
 
-import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import { refusalCopyFor } from "@/lib/booking/allocation/refusal-copy";
 import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { isTerminalSlotRefusal } from "@/lib/errors/classification/payment-error-classification";
@@ -154,7 +154,7 @@ describe("the buyer's doors", () => {
 
 describe("the allocator's validator", () => {
   const validate = (
-    eventType: "consultation" | "subscription",
+    eventType: "consultation" | "mentorship",
     start: Date,
     atoms = 1,
   ) =>
@@ -197,8 +197,8 @@ describe("the allocator's validator", () => {
     expect(past.errors[0]).toMatch(/^\[TOO_FAR\] 1 time/);
   });
 
-  it("never refuses a subscription time for the horizon", async () => {
-    const result = await validate("subscription", pastHorizon);
+  it("never refuses a mentorship time for the horizon", async () => {
+    const result = await validate("mentorship", pastHorizon);
     expect(result.errors.some((e) => e.startsWith("[TOO_FAR]"))).toBe(false);
   });
 });

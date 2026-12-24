@@ -11,9 +11,9 @@ import { vi } from "vitest";
 export function lockDoubles() {
   return {
     requestLockBudget: () => ({}),
-    renewConsulteeBooking: vi.fn(async () => undefined),
+    renewLearnerBooking: vi.fn(async () => undefined),
     renewRequestCap: vi.fn(async () => undefined),
-    ConsulteeBookingBusyError: class extends Error {},
+    LearnerBookingBusyError: class extends Error {},
     // A door takes its tiers through this; it hands back the suite's own doubles.
     requestLockTiers: async () => {
       const locks = await import("../../utils/appointmentlock");

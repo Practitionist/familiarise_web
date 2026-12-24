@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
   transitionClassEvent,
   transitionRescheduleRequest,
@@ -61,12 +61,12 @@ const cases: Array<{
       }),
   },
   {
-    name: "subscription",
+    name: "mentorship",
     model: "mentorship",
     entity: "MENTORSHIP",
     to: "CANCELLED",
     run: (tx) =>
-      transitionSubscriptionRequest(tx, {
+      transitionMentorshipRequest(tx, {
         where: { id: "s1" },
         to: "CANCELLED",
       }),
@@ -147,13 +147,13 @@ describe("attribution rides the row", () => {
       where: { id: "c1" },
       to: "APPROVED",
       actorUserId: "u1",
-      reason: "consultant approved",
+      reason: "expert approved",
       organizationId: "org1",
       appointmentId: "a1",
     });
     expect(create.mock.calls[0][0].data).toMatchObject({
       actorUserId: "u1",
-      reason: "consultant approved",
+      reason: "expert approved",
       organizationId: "org1",
       appointmentId: "a1",
     });

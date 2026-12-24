@@ -22,12 +22,12 @@ export {
   checkPayoutEligibility,
   createPayoutBatch,
   approvePayout,
-  resolveParkedConsultantPayout,
+  resolveParkedExpertPayout,
   rejectPayout,
   processApprovedPayouts,
   REQUEST_PAYOUT_RUN_BOUNDS,
   handlePayoutWebhook,
-  markConsultantPayoutReversed,
+  markExpertPayoutReversed,
   getPayoutStats,
 } from "./payout-service";
 export type { PayoutResult } from "./payout-service";
@@ -60,8 +60,8 @@ export {
   createEarningsFromPayment,
   planEarningsForPayment,
   resolvePaymentForEarnings,
-  getConsultantEarningsSummary,
-  getConsultantEarnings,
+  getExpertEarningsSummary,
+  getExpertEarnings,
   // Organization earnings (PROVIDER/HYBRID 3-way split)
   getOrgEarningsSummary,
   getOrgEarnings,

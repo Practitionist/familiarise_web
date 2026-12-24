@@ -45,7 +45,7 @@ function seed(
   status: "PENDING" | "PENDING_TRUST",
   opts: { confirmedAt?: Date | null; mentorshipId?: string | null } = {},
 ) {
-  const subscriptionId = opts.mentorshipId ?? null;
+  const mentorshipId = opts.mentorshipId ?? null;
   const occurrence: Row = {
     id: "occ_1",
     deletedAt: null,
@@ -57,7 +57,7 @@ function seed(
     voidedAt: null,
     seatsSettledAt: null,
     meeting: { endedReason: "SESSION_TIMEOUT" },
-    appointment: { mentorshipId: subscriptionId },
+    appointment: { mentorshipId },
   };
   const payment: Row = {
     id: "pay_1",
@@ -66,7 +66,7 @@ function seed(
     appointmentId: "apt_1",
     refunds: [],
     refundOwedKey: null,
-    appointment: { mentorshipId: subscriptionId, occurrences: [occurrence] },
+    appointment: { mentorshipId, occurrences: [occurrence] },
   };
   seedEarnings({ expertEarnings, organizationEarnings }, status, payment);
 }

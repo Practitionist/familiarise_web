@@ -31,7 +31,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 
 import { ProductsGrid } from "@/components/explore/ProductsGrid";
-import { DigitalProductsSection } from "@/app/explore/experts/[consultantId]/components/DigitalProductsSection";
+import { DigitalProductsSection } from "@/app/explore/experts/[expertId]/components/DigitalProductsSection";
 import { ProductPurchasePanel } from "@/app/explore/products/[slug]/ProductPurchasePanel";
 import { BuyerPriceProvider } from "@/components/pricing/BuyerPriceProvider";
 import { isPlatformGstRegistered } from "@/lib/pdf/supplier";

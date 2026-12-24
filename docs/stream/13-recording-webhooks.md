@@ -31,18 +31,18 @@ Comprehensive documentation for Stream video call recording and webhook handling
 
 ## Overview
 
-The recording system enables consultants to record webinars and classes for later viewing by enrolled participants. Recordings follow a two-stage storage architecture:
+The recording system enables experts to record webinars and classes for later viewing by enrolled participants. Recordings follow a two-stage storage architecture:
 
 1. **Stream S3** - Initial storage provided by Stream (14-day expiration)
 2. **Cloudflare R2** - Our copy, made by the `transfer-recordings` job and kept until retention
 
 ### Key Features
 
-- **Consultant-only recording control** - Only the session host can start/stop
+- **Expert-only recording control** - Only the session host can start/stop
 - **Automatic webhook processing** - Recording lifecycle managed via webhooks
 - **Idempotent operations** - Safe to receive duplicate webhook events
 - **Automatic copy** - The `recording_ready` webhook only records the READY row; the `transfer-recordings` job copies every READY recording into R2 while Stream's fourteen-day copy is live.
-- **Capability-based access** - Consultants, consultees and collaborators each reach a recording through a distinct ownership or entitlement path, and platform operators reach it through the back-office permission matrix: staff see metadata, admin alone plays the session, and either one is audited.
+- **Capability-based access** - Experts, learners and collaborators each reach a recording through a distinct ownership or entitlement path, and platform operators reach it through the back-office permission matrix: staff see metadata, admin alone plays the session, and either one is audited.
 
 ---
 
@@ -224,8 +224,8 @@ erDiagram
     Appointment ||--o| ClassBatch : "may have"
     Webinar ||--|| WebinarPlan : "belongs to"
     ClassBatch ||--|| ClassPlan : "belongs to"
-    WebinarPlan ||--|| ConsultantProfile : "owned by"
-    ClassPlan ||--|| ConsultantProfile : "owned by"
+    WebinarPlan ||--|| ExpertProfile : "owned by"
+    ClassPlan ||--|| ExpertProfile : "owned by"
 
     Recording {
         string id PK
@@ -254,7 +254,7 @@ erDiagram
 
 ```mermaid
 sequenceDiagram
-    participant C as Consultant
+    participant C as Expert
     participant UI as Meeting UI
     participant API as POST /api/stream/recordings/start
     participant Service as RecordingService
@@ -265,7 +265,7 @@ sequenceDiagram
     C->>UI: Click "Start Recording"
     UI->>API: POST {streamCallId, meetingId}
 
-    API->>API: Verify consultant role
+    API->>API: Verify expert role
     API->>API: Verify ownership of session
     API->>API: Check recordingEnabled on plan
 
@@ -289,7 +289,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant C as Consultant
+    participant C as Expert
     participant UI as Meeting UI
     participant API as POST /api/stream/recordings/stop
     participant Service as stopRecordingNow
@@ -300,7 +300,7 @@ sequenceDiagram
     C->>UI: Click "Stop Recording"
     UI->>API: POST {streamCallId, meetingId}
 
-    API->>API: Verify consultant & ownership
+    API->>API: Verify expert & ownership
     API->>Service: stopRecordingNow(meetingId)
     Service->>Stream: call.stopRecording()
     Stream-->>Service: OK
@@ -355,7 +355,7 @@ Synchronous route execution (`POST /api/meetings/[meetingId]/end`) and asynchron
 
 ### Attendance Is Not a Webhook
 
-No webhook writes `MeetingPresence`. The outcome sweep, the consultant no-show detector and the rating gate call `settleOccurrenceAttendance` (`lib/meetings/settle-attendance.ts`), which reads Stream's settled participant record for every call id and session of the occurrence once the room can no longer be rejoined, and stores it with `Meeting.attendanceSettledAt` and `Meeting.attendanceCorroboratedSessionIds` in one compare-and-set transaction. See [ADR-06](./18-architecture-decision-records.md#adr-06-stream-participant-sessions-are-the-attendance-witness).
+No webhook writes `MeetingPresence`. The outcome sweep, the expert no-show detector and the rating gate call `settleOccurrenceAttendance` (`lib/meetings/settle-attendance.ts`), which reads Stream's settled participant record for every call id and session of the occurrence once the room can no longer be rejoined, and stores it with `Meeting.attendanceSettledAt` and `Meeting.attendanceCorroboratedSessionIds` in one compare-and-set transaction. See [ADR-06](./18-architecture-decision-records.md#adr-06-stream-participant-sessions-are-the-attendance-witness).
 
 ### Event Payload Structures
 
@@ -558,7 +558,7 @@ discard that Stream refuses throws, so the webhook is retried.
 - **Pre-expiry Stream refresh (`expireLapsedCopies`):** `READY` `STREAM_S3` rows whose `streamUrlExpiresAt` has passed and that were recorded within 15 days are re-listed, 200 a run and 10 at a time. `getCallRecordingsFromStream` answers `listed`, `call-not-found` (a 404 or code 16) or `unavailable` (any other failure, including a 429 and an open breaker). A listing that holds the row's filename refreshes `recordingUrl` and `streamUrlExpiresAt`; `call-not-found` or a listing without the filename expires the row as `COPY_LAPSED`; `unavailable` leaves it `READY` and counts as a failure. Rows recorded more than 15 days ago, and rows with no call id, expire without a lookup.
 - **Stream-copy deletion (`deleteTransferredStreamCopies`):** an `AVAILABLE` row whose size-verified R2 copy is at least a day old has Stream's copy deleted through `deleteStreamRecordingCopy`, which treats an unknown call as already gone. Success clears `recordingUrl`, which marks the row done. See [19](./19-recordings-lifecycle-and-access.md#deleting-streams-copy-after-the-r2-copy).
 - **One Sentry report per run.** Lookups and vendor deletes return their failures instead of reporting them; the run sends one `expire-recordings` warning listing up to 100 failed rows.
-- **Retention schedule:** 1:1 consultations retain for 90 days after session end, subscriptions/trials for 90 days after subscription end, webinars for 365 days, and classes for 365 days after the final occurrence. No recording is exempt. Organization caps (`streamRecordingRetentionDays`) shorten org-scoped retention only. Expiry deletes R2 + preview objects and records a `STREAM_RECORDING_DELETED` audit event.
+- **Retention schedule:** 1:1 consultations retain for 90 days after session end, mentorships/trials for 90 days after mentorship end, webinars for 365 days, and classes for 365 days after the final occurrence. No recording is exempt. Organization caps (`streamRecordingRetentionDays`) shorten org-scoped retention only. Expiry deletes R2 + preview objects and records a `STREAM_RECORDING_DELETED` audit event.
 
 ---
 
@@ -570,7 +570,7 @@ discard that Stream refuses throws, so the webhook is retried.
 
 Start recording for a video call.
 
-**Authorization:** Consultant only, must own the session
+**Authorization:** Expert only, must own the session
 
 **Request:**
 
@@ -593,7 +593,7 @@ Start recording for a video call.
 **Errors:**
 
 - `401` - Unauthorized
-- `403` - Not a consultant / Not session owner / Recording not enabled
+- `403` - Not an expert / Not session owner / Recording not enabled
 - `400` - Already recording
 - `404` - Meeting session not found
 - `502` - Stream did not start the recording
@@ -606,7 +606,7 @@ The route claims the meeting with a CAS on `isRecording: false` and writes `reco
 
 Stop recording for a video call.
 
-**Authorization:** Consultant only, must own the session
+**Authorization:** Expert only, must own the session
 
 **Request:**
 
@@ -636,7 +636,7 @@ The flag is cleared only after Stream confirmed the stop (`stopRecordingNow`), s
 
 Get a single recording by ID.
 
-**Authorization:** the consultant who delivered the session, an accepted collaborator on its plan, or a consultee holding a net-positive payment for the plan. Platform operators reach it through the back-office matrix instead: `recordings.read` admits ADMIN and STAFF, while `recordings.play` is ADMIN-only. See the [Operator access](#operator-access-admin--staff) section below.
+**Authorization:** the expert who delivered the session, an accepted collaborator on its plan, or a learner holding a net-positive payment for the plan. Platform operators reach it through the back-office matrix instead: `recordings.read` admits ADMIN and STAFF, while `recordings.play` is ADMIN-only. See the [Operator access](#operator-access-admin--staff) section below.
 
 A successful response always carries an `access` object so a client can tell "you may not play this" apart from "there is nothing to play yet" — both of which present as a null `playbackUrl`. Error responses do not carry it, including the `410` returned when a Stream URL has lapsed for a caller entitled to play it.
 
@@ -688,12 +688,12 @@ Every media URL is withheld from the metadata-only response, not only `playbackU
 
 Mirrors the caller's recordings from Stream into the database. It never sends a notification: rows created here are announced by the orphan reconciler or not at all.
 
-**Authorization:** Authenticated user (Consultant or Consultee)
+**Authorization:** Authenticated user (Expert or Learner)
 
 **Request (optional body):**
 
 ```json
-{ "consultantCursor": "clmeeting...", "consulteeCursor": "clmeeting..." }
+{ "expertCursor": "clmeeting...", "learnerCursor": "clmeeting..." }
 ```
 
 **Response:**
@@ -703,13 +703,13 @@ Mirrors the caller's recordings from Stream into the database. It never sends a 
   "success": true,
   "synced": 3,
   "more": true,
-  "consultantCursor": "clmeeting...",
-  "consulteeCursor": null,
+  "expertCursor": "clmeeting...",
+  "learnerCursor": null,
   "recordings": [ ... ]
 }
 ```
 
-**Bounds.** Each identity reads meetings created in the last 30 days, newest first, 25 per call, and asks Stream about them at most 10 at a time. A non-null cursor means more meetings remain; sending it back continues from there. A consultee's meeting is synced only while one of their succeeded payments for it is not fully refunded.
+**Bounds.** Each identity reads meetings created in the last 30 days, newest first, 25 per call, and asks Stream about them at most 10 at a time. A non-null cursor means more meetings remain; sending it back continues from there. A learner's meeting is synced only while one of their succeeded payments for it is not fully refunded.
 
 **Rate limit:** three calls per five minutes per user, via `streamRecordingSyncLimiter`. One POST issues up to 25 `listRecordings` requests per identity, so the user-keyed limiter, not the IP-keyed edge rule, is what bounds the billable fan-out.
 
@@ -811,14 +811,14 @@ Receives webhook events from Stream. The route verifies, writes the receipt, ack
 
 ### Recording Operations
 
-| Role           | Start | Stop | View Own | Metadata (any) | Play (any) | Delete |
-| -------------- | ----- | ---- | -------- | -------------- | ---------- | ------ |
-| **Consultant** | Yes   | Yes  | Yes      | No             | No         | No     |
-| **Consultee**  | No    | No   | Yes\*    | No             | No         | No     |
-| **Staff**      | No    | No   | Yes      | Yes            | **No**     | No     |
-| **Admin**      | No    | No   | Yes      | Yes            | Yes        | No     |
+| Role        | Start | Stop | View Own | Metadata (any) | Play (any) | Delete |
+| ----------- | ----- | ---- | -------- | -------------- | ---------- | ------ |
+| **Expert**  | Yes   | Yes  | Yes      | No             | No         | No     |
+| **Learner** | No    | No   | Yes\*    | No             | No         | No     |
+| **Staff**   | No    | No   | Yes      | Yes            | **No**     | No     |
+| **Admin**   | No    | No   | Yes      | Yes            | Yes        | No     |
 
-\*Consultees can play recordings of 1:1, subscription and trial appointments they took part in, and of webinar and class sessions they hold a live seat or entitled payment for (see [Recording Visibility Rules](#recording-visibility-rules)). Entitlement nets refunds: a fully refunded buyer loses access, a partially refunded buyer keeps it.
+\*Learners can play recordings of 1:1, mentorship and trial appointments they took part in, and of webinar and class sessions they hold a live seat or entitled payment for (see [Recording Visibility Rules](#recording-visibility-rules)). Entitlement nets refunds: a fully refunded buyer loses access, a partially refunded buyer keeps it.
 
 ### Operator access (ADMIN / STAFF)
 
@@ -842,10 +842,10 @@ Every read granted through the operator branch writes an audit record before any
 ### Access Verification Logic
 
 ```typescript
-// Consultant access check
+// Expert access check
 const isOwner = getMeetingOwnershipInfo(meeting, user.expertProfileId).isOwner;
 
-// Consultee access check: net succeeded payments against refunds via isPaymentEntitled()
+// Learner access check: net succeeded payments against refunds via isPaymentEntitled()
 const payment = await prisma.payment.findFirst({
   where: {
     userId: user.id,
@@ -866,11 +866,11 @@ const hasPaidEnrollment = payment != null && isPaymentEntitled(payment); // lib/
 
 Recordings are private by default. The playback route evaluates these rules ([ADR](../decisions/2026-10-09-recording-storage-retention-visibility.md)):
 
-| Session type                          | Who may play                                                                                                                 |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| 1:1 consultation, subscription, trial | Only that appointment's participants (consultant, payer, participants, requester). Never plan-wide, never sellable.          |
-| Webinar                               | Attendees the room admits to that run. `WebinarPlan.shareRecordingsWithAllAttendees` extends this to attendees of every run. |
-| Class                                 | Enrolled members. `ClassPlan.lateJoinersGetPastRecordings` shares earlier sessions with late joiners.                        |
+| Session type                        | Who may play                                                                                                                 |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| 1:1 consultation, mentorship, trial | Only that appointment's participants (expert, payer, participants, requester). Never plan-wide, never sellable.              |
+| Webinar                             | Attendees the room admits to that run. `WebinarPlan.shareRecordingsWithAllAttendees` extends this to attendees of every run. |
+| Class                               | Enrolled members. `ClassPlan.lateJoinersGetPastRecordings` shares earlier sessions with late joiners.                        |
 
 The owner and accepted co-presenters always have access, a platform `ADMIN` has full access, and `STAFF` and organization roles see metadata only.
 
@@ -955,7 +955,7 @@ Three jobs keep the recording pipeline honest. All three run on the Netlify tick
 
 `getStreamVideoClient` (`lib/stream-client.ts`) sets a 15-second request timeout. The node SDK's default is 3 seconds, which aborted recording start and stop, call creation and call end under ordinary Stream latency. Fifteen seconds stays well inside the roughly 26-second function ceiling measured on Netlify, leaving room for the route's own database work.
 
-### Subscription drift is checked, not assumed
+### Mentorship drift is checked, not assumed
 
 The ticker job `stream-control-plane-drift` (`lib/stream/control-plane-drift.ts`, daily at 01:15 UTC) compares the live hooks with `HANDLED_EVENT_TYPES` and the contract in `lib/stream/control-plane-contract.ts`: there must be one hook per product (`video` and `chat`, from `desiredEventTypesByProduct`), each enabled, pointing at `<NEXT_PUBLIC_APP_URL>/api/stream/webhooks`, and carrying exactly that product's handled events. A handled event that no hook can carry is reported as `webhook:unplaceable:<product>:<event>`. It is read-only and reports one Sentry message per run. It takes a fail-open `withCronLock` lease, so every run also writes a `SystemJobExecution` row; a run that finds drift is recorded as an `attention` outcome (a `COMPLETED` row), and `/api/health/jobs` holds the job to a paging freshness budget, so a drift check that stops running turns the probe to 503. `scripts/stream/ensure-webhook-subscription.ts` is the operator tool: no flags to diff, `--check` to exit 2 on drift, `--apply` to write, which also creates a missing product hook when `NEXT_PUBLIC_APP_URL` names the public https URL an existing hook already delivers to.
 
@@ -1009,5 +1009,5 @@ The ticker job `stream-control-plane-drift` (`lib/stream/control-plane-drift.ts`
 - **Clearing the REC flag before Stream confirmed the stop, and re-arming it on a failure**: the stop route claimed `isRecording: false` first, and `handleRecordingStarted` re-armed the flag. Superseded by `stopRecordingNow` and the claim-first start.
 - **Unconditional REC-flag clears**: `handleRecordingStopped`, `handleRecordingReady` and `handleRecordingFailed` cleared `isRecording` with a plain update, so a late event for an earlier segment or a rotated call cleared a live segment's flag. Superseded by `recordRecordingStopped`. The start and stop routes' unconditional reverts were replaced by CAS reverts on their own writes.
 - **`getCallRecordingsFromStream` returning `null` for every error**: A 404 for a call Stream no longer holds read the same as an outage, and each failure reported to Sentry. Superseded by the `listed` / `call-not-found` / `unavailable` result.
-- **An unbounded user sync**: `syncRecordingsForConsultant` and `syncRecordingsForConsultee` read every meeting the user ever had and listed each one sequentially. Superseded by the 30-day, 25-meeting page.
+- **An unbounded user sync**: `syncRecordingsForExpert` and `syncRecordingsForLearner` read every meeting the user ever had and listed each one sequentially. Superseded by the 30-day, 25-meeting page.
 - **Retrying a ready event for an unknown meeting for 168 hours**: Superseded by the `permanent:` dead-letter.

@@ -21,7 +21,7 @@ function fitOrHash(channelId: string, hashInput: string): string {
 }
 
 /**
- * Deterministic Stream channel id for a consultant–consultee DM.
+ * Deterministic Stream channel id for an expert–learner DM.
  *
  * A DM used to be keyed on the pair alone, which made the channel the
  * RELATIONSHIP rather than the booking: the same two people had one thread no
@@ -106,7 +106,7 @@ export function getDmChannelId(
  *
  * This lived privately in event-channel.action.ts while eight sites hand-rolled
  * the same `??` chain (#1134 P0-8). The chain was identical everywhere; what
- * diverged was the SELECTION over a subscription's many appointments (#1304).
+ * diverged was the SELECTION over a mentorship's many appointments.
  * #1554 closed that structurally: a booking is ONE `Appointment`, so there is
  * exactly one row to read and nothing left to order or filter.
  */

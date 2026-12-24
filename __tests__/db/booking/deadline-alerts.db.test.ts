@@ -56,15 +56,15 @@ import {
 import {
   expireStaleRequests,
   requestExpiringDedupeKey,
-  subscriptionNudgeDedupeKey,
+  mentorshipNudgeDedupeKey,
 } from "../../../scripts/appointments/expire-stale-requests";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 
 /** A submitted request `hoursAgo` old, waiting on `host`. */
@@ -81,11 +81,11 @@ async function seedRequest(hoursAgo: number, muted = false) {
       },
     });
   }
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const seeded = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt: futureAt(5, 6), endsAt: futureAt(5, 7) },
     {
       status: "PENDING",
@@ -154,8 +154,8 @@ describe("request about to lapse", () => {
 describe("paid plan still unplaced at hour 36", () => {
   it("names the time the buyer is refunded", async () => {
     const host = await seedHost();
-    const subscriber = await seedConsultee();
-    const sub = await seedPaidSubscription(host, subscriber, futureAt(3, 6));
+    const subscriber = await seedLearner();
+    const sub = await seedPaidMentorship(host, subscriber, futureAt(3, 6));
     const paidAt = new Date(Date.now() - 37 * HOUR_MS);
     await prisma.payment.updateMany({
       where: { appointmentId: sub.appointmentId },
@@ -170,7 +170,7 @@ describe("paid plan still unplaced at hour 36", () => {
           NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
           [host.userId],
           {},
-          subscriptionNudgeDedupeKey(sub.mentorshipId, 36),
+          mentorshipNudgeDedupeKey(sub.mentorshipId, 36),
         ),
       },
       select: { payload: true },
@@ -187,8 +187,8 @@ describe("overlapping sweeps", () => {
     const due = await seedRequest(43);
     const args = {
       consultationId: due.consultationId,
-      consultantUserId: due.host.userId,
-      consulteeName: "Learner",
+      expertUserId: due.host.userId,
+      learnerName: "Learner",
       planTitle: "Plan",
       expiresAt: new Date(Date.now() + 5 * HOUR_MS),
       reviewUrl: "/requests",

@@ -30,7 +30,7 @@ This is the opposite of a platform code, whose base stays the list price. The tw
 
 ### The data
 
-- **A coupon model that names its owner.** It extends or sits beside `DiscountCode` with an owner (the expert's `ConsultantProfile` or a host `Organization`), the plans it covers, a percentage ceiling, a validity window and a use limit. It is created by the owner of the plan, not by SQL.
+- **A coupon model that names its owner.** It extends or sits beside `DiscountCode` with an owner (the expert's `ExpertProfile` or a host `Organization`), the plans it covers, a percentage ceiling, a validity window and a use limit. It is created by the owner of the plan, not by SQL.
 - **A `DiscountCodeUse` row per use.** One row per redemption, written in the payment transaction, replaces the bare `currentUses` counter as the audit trail and as the source for the counter. A row is voided, not deleted, when a pending payment ends unpaid (the job `returnDiscountUse()` does today for the counter).
 - **A per-buyer limit.** A partial unique index on the coupon and the buyer over live uses only (a `WHERE` on the non-voided state, kept in `prisma/sql/` as a sidecar), enforced by the database rather than by a read in application code. Two concurrent checkouts cannot both succeed, and a use voided when its payment ends unpaid frees the slot while its audit row stays.
 

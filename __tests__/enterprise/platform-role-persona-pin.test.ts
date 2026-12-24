@@ -4,7 +4,7 @@
 
 /**
  * A persona is a profile row (`personasOf()` in lib/auth/personas.ts), never a
- * platform-role value: no code compares a user's role with CONSULTANT or
+ * platform-role value: no code compares a user's role with EXPERT or
  * LEARNER. The check walks the TypeScript syntax tree, so a destructured
  * `role`, `user["role"]` and a comparison split over lines are all seen.
  * A membership's side is its `persona`, never its organisation role: a
@@ -43,7 +43,7 @@ const ROLE_VARIABLES = new Set([
   "platformRole",
   "viewerRole",
 ]);
-const PERSONA_WORDS = new Set(["CONSULTANT", "LEARNER"]);
+const PERSONA_WORDS = new Set(["EXPERT", "LEARNER"]);
 /** Receivers whose `.role` is an organisation role. */
 const MEMBERSHIP_RECEIVERS = new Set(["membership", "member", "m", "current"]);
 const MEMBERSHIP_PERSONA_WORDS = new Set(["EXPERT", "LEARNER"]);
@@ -300,21 +300,21 @@ for (const root of ROOTS) {
 
 describe("no code reads a persona from the platform role", () => {
   it.each([
-    ['if (session.user.role === "CONSULTANT") {}'],
+    ['if (session.user.role === "EXPERT") {}'],
     ["const ok = user?.role !== PlatformRole.LEARNER;"],
     ['const a = "LEARNER" === viewer.role;'],
-    ['const isExpert = appRole === "CONSULTANT";'],
-    ['["consultant", "staff"].includes(session.user.role.toLowerCase());'],
-    ['switch (user.role) { case "CONSULTANT": break; }'],
+    ['const isExpert = appRole === "EXPERT";'],
+    ['["expert", "staff"].includes(session.user.role.toLowerCase());'],
+    ['switch (user.role) { case "EXPERT": break; }'],
     // A destructured role.
     [
-      'const { role, expertProfileId } = session.user;\nif (role === "CONSULTANT" && expertProfileId) {}',
+      'const { role, expertProfileId } = session.user;\nif (role === "EXPERT" && expertProfileId) {}',
     ],
     ['const { role: platform } = user;\nconst b = platform !== "LEARNER";'],
     // An element access.
     ['if (user["role"] === "LEARNER") {}'],
     // A comparison split over lines.
-    ['if (\n  session?.user?.role ===\n    "CONSULTANT"\n) {}'],
+    ['if (\n  session?.user?.role ===\n    "EXPERT"\n) {}'],
     // A membership's side read from its organisation role.
     ['if (membership.role !== "LEARNER") {}'],
     ['const e = m.role === "EXPERT";'],
@@ -324,9 +324,9 @@ describe("no code reads a persona from the platform role", () => {
 
   it.each([
     ['if (p.role === "LEARNER") {}'],
-    ['const a = open.initiatorRole === "CONSULTANT";'],
+    ['const a = open.initiatorRole === "EXPERT";'],
     ['if (membership.persona !== "LEARNER") {}'],
-    ['// session.user.role === "CONSULTANT" used to be here'],
+    ['// session.user.role === "EXPERT" used to be here'],
     // A bare `role` that no user was destructured into (an org role).
     ['function f(role: string) { return role === "LEARNER"; }'],
   ])("ignores %j", (source) => {
@@ -335,7 +335,7 @@ describe("no code reads a persona from the platform role", () => {
 
   it("names the enclosing function, so an exception can be one function", () => {
     const source =
-      'export function isFullyOnboarded(user: U) {\n  return user.role === "CONSULTANT";\n}';
+      'export function isFullyOnboarded(user: U) {\n  return user.role === "EXPERT";\n}';
     expect(personaReads(source)).toEqual([{ fn: "isFullyOnboarded", line: 2 }]);
   });
 

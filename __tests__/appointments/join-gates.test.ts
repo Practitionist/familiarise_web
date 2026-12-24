@@ -6,10 +6,10 @@
  * #1270 — the join window was well covered (see session-join.test.ts) but the
  * two gates AROUND it were not, and both leaked.
  *
- * The consultant surfaces asked only "is a slot inside its window?", never "is
- * this booking confirmed?", so a consultant could open the video room for a
+ * The expert surfaces asked only "is a slot inside its window?", never "is
+ * this booking confirmed?", so an expert could open the video room for a
  * booking still at APPROVED_PENDING_PAYMENT — nobody has paid — or one already
- * COMPLETED, whose recording is sealed. The consultee adapter had required a
+ * COMPLETED, whose recording is sealed. The learner adapter had required a
  * confirmed status since it was written; the two sides simply disagreed.
  *
  * `SessionTimeline` had the mirror-image hole. Its joinable branch compared the
@@ -27,8 +27,8 @@ import fs from "fs";
 import path from "path";
 
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getJoinableOccurrence,
   getOccurrenceVMJoinState,
   isOccurrenceOver,
@@ -56,10 +56,10 @@ const oneHour = (): JoinableOccurrence[] => [
 ];
 
 /** The whole gate, as every join surface now composes it. */
-const consultantMayJoin = (status: string, now: Date) =>
+const expertMayJoin = (status: string, now: Date) =>
   isConfirmedStatus(status) &&
   getJoinableOccurrence(oneHour(), {
-    joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
+    joinWindowMs: EXPERT_JOIN_WINDOW_MS,
     now,
   }) !== null;
 
@@ -78,54 +78,54 @@ function session(extra: Partial<OccurrenceVM> = {}): OccurrenceVM {
   };
 }
 
-describe("#1270 — a consultant needs a CONFIRMED booking, not just an open window", () => {
+describe("#1270 — an expert needs a CONFIRMED booking, not just an open window", () => {
   // Mid-session, so the window is unambiguously open for every case below and
   // the status is the only thing deciding the answer.
   const live = at("10:20");
 
   it("lets a scheduled booking through", () => {
-    expect(consultantMayJoin("SCHEDULED", live)).toBe(true);
+    expect(expertMayJoin("SCHEDULED", live)).toBe(true);
     // Approved is confirmed for join purposes: the money is in and the
-    // consultee holds the time.
-    expect(consultantMayJoin("APPROVED", live)).toBe(true);
+    // learner holds the time.
+    expect(expertMayJoin("APPROVED", live)).toBe(true);
   });
 
   it("refuses a booking still awaiting payment", () => {
     // The exact leak: the slot is allocated and the clock says "now", but the
-    // consultee has not paid, so there is nothing to deliver yet.
-    expect(consultantMayJoin("APPROVED_PENDING_PAYMENT", live)).toBe(false);
+    // learner has not paid, so there is nothing to deliver yet.
+    expect(expertMayJoin("APPROVED_PENDING_PAYMENT", live)).toBe(false);
     // The trial spelling of the same state.
-    expect(consultantMayJoin("AWAITING_PAYMENT", live)).toBe(false);
+    expect(expertMayJoin("AWAITING_PAYMENT", live)).toBe(false);
   });
 
   it("refuses a terminal booking whose slot time has not passed", () => {
     // COMPLETED with a live window happens after an early wrap-up: the session
     // was closed out but its half-hour rows still run to 11:00.
-    expect(consultantMayJoin("COMPLETED", live)).toBe(false);
-    expect(consultantMayJoin("CANCELLED", live)).toBe(false);
-    expect(consultantMayJoin("REJECTED", live)).toBe(false);
-    expect(consultantMayJoin("EXPIRED", live)).toBe(false);
+    expect(expertMayJoin("COMPLETED", live)).toBe(false);
+    expect(expertMayJoin("CANCELLED", live)).toBe(false);
+    expect(expertMayJoin("REJECTED", live)).toBe(false);
+    expect(expertMayJoin("EXPIRED", live)).toBe(false);
     // A converted trial: terminal-positive, so equally not joinable.
-    expect(consultantMayJoin("CONVERTED", live)).toBe(false);
+    expect(expertMayJoin("CONVERTED", live)).toBe(false);
   });
 
   it("still refuses a confirmed booking outside its window", () => {
     // The status check ADDS to the window check; it does not replace it.
-    expect(consultantMayJoin("SCHEDULED", at("09:00"))).toBe(false);
-    expect(consultantMayJoin("SCHEDULED", at("11:30"))).toBe(false);
+    expect(expertMayJoin("SCHEDULED", at("09:00"))).toBe(false);
+    expect(expertMayJoin("SCHEDULED", at("11:30"))).toBe(false);
   });
 
   it("opens both host and learner windows 15 minutes out", () => {
-    expect(consultantMayJoin("SCHEDULED", at("09:47"))).toBe(true);
+    expect(expertMayJoin("SCHEDULED", at("09:47"))).toBe(true);
     expect(
       getJoinableOccurrence(oneHour(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("09:47"),
       })?.id,
     ).toBe("A");
     expect(
       getJoinableOccurrence(oneHour(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("09:44"),
       }),
     ).toBeNull();
@@ -136,7 +136,7 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
   it("is joinable mid-session while the call is still open", () => {
     expect(
       getOccurrenceVMJoinState(session(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("10:20"),
       }),
     ).toBe("joinable");
@@ -150,7 +150,7 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
     for (const now of ["10:11", "10:25", "10:45", "10:59"]) {
       expect(
         getOccurrenceVMJoinState(ended, {
-          joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+          joinWindowMs: LEARNER_JOIN_WINDOW_MS,
           now: at(now),
         }),
       ).toBe("ended");
@@ -182,13 +182,13 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
   it("counts down before the window opens and ends after the session", () => {
     expect(
       getOccurrenceVMJoinState(session(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("09:00"),
       }),
     ).toBe("countdown");
     expect(
       getOccurrenceVMJoinState(session(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("11:30"),
       }),
     ).toBe("ended");
@@ -202,7 +202,7 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
     ]) {
       expect(
         getOccurrenceVMJoinState(session(extra), {
-          joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+          joinWindowMs: LEARNER_JOIN_WINDOW_MS,
           now: at("10:20"),
         }),
       ).toBe("disabled");
@@ -214,13 +214,13 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
 
     expect(
       getOccurrenceVMJoinState(open, {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("10:45"),
       }),
     ).toBe("joinable");
     expect(
       getOccurrenceVMJoinState(open, {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("11:01"),
       }),
     ).toBe("ended");
@@ -228,30 +228,30 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
 });
 
 describe("#1270 — the surfaces are wired to those predicates", () => {
-  const consultantAdapter = read(
-    "app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter.tsx",
+  const expertAdapter = read(
+    "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
   );
-  const consultantHome = read(
-    "app/dashboard/consultant/[consultantId]/(features)/home/HomeTab.tsx",
+  const expertHome = read(
+    "app/dashboard/expert/[expertId]/(features)/home/HomeTab.tsx",
   );
   const timeline = read("components/appointments/SessionTimeline.tsx");
 
-  it("gates the consultant adapter's Join on a confirmed status", () => {
+  it("gates the expert adapter's Join on a confirmed status", () => {
     // The bucket test this replaced only excluded the terminal-NEGATIVE
     // states, so it let a pending-payment or completed booking through.
-    expect(consultantAdapter).toMatch(
+    expect(expertAdapter).toMatch(
       /canJoinNow[\s\S]*?isConfirmedStatus\(vm\.status\)/,
     );
-    expect(consultantAdapter).toMatch(/if \(canJoinNow\(vm\)\) \{/);
+    expect(expertAdapter).toMatch(/if \(canJoinNow\(vm\)\) \{/);
   });
 
-  it("gates the consultant home row on the same status", () => {
-    expect(consultantHome).toContain("isConfirmedStatus(");
-    expect(consultantHome).toContain("getAppointmentLifecycleStatus(");
+  it("gates the expert home row on the same status", () => {
+    expect(expertHome).toContain("isConfirmedStatus(");
+    expect(expertHome).toContain("getAppointmentLifecycleStatus(");
   });
 
   it("keeps every dev backdoor on one flag and additive to the gate", () => {
-    for (const src of [consultantAdapter, consultantHome]) {
+    for (const src of [expertAdapter, expertHome]) {
       expect(src).toContain(
         'process.env.NEXT_PUBLIC_ENABLE_DEV_TOOLS === "true"',
       );
@@ -259,9 +259,9 @@ describe("#1270 — the surfaces are wired to those predicates", () => {
     }
     // The dev arm renders where the real Join does not; it never re-labels or
     // un-disables the real one.
-    expect(consultantHome).toContain("isDev && !isJoinable");
-    expect(consultantHome).not.toContain("isDev ? false : !isJoinable");
-    expect(consultantAdapter).toContain(
+    expect(expertHome).toContain("isDev && !isJoinable");
+    expect(expertHome).not.toContain("isDev ? false : !isJoinable");
+    expect(expertAdapter).toContain(
       "isDev && hasSlotRows(vm) && !canJoinNow(vm)",
     );
   });
@@ -282,11 +282,11 @@ describe("#1270 — the surfaces are wired to those predicates", () => {
 
 describe("#1270 — there is one join window per role, imported everywhere", () => {
   const surfaces = [
-    "app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab.tsx",
+    "app/dashboard/learner/[learnerId]/(features)/home/HomeTab.tsx",
     "components/planner/components/EventManagementDashboard.tsx",
     "components/appointments/SessionTimeline.tsx",
-    "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
-    "app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter.tsx",
+    "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
+    "app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter.tsx",
     "lib/data/org-member-program.ts",
     "lib/data/org-member-arrangement.ts",
   ];
@@ -294,28 +294,28 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
   it("declares the window nowhere but lib/appointments/occurrences.ts", () => {
     for (const rel of surfaces) {
       const src = read(rel);
-      expect(src).toMatch(/(CONSULTEE|CONSULTANT)_JOIN_WINDOW_MS/);
+      expect(src).toMatch(/(LEARNER|EXPERT)_JOIN_WINDOW_MS/);
       // Every local re-declaration this replaced was one of these literals.
       expect(src).not.toMatch(/=\s*1[05]\s*\*\s*60\s*\*\s*1000/);
     }
   });
 
   it("gives hosts and learners a unified 15-minute join window", () => {
-    expect(CONSULTANT_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
-    expect(CONSULTEE_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
+    expect(EXPERT_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
+    expect(LEARNER_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
     // The planner is a host surface and used to hold its own 10-minute copy.
     expect(
       read("components/planner/components/EventManagementDashboard.tsx"),
-    ).toContain("CONSULTANT_JOIN_WINDOW_MS");
+    ).toContain("EXPERT_JOIN_WINDOW_MS");
   });
 });
 
-describe("#1270 — the consultee adapter joins through the shared hook", () => {
+describe("#1270 — the learner adapter joins through the shared hook", () => {
   const adapter = read(
-    "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+    "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
   );
   const eventActions = read(
-    "components/appointments/consultee/useEventActions.tsx",
+    "components/appointments/learner/useEventActions.tsx",
   );
 
   it("awaits the video client instead of reading it synchronously", () => {
@@ -331,7 +331,7 @@ describe("#1270 — the consultee adapter joins through the shared hook", () => 
     expect(adapter).toContain("if (!navigating) setJoiningId(null)");
   });
 
-  it("drops the dead consultee join handler and its static SDK import", () => {
+  it("drops the dead learner join handler and its static SDK import", () => {
     // Zero callers, and the `@/lib/meeting` import it needed dragged the
     // Stream video SDK into every bundle that touched this hook (#248).
     expect(eventActions).not.toContain("handleJoinSession");

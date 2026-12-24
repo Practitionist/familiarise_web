@@ -46,7 +46,7 @@ vi.mock("../../lib/email", () => ({
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
   PAY_LINK_LAPSED_REASON: "lapsed",
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 const mockLapse = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/booking/lapse-approved-request", () => ({

@@ -12,12 +12,12 @@ vi.mock("@/lib/scheduling/allocationService", () => ({
 vi.mock("@/components/ui/use-toast", () => ({ toast: vi.fn() }));
 
 import { MobileAutoSchedule } from "@/components/scheduling/MobileAutoSchedule";
-import type { SubscriptionEntitlement } from "@/lib/booking/entitlement";
+import type { MentorshipEntitlement } from "@/lib/booking/entitlement";
 
 const entitlement = (
   nextBatch: number,
-  change: Partial<SubscriptionEntitlement> = {},
-): SubscriptionEntitlement => ({
+  change: Partial<MentorshipEntitlement> = {},
+): MentorshipEntitlement => ({
   total: 6,
   completed: 0,
   scheduled: 0,
@@ -31,7 +31,7 @@ const entitlement = (
     nextBatch,
     windowStart: new Date("2026-12-26T18:30:00.000Z"),
     windowEnd: new Date("2027-01-02T18:30:00.000Z"),
-  } as SubscriptionEntitlement["cycle"],
+  } as MentorshipEntitlement["cycle"],
   ...change,
 });
 
@@ -39,9 +39,9 @@ const onDone = vi.fn();
 function show(change: Partial<Parameters<typeof MobileAutoSchedule>[0]> = {}) {
   render(
     <MobileAutoSchedule
-      eventType="subscription"
+      eventType="mentorship"
       eventId="sub-1"
-      consultantId="cp-1"
+      expertId="cp-1"
       zone="Asia/Kolkata"
       entitlement={entitlement(2)}
       topUp
@@ -120,7 +120,7 @@ it("offers the hours page, not a part, when nothing fits", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(
     screen.getByRole("link", { name: "Edit my hours" }).getAttribute("href"),
-  ).toBe("/dashboard/consultant/cp-1/availability");
+  ).toBe("/dashboard/expert/cp-1/availability");
 });
 
 it("never offers part of a released session's new time, which the server refuses", async () => {

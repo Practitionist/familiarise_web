@@ -109,7 +109,7 @@ describe.each(doors)("POST /api/verification/%s", (_door, call) => {
 });
 
 it("resubmit refuses an account with no expert profile, whatever its role", async () => {
-  caller("CONSULTANT", null);
+  caller("EXPERT", null);
   const res = await resubmit(request("resubmit", { notes: "Fixed" }));
   expect(res.status).toBe(403);
   expect(mockSubmit).not.toHaveBeenCalled();

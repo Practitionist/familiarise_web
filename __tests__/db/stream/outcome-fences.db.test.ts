@@ -1,7 +1,7 @@
 /**
  * The outcome written from a settled record on real Postgres: it is classified
  * with the room's end as it stands after the settle, an end that commits while
- * the write waits leaves the session for a fresh decision, and a consultant
+ * the write waits leaves the session for a fresh decision, and an expert
  * no-show settled late still reaches the detector, which proposes it.
  */
 import { beforeEach, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ import prisma from "../../../lib/prisma";
 import { decideSlotOutcome } from "../../../lib/booking/session-outcome-sweep";
 import { rereadSessionAttendance } from "../../../lib/backoffice/session-outcomes";
 import { recordMeetingEndedSynchronously } from "../../../lib/stream/session-handlers";
-import { detectConsultantNoShows } from "../../../scripts/appointments/detect-consultant-no-shows";
+import { detectExpertNoShows } from "../../../scripts/appointments/detect-expert-no-shows";
 import { ATTENDANCE_SETTLE_DELAY_MS } from "../../../lib/meetings/settle-attendance";
 import { fakeStream } from "./harness-stream";
 import { withAppointmentLock } from "../../../utils/appointmentlock";
@@ -217,9 +217,9 @@ it("a void that would land while a door holds the booking's lock waits: the door
   });
 });
 
-it("a consultant no-show whose record settles only at the six-hour fallback is left to the detector, which proposes it", async () => {
+it("an expert no-show whose record settles only at the six-hour fallback is left to the detector, which proposes it", async () => {
   const room = await seedPaidConsultation(7);
-  // The learner waited the hour; the consultant never came. No report was announced.
+  // The learner waited the hour; the expert never came. No report was announced.
   fakeStream.calls.set(room.streamCallId, {
     occurrenceId: room.occurrenceId,
     sessions: [
@@ -241,7 +241,7 @@ it("a consultant no-show whose record settles only at the six-hour fallback is l
   });
   expect(decision).toEqual({ kind: "deferred", reason: "no-show-detector" });
 
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   await expectProposed(room);
 });
 
@@ -277,7 +277,7 @@ it("a host's deliberate end that commits while the outcome write waits on the se
   ).toEqual({ completionStatus: "SCHEDULED", outcome: null });
 });
 
-it("a learner's announced device check never settles a consultant no-show early; at the six-hour fallback the detector proposes it", async () => {
+it("a learner's announced device check never settles an expert no-show early; at the six-hour fallback the detector proposes it", async () => {
   const room = await seedPaidConsultation(7);
   // A: the learner's device check before the start, announced. B: the hour the learner waited, not yet in stats.
   const sessionB = {
@@ -317,7 +317,7 @@ it("a learner's announced device check never settles a consultant no-show early;
     }),
   ).toEqual({ kind: "deferred", reason: "no-show-detector" });
 
-  await detectConsultantNoShows();
+  await detectExpertNoShows();
   await expectProposed(room);
 });
 

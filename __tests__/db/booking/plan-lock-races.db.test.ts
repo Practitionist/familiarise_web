@@ -35,10 +35,10 @@ import {
 import { publishEveryHour } from "./harness-host";
 import { currentTeam, lockPlanRow } from "../../../lib/collaborators/team";
 
-const invite = (planId: string, consultantProfileId: string) =>
+const invite = (planId: string, expertProfileId: string) =>
   prisma.collaborator.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role: "GUEST_SPEAKER",

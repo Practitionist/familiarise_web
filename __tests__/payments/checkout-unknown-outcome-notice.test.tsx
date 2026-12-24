@@ -126,7 +126,7 @@ beforeEach(() => {
   shown.length = 0;
 });
 
-it("class, webinar and subscription checkouts read an edge 504 as still confirming", async () => {
+it("class, webinar and mentorship checkouts read an edge 504 as still confirming", async () => {
   const error = await pressPay([edgeGatewayTimeout]);
   expect(error.outcome).toBe("unknown");
   createRazorpayCheckoutHandlers(toast).onPaymentError(error);

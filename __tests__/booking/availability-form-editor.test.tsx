@@ -36,9 +36,9 @@ vi.mock("@/components/ui/use-toast", () => ({
   }),
 }));
 
-import { AvailabilityForm } from "../../app/dashboard/consultant/[consultantId]/(features)/availability/AvailabilityForm";
-import type { TConsultantProfile } from "@/types/consultant";
-import { consultantSettingsSaveSchema } from "@/schemas/consultant-settings";
+import { AvailabilityForm } from "../../app/dashboard/expert/[expertId]/(features)/availability/AvailabilityForm";
+import type { TExpertProfile } from "@/types/expert";
+import { expertSettingsSaveSchema } from "@/schemas/expert-settings";
 import {
   addSlot,
   chooseScheduleType,
@@ -53,7 +53,7 @@ import {
   jsonResponse,
   ownerRead,
   ownerReadCustom,
-} from "../fixtures/consultant-owner-read";
+} from "../fixtures/expert-owner-read";
 
 const DIGEST = "a".repeat(64);
 /** Tuesday 10:00 to 12:00, kept in Asia/Kolkata. */
@@ -67,7 +67,7 @@ const customProfile = ownerReadCustom(DIGEST, [CUSTOM_WINDOW]);
 
 let saves: unknown[] = [];
 /** What the owner read answers after a save. */
-let reloaded: TConsultantProfile = weeklyProfile;
+let reloaded: TExpertProfile = weeklyProfile;
 const alerts = () =>
   screen.queryAllByRole("alert").map((alert) => alert.textContent);
 
@@ -94,10 +94,10 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
-async function renderPage(profile: TConsultantProfile) {
+async function renderPage(profile: TExpertProfile) {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
-      <AvailabilityForm consultant={profile} />
+      <AvailabilityForm expert={profile} />
     </QueryClientProvider>,
   );
   // The schedule-switch check answers.
@@ -111,7 +111,7 @@ async function savedHours() {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   });
   expect(saves).toHaveLength(1);
-  return consultantSettingsSaveSchema.parse(saves[0]).availability;
+  return expertSettingsSaveSchema.parse(saves[0]).availability;
 }
 
 describe("weekly hours on the Availability page", () => {
@@ -329,7 +329,7 @@ describe("custom dates on the Availability page, on a device outside the account
 
 describe("dates typed while the weekly hours are kept in an older zone", () => {
   // Weekly rows kept in New York, account in Kolkata. Only the rows' zone matters to the editor.
-  const keptInNewYork: TConsultantProfile = {
+  const keptInNewYork: TExpertProfile = {
     ...weeklyProfile,
     availabilityWindowsWeekly: weeklyProfile.availabilityWindowsWeekly.map(
       (row) => ({ ...row, timezone: "America/New_York" }),

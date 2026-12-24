@@ -129,7 +129,7 @@ vi.mock("../../lib/prisma", () => {
 });
 
 import {
-  getConsultantDigitalProducts,
+  getExpertDigitalProducts,
   getOrganizationDigitalProducts,
   getPublicDigitalProductBySlug,
   listPublicDigitalProducts,
@@ -198,7 +198,7 @@ it("lists it on the organisation's page and never on an expert's", async () => {
       }),
     }),
   );
-  await getConsultantDigitalProducts("cp_1");
+  await getExpertDigitalProducts("cp_1");
   expect(findMany).toHaveBeenLastCalledWith(
     expect.objectContaining({
       where: expect.objectContaining({ expertProfileId: "cp_1" }),

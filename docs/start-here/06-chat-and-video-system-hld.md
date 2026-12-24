@@ -115,7 +115,7 @@ stateDiagram-v2
   Concluded --> [*]
 ```
 
-Each end reason carries a policy, which is the table the code reads. A deliberate end (`call_ended`, `maintenance`, `org_deactivated`, `org_deleted`) can never be overwritten by a later webhook. The host may reopen after `call_ended`, `maintenance` or `stream_ended`. After `session_timeout` or `ended_early` the room is simply rejoinable, so a participant's next join rebuilds it. `maintenance` counts as a platform outage for money and `call_ended` as a host's own close; every other reason counts as neither. The enforcers are `END_REASON_POLICY`, `recordedEndHolds` and `endAllowsHostReopen`. The join window is `[startsAt - 15 minutes, roomEndsAt + 30 minutes]` (`CONSULTEE_JOIN_WINDOW_MS`, `CONSULTANT_JOIN_WINDOW_MS`, `REJOIN_GRACE_MS` in `lib/appointments/occurrences.ts`), and the room end is `endsAt + extendedSeconds`.
+Each end reason carries a policy, which is the table the code reads. A deliberate end (`call_ended`, `maintenance`, `org_deactivated`, `org_deleted`) can never be overwritten by a later webhook. The host may reopen after `call_ended`, `maintenance` or `stream_ended`. After `session_timeout` or `ended_early` the room is simply rejoinable, so a participant's next join rebuilds it. `maintenance` counts as a platform outage for money and `call_ended` as a host's own close; every other reason counts as neither. The enforcers are `END_REASON_POLICY`, `recordedEndHolds` and `endAllowsHostReopen`. The join window is `[startsAt - 15 minutes, roomEndsAt + 30 minutes]` (`LEARNER_JOIN_WINDOW_MS`, `EXPERT_JOIN_WINDOW_MS`, `REJOIN_GRACE_MS` in `lib/appointments/occurrences.ts`), and the room end is `endsAt + extendedSeconds`.
 
 ### 4.2 Recording
 
@@ -337,7 +337,7 @@ must still be verified on the published deployment.
 | `drain-vendor-revocations`                                        | Every 30 minutes         | Revocation retry queue                     |
 | `reconcile-chat-channels`                                         | Every 90 minutes         | Inline on the ticker; 30 rows a run        |
 | `stream-control-plane-drift`                                      | 01:15 daily              | Read-only HTTP check                       |
-| `auto-complete-appointments`, `detect-consultant-no-shows`        | Every 30 minutes         | Outcome sweeps                             |
+| `auto-complete-appointments`, `detect-expert-no-shows`            | Every 30 minutes         | Outcome sweeps                             |
 | `transfer-recordings`                                             | :00/:15/:30/:45          | Recording background worker; one copy      |
 | `reconcile-orphaned-sessions` (`reconcile-sessions` cleanup slug) | :10/:40                  | At most five rooms; rotating ID checkpoint |
 | `expire-recordings`                                               | 00:05, 01:05, 02:05      | Lifecycle background worker                |
@@ -378,7 +378,7 @@ configuration change proves a real source was copied or authorizes fixture copie
 
 ## 11. Worked example: one 60-minute session with an extension and a recording
 
-**Cast.** Grace Anderson (independent consultant) hosts a one-hour consultation for Charlotte Brown (independent consultee), both from the seeded cohort in `prisma/seedFiles/1a-create-users.ts`. The price is illustrative: ₹2,000 plus ₹360 GST, so Charlotte paid ₹2,360 (236,000 paise). The booked slot is Tuesday 3 November 2026, 16:00 to 17:00 IST (10:30 to 11:30 UTC).
+**Cast.** Grace Anderson (independent expert) hosts a one-hour consultation for Charlotte Brown (independent learner), both from the seeded cohort in `prisma/seedFiles/1a-create-users.ts`. The price is illustrative: ₹2,000 plus ₹360 GST, so Charlotte paid ₹2,360 (236,000 paise). The booked slot is Tuesday 3 November 2026, 16:00 to 17:00 IST (10:30 to 11:30 UTC).
 
 | Time (IST)                                                                   | What happens                                                                                                                                                                                       | State afterwards                                                                                                                                                                       |
 | :--------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

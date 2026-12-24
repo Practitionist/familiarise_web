@@ -84,7 +84,7 @@ function cell(
 
 function calendarData(cells: ServerCell[], eventSlotsFailed = false) {
   return {
-    consultantDetails: { id: "c1", name: "Ada", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Ada", timezone: "Asia/Kolkata" },
     serverCells: new Map(cells.map((c) => [c.startMs, c])),
     cellsWindow: {
       startMs: T - 4 * 24 * 60 * 60 * 1000,
@@ -95,7 +95,7 @@ function calendarData(cells: ServerCell[], eventSlotsFailed = false) {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
@@ -118,7 +118,7 @@ const slot = (startMs: number): CalendarInterval => ({
 function renderCalendar(onPainted: (keys: ReadonlySet<SlotStatusKey>) => void) {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
+      expertId="c1"
       eventType="consultation"
       durationInHours={1}
       mode="select"
@@ -154,7 +154,7 @@ describe("a picked time that a poll shows taken", () => {
     act(() => {
       view.rerender(
         <UnifiedCalendar
-          consultantId="c1"
+          expertId="c1"
           eventType="consultation"
           durationInHours={1}
           mode="select"

@@ -1,5 +1,5 @@
 /**
- * Digital product ownership on real Postgres: exactly one of consultant or
+ * Digital product ownership on real Postgres: exactly one of expert or
  * organisation owns a product (digital_product_single_owner), and only an
  * organisation's product may be other than PUBLIC (digital_product_org_visibility).
  */
@@ -31,7 +31,7 @@ function seedOrg() {
 }
 
 describe("digital_product_single_owner", () => {
-  it("takes a consultant or an organisation as the one owner", async () => {
+  it("takes an expert or an organisation as the one owner", async () => {
     const host = await seedHost();
     const org = await seedOrg();
     await expect(

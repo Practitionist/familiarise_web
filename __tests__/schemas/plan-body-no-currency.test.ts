@@ -14,7 +14,7 @@ vi.mock("../../utils/contentValidation", () => ({
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import {
@@ -24,7 +24,7 @@ import {
 
 const plans = {
   consultation: ConsultationPlanSchema,
-  mentorship: SubscriptionPlanSchema,
+  mentorship: MentorshipPlanSchema,
   webinar: WebinarPlanSchema,
   class: ClassPlanSchema,
 };

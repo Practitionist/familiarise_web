@@ -2,8 +2,8 @@
 //
 // This is not optional housekeeping. A preview or branch-deploy target writes to
 // familiarise-dev, which other people use, so every row it leaves is a real
-// appointment on a real consultant's calendar, a real seat on a real event, and
-// — because a mock purchase commits as SUCCEEDED and creates ConsultantEarnings
+// appointment on a real expert's calendar, a real seat on a real event, and
+// — because a mock purchase commits as SUCCEEDED and creates ExpertEarnings
 // in the same request — a real earnings line. The run is not finished until this
 // script has.
 //
@@ -23,7 +23,7 @@
 //   3. (optional) Cancel PENDING gateway holds.
 //      Only relevant against a production build, where `isMockPayment` is
 //      ignored and checkout leaves a real pending payment. Needs
-//      CONSULTEE_PROFILE_IDS. Skipping it is safe: those holds carry a
+//      LEARNER_PROFILE_IDS. Skipping it is safe: those holds carry a
 //      thirty-minute `expiresAt` and the abandoned-payment sweep expires them.
 //
 // Pacing is deliberate. The event-mutation limiter is 10 per minute per user, so
@@ -35,7 +35,7 @@ import { sleep } from "k6";
 import { Counter } from "k6/metrics";
 import {
   CLEANUP_MAX_PER_USER,
-  CONSULTEE_PROFILE_IDS,
+  LEARNER_PROFILE_IDS,
   EVENT_ID,
   EVENT_TYPE,
 } from "./lib/config.js";
@@ -185,7 +185,7 @@ function releaseSeat(cookie, userId) {
 function cancelPendingHolds(cookie, learnerProfileId) {
   if (!learnerProfileId) return;
   const res = get(
-    `/api/dashboard/consultee/${learnerProfileId}/pending-payments`,
+    `/api/dashboard/learner/${learnerProfileId}/pending-payments`,
     { cookie, tag: "cleanup_pending_list" },
   );
   if (res.status !== 200) {
@@ -220,7 +220,7 @@ export default function (data) {
     );
     cancelAppointments(cookie, ids);
     releaseSeat(cookie, userId);
-    cancelPendingHolds(cookie, CONSULTEE_PROFILE_IDS[index]);
+    cancelPendingHolds(cookie, LEARNER_PROFILE_IDS[index]);
   });
 }
 

@@ -306,7 +306,7 @@ async function reconcileDisputesUnlocked(
                 newStatus,
                 gatewayDispute.amountDeductedPaise,
               )
-            : { consultantClawbackPage: null, deductionMismatch: null };
+            : { expertClawbackPage: null, deductionMismatch: null };
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -319,13 +319,13 @@ async function reconcileDisputesUnlocked(
     if (outcome.deductionMismatch && verdicts) {
       await verdicts.recordDeductionMismatch(outcome.deductionMismatch);
     }
-    const page = outcome.consultantClawbackPage;
+    const page = outcome.expertClawbackPage;
     if (page) {
       void recordSystemErrorSafe({
         organizationId: null,
         category: "PAYOUT",
-        summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) totalling ${page.amountPaise} paise on dispute ${page.disputeId} (adopted by reconcile-disputes)`,
-        err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
+        summary: `Chargeback clawback needed: ${page.earnings} PAID expert earning(s) totalling ${page.amountPaise} paise on dispute ${page.disputeId} (adopted by reconcile-disputes)`,
+        err: new Error("EXPERT_PAID_EARNING_CLAWBACK"),
         context: { ...page },
       });
     }

@@ -110,7 +110,7 @@ vi.mock("../../lib/auth-helpers", async () =>
     )
   ).routeAuthMock(() => ({
     id: "u-expert",
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   })),

@@ -561,7 +561,7 @@ function RecordingRetentionCard({
               {RECORDING_RETENTION_SCHEDULE.oneToOneDays} days after the session
             </li>
             <li>
-              Mentorships: {RECORDING_RETENTION_SCHEDULE.subscriptionDays} days
+              Mentorships: {RECORDING_RETENTION_SCHEDULE.mentorshipDays} days
               after the mentorship ends
             </li>
             <li>

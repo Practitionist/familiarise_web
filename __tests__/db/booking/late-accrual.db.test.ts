@@ -12,10 +12,10 @@ import { seedOrgWithExpert } from "../enterprise/harness-org";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 import { banLearner } from "./harness-ban";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
@@ -124,7 +124,7 @@ const SALES: Record<string, () => Promise<Sale>> = {
     const booking = await seedOneToOne(
       "consultation",
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "APPROVED",
@@ -135,9 +135,9 @@ const SALES: Record<string, () => Promise<Sale>> = {
     return sold(booking.payment!.id, "CONSULTATION");
   },
   "mentorship in cycles": async () => {
-    const { appointmentId } = await seedPaidSubscription(
+    const { appointmentId } = await seedPaidMentorship(
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       futureAt(2, 9),
     );
     const { id } = await prisma.payment.findFirstOrThrow({

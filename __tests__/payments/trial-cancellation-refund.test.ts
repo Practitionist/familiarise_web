@@ -14,8 +14,8 @@
  *  - the appointment is tombstoned, never deleted, and its slots go with it
  *  - a paid trial refunds through the shared policy engine
  *  - a free trial mints no refund at all
- *  - consultant-initiated cancellation uses the consultant tier, not the
- *    time-based one the consultee gets
+ *  - expert-initiated cancellation uses the expert tier, not the
+ *    time-based one the learner gets
  *  - a gateway failure leaves the cancellation standing rather than throwing
  */
 
@@ -129,13 +129,13 @@ async function settleTrial(args: {
   appointmentId: string | null;
   paymentId: string | null;
   initiatedByUserId: string;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
 }) {
   const quote = await quoteTrialRefund(args);
   const owed = trialRefundOwed({
     trialId: args.trialId,
     quote,
-    side: args.isConsultantInitiated ? "consultant" : "consultee",
+    side: args.isExpertInitiated ? "expert" : "learner",
   });
   return refundCancelledTrial({
     trialId: args.trialId,
@@ -225,7 +225,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockRefundPayment).toHaveBeenCalledWith(
@@ -251,7 +251,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result?.refundPct).toBe(100);
@@ -269,25 +269,25 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: null,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result).toBeNull();
     expect(mockRefundPayment).not.toHaveBeenCalled();
   });
 
-  it("gives the consultant tier when the consultant cancels, however late", async () => {
+  it("gives the expert tier when the expert cancels, however late", async () => {
     mockPaymentFindFirst.mockResolvedValue(paidTrial);
-    // One hour out — a consultee cancelling this late gets nothing back.
+    // One hour out — a learner cancelling this late gets nothing back.
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 
-    const consultee = await settleTrial({
+    const learner = await settleTrial({
       trialId: TRIAL_ID,
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     vi.clearAllMocks();
@@ -295,16 +295,16 @@ describe("refundCancelledTrial", () => {
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 
-    const consultant = await settleTrial({
+    const expert = await settleTrial({
       trialId: TRIAL_ID,
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
     });
 
     // The learner is not penalised for a decision that wasn't theirs.
-    expect(consultant!.refundPct).toBeGreaterThan(consultee!.refundPct);
+    expect(expert!.refundPct).toBeGreaterThan(learner!.refundPct);
   });
 
   it("clamps to what is still refundable", async () => {
@@ -324,7 +324,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: true,
+      isExpertInitiated: true,
     });
 
     expect(mockRefundPayment).toHaveBeenCalledWith(
@@ -344,7 +344,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(result?.failed).toBe(true);
@@ -365,7 +365,7 @@ describe("refundCancelledTrial", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: null,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockPaymentFindFirst).toHaveBeenCalledWith(

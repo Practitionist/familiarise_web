@@ -200,7 +200,7 @@ const CLOSES: Record<string, (p: SeededPlan) => Promise<unknown>> = {
   "the expert's cancel": async (p) => {
     sessionUser.current = {
       id: p.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: p.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",

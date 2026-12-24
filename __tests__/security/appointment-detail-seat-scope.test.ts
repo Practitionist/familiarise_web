@@ -115,7 +115,7 @@ function seedWebinar(organizationId: string | null = null) {
   );
 }
 
-async function readAs(id: string, role = "CONSULTANT") {
+async function readAs(id: string, role = "EXPERT") {
   mockSeatScopeAuth.mockResolvedValue({
     session: { user: { id, role, expertProfileId: PROFILES[id] } },
   });

@@ -3,7 +3,7 @@ import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { CancelConfirmationDialog } from "../../components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "../../components/appointments/learner/CancelConfirmationDialog";
 
 const QUOTE = {
   refundPct: 100,
@@ -29,7 +29,7 @@ function open(quote: unknown) {
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
         title="Intro call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Consultation"
         appointmentId="apt-1"
       />
@@ -59,7 +59,7 @@ it("names a trial awaiting payment as a held trial, never a request", () => {
         onConfirm={vi.fn()}
         onCancel={vi.fn()}
         title="Trial call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Trial"
         appointmentId="apt-2"
       />

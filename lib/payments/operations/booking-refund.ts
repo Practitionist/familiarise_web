@@ -7,7 +7,7 @@
  * cancellation died on UNKNOWN_GATEWAY in Phase 2 — before the cascade ran —
  * and the caller swallowed it as "refunded 0". Nothing was reversed: the org
  * wallet was never credited back, the invoice accrual never netted down, the
- * program engagement never returned to the cap, the consultant's earnings
+ * program engagement never returned to the cap, the expert's earnings
  * stayed payable and no ledger entry was written.
  *
  * `refundWholeEventPayments` already splits the two rails for class/webinar
@@ -24,8 +24,8 @@
  * fully covered by referral credits (`free_` intent, `Payment.amountPaise === 0`),
  * settles here: no gateway leg, and no card money to move — but not nothing.
  * The booking-time posting debited PLATFORM_PROMO for the credit funding and
- * credited the consultant/org payables, GST and the platform fee, and
- * ConsultantEarnings accrued on the gross, so cancellation mirrors that
+ * credited the expert/org payables, GST and the platform fee, and
+ * ExpertEarnings accrued on the gross, so cancellation mirrors that
  * journal in-ledger (payables debited, earnings netted, PLATFORM_PROMO back
  * to credit), reverses BookingUtilization (a defensive no-op for personal
  * bookings — credits are refused on org-funded checkouts), and restores the
@@ -74,7 +74,7 @@ import {
 } from "@/lib/booking/session-number-refunds";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -102,10 +102,10 @@ import {
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { applyReversal, clawBackCompletedOrgPayout } from "./reversal-engine";
 import {
-  accumulatePaidConsultantClawback,
-  applyPaidConsultantClawbacks,
-  type PendingConsultantClawback,
-} from "@/lib/payments/payouts/paid-consultant-clawback";
+  accumulatePaidExpertClawback,
+  applyPaidExpertClawbacks,
+  type PendingExpertClawback,
+} from "@/lib/payments/payouts/paid-expert-clawback";
 import {
   findDedupedRefund,
   isDedupeKeyConflict,
@@ -450,7 +450,7 @@ async function withDedupe(
  * There is no card money to move: `Payment.amountPaise` is 0 and the value lives in
  * the consumed `ReferralCreditUsage` rows. But the booking was not free — the
  * booking-time posting debited PLATFORM_PROMO and credited the payables, and
- * ConsultantEarnings accrued on the gross. So alongside the credit restoration
+ * ExpertEarnings accrued on the gross. So alongside the credit restoration
  * this runs the same in-ledger reversal the org rail gets, minus the gateway
  * phases. A zero-amount Refund row is minted so the cancellation leaves the
  * same audit shape as every other rail, and its existence doubles as the
@@ -651,7 +651,7 @@ async function refundFreeCreditPayment(
 }
 
 /**
- * #1771 K-5 — return N sessions of a credit-funded class seat or subscription.
+ * return N sessions of a credit-funded class seat or mentorship.
  * The credits rail restores whole or not at all, so an ops partial return is
  * its own door: N × the booking's credit unit (capped at what is still
  * consumed), a ₹0 Refund row under the caller's key, and the booking journal
@@ -693,12 +693,12 @@ export async function restoreSessionCredits(input: {
     (!payment.appointment?.classId && !payment.appointment?.mentorshipId)
   ) {
     throw new RefundValidationError(
-      "This payment is not for a class seat or a subscription, so it has no session credits to restore.",
+      "This payment is not for a class seat or a mentorship, so it has no session credits to restore.",
       "NOT_SESSION_CREDIT",
       { paymentId: input.paymentId },
     );
   }
-  const isSubscription = !payment.appointment.classId;
+  const isMentorship = !payment.appointment.classId;
   await refuseIfOwedAlreadySent(payment.id, payment.refundOwedKey);
   if (!isFreeCreditIntent(payment.paymentIntent)) {
     throw new RefundValidationError(
@@ -743,8 +743,8 @@ export async function restoreSessionCredits(input: {
               "ALREADY_FULLY_REFUNDED",
             );
           }
-          const bounds = isSubscription
-            ? await subscriptionCreditBounds(tx, appointmentId, creditValue)
+          const bounds = isMentorship
+            ? await mentorshipCreditBounds(tx, appointmentId, creditValue)
             : await classSeatCreditBounds(
                 tx,
                 payment,
@@ -850,7 +850,7 @@ export async function restoreSessionCredits(input: {
           }
           // An ended plan's tranches waited unheld for this return; what the
           // reversal left of them starts its hold in the same commit.
-          if (isSubscription && !seatLive) {
+          if (isMentorship && !seatLive) {
             await stampTranchesOnCancel(tx, {
               paymentId: payment.id,
               now: new Date(),
@@ -937,10 +937,10 @@ async function classSeatCreditBounds(
 }
 
 /**
- * A subscription: the unit is the credit over the plan's sessions, and only a
+ * A mentorship: the unit is the credit over the plan's sessions, and only a
  * plan that ended (cancelled or run out) gets its undelivered sessions back.
  */
-async function subscriptionCreditBounds(
+async function mentorshipCreditBounds(
   tx: Tx,
   appointmentId: string,
   creditValue: number,
@@ -1080,7 +1080,7 @@ function returnablePaise(
  * side-charges, so there is no Step-7.6 credit-back; its consumer invoice is
  * reversed by a credit note for the same share of the credit-funded value.
  *
- * No-op when no earnings rows exist: without them neither did the consultant
+ * No-op when no earnings rows exist: without them neither did the expert
  * pipeline nor the booking journal run, so there is nothing to invert —
  * posting anyway would credit PLATFORM_PROMO against a debit that never
  * happened.
@@ -1192,11 +1192,11 @@ async function reverseFreeCreditSettlement(
   )
     return;
 
-  // Consultant earnings net in full via the shared CAS writer.
+  // Expert earnings net in full via the shared CAS writer.
   // `appliedByEarning` is what each row ACTUALLY absorbed (<= request); the TDS
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
-  const consultantClawbacks = new Map<string, PendingConsultantClawback>();
+  const expertClawbacks = new Map<string, PendingExpertClawback>();
   // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
   const trancheRows = payment.earnings.filter(
     (e) => typeof e.cycleOrdinal === "number",
@@ -1245,20 +1245,20 @@ async function reverseFreeCreditSettlement(
           })
         : null;
 
-    accumulatePaidConsultantClawback(
-      consultantClawbacks,
+    accumulatePaidExpertClawback(
+      expertClawbacks,
       earnings,
       reversal.reversedPaise,
       tdsBack?.reversedPaise ?? 0,
     );
   }
 
-  await applyPaidConsultantClawbacks(tx, consultantClawbacks, {
+  await applyPaidExpertClawbacks(tx, expertClawbacks, {
     refundId: input.refundId,
     reason: `credit-funded refund (${input.refundId})`,
   });
 
-  // Org earnings (the consultant's host org / collaborator orgs — not a
+  // Org earnings (the expert's host org / collaborator orgs — not a
   // sponsor; referral credits never fund org-sponsored checkouts). Mirrors
   // cascade Step 7 including the COMPLETED-payout clawback record.
   //
@@ -1266,7 +1266,7 @@ async function reverseFreeCreditSettlement(
   const appliedByOrgEarning = new Map<string, number>();
   for (const orgEarn of payment.organizationEarnings) {
     const orgDelta = stage(orgEarn.orgSharePaise, orgEarn.refundedAmountPaise);
-    // #CASC — same shared CAS writer as the consultant rows (org column names);
+    // #CASC — same shared CAS writer as the expert rows (org column names);
     // it asserts the transition itself before writing.
     const orgReversal = await applyCappedOrgEarningReversal(
       tx,

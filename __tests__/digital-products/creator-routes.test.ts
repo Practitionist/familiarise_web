@@ -3,7 +3,7 @@
  */
 
 /**
- * Creator doors: only the owning consultant reaches a product, publishing
+ * Creator doors: only the owning expert reaches a product, publishing
  * needs a verified file (CAS on status), an upload reserves a PENDING file
  * under a fresh key, and a replacement takes the next version of its lineage.
  */

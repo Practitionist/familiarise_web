@@ -579,7 +579,7 @@ function mockAppointmentDetail() {
 
 const USERS = {
   owner: { id: "u-owner", role: "LEARNER" },
-  expert: { id: "u-expert", role: "CONSULTANT" },
+  expert: { id: "u-expert", role: "EXPERT" },
   other: { id: "u-other", role: "LEARNER" },
   orgOwner: { id: "u-org-owner", role: "LEARNER" },
   orgManager: { id: "u-org-manager", role: "LEARNER" },

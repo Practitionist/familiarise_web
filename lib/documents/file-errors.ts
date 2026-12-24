@@ -159,7 +159,7 @@ export interface FriendlyFileError {
 export interface FileErrorViewer {
   /** Whether the viewer uploaded the file the error is about. */
   isUploader?: boolean;
-  role?: "consultee" | "consultant";
+  role?: "learner" | "expert";
   /** ISO date the upload window closed, when the server sent one. */
   closedAt?: string;
   /** How many people a live recording waits for, when the server sent it. */
@@ -254,7 +254,7 @@ export function friendlyFileError(
         "File unavailable",
         viewer.isUploader
           ? "This file didn't finish saving. Upload it again."
-          : viewer.role === "consultant"
+          : viewer.role === "expert"
             ? "This file didn't finish saving. Ask the learner to upload it again."
             : "This file didn't finish saving. Ask your expert to upload it again.",
       );
@@ -266,7 +266,7 @@ export function friendlyFileError(
     case "SUPERSEDED":
       return copy(
         "Newer version uploaded",
-        viewer.role === "consultant"
+        viewer.role === "expert"
           ? "The learner uploaded a newer version. Review that one instead."
           : "A newer version was uploaded. Refresh to see it.",
       );

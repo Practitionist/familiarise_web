@@ -10,11 +10,11 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { sessionUser } from "./harness-edges";
@@ -61,16 +61,16 @@ vi.mock("../../../lib/stream/access-revocation", async () =>
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { resolveGoHref } from "../../../lib/dashboard/go";
 
 function decide(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   requestId: string,
   status: "REJECTED" | "APPROVED",
 ) {
-  const path = kind === "consultation" ? "consultations" : "subscriptions";
+  const path = kind === "consultation" ? "consultations" : "mentorships";
   const req = new NextRequest(
     `http://localhost/api/bookings/${path}/${requestId}`,
     {
@@ -83,8 +83,8 @@ function decide(
     ? patchConsultation(req, {
         params: Promise.resolve({ consultationId: requestId }),
       })
-    : patchSubscription(req, {
-        params: Promise.resolve({ subscriptionId: requestId }),
+    : patchMentorship(req, {
+        params: Promise.resolve({ mentorshipId: requestId }),
       });
 }
 
@@ -98,7 +98,7 @@ async function expectNoNotice(res: Response, keys: string[]) {
 function actAsHost(host: SeededHost) {
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
@@ -126,11 +126,11 @@ async function noticesFor(userId: string, appointmentId: string) {
 }
 
 async function request(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   payment?: { status: "SUCCEEDED" },
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
     kind,
@@ -159,7 +159,7 @@ beforeEach(() => {
 });
 
 describe("a declined request", () => {
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "tells the unpaid buyer of a %s once, by bell and email, that nothing was charged",
     async (kind) => {
       const { host, buyer, booking, requestId } = await request(kind);
@@ -370,7 +370,7 @@ describe("a declined request with no session yet", () => {
         expertProfileId: buyer.expertProfileId,
         learnerProfileId: buyer.learnerProfileId,
       }),
-    ).toBe(`/dashboard/consultee/${buyer.learnerProfileId}/appointments`);
+    ).toBe(`/dashboard/learner/${buyer.learnerProfileId}/appointments`);
     // The expert who declined hears nothing of their own decision.
     expect(
       await prisma.notificationOutbox.count({
@@ -386,7 +386,7 @@ describe("a declined request with no session yet", () => {
 describe("a free request the expert approves", () => {
   async function freeRequest(): Promise<{
     host: SeededHost;
-    buyer: SeededConsultee;
+    buyer: SeededLearner;
     appointmentId: string;
     consultationId: string;
   }> {

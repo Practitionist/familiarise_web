@@ -12,7 +12,7 @@
  *     persists gatewayUtr, calls markOrgPayoutCompleted.
  *   - payout.failed   → calls markOrgPayoutFailed.
  *   - payout.reversed → calls markOrgPayoutReversed.
- *   - Orphan event (no OrganizationPayout AND no consultant Payout)
+ *   - Orphan event (no OrganizationPayout AND no expert Payout)
  *     → soft-skip (logged, no throw, no side effects).
  *
  * Webhook-level concerns we keep separate (covered by the route-level
@@ -131,7 +131,7 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
     // markOrgPayoutCompleted called with the INTERNAL id, not the
     // gateway id (regression guard — the helper only knows internal ids).
     expect(mockedMarkCompleted).toHaveBeenCalledWith(ORG_PAYOUT_ID);
-    // The B2C consultant path must NOT have been invoked.
+    // The B2C expert path must NOT have been invoked.
     expect(mockedHandlePayoutWebhook).not.toHaveBeenCalled();
   });
 
@@ -213,10 +213,10 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
     expect(mockedMarkCompleted).not.toHaveBeenCalled();
   });
 
-  it("orphan event (gatewayPayoutId not on any OrganizationPayout) → falls through to consultant path; consultant lookup also returns nothing → silent no-op (returns 200 to prevent retry storm)", async () => {
+  it("orphan event (gatewayPayoutId not on any OrganizationPayout) → falls through to expert path; expert lookup also returns nothing → silent no-op (returns 200 to prevent retry storm)", async () => {
     mockedPrisma.organizationPayout.findUnique.mockResolvedValue(null);
 
-    // The consultant fallback (handlePayoutWebhook) is itself
+    // The expert fallback (handlePayoutWebhook) is itself
     // soft-skipping when no Payout row matches — we mock it to
     // resolve undefined so the test explicitly captures the
     // "no throw" contract.
@@ -235,7 +235,7 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
     expect(mockedMarkCompleted).not.toHaveBeenCalled();
     expect(mockedMarkFailed).not.toHaveBeenCalled();
     expect(mockedMarkReversed).not.toHaveBeenCalled();
-    // Consultant fallback was attempted (with mapped status, forwarded UTR
+    // Expert fallback was attempted (with mapped status, forwarded UTR
     // and, #1846 N1, the reference id that matches an unstamped payout).
     expect(mockedHandlePayoutWebhook).toHaveBeenCalledWith(
       "RAZORPAY",
@@ -287,21 +287,21 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
     );
   });
 
-  // #1451 — `failed` was missing from the consultant status map, so a bank
+  // `failed` was missing from the expert status map, so a bank
   // failure fell through to the PENDING default and the payout stayed in
   // flight with its earnings BATCHED. FAILED is what un-batches them.
-  it("consultant payout.failed → handlePayoutWebhook with FAILED, not the PENDING default", async () => {
+  it("expert payout.failed → handlePayoutWebhook with FAILED, not the PENDING default", async () => {
     mockedPrisma.organizationPayout.findUnique.mockResolvedValue(null);
 
     await handleRazorpayPayoutWebhook("payout.failed", {
-      id: "pout_consultant",
+      id: "pout_expert",
       status: "failed",
       failure_reason: "Insufficient bank balance",
     });
 
     expect(mockedHandlePayoutWebhook).toHaveBeenCalledWith(
       "RAZORPAY",
-      "pout_consultant",
+      "pout_expert",
       "FAILED",
       "Insufficient bank balance",
       undefined,

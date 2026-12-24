@@ -388,7 +388,7 @@ describe("the overflow menu", () => {
         requests.push({ url: String(input), init });
         return {
           ok: true,
-          json: async () => ({ href: "/dashboard/consultant/ep-1/home" }),
+          json: async () => ({ href: "/dashboard/expert/ep-1/home" }),
         };
       },
     ) as unknown as typeof fetch;
@@ -408,12 +408,12 @@ describe("the overflow menu", () => {
       within(dialog).getByRole("button", { name: "Open dashboard" }),
     );
     await waitFor(() =>
-      expect(mockPush).toHaveBeenCalledWith("/dashboard/consultant/ep-1/home"),
+      expect(mockPush).toHaveBeenCalledWith("/dashboard/expert/ep-1/home"),
     );
     const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
     expect(sent?.url).toBe("/api/admin/users/u-1/view-dashboard");
     expect(JSON.parse(String(sent?.init?.body))).toEqual({
-      facet: "consultant",
+      facet: "expert",
       reason: "Checking a reported booking",
     });
   });

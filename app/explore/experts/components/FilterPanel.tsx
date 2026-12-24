@@ -72,7 +72,7 @@ function FilterPanelImpl({
     language,
     affiliationType,
   } = filters;
-  const affiliationCounts = metadata?.consultantMetadata.affiliationCounts;
+  const affiliationCounts = metadata?.expertMetadata.affiliationCounts;
 
   // Tag autocomplete state
   const [searchTerm, setSearchTerm] = useState("");

@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { Client } from "pg";
 import { assertDisposableDatabase } from "./guard";
 import {
-  stampConsultantPayoutsReconciled,
+  stampExpertPayoutsReconciled,
   stampOrgPayoutsReconciled,
 } from "@/lib/payments/payouts/reconcile-cursor";
 import { stampRefundsOwed } from "@/lib/payments/operations/refund-owed";
@@ -71,7 +71,7 @@ const SHADOWS: Record<string, string[]> = {
 async function captureStatements(): Promise<Prisma.Sql[]> {
   mockCaptured.length = 0;
   const tx = mockDb as never;
-  await stampConsultantPayoutsReconciled([ID]);
+  await stampExpertPayoutsReconciled([ID]);
   await stampOrgPayoutsReconciled([ID]);
   await stampRefundsOwed(tx, [
     { paymentId: ID, key: "owed:db-tier", amountPaise: 100, reason: "TEST" },

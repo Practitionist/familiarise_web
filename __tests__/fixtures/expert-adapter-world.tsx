@@ -50,9 +50,9 @@ vi.mock("../../hooks/scheduling/useLazyJoinMeeting", async () =>
   ).lazyJoinModule(),
 );
 vi.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
+    useExpertEventActions: () => ({
       handleCancelConfirm: vi.fn(),
       handleRetime: vi.fn(),
       isLoading: false,
@@ -63,10 +63,10 @@ vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 vi.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
-vi.mock("../../components/appointments/consultee/useEventActions", async () =>
+vi.mock("../../components/appointments/learner/useEventActions", async () =>
   (
     await vi.importActual<typeof import("./learner-adapter-mocks")>(
       "./learner-adapter-mocks",

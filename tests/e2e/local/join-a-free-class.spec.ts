@@ -45,7 +45,7 @@ test("a learner joins a free class and finds its sessions in their bookings", as
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(CLASS_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   const classPage = classPageScreen(page);
   await classPage.open(plan.id);
@@ -59,7 +59,7 @@ test("a learner joins a free class and finds its sessions in their bookings", as
     "4 total sessions (4 hours)",
   );
   await checkout.confirmFreeBooking();
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   await expect.poll(async () => (await seat())?.status).toBe("CONFIRMED");
   expect(await seat()).toEqual({

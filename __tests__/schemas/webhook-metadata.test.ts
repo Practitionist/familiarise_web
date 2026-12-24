@@ -68,7 +68,7 @@ describe("validateWebhookMetadata — slot-key rename dual-read", () => {
 });
 
 /**
- * #1462 — a scheduling-period subscription carries no direct slots, and the
+ * a scheduling-period mentorship carries no direct slots, and the
  * builder used to send `startsAt`/`endsAt` to the gateway as empty strings.
  * `z.string().datetime().optional()` admits an ABSENT key and rejects `""`, so
  * every capture for such a sale failed validation and was stamped
@@ -77,7 +77,7 @@ describe("validateWebhookMetadata — slot-key rename dual-read", () => {
  * with empty strings keep replaying and the validator has to absorb them.
  */
 describe("validateWebhookMetadata — empty-string notes are absent fields", () => {
-  const SUBSCRIPTION_BASE = {
+  const MENTORSHIP_BASE = {
     ...BASE,
     appointmentType: "MENTORSHIP",
     schedulingPeriodStartsAt: "2026-09-01T00:00:00.000Z",
@@ -86,7 +86,7 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
 
   it("validates an in-flight scheduling-period order carrying startsAt/endsAt as empty strings", () => {
     const parsed = validateWebhookMetadata({
-      ...SUBSCRIPTION_BASE,
+      ...MENTORSHIP_BASE,
       startsAt: "",
       endsAt: "",
       availabilityWindowWeeklyId: "",
@@ -94,13 +94,13 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
     });
 
     if (parsed.appointmentType !== "MENTORSHIP") {
-      throw new Error("expected subscription metadata");
+      throw new Error("expected mentorship metadata");
     }
     expect(parsed.startsAt).toBeUndefined();
     expect(parsed.endsAt).toBeUndefined();
     expect(parsed.notes).toBeUndefined();
     expect(parsed.schedulingPeriodStartsAt).toBe(
-      SUBSCRIPTION_BASE.schedulingPeriodStartsAt,
+      MENTORSHIP_BASE.schedulingPeriodStartsAt,
     );
   });
 

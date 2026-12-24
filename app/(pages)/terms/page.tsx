@@ -65,9 +65,8 @@ export default function TermsPage() {
               </h2>
               <p>
                 Familiarise is an online educational technology platform that
-                connects consultants, educators, and subject matter experts
-                ("Consultants") with students and learners ("Students"). Our
-                platform facilitates:
+                connects educators and subject matter experts ("Experts") with
+                learners ("Learners"). Our platform facilitates:
               </p>
               <ul>
                 <li>
@@ -83,15 +82,15 @@ export default function TermsPage() {
                   guidance sessions
                 </li>
                 <li>
-                  <strong>Subscription Plans:</strong> Ongoing learning programs
+                  <strong>Mentorship Plans:</strong> Ongoing learning programs
                   with recurring sessions
                 </li>
               </ul>
               <p>
-                Familiarise acts as a marketplace platform connecting
-                Consultants and Students. We are not a party to the educational
-                services provided by Consultants and do not guarantee the
-                quality, accuracy, or outcomes of such services.
+                Familiarise acts as a marketplace platform connecting Experts
+                and Learners. We are not a party to the educational services
+                provided by Experts and do not guarantee the quality, accuracy,
+                or outcomes of such services.
               </p>
 
               <Separator className="my-6" />
@@ -181,18 +180,16 @@ export default function TermsPage() {
                 4.2 Pricing and Fees
               </h3>
               <ul>
-                <li>Consultants set their own pricing for services</li>
+                <li>Experts set their own pricing for services</li>
                 <li>
                   All prices are displayed in INR (Indian Rupees) unless
                   otherwise specified
                 </li>
                 <li>The platform charges a commission on each transaction</li>
                 <li>
-                  Prices displayed to Students include the platform commission
+                  Prices displayed to Learners include the platform commission
                 </li>
-                <li>
-                  Prices are subject to change at the Consultant's discretion
-                </li>
+                <li>Prices are subject to change at the Expert's discretion</li>
               </ul>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
@@ -241,13 +238,13 @@ export default function TermsPage() {
               <Separator className="my-6" />
 
               <h2 className="text-2xl font-semibold mt-6 mb-4">
-                5. Consultant Obligations
+                5. Expert Obligations
               </h2>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
                 5.1 Service Delivery
               </h3>
-              <p>Consultants agree to:</p>
+              <p>Experts agree to:</p>
               <ul>
                 <li>
                   Provide accurate information about their expertise and
@@ -255,7 +252,7 @@ export default function TermsPage() {
                 </li>
                 <li>Deliver services as described and scheduled</li>
                 <li>Maintain professional conduct at all times</li>
-                <li>Respond to Student inquiries in a timely manner</li>
+                <li>Respond to Learner inquiries in a timely manner</li>
                 <li>
                   Honor confirmed bookings or provide adequate notice for
                   cancellations
@@ -267,16 +264,16 @@ export default function TermsPage() {
                 5.2 Content Ownership
               </h3>
               <p>
-                Consultants retain ownership of their original educational
-                content. However, by uploading content to our platform, you
-                grant us a non-exclusive license to use, display, and distribute
-                the content as necessary to provide our services.
+                Experts retain ownership of their original educational content.
+                However, by uploading content to our platform, you grant us a
+                non-exclusive license to use, display, and distribute the
+                content as necessary to provide our services.
               </p>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
                 5.3 Prohibited Content
               </h3>
-              <p>Consultants must not upload or share content that:</p>
+              <p>Experts must not upload or share content that:</p>
               <ul>
                 <li>Infringes on intellectual property rights</li>
                 <li>Contains illegal, harmful, or offensive material</li>
@@ -286,25 +283,25 @@ export default function TermsPage() {
               </ul>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
-                5.4 Payment to Consultants
+                5.4 Payment to Experts
               </h3>
               <p>
-                Consultants will receive payment for completed services
-                according to our settlement schedule, after deduction of the
-                platform commission. Payments are subject to successful service
-                delivery and compliance with these Terms.
+                Experts will receive payment for completed services according to
+                our settlement schedule, after deduction of the platform
+                commission. Payments are subject to successful service delivery
+                and compliance with these Terms.
               </p>
 
               <Separator className="my-6" />
 
               <h2 className="text-2xl font-semibold mt-6 mb-4">
-                6. Student Obligations
+                6. Learner Obligations
               </h2>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
                 6.1 Booking and Attendance
               </h3>
-              <p>Students agree to:</p>
+              <p>Learners agree to:</p>
               <ul>
                 <li>Make bookings in good faith with intent to attend</li>
                 <li>Attend scheduled sessions on time</li>
@@ -314,27 +311,26 @@ export default function TermsPage() {
                 </li>
                 <li>Pay the agreed amount for services</li>
                 <li>
-                  Respect Consultants' intellectual property and teaching
-                  materials
+                  Respect Experts' intellectual property and teaching materials
                 </li>
               </ul>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
                 6.2 Professional Conduct
               </h3>
-              <p>Students must:</p>
+              <p>Learners must:</p>
               <ul>
                 <li>Maintain respectful and professional behavior</li>
                 <li>Not record sessions without explicit permission</li>
                 <li>Not share course materials without authorization</li>
                 <li>Not engage in harassment, abuse, or discrimination</li>
-                <li>Follow the Consultant's guidelines and instructions</li>
+                <li>Follow the Expert's guidelines and instructions</li>
               </ul>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
                 6.3 Prohibited Activities
               </h3>
-              <p>Students must not:</p>
+              <p>Learners must not:</p>
               <ul>
                 <li>Use the platform for any illegal purposes</li>
                 <li>Attempt to circumvent payment systems</li>
@@ -498,7 +494,7 @@ export default function TermsPage() {
               </p>
               <ul>
                 <li>Uninterrupted or error-free service</li>
-                <li>Quality or accuracy of Consultant services</li>
+                <li>Quality or accuracy of Expert services</li>
                 <li>Specific outcomes or results from educational services</li>
                 <li>That the platform will meet your specific requirements</li>
               </ul>
@@ -511,7 +507,7 @@ export default function TermsPage() {
                 provided by:
               </p>
               <ul>
-                <li>Consultants using our platform</li>
+                <li>Experts using our platform</li>
                 <li>
                   Third-party service providers (Razorpay, GetStream, etc.)
                 </li>
@@ -531,7 +527,7 @@ export default function TermsPage() {
                 <li>
                   Damages arising from use or inability to use the platform
                 </li>
-                <li>Issues arising from Consultant services or conduct</li>
+                <li>Issues arising from Expert services or conduct</li>
                 <li>Technical failures, security breaches, or data loss</li>
               </ul>
               <p>
@@ -565,7 +561,7 @@ export default function TermsPage() {
                 <li>Your violation of these Terms</li>
                 <li>Your violation of any rights of another party</li>
                 <li>Your content uploaded to the platform</li>
-                <li>Your conduct as a Consultant or Student</li>
+                <li>Your conduct as an Expert or Learner</li>
               </ul>
 
               <Separator className="my-6" />
@@ -682,7 +678,7 @@ export default function TermsPage() {
               <h3 className="text-xl font-semibold mt-4 mb-2">
                 12.4 Refunds and Other Remedies
               </h3>
-              {/* counsel: confirm consultants' agreement to holds and adjustments of earnings tied to a case. */}
+              {/* counsel: confirm experts' agreement to holds and adjustments of earnings tied to a case. */}
               <p>
                 We decide refunds and other remedies under our{" "}
                 <a
@@ -693,9 +689,9 @@ export default function TermsPage() {
                 </a>{" "}
                 and these Terms, and we carry them out through Familiarise.
                 Remedies can include a full or partial refund to the original
-                payment method, credit, or a make-up session. Consultants agree
-                that earnings for a booking with an open case may be held until
-                it is decided, and adjusted to match the decision.
+                payment method, credit, or a make-up session. Experts agree that
+                earnings for a booking with an open case may be held until it is
+                decided, and adjusted to match the decision.
               </p>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">

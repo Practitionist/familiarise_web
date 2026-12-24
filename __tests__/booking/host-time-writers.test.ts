@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import {
   HostTimeHeldError,
   assertBatchCoversSessions,
@@ -144,7 +144,7 @@ describe("host-time writers take the database's locks first", () => {
         lockCall,
       );
       expect(hook.slice(0, hook.indexOf("},"))).toMatch(
-        /renewConsulteeBooking\(consulteeLock, ALLOCATION_GRANT_TTL_MS\);\s+await renewAllocationBatch\(slotGrant\);/,
+        /renewLearnerBooking\(learnerLock, ALLOCATION_GRANT_TTL_MS\);\s+await renewAllocationBatch\(slotGrant\);/,
       );
       expect(source.match(/renewAllocationBatch\(/g)).toHaveLength(1);
     },
@@ -157,11 +157,11 @@ describe("host-time writers take the database's locks first", () => {
     ],
     ["lib/payments/checkout/orchestrate.ts", "learnerTimes:"],
     ["lib/booking/incident-rebook.ts", "userId: ctx.userId"],
-    ["lib/booking/allocation/modes/auto.ts", "consulteeUserId,"],
-    ["lib/booking/allocation/modes/manual.ts", "consulteeUserId"],
-    ["lib/booking/allocation/modes/use-requested.ts", "consulteeUserId"],
-    ["app/api/trials/route.ts", "consulteeUserId,"],
-    ["lib/booking/trial-reschedule.ts", "consulteeUserId,"],
+    ["lib/booking/allocation/modes/auto.ts", "learnerUserId,"],
+    ["lib/booking/allocation/modes/manual.ts", "learnerUserId"],
+    ["lib/booking/allocation/modes/use-requested.ts", "learnerUserId"],
+    ["app/api/trials/route.ts", "learnerUserId,"],
+    ["lib/booking/trial-reschedule.ts", "learnerUserId,"],
   ])(
     "a 1:1 door names the learner whose time it takes: %s",
     (file, learner) => {
@@ -225,7 +225,7 @@ describe("a held atom is the door's own slot-taken answer", () => {
       { expertProfileId: "cp_host", startsAt: start, endsAt: end },
     ]).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(HostTimeHeldError);
-    expect(refused).toBeInstanceOf(ConsultantScheduleConflictError);
+    expect(refused).toBeInstanceOf(ExpertScheduleConflictError);
   });
 
   it("the trial door: SLOT_TAKEN, over the host's atoms and an expert buyer's own", async () => {
@@ -233,9 +233,9 @@ describe("a held atom is the door's own slot-taken answer", () => {
       async (_strings: TemplateStringsArray, ..._values: unknown[]) => held,
     );
     const refused = await lockTrialPickInTx({ $queryRaw } as never, {
-      consulteeUserId: "user_buyer",
+      learnerUserId: "user_buyer",
       expertProfileId: "cp_host",
-      buyerConsultantProfileId: "cp_buyer",
+      buyerExpertProfileId: "cp_buyer",
       startsAt: start,
       endsAt: end,
     }).catch((error: unknown) => error);

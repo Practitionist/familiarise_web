@@ -15,7 +15,7 @@
  * reads READY with refundedSharePaise = 0 on an already-refunded booking.
  *
  * Unlike dispute-payout-block.test.ts, the two guards share one
- * `consultantEarnings.findFirst` mock, so this file dispatches on the predicate
+ * `expertEarnings.findFirst` mock, so this file dispatches on the predicate
  * the implementation actually emits and EVALUATES it against fixture refund
  * rows. The FAILED / cascaded-SUCCEEDED exemptions are therefore asserted as
  * behaviour, not as whatever the mock was told to return.
@@ -174,7 +174,7 @@ beforeEach(() => {
   );
 });
 
-describe("consultant rail — uncascaded-refund disbursement block", () => {
+describe("expert rail — uncascaded-refund disbursement block", () => {
   it("a PENDING refund blocks submission BEFORE the CAS claim or any gateway call", async () => {
     stubEarnings([{ status: RefundStatus.PENDING, cascadedAt: null }]);
 
@@ -277,7 +277,7 @@ describe("consultant rail — uncascaded-refund disbursement block", () => {
   });
 });
 
-describe("consultant rail — payout.amount vs what its earnings still owe", () => {
+describe("expert rail — payout.amount vs what its earnings still owe", () => {
   it("a refund cascaded onto a BATCHED earning after batching fails the payout and releases BATCHED earnings back to READY", async () => {
     stubEarnings([
       { status: RefundStatus.SUCCEEDED, cascadedAt: new Date("2026-09-01") },

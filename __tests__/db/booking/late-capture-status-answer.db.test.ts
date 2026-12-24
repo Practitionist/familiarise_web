@@ -13,7 +13,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -58,11 +58,11 @@ import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments
 /** A ₹1,500 approved request whose pay window closed five minutes ago. */
 async function lapsedRequest() {
   const startsAt = futureAt(4, 10);
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const request = await seedOneToOne(
     "consultation",
     await seedHost(),
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -75,7 +75,7 @@ async function lapsedRequest() {
       },
     },
   );
-  sessionUser.current = { id: consultee.userId, role: "LEARNER" };
+  sessionUser.current = { id: learner.userId, role: "LEARNER" };
   return request;
 }
 
@@ -246,7 +246,7 @@ describe("the status poll after a payment lands past its hold", () => {
   it("refuses another buyer's order id", async () => {
     const request = await lapsedRequest();
     sessionUser.current = {
-      id: (await seedConsultee()).userId,
+      id: (await seedLearner()).userId,
       role: "LEARNER",
     };
 

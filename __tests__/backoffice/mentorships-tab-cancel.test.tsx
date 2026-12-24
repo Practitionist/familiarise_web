@@ -47,8 +47,8 @@ function row(appointmentId: string | null) {
     userId: "user-1",
     userName: "Asha Rao",
     userEmail: "learner@example.com",
-    consultantUserId: "user-2",
-    consultantName: "Vikram Shah",
+    expertUserId: "user-2",
+    expertName: "Vikram Shah",
     planTitle: "Career coaching, monthly",
     startDate: null,
     endDate: null,
@@ -77,7 +77,7 @@ function serve(appointmentId: string | null) {
         url.endsWith("/cancel/preview")
           ? QUOTE
           : {
-              subscriptions: [row(appointmentId)],
+              mentorships: [row(appointmentId)],
               stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
               pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
             },
@@ -144,7 +144,7 @@ describe("Mentorships tab operator cancel", () => {
   it("marks a mentorship with no booking cancelled through the audited admin door", async () => {
     serve(null);
     const { url, body } = await cancelWithReason("Cancel mentorship");
-    expect(url).toBe("/api/admin/subscriptions");
+    expect(url).toBe("/api/admin/mentorships");
     expect(body).toEqual({
       mentorshipId: "sub-1",
       action: "CANCEL",

@@ -52,15 +52,15 @@ const appointmentRow = vi.hoisted(() => ({
   mentorshipId: null,
   consultation: {
     id: "cons-1",
-    requestedById: "consultee-profile",
+    requestedById: "learner-profile",
     consultationPlan: {
       id: "plan-1",
       title: "Plan",
       organizationId: null,
-      expertProfileId: "consultant-profile",
-      expertProfile: { user: { id: "u-consultant", name: "C" } },
+      expertProfileId: "expert-profile",
+      expertProfile: { user: { id: "u-expert", name: "C" } },
     },
-    requestedBy: { user: { id: "u-consultee", name: "E" } },
+    requestedBy: { user: { id: "u-learner", name: "E" } },
   },
   mentorship: null,
   webinar: null,
@@ -85,9 +85,9 @@ vi.mock("../../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
       user: {
-        id: "u-consultee",
+        id: "u-learner",
         role: "LEARNER",
-        learnerProfileId: "consultee-profile",
+        learnerProfileId: "learner-profile",
         expertProfileId: null,
         name: "E",
       },
@@ -140,7 +140,7 @@ vi.mock("../../../lib/booking/transitions", () => ({
   transitionClassEvent: vi.fn(),
   transitionConsultationRequest: vi.fn(async () => 1),
   transitionOccurrenceCompletion: vi.fn(async () => 1),
-  transitionSubscriptionRequest: vi.fn(),
+  transitionMentorshipRequest: vi.fn(),
   transitionWebinarEvent: vi.fn(),
 }));
 vi.mock("../../../lib/booking/backup-interest", () => ({
@@ -207,7 +207,7 @@ vi.mock("../../../lib/payments/dispute-guard", () => ({
   __esModule: true,
   hasActiveDisputeForAppointment: async () => false,
 }));
-vi.mock("../../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../../lib/booking/mentorship-cycle", () => ({
   __esModule: true,
   stampTranchesOnCancel: async () => undefined,
 }));

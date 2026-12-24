@@ -245,8 +245,8 @@ describe("a page", () => {
     const body = await (await get("?group=failed")).json();
     expect(body.payouts[0]).toMatchObject({
       id: PAYOUT_ID,
-      consultantUserId: "user-1",
-      consultantName: "Asha Rao",
+      expertUserId: "user-1",
+      expertName: "Asha Rao",
       amountPaise: 1_250_050,
       status: "FAILED",
       failureReason: "Beneficiary account closed",

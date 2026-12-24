@@ -88,9 +88,9 @@ vi.mock("@/lib/prisma", () => {
   };
 });
 
-import { POST as requestUrl } from "@/app/api/consultant/blog-submissions/files/upload-url/route";
-import { POST as commit } from "@/app/api/consultant/blog-submissions/files/commit/route";
-import { DELETE as remove } from "@/app/api/consultant/blog-submissions/files/[fileId]/route";
+import { POST as requestUrl } from "@/app/api/expert/blog-submissions/files/upload-url/route";
+import { POST as commit } from "@/app/api/expert/blog-submissions/files/commit/route";
+import { DELETE as remove } from "@/app/api/expert/blog-submissions/files/[fileId]/route";
 import { GET as download } from "@/app/api/uploads/blog-submissions/[fileId]/download/route";
 import { BLOG_FILE_MAX_BYTES } from "@/lib/blog-submissions/contract";
 

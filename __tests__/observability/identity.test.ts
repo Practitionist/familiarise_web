@@ -73,8 +73,8 @@ beforeEach(() => {
 
 describe("setSentryIdentity", () => {
   it("stamps the id and uses the role as the display label", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTANT" });
-    expect(currentUser).toEqual({ id: "usr_123", username: "CONSULTANT" });
+    setSentryIdentity({ userId: "usr_123", role: "EXPERT" });
+    expect(currentUser).toEqual({ id: "usr_123", username: "EXPERT" });
   });
 
   it("omits the label rather than sending an empty one when role is unknown", () => {
@@ -182,7 +182,7 @@ describe("setSentryOrgContext", () => {
   });
 
   it("drops a stale role label when the new role is absent", () => {
-    setSentryIdentity({ userId: "usr_123", role: "CONSULTANT" });
+    setSentryIdentity({ userId: "usr_123", role: "EXPERT" });
     setSentryIdentity({ userId: "usr_123" });
     expect(currentUser).toEqual({ id: "usr_123" });
   });

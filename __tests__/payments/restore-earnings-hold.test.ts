@@ -22,7 +22,7 @@ const sessionEnd = new Date("2026-10-05T11:00:00.000Z");
 const pushed = new Date("2026-10-20T10:00:00.000Z");
 
 function fakeDb(holdUntilAt: Date | null) {
-  const consultantUpdates: unknown[] = [];
+  const expertUpdates: unknown[] = [];
   const orgUpdates: unknown[] = [];
   const db = {
     appointment: {
@@ -59,7 +59,7 @@ function fakeDb(holdUntilAt: Date | null) {
         };
       }),
       updateMany: vi.fn(async (args: unknown) => {
-        consultantUpdates.push(args);
+        expertUpdates.push(args);
         return { count: 1 };
       }),
     },
@@ -73,7 +73,7 @@ function fakeDb(holdUntilAt: Date | null) {
       }),
     },
   };
-  return { db: db as unknown as PrismaLike, consultantUpdates, orgUpdates };
+  return { db: db as unknown as PrismaLike, expertUpdates, orgUpdates };
 }
 
 const implied = computeHoldUntil({
@@ -90,10 +90,10 @@ const UNRELEASED = {
 describe("restoreEarningsHold", () => {
   it("pulls a reschedule's pushed hold back to what the restored session implies", async () => {
     expect(pushed.getTime()).toBeGreaterThan(implied.getTime() + HOUR);
-    const { db, consultantUpdates, orgUpdates } = fakeDb(pushed);
+    const { db, expertUpdates, orgUpdates } = fakeDb(pushed);
 
     expect(await restoreEarningsHold(db, "appt-1")).toBe(2);
-    expect(consultantUpdates).toEqual([
+    expect(expertUpdates).toEqual([
       {
         where: { id: "ce-1", ...UNRELEASED, holdUntilAt: pushed },
         data: { holdUntilAt: implied },
@@ -108,13 +108,13 @@ describe("restoreEarningsHold", () => {
   });
 
   it("never moves a hold earlier than the restored session implies", async () => {
-    const { db, consultantUpdates, orgUpdates } = fakeDb(implied);
+    const { db, expertUpdates, orgUpdates } = fakeDb(implied);
     expect(await restoreEarningsHold(db, "appt-1")).toBe(0);
-    expect(consultantUpdates).toEqual([]);
+    expect(expertUpdates).toEqual([]);
     expect(orgUpdates).toEqual([]);
   });
 
-  it("leaves a settled subscription cycle's tranche to its own hold", async () => {
+  it("leaves a settled mentorship cycle's tranche to its own hold", async () => {
     const { db } = fakeDb(pushed);
     await restoreEarningsHold(db, "appt-1");
     const where = (db.expertEarnings.findMany as unknown as Mock).mock

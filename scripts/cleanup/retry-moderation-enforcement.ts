@@ -1083,9 +1083,9 @@ async function retryUnpaidSalesEnding(
   result: ModerationRetryResult,
 ): Promise<void> {
   const attempts = summary.unpaidSalesAttempts ?? 1;
-  const consultantProfileId = summary.unverifiedConsultantProfileId;
+  const expertProfileId = summary.unverifiedExpertProfileId;
   if (
-    !consultantProfileId ||
+    !expertProfileId ||
     attempts >= budget.maxAttempts ||
     row.createdAt < budget.giveUpOlderThan
   ) {
@@ -1109,7 +1109,7 @@ async function retryUnpaidSalesEnding(
   let profile;
   try {
     profile = await prisma.expertProfile.findUnique({
-      where: { id: consultantProfileId },
+      where: { id: expertProfileId },
       select: publicProfileFacts,
     });
   } catch (error) {
@@ -1137,7 +1137,7 @@ async function retryUnpaidSalesEnding(
       await import("@/lib/booking/unverified-expert-notices");
     // The learner notices are staged in their outboxes; the drain delivers them.
     const outcome = await endUnverifiedExpertSales({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       actorUserId: row.takenById ?? row.report.targetUserId,
       outOfTime: budget.outOfTime,
     });

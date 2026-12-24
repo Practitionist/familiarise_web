@@ -158,7 +158,7 @@ type Outcome =
 const SOLD_OUT = new Set(["EVENT_SOLD_OUT", "EVENT_FULL"]);
 const BUSY = new Set([
   "EVENT_CHECKOUT_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   "SERIALIZATION_CONFLICT",
 ]);
 
@@ -260,7 +260,7 @@ describe("seat checkout", () => {
   }, 240_000);
 });
 
-/** Seats a consultee occupies on the event, live payment or not. */
+/** Seats a learner occupies on the event, live payment or not. */
 async function heldOrConfirmedSeats(appointmentId: string): Promise<number> {
   return prisma.appointmentParticipant.count({
     where: {
@@ -276,7 +276,7 @@ describe("whole-event cancel × seat checkout", () => {
     const webinar = await seedWebinar({ capacity: 10 });
     sessionUser.current = {
       id: webinar.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: webinar.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",

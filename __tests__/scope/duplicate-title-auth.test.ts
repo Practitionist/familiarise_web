@@ -46,21 +46,21 @@ vi.mock("@/lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { GET as consultations } from "@/app/api/bookings/consultations/check-duplicate-title/route";
-import { GET as subscriptions } from "@/app/api/bookings/subscriptions/check-duplicate-title/route";
+import { GET as mentorships } from "@/app/api/bookings/mentorships/check-duplicate-title/route";
 import { GET as webinars } from "@/app/api/bookings/webinars/check-duplicate-title/route";
 import { GET as classes } from "@/app/api/bookings/classes/check-duplicate-title/route";
 
-const req = (consultantProfileId: string) =>
+const req = (expertProfileId: string) =>
   new NextRequest(
-    `http://localhost/x?title=Intro&expertProfileId=${consultantProfileId}`,
+    `http://localhost/x?title=Intro&expertProfileId=${expertProfileId}`,
   );
 
-const ROUTES = { consultations, subscriptions, webinars, classes };
+const ROUTES = { consultations, mentorships, webinars, classes };
 
 beforeEach(() => {
   vi.clearAllMocks();
   auth.session = {
-    user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-own" },
+    user: { id: "u-1", role: "EXPERT", expertProfileId: "cp-own" },
   };
 });
 
@@ -82,7 +82,7 @@ describe.each(Object.entries(ROUTES))("%s check-duplicate-title", (_n, GET) => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 
-  it("403s when probing another consultant's plans", async () => {
+  it("403s when probing another expert's plans", async () => {
     const res = await GET(req("cp-someone-else"));
     expect(res.status).toBe(403);
     expect(findFirst).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ describe.each(Object.entries(ROUTES))("%s check-duplicate-title", (_n, GET) => {
     );
   });
 
-  it("lets staff check any consultant", async () => {
+  it("lets staff check any expert", async () => {
     auth.session = {
       user: { id: "u-staff", role: "STAFF", expertProfileId: null },
     };

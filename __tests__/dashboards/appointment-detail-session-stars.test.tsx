@@ -151,7 +151,7 @@ function detail() {
 }
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultee",
+  role: "learner",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -163,7 +163,7 @@ it("a parked session shows no stars; a verifying one the reviews rule allows kee
   const html = renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultee"
+      role="learner"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{
@@ -171,7 +171,7 @@ it("a parked session shows no stars; a verifying one the reviews rule allows kee
         recordings: "/back/appt-1/recordings",
       }}
       supportRequestsBase="/support/requests"
-      consultantId="cp-1"
+      expertId="cp-1"
       operatorView={false}
     />,
   );

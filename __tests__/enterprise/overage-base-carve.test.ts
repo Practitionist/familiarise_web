@@ -65,9 +65,9 @@ function mockTx(opts: MockOpts = {}) {
     .fn()
     .mockResolvedValue({ count: opts.draftCount ?? 0 });
   const eventCount = vi.fn().mockResolvedValue(opts.unpaidSiblings ?? 0);
-  // The parent's one consultant earning, held by its member overage.
+  // The parent's one expert earning, held by its member overage.
   const holds = createEarningsHoldStore();
-  holds.consultant.push({
+  holds.expert.push({
     id: "ce1",
     paymentId: "parent1",
     status: "HELD",
@@ -164,12 +164,12 @@ describe("restoreOverageBaseCarve", () => {
     expect(held.earningsUpdateMany.mock.invocationCallOrder[0]).toBeLessThan(
       held.eventCount.mock.invocationCallOrder[0],
     );
-    expect(held.holds.consultant[0].status).toBe("HELD");
+    expect(held.holds.expert[0].status).toBe("HELD");
     expect(held.holds.activeReasons("ce1")).toEqual(["OVERAGE"]);
 
     const last = mockTx();
     await restoreOverageBaseCarve(last.tx, { overageEventId: "ov1" });
-    expect(last.holds.consultant[0]).toMatchObject({
+    expect(last.holds.expert[0]).toMatchObject({
       status: "PENDING",
       preHoldStatus: null,
     });

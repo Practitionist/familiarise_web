@@ -10,10 +10,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   firstCycleWindow,
-  subscriptionCycleHeading,
-  subscriptionEntitlement,
+  mentorshipCycleHeading,
+  mentorshipEntitlement,
 } from "@/lib/booking/entitlement";
-import { SubscriptionValidationService } from "@/utils/subscriptionValidation";
+import { MentorshipValidationService } from "@/utils/mentorshipValidation";
 import type { PrismaLike } from "@/lib/prisma";
 
 const KOLKATA = "Asia/Kolkata";
@@ -33,7 +33,7 @@ describe("the cycle window end", () => {
   });
 
   it("labels the seventh day, not the exclusive midnight", () => {
-    const entitlement = subscriptionEntitlement({
+    const entitlement = mentorshipEntitlement({
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionsTotal: 4,
@@ -45,15 +45,15 @@ describe("the cycle window end", () => {
       now: NOW,
     });
     expect(
-      subscriptionCycleHeading(entitlement, { zone: KOLKATA, locale: "en-GB" }),
+      mentorshipCycleHeading(entitlement, { zone: KOLKATA, locale: "en-GB" }),
     ).toContain("8 Mar");
     expect(
-      subscriptionCycleHeading(entitlement, { zone: KOLKATA, locale: "en-GB" }),
+      mentorshipCycleHeading(entitlement, { zone: KOLKATA, locale: "en-GB" }),
     ).not.toContain("9 Mar");
   });
 });
 
-describe("SubscriptionValidationService at the cycle boundary", () => {
+describe("MentorshipValidationService at the cycle boundary", () => {
   function serviceFor() {
     const prisma = {
       mentorship: {
@@ -75,7 +75,7 @@ describe("SubscriptionValidationService at the cycle boundary", () => {
       },
       appointmentOccurrence: { findMany: async () => [] },
     } as unknown as PrismaLike;
-    return new SubscriptionValidationService(prisma);
+    return new MentorshipValidationService(prisma);
   }
 
   beforeEach(() => {
@@ -85,7 +85,7 @@ describe("SubscriptionValidationService at the cycle boundary", () => {
 
   it("accepts the 23:30 atom on the cycle's last day", async () => {
     // Sun 8 Mar 23:30 IST.
-    const result = await serviceFor().validateSubscriptionSlots("sub-1", [
+    const result = await serviceFor().validateMentorshipSlots("sub-1", [
       "2026-03-08T18:00:00.000Z",
     ]);
     expect(result.errors).toEqual([]);
@@ -94,7 +94,7 @@ describe("SubscriptionValidationService at the cycle boundary", () => {
 
   it("refuses the atom that starts at the exclusive end", async () => {
     // Mon 9 Mar 00:00 IST.
-    const result = await serviceFor().validateSubscriptionSlots("sub-1", [
+    const result = await serviceFor().validateMentorshipSlots("sub-1", [
       "2026-03-08T18:30:00.000Z",
     ]);
     expect(result.isValid).toBe(false);

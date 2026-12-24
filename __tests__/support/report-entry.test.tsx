@@ -78,7 +78,7 @@ const renderConversation = (t: ThreadState) =>
       <QueryClientProvider client={new QueryClient()}>
         <SessionConversation
           t={t}
-          requestsHref="/dashboard/consultee/p1/support"
+          requestsHref="/dashboard/learner/p1/support"
         />
       </QueryClientProvider>
     </DisplayZoneProvider>,
@@ -150,7 +150,7 @@ it("starts the report entry fresh when the selected session changes", () => {
       <QueryClientProvider client={client}>
         <SessionConversation
           t={t}
-          requestsHref="/dashboard/consultee/p1/support"
+          requestsHref="/dashboard/learner/p1/support"
         />
       </QueryClientProvider>
     </DisplayZoneProvider>
@@ -175,13 +175,13 @@ it("links each ended session, and only an ended one, to its own report page", ()
   };
   expect(
     sessionReportHref(
-      "/dashboard/consultee/p1/support/requests",
+      "/dashboard/learner/p1/support/requests",
       "apt-1",
       session,
       now,
     ),
   ).toBe(
-    "/dashboard/consultee/p1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-a",
+    "/dashboard/learner/p1/support/requests/b_apt-1?intent=NO_SHOW&occurrence=occ-a",
   );
   for (const over of [
     { endsAt: new Date("2026-11-25T11:00:00Z") },

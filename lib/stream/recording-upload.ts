@@ -595,7 +595,7 @@ export async function verifyRecordingUpload(
     select: { appointmentId: true },
   });
   if (!anchor) return { kind: "refused", code: "NOT_FOUND" };
-  const consultantProfileId = await callerProfileId(userId);
+  const expertProfileId = await callerProfileId(userId);
 
   let outcome: VerifyOutcome;
   try {
@@ -631,7 +631,7 @@ export async function verifyRecordingUpload(
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             // Open refused a group upload without the attestation, so the session carries it.
             attested: true,
             now,
@@ -708,7 +708,7 @@ export async function loadUploadSlots(
   now: Date,
 ): Promise<UploadSlot[]> {
   const rows = await loadUploadGates(prisma, { appointmentId });
-  const consultantProfileId = await callerProfileId(userId);
+  const expertProfileId = await callerProfileId(userId);
   const chainEnds = new Map<string, Promise<Date>>();
   const byOrdinal = new Map<number, UploadGateRow>();
   for (const row of rows) {
@@ -727,7 +727,7 @@ export async function loadUploadSlots(
       occurrenceId: row.id,
       regime: consentRegimeFor(row.appointment),
       refusal: uploadGateRefusal(row, {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         attested: true,
         now,
         retentionDeadline,

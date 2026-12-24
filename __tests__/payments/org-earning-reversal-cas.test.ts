@@ -4,11 +4,11 @@
 
 /**
  * #CASC (org twin) — CAS-in-WHERE for the REFUNDED transition on
- * `OrganizationEarnings`, and proof that generalising the consultant helper did
- * not move the consultant's behaviour.
+ * `OrganizationEarnings`, and proof that generalising the expert helper did
+ * not move the expert's behaviour.
  *
  * `applyRefundCascade` Step 7 and `reverseFreeCreditSettlement` were the two
- * org twins of the consultant CAS, and both were still
+ * org twins of the expert CAS, and both were still
  * `update({ where: { id } })` — no status predicate, no pinned
  * `refundedAmountPaise`, no cap re-derivation. They leaned on
  * `assertEarningStatusTransitionLegal`, which asserts over a value read into JS
@@ -23,7 +23,7 @@
  *  - a PAID org earning still moves to REFUNDED (its force equivalent) while the
  *    terminal REFUNDED row is still refused before any write
  *  - a zero outcome means "post nothing", never a 0-paise journal
- *  - the consultant path is byte-for-byte unchanged, and only ONE copy of the CAS
+ *  - the expert path is byte-for-byte unchanged, and only ONE copy of the CAS
  *    logic survives anywhere in the tree
  *
  * Every fake HONOURS the WHERE clause: a mock that ignored the predicates would
@@ -421,7 +421,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
 
 describe("org capped earning reversal — PAID, and the terminal row", () => {
   it("PAID still moves to REFUNDED: on the org rail, being a legal SOURCE is the force equivalent", async () => {
-    // The consultant arm takes a PAID row only from callers that pass it as a source.
+    // The expert arm takes a PAID row only from callers that pass it as a source.
     // The org twins never had that gate — `assertEarningStatusTransitionLegal`
     // permits PAID → REFUNDED, and a paid-out host share is recovered through the
     // COMPLETED-payout clawback in the CALLER. That behaviour is preserved
@@ -447,7 +447,7 @@ describe("org capped earning reversal — PAID, and the terminal row", () => {
   it("a PAID row that is NOT exhausted keeps PAID and does not throw", async () => {
     // The guard only fires when this call actually moves the status, so a
     // partial clawback of paid money stays legal on the same footing as the
-    // consultant twin.
+    // expert twin.
     const r = orgRow({
       status: EarningStatus.PAID,
       refundedAmountPaise: 5_000,
@@ -478,7 +478,7 @@ describe("org capped earning reversal — PAID, and the terminal row", () => {
     expect(r.refundedAmountPaise).toBe(2_000);
   });
 
-  it("states the org legal sources explicitly rather than aliasing the consultant set", () => {
+  it("states the org legal sources explicitly rather than aliasing the expert set", () => {
     // Same enum, same six non-terminal states — but the org array is its own
     // declaration, so a future divergence is a diff here, not a silent coupling.
     expect(REFUNDABLE_ORG_EARNING_SOURCE).toEqual(REFUNDABLE_EARNING_SOURCE);
@@ -539,11 +539,11 @@ describe("org capped earning reversal — zero never reaches the journal", () =>
 });
 
 // ---------------------------------------------------------------------------
-// 5. The consultant path is unchanged by the generalisation
+// 5. The expert path is unchanged by the generalisation
 // ---------------------------------------------------------------------------
 
-describe("the generalisation leaves the consultant rail alone", () => {
-  it("keeps the consultant outcome shape and the consultant column names", async () => {
+describe("the generalisation leaves the expert rail alone", () => {
+  it("keeps the expert outcome shape and the expert column names", async () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
@@ -567,14 +567,14 @@ describe("the generalisation leaves the consultant rail alone", () => {
       fullyRefunded: false,
       lostRace: false,
     });
-    // The consultant column is pinned and written — the org names never leak in.
+    // The expert column is pinned and written — the org names never leak in.
     expect(whereOf(updateMany).refundedSharePaise).toBe(0);
     expect(whereOf(updateMany).refundedAmountPaise).toBeUndefined();
     expect(dataOf(updateMany)).toEqual({ refundedSharePaise: 5_000 });
     expect(whereOf(updateMany).status).toBe(r.status);
   });
 
-  it("the consultant guard still refuses the terminal row before any write", async () => {
+  it("the expert guard still refuses the terminal row before any write", async () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.REFUNDED,
@@ -589,7 +589,7 @@ describe("the generalisation leaves the consultant rail alone", () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 
-  it("the consultant double-refusal warning is unchanged on its own rail", async () => {
+  it("the expert double-refusal warning is unchanged on its own rail", async () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,

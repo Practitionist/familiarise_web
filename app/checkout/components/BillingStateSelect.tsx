@@ -10,7 +10,7 @@
  *
  * Submits the 2-digit NUMERIC code, which is what the GST portal, the invoice
  * and `lib/compliance/gst.ts` all compare on. Once a buyer picks a state,
- * checkout remembers it on their consultee profile and this field arrives
+ * checkout remembers it on their learner profile and this field arrives
  * pre-filled next time.
  */
 

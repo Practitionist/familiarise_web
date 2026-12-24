@@ -1,7 +1,7 @@
 /**
  * Expert reliability strikes: one SystemEvent per expert-side cancel of a
  * confirmed booking, free or paid, plan session dropped inside 24 hours, or
- * consultant no-show, on the
+ * expert no-show, on the
  * `expert-reliability:` correlation (the class-series flag keeps its own
  * `class-reliability:` one). No money moves.
  */
@@ -20,8 +20,8 @@ import {
 
 const PREFIX = "expert-reliability:";
 
-const expertReliabilityCorrelationId = (consultantProfileId: string) =>
-  `${PREFIX}${consultantProfileId}`;
+const expertReliabilityCorrelationId = (expertProfileId: string) =>
+  `${PREFIX}${expertProfileId}`;
 
 /** A platform void is the platform's miss, never the expert's: it records nothing. */
 type ExpertMissCause = ExpertStrikeCause | "PLATFORM_VOID";
@@ -47,7 +47,7 @@ export async function recordExpertStrike(
       message: `Expert reliability strike: ${args.cause}`,
       context: {
         strike: args.cause,
-        consultantProfileId: args.expertProfileId,
+        expertProfileId: args.expertProfileId,
         appointmentId: args.appointmentId,
         occurrenceIds: args.occurrenceIds,
       },
@@ -148,14 +148,14 @@ async function countableStrikes<R extends { context: Prisma.JsonValue }>(
 }
 
 export async function countExpertStrikes(
-  consultantProfileId: string,
+  expertProfileId: string,
   since: Date,
   opts: { personalOnly?: boolean; db?: StrikeReader } = {},
 ): Promise<number> {
   const db = opts.db ?? prisma;
   const rows = await db.systemEvent.findMany({
     where: {
-      correlationId: expertReliabilityCorrelationId(consultantProfileId),
+      correlationId: expertReliabilityCorrelationId(expertProfileId),
       createdAt: { gte: since },
       ...(opts.personalOnly ? { organizationId: null } : {}),
     },
@@ -173,14 +173,14 @@ const OWN_RECENT_LIMIT = 10;
 
 /** The expert's own strikes in the window, newest first, less those a declared incident voided. */
 export async function readOwnStrikes(
-  consultantProfileId: string,
+  expertProfileId: string,
   opts: { now?: Date; db?: StrikeReader } = {},
 ): Promise<OwnStrikes> {
   const db = opts.db ?? prisma;
   const since = strikeWindowStart(opts.now ?? new Date());
   const rows = await db.systemEvent.findMany({
     where: {
-      correlationId: expertReliabilityCorrelationId(consultantProfileId),
+      correlationId: expertReliabilityCorrelationId(expertProfileId),
       createdAt: { gte: since },
     },
     orderBy: { createdAt: "desc" },

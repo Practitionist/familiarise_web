@@ -193,15 +193,15 @@ interface EarningsHarnessOptions {
 }
 
 function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
-  const createdConsultantRows: MockEarningRow[] = [];
+  const createdExpertRows: MockEarningRow[] = [];
   const createdOrgRows: MockOrgEarningRow[] = [];
 
   const tx = {
     expertEarnings: {
       findFirst: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: Omit<MockEarningRow, "id"> }) => {
-        const row = { id: `ce-${createdConsultantRows.length + 1}`, ...data };
-        createdConsultantRows.push(row);
+        const row = { id: `ce-${createdExpertRows.length + 1}`, ...data };
+        createdExpertRows.push(row);
         return row;
       }),
     },
@@ -275,7 +275,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
       : {}),
   };
 
-  return { tx: tx as never, createdConsultantRows, createdOrgRows };
+  return { tx: tx as never, createdExpertRows, createdOrgRows };
 }
 
 function makeSplitPayment(opts: {
@@ -337,8 +337,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
   it("1. Solo host + solo collaborators: splits pre-fee grossSlice, deducts single 20% fee per party, and assigns residual paise & bps to OWNER", async () => {
     useFlatB2cFeeBps(2000);
 
-    const { tx, createdConsultantRows, createdOrgRows } =
-      createEarningsTestHarness({
+    const { tx, createdExpertRows, createdOrgRows } = createEarningsTestHarness(
+      {
         collaborators: [
           makeCollaboratorRow({
             id: "collab-1",
@@ -348,7 +348,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
           }),
         ],
         webinarOwner: { expertProfileId: "cp-host", organizationId: null },
-      });
+      },
+    );
 
     const ownerEarningId = await createEarningsFromPayment({
       payment: makeSplitPayment({
@@ -365,12 +366,10 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
 
     expect(ownerEarningId).toBe("ce-1");
     expect(createdOrgRows).toHaveLength(0);
-    expect(createdConsultantRows).toHaveLength(2);
+    expect(createdExpertRows).toHaveLength(2);
 
-    const ownerRow = createdConsultantRows.find((r) => r.role === "OWNER")!;
-    const collabRow = createdConsultantRows.find(
-      (r) => r.role === "COLLABORATOR",
-    )!;
+    const ownerRow = createdExpertRows.find((r) => r.role === "OWNER")!;
+    const collabRow = createdExpertRows.find((r) => r.role === "COLLABORATOR")!;
 
     // Pre-fee gross slices sum to exact payment grossAmountPaise (10_003)
     expect(collabRow.grossAmountPaise).toBe(3333);
@@ -401,8 +400,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       "cp-collab-org": { orgId: "org-collab", rateCardId: "rc-collab" },
     };
 
-    const { tx, createdConsultantRows, createdOrgRows } =
-      createEarningsTestHarness({
+    const { tx, createdExpertRows, createdOrgRows } = createEarningsTestHarness(
+      {
         collaborators: [
           makeCollaboratorRow({
             id: "collab-org",
@@ -432,7 +431,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
           where.id === "rc-host" || where.organizationId === "org-host"
             ? makeRateCard("rc-host", 1500, 1000)
             : makeRateCard("rc-collab", 1200, 800),
-      });
+      },
+    );
 
     await createEarningsFromPayment({
       payment: makeSplitPayment({
@@ -448,10 +448,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       tx,
     });
 
-    const ownerRow = createdConsultantRows.find((r) => r.role === "OWNER")!;
-    const collabRow = createdConsultantRows.find(
-      (r) => r.role === "COLLABORATOR",
-    )!;
+    const ownerRow = createdExpertRows.find((r) => r.role === "OWNER")!;
+    const collabRow = createdExpertRows.find((r) => r.role === "COLLABORATOR")!;
     expect(ownerRow).toMatchObject({
       grossAmountPaise: 70_000,
       platformFeePaise: 10_500,
@@ -471,11 +469,11 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     expectBalancedJournalWithDebits(100_000);
   });
 
-  it("3. Ownerless org catalog plan (consultantProfileId: null, organizationId: org_1) with accepted collaborator: settles owner share into OrganizationEarnings + ORG_PAYABLE", async () => {
+  it("3. Ownerless org catalog plan (expertProfileId: null, organizationId: org_1) with accepted collaborator: settles owner share into OrganizationEarnings + ORG_PAYABLE", async () => {
     useFlatB2cFeeBps(2000);
 
-    const { tx, createdConsultantRows, createdOrgRows } =
-      createEarningsTestHarness({
+    const { tx, createdExpertRows, createdOrgRows } = createEarningsTestHarness(
+      {
         collaborators: [
           makeCollaboratorRow({
             id: "collab-guest",
@@ -487,7 +485,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         webinarOwner: { expertProfileId: null, organizationId: "org_1" },
         organization: { id: "org_1", status: "ACTIVE", canHost: true },
         rateCardResolver: () => makeRateCard("rc-org-default", 1000, 9000),
-      });
+      },
+    );
 
     const ownerId = await createEarningsFromPayment({
       payment: makeSplitPayment({
@@ -504,8 +503,8 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     });
 
     expect(ownerId).toBeNull();
-    expect(createdConsultantRows).toHaveLength(1);
-    expect(createdConsultantRows[0]).toMatchObject({
+    expect(createdExpertRows).toHaveLength(1);
+    expect(createdExpertRows[0]).toMatchObject({
       expertProfileId: "cp-guest",
       role: "COLLABORATOR",
       grossAmountPaise: 30_000,
@@ -530,7 +529,7 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
   it("4. Sponsored seat: an organisation pays for a ₹10,000 class seat and each party still pays the stamped 20% fee on their own slice", async () => {
     await useRealFeeModule();
 
-    const { tx, createdConsultantRows } = createEarningsTestHarness({
+    const { tx, createdExpertRows } = createEarningsTestHarness({
       collaborators: [
         makeCollaboratorRow({
           id: "collab-b2b",
@@ -562,15 +561,15 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       tx,
     });
 
-    expect(createdConsultantRows).toHaveLength(2);
-    expect(createdConsultantRows[0]).toMatchObject({
+    expect(createdExpertRows).toHaveLength(2);
+    expect(createdExpertRows[0]).toMatchObject({
       expertProfileId: "cp-host-b2b",
       role: "OWNER",
       grossAmountPaise: 800_000,
       platformFeePaise: 160_000,
       expertSharePaise: 640_000,
     });
-    expect(createdConsultantRows[1]).toMatchObject({
+    expect(createdExpertRows[1]).toMatchObject({
       expertProfileId: "cp-collab-b2b",
       role: "COLLABORATOR",
       grossAmountPaise: 200_000,

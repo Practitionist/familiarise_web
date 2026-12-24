@@ -14,7 +14,7 @@ import {
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
@@ -203,7 +203,7 @@ function toRow(vm: OccurrenceVM, storedNumber?: number): Row {
 
 function ScheduleBody({
   occurrences,
-  joinWindowMs = CONSULTEE_JOIN_WINDOW_MS,
+  joinWindowMs = LEARNER_JOIN_WINDOW_MS,
   isJoining = false,
   onJoinSession,
   renderSessionExtra,

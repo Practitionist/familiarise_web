@@ -11,7 +11,7 @@
  *      composer and the POST route both call it, so the form never shows a review
  *      the write would not update.
  *   2. A staff takedown of a reply stamps `replyRemovedBy = MODERATION` and
- *      writes exactly one `ModerationAction`; the consultant's own withdrawal
+ *      writes exactly one `ModerationAction`; the expert's own withdrawal
  *      stamps AUTHOR and writes none (it is not a staff act).
  */
 
@@ -103,7 +103,7 @@ describe("reply takedown attribution (#1562)", () => {
     replyDeletedAt: null,
     replyRemovedBy: null,
     expertProfileId: "cp-1",
-    expertProfile: { userId: "consultant-user" },
+    expertProfile: { userId: "expert-user" },
   };
   const call = () =>
     DELETE(new NextRequest("http://x/api/user/reviews/rev-1/reply"), {
@@ -144,9 +144,9 @@ describe("reply takedown attribution (#1562)", () => {
     expect(actionCreate).not.toHaveBeenCalled();
   });
 
-  it("the consultant: AUTHOR and no audit row", async () => {
+  it("the expert: AUTHOR and no audit row", async () => {
     mockedAuth.mockResolvedValue({
-      session: { user: { id: "consultant-user", role: "CONSULTANT" } },
+      session: { user: { id: "expert-user", role: "EXPERT" } },
     } as never);
     const res = await call();
     expect(res.status).toBe(200);

@@ -29,7 +29,7 @@ import { OfferingCard } from "@/components/offerings/list/OfferingCard";
 import { buildOfferingRows } from "@/components/offerings/list/offering-rows";
 import { planLoadError } from "@/app/checkout/plans/adapters/shared";
 import { LoadError } from "@/app/checkout/plans/components/PlanCheckoutShell";
-import { consultantNavWithPublicPage } from "@/lib/dashboard/nav/consultant";
+import { expertNavWithPublicPage } from "@/lib/dashboard/nav/expert";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
 
@@ -47,7 +47,7 @@ const row = buildOfferingRows({
       },
     } as never,
   ],
-  subscriptionPlans: [],
+  mentorshipPlans: [],
   webinars: [],
   classes: [],
   participantCounts: {},
@@ -175,7 +175,7 @@ it("keeps Go back alone and the generic title for a load failure", () => {
 
 describe("the expert header's public-page link", () => {
   const nav = (status: string | null | undefined) =>
-    consultantNavWithPublicPage("cp-1", "/explore/experts/cp-1?via=t", status);
+    expertNavWithPublicPage("cp-1", "/explore/experts/cp-1?via=t", status);
 
   it("keeps the link and copies the share link for a verified expert", () => {
     expect(nav("VERIFIED").pinnedCta).toMatchObject({

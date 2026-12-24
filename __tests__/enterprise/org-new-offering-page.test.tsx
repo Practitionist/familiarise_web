@@ -67,14 +67,14 @@ it.each(["webinar", "class"] as const)(
 );
 
 it("an expert's own new webinar can be kept as a draft, at any hour", () => {
-  open(<OfferingEditorContainer type="webinar" consultantId="exp_1" />);
+  open(<OfferingEditorContainer type="webinar" expertId="exp_1" />);
 
   expect(button("Save draft")).toBeEnabled();
   expect(screen.getByText("any hour")).toBeInTheDocument();
 });
 
 it("an expert's own new class asks for no session time and can be published", () => {
-  open(<OfferingEditorContainer type="class" consultantId="exp_1" />);
+  open(<OfferingEditorContainer type="class" expertId="exp_1" />);
 
   expect(screen.queryByText("First session")).toBeNull();
   expect(button("Publish")).toBeEnabled();

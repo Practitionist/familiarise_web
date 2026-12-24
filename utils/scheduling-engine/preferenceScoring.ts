@@ -1,7 +1,7 @@
 /**
  * Allocation preferences — scoring, never filtering (#1065).
  *
- * A consultee who releases a session without naming a time may still say how
+ * A learner who releases a session without naming a time may still say how
  * they would like the replacement placed. The rule that makes that safe is the
  * whole point of this module:
  *
@@ -9,7 +9,7 @@
  *
  * The dead client-side allocator this replaces got it backwards. It filtered:
  * `if (preferences.preferMorning && (hour < 9 || hour >= 12)) return false`.
- * Prefer-mornings against a consultant who only works afternoons therefore
+ * Prefer-mornings against an expert who only works afternoons therefore
  * answered "no slots available" with the whole afternoon free — the same shape
  * as the A1 defect where the search tested one candidate start per availability
  * row. The worst outcome of an unsatisfiable preference has to be a less-liked
@@ -55,7 +55,7 @@ const FULL_MATCH = 2;
  * The bands have to be TOTAL — every hour must score, or an hour nobody claimed
  * becomes unreachable in the preferred sweep. But totality put 00:00-04:59 in
  * EVENING at full marks, and since ties break chronologically that handed a
- * consultee who asked for evenings a 2 AM session ahead of a 7 PM one. Scoring
+ * learner who asked for evenings a 2 AM session ahead of a 7 PM one. Scoring
  * the tail strictly below the core keeps the band total while making late night
  * the answer only when nothing else is available.
  */
@@ -73,8 +73,7 @@ const TIME_OF_DAY_SCORE: Record<
   AFTERNOON: (hour) => (hour >= 12 && hour < 17 ? FULL_MATCH : 0),
   // 17:00-23:59 is what anyone means by "evenings"; 00:00-04:59 is the tail
   // that keeps the band total without being what was asked for.
-  EVENING: (hour) =>
-    hour >= 17 ? FULL_MATCH : hour < 5 ? PARTIAL_MATCH : 0,
+  EVENING: (hour) => (hour >= 17 ? FULL_MATCH : hour < 5 ? PARTIAL_MATCH : 0),
 };
 
 const WEEKEND_DAYS = new Set([0, 6]);
@@ -144,7 +143,10 @@ export function scoreCandidateStart(
 
   // One Intl round-trip for both axes; this runs per candidate, per row, under
   // the allocation lock.
-  const { hour, weekday } = ScheduleCalculationService.zonedClock(start, timeZone);
+  const { hour, weekday } = ScheduleCalculationService.zonedClock(
+    start,
+    timeZone,
+  );
 
   let score = 0;
 

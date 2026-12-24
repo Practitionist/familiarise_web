@@ -4,7 +4,7 @@
 // fresh REQUEST_SUBMITTED hold (tentative + SCHEDULED — those times ARE the
 // request) rendered amber "Being moved" exactly like a genuine reschedule
 // release (tentative + RESCHEDULED). The list and dialog already gate on the
-// release predicate; the grid did not, sending consultants hunting for a
+// release predicate; the grid did not, sending experts hunting for a
 // reschedule that never happened (preview E2E on #1682).
 //
 // Assertions are on the hook's slot buckets, deliberately: the bug was in
@@ -22,7 +22,7 @@ import {
 vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
     fetchAvailabilitySlots: vi.fn(),
-    fetchConsultantData: vi.fn(),
+    fetchExpertData: vi.fn(),
     fetchEventSlots: vi.fn(),
   },
 }));
@@ -42,7 +42,7 @@ import {
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
 const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 let latest: ReturnType<typeof useCalendarData> | null = null;
@@ -56,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "expert-1",
   eventType: "consultation",
   eventId: "consult-1",
   view: "week",
@@ -79,7 +79,7 @@ function occurrence(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
   fetchEventSlots.mockResolvedValue({
     data: [],
     weeklyConfirmedCallCounts: {},

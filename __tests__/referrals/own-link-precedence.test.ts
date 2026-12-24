@@ -24,15 +24,15 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import { expertShareHref } from "@/lib/referrals/attribution-token";
 
-const CONSULTANT = "cp-abcdefgh";
+const EXPERT = "cp-abcdefgh";
 const typedTx = (): Promise<Tx> => prisma.$transaction(async (t) => t);
 const ownLinkToken = () =>
-  decodeURIComponent(expertShareHref(CONSULTANT).split("via=")[1]);
+  decodeURIComponent(expertShareHref(EXPERT).split("via=")[1]);
 const attribute = async (viaToken: string | null) =>
   resolveCheckoutAttribution(await typedTx(), {
     buyerUserId: "buyer",
-    expertProfileId: CONSULTANT,
-    consultantUserId: "expert",
+    expertProfileId: EXPERT,
+    expertUserId: "expert",
     viaToken,
     orgFunded: false,
     hasDiscountCode: false,

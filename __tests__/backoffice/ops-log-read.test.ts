@@ -191,7 +191,7 @@ describe("filter options", () => {
   it("offers the distinct actions and record kinds of the rows the viewer may read, in one grouped read", async () => {
     groupBy.mockResolvedValueOnce([
       { action: "refund.issue", targetKind: "Payment" },
-      { action: "payout.approve", targetKind: "ConsultantPayout" },
+      { action: "payout.approve", targetKind: "ExpertPayout" },
       { action: "refund.issue", targetKind: "Appointment" },
     ]);
     expect(
@@ -201,7 +201,7 @@ describe("filter options", () => {
       ),
     ).toEqual({
       actions: ["payout.approve", "refund.issue"],
-      targetKinds: ["Appointment", "ConsultantPayout", "Payment"],
+      targetKinds: ["Appointment", "ExpertPayout", "Payment"],
     });
     expect(groupBy).toHaveBeenCalledTimes(1);
     expect(groupBy).toHaveBeenCalledWith({

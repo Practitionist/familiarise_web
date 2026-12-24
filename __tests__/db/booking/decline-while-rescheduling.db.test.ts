@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour } from "./harness-host";
 
 const sessionUser = vi.hoisted(() => ({
@@ -43,8 +43,8 @@ vi.mock("../../../lib/novu/service", async () =>
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchConsultationList } from "../../../app/api/bookings/consultations/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
-import { PATCH as patchSubscriptionList } from "../../../app/api/bookings/subscriptions/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
+import { PATCH as patchMentorshipList } from "../../../app/api/bookings/mentorships/route";
 import {
   countOpenRequestsForCap,
   countRequestsToAnswer,
@@ -65,9 +65,9 @@ const json = (url: string, method: string, body?: unknown) =>
         }),
   });
 
-async function movingBooking(kind: "consultation" | "subscription") {
+async function movingBooking(kind: "consultation" | "mentorship") {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = hoursAhead(24 * 5);
   const booking = await seedOneToOne(
     kind,
@@ -98,7 +98,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
   expect(released.status).toBe(200);
   sessionUser.current = {
     id: host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: host.expertProfileId,
     learnerProfileId: null,
     name: "Host",
@@ -107,7 +107,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
 }
 
 async function decline(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   door: "detail" | "list",
   id: string,
 ) {
@@ -116,23 +116,23 @@ async function decline(
     const req = json(base, "PATCH", { id, status: "REJECTED" });
     return kind === "consultation"
       ? patchConsultationList(req)
-      : patchSubscriptionList(req);
+      : patchMentorshipList(req);
   }
   const req = json(`${base}/${id}`, "PATCH", { status: "REJECTED" });
   return kind === "consultation"
     ? patchConsultation(req, {
         params: Promise.resolve({ consultationId: id }),
       })
-    : patchSubscription(req, {
-        params: Promise.resolve({ subscriptionId: id }),
+    : patchMentorship(req, {
+        params: Promise.resolve({ mentorshipId: id }),
       });
 }
 
 describe.each([
   ["consultation", "detail"],
   ["consultation", "list"],
-  ["subscription", "detail"],
-  ["subscription", "list"],
+  ["mentorship", "detail"],
+  ["mentorship", "list"],
 ] as const)("declining a %s being moved (%s door)", (kind, door) => {
   it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
     const booking = await movingBooking(kind);
@@ -178,7 +178,7 @@ describe.each([
   });
 });
 
-describe.each(["consultation", "subscription"] as const)(
+describe.each(["consultation", "mentorship"] as const)(
   "approving a %s being moved through the status PATCH",
   (kind) => {
     it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
@@ -191,8 +191,8 @@ describe.each(["consultation", "subscription"] as const)(
           ? await patchConsultation(req, {
               params: Promise.resolve({ consultationId: id }),
             })
-          : await patchSubscription(req, {
-              params: Promise.resolve({ subscriptionId: id }),
+          : await patchMentorship(req, {
+              params: Promise.resolve({ mentorshipId: id }),
             });
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("USE_RESCHEDULE_RESPOND");
@@ -252,7 +252,7 @@ describe("a booking being moved is not a new request", () => {
     const host = await seedHost();
     // An expert's proposed times are checked against their published hours.
     await publishEveryHour(host);
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = hoursAhead(24 * 5);
     const booking = await seedOneToOne(
       "consultation",
@@ -277,13 +277,13 @@ describe("a booking being moved is not a new request", () => {
           }
         : {
             id: host.userId,
-            role: "CONSULTANT",
+            role: "EXPERT",
             expertProfileId: host.expertProfileId,
             learnerProfileId: null,
             name: "Host",
           };
-    // The consultant names times (a proposal the client must accept); the
-    // client lets the consultant choose ("any time works").
+    // The expert names times (a proposal the client must accept); the
+    // client lets the expert choose ("any time works").
     const at = hoursAhead(24 * 6);
     const res = await reschedule(
       json(
@@ -308,7 +308,7 @@ describe("a booking being moved is not a new request", () => {
     return { host, buyer };
   }
 
-  it("the consultant's own proposal never counts as a request to answer", async () => {
+  it("the expert's own proposal never counts as a request to answer", async () => {
     const { host } = await released("EXPERT");
     expect(
       await countRequestsToAnswer({
@@ -317,7 +317,7 @@ describe("a booking being moved is not a new request", () => {
     ).toBe(0);
   });
 
-  it("the client's proposal is still the consultant's to answer", async () => {
+  it("the client's proposal is still the expert's to answer", async () => {
     const { host } = await released("LEARNER");
     expect(
       await countRequestsToAnswer({

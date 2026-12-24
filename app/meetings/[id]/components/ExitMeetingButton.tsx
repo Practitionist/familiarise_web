@@ -38,7 +38,7 @@ export function ExitMeetingButton({ className }: { className?: string }) {
       // reports its own failures.
       console.warn("Media teardown failed while leaving setup:", error);
     }
-    // #1527 — the go resolver picks the viewer's own side (a consultant who
+    // the go resolver picks the viewer's own side (an expert who
     // also books lands where this session lives, not on a guessed tree).
     router.push("/dashboard/go/auto/appointments");
   };

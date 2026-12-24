@@ -50,11 +50,11 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET as invitationPreview } from "@/app/api/invitations/preview/route";
-import { GET as expertProfile } from "@/app/api/user/consultants/[id]/route";
+import { GET as expertProfile } from "@/app/api/user/experts/[id]/route";
 import { GET as review } from "@/app/api/user/reviews/[id]/route";
 import { GET as weeklyWindow } from "@/app/api/scheduling/availability/weekly/[id]/route";
 import { GET as customWindow } from "@/app/api/scheduling/availability/custom/[id]/route";
-import { GET as availabilityGrid } from "@/app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET as availabilityGrid } from "@/app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { GET as productReviews } from "@/app/api/digital-products/[productId]/reviews/route";
 
 const UUID = "0193a8b2-5c4e-7abc-8def-0123456789ab";
@@ -85,7 +85,7 @@ const routes: Array<[string, Call]> = [
         ),
       ),
   ],
-  ["consultant profile", byPath(expertProfile, "id")],
+  ["expert profile", byPath(expertProfile, "id")],
   ["review", byPath(review, "id")],
   ["weekly window", byPath(weeklyWindow, "id")],
   ["custom window", byPath(customWindow, "id")],
@@ -93,7 +93,7 @@ const routes: Array<[string, Call]> = [
     "availability grid",
     byPath(
       availabilityGrid,
-      "consultantId",
+      "expertId",
       "?startDate=2026-12-01T00:00:00.000Z&endDate=2026-12-02T00:00:00.000Z",
     ),
   ],
@@ -108,7 +108,7 @@ beforeEach(() => {
 });
 
 describe.each(routes)("%s", (_label, call) => {
-  it.each(["not-an-id", "' OR 1=1 --", "consultant-1"])(
+  it.each(["not-an-id", "' OR 1=1 --", "expert-1"])(
     "answers 400 to %j without reading",
     async (junk) => {
       const res = await call(junk);

@@ -78,7 +78,7 @@ vi.mock("../../lib/cron/with-cron-lock", () => ({
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,

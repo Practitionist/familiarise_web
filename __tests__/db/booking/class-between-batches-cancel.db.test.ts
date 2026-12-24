@@ -236,7 +236,7 @@ it("a seat paid with credits that had a session is quoted as decided by support,
   ]);
   sessionUser.current = {
     id: seat.host.userId,
-    role: "CONSULTANT",
+    role: "EXPERT",
     expertProfileId: seat.host.expertProfileId,
     learnerProfileId: null,
   };

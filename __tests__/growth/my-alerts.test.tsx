@@ -6,7 +6,7 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { MyAlerts } from "@/components/appointments/consultee/MyAlerts";
+import { MyAlerts } from "@/components/appointments/learner/MyAlerts";
 
 const zone = { zone: "Asia/Kolkata", own: true };
 const future = (h: number) =>

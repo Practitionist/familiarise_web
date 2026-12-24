@@ -11,7 +11,7 @@ import { IncidentRebookSchema } from "@/schemas/appointments";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
 } from "@/utils/appointmentlock";
 import { SlotLockError } from "@/utils/errors/SlotLockError";
 
@@ -60,7 +60,7 @@ export async function POST(
         if (
           error instanceof BookingLockUnavailableError ||
           error instanceof AppointmentBusyError ||
-          error instanceof ConsulteeBookingBusyError
+          error instanceof LearnerBookingBusyError
         ) {
           return NextResponse.json(
             { error: error.message, code: error.code },

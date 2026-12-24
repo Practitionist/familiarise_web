@@ -50,7 +50,7 @@ test("an owner invites a person, who accepts and lands in the organisation", asy
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(ORG_OWNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
 
   const members = organisationMembersScreen(page);
   await members.openInvitations(organisation.id);

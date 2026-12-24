@@ -15,7 +15,7 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  *     calendar occurrence). null = unlimited (was PREPAID_UNLIMITED).
  *     CONSULTATION/WEBINAR debit 1 at checkout; CLASS debits N at
  *     enrolment (one per class day); MENTORSHIP debits 1 per
- *     consultant allocation. Per-engagement *price* is governed by
+ *     expert allocation. Per-engagement *price* is governed by
  *     `priceCapPerEngagementPaise` (separate concern).
  *
  * CREDIT_POOL programs:
@@ -199,9 +199,9 @@ export async function claimProgramAssignment(
  *   - CONSULTATION/WEBINAR: pass at checkout, always 1 (one Appointment).
  *   - CLASS: pass at checkout, equal to the count of distinct
  *     Appointments the learner is being enrolled in (slots are
- *     pre-allocated by the consultant; all appointments are known then).
+ *     pre-allocated by the expert; all appointments are known then).
  *   - MENTORSHIP: pass at slot-allocation time
- *     (`createAppointments` in lib/booking/allocation/commit), 1 per consultant
+ *     (`createAppointments` in lib/booking/allocation/commit), 1 per expert
  *     allocation — checkout creates only a placeholder appointment for
  *     MENTORSHIP and does NOT call this helper.
  *

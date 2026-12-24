@@ -10,7 +10,7 @@
  *    release restores it; each dispute releases only its own EarningsHold.
  * 2. Paid-earning clawback — the LOST loops queried status:HELD only, missing
  *    earnings already paid out before the chargeback landed. Both loops now
- *    include PAID rows; the consultant rail has no auto-clawback, so it flips
+ *    include PAID rows; the expert rail has no auto-clawback, so it flips
  *    state truthfully and pages ops once per dispute with the total.
  * 3. Proration — reversals are floored to `share × deducted/payment`, and a
  *    partially reversed share stays payable for the rest.
@@ -115,7 +115,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutCompleted: vi.fn(),
   markOrgPayoutFailed: vi.fn(),
   markOrgPayoutReversed: vi.fn(),
-  markConsultantPayoutReversed: vi.fn(),
+  markExpertPayoutReversed: vi.fn(),
 }));
 vi.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: vi.fn(),
@@ -201,7 +201,7 @@ interface DisputeRow {
   updatedAt?: Date;
 }
 
-interface ConsultantEarningRow {
+interface ExpertEarningRow {
   id: string;
   paymentId: string;
   status: EarningStatus;
@@ -233,14 +233,14 @@ interface OrgEarningRow {
 // double, so the real hold helper runs against them.
 // ---------------------------------------------------------------------------
 
-const holds = createEarningsHoldStore<ConsultantEarningRow, OrgEarningRow>();
+const holds = createEarningsHoldStore<ExpertEarningRow, OrgEarningRow>();
 
 const store = {
   payments: new Map<string, PaymentRow>(),
   disputes: [] as DisputeRow[],
-  /** ConsultantPayout id → its live status. */
+  /** ExpertPayout id → its live status. */
   payouts: new Map<string, string>(),
-  expertEarnings: holds.consultant,
+  expertEarnings: holds.expert,
   orgEarnings: holds.org,
 };
 
@@ -248,7 +248,7 @@ function resetStore(): void {
   store.payments.clear();
   store.payouts.clear();
   store.disputes.length = 0;
-  holds.consultant.length = 0;
+  holds.expert.length = 0;
   holds.org.length = 0;
   holds.holds.length = 0;
 }
@@ -453,8 +453,8 @@ async function seedOpenDispute(amountPaise: number): Promise<void> {
 }
 
 function ce(
-  over: Partial<ConsultantEarningRow> & Pick<ConsultantEarningRow, "id">,
-): ConsultantEarningRow {
+  over: Partial<ExpertEarningRow> & Pick<ExpertEarningRow, "id">,
+): ExpertEarningRow {
   return {
     paymentId: "pay_db_1",
     status: "READY",
@@ -713,7 +713,7 @@ describe("FIN-08 — the poll and the webhook settle a verdict identically", () 
 });
 
 describe("#1020-2 — already-paid earnings enter the LOST clawback", () => {
-  test("PAID consultant earnings flip REFUNDED and page ops ONCE with the total", async () => {
+  test("PAID expert earnings flip REFUNDED and page ops ONCE with the total", async () => {
     seedPayment(10_000);
     store.expertEarnings.push(
       {

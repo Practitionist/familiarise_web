@@ -1,7 +1,7 @@
 /**
- * Consultant-side TDS service — Section 194J + Form 26Q audit trail.
+ * Expert-side TDS service — Section 194J + Form 26Q audit trail.
  *
- * This is the production pipeline for consultant payouts
+ * This is the production pipeline for expert payouts
  * (`lib/payments/payouts/payout-service.ts`). It owns:
  *   - Indian FY date arithmetic (Apr–Mar) and quarter mapping
  *   - Cumulative FY payout aggregation for threshold-crossing math
@@ -11,7 +11,7 @@
  * The companion lib `lib/compliance/tds.ts` computes the 194-O withholding
  * (0.1%, or 5% without a PAN on file) for every payout. The two pipelines have different defaults and
  * different audit shapes — unifying them requires accountant signoff on
- * which section governs consultant payouts post-194-O (ECO precedence
+ * which section governs expert payouts post-194-O (ECO precedence
  * argument vs the existing 194J threshold-based approach) and is tracked
  * as a separate PR. Do not delete this file without that signoff.
  *
@@ -25,18 +25,18 @@
  * #778 §E — DEPRECATION PLAN (v1; do NOT execute without CA signoff)
  *
  * Decision: consolidate to a SINGLE TDS engine — `lib/compliance/tds.ts`
- * (Section 194-O) — and deprecate this 194J/₹50K consultant pipeline. 194-O
+ * (Section 194-O) — and deprecate this 194J/₹50K expert pipeline. 194-O
  * (0.1%, 5% no-PAN) is the correct default for an e-commerce
  * operator post-Oct-2024; running two engines with different defaults on
- * consultant vs org payouts is the divergence v3 flagged.
+ * expert vs org payouts is the divergence v3 flagged.
  *
- * Blocked on: written CA confirmation that 194-O governs consultant payouts
+ * Blocked on: written CA confirmation that 194-O governs expert payouts
  * (ECO-precedence) rather than the 194J threshold path. Until then, KEEP both
  * and default conservative (higher withholding).
  *
  * When unblocked:
- *   1. Route consultant payouts through `deriveTds()` in compliance/tds.ts.
- *   2. Use the now-frozen schema: `ConsultantTaxInfo.taxEntityType` (#778 §D;
+ *   1. Route expert payouts through `deriveTds()` in compliance/tds.ts.
+ *   2. Use the now-frozen schema: `ExpertTaxInfo.taxEntityType` (#778 §D;
  *      canonical since the BLOCKER-0 dedup, #1230)
  *      drives the residual 194J/194C threshold cases
  *      this engine handled; the ₹50K/entity-type threshold logic moves there.
@@ -124,7 +124,7 @@ export function getFYDateRange(fy: string): { start: Date; end: Date } {
  * Uses completed payouts as the basis instead of raw earnings creation time.
  */
 export async function getCurrentFYCumulativePayments(
-  consultantProfileId: string,
+  expertProfileId: string,
   financialYear?: string,
 ): Promise<number> {
   const fy = financialYear || getIndianFinancialYear();
@@ -132,7 +132,7 @@ export async function getCurrentFYCumulativePayments(
 
   const result = await prisma.expertPayout.aggregate({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: "COMPLETED",
       processedAt: { gte: start, lt: end },
     },
@@ -155,7 +155,7 @@ export async function recordTDSDeduction(params: {
   cumulativeAmountCreditedPaise: number;
   payoutId?: string;
   earningsId?: string;
-  /** #776 — statutory section ("194O" for ECO consultant payouts) for 26Q audit. */
+  /** #776 — statutory section ("194O" for ECO expert payouts) for 26Q audit. */
   tdsSection?: string;
   /** #1582 E-P0-02 — quarter of the payment instant; defaults to "now". */
   quarter?: number;
@@ -290,7 +290,7 @@ export async function recordTdsReversal(
     refundId?: string;
   },
 ) {
-  // Original withholding for this payout/consultant.
+  // Original withholding for this payout/expert.
   const original = await tx.tDSRecord.findFirst({
     where: {
       payoutId: params.payoutId,
@@ -401,8 +401,8 @@ export async function recordTdsReversal(
 // the reversal cap — reads TDSRecord, so an entire rail of real statutory
 // deductions was invisible to the filing side.
 //
-// These are siblings of the consultant writers above rather than a widening of
-// them: the consultant bodies are load-bearing for the 194-O/194J question that
+// These are siblings of the expert writers above rather than a widening of
+// them: the expert bodies are load-bearing for the 194-O/194J question that
 // is still open on CA sign-off (#778 §E), and the two rails key, dedupe and
 // reverse differently. What they share is the FY/quarter arithmetic and the
 // filed-aware correction policy, which are called, not copied.
@@ -410,7 +410,7 @@ export async function recordTdsReversal(
 
 /**
  * Record an org-rail TDS deduction. Mirrors {@link recordTDSDeduction} with
- * the consultant columns left null; the XOR CHECK in
+ * the expert columns left null; the XOR CHECK in
  * prisma/sql/check-constraints.sql is what makes that structurally correct.
  */
 export async function recordOrgTDSDeduction(params: {
@@ -456,7 +456,7 @@ export async function recordOrgTDSDeduction(params: {
  *
  * A bank-returned payout (`markOrgPayoutReversed`, COMPLETED → REVERSED) undoes
  * the whole disbursement, so the whole deduction goes with it. PROPORTIONAL is
- * the refund-cascade shape the consultant rail already uses; no caller reaches
+ * the refund-cascade shape the expert rail already uses; no caller reaches
  * it yet, and it is declared here so the org refund cascade does not have to
  * re-open this function's contract to arrive.
  */
@@ -511,7 +511,7 @@ export async function recordOrgTdsReversal(
   }
   if (tdsToReverse <= 0) return null;
 
-  // Dedup + cap, same contract as the consultant rail: prior reversals carry
+  // Dedup + cap, same contract as the expert rail: prior reversals carry
   // negative tdsAmountPaise, so their sum negated is what has already been taken
   // back. Without the cap a redelivered `payout.reversed` webhook would reverse
   // the deduction twice and the quarter would report negative withholding.
@@ -533,7 +533,7 @@ export async function recordOrgTdsReversal(
   );
   if (tdsToReverse <= 0) return null;
 
-  // Same filed-aware FY/quarter policy as the consultant rail: an unfiled
+  // Same filed-aware FY/quarter policy as the expert rail: an unfiled
   // original is corrected in place; a filed one is adjusted against the current
   // quarter, because a correction statement for a filed quarter is a manual CA
   // action rather than an automated rewrite.
@@ -618,9 +618,9 @@ export async function getTDSSummary(financialYear: string) {
 }
 
 /**
- * Get per-consultant TDS breakdown for a financial year.
+ * Get per-expert TDS breakdown for a financial year.
  */
-export async function getConsultantTDSBreakdown(financialYear: string) {
+export async function getExpertTDSBreakdown(financialYear: string) {
   const rows = await prisma.tDSRecord.groupBy({
     by: ["expertProfileId", "tdsRateBps"],
     where: { financialYear },
@@ -631,7 +631,7 @@ export async function getConsultantTDSBreakdown(financialYear: string) {
   // The money result extension does not apply to _sum/groupBy — its own header
   // says so. Returning the raw rows put BigInt into NextResponse.json, which
   // throws; the route's catch turned that into a 500, and the TDS page has no
-  // error branch, so it rendered "No consultant TDS for <FY>" — a statutory
+  // error branch, so it rendered "No expert TDS for <FY>" — a statutory
   // withholding report that reported nothing, indistinguishable from a year
   // with no deductions.
   return rows.map((r) => ({

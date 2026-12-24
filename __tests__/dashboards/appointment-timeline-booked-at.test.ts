@@ -93,7 +93,7 @@ async function storedTimeline() {
   const { timeline } = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: null,
-      names: { payer: "Charlotte", consultant: "Hannah" },
+      names: { payer: "Charlotte", expert: "Hannah" },
       sponsorOrgName: null,
     }),
     "EXPERT",

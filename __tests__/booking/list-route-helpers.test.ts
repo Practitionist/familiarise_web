@@ -56,7 +56,7 @@ describe("pageMeta", () => {
 });
 
 describe("bookingListFailure", () => {
-  it.each(["consultations", "subscriptions"] as const)(
+  it.each(["consultations", "mentorships"] as const)(
     "reports once under bookings and answers the %s sentence",
     async (noun) => {
       const boom = new Error("boom");

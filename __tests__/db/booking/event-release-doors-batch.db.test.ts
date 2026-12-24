@@ -58,10 +58,10 @@ function flatness(name: string, one: number, thirty: number) {
 }
 
 /** The host's unpaid earning on the payment, so a held top-up places its hold. */
-const hostEarning = (consultantProfileId: string, paymentId: string) =>
+const hostEarning = (expertProfileId: string, paymentId: string) =>
   prisma.expertEarnings.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       paymentId,
       grossAmountPaise: BigInt(SHAPE.price),
       platformFeePaise: BigInt(160_000),

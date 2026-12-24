@@ -15,7 +15,7 @@ import { NOVU_WORKFLOWS } from "../../lib/novu/workflows";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
@@ -131,7 +131,7 @@ it("reminds the owner of an unchanged low balance again after the cooldown", asy
 
 it("rings each of two equal payments to one expert that failed for one reason", async () => {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   for (const day of [5, 6]) {
     const startsAt = futureAt(day, 9);
     const { payment } = await seedOneToOne(

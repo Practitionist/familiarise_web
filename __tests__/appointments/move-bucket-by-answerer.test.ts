@@ -4,11 +4,11 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { deriveBucket, listedAt } from "@/lib/appointments/bucket";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date();
 const DAY = 86_400_000;
@@ -72,19 +72,19 @@ const appointment = (initiatorRole: "EXPERT" | "LEARNER") => ({
 });
 
 const learnerRow = (by: "EXPERT" | "LEARNER", viewerId?: string) =>
-  mapConsulteeEvents(
+  mapLearnerEvents(
     {
       consultations: [{ ...consultation, appointment: appointment(by) }],
-    } as unknown as TConsulteeEventsResponse,
+    } as unknown as TLearnerEventsResponse,
     NOW,
     "Asia/Kolkata",
     viewerId,
   )[0];
 
 const expertRow = (by: "EXPERT" | "LEARNER", viewerUserId?: string) =>
-  mapConsultantAppointments(
+  mapExpertAppointments(
     {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       viewerUserId,
       appointments: [
         {
@@ -93,7 +93,7 @@ const expertRow = (by: "EXPERT" | "LEARNER", viewerUserId?: string) =>
           consultation,
         },
       ],
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     NOW,
   )[0];
 
@@ -132,7 +132,7 @@ describe("a pending move is filed by who answers next", () => {
   });
 });
 
-describe("a per-session move on a subscription", () => {
+describe("a per-session move on a mentorship", () => {
   const occ = (i: number, completionStatus: string, isTentative = false) =>
     ({
       occurrenceId: `occ-${i}`,
@@ -152,10 +152,10 @@ describe("a per-session move on a subscription", () => {
   ];
 
   it.each([
-    ["consultant", true],
-    ["consultant", false],
-    ["consultee", true],
-    ["consultee", false],
+    ["expert", true],
+    ["expert", false],
+    ["learner", true],
+    ["learner", false],
   ] as const)(
     "stays in Upcoming for the %s whoever proposed it (mine=%s)",
     (viewer, moveMine) => {

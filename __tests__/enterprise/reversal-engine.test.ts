@@ -29,7 +29,7 @@ vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
 vi.mock("../../lib/payments/operations/refund", () => ({
   applyRefundCascade: vi.fn().mockResolvedValue({
     legsReversed: 1,
-    consultantEarningsReversed: 1,
+    expertEarningsReversed: 1,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
   }),

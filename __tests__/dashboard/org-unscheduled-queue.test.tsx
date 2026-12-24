@@ -7,12 +7,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const consultationFindMany = vi.hoisted(() => vi.fn());
-const subscriptionFindMany = vi.hoisted(() => vi.fn());
+const mentorshipFindMany = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => consultationFindMany(...a) },
-    mentorship: { findMany: (...a: unknown[]) => subscriptionFindMany(...a) },
+    mentorship: { findMany: (...a: unknown[]) => mentorshipFindMany(...a) },
   },
 }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ orgId: "o1" }) }));
@@ -55,7 +55,7 @@ beforeEach(() => {
     row("pending", "PENDING"),
     row("approved", "APPROVED"),
   ]);
-  subscriptionFindMany.mockResolvedValue([]);
+  mentorshipFindMany.mockResolvedValue([]);
 });
 
 it("reads PENDING and APPROVED-unallocated rows on bookings the org owns", async () => {

@@ -88,7 +88,7 @@ let seen: TScopedAppointmentDetail | undefined;
 const fetchMock = vi.fn();
 
 function Probe() {
-  seen = useAppointmentDetailQuery("appt-1", "consultee", "u-buyer").data;
+  seen = useAppointmentDetailQuery("appt-1", "learner", "u-buyer").data;
   return null;
 }
 
@@ -127,8 +127,8 @@ afterEach(() => {
 });
 
 it("reads the fixtures as the screen does: pay prompt before the capture, none after", () => {
-  expect(awaitsPayment(trialDetail(false), "consultee", "u-buyer")).toBe(true);
-  expect(awaitsPayment(trialDetail(true), "consultee", "u-buyer")).toBe(false);
+  expect(awaitsPayment(trialDetail(false), "learner", "u-buyer")).toBe(true);
+  expect(awaitsPayment(trialDetail(true), "learner", "u-buyer")).toBe(false);
 });
 
 it("a booking awaiting payment, returned to inside the fresh window, refetches and ends confirmed", async () => {
@@ -138,7 +138,7 @@ it("a booking awaiting payment, returned to inside the fresh window, refetches a
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(fetchMock).toHaveBeenCalledWith("/api/appointments/appt-1");
-  expect(awaitsPayment(seen, "consultee", "u-buyer")).toBe(false);
+  expect(awaitsPayment(seen, "learner", "u-buyer")).toBe(false);
 
   // Confirmed now, so the poll stops.
   await advance(AWAITING_PAYMENT_POLL_MS * 4);
@@ -151,7 +151,7 @@ it("a booking awaiting payment catches up without the buyer leaving the tab", as
   await advance(AWAITING_PAYMENT_POLL_MS + 1_000);
 
   expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(awaitsPayment(seen, "consultee", "u-buyer")).toBe(false);
+  expect(awaitsPayment(seen, "learner", "u-buyer")).toBe(false);
 });
 
 it("a confirmed booking, returned to inside the fresh window, neither refetches nor polls", async () => {

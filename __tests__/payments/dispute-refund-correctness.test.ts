@@ -106,7 +106,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutCompleted: vi.fn(),
   markOrgPayoutFailed: vi.fn(),
   markOrgPayoutReversed: vi.fn(),
-  markConsultantPayoutReversed: vi.fn(),
+  markExpertPayoutReversed: vi.fn(),
 }));
 vi.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: vi.fn(),
@@ -215,7 +215,7 @@ function txStub() {
         return {};
       }),
     },
-    // #1008 — org earnings hold/release/refund mirror the consultant side.
+    // org earnings hold/release/refund mirror the expert side.
     organizationEarnings: {
       updateMany: vi.fn(async function () {
         return { count: 0 };

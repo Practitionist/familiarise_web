@@ -14,9 +14,9 @@ vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { TaxInfoForm } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/TaxInfoForm";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
-import { consultantTaxInfoSchema } from "@/schemas/payouts";
+import { TaxInfoForm } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/TaxInfoForm";
+import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
+import { expertTaxInfoSchema } from "@/schemas/payouts";
 import { registerReauthHandler } from "@/lib/auth/reauth-client";
 
 (
@@ -77,7 +77,7 @@ async function submit(
   act(() =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <TaxInfoForm consultantId="cp-1" current={current} />
+        <TaxInfoForm expertId="cp-1" current={current} />
       </QueryClientProvider>,
     ),
   );
@@ -116,7 +116,7 @@ it.each([
   ],
 ] as const)("%s", async (_label, current, edits, expected) => {
   const body = await submit(current, edits);
-  const parsed = consultantTaxInfoSchema.parse(body);
+  const parsed = expertTaxInfoSchema.parse(body);
   for (const sent of [body, parsed]) {
     expect(sent.panNumber).toBe(
       "panNumber" in expected ? expected.panNumber : undefined,

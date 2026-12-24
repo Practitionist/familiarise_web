@@ -14,7 +14,7 @@ export const PLAN_IMAGE_TYPES = [
   "webinar-plans",
   "class-plans",
   "consultation-plans",
-  "subscription-plans",
+  "mentorship-plans",
   "digital-products",
 ] as const;
 export type PlanImageType = (typeof PLAN_IMAGE_TYPES)[number];
@@ -45,7 +45,7 @@ export const IMAGE_TARGET_POLICY = {
     mimeTypes: BUCKET_POLICIES["profile-images"].allowedMimeTypes,
   },
   // The bucket also holds intro videos; a cover takes images only, up to 5 MB.
-  CONSULTANT_COVER: {
+  EXPERT_COVER: {
     bucket: "profile-media",
     maxBytes: 5 * MB,
     mimeTypes: IMAGE_TYPES,
@@ -82,7 +82,7 @@ function targetUnion<T extends z.ZodRawShape>(extra: T) {
     z.object({ target: z.literal("AVATAR"), ...extra }),
     z.object({ target: z.literal("DISPLAY_IMAGE"), ...extra }),
     z.object({
-      target: z.literal("CONSULTANT_COVER"),
+      target: z.literal("EXPERT_COVER"),
       expertProfileId: id,
       ...extra,
     }),

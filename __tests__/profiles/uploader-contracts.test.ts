@@ -76,7 +76,7 @@ describe("image uploaders (display image, cover image)", () => {
   it.each([
     [{ target: "DISPLAY_IMAGE" } as const, "display/u1/k.png"],
     [
-      { target: "CONSULTANT_COVER", expertProfileId: "cp1" } as const,
+      { target: "EXPERT_COVER", expertProfileId: "cp1" } as const,
       "covers/cp1/k.png",
     ],
   ])("%j sends bodies both image routes accept", async (subject, path) => {
@@ -115,11 +115,11 @@ describe("intro video uploader", () => {
   it("sends bodies the intro video routes accept and reads the commit", async () => {
     mockProbe.mockResolvedValue(okProbe);
     routes = {
-      "/api/consultant/intro-video/upload-url": {
+      "/api/expert/intro-video/upload-url": {
         schema: IntroVideoUploadUrlRequestSchema,
         respond: { path: "intro/cp1/k.mp4", signedUrl: SIGNED, token: "t" },
       },
-      "/api/consultant/intro-video/commit": {
+      "/api/expert/intro-video/commit": {
         schema: IntroVideoCommitRequestSchema,
         respond: {
           url: "https://cdn.test/intro/cp1/k.mp4",
@@ -180,11 +180,11 @@ describe("intro video uploader", () => {
   it("shows the server's refusal and says whether retrying can help", async () => {
     mockProbe.mockResolvedValue(okProbe);
     routes = {
-      "/api/consultant/intro-video/upload-url": {
+      "/api/expert/intro-video/upload-url": {
         schema: IntroVideoUploadUrlRequestSchema,
         respond: { path: "intro/cp1/k.mp4", signedUrl: SIGNED, token: "t" },
       },
-      "/api/consultant/intro-video/commit": {
+      "/api/expert/intro-video/commit": {
         schema: IntroVideoCommitRequestSchema,
         status: 422,
         respond: {

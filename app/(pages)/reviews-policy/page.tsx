@@ -64,8 +64,8 @@ export default function ReviewsPolicyPage() {
               </h2>
               <p>
                 You can review an expert after a session with them that took
-                place: a one-to-one consultation, a session of a subscription,
-                or a completed trial, free or paid. For a class or a webinar you
+                place: a one-to-one consultation, a session of a mentorship, or
+                a completed trial, free or paid. For a class or a webinar you
                 also need a seat you booked through checkout.
               </p>
               <p>
@@ -99,7 +99,7 @@ export default function ReviewsPolicyPage() {
               <Section title="3. One score per expert, and one per class or webinar">
                 <p>
                   Each expert has one score, from the counted reviews of all
-                  their consultations, subscriptions, trials, classes and
+                  their consultations, mentorships, trials, classes and
                   webinars. Each person who reviewed them has one vote: the
                   average of that person&apos;s counted reviews of the expert.
                   The score is the plain average of those votes, and it shows

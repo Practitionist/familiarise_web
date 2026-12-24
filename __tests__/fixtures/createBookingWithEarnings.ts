@@ -23,7 +23,7 @@
  *
  *   const { appointment, payment, earnings } =
  *     await createBookingWithEarnings({
- *       consultantUserId, consulteeUserId, organizationId,
+ *       expertUserId, learnerUserId, organizationId,
  *       totalPaise: 5_000_00,
  *     });
  *   // ... assertions on earnings.netToOrgPaise, etc.
@@ -36,8 +36,8 @@ import type { PrismaClient } from "@prisma/client";
 
 export interface FixtureInput {
   prisma: PrismaClient;
-  consultantUserId: string;
-  consulteeUserId: string;
+  expertUserId: string;
+  learnerUserId: string;
   /// HOST org that owns the rate-card + receives the earnings split.
   organizationId: string;
   totalPaise: number;

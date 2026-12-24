@@ -45,7 +45,7 @@ import {
   readPlanSession,
   releaseToPlan,
 } from "../../../lib/booking/session-return";
-import { HOUR_MS, seedConsultee, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedOneToOne } from "./harness";
 import { sessionUser } from "./harness-session";
 import {
   planAfter,
@@ -124,7 +124,7 @@ it.each([
       seedOneToOne(
         "consultation",
         plan.host,
-        await seedConsultee(),
+        await seedLearner(),
         { startsAt: session.startsAt, endsAt: session.endsAt },
         { status: "APPROVED", isTentative: false },
       ),

@@ -157,13 +157,13 @@ async function settleTrial(args: {
   appointmentId: string | null;
   paymentId: string | null;
   initiatedByUserId: string;
-  isConsultantInitiated: boolean;
+  isExpertInitiated: boolean;
 }) {
   const quote = await quoteTrialRefund(args);
   const owed = trialRefundOwed({
     trialId: args.trialId,
     quote,
-    side: args.isConsultantInitiated ? "consultant" : "consultee",
+    side: args.isExpertInitiated ? "expert" : "learner",
   });
   return refundCancelledTrial({
     trialId: args.trialId,
@@ -193,7 +193,7 @@ const terms = (tiers: { hoursBefore: number; refundPct: number }[]) => ({
   source: "PLATFORM" as const,
   version: 1,
   tiers,
-  consultantInitiatedPct: 100,
+  expertInitiatedPct: 100,
 });
 
 function startingInHours(hours: number) {
@@ -234,7 +234,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
     const quote = await quoteTrialRefund({
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     // The regression: `amount: { gt: 0 }` made this null, and the dialog read
@@ -256,7 +256,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
     await quoteTrialRefund({
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockPaymentFindFirst).toHaveBeenCalledWith(
@@ -275,7 +275,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
     const quote = await quoteTrialRefund({
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(quote?.creditRestoresInFull).toBe(false);
@@ -296,7 +296,7 @@ describe("quoteTrialRefund — the credits rail is quotable", () => {
     const quote = await quoteTrialRefund({
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     // A late cancel bites a credit buyer exactly as it bites a card buyer.
@@ -315,7 +315,7 @@ describe("refundCancelledTrial — the credits actually come back", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     // The regression: `if (amountPaise <= 0) return …` fired on the ₹0 quote and
@@ -349,7 +349,7 @@ describe("refundCancelledTrial — the credits actually come back", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     // The policy said 50%. The money trail must not claim a tier it did not set.
@@ -372,7 +372,7 @@ describe("refundCancelledTrial — the credits actually come back", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
@@ -404,7 +404,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
     const quote = await quoteTrialRefund({
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     // 12.5% of 99_999 paise = 12_499.875, which floors to 12_499.
@@ -432,7 +432,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
       const quote = await quoteTrialRefund({
         appointmentId: APPOINTMENT_ID,
         paymentId: PAYMENT_ID,
-        isConsultantInitiated: false,
+        isExpertInitiated: false,
       });
 
       expect(quote?.estimatedRefundPaise).toBe(
@@ -465,7 +465,7 @@ describe("quoteTrialRefund — basis points, not floats (#1396)", () => {
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
       initiatedByUserId: USER_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(mockRefundBookingPayment.mock.calls[0][0].amountPaise).toBe(50_000);
@@ -501,7 +501,7 @@ describe("quoteTrialRefund — a rebooked trial is quoted on its live session", 
     const quote = await quoteTrialRefund({
       appointmentId: APPOINTMENT_ID,
       paymentId: PAYMENT_ID,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
 
     expect(quote?.refundPct).toBe(100);

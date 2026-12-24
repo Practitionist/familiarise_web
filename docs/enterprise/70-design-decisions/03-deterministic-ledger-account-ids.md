@@ -12,7 +12,7 @@ last-reviewed: 2026-06-05
 
 Every posting through `postLedgerTxn` names the accounts its legs touch by
 _scope_, not by id: "the wallet account for this org," "the
-consultant-payable account for this consultant," "the platform's cash
+expert-payable account for this expert," "the platform's cash
 account." Those accounts have to exist before a leg can reference them,
 and under concurrency several postings can be the first to touch the same
 scope at the same instant — two simultaneous bookings against a brand-new
@@ -31,7 +31,7 @@ Ledger accounts use a deterministic composite string id derived from their
 scope rather than a UUID. The id is computed by `ledgerAccountId(ref)` in
 `lib/payments/ledger/post.ts` as `${kind}|${organizationId ??
 "_"}|${expertProfileId ?? "_"}|${currency}` — the account kind, the
-org id (or the sentinel `_`), the consultant-profile id (or `_`), and the
+org id (or the sentinel `_`), the expert-profile id (or `_`), and the
 currency, joined by pipes. Because the id is a pure function of the scope,
 two concurrent posts to the same scope compute the _same_ id, and account
 creation becomes `db.ledgerAccount.upsert({ where: { id }, create: {…},
@@ -87,7 +87,7 @@ idempotent-upsert problem with one mechanism.
 The cost we pay is that the id encodes the scope, so it is effectively
 immutable: you cannot re-parent an account to a different org or change
 its currency without minting a new id, and any code that parses the id is
-coupled to the `kind|org|consultant|currency` layout (the `|` delimiter is
+coupled to the `kind|org|expert|currency` layout (the `|` delimiter is
 now load-bearing and must never appear inside a segment). The ids are also
 longer and human-legible rather than opaque, which is a feature for
 debugging but means they leak the scope structure into logs.

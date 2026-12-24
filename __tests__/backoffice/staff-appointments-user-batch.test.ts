@@ -53,11 +53,11 @@ vi.mock("../../lib/prisma", () => ({
 
 import { getStaffAppointments } from "../../lib/data/staff-appointments";
 
-it("resolves consultant and consultee from one batched user read", async () => {
+it("resolves expert and learner from one batched user read", async () => {
   const { appointments } = await getStaffAppointments({
     scope: { kind: "all" },
   });
   expect(mockUserFindMany).toHaveBeenCalledTimes(1);
-  expect(appointments[0].consultant?.name).toBe("Expert");
-  expect(appointments[0].consultee?.name).toBe("Client");
+  expect(appointments[0].expert?.name).toBe("Expert");
+  expect(appointments[0].learner?.name).toBe("Client");
 });

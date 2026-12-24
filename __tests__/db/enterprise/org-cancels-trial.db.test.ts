@@ -275,7 +275,7 @@ it("the expert's own cancel is a strike and stays in their name", async () => {
 
   expect((await cancel(trial.trialId, 0)).status).toBe(200);
   expect(await strikesOf(org)).toBe(1);
-  expect(await cancelledBy(trial.appointmentId)).toBe("CONSULTANT");
+  expect(await cancelledBy(trial.appointmentId)).toBe("EXPERT");
 });
 
 it("every answer of the two doors carries only the listed keys, and never the learner's notes", async () => {

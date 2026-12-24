@@ -599,10 +599,8 @@ it("sells an organisation's product to a member but never to its catalog manager
 
 describe("the fee source a paid purchase of an expert's product stores", () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
-  const via = (consultantProfileId: string, at = new Date()) =>
-    decodeURIComponent(
-      expertShareHref(consultantProfileId, at).split("via=")[1],
-    );
+  const via = (expertProfileId: string, at = new Date()) =>
+    decodeURIComponent(expertShareHref(expertProfileId, at).split("via=")[1]);
   const mintedSource = async (viaToken?: string) => {
     rows.length = 0;
     expect((await purchase(req(viaToken), params)).status).toBe(201);

@@ -1,5 +1,5 @@
 /**
- * One transaction double for a suite that prices a subscription checkout with the real
+ * One transaction double for a suite that prices a mentorship checkout with the real
  * pricing read and then runs a commit step against the same rows. Mock `lib/prisma` with
  * `prismaOnPricingTx()` so pricing's own transaction runs on `pricingTx`.
  */
@@ -44,7 +44,7 @@ const HOST = { profileId: "cp-1", userId: "u-host" };
  * buyer `buyer`: a 20% fee, no referral, no fee waiver, no host organisation, no credits
  * and no open order.
  */
-export function arrangeMarketplaceSubscription(listPaise: number): void {
+export function arrangeMarketplaceMentorship(listPaise: number): void {
   const unset = [
     pricingTx.referralProgramConfig.findUnique,
     pricingTx.referral.findFirst,

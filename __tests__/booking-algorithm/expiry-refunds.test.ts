@@ -4,7 +4,7 @@
 /**
  * PR 2c money fix — the expiry sweep must refund SUCCEEDED payments of
  * expired engagements through the booking front door, and drain the immortal
- * APPROVED-unallocated subscription cohort (audit gaps #1 + #3).
+ * APPROVED-unallocated mentorship cohort (audit gaps #1 + #3).
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -86,7 +86,7 @@ vi.mock("../../lib/prisma", async () => {
 // #1703 — the nudge pass imports the Novu service and outbox directly; both
 // pull @novu/api, whose Request global the jsdom environment lacks.
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi.fn().mockResolvedValue({
+  notifyUnscheduledMentorshipNudge: vi.fn().mockResolvedValue({
     success: true,
   }),
 }));
@@ -109,7 +109,7 @@ vi.mock("../../lib/novu/outbox", () => ({
 }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: vi.fn().mockResolvedValue({
+  stageUnscheduledMentorshipNudgeEmail: vi.fn().mockResolvedValue({
     staged: [],
     renderFailures: 0,
   }),
@@ -128,7 +128,7 @@ import prisma from "../../lib/prisma";
 import { expireStaleRequests } from "../../scripts/appointments/expire-stale-requests";
 import { AppointmentStatus } from "@prisma/client";
 
-type SubscriptionExpiryRead = {
+type MentorshipExpiryRead = {
   where: {
     status?: string;
     updatedAt?: unknown;
@@ -142,19 +142,19 @@ type SubscriptionExpiryRead = {
 const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
   select?.id === true && Object.keys(select).length === 1;
 
-const isApprovedUnallocatedQuery = (where: SubscriptionExpiryRead["where"]) =>
+const isApprovedUnallocatedQuery = (where: MentorshipExpiryRead["where"]) =>
   (where.status === AppointmentStatus.APPROVED && "updatedAt" in where) ||
   where.AND?.some(
     (clause) =>
       clause.status === AppointmentStatus.APPROVED && "updatedAt" in clause,
   ) === true;
 
-function mockSubscriptionExpiryReads(
+function mockMentorshipExpiryReads(
   pendingRows: unknown[],
   approvedRows: unknown[] = [],
 ) {
   (prisma.mentorship.findMany as Mock).mockImplementation(
-    async ({ where, select }: SubscriptionExpiryRead) => {
+    async ({ where, select }: MentorshipExpiryRead) => {
       if (isApprovedUnallocatedQuery(where)) {
         return isIdOnlyProjection(select) ? [] : approvedRows;
       }
@@ -180,16 +180,16 @@ describe("expiry sweep refunds (PR 2c)", () => {
     (prisma.appointment.findMany as Mock).mockResolvedValue([]);
   });
 
-  it("refunds SUCCEEDED payments of expired PENDING subscriptions via the front door", async () => {
+  it("refunds SUCCEEDED payments of expired PENDING mentorships via the front door", async () => {
     const richRow = {
       id: "sub-1",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
       mentorshipPlan: {
-        expertProfile: { user: { name: "Consultant", email: "" } },
+        expertProfile: { user: { name: "Expert", email: "" } },
       },
     };
-    mockSubscriptionExpiryReads([richRow]);
+    mockMentorshipExpiryReads([richRow]);
     (prisma.mentorship.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
@@ -217,7 +217,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
   });
 
   it("counts a front-door refusal as a failure without stalling the sweep", async () => {
-    mockSubscriptionExpiryReads([
+    mockMentorshipExpiryReads([
       {
         id: "sub-1",
         requestedAt: new Date("2026-01-01"),
@@ -245,7 +245,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
   });
 
   it("drains the immortal APPROVED-unallocated cohort (zero live confirmed slots)", async () => {
-    mockSubscriptionExpiryReads([], [{ id: "sub-immortal" }]);
+    mockMentorshipExpiryReads([], [{ id: "sub-immortal" }]);
     (prisma.mentorship.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
@@ -293,7 +293,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     );
     expect(guards).toContain('"rescheduleRequests":{"none":{"status":{"in":');
     expect(JSON.stringify(cohortCall.where.AND)).toContain(guards);
-    expect(result.subscriptionsExpired).toBe(1);
+    expect(result.mentorshipsExpired).toBe(1);
     expect(result.refundsIssued).toBe(1);
     expect(mockDriveRefundOwed).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -307,7 +307,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
   /**
    * #1423 — the PENDING arm re-ran the 30-day predicate in the write instead
    * of naming the rows it had read, so the expired set and the refunded set
-   * could diverge: a subscription that crossed the cutoff between the two
+   * could diverge: a mentorship that crossed the cutoff between the two
    * statements was expired without a refund and without an audit row, and the
    * next run (which reads PENDING only) never saw it again.
    */
@@ -317,10 +317,10 @@ describe("expiry sweep refunds (PR 2c)", () => {
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
       mentorshipPlan: {
-        expertProfile: { user: { name: "Consultant", email: "" } },
+        expertProfile: { user: { name: "Expert", email: "" } },
       },
     };
-    mockSubscriptionExpiryReads([readRow]);
+    mockMentorshipExpiryReads([readRow]);
     // "sub-latecomer" crosses the 30-day line between the read and the write.
     // A predicate-shaped write would sweep it up; an id-scoped CAS cannot.
     (prisma.mentorship.updateMany as Mock).mockImplementation(async function ({
@@ -371,13 +371,13 @@ describe("expiry sweep refunds (PR 2c)", () => {
       }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
-    expect(result.subscriptionsExpired).toBe(1);
+    expect(result.mentorshipsExpired).toBe(1);
     expect(result.refundsIssued).toBe(1);
   });
 });
 
 /**
- * #1775 C-3 — a paid plan the consultant never allocated within 48 h of the
+ * a paid plan the expert never allocated within 48 h of the
  * capture expires (UNALLOCATED_48H) and is refunded in full. The mocked read
  * honours the cohort's live-session and capture-clock predicates.
  */

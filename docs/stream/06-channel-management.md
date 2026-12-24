@@ -38,13 +38,13 @@ graph LR
 
 Familiarise enforces one communication policy across all booking modalities (`lib/stream/dm-eligibility.ts`, `lib/stream/dm-eligibility-statuses.ts`, `lib/stream/chat-channel/desired-state.ts`):
 
-1. **One human pair is one DM channel (`dm-` / `dmo-`)** per scope across all repeat consultations, subscriptions, webinars and classes:
+1. **One human pair is one DM channel (`dm-` / `dmo-`)** per scope across all repeat consultations, mentorships, webinars and classes:
    - **Personal scope**: `dm-${userIdA}-${userIdB}` (ids ordered by UTF-16 code units, `a < b ? [a, b] : [b, a]`, never `localeCompare`; hashed to `dmh-${sha256}` past Stream's 64-character ceiling).
    - **Organisation scope**: `dmo-${sha256(orgId).slice(0, 12)}-${sha256(`${orgId}:${a}:${b}`).slice(0, 36)}` with `custom.organization_id = orgId`.
-   - Consultee-to-consultee DMs are refused: `canDirectMessage` needs a consultant to consultee link.
-2. **Paid or confirmed bookings only.** A consultation or subscription counts in `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`); `PENDING`, `APPROVED_PENDING_PAYMENT`, `CANCELLED`, `REJECTED` and `EXPIRED` never open a DM. A paid subscription that is `APPROVED` keeps the DM open until 30 days after its paid period ends.
+   - Learner-to-learner DMs are refused: `canDirectMessage` needs an expert to learner link.
+2. **Paid or confirmed bookings only.** A consultation or mentorship counts in `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`); `PENDING`, `APPROVED_PENDING_PAYMENT`, `CANCELLED`, `REJECTED` and `EXPIRED` never open a DM. A paid mentorship that is `APPROVED` keeps the DM open until 30 days after its paid period ends.
 3. **Webinars and classes give both an event chat and host DMs.** A `SCHEDULED` or `COMPLETED` event (`OPENABLE_EVENT_STATUSES`) has the `team` channel `webinar-${id}` / `class-${id}`, and each learner whose seat passes `paidParticipant()` shares a DM with the host and each accepted presenter. An unpaid hold gives neither.
-4. **A free trial (`TRIAL`) never grants chat.** `excludeNonDmDirectBooking` drops trial-backed and seat-refunded consultations and subscriptions from DM eligibility, so the desired state requires nobody, and `isInCallChatAllowed("TRIAL")` is false (`lib/meetings/room-ready.ts`).
+4. **A free trial (`TRIAL`) never grants chat.** `excludeNonDmDirectBooking` drops trial-backed and seat-refunded consultations and mentorships from DM eligibility, so the desired state requires nobody, and `isInCallChatAllowed("TRIAL")` is false (`lib/meetings/room-ready.ts`).
 
 When no booking in the DM's scope qualifies any more (every booking of the pair cancelled or refunded), the reconciler removes both people. A DM goes read-only 30 days after the pair's last session and reopens on the next booking.
 

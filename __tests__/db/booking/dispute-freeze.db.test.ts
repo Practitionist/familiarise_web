@@ -14,9 +14,9 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 
 vi.mock("../../../lib/novu", async () =>
@@ -110,8 +110,8 @@ const DAY_MS = 24 * HOUR_MS;
 /** An approved, paid plan with two confirmed sessions ahead, one held, and a charge id to dispute. */
 async function seedRunningPlan() {
   const host = await seedHost();
-  const learner = await seedConsultee();
-  const plan = await seedPaidSubscription(host, learner, futureAt(-7, 9));
+  const learner = await seedLearner();
+  const plan = await seedPaidMentorship(host, learner, futureAt(-7, 9));
   await prisma.mentorship.update({
     where: { id: plan.mentorshipId },
     data: { status: "APPROVED" },
@@ -229,10 +229,10 @@ const statusesOf = async (appointmentId: string) =>
     })
   ).map((row) => row.completionStatus);
 
-const planEndOf = async (subscriptionId: string) =>
+const planEndOf = async (mentorshipId: string) =>
   (
     await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: { planEndsAt: true },
     })
   ).planEndsAt;
@@ -274,7 +274,7 @@ it("refuses the allocator while the dispute is open", async () => {
     .$transaction((tx) =>
       guardAllocationInTx(
         tx,
-        "subscription",
+        "mentorship",
         plan.mentorshipId,
         undefined,
         false,

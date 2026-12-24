@@ -88,12 +88,12 @@ it("links the host of an organisation's booking to the booking, and tells only t
       /\/dashboard\/go\/auto\/appointments\/appt-org$/,
     );
   }
-  expect(byRole.consultee.paidBy).toBe("Acme Corp");
-  expect(byRole.consultant.paidBy).toBeUndefined();
+  expect(byRole.learner.paidBy).toBe("Acme Corp");
+  expect(byRole.expert.paidBy).toBeUndefined();
 });
 
-it("tells only the expert when a subscription is bought before any session", async () => {
-  const subscription = {
+it("tells only the expert when a mentorship is bought before any session", async () => {
+  const mentorship = {
     ...orgConsultation,
     id: "appt-sub",
     occurrences: [],
@@ -103,12 +103,12 @@ it("tells only the expert when a subscription is bought before any session", asy
 
   await prepareBookedEmails(
     { userId: "buyer", user: { name: "Priya" } },
-    subscription,
+    mentorship,
     "MENTORSHIP",
   );
 
   expect(mockRecipients).toHaveBeenCalledWith(["host"]);
   expect(rendered()).toEqual([
-    expect.objectContaining({ role: "consultant", subscribed: true }),
+    expect.objectContaining({ role: "expert", subscribed: true }),
   ]);
 });

@@ -225,7 +225,7 @@ describe("a free claim of an organisation's product", () => {
   });
 });
 
-describe("a free claim of a consultant's product", () => {
+describe("a free claim of an expert's product", () => {
   it("writes no organisation row", async () => {
     mockState.product = {
       ...orgProduct(),

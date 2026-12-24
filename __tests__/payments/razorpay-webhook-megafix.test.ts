@@ -64,7 +64,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutReversed: vi.fn(async function () {
     return { wasNoOp: false };
   }),
-  markConsultantPayoutReversed: vi.fn(async function () {
+  markExpertPayoutReversed: vi.fn(async function () {
     return { wasNoOp: false };
   }),
 }));
@@ -498,7 +498,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
     it("keeps earnings HELD when one dispute wins while a sibling dispute remains open", async () => {
       const db = getMockDb();
       const holds = createEarningsHoldStore();
-      holds.consultant.push({
+      holds.expert.push({
         id: "ce_shared",
         paymentId: "pay_shared",
         status: "HELD",
@@ -543,7 +543,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         await import("../../app/api/webhooks/utils");
       await handleDisputeUpdated("disp_1", "won", null);
 
-      expect(holds.consultant[0].status).toBe("HELD");
+      expect(holds.expert[0].status).toBe("HELD");
       expect(holds.activeReasons("ce_shared")).toEqual(["DISPUTE"]);
       expect(
         holds.holds.find((h) => h.sourceRef === "disp_row_1")?.releasedAt,
@@ -733,7 +733,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       );
     });
 
-    it("preserves PROCESSING status on consultant payout when non-terminal queued status arrives", async () => {
+    it("preserves PROCESSING status on expert payout when non-terminal queued status arrives", async () => {
       const db = getMockDb();
       const updateManyMock = vi.fn(async function () {
         return { count: 1 };

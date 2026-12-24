@@ -59,11 +59,11 @@ describe("the one status on every surface", () => {
       source: "DIRECT_CHECKOUT",
       now: NOW,
     };
-    expect(deriveBucket({ ...hold, holdOpen: true }, "consultee")).toEqual({
+    expect(deriveBucket({ ...hold, holdOpen: true }, "learner")).toEqual({
       bucket: "needsAction",
       needsActionReason: "PAY_NOW",
     });
-    expect(deriveBucket({ ...hold, holdOpen: false }, "consultee").bucket).toBe(
+    expect(deriveBucket({ ...hold, holdOpen: false }, "learner").bucket).toBe(
       "cancelled",
     );
   });
@@ -81,7 +81,7 @@ describe("the one status on every surface", () => {
             at: NOW,
           },
         },
-        "consultee",
+        "learner",
       ).label,
     ).toBe("Refunded");
   });
@@ -92,7 +92,7 @@ describe("the one status on every surface", () => {
       status: "PENDING",
       paid: true,
       planWait: "CYCLE_1" as const,
-      names: { payer: "Charlotte", consultant: "Hannah" },
+      names: { payer: "Charlotte", expert: "Hannah" },
     };
     const line = (allocateBy: Date) =>
       bookingStatus({ ...plan, allocateBy }, "LEARNER", {
@@ -113,13 +113,13 @@ describe("the one status on every surface", () => {
         kind: "CONSULTATION",
         status: "PENDING",
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           mine: false,
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
         },
-        names: { payer: "Charlotte", consultant: "Hannah" },
+        names: { payer: "Charlotte", expert: "Hannah" },
       },
       "EXPERT",
     );
@@ -261,7 +261,7 @@ describe("a session parked for ops holds its booking's status", () => {
     const staffPlan = (planEnded: boolean) =>
       staffStatus(
         staffRow({
-          type: "subscription",
+          type: "mentorship",
           status: "approved",
           parkedSessions: 2,
           planEnded,
@@ -303,13 +303,13 @@ describe("a session parked for ops holds its booking's status", () => {
       {
         ...plan,
         reschedule: {
-          by: "CONSULTANT",
+          by: "EXPERT",
           mine: false,
           proposedStartsAt: null,
           originalStartsAt: null,
           expiresAt: null,
         },
-        names: { payer: "Charlotte", consultant: "Hannah" },
+        names: { payer: "Charlotte", expert: "Hannah" },
       },
       "LEARNER",
     );
@@ -352,9 +352,9 @@ describe("a session parked for ops holds its booking's status", () => {
       occurrences,
       parkedSessions: 1,
     };
-    expect(appointmentStatusChip(row, "consultee").label).toBe("Confirmed");
+    expect(appointmentStatusChip(row, "learner").label).toBe("Confirmed");
     expect(
-      appointmentStatusChip({ ...row, planEnded: true }, "consultee").label,
+      appointmentStatusChip({ ...row, planEnded: true }, "learner").label,
     ).toBe(WAITING);
   });
 
@@ -424,7 +424,7 @@ describe("a session parked for ops holds its booking's status", () => {
     expect(
       appointmentStatusChip(
         { kind: "CONSULTATION", status: "APPROVED", occurrences },
-        "consultee",
+        "learner",
       ).label,
     ).toBe("Confirmed");
     // A confirmed host-absent verdict is a recorded outcome.

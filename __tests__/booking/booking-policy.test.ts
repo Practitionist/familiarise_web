@@ -3,9 +3,9 @@
  */
 
 /**
- * D8/D9 — returning one subscription session to the plan (24 h boundary, the
+ * D8/D9 — returning one mentorship session to the plan (24 h boundary, the
  * cap of 2 with a racing loser, the 7-day extension once, the allowance, the
- * consultee-only door) and D10 — the strike writer and the completion rate.
+ * learner-only door) and D10 — the strike writer and the completion rate.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -158,7 +158,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
 }));
 
 import { returnSessionToPlan } from "@/lib/booking/session-return";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 import {
   readOwnStrikes,
   recordExpertStrike,
@@ -182,7 +182,7 @@ beforeEach(() => {
   state.spentCount = 1;
 });
 
-describe("returning a subscription session to the plan", () => {
+describe("returning a mentorship session to the plan", () => {
   it("releases it by CAS, spends one return and extends the plan by exactly 7 days", async () => {
     const out = await run();
     const cas = tx.appointmentOccurrence.updateManyAndReturn.mock
@@ -226,7 +226,7 @@ describe("returning a subscription session to the plan", () => {
     expect(stageBell).not.toHaveBeenCalled();
   });
 
-  it("answers 403 to anyone but the plan's consultee", async () => {
+  it("answers 403 to anyone but the plan's learner", async () => {
     await expect(
       returnSessionToPlan({
         appointmentId: "appt-1",
@@ -252,11 +252,11 @@ describe("returning a subscription session to the plan", () => {
       schedulingTimezone: "Asia/Kolkata",
       now: NOW,
     };
-    const before = subscriptionEntitlement({
+    const before = mentorshipEntitlement({
       ...base,
       occurrences: [occ("SCHEDULED")],
     });
-    const after = subscriptionEntitlement({
+    const after = mentorshipEntitlement({
       ...base,
       occurrences: [occ("CANCELLED")],
     });
@@ -354,7 +354,7 @@ describe("expert reliability strikes", () => {
     const db = {
       systemEvent: {
         findMany: vi.fn(async () => [
-          strike("CONSULTANT_NO_SHOW", "2026-10-30T10:00:00Z", {
+          strike("EXPERT_NO_SHOW", "2026-10-30T10:00:00Z", {
             appointmentId: "appt-1",
             occurrenceIds: ["occ-1"],
           }),
@@ -372,7 +372,7 @@ describe("expert reliability strikes", () => {
       recent: [
         {
           at: "2026-10-30T10:00:00.000Z",
-          cause: "CONSULTANT_NO_SHOW",
+          cause: "EXPERT_NO_SHOW",
           planTitle: "Career chat",
           sessionAt: "2026-10-21T04:30:00.000Z",
         },
@@ -397,7 +397,7 @@ describe("expert reliability strikes", () => {
     });
     await recordExpertStrike({ systemEvent: { create } } as never, {
       expertProfileId: "cp-1",
-      cause: "CONSULTANT_NO_SHOW",
+      cause: "EXPERT_NO_SHOW",
       appointmentId: "appt-1",
       occurrenceIds: ["occ-new"],
     });

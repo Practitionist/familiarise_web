@@ -14,8 +14,8 @@ const mockSession: {
   };
 } = vi.hoisted(() => ({
   user: {
-    id: "u-consultant",
-    role: "CONSULTANT",
+    id: "u-expert",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   },
@@ -74,7 +74,7 @@ vi.mock("../../utils/appointmentlock", () => ({
   BookingLockUnavailableError: class extends Error {},
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: (...a: unknown[]) => mockNotifyExpired(...a),
+  notifyLearnerRequestExpired: (...a: unknown[]) => mockNotifyExpired(...a),
 }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: mockSession }),
@@ -116,8 +116,8 @@ export function resetWithdrawWorld(findAppointment: Mock) {
   mockLockCalls.length = 0;
   mockLockRenewals.length = 0;
   mockSession.user = {
-    id: "u-consultant",
-    role: "CONSULTANT",
+    id: "u-expert",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   };

@@ -7,7 +7,7 @@
  */
 
 import { beforeEach, expect, it, vi } from "vitest";
-const DOCS = "appointments/a1/consultee-c1/doc.pdf";
+const DOCS = "appointments/a1/learner-c1/doc.pdf";
 const MATERIAL = "plans/class-plans/p1/handout.pdf";
 let mockStored: string[];
 

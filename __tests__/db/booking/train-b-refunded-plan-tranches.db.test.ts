@@ -6,7 +6,7 @@
  */
 import { expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
 
 // Static markup stands in for @react-email/render; it is the same tree.
@@ -55,7 +55,7 @@ const PRICE = 120_000;
 /** 12 sessions at 4 a week (tranches of 4, 4, 4), 2 refunded, 10 delivered. */
 async function seedRefundedPlan() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const plan = await prisma.mentorshipPlan.create({
     data: {
@@ -67,7 +67,7 @@ async function seedRefundedPlan() {
       expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -84,7 +84,7 @@ async function seedRefundedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
   });
   for (let i = 0; i < 10; i++) {
     const startsAt = new Date(now - (11 - i) * DAY_MS - 3 * HOUR_MS);
@@ -116,7 +116,7 @@ async function seedRefundedPlan() {
       },
     });
   }
-  return { mentorshipId: subscription.id, paymentId: payment.id };
+  return { mentorshipId: mentorship.id, paymentId: payment.id };
 }
 
 it("completion stamps every tranche once the sessions the buyer kept are delivered", async () => {

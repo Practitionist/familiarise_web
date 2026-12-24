@@ -30,8 +30,8 @@ vi.mock("../../lib/payments/payouts/payout-account-change", async () => {
   >("../../lib/payments/payouts/payout-account-change");
   return {
     ...actual,
-    consultantDefaultSwitchStamp: async (
-      ...args: Parameters<typeof actual.consultantDefaultSwitchStamp>
+    expertDefaultSwitchStamp: async (
+      ...args: Parameters<typeof actual.expertDefaultSwitchStamp>
     ) => {
       arrived += 1;
       if (arrived === 2) releaseBoth();
@@ -39,17 +39,17 @@ vi.mock("../../lib/payments/payouts/payout-account-change", async () => {
         bothArrived,
         new Promise((resolve) => setTimeout(resolve, 1_000)),
       ]);
-      return actual.consultantDefaultSwitchStamp(...args);
+      return actual.expertDefaultSwitchStamp(...args);
     },
   };
 });
 
 import { NextRequest } from "next/server";
-import { PATCH } from "../../app/api/consultant/payout-accounts/[id]/route";
+import { PATCH } from "../../app/api/expert/payout-accounts/[id]/route";
 
 const makeDefault = (id: string) =>
   PATCH(
-    new NextRequest(`http://localhost/api/consultant/payout-accounts/${id}`, {
+    new NextRequest(`http://localhost/api/expert/payout-accounts/${id}`, {
       method: "PATCH",
       body: JSON.stringify({ isDefault: true }),
     }),

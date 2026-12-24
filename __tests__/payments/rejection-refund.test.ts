@@ -6,19 +6,19 @@
  * Rejecting a paid request has to give the money back (#1004).
  *
  * Direct checkout captures BEFORE the request row exists — `createConsultation`
- * / `createSubscription` land it `PENDING` with a `SUCCEEDED` payment already
- * attached. `REJECTED` is legally reachable from `PENDING`, so a consultant
+ * / `createMentorship` land it `PENDING` with a `SUCCEEDED` payment already
+ * attached. `REJECTED` is legally reachable from `PENDING`, so an expert
  * declining a direct-checkout booking left the buyer paid-up with nothing, and
  * with no way out: `REJECTED` is not in `CANCELLABLE_FROM`, so the cancel route
  * 409s and the money simply stayed captured.
  *
  * Pinned here:
  *  - the refund is stamped owed in the reject commit and driven after it
- *  - a paid rejected request refunds at the consultant-initiated percentage
+ *  - a paid rejected request refunds at the expert-initiated percentage
  *  - the whole booking's payment is found, not just one appointment's
  *  - an unpaid request mints no refund at all
  *  - the refund never throws — the rejection has already committed
- *  - ONLY the consultant can trigger it (see the security case below)
+ *  - ONLY the expert can trigger it (see the security case below)
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -100,7 +100,7 @@ const tx = {
 
 /** The route's two halves: stamp in the reject commit, drive after it. */
 async function rejectAndRefund(args: {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   requestId: string;
   initiatedByUserId: string;
   actor: "EXPERT" | "PLATFORM" | "LEARNER";
@@ -152,11 +152,11 @@ beforeEach(() => {
  * actor is the ONLY thing standing between a buyer and their own money back.
  */
 describe("who is allowed to trigger a rejection refund", () => {
-  it("refuses a consultee-initiated reject", async () => {
+  it("refuses a learner-initiated reject", async () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultee-1",
+      initiatedByUserId: "learner-1",
       actor: "LEARNER",
     });
 
@@ -185,11 +185,11 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 
-    // Platform default consultantInitiatedPct — the buyer did nothing wrong.
+    // Platform default expertInitiatedPct — the buyer did nothing wrong.
     expect(result).toEqual({ refundPct: 100, amountRefundedPaise: 100_000 });
     expect(mockStamp).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -225,7 +225,7 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
     expect(result).toMatchObject({
@@ -249,9 +249,9 @@ describe("refundRejectedRequest", () => {
 
   it("looks the payment up by the whole booking, not one appointment", async () => {
     await rejectAndRefund({
-      kind: "subscription",
+      kind: "mentorship",
       requestId: "sub-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 
@@ -268,7 +268,7 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 
@@ -277,7 +277,7 @@ describe("refundRejectedRequest", () => {
   });
 
   it("ignores the clock — a rejection is never time-tiered", async () => {
-    // The session is an hour out, where a consultee cancelling gets nothing.
+    // The session is an hour out, where a learner cancelling gets nothing.
     mockResolveContext.mockResolvedValue({
       ...PAID,
       hoursUntilNextSession: 1,
@@ -286,7 +286,7 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 
@@ -297,7 +297,7 @@ describe("refundRejectedRequest", () => {
     await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
     await Promise.resolve();
@@ -329,7 +329,7 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 
@@ -363,7 +363,7 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 
@@ -383,7 +383,7 @@ describe("refundRejectedRequest", () => {
     const result = await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
       actor: "EXPERT",
     });
 

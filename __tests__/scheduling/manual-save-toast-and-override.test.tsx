@@ -41,9 +41,9 @@ function Probe({
   mentorship,
 }: Readonly<{ allowOverride?: boolean; mentorship?: boolean }>) {
   const value = useEventSlotAllocation({
-    eventType: mentorship ? "subscription" : "consultation",
+    eventType: mentorship ? "mentorship" : "consultation",
     eventId: "event-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     ...(mentorship
       ? {
           sessionDurationInHours: 1,

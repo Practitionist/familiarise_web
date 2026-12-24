@@ -30,7 +30,7 @@ export function compareLeastRecentlyReconciled(
   return a.id < b.id ? -1 : 1;
 }
 
-export async function stampConsultantPayoutsReconciled(
+export async function stampExpertPayoutsReconciled(
   ids: string[],
 ): Promise<void> {
   if (ids.length === 0) return;

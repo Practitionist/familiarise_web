@@ -104,10 +104,10 @@ it("booked (staged): reads recipients and stages through tx, never attempts", as
 
   const staged = await stageAppointmentBookedEmail(tx as never, {
     appointmentId: "apt_1",
-    consulteeUserId: "user_1",
-    consultantUserId: "user_9",
-    consulteeName: "One",
-    consultantName: "Ravi",
+    learnerUserId: "user_1",
+    expertUserId: "user_9",
+    learnerName: "One",
+    expertName: "Ravi",
     planTitle: "Interview prep",
     appointmentType: "CONSULTATION",
     startsAt: new Date("2026-09-15T11:00:00Z"),

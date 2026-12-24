@@ -10,14 +10,14 @@ export function calendarAtRest(
   over: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "expert-1", name: "Ada" },
     serverCells: new Map(),
     cellsWindow: null,
     availableSlots: [],
     eventSlots: [],
     eventTentativeSlots: [],
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,

@@ -91,7 +91,7 @@ async function seedVerifiedPan(expertProfileId: string) {
 }
 
 const owed = (expertProfileId: string) =>
-  outstandingClawbackPaise(prisma, { rail: "CONSULTANT", expertProfileId });
+  outstandingClawbackPaise(prisma, { rail: "EXPERT", expertProfileId });
 
 describe("recovery from later payouts", () => {
   it("₹15,000 owed and a ₹6,000 payout: ₹5,744 goes to the debt and the payout keeps ₹256 (₹250 and the most TDS it could carry)", async () => {

@@ -15,8 +15,8 @@ vi.mock("../../../lib/email/render", async () =>
 import { NextRequest } from "next/server";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "../booking/harness";
 import { shownCancelBody } from "../booking/harness-cancel-quote";
@@ -53,9 +53,7 @@ interface Booking {
 }
 
 /** A 1:1 two hours ahead, where the learner's own cancel would not be refunded in full. */
-async function oneToOne(
-  kind: "consultation" | "subscription",
-): Promise<Booking> {
+async function oneToOne(kind: "consultation" | "mentorship"): Promise<Booking> {
   const org = await seedOrgWithExpert();
   const { appointmentId, learner } = await seedBookedOneToOne(
     org.host,
@@ -77,7 +75,7 @@ async function oneToOne(
 
 const BOOKINGS: Record<string, () => Promise<Booking>> = {
   consultation: () => oneToOne("consultation"),
-  mentorship: () => oneToOne("subscription"),
+  mentorship: () => oneToOne("mentorship"),
   webinar: async () => {
     const webinar = await seedWebinar();
     const org = await seedOrgWithExpert(webinar.host);
@@ -162,8 +160,8 @@ async function cancelAs(
     where: { userId: learnerUserId },
     select: { id: true },
   });
-  const listed = mapConsulteeEvents(
-    await readConsulteeEvents(learner.id, { kind: "personal" }),
+  const listed = mapLearnerEvents(
+    await readLearnerEvents(learner.id, { kind: "personal" }),
     new Date(),
   ).find((row) => row.kind === "WEBINAR" || row.kind === "CLASS");
   const bells = notifyAppointmentCancelled.mock.calls as unknown as [
@@ -238,12 +236,12 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
       status: 200,
       strikes: 1,
       refundPaise: booking.refundPaise,
-      refundSide: booking.refundNamesSide && "consultant",
-      page: "CONSULTANT",
+      refundSide: booking.refundNamesSide && "expert",
+      page: "EXPERT",
       listed: booking.refundNamesSide ? undefined : "the host.",
-      bells: ["consultant"],
+      bells: ["expert"],
       learnerBell: toldAlways(booking.learnerUserId),
-      email: "Database tier consultant",
+      email: "Database tier expert",
     });
   });
 });

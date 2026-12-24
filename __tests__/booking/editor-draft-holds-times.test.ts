@@ -24,7 +24,7 @@ vi.mock("../../lib/auth-helpers", async (original) => ({
 }));
 vi.mock("../../lib/verification", () => ({
   __esModule: true,
-  checkConsultantVerification: async () => ({ isVerified: true }),
+  checkExpertVerification: async () => ({ isVerified: true }),
 }));
 vi.mock(
   "../../utils/contentValidation",

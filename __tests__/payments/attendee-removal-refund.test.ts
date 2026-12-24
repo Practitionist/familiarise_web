@@ -6,7 +6,7 @@
  * Removing a paid attendee has to return their fee (#1003).
  *
  * The participant-removal endpoints moved the roster and left the money alone:
- * a consultant could pull a paying attendee out of a class or webinar and keep
+ * an expert could pull a paying attendee out of a class or webinar and keep
  * the fee, with no refund, no earnings reversal and no notice to the attendee.
  * The moderation bulk-cancel has always refunded a removed attendee in full;
  * the interactive endpoints were the outlier.
@@ -14,7 +14,7 @@
  * Pinned here:
  *  - the removed attendee's OWN payment is the one refunded, not the first row
  *    on an appointment every attendee's payment hangs off
- *  - the organiser's act settles at the consultant-initiated percentage
+ *  - the organiser's act settles at the expert-initiated percentage
  *  - an org-funded seat goes through the rail-aware front door
  *  - a free seat and a failed refund both leave the removal standing
  */
@@ -122,10 +122,10 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
-    // Organiser-initiated, so the consultant-initiated tier applies whatever
+    // Organiser-initiated, so the expert-initiated tier applies whatever
     // the clock says — the attendee did not choose to leave. The rail rides
     // along so the caller's toast can name where the money went (defect 1).
     expect(result).toEqual({
@@ -140,7 +140,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     // Every attendee's Payment hangs off the same appointment, so an unscoped
@@ -168,7 +168,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
@@ -191,7 +191,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(result).toBeNull();
@@ -203,7 +203,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockNotifyRefundProcessed).toHaveBeenCalledWith(
@@ -228,7 +228,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockNotifyRefundProcessed).not.toHaveBeenCalled();
@@ -254,7 +254,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "webinar",
       eventId: "web-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockRefundBookingPayment).toHaveBeenCalledWith(
@@ -276,7 +276,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(mockRecordSystemError).toHaveBeenCalledWith(
@@ -298,7 +298,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     // Nothing moved, so there is no rail to name.
@@ -319,7 +319,7 @@ describe("refundRemovedAttendeeSeat", () => {
       kind: "class",
       eventId: "class-1",
       attendeeUserId: ATTENDEE,
-      initiatedByUserId: "consultant-1",
+      initiatedByUserId: "expert-1",
     });
 
     expect(result).toEqual({

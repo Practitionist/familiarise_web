@@ -24,7 +24,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A function that decides a status, a label or a permission is called from several screens, and one screen's Prisma `select` omits a field the function reads, which then arrives as `undefined` and reads as "no", with no compile error.
 
-**Where it bites now.** `appointmentStatusChip` in `lib/appointments/occurrences.ts` and the money state in `lib/dashboard/money-state.ts` read view models built by `mapConsultantAppointments` (`lib/appointments/map-consultant.ts`), `mapConsulteeEvents` (`lib/appointments/map-consultee.ts`) and `mapAppointmentDetail` (`lib/appointments/map-detail.ts`). Each mapper is fed by its own reader, such as `lib/data/consultant-appointments.ts`.
+**Where it bites now.** `appointmentStatusChip` in `lib/appointments/occurrences.ts` and the money state in `lib/dashboard/money-state.ts` read view models built by `mapExpertAppointments` (`lib/appointments/map-expert.ts`), `mapLearnerEvents` (`lib/appointments/map-learner.ts`) and `mapAppointmentDetail` (`lib/appointments/map-detail.ts`). Each mapper is fed by its own reader, such as `lib/data/expert-appointments.ts`.
 
 **How to look for it.** When the diff makes a shared function read a new field, list every caller (`git grep -n '<functionName>(' -- lib app components`), follow each one back to its reader, and check that the reader's `select` names the field. A field added to one reader's `select` but not to the others is the defect.
 
@@ -40,7 +40,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A test feeds the fixed function an object the test author wrote by hand, so it proves the function but not the screen, which only ever receives what its reader's `select` returns.
 
-**Where it bites now.** The mappers in class c are tested in `__tests__/` suites that call `mapConsultantAppointments`, `mapConsulteeEvents` and `mapAppointmentDetail`. A test that builds their input by hand passes even when the real reader in `lib/data/` never selects the field the fix depends on.
+**Where it bites now.** The mappers in class c are tested in `__tests__/` suites that call `mapExpertAppointments`, `mapLearnerEvents` and `mapAppointmentDetail`. A test that builds their input by hand passes even when the real reader in `lib/data/` never selects the field the fix depends on.
 
 **How to look for it.** For each test the diff adds, ask where its input comes from. `git diff origin/<base>...<head> -- __tests__ | grep -nE 'mockResolvedValue|as unknown as'` shows hand-made returns. A state fix needs at least one test whose input is shaped by the real reader's `select`, or a preview case listed as not verified.
 
@@ -96,7 +96,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A door sends "done" copy (refunded, paid, confirmed) from a result that can also mean "started", or sends a notice another path already sends on the real outcome, so the recipient hears it early or twice.
 
-**Where it bites now.** A refund door's settle announces a settled refund, and the `refund.processed` webhook or `reconcile-pending-refunds` a `PENDING` one when it settles. The consultant no-show claim in `lib/booking/consultant-no-show.ts` words its cancellation line through `refundNoticeText` (started while `PENDING`) and sends its own processed notice only for a gateway refund answered with no settlement status.
+**Where it bites now.** A refund door's settle announces a settled refund, and the `refund.processed` webhook or `reconcile-pending-refunds` a `PENDING` one when it settles. The expert no-show claim in `lib/booking/expert-no-show.ts` words its cancellation line through `refundNoticeText` (started while `PENDING`) and sends its own processed notice only for a gateway refund answered with no settlement status.
 
 **How to look for it.** For each notice the diff sends after a money call, list the statuses the call can return (`DrivenRefund.status`, a payment's `paymentStatus`) and the copy each one gets, and `git grep -n 'notifyRefundProcessed\|stageRefundProcessedEmail'` to see whether the outcome's own settle path already sends the same notice.
 

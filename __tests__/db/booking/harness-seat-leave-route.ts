@@ -90,7 +90,7 @@ export const asLearner = (userId: string) => ({
 
 export const asHost = (host: SeededHost) => ({
   id: host.userId,
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: host.expertProfileId,
   learnerProfileId: null,
   name: "Host",

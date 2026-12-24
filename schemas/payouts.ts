@@ -11,7 +11,7 @@ import { PAYOUT_STATUS_GROUPS } from "@/lib/backoffice/payout-status-groups";
  *  list is closed-shape: a non-empty array of id strings, capped so one
  *  request cannot enqueue an unbounded batch. */
 export const adminPayoutBatchSchema = z.object({
-  consultantProfileIds: z.array(z.string().min(1).max(128)).min(1).max(200),
+  expertProfileIds: z.array(z.string().min(1).max(128)).min(1).max(200),
 });
 
 export type AdminPayoutBatchInput = z.infer<typeof adminPayoutBatchSchema>;
@@ -52,7 +52,7 @@ export const adminOrgPayoutsQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
-/** PATCH /api/consultant/payout-accounts/[id] — only two mutations exist
+/** PATCH /api/expert/payout-accounts/[id] — only two mutations exist
  *  (reverify, set-default); unknown keys are stripped, wrong types 400. */
 export const payoutAccountPatchSchema = z.object({
   action: z.enum(["reverify"]).optional(),
@@ -61,8 +61,8 @@ export const payoutAccountPatchSchema = z.object({
 
 export type PayoutAccountPatchInput = z.infer<typeof payoutAccountPatchSchema>;
 
-/** PUT /api/consultant/tax-info — the expert's own tax details. */
-export const consultantTaxInfoSchema = z.object({
+/** PUT /api/expert/tax-info — the expert's own tax details. */
+export const expertTaxInfoSchema = z.object({
   panNumber: z.string().length(10).optional(),
   // Required with a PAN: once the PAN is verified this is the name every payout account must match.
   panHolderName: z
@@ -84,7 +84,7 @@ export const consultantTaxInfoSchema = z.object({
   msmeWrittenAgreement: z.boolean().optional(),
 });
 
-export type ConsultantTaxInfoInput = z.infer<typeof consultantTaxInfoSchema>;
+export type ExpertTaxInfoInput = z.infer<typeof expertTaxInfoSchema>;
 
 /** POST /api/admin/users/[userId]/tax-info/verify-pan — the decision, and the PAN ending and stated name the administrator reviewed. */
 export const verifyPanShape = {

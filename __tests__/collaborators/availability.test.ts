@@ -29,7 +29,7 @@ function makeDb(opts: {
     },
     appointmentOccurrence: {
       findFirst: vi.fn().mockImplementation(({ where }) => {
-        // Each commitment clause names a consultantProfileId via one of six
+        // Each commitment clause names an expertProfileId via one of six
         // shapes (consultation/subscription/webinar/class owner, plus webinar/
         // class collaborator). Extract from ALL of them so a regression in any
         // shape — notably the collaborator predicates — is actually exercised.

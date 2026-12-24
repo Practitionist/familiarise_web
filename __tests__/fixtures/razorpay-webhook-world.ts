@@ -151,7 +151,7 @@ function snapshotTxState(): () => void {
   const arrays: Array<[Row[], Row[]]> = [
     world.refunds,
     world.disputes,
-    holdStore.consultant,
+    holdStore.expert,
     holdStore.org,
     holdStore.holds,
   ].map((rows) => [rows as Row[], structuredClone(rows as Row[])]);

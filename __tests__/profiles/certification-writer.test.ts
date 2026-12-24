@@ -86,7 +86,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import { persistProfessionalBackground } from "../../utils/onboarding-server";
-import { writeConsultantExperience } from "../../lib/data/consultant-experience";
+import { writeExpertExperience } from "../../lib/data/expert-experience";
 
 const cert = (id: string | undefined, name: string) => ({
   ...(id ? { id } : {}),
@@ -165,9 +165,9 @@ describe("persistProfessionalBackground: certifications", () => {
   });
 });
 
-describe("writeConsultantExperience", () => {
+describe("writeExpertExperience", () => {
   it("deletes a removed certification's file only after the transaction commits", async () => {
-    await writeConsultantExperience("u1", "cp1", {
+    await writeExpertExperience("u1", "cp1", {
       workExperiences: [],
       educationHistory: [],
       certificationsList: [
@@ -192,7 +192,7 @@ describe("writeConsultantExperience", () => {
       return { count: 0 };
     });
     await expect(
-      writeConsultantExperience("u1", "cp1", {
+      writeExpertExperience("u1", "cp1", {
         workExperiences: [],
         educationHistory: [],
         certificationsList: [

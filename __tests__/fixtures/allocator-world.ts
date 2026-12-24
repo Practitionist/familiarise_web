@@ -19,7 +19,7 @@ vi.mock("../../lib/prisma", () => ({
       findFirst: vi.fn(),
       updateManyAndReturn: vi.fn(),
     },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
+    // The allocator's slot batch reads co-host seats and an expert learner's own profile.
     expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
     collaborator: { findMany: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn(),
@@ -64,10 +64,10 @@ vi.mock("../../utils/appointmentlock", async () => ({
     .fn()
     .mockResolvedValue({ key: "mock-manual-key", value: "mock-value" }),
   unlockManualAllocate: vi.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: vi
+  lockLearnerBooking: vi
     .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: vi.fn().mockResolvedValue(undefined),
+    .mockResolvedValue({ key: "mock-learner-key", value: "mock-value" }),
+  unlockLearnerBooking: vi.fn().mockResolvedValue(undefined),
   tryLockSlotBatch: vi.fn().mockResolvedValue({ ok: true, grant: [] }),
   extendSlotInterval: vi.fn().mockResolvedValue(true),
   unlockSlotInterval: vi.fn().mockResolvedValue(undefined),

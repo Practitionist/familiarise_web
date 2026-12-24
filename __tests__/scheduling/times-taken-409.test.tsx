@@ -43,9 +43,9 @@ const onStaleData = vi.fn();
 
 function Probe() {
   const value = useEventSlotAllocation({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "subscription-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 2,
     startDate: new Date(Date.UTC(2030, 5, 10)),

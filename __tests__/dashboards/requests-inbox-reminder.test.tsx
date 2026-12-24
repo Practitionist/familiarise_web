@@ -5,7 +5,7 @@ const mockConsultation = vi.hoisted(() => ({
   findMany: vi.fn(),
   count: vi.fn(),
 }));
-const mockSubscription = vi.hoisted(() => ({
+const mockMentorship = vi.hoisted(() => ({
   findMany: vi.fn(),
   count: vi.fn(),
 }));
@@ -18,8 +18,8 @@ vi.mock("../../lib/prisma", () => ({
       count: (...args: unknown[]) => mockConsultation.count(...args),
     },
     mentorship: {
-      findMany: (...args: unknown[]) => mockSubscription.findMany(...args),
-      count: (...args: unknown[]) => mockSubscription.count(...args),
+      findMany: (...args: unknown[]) => mockMentorship.findMany(...args),
+      count: (...args: unknown[]) => mockMentorship.count(...args),
     },
     trial: {
       findMany: (...args: unknown[]) => mockTrial.findMany(...args),
@@ -75,7 +75,7 @@ function render(row: InboxRowInput, now = NOW) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  for (const model of [mockConsultation, mockSubscription, mockTrial]) {
+  for (const model of [mockConsultation, mockMentorship, mockTrial]) {
     model.findMany.mockResolvedValue([]);
     model.count.mockResolvedValue(0);
   }

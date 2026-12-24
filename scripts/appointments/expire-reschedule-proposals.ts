@@ -8,9 +8,9 @@
  * it was: the released slots and the request's status are restored through the
  * same helper a withdrawal uses (lib/booking/reschedule-restore.ts). Before
  * #1846 the slots stayed released, and a confirmed session evaporated because
- * a consultant did not click. If the original time was taken while the
+ * an expert did not click. If the original time was taken while the
  * proposal was open, the restore meets the overlap constraint; the proposal
- * then expires without it, the slots stay released for the consultant to
+ * then expires without it, the slots stay released for the expert to
  * re-place, and the miss is reported.
  *
  * Expiry itself is set at creation as min(now + 72h, earliest released session
@@ -182,7 +182,7 @@ async function expireOneProposal(
         return "restored";
       } catch (error) {
         if (!isRestoreMiss(error)) throw error;
-        // The consultant's original time was booked while the proposal was
+        // The expert's original time was booked while the proposal was
         // open, or the request moved off PENDING under it. The restore's
         // transaction rolled back whole, so expire and park the parent booking
         // in PENDING for manual allocation (matching decline/route.ts), and

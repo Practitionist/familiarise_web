@@ -40,7 +40,7 @@ import { deriveTransactionId } from "@/lib/novu/outbox";
 import {
   loadAppointmentForEmails,
   stagePaymentSuccessBells,
-  subscriptionBoughtKey,
+  mentorshipBoughtKey,
   type PaymentWithUser,
 } from "@/lib/payments/webhooks/staged-emails";
 
@@ -75,8 +75,8 @@ const PAYMENT = {
   user: { id: "booker-1", name: "Riya", learnerProfile: null },
 } as unknown as PaymentWithUser;
 
-// A subscription bought at checkout: its placeholder booking has no session yet.
-const SUBSCRIPTION_ROW = {
+// A mentorship bought at checkout: its placeholder booking has no session yet.
+const MENTORSHIP_ROW = {
   ...APPOINTMENT_ROW,
   occurrences: [],
   consultation: null,
@@ -186,8 +186,8 @@ describe("stagePaymentSuccessBells", () => {
     );
   });
 
-  it("tells only the expert of a captured subscription, under the key the checkout rails use", async () => {
-    const { tx, upserts } = confirmationTx(SUBSCRIPTION_ROW);
+  it("tells only the expert of a captured mentorship, under the key the checkout rails use", async () => {
+    const { tx, upserts } = confirmationTx(MENTORSHIP_ROW);
     const appointment = await loadAppointmentForEmails(tx, "appt-1");
     if (!appointment) throw new Error("appointment not loaded");
 
@@ -200,7 +200,7 @@ describe("stagePaymentSuccessBells", () => {
     expect(booked[0].create.recipients).toEqual(["host-1"]);
     expect(booked[0].create.payload).toMatchObject({
       subscribed: true,
-      consulteeName: "Riya",
+      learnerName: "Riya",
       planTitle: "Weekly coaching",
     });
     // One key per payment: the commit that confirms a no-gateway rail stages this same row.
@@ -209,7 +209,7 @@ describe("stagePaymentSuccessBells", () => {
         "appointment-booked",
         ["host-1"],
         {},
-        subscriptionBoughtKey("pay-1"),
+        mentorshipBoughtKey("pay-1"),
       ),
     );
   });

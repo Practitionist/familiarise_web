@@ -4,7 +4,7 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -55,9 +55,9 @@ export async function seedBookedOneToOne(
   {
     kind = "consultation",
     startsAt = futureAt(5, 9),
-  }: { kind?: "consultation" | "subscription"; startsAt?: Date } = {},
+  }: { kind?: "consultation" | "mentorship"; startsAt?: Date } = {},
 ) {
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(
     kind,
     host,
@@ -85,7 +85,7 @@ export async function seedBookedTrial(
   startsAt = futureAt(6, 9),
   { paidPaise = 0 }: { paidPaise?: number } = {},
 ) {
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Organisation mentorship",

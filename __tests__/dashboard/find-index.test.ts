@@ -11,8 +11,8 @@ import { resolveBackofficeCapability } from "@/lib/backoffice/capability";
 import { accountSettingsLinks } from "@/components/dashboard/DashboardShellParts";
 import { buildWorkspaceNav } from "@/lib/dashboard/nav/workspace";
 import { buildBackofficeDashboardNav } from "@/lib/dashboard/nav/backoffice";
-import { buildConsultantNav } from "@/lib/dashboard/nav/consultant";
-import { buildConsulteeNav } from "@/lib/dashboard/nav/consultee";
+import { buildExpertNav } from "@/lib/dashboard/nav/expert";
+import { buildLearnerNav } from "@/lib/dashboard/nav/learner";
 import { buildFindIndex, filterFind } from "@/lib/dashboard/nav/find-index";
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { flattenNav } from "@/lib/dashboard/nav/types";
@@ -180,24 +180,24 @@ describe("Find index", () => {
   });
 
   it("a learner's Library is listed once, and ebooks find it", () => {
-    const nav = buildConsulteeNav("ce-1");
+    const nav = buildLearnerNav("ce-1");
     const account = accountSettingsLinks({
       name: null,
       image: null,
       roleLabel: "",
-      settingsHref: "/dashboard/consultee/ce-1/settings",
+      settingsHref: "/dashboard/learner/ce-1/settings",
     });
     const index = buildFindIndex({ nav, account });
     const hits = (q: string) => filterFind(index, q).map((e) => e.href);
-    expect(hits("library")).toEqual(["/dashboard/consultee/ce-1/library"]);
-    expect(hits("ebooks")).toEqual(["/dashboard/consultee/ce-1/library"]);
+    expect(hits("library")).toEqual(["/dashboard/learner/ce-1/library"]);
+    expect(hits("ebooks")).toEqual(["/dashboard/learner/ce-1/library"]);
   });
 
   it("a learner's credits find Billing, where the credit history lives", () => {
-    const index = buildFindIndex({ nav: buildConsulteeNav("ce-1") });
+    const index = buildFindIndex({ nav: buildLearnerNav("ce-1") });
     const hits = filterFind(index, "credits").map((e) => e.href);
-    expect(hits).toContain("/dashboard/consultee/ce-1/payments");
-    expect(hits).toContain("/dashboard/consultee/ce-1/referrals");
+    expect(hits).toContain("/dashboard/learner/ce-1/payments");
+    expect(hits).toContain("/dashboard/learner/ce-1/referrals");
   });
 
   it("the old words still find the renamed pages", () => {
@@ -239,9 +239,9 @@ describe("Find index", () => {
     expect(orgHits("products")).not.toContain(`${orgBase}/library`);
     expect(orgHits("recordings")).toContain(`${orgBase}/library`);
 
-    const expert = buildFindIndex({ nav: buildConsultantNav("cp-1") });
+    const expert = buildFindIndex({ nav: buildExpertNav("cp-1") });
     const hits = (q: string) => filterFind(expert, q).map((e) => e.href);
-    const base = "/dashboard/consultant/cp-1";
+    const base = "/dashboard/expert/cp-1";
     expect(hits("webinar")).toContain(`${base}/sell/programs`);
     expect(hits("ebooks")).toContain(`${base}/products`);
     expect(hits("replays")).not.toContain(`${base}/products`);

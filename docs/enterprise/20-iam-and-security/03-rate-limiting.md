@@ -177,7 +177,7 @@ bypass keeps them unblocked without weakening production limits.
 The bypass is opt-in **per rule**: each `RATE_LIMIT_RULES` entry carries
 a `skipLocalhost` flag and the value is intentionally inconsistent — the
 auth + enterprise _write_ rules set it `true` (bypass on localhost), the
-public _read_ rules (consultant search, eligibility, newsletter,
+public _read_ rules (expert search, eligibility, newsletter,
 availability) set it `false` so they rate-limit even locally. Preserve
 the original per-rule value when editing.
 
