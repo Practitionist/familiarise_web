@@ -52,6 +52,10 @@ const initials = (name: string) =>
     .map((word) => word[0])
     .join("");
 
+/** An organisation's own ladder governs only the bookings it pays for. */
+export const ORG_TERMS_NOTE =
+  "If your organisation pays for the booking, its own refund terms can apply.";
+
 /** The platform's one-to-one ladder in words, longest notice first. */
 export function noticeSteps() {
   return PLATFORM_DEFAULT_TIERS.map((tier, index) => {

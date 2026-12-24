@@ -35,6 +35,7 @@ import {
   ExpertBand,
   firstName,
   noticeSteps,
+  ORG_TERMS_NOTE,
   PanelExpert,
   PlanOpening,
   PRICE,
@@ -96,6 +97,7 @@ function refundRows(who: string): [string, string][] {
       "Cancelling closes",
       `${CANCEL_FREEZE_BEFORE_START_MS / 60_000} minutes before the session.`,
     ],
+    ["Company bookings", ORG_TERMS_NOTE],
   ];
 }
 

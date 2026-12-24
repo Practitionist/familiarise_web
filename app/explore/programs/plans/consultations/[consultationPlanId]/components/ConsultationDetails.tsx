@@ -26,6 +26,7 @@ import {
   ExpertBand,
   firstName,
   noticeSteps,
+  ORG_TERMS_NOTE,
   PanelExpert,
   PlanOpening,
   PRICE,
@@ -159,6 +160,7 @@ export function ConsultationDetails({
               `If ${who} doesn’t show up, you get a full refund once it’s confirmed, usually after a ${OUTCOME_REPORT_WINDOW_HOURS}-hour check.`,
               `You can move a call up to ${MAX_LEARNER_RESCHEDULES === 2 ? "twice" : `${MAX_LEARNER_RESCHEDULES} times`}. Under ${RESCHEDULE_MIN_LEAD_HOURS} hours ahead, ${who} has to accept the new time.`,
               `Cancelling closes ${CANCEL_FREEZE_BEFORE_START_MS / 60_000} minutes before the call.`,
+              ORG_TERMS_NOTE,
             ]}
           />
         </DetailsSection>
