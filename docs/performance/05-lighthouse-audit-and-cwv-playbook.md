@@ -101,7 +101,7 @@ Lighthouse flags **Reduce JavaScript execution time** (`2.6 s` on `/`, `3.3 s` o
 Lighthouse's `image-delivery-insight` flags **1,319 KiB** of avoidable image downloads on `/` and **1,620 KiB** on `/explore/experts`:
 
 - **Why `<AvatarImage>` Bypasses Next.js Image Optimization**: [`components/ui/avatar.tsx`](../../components/ui/avatar.tsx) wraps `@radix-ui/react-avatar`'s `<AvatarPrimitive.Image>`, which renders a raw HTML `<img>` element rather than `next/image`, with no `loading="lazy"` or `decoding="async"`.
-  - Consultant and testimonial avatars stored on `cdn.jsdelivr.net/gh/faker-js/assets-person-portrait/*/512/*.jpg` (`1024×1024`, **208–309 KB each**) and `avatars.githubusercontent.com` (**56 KB**) are fetched at full unoptimized resolution for `24×24px` to `80×80px` avatars.
+  - Expert and testimonial avatars stored on `cdn.jsdelivr.net/gh/faker-js/assets-person-portrait/*/512/*.jpg` (`1024×1024`, **208–309 KB each**) and `avatars.githubusercontent.com` (**56 KB**) are fetched at full unoptimized resolution for `24×24px` to `80×80px` avatars.
   - Because `<img>` defaults to `loading="eager"`, the browser downloads all avatar images across below-the-fold sections during initial page load.
 - **Marquee DOM Multiplication (`2,214` Total Elements)**:
   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (lines 69–73, 118, 143) triples `reviews` when `reviews.length < 3`, and then spreads `[...displayReviews, ...displayReviews, ...displayReviews]` in **two** marquee rows (`6×` to `18×` copies of every review card).
@@ -119,7 +119,7 @@ Lighthouse identified four deterministic Accessibility and SEO audit failures in
 
 1. **Missing `alt` Attributes on `<AvatarImage>` (`image-alt`, failing in both Accessibility [weight 10] and SEO [weight 1] on `/`)**:
    - [`components/home/SuccessStoriesSection.tsx`](../../components/home/SuccessStoriesSection.tsx) (line 29): `<AvatarImage src={story.image} />` — missing `alt={story.name}`.
-   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (line 32): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Consultee"}`.
+   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (line 32): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Learner"}`.
    - [`components/home/UpcomingEventsSection.tsx`](../../components/home/UpcomingEventsSection.tsx) (line 123): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Reviewer"}`.
 2. **Non-Sequential Heading Hierarchy (`heading-order`, failing in Accessibility [weight 3] on `/`)**:
    - Seven home-page sections jump directly from section `<h2>` to card `<h4>` (skipping `<h3>`):

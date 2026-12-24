@@ -1,4 +1,5 @@
 /** A privacy complaint from Settings › Account is a support case of its own, on real Postgres. */
+import { expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -21,13 +22,17 @@ import { seedHost } from "../booking/harness";
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
 import { learnerSeat, seedUser } from "../seed";
 
-const caller = { id: "" };
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+const caller = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: { id: caller.id } } }),
 }));
 

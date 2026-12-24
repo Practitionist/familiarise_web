@@ -3,6 +3,7 @@
  * through the signed webhook route, the reconciler and the pay page, with only the Razorpay SDK faked. Every case
  * runs months after its capture, so a receipt dated by the processing clock cannot pass.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { newId } from "../../../lib/ids/new-id";
@@ -15,36 +16,52 @@ import {
   type CapturedPayment,
 } from "../booking/harness-webhook";
 
-const mockPayments = new Map<string, CapturedPayment>();
-const mockActor = { userId: "", membershipId: "" };
+const mockPayments = vi.hoisted(() => new Map<string, CapturedPayment>());
+const mockActor = vi.hoisted(() => ({ userId: "", membershipId: "" }));
 
-jest.mock("razorpay", () =>
-  jest.fn().mockImplementation(() => ({
-    orders: {
-      fetch: async (orderId: string) => ({
-        id: orderId,
-        status: "paid",
-        amount: mockPayments.get(orderId)?.amount,
-        currency: "INR",
-        notes: mockPayments.get(orderId)?.notes,
-      }),
-      fetchPayments: async (orderId: string) => ({
-        items: [mockPayments.get(orderId)],
-      }),
-    },
-  })),
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
+      orders: {
+        fetch: async (orderId: string) => ({
+          id: orderId,
+          status: "paid",
+          amount: mockPayments.get(orderId)?.amount,
+          currency: "INR",
+          notes: mockPayments.get(orderId)?.notes,
+        }),
+        fetchPayments: async (orderId: string) => ({
+          items: [mockPayments.get(orderId)],
+        }),
+      },
+    };
+  }),
+}));
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-webhook")>(
+      "../booking/harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("next/server", () =>
-  jest.requireActual("../booking/harness-webhook").afterCollectorMock(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireOrgAccess: async () => ({
     member: { id: mockActor.membershipId },
     org: { status: "ACTIVE" },

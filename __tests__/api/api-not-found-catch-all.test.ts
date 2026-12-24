@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Unknown /api paths answer a JSON 404, and every real route outranks the
  * catch-all under Next's own route ordering, webhooks included.
  */
+import { expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { getSortedRoutes } from "next/dist/shared/lib/router/utils/sorted-routes";

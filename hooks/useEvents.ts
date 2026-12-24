@@ -4,7 +4,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { useToast } from "@/components/ui/use-toast";
 import {
   TConsultation,
-  TSubscription,
+  TMentorship,
   TWebinar,
   TClass,
   TAppointment,
@@ -14,7 +14,7 @@ export type TConsultationWithPlan = TConsultation & {
   appointment: TAppointment | null;
 };
 
-export type TSubscriptionWithPlan = TSubscription & {
+export type TMentorshipWithPlan = TMentorship & {
   appointments: TAppointment[];
 };
 
@@ -26,7 +26,7 @@ export type TClassWithPlan = TClass & {
   appointment: TAppointment[];
 };
 
-// Trial session type for consultee dashboard
+// Trial session type for learner dashboard
 export type TTrialWithPlan = {
   id: string;
   status: string;
@@ -58,13 +58,13 @@ export type TTrialWithPlan = {
 // --- Internal types ---
 
 type TEventQueryMode =
-  | { type: "consultee"; profileId: string }
-  | { type: "consultant"; profileId: string }
+  | { type: "learner"; profileId: string }
+  | { type: "expert"; profileId: string }
   | { type: "user"; userId: string };
 
 interface IEventsResult {
   consultations: TConsultationWithPlan[];
-  subscriptions: TSubscriptionWithPlan[];
+  mentorships: TMentorshipWithPlan[];
   webinars: TWebinarWithPlan[];
   classes: TClassWithPlan[];
   isLoading: boolean;
@@ -96,9 +96,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
   const [consultations, setConsultations] = useState<TConsultationWithPlan[]>(
     [],
   );
-  const [subscriptions, setSubscriptions] = useState<TSubscriptionWithPlan[]>(
-    [],
-  );
+  const [mentorships, setMentorships] = useState<TMentorshipWithPlan[]>([]);
   const [webinars, setWebinars] = useState<TWebinarWithPlan[]>([]);
   const [classes, setClasses] = useState<TClassWithPlan[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -145,29 +143,29 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             // No persona yet: nothing to list.
             if (cancelled) return;
             setConsultations([]);
-            setSubscriptions([]);
+            setMentorships([]);
             setWebinars([]);
             setClasses([]);
             setIsLoading(false);
             return;
           }
-        } else if (modeType === "consultant") {
+        } else if (modeType === "expert") {
           queryParam = `expertProfileId=${identifier}`;
         } else {
           queryParam = `learnerProfileId=${identifier}`;
         }
 
-        const [consultationsRes, subscriptionsRes, webinarsRes, classesRes] =
+        const [consultationsRes, mentorshipsRes, webinarsRes, classesRes] =
           await Promise.all([
             fetch(`/api/bookings/consultations?${queryParam}`),
-            fetch(`/api/bookings/subscriptions?${queryParam}`),
+            fetch(`/api/bookings/mentorships?${queryParam}`),
             fetch(`/api/bookings/webinars?${queryParam}`),
             fetch(`/api/bookings/classes?${queryParam}`),
           ]);
 
         if (
           !consultationsRes.ok ||
-          !subscriptionsRes.ok ||
+          !mentorshipsRes.ok ||
           !webinarsRes.ok ||
           !classesRes.ok
         ) {
@@ -175,13 +173,13 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         }
 
         const consultationsData = await consultationsRes.json();
-        const subscriptionsData = await subscriptionsRes.json();
+        const mentorshipsData = await mentorshipsRes.json();
         const webinarsData = await webinarsRes.json();
         const classesData = await classesRes.json();
 
         if (cancelled) return;
         setConsultations(consultationsData.data);
-        setSubscriptions(subscriptionsData.data);
+        setMentorships(mentorshipsData.data);
         setWebinars(webinarsData.data);
         setClasses(classesData.data);
       } catch (err: unknown) {
@@ -191,7 +189,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         const normalizedErr = err instanceof Error ? err : new Error(message);
         setError(normalizedErr);
         // Falls through to an empty-list render otherwise — indistinguishable
-        // from "this consultee genuinely has no bookings" without this.
+        // from "this learner genuinely has no bookings" without this.
         reportSentryError(normalizedErr, { subsystem: "client" });
         toast({
           title: "Error fetching events",
@@ -210,22 +208,22 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
     };
   }, [modeType, identifier, toast]);
 
-  return { consultations, subscriptions, webinars, classes, isLoading, error };
+  return { consultations, mentorships, webinars, classes, isLoading, error };
 }
 
 // --- Public API (signatures unchanged) ---
 
-/** Fetch events for a consultee profile */
+/** Fetch events for a learner profile */
 export const useEvents = (learnerProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
+  useEventsInternal({ type: "learner", profileId: learnerProfileId });
 
-/** Fetch events for a consultee profile */
-export const useEventsByConsultee = (learnerProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
+/** Fetch events for a learner profile */
+export const useEventsByLearner = (learnerProfileId: string) =>
+  useEventsInternal({ type: "learner", profileId: learnerProfileId });
 
-/** Fetch events for a consultant profile */
-export const useEventsByConsultant = (expertProfileId: string) =>
-  useEventsInternal({ type: "consultant", profileId: expertProfileId });
+/** Fetch events for an expert profile */
+export const useEventsByExpert = (expertProfileId: string) =>
+  useEventsInternal({ type: "expert", profileId: expertProfileId });
 
 /** Fetch events for a user (auto-detects role) */
 export const useEventsByUser = (userId: string) =>

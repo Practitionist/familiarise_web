@@ -33,7 +33,7 @@ export interface DashboardContextBarProps {
   };
   /**
    * Pre-resolved status pills rendered next to the identity — org
-   * capability/funding badges, consultant verification state, etc. This
+   * capability/funding badges, expert verification state, etc. This
    * bar is the canonical "what am I looking at" indicator; neither the
    * sidebar nor page headers repeat these.
    */
@@ -68,7 +68,7 @@ function normalizeCrumb(crumb: DashboardBreadcrumb): {
 /**
  * Sticky info strip at the top of every dashboard page — the generalized
  * successor of the org-only OrgContextBar, shared by the organization,
- * consultant, and consultee shells.
+ * expert, and learner shells.
  */
 export function DashboardContextBar({
   identity,

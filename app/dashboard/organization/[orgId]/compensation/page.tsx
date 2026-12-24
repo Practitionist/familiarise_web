@@ -20,6 +20,8 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
+import { resolveViewerZone } from "@/lib/time/viewer-zone";
+import { datedStamp } from "@/lib/time/zone-clock";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { deliversForOrg } from "@/lib/dashboard/nav/organization";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
@@ -88,6 +90,9 @@ export default async function MyArrangementPage({
   if (access.error || !deliversForOrg(access.member)) {
     redirect(`/dashboard/organization/${orgId}/home`);
   }
+  const zone = resolveViewerZone({
+    userTimezone: access.session.user.timezone,
+  });
   // #1527 — a sponsor-only org hosts nothing: explain instead of a 404.
   if (!access.org.canHost) {
     return (
@@ -187,13 +192,7 @@ export default async function MyArrangementPage({
                   {upcomingSessions.map((s) => (
                     <tr key={s.id} className="border-t">
                       <td className="px-4 py-2">
-                        {s.startsAt.toLocaleString("en-IN", {
-                          timeZone: "Asia/Kolkata", // RSC renders in UTC otherwise
-                          day: "2-digit",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {datedStamp(s.startsAt, zone)}
                       </td>
                       <td className="px-4 py-2">{s.learner}</td>
                       <td className="px-4 py-2">{humanizeEnum(s.type)}</td>

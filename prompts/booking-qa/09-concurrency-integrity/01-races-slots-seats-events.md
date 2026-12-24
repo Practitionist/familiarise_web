@@ -18,7 +18,7 @@ Repeat each race **three times** with fresh fixtures (timing varies). Report eac
 
 **Cross-check:** H1's grid shows one Busy block; the loser's page shows "That time was just taken — pick another." and a refetched list.
 
-**Probe further:** run it with one buyer being DR (dual role): does DR's consultant calendar also block the time once DR wins?
+**Probe further:** run it with one buyer being DR (dual role): does DR's expert calendar also block the time once DR wins?
 
 ## CC-02 — Two buyers, the last webinar seat `[local]` `[two-browser]`
 
@@ -74,14 +74,14 @@ Repeat each race **three times** with fresh fixtures (timing varies). Report eac
 
 **Why it matters:** the second tab must neither replace the first's sessions nor double them. Salvaged from old 009 Phase 4.
 
-**Setup:** an unallocated paid subscription for H1 (SU-23). Two pages, both H1 on its allocate page with the same 3 picks.
+**Setup:** an unallocated paid mentorship for H1 (SU-23). Two pages, both H1 on its allocate page with the same 3 picks.
 
 **Steps:**
 
 1. Tab 1 saves (`Idempotency-Key: K1`, `initialAllocation: true` if the client sends it; copy the body from the network panel).
 2. Tab 2 saves the same body with `K2`.
 3. Tab 1 re-sends with `K1`.
-4. Both tabs save at the same moment with `K3` and `K4` on a fresh subscription.
+4. Both tabs save at the same moment with `K3` and `K4` on a fresh mentorship.
 
 **Expect:** step 2: `409` `errorCode: "ALREADY_ALLOCATED"` with a message naming the confirmed session count, or `RESCHEDULE_STATE_CHANGED`; sessions unchanged (same ids). Step 3: `200` replay, same appointment ids. Step 4: exactly one batch; the other `409`. R-06: `live_sessions = 3`.
 
@@ -99,7 +99,7 @@ Repeat each race **three times** with fresh fixtures (timing varies). Report eac
 
 **Probe further:** in (a), H1's allocate page: does it explain the booking was cancelled?
 
-## CC-08 — Host places a subscription session while the buyer releases one in the same week `[two-browser]`
+## CC-08 — Host places a mentorship session while the buyer releases one in the same week `[two-browser]`
 
 **Why it matters:** the week cap is counted under a lock; two writers can push a week over its cap.
 

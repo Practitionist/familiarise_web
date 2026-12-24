@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,6 +17,7 @@
  * level.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { bumpRateCard } from "@/lib/api/organizations/rate-card";
 
 type CapturedCreate = { data: Record<string, unknown> };
@@ -25,9 +26,9 @@ function makeTx() {
   const captured: CapturedCreate[] = [];
   const tx = {
     rateCard: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      update: jest.fn(),
-      create: jest.fn(async ({ data }: CapturedCreate) => {
+      findFirst: vi.fn().mockResolvedValue(null),
+      update: vi.fn(),
+      create: vi.fn(async ({ data }: CapturedCreate) => {
         captured.push({ data });
         return { id: "rc-new", ...data };
       }),

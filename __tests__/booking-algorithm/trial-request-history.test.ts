@@ -1,38 +1,53 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A request after an ended trial adds a row; a held pair, or a lost race to its index, answers 409.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Prisma, TrialStatus } from "@prisma/client";
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  trialRequestRefusal: jest.fn(async () => null),
-  spendTrialRequest: jest.fn(async () => undefined),
+  trialRequestRefusal: vi.fn(async () => null),
+  spendTrialRequest: vi.fn(async () => undefined),
 }));
 
-jest.mock("../../lib/trials/book-trial", () =>
-  jest.requireActual("../fixtures/trial-request-mocks").bookTrialModule(),
+vi.mock("../../lib/trials/book-trial", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).bookTrialModule(),
 );
-jest.mock("../../lib/trials/schedule-notices", () =>
-  jest.requireActual("../fixtures/trial-request-mocks").scheduleNoticesModule(),
+vi.mock("../../lib/trials/schedule-notices", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).scheduleNoticesModule(),
 );
-jest.mock("../../lib/novu/stage-then-attempt", () =>
-  jest
-    .requireActual("../fixtures/trial-request-mocks")
-    .flushNotificationsModule(),
+vi.mock("../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).flushNotificationsModule(),
 );
 
-jest.mock("../../utils/appointmentlock", () =>
-  jest.requireActual("../fixtures/trial-request-mocks").requestCapLockModule(),
+vi.mock("../../utils/appointmentlock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/trial-request-mocks")>(
+      "../fixtures/trial-request-mocks",
+    )
+  ).requestCapLockModule(),
 );
 
 type TrialRow = {
@@ -45,12 +60,12 @@ type TrialRow = {
 };
 
 // The pair's stored trials; findFirst applies the route's own where and select.
-const stored: TrialRow[] = [];
+const stored: TrialRow[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     trial: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (args: {
           where: {
             learnerProfileId: string;
@@ -68,18 +83,18 @@ jest.mock("../../lib/prisma", () => {
           return hit ? { id: hit.id } : null;
         },
       ),
-      create: jest.fn(),
+      create: vi.fn(),
     },
-    mentorshipPlan: { findUnique: jest.fn() },
-    expertProfile: { findUnique: jest.fn(async () => null) },
-    learnerProfile: { findUnique: jest.fn() },
-    orgMembership: { findFirst: jest.fn() },
+    mentorshipPlan: { findUnique: vi.fn() },
+    expertProfile: { findUnique: vi.fn(async () => null) },
+    learnerProfile: { findUnique: vi.fn() },
+    orgMembership: { findFirst: vi.fn() },
   };
   // The create runs in the booking transaction.
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   // The expert-standing read under a share lock; no row reads as standing.
-  db.$queryRaw = jest.fn(async () => []);
-  db.$executeRaw = jest.fn(async () => 0);
+  db.$queryRaw = vi.fn(async () => []);
+  db.$executeRaw = vi.fn(async () => 0);
   return { __esModule: true, default: db };
 });
 
@@ -90,7 +105,7 @@ import { bookTrialInTx, TrialPairHeldError } from "../../lib/trials/book-trial";
 import { TRIAL_REQUEST_BLOCKING_STATUSES } from "../../lib/trials/eligibility";
 
 const LEARNER = "consultee-1";
-const CONSULTANT = "consultant-1";
+const EXPERT = "consultant-1";
 const PLAN = "plan-1";
 
 const pickStart = new Date(
@@ -101,8 +116,8 @@ const pickedSlot = {
   endsAt: new Date(pickStart.getTime() + 30 * 60_000).toISOString(),
 };
 
-const mockedSession = getSession as jest.Mock;
-const mockedCreate = prisma.trial.create as jest.Mock;
+const mockedSession = getSession as Mock;
+const mockedCreate = prisma.trial.create as Mock;
 
 /** P2002 as Prisma 7 with adapter-pg raises it: the index name rides the adapter cause. */
 function uniqueViolation(index: string) {
@@ -131,7 +146,7 @@ function storedTrial(status: TrialStatus): TrialRow {
     id: `trial-${status.toLowerCase()}`,
     status,
     learnerProfileId: LEARNER,
-    expertProfileId: CONSULTANT,
+    expertProfileId: EXPERT,
     appointmentId: `apt-${status.toLowerCase()}`,
     requestedAt: new Date("2026-11-01T10:00:00.000Z"),
   };
@@ -142,7 +157,7 @@ function request() {
     method: "POST",
     body: JSON.stringify({
       learnerProfileId: LEARNER,
-      expertProfileId: CONSULTANT,
+      expertProfileId: EXPERT,
       mentorshipPlanId: PLAN,
       slot: pickedSlot,
     }),
@@ -150,7 +165,7 @@ function request() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   stored.length = 0;
   mockedSession.mockResolvedValue({
     user: {
@@ -159,10 +174,10 @@ beforeEach(() => {
       learnerProfileId: LEARNER,
     },
   });
-  (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.mentorshipPlan.findUnique as Mock).mockResolvedValue({
     id: PLAN,
     title: "Career Clarity",
-    expertProfileId: CONSULTANT,
+    expertProfileId: EXPERT,
     trialEnabled: true,
     trialDurationMinutes: 30,
     trialPricePaise: 0,
@@ -176,7 +191,7 @@ beforeEach(() => {
       user: { id: "expert-1", name: "Expert" },
     },
   });
-  (prisma.learnerProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
     id: LEARNER,
     user: { id: "user-1", name: "Learner", email: "l@x.com", image: null },
   });
@@ -212,7 +227,7 @@ describe("POST /api/trials keeps the pair's history", () => {
 
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({
-        error: "You have already requested a trial with this consultant",
+        error: "You have already requested a trial with this expert",
         code: "TRIAL_ALREADY_REQUESTED",
       });
       expect(mockedCreate).not.toHaveBeenCalled();
@@ -231,7 +246,9 @@ describe("POST /api/trials keeps the pair's history", () => {
   });
 
   it("answers the same 409 when the in-transaction recheck finds the pair held", async () => {
-    jest.mocked(bookTrialInTx).mockRejectedValueOnce(new TrialPairHeldError());
+    vi.mocked(bookTrialInTx, { deep: true }).mockRejectedValueOnce(
+      new TrialPairHeldError(),
+    );
 
     const res = await POST(request());
 

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { applyCappedEarningReversal } from "../../../lib/payments/payouts/earning-reversal-cas";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 export const SHARE = 100_000;
 
@@ -12,7 +12,7 @@ export async function seedEarning(
   forHost?: Awaited<ReturnType<typeof seedHost>>,
 ) {
   const host = forHost ?? (await seedHost());
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const payment = await prisma.payment.create({
     data: {
       amountPaise: BigInt(125_000),

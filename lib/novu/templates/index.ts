@@ -94,13 +94,11 @@ const nonEmpty = (value: unknown): value is string =>
 /** The inbox tab a request bell's row sits on. */
 function requestKind(
   payload: Record<string, unknown>,
-): "consultation" | "subscription" {
+): "consultation" | "mentorship" {
   const type = String(
     payload.appointmentTypeCode ?? payload.appointmentType ?? "",
   ).toUpperCase();
-  return type === "MENTORSHIP" || type === "SUBSCRIPTION"
-    ? "subscription"
-    : "consultation";
+  return type === "MENTORSHIP" ? "mentorship" : "consultation";
 }
 
 /** The one item a bell opens for every recipient, or null to keep its list link. */

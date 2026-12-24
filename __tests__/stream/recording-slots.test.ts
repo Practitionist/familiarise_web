@@ -1,24 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/stream/recording-retention", () => ({
-  recordingRetentionLabels: jest.fn(async () => new Map()),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/stream/recording-retention", () => ({
+  recordingRetentionLabels: vi.fn(async () => new Map()),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recording: { findMany: jest.fn(), count: jest.fn(async () => 1) },
+    appointment: { findMany: vi.fn(), findFirst: vi.fn() },
+    recording: { findMany: vi.fn(), count: vi.fn(async () => 1) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
-    appointmentOccurrence: { findMany: jest.fn(async () => []) },
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
     user: {
-      findUnique: jest.fn(async () => ({
-        expertProfile: null,
-        learnerProfile: { id: "cp-l" },
-      })),
-      findMany: jest.fn(async () => [
+      findUnique: vi.fn(async function () {
+        return {
+          expertProfile: null,
+          learnerProfile: { id: "cp-l" },
+        };
+      }),
+      findMany: vi.fn(async () => [
         {
           id: "u-host",
           name: "Ananya Anderson",
@@ -115,6 +118,7 @@ function session(
     endsAt,
     completionStatus: endedDaysAgo > 0 ? "COMPLETED" : "SCHEDULED",
     voidedAt: voided ? endsAt : null,
+    expertProfileId: null,
     meeting: {
       recordingStartedAt: null,
       endedAt: null,
@@ -172,7 +176,7 @@ function view(
 }
 
 describe("the slot rule", () => {
-  it("matches hosts by consultant profile and group learners by an entitled seat", () => {
+  it("matches hosts by expert profile and group learners by an entitled seat", () => {
     const host = { ...LEARNER, expertProfileId: "host" };
     expect(recordingViewerOf(classBooking("b2"), host, false)?.role).toBe(
       "host",
@@ -316,14 +320,13 @@ describe("the batched loader and library pages", () => {
       payments: [],
       occurrences: [session(1, 5), session(2, 3, [{ id: `${id}-rec` }])],
     }));
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
       .mockResolvedValueOnce(bookings);
     const loaded = await loadRecordingViews(["b1", "b2", "b3"], "learner", NOW);
     expect(loaded.size).toBe(3);
     expect(prisma.appointment.findMany).toHaveBeenCalledTimes(2);
-    const { select } = (prisma.appointment.findMany as jest.Mock).mock
-      .calls[1][0];
+    const { select } = (prisma.appointment.findMany as Mock).mock.calls[1][0];
     expect(select).not.toHaveProperty("consultation");
     // b1's seat came after its session 1, which it then does not see.
     expect(loaded.get("b1")!.view.slots[0]!.state).toBe("before_you_joined");
@@ -350,13 +353,12 @@ describe("the batched loader and library pages", () => {
       payments: [],
       occurrences: [session(1, 5), session(2, 3, [{ id: "b4-rec" }])],
     };
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
       .mockResolvedValueOnce([rebought]);
     const loaded = await loadRecordingViews(["b4"], "learner", NOW);
     expect(loaded.get("b4")!.view.slots[0]!.state).toBe("before_you_joined");
-    const { select } = (prisma.appointment.findMany as jest.Mock).mock
-      .calls[1][0];
+    const { select } = (prisma.appointment.findMany as Mock).mock.calls[1][0];
     expect(select.participants.select).toMatchObject({ holdStartedAt: true });
   });
 
@@ -372,7 +374,7 @@ describe("the batched loader and library pages", () => {
       ],
       occurrences: [session(1, 5, [{ id: "rec" }])],
     };
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([{ appointmentType: "CONSULTATION" }])
       // Honour the select like Prisma: a dropped relation comes back undefined,
       // so the refund check fails if the loader stops asking for payments.
@@ -389,8 +391,7 @@ describe("the batched loader and library pages", () => {
 
     const loaded = await loadRecordingViews(["b1"], "learner", NOW);
 
-    const { select } = (prisma.appointment.findMany as jest.Mock).mock
-      .calls[1][0];
+    const { select } = (prisma.appointment.findMany as Mock).mock.calls[1][0];
     expect(select).toHaveProperty("payments");
     expect(select).not.toHaveProperty("participants");
     expect(select).not.toHaveProperty("_count");
@@ -438,7 +439,7 @@ describe("playback follows the list", () => {
       b1: row("b1", 10, [source]),
       b2: row("b2", 30, [session(1, 5)]),
     };
-    (prisma.appointment.findMany as jest.Mock).mockImplementation(
+    (prisma.appointment.findMany as Mock).mockImplementation(
       async (args: { where: { id: { in?: string[]; not?: string } } }) => {
         if (args.where.id.not) return [{ id: "b2" }];
         const ids = args.where.id.in ?? [];
@@ -446,10 +447,10 @@ describe("playback follows the list", () => {
         return ids.map((id) => bookings[id as "b1" | "b2"]);
       },
     );
-    (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.appointment.findFirst as Mock).mockResolvedValue(
       classBooking("b1"),
     );
-    (prisma.appointmentOccurrence.findMany as jest.Mock).mockResolvedValue([
+    (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValue([
       otherRun("b1", source),
     ]);
     const play = (id: string) =>
@@ -583,10 +584,8 @@ describe("a session recorded by a room whose file has not arrived", () => {
 
 describe("co-host playback scope", () => {
   it("asks only for accepted PRESENTER co-hosts, never a removed collaborator", async () => {
-    (prisma.appointment.findMany as jest.Mock)
-      .mockReset()
-      .mockResolvedValue([]);
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+    (prisma.appointment.findMany as Mock).mockReset().mockResolvedValue([]);
+    (prisma.user.findUnique as Mock).mockResolvedValue({
       expertProfile: { id: "host" },
       learnerProfile: { id: "cp-l" },
     });
@@ -615,16 +614,16 @@ describe("co-host playback scope", () => {
       occurrences: [],
     };
 
-    (prisma.appointment.findMany as jest.Mock)
+    (prisma.appointment.findMany as Mock)
       .mockResolvedValueOnce([{ appointmentType: "WEBINAR" }])
       .mockResolvedValueOnce([webinarBooking])
       .mockResolvedValue([]);
 
     await loadRecordingViews(["b-web"], "host", NOW);
 
-    const bookingCall = (
-      prisma.appointment.findMany as jest.Mock
-    ).mock.calls.find(([args]) => args.select?.webinar);
+    const bookingCall = (prisma.appointment.findMany as Mock).mock.calls.find(
+      ([args]) => args.select?.webinar,
+    );
     if (!bookingCall) throw new Error("booking query was not issued");
     const { select } = bookingCall[0];
     // A removed or withdrawn collaborator must never be treated as a host.
@@ -663,14 +662,14 @@ describe("the recordings list's 1:1 previews", () => {
       payments: [refunded(amountPaise)],
       occurrences: [session(1, 5, [{ id: "rec" }])],
     };
-    // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.
-    (prisma.appointment.findMany as jest.Mock).mockReset();
-    (prisma.appointment.findFirst as jest.Mock).mockReset();
-    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+    // Earlier tests leave answers on these reads: the viewer here is a learner, never an expert.
+    (prisma.appointment.findMany as Mock).mockReset();
+    (prisma.appointment.findFirst as Mock).mockReset();
+    (prisma.user.findUnique as Mock).mockResolvedValue({
       expertProfile: null,
       learnerProfile: { id: "cp-l" },
     });
-    (prisma.appointment.findMany as jest.Mock).mockImplementation(
+    (prisma.appointment.findMany as Mock).mockImplementation(
       async (args: { distinct?: unknown; select: Record<string, unknown> }) =>
         args.distinct
           ? [{ appointmentType: "CONSULTATION" }]
@@ -683,10 +682,10 @@ describe("the recordings list's 1:1 previews", () => {
               ),
             ],
     );
-    (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
+    (prisma.appointment.findFirst as Mock).mockResolvedValue(
       oneToOneBooking("b1"),
     );
-    (prisma.recording.findMany as jest.Mock).mockResolvedValue([
+    (prisma.recording.findMany as Mock).mockResolvedValue([
       {
         id: "rec",
         status: "AVAILABLE",

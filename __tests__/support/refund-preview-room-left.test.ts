@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,23 +9,24 @@
  * recommendation says the refund is for: its purpose or the sessions ticked.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockOpsRows = jest.fn();
-let mockRole: "STAFF" | "ADMIN" = "STAFF";
+const mockOpsRows = vi.hoisted(() => vi.fn());
+let mockRole: "STAFF" | "ADMIN" = vi.hoisted(() => "STAFF");
 
-const RECOMMENDATION = {
+const RECOMMENDATION = vi.hoisted(() => ({
   id: "0193a8b2-0000-7000-8000-000000000012",
   paymentId: "pay-1",
   amountPaise: 120_000,
   purpose: null as string | null,
   sessionsRemoved: null as number | null,
   coveredOccurrenceIds: [] as string[],
-};
-let mockRecommendation = RECOMMENDATION;
-const mockOccurrences = jest.fn();
+}));
+let mockRecommendation = vi.hoisted(() => RECOMMENDATION);
+const mockOccurrences = vi.hoisted(() => vi.fn());
 
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
   supportCase: {
     findFirst: async () => ({ id: "0193a8b2-0000-7000-8000-000000000011" }),
   },
@@ -36,27 +37,27 @@ const mockTx = {
     findMany: (...a: unknown[]) => mockOccurrences(...a),
   },
   opsActionLog: { findMany: (...a: unknown[]) => mockOpsRows(...a) },
-};
-
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(),
-  releaseLock: jest.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(),
+  releaseLock: vi.fn(),
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: mockRole } },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => unknown) => run(mockTx),
   },
 }));
-jest.mock("../../lib/support/case-access", () => ({
+vi.mock("../../lib/support/case-access", () => ({
   canCorrespondOnCase: async () => true,
 }));
-jest.mock("../../lib/support/case-actions", () => ({
+vi.mock("../../lib/support/case-actions", () => ({
   CaseActionError: class CaseActionError extends Error {},
   quoteCaseRefund: async () => ({
     refundablePaise: 300_000,
@@ -81,7 +82,7 @@ const preview = async () => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole = "STAFF";
   mockRecommendation = RECOMMENDATION;
   mockOpsRows.mockResolvedValue([

@@ -1,11 +1,20 @@
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const mockSync = jest.fn();
-const mockRefetch = jest.fn();
-let mockUnread = 0;
+const mockSync = vi.hoisted(() => vi.fn());
+const mockRefetch = vi.hoisted(() => vi.fn());
+let mockUnread = vi.hoisted(() => 0);
 
-jest.mock("@novu/nextjs", () => ({
+vi.mock("@novu/nextjs", () => ({
   Inbox: ({
     subscriberHash,
     children,
@@ -24,17 +33,17 @@ jest.mock("@novu/nextjs", () => ({
   }) => <span>{renderBell?.({ total: mockUnread })}</span>,
   InboxContent: () => <div />,
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "user-1" } } }),
 }));
-jest.mock("../../hooks/useNovuSubscriberSync", () => ({
+vi.mock("../../hooks/useNovuSubscriberSync", () => ({
   useNovuSubscriberSync: () => ({ ...mockSync(), refetch: mockRefetch }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
 
 let NotificationInbox: typeof import("../../components/notifications/NotificationInbox").NotificationInbox;

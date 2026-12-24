@@ -1,4 +1,4 @@
-# Consultant Initial Outreach - Version 3
+# Expert Initial Outreach - Version 3
 
 ## Value-Focused Tone | Focus: Economics & ROI
 
@@ -24,14 +24,14 @@ Many platforms take a cut of every booking, and the fees add up.
 
 Instead of charging per transaction, we're creating a platform where you can:
 
-- Offer 1-on-1 consultations, subscription programs, webinars, and classes
+- Offer 1-on-1 consultations, mentorship programs, webinars, and classes
 - Keep your revenue (we're launching free to help us improve)
 - Manage everything from one dashboard
 - Build direct relationships with your clients
 
 **The timing:**
 
-We're in our launch phase and offering **free access** to consultants who join now. We're upfront about this: we're actively improving our booking algorithm, and you might encounter minor issues. But here's our commitment: every issue you report gets fixed fast, and you get to use the platform at no cost while we perfect it.
+We're in our launch phase and offering **free access** to experts who join now. We're upfront about this: we're actively improving our booking algorithm, and you might encounter minor issues. But here's our commitment: every issue you report gets fixed fast, and you get to use the platform at no cost while we perfect it.
 
 **Why this matters for you:**
 
@@ -65,6 +65,6 @@ P.S. - We're not naive. We know we need to earn your trust. That's why we're sta
 
 ### Best For:
 
-- High-earning consultants paying significant platform fees
+- High-earning experts paying significant platform fees
 - Price-conscious professionals
-- Consultants on multiple platforms (Calendly + payment processor + course platform, etc.)
+- Experts on multiple platforms (Calendly + payment processor + course platform, etc.)

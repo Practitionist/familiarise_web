@@ -353,8 +353,8 @@ export default function PrivacyPolicyPage() {
                         <strong>Fixed period</strong> — One-on-one sessions and
                         trials: {RECORDING_RETENTION_SCHEDULE.oneToOneDays} days
                         after the session. Mentorships:{" "}
-                        {RECORDING_RETENTION_SCHEDULE.subscriptionDays} days
-                        after the mentorship ends. Webinars and classes:{" "}
+                        {RECORDING_RETENTION_SCHEDULE.mentorshipDays} days after
+                        the mentorship ends. Webinars and classes:{" "}
                         {RECORDING_RETENTION_SCHEDULE.groupDays} days after the
                         session or the class&rsquo;s last session. A recording
                         its host has published for sale, or that someone has

@@ -102,6 +102,7 @@ const PARTIES_SELECT = {
   },
   class: {
     select: {
+      status: true,
       classPlan: {
         select: {
           ...TITLED_PLAN,
@@ -146,7 +147,7 @@ function bookingOf(row: OutcomePartiesRow) {
     ["class", row.class?.classPlan],
     ["webinar", row.webinar?.webinarPlan],
     ["consultation", row.consultation?.consultationPlan],
-    ["subscription", row.mentorship?.mentorshipPlan],
+    ["mentorship", row.mentorship?.mentorshipPlan],
     ["trial", row.trial?.mentorshipPlan],
   ];
   const found = shapes.find(([, plan]) => plan !== undefined);
@@ -308,9 +309,9 @@ export function reportHref(
   const query = `?intent=NO_SHOW&occurrence=${encodeURIComponent(occurrenceId)}`;
   let base: string;
   if (party.side === "host" && party.expertProfileId) {
-    base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
+    base = `/dashboard/expert/${party.expertProfileId}/${page}`;
   } else if (party.side === "learner" && party.learnerProfileId) {
-    base = `/dashboard/consultee/${party.learnerProfileId}/${page}`;
+    base = `/dashboard/learner/${party.learnerProfileId}/${page}`;
   } else {
     base = goHref("auto", page);
   }
@@ -434,6 +435,7 @@ export async function prepareProposedOutcomeNotices(
       priorRefund: party.priorRefund,
       hasRecording,
       planReopens,
+      classCancelled: read.row.class?.status === "CANCELLED",
     }),
     href: reportHref(party, session.appointmentId, session.occurrenceId),
   });

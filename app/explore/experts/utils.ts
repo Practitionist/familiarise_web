@@ -1,8 +1,8 @@
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import { SortOption } from "./components/SearchBar";
 import type { ReadonlyParams } from "@/lib/explore/filter-codec";
 
-export const CONSULTANTS_PER_PAGE = 10;
+export const EXPERTS_PER_PAGE = 10;
 
 export type AffiliationType = "independent" | "agency" | null;
 
@@ -43,18 +43,18 @@ export interface IExpertsMetaData {
   domains: { id: string; name: string }[];
   subdomains: { id: string; name: string; domainId: string | null }[];
   tags: { id: string; name: string; domainId: string | null }[];
-  consultantMetadata: {
-    totalConsultants: number;
+  expertMetadata: {
+    totalExperts: number;
     /** Counts for the All / Independent / Agency-Org expert-type filter. */
     affiliationCounts?: {
       all: number;
       independent: number;
       agency: number;
     };
-    consultantsByDomain: {
+    expertsByDomain: {
       id: string;
       name: string;
-      consultantCount: number;
+      expertCount: number;
     }[];
     /** Mean of the PUBLISHED per-consultant scores, 0 when none qualify. */
     averageRating: number;
@@ -96,25 +96,25 @@ export function resolveTaxonomyFilters(
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
-export interface IConsultantsByDomain {
+export interface IExpertsByDomain {
   /** Keyed by `domain.id` (with the literal string `"other"` as the
-   *  fallback when a consultant has no domain). Renamed semantics from
+   *  fallback when an expert has no domain). Renamed semantics from
    *  the previous name-keyed shape so domain renames can't break the
    *  grouped-by-domain layout. */
-  [domainId: string]: IConsultantCardData[];
+  [domainId: string]: IExpertCardData[];
 }
 
-export function groupConsultantsByDomain(
-  consultants: IConsultantCardData[],
-): IConsultantsByDomain {
-  return consultants.reduce((acc, consultant) => {
-    const domainId = consultant.domain?.id || "other";
+export function groupExpertsByDomain(
+  experts: IExpertCardData[],
+): IExpertsByDomain {
+  return experts.reduce((acc, expert) => {
+    const domainId = expert.domain?.id || "other";
     if (!acc[domainId]) {
       acc[domainId] = [];
     }
-    acc[domainId].push(consultant);
+    acc[domainId].push(expert);
     return acc;
-  }, {} as IConsultantsByDomain);
+  }, {} as IExpertsByDomain);
 }
 
 /** Parse a non-negative finite number from a URL param. Returns

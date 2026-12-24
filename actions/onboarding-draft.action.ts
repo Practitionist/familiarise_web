@@ -11,7 +11,7 @@ import {
   type OnboardingDraftSnapshot,
   type SaveDraftActionResult,
 } from "@/utils/onboarding-draft";
-import { canAddConsultantIdentity } from "@/utils/onboarding-shared";
+import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import { applyRateLimit, onboardingDraftLimiter } from "@/lib/rate-limit";
 
 /**
@@ -32,7 +32,7 @@ export async function saveOnboardingDraftAction(
   const user = session.user;
 
   // A finished account has no draft to keep, except while adding an identity.
-  if (user.onboardingCompleted === true && !canAddConsultantIdentity(user)) {
+  if (user.onboardingCompleted === true && !canAddExpertIdentity(user)) {
     return {
       success: false,
       code: "ONBOARDED",

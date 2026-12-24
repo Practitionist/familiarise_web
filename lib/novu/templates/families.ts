@@ -80,15 +80,15 @@ const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   "session-media":
     "What a session produced: session recordings and shared documents, and uploads that did not finish.",
   payment: "The payer's money going out.",
-  refund: "Money contested or coming back; consultant and ops.",
+  refund: "Money contested or coming back; expert and ops.",
   payout:
-    "The consultant's earnings becoming available and leaving for their bank.",
+    "The expert's earnings becoming available and leaving for their bank.",
   referral: "Referral credits earned and granted.",
   mentorship: "Mentorship lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
   feedback:
-    "Product feedback to admins; reviews to consultants and product sellers; replies and one rating reminder to product buyers.",
+    "Product feedback to admins; reviews to experts and product sellers; replies and one rating reminder to product buyers.",
   account: "Verification, security, moderation and applications. No opt-out.",
   collaborator:
     "Co-hosting invitations and team changes on a plan, and a co-host change told to its seat holders.",
@@ -186,10 +186,10 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "referral-bonus-earned": "referral",
   "referee-welcome-bonus": "referral",
 
-  "subscription-started": "mentorship",
-  "subscription-cancelled": "mentorship",
-  "subscription-renewed": "mentorship",
-  "subscription-unallocated-refunded": "mentorship",
+  "mentorship-started": "mentorship",
+  "mentorship-cancelled": "mentorship",
+  "mentorship-renewed": "mentorship",
+  "mentorship-unallocated-refunded": "mentorship",
 
   "trial-session-scheduled": "trial",
   "trial-session-completed": "trial",
@@ -214,7 +214,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "account-security-notice": "account",
   "verification-status-changed": "account",
   "blog-submission-status": "account",
-  "new-consultant-application": "account",
+  "new-expert-application": "account",
   "moderation-warning": "account",
   "content-removed-notice": "account",
   "account-suspended": "account",

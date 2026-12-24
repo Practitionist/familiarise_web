@@ -83,7 +83,7 @@ mcp__chrome-devtools__evaluate_script({
 
 // 3. Navigate to target authenticated route and capture snapshot + screenshot:
 mcp__chrome-devtools__navigate_page({
-  url: "https://deploy-preview-<PR>--familiarise.netlify.app/dashboard/consultee/12cb2c39-e7ca-4ec0-b72b-1a19257c9c44/appointments"
+  url: "https://deploy-preview-<PR>--familiarise.netlify.app/dashboard/learner/12cb2c39-e7ca-4ec0-b72b-1a19257c9c44/appointments"
 })
 mcp__chrome-devtools__take_snapshot()
 ```
@@ -92,7 +92,7 @@ mcp__chrome-devtools__take_snapshot()
 
 ## §3. Non-Overlapping Live Window Shifting Recipe (operator-run SQL)
 
-Because `occurrence_no_confirmed_overlap` blocks any two confirmed occurrences for the same `consultantProfileId` from overlapping, shift test occurrences into sequential non-overlapping windows around `NOW()` when testing live video join:
+Because `occurrence_no_confirmed_overlap` blocks any two confirmed occurrences for the same `expertProfileId` from overlapping, shift test occurrences into sequential non-overlapping windows around `NOW()` when testing live video join:
 
 ```sql
 -- Project: familiarise-dev
@@ -107,11 +107,11 @@ WHERE id = '<OCCURRENCE_ID>'
 RETURNING id, "appointmentId", "expertProfileId", "startsAt", "endsAt", "isTentative";
 ```
 
-When setting up multiple occurrences for the **same** consultant in one test run, stagger them sequentially:
+When setting up multiple occurrences for the **same** expert in one test run, stagger them sequentially:
 - Slot 1 (`WEBINAR`): `[NOW() - 10m, NOW() + 20m)` (currently live)
 - Slot 2 (`CLASS`): `[NOW() + 25m, NOW() + 85m)` (upcoming / join-ahead window if shifted to `[NOW() + 5m, NOW() + 65m)` after Slot 1 finishes)
 - Slot 3 (`CONSULTATION`): `[NOW() + 90m, NOW() + 120m)`
-- Slot 4 (`SUBSCRIPTION`): `[NOW() + 125m, NOW() + 155m)`
+- Slot 4 (`MENTORSHIP`): `[NOW() + 125m, NOW() + 155m)`
 
 ---
 
@@ -156,10 +156,10 @@ ROLLBACK;
 }
 ```
 **Key Assertions on `call`:**
-- `call.created_by.id === "<HOST_USER_ID>"` (never consultee's user ID!)
+- `call.created_by.id === "<HOST_USER_ID>"` (never learner's user ID!)
 - `call.settings_override.video.target_resolution` has `width: 1280, height: 720, bitrate: 2500000`
 - `call.settings_override.audio.default_device === "speaker"`
-- `call.settings_override.backstage.enabled === true` (for `WEBINAR`/`CLASS`) or `false` (for `CONSULTATION`/`SUBSCRIPTION`/`TRIAL`)
+- `call.settings_override.backstage.enabled === true` (for `WEBINAR`/`CLASS`) or `false` (for `CONSULTATION`/`MENTORSHIP`/`TRIAL`)
 - `call.custom.organizationId` matches parent `Appointment.organizationId` (when org-scoped)
 
 ### B. Verify Call Member Roles (`mcp__stream-io__video_query_call_members`)
@@ -177,7 +177,7 @@ ROLLBACK;
 **Key Assertions on `members`:**
 - Primary host (`created_by.id`): owner/host capabilities
 - Accepted `CO_HOST` / `CO_INSTRUCTOR` / `MODERATOR` collaborators: `role === "co_presenter"` (or graceful `call_member` fallback)
-- Regular consultees / attendees: `role === "call_member"`
+- Regular learners / attendees: `role === "call_member"`
 
 ### C. Verify Stream Chat Channel & Roster (`mcp__stream-io__chat_get_channel` & `chat_query_members`)
 ```json

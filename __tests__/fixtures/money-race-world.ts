@@ -1,11 +1,12 @@
 /**
- * An in-memory world for racing money writers against each other: consultant
+ * An in-memory world for racing money writers against each other: expert
  * earnings with their holds, payouts, payments with their disputes and refunds,
  * and wallet accounts. Writers interleave by awaiting the same shared rows, so
  * the only thing standing between them is the predicate each CAS repeats in its
  * `where` clause. A transaction that throws is rolled back to its snapshot.
  */
 
+import { vi } from "vitest";
 import { memTable, matchesWhere, type Row, type Where } from "./mem-db";
 import {
   OPEN_CONTROLS_ROW,
@@ -49,7 +50,7 @@ const earningsBase = memTable(state.earnings, "ce");
 
 export const earningsTable = {
   ...earningsBase,
-  findMany: jest.fn(async (args: { where?: Where; select?: Row } = {}) => {
+  findMany: vi.fn(async (args: { where?: Where; select?: Row } = {}) => {
     const rows = await earningsBase.findMany(args);
     if (args.where?.status === "READY" && args.where?.payoutId === null) {
       await runOnce("afterReadyEarningsRead");
@@ -57,7 +58,7 @@ export const earningsTable = {
     if (args.where?.payout) await runOnce("afterOpenPayoutEarningsRead");
     return rows;
   }),
-  groupBy: jest.fn(
+  groupBy: vi.fn(
     async (args: {
       where?: Where;
       having?: { expertSharePaise?: { _sum?: { gte?: number } } };
@@ -70,14 +71,14 @@ export const earningsTable = {
       }
       const floor = args.having?.expertSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
-        .map(([consultantProfileId, rows]) => ({
-          expertProfileId: consultantProfileId,
+        .map(([expertProfileId, rows]) => ({
+          expertProfileId,
           _sum: { expertSharePaise: sum(rows, "expertSharePaise") },
         }))
         .filter((g) => g._sum.expertSharePaise >= floor);
     },
   ),
-  aggregate: jest.fn(async (args: { where?: Where }) => {
+  aggregate: vi.fn(async (args: { where?: Where }) => {
     const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
     return {
       _sum: {
@@ -93,13 +94,13 @@ const payoutsBase = memTable(state.payouts, "po");
 export const payoutsTable = {
   ...payoutsBase,
   // The mint's risk gates read the expert's completed payouts; this world's expert is trusted.
-  aggregate: jest.fn(async () => TRUSTED_EXPERT_PAYOUTS),
-  create: jest.fn(async (args: { data: Row }) =>
+  aggregate: vi.fn(async () => TRUSTED_EXPERT_PAYOUTS),
+  create: vi.fn(async (args: { data: Row }) =>
     payoutsBase.create({
       data: { retryCount: 0, createdAt: new Date(), ...args.data },
     }),
   ),
-  findMany: jest.fn(async (args: { where?: Where } = {}) => {
+  findMany: vi.fn(async (args: { where?: Where } = {}) => {
     const rows = await payoutsBase.findMany(args);
     if (args.where?.status === "APPROVED")
       await runOnce("afterApprovedPayoutsRead");
@@ -124,7 +125,7 @@ export const paymentsTable = memTable(state.payments, "pay");
 
 export const disputesTable = {
   ...memTable(state.disputes, "dsp"),
-  create: jest.fn(async (args: { data: Row }) => {
+  create: vi.fn(async (args: { data: Row }) => {
     const row: Row = { id: `dsp-${state.disputes.length + 1}`, ...args.data };
     state.disputes.push(row);
     const payment = state.payments.find((p) => p.id === row.paymentId);
@@ -135,14 +136,18 @@ export const disputesTable = {
 
 export const billingTable = {
   ...memTable(state.billing, "ba"),
-  findUniqueOrThrow: jest.fn(async (args: { where: Where; select?: Row }) => {
+  findUniqueOrThrow: vi.fn(async (args: { where: Where; select?: Row }) => {
     const hit = state.billing.find((r) => matchesWhere(r, args.where));
     if (!hit) throw new Error("No BillingAccount found");
     return { ...hit };
   }),
 };
 
-const noop = { updateMany: jest.fn(async () => ({ count: 0 })) };
+const noop = {
+  updateMany: vi.fn(async function () {
+    return { count: 0 };
+  }),
+};
 
 type Undo = () => void;
 
@@ -211,12 +216,14 @@ function removeRows(rows: Row[], gone: Row[]) {
 }
 
 const expertProfileTable = {
-  findUnique: jest.fn(async () => ({
-    userId: "u-expert",
-    msmeStatus: "NONE",
-    writtenAgreementWithFamiliarise: false,
-    ...UNPAUSED_EXPERT,
-  })),
+  findUnique: vi.fn(async function () {
+    return {
+      userId: "u-expert",
+      msmeStatus: "NONE",
+      writtenAgreementWithFamiliarise: false,
+      ...UNPAUSED_EXPERT,
+    };
+  }),
 };
 
 function buildTx(undo: Undo[]) {
@@ -237,13 +244,15 @@ function buildTx(undo: Undo[]) {
 
 /** The expert's verified default account, which the mint reads in its transaction. */
 const payoutAccountTable = {
-  findFirst: jest.fn(async () => ({
-    id: "pa-1",
-    provider: "RAZORPAY",
-    accountType: "BANK_ACCOUNT",
-    payoutsAllowedFromAt: null,
-    payoutsFrozenAt: null,
-  })),
+  findFirst: vi.fn(async function () {
+    return {
+      id: "pa-1",
+      provider: "RAZORPAY",
+      accountType: "BANK_ACCOUNT",
+      payoutsAllowedFromAt: null,
+      payoutsFrozenAt: null,
+    };
+  }),
 };
 
 /** Commits as it goes; a throw undoes just the writes this transaction made. */
@@ -261,7 +270,7 @@ async function transaction<T>(
 
 export const prismaStub = {
   ...buildTx([]),
-  $transaction: jest.fn(transaction),
+  $transaction: vi.fn(transaction),
 };
 
 export function resetRaceWorld() {

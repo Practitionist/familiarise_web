@@ -15,6 +15,7 @@
  * None of that throws. A wrong channel type is a 404 or a duplicate channel,
  * both silent — which is why this is pinned rather than left to review.
  */
+import { describe, expect, it } from "vitest";
 import {
   DM_HASHED_PREFIX,
   DM_ORG_PREFIX,

@@ -5,6 +5,7 @@
  *  - the dead-letter predicate keeps NULL reasons while dropping holds and
  *    policy/suppression refusals (`NOT LIKE` alone would drop the NULLs).
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import prisma from "../../lib/prisma";

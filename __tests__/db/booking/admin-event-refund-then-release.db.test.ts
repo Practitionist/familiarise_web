@@ -6,6 +6,7 @@
  * 2 delivered, is owed nothing more at 4 delivered or at class end. A re-run of
  * the admin door replays its own refund and sends nothing new.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import "./harness-admin-refund-route";
 import "./harness-class-end";
 import { randomUUID } from "node:crypto";
@@ -25,20 +26,32 @@ import {
   paidClassSeat,
 } from "./harness-release-doors";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock()),
   requireApiAuth: async () => ({
     session: {
-      user: jest.requireActual("./harness-session").sessionUser.current,
+      user: (
+        await vi.importActual<typeof import("./harness-session")>(
+          "./harness-session",
+        )
+      ).sessionUser.current,
     },
   }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import {

@@ -98,7 +98,7 @@ These are short records of the owner decisions that shaped the support system: t
 ## SD-12: A database race tier that can only run against a disposable database
 
 - **Status:** Accepted, implemented.
-- **Decision.** `*.db.test.ts` files run under `jest.db.config.ts` in the CI `db-tests` job only, behind a guard that refuses anything but a local `/ci` database with `CI=true`. The broken raw-SQL concurrency script was retired.
+- **Decision.** `*.db.test.ts` files run under `vitest.db.config.mts` in the CI `db-tests` job only, behind a guard that refuses anything but a local `/ci` database with `CI=true`. The broken raw-SQL concurrency script was retired.
 - **See** [schema and invariants](11-schema-and-invariants.md#how-to-verify).
 
 ## SD-13: Expected refusals are plain 409s with no Sentry event

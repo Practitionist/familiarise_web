@@ -5,72 +5,80 @@
  *  - a pay-link mint that can no longer open a window lapses the approval
  *    (EXPIRED, holds released) instead of leaving it awaiting payment.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: `order_${randomUUID()}`,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: `order_${randomUUID()}`,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
+vi.mock("../../../lib/email", () => {
+  const noop = vi.fn(async function () {
+    return { success: true };
+  });
   return new Proxy(
     {},
     {
       // Not a thenable: the mint loads these modules with a dynamic import.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then" ? undefined : prop === "__esModule" ? true : noop,
     },
   );
 });
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const sessionUser = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-const mockRefundPayment = jest.fn(async (_input: unknown) => ({
-  status: "SUCCEEDED",
-}));
-// Lazy: the real module is read on first use, after the import cycle settles.
-jest.mock("../../../lib/payments/operations/refund", () => {
-  const actual = () =>
-    jest.requireActual("../../../lib/payments/operations/refund");
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "__esModule") return true;
-        if (prop === "then") return undefined;
-        if (prop === "refundPayment")
-          return (input: unknown) => mockRefundPayment(input);
-        return actual()[prop];
-      },
-    },
-  );
-});
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+const mockRefundPayment = vi.hoisted(() =>
+  vi.fn(async function (_input: unknown) {
+    return {
+      status: "SUCCEEDED",
+    };
+  }),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/payments/operations/refund", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/refund")
+  >("../../../lib/payments/operations/refund")),
+  refundPayment: (input: unknown) => mockRefundPayment(input),
+}));
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
+);
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
@@ -88,12 +96,12 @@ const inMinutes = (m: number) => {
 describe("unpaid approval pay window", () => {
   it("the detail PATCH refuses an unpaid approval for a session under 2 h away, before writing", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = inMinutes(60);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "PENDING",
@@ -130,7 +138,7 @@ describe("unpaid approval pay window", () => {
 
   it("a mint that can no longer open a pay window lapses the approval and releases its hold", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     // The next half hour at least 15 min away: 15–45 min out, so the pay
     // window (closing 15 min before) is always under the 30-min minimum.
     const startsAt = new Date(Math.ceil(Date.now() / (30 * MIN)) * 30 * MIN);
@@ -140,7 +148,7 @@ describe("unpaid approval pay window", () => {
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -178,12 +186,12 @@ describe("unpaid approval pay window", () => {
 
   it("a window clamped by the first session is the deadline the client is told, not 24 h", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = inMinutes(180);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -191,11 +199,11 @@ describe("unpaid approval pay window", () => {
         isTentative: true,
       },
     );
-    const email = jest.requireMock("../../../lib/email") as {
-      sendPaymentLinkEmail: jest.Mock;
+    const email = (await import("../../../lib/email")) as unknown as {
+      sendPaymentLinkEmail: Mock;
     };
-    const novu = jest.requireMock("../../../lib/novu") as {
-      notifyPaymentLink: jest.Mock;
+    const novu = (await import("../../../lib/novu")) as unknown as {
+      notifyPaymentLink: Mock;
     };
     email.sendPaymentLinkEmail.mockClear();
     novu.notifyPaymentLink.mockClear();
@@ -229,14 +237,14 @@ describe("unpaid approval pay window", () => {
 
   it("a capture after the first session started closes the request, releases its hold and refunds in full", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     // The session started 30 minutes ago.
     const startsAt = new Date(Date.now() - 30 * MIN);
     startsAt.setUTCMinutes(startsAt.getUTCMinutes() < 30 ? 0 : 30, 0, 0);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -282,15 +290,15 @@ describe("unpaid approval pay window", () => {
     );
   }, 30_000);
 
-  it("the consultee's notice for a capture after the session started commits with the capture, even when the refund throws", async () => {
+  it("the learner's notice for a capture after the session started commits with the capture, even when the refund throws", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = new Date(Date.now() - 30 * MIN);
     startsAt.setUTCMinutes(startsAt.getUTCMinutes() < 30 ? 0 : 30, 0, 0);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -315,7 +323,7 @@ describe("unpaid approval pay window", () => {
     const bells = await prisma.notificationOutbox.findMany({
       where: {
         workflowId: "appointment-cancelled",
-        recipients: { has: consultee.userId },
+        recipients: { has: learner.userId },
       },
       select: { payload: true },
     });
@@ -323,8 +331,7 @@ describe("unpaid approval pay window", () => {
     expect(JSON.stringify(bells[0].payload)).toContain(
       "already started when your payment arrived",
     );
-    // The email is staged next to the bell; jest's VM cannot render React
-    // email (no dynamic import), so only the bell row is observable here.
+    // The email is staged next to the bell; only the bell row is observed here.
   }, 30_000);
 
   it.each([
@@ -334,13 +341,13 @@ describe("unpaid approval pay window", () => {
     "an approval whose pay window closed unpaid lapses on the regular pay-link sweep when %s",
     async (_label, startsInMinutes) => {
       const host = await seedHost();
-      const consultee = await seedConsultee();
+      const learner = await seedLearner();
       const startsAt = new Date(Date.now() + startsInMinutes * MIN);
       startsAt.setUTCSeconds(0, 0);
       const request = await seedOneToOne(
         "consultation",
         host,
-        consultee,
+        learner,
         { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
         {
           status: "APPROVED_PENDING_PAYMENT",

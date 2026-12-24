@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,21 +11,24 @@
  * side ordering; that file belongs to an open PR and is untouched here).
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    org: { canHost: true },
-    member: { id: "mem_1" },
-    session: { session: { createdAt: new Date() }, user: { id: "user_1" } },
-  })),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      org: { canHost: true },
+      member: { id: "mem_1" },
+      session: { session: { createdAt: new Date() }, user: { id: "user_1" } },
+    };
+  }),
 }));
-const createOrgPayoutBatch = jest.fn();
-jest.mock("../../lib/payments/payouts/org-payout-service", () => ({
+const createOrgPayoutBatch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts/org-payout-service", () => ({
   createOrgPayoutBatch: (...a: unknown[]) => createOrgPayoutBatch(...a),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { organizationPayout: { findUnique: jest.fn() } },
+  default: { organizationPayout: { findUnique: vi.fn() } },
 }));
 
 import { NextRequest } from "next/server";
@@ -47,7 +50,7 @@ function post(body: Record<string, unknown>) {
   );
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("org payout batches refuse non-RazorpayX gateways (#1584 P1-GW01c)", () => {
   it("answers 400 GATEWAY_UNSUPPORTED_FOR_PAYOUT for STRIPE and never creates the batch", async () => {

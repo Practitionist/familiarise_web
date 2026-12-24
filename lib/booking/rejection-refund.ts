@@ -1,17 +1,17 @@
 /**
- * Refund a paid request the consultant declined (#1004).
+ * Refund a paid request the expert declined.
  *
  * `REJECTED` is legally reachable from `PENDING` and
  * `APPROVED_PENDING_PAYMENT` (lib/booking/transitions.ts), and the
  * direct-checkout flow captures the money BEFORE the request is created — it
- * lands `PENDING` with a `SUCCEEDED` payment already attached. So a consultant
+ * lands `PENDING` with a `SUCCEEDED` payment already attached. So an expert
  * declining a direct-checkout booking left the buyer paid-up with nothing to
  * show for it, and no way out: `REJECTED` is not in `CANCELLABLE_FROM`, so the
  * cancel route 409s and the money simply stayed captured.
  *
- * A rejection is the consultant's act and nothing has been delivered, so the
+ * A rejection is the expert's act and nothing has been delivered, so the
  * policy's consultant-initiated percentage applies to the whole amount — the
- * same rule trials already use when a consultant rejects
+ * same rule trials already use when an expert rejects
  * (`lib/trials/cancellation.ts`).
  *
  * Deliberately never throws: the rejection has already committed by the time
@@ -82,7 +82,7 @@ export function declinedFunding(
 }
 
 type RejectionArgs = {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   requestId: string;
   /**
    * Who declined. `LEARNER` must never reach here — the PATCH routes reject
@@ -93,7 +93,7 @@ type RejectionArgs = {
 
 /**
  * Quotes the rejection on the reject transaction and stamps the refund owed
- * beside the status move. A consultee actor stamps nothing: the consultant-
+ * beside the status move. A learner actor stamps nothing: the consultant-
  * initiated tier is 100% and ignores notice, so it is never theirs to trigger.
  */
 export async function stampRejectionRefundOwed(
@@ -113,7 +113,7 @@ export async function stampRejectionRefundOwed(
   const refundPct = computeRefundPct(
     ctx.policy,
     // Irrelevant on the consultant-initiated branch, but pass the real value
-    // so a future policy that tiers consultant cancellations still works.
+    // so a future policy that tiers expert cancellations still works.
     ctx.hoursUntilNextSession ?? -1,
     true,
   );
@@ -133,7 +133,7 @@ export async function stampRejectionRefundOwed(
     refundPct > 0 && (amountPaise === null || amountPaise > 0)
       ? { paymentId: paid.id, amountPaise, key, reason }
       : null;
-  if (args.kind === "subscription") {
+  if (args.kind === "mentorship") {
     await coverWithGoodwill(tx, {
       paymentId: paid.id,
       owedPaise: duePaise,

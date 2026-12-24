@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,49 +11,54 @@
  * be reached through a product route, nor a product session through a
  * recording route.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u_1", expertProfileId: "cp_1" } },
   }),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => ({
     user: { id: "u_1", expertProfileId: "cp_1" },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductUploadLimiter: {},
   streamApiLimiter: {},
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 // Every r2-client call the code under test can make, so no run reaches R2.
-const mockR2 = {
-  createR2MultipartUpload: jest.fn(async (_o: { bucket?: string }) => "up_1"),
-  abortR2MultipartUpload: jest.fn(async (_o: { bucket?: string }) => ({
-    success: true,
-  })),
-  createR2PresignedPutUrl: jest.fn((_o: object) => "https://r2/put"),
-  createR2PresignedUploadPartUrl: jest.fn(
+const mockR2 = vi.hoisted(() => ({
+  createR2MultipartUpload: vi.fn(async (_o: { bucket?: string }) => "up_1"),
+  abortR2MultipartUpload: vi.fn(async function (_o: { bucket?: string }) {
+    return {
+      success: true,
+    };
+  }),
+  createR2PresignedPutUrl: vi.fn((_o: object) => "https://r2/put"),
+  createR2PresignedUploadPartUrl: vi.fn(
     (o: { partNumber: number; contentLength: number; bucket?: string }) =>
       `https://r2/part/${o.partNumber}?len=${o.contentLength}&b=${o.bucket}`,
   ),
-  listR2MultipartParts: jest.fn(
+  listR2MultipartParts: vi.fn(
     async (
       _o: object,
     ): Promise<{ partNumber: number; size: number; etag: string }[]> => [],
   ),
-  completeR2MultipartUpload: jest.fn(async (_o: object) => undefined),
-  headR2Object: jest.fn(
+  completeR2MultipartUpload: vi.fn(async (_o: object) => undefined),
+  headR2Object: vi.fn(
     async (
       _o: object,
     ): Promise<{ contentLength: number; etag: string } | null> => null,
   ),
-  deleteR2Object: jest.fn(async (_o: object) => ({ success: true })),
-};
-jest.mock("../../lib/storage/r2-client", () => {
+  deleteR2Object: vi.fn(async function (_o: object) {
+    return { success: true };
+  }),
+}));
+vi.mock("../../lib/storage/r2-client", () => {
   class R2NoSuchUploadError extends Error {}
   const call =
     (name: keyof typeof mockR2) =>
@@ -103,9 +108,9 @@ interface Upload {
   expiresAt: Date;
   createdAt: Date;
 }
-const mockAssets: Asset[] = [];
-const mockUploads: Upload[] = [];
-const mockProduct = {
+const mockAssets: Asset[] = vi.hoisted(() => []);
+const mockUploads: Upload[] = vi.hoisted(() => []);
+const mockProduct = vi.hoisted(() => ({
   id: "dp_1",
   expertProfileId: "cp_1",
   organizationId: null,
@@ -114,7 +119,7 @@ const mockProduct = {
   status: "DRAFT",
   category: "VIDEO",
   takenDownAt: null,
-};
+}));
 
 function mockMatch<T extends object>(row: T, where: Where): boolean {
   return Object.entries(where).every(([key, cond]) => {
@@ -150,7 +155,7 @@ function mockUploadMatch(row: Upload, where: Where): boolean {
   );
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const digitalProductAsset = {
     findMany: async ({ where }: { where: Where }) =>
       mockAssets.filter((a) => mockMatch(a, where)),
@@ -332,7 +337,7 @@ const seedLive = (n: number, sizeBytes: number) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAssets.length = 0;
   mockUploads.length = 0;
   mockProduct.category = "VIDEO";

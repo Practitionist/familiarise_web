@@ -26,8 +26,8 @@ import { stageRaisedClawback } from "@/lib/payments/payouts/clawback-notificatio
  *
  * Production callers (#776 §C):
  *   - PAYOUT_CLAWBACK   — the dispute-lost branch of handleDisputeUpdated.
- *   - CONSULTANT_CLAWBACK — the same branch's consultant rail: a lost dispute on
- *                         an earning a COMPLETED ConsultantPayout already paid.
+ *   - EXPERT_CLAWBACK — the same branch's expert rail: a lost dispute on
+ *                         an earning a COMPLETED ExpertPayout already paid.
  *   - BOOKING / OVERAGE — single-payment reversals still flow through
  *                         `refundPayment` (it owns the gateway phases); nothing
  *                         calls applyReversal for those from a route.
@@ -57,8 +57,8 @@ type ReversalSource =
     }
   // Consultant mirror of PAYOUT_CLAWBACK, also booked as a receivable.
   | {
-      kind: "CONSULTANT_CLAWBACK";
-      consultantPayoutId: string;
+      kind: "EXPERT_CLAWBACK";
+      expertPayoutId: string;
       expertProfileId: string;
     };
 
@@ -129,15 +129,15 @@ export async function applyReversal(
       };
     }
 
-    case "CONSULTANT_CLAWBACK": {
-      const posted = await reverseConsultantPayoutClawback(
+    case "EXPERT_CLAWBACK": {
+      const posted = await reverseExpertPayoutClawback(
         tx,
         input,
-        input.source.consultantPayoutId,
+        input.source.expertPayoutId,
         input.source.expertProfileId,
       );
       return {
-        kind: "CONSULTANT_CLAWBACK",
+        kind: "EXPERT_CLAWBACK",
         cascades: [],
         clawbackPosted: posted,
       };
@@ -395,46 +395,46 @@ function orgClawbackKey(
 }
 
 /** One clawback per (driver id, payout); the dispute path passes `dispute:<id>`. */
-export function consultantClawbackKey(
+export function expertClawbackKey(
   refundId: string,
-  consultantPayoutId: string,
+  expertPayoutId: string,
 ): string {
-  return `clawback:${refundId}:${consultantPayoutId}`;
+  return `clawback:${refundId}:${expertPayoutId}`;
 }
 
 /**
- * Consultant clawback for a PAID payout (no reverse-transfer on this rail):
+ * Expert clawback for a PAID payout (no reverse-transfer on this rail):
  * `Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`, net of TDS. A pure
  * reclassification of the debit the chargeback reversal left on the payable.
  */
-async function reverseConsultantPayoutClawback(
+async function reverseExpertPayoutClawback(
   tx: Tx,
   input: ApplyReversalInput,
-  consultantPayoutId: string,
-  consultantProfileId: string,
+  expertPayoutId: string,
+  expertProfileId: string,
 ): Promise<boolean> {
   if (input.amountPaise <= 0) return false;
 
   // One clawback per (dispute, payout), even when several earnings share it.
   const alreadyPosted = await tx.ledgerTransaction.findUnique({
     where: {
-      idempotencyKey: consultantClawbackKey(input.refundId, consultantPayoutId),
+      idempotencyKey: expertClawbackKey(input.refundId, expertPayoutId),
     },
     select: { id: true },
   });
   if (alreadyPosted) return false;
 
   const payout = await tx.expertPayout.findUnique({
-    where: { id: consultantPayoutId },
+    where: { id: expertPayoutId },
     select: { id: true, clawbackInitiatedAt: true },
   });
   if (!payout) {
     reportSentryMessage(
-      "reverseConsultantPayoutClawback: target ConsultantPayout not found",
+      "reverseExpertPayoutClawback: target ExpertPayout not found",
       {
         subsystem: "payments",
         level: "warning",
-        extra: { consultantPayoutId, refundId: input.refundId },
+        extra: { expertPayoutId, refundId: input.refundId },
       },
     );
     return false;
@@ -443,17 +443,17 @@ async function reverseConsultantPayoutClawback(
   // Counter kept in step with the journal. Never flips payout status: that
   // would re-open PAID earnings for a second payout.
   await tx.expertPayout.update({
-    where: { id: consultantPayoutId },
+    where: { id: expertPayoutId },
     data: {
       clawbackAmountPaise: { increment: input.amountPaise },
       clawbackInitiatedAt: payout.clawbackInitiatedAt ? undefined : new Date(),
     },
   });
 
-  await postConsultantPayoutClawback(tx, {
+  await postExpertPayoutClawback(tx, {
     refundId: input.refundId,
-    consultantPayoutId,
-    expertProfileId: consultantProfileId,
+    expertPayoutId,
+    expertProfileId,
     amountPaise: input.amountPaise,
     reason: input.reason,
   });
@@ -462,35 +462,31 @@ async function reverseConsultantPayoutClawback(
 }
 
 /** Clawback journal, idempotent on `clawback:<refundId>:<payoutId>`. */
-export async function postConsultantPayoutClawback(
+export async function postExpertPayoutClawback(
   tx: Tx,
   input: {
     refundId: string;
-    consultantPayoutId: string;
+    expertPayoutId: string;
     expertProfileId: string;
     amountPaise: number;
     reason: string;
   },
 ): Promise<void> {
-  const {
-    consultantPayoutId,
-    expertProfileId: consultantProfileId,
-    amountPaise,
-  } = input;
+  const { expertPayoutId, expertProfileId, amountPaise } = input;
   // Rethrow so the enclosing tx rolls back: reversal and clawback stay atomic.
   let posted: Awaited<ReturnType<typeof postLedgerTxn>>;
   try {
     posted = await postLedgerTxn(tx, {
-      idempotencyKey: consultantClawbackKey(input.refundId, consultantPayoutId),
-      // Counters a consultant `payout:<id>` txn (doc §4.4), hence PAYOUT.
+      idempotencyKey: expertClawbackKey(input.refundId, expertPayoutId),
+      // Counters an expert `payout:<id>` txn (doc §4.4), hence PAYOUT.
       kind: "PAYOUT",
-      payoutId: consultantPayoutId,
-      description: `Consultant payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
+      payoutId: expertPayoutId,
+      description: `Expert payout clawback: ${amountPaise} paise from payout ${expertPayoutId} (${input.reason})`,
       postings: [
         {
           account: {
             kind: "EXPERT_RECEIVABLE",
-            expertProfileId: consultantProfileId,
+            expertProfileId,
           },
           direction: "DEBIT",
           amountPaise,
@@ -500,7 +496,7 @@ export async function postConsultantPayoutClawback(
           // reversed share; move that debit balance onto the receivable.
           account: {
             kind: "EXPERT_PAYABLE",
-            expertProfileId: consultantProfileId,
+            expertProfileId,
           },
           direction: "CREDIT",
           amountPaise,
@@ -510,31 +506,31 @@ export async function postConsultantPayoutClawback(
   } catch (err) {
     reportSentryError(err, { subsystem: "payments", level: "fatal" });
     console.error(
-      `[ledger] consultant payout clawback posting FAILED for payout ${consultantPayoutId} (refund tx rolls back): ${err instanceof Error ? err.message : String(err)}`,
+      `[ledger] expert payout clawback posting FAILED for payout ${expertPayoutId} (refund tx rolls back): ${err instanceof Error ? err.message : String(err)}`,
     );
     void recordSystemErrorSafe({
-      // Consultant counterparty: no org to attribute to.
+      // Expert counterparty: no org to attribute to.
       organizationId: null,
       category: "LEDGER",
-      summary: `Consultant payout clawback ledger posting failed for payout ${consultantPayoutId}`,
+      summary: `Expert payout clawback ledger posting failed for payout ${expertPayoutId}`,
       err,
       context: {
-        consultantPayoutId,
-        consultantProfileId,
+        expertPayoutId,
+        consultantProfileId: expertProfileId,
         refundId: input.refundId,
       },
     });
     throw err;
   }
   await stageRaisedClawback(tx, posted, {
-    payee: { rail: "CONSULTANT", expertProfileId: consultantProfileId },
-    payoutId: consultantPayoutId,
+    payee: { rail: "EXPERT", expertProfileId },
+    payoutId: expertPayoutId,
     amountPaise,
   });
 }
 
 export {
-  accumulatePaidConsultantClawback,
-  applyPaidConsultantClawbacks,
-  type PendingConsultantClawback,
-} from "@/lib/payments/payouts/paid-consultant-clawback";
+  accumulatePaidExpertClawback,
+  applyPaidExpertClawbacks,
+  type PendingExpertClawback,
+} from "@/lib/payments/payouts/paid-expert-clawback";

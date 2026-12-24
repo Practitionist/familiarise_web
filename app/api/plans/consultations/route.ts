@@ -5,7 +5,7 @@ import {
 } from "@/lib/api/plans/one-on-one-plan-request";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
-import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
+import { planExpertSelect } from "@/lib/api/plans/expert-projection";
 import { NextRequest, NextResponse } from "next/server";
 import { ConsultationPlanBodySchema } from "@/schemas/plans";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
         relationLoadStrategy: "join",
         where,
         include: {
-          expertProfile: { select: planConsultantSelect },
+          expertProfile: { select: planExpertSelect },
           topics: true,
           // The offering editor hydrates from this list and PUTs the whole FAQ
           // array back, so a list that omits them saves an empty set over them.
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
   try {
     const opened = await openOneOnOnePlanCreate(request);
     if (!opened.ok) return opened.response;
-    const { expertProfileId: consultantProfileId, planData } = opened;
+    const { expertProfileId, planData } = opened;
 
     // Validate input with Zod schema
     const validationResult = ConsultationPlanBodySchema.safeParse(planData);
@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
         recordingEnabled: validatedData.recordingEnabled,
         // #1527 Q4 — absent means PUBLISHED on create and unchanged on update.
         status: validatedData.status,
-        expertProfile: { connect: { id: consultantProfileId } },
+        expertProfile: { connect: { id: expertProfileId } },
         topics:
           topicIds.length > 0
             ? { connect: topicIds.map((id) => ({ id })) }

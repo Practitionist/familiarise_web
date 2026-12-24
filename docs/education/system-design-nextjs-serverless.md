@@ -118,8 +118,8 @@ familiarise_web/
 │   │
 │   ├── dashboard/                # Protected routes (SSR)
 │   │   ├── layout.tsx            # Auth check + NovuProvider
-│   │   ├── consultee/[id]/
-│   │   └── consultant/[id]/
+│   │   ├── learner/[id]/
+│   │   └── expert/[id]/
 │   │
 │   └── api/                      # API Routes (Serverless Functions)
 │       ├── auth/[...nextauth]/   # NextAuth handlers
@@ -230,7 +230,7 @@ class NovuService {
   async triggerAppointmentApproved(params: {
     userId: string;
     appointmentId: string;
-    consultantName: string;
+    expertName: string;
     planTitle: string;
     dateTime: Date;
     paymentUrl?: string;
@@ -238,7 +238,7 @@ class NovuService {
     await this.client.trigger(WORKFLOWS.APPOINTMENT_APPROVED, {
       to: { subscriberId: params.userId },
       payload: {
-        consultantName: params.consultantName,
+        expertName: params.expertName,
         planTitle: params.planTitle,
         dateTime: params.dateTime.toISOString(),
         paymentUrl: params.paymentUrl,
@@ -253,14 +253,14 @@ class NovuService {
     paymentId: string;
     amount: number;
     currency: string;
-    consultantName: string;
+    expertName: string;
   }) {
     await this.client.trigger(WORKFLOWS.PAYMENT_SUCCESS, {
       to: { subscriberId: params.userId },
       payload: {
         amount: params.amount,
         currency: params.currency,
-        consultantName: params.consultantName,
+        expertName: params.expertName,
         formattedAmount: new Intl.NumberFormat("en-IN", {
           style: "currency",
           currency: params.currency,
@@ -504,21 +504,21 @@ export const notificationRateLimit = new Ratelimit({
 
 ## 9. Security Architecture
 
-| Security Layer       | Implementation                          |
-| -------------------- | --------------------------------------- |
-| DDoS Protection      | Cloudflare (via Vercel)                 |
-| WAF                  | Vercel Firewall                         |
-| TLS                  | Automatic (Vercel)                      |
-| Authentication       | NextAuth.js + JWT                       |
-| Authorization        | Role-based (LEARNER, CONSULTANT, ADMIN) |
-| API Authentication   | Bearer tokens / Session cookies         |
-| Webhook Verification | HMAC signatures                         |
-| Rate Limiting        | Upstash Redis                           |
-| Input Validation     | Zod schemas                             |
-| SQL Injection        | Prisma (parameterized queries)          |
-| XSS                  | React (auto-escaping) + CSP headers     |
-| CSRF                 | SameSite cookies + CSRF tokens          |
-| Secrets Management   | Vercel Environment Variables            |
+| Security Layer       | Implementation                      |
+| -------------------- | ----------------------------------- |
+| DDoS Protection      | Cloudflare (via Vercel)             |
+| WAF                  | Vercel Firewall                     |
+| TLS                  | Automatic (Vercel)                  |
+| Authentication       | NextAuth.js + JWT                   |
+| Authorization        | Role-based (LEARNER, EXPERT, ADMIN) |
+| API Authentication   | Bearer tokens / Session cookies     |
+| Webhook Verification | HMAC signatures                     |
+| Rate Limiting        | Upstash Redis                       |
+| Input Validation     | Zod schemas                         |
+| SQL Injection        | Prisma (parameterized queries)      |
+| XSS                  | React (auto-escaping) + CSP headers |
+| CSRF                 | SameSite cookies + CSRF tokens      |
+| Secrets Management   | Vercel Environment Variables        |
 
 ---
 
@@ -560,7 +560,7 @@ flowchart LR
     subgraph Actions["GitHub Actions"]
         LINT[ESLint + Prettier]
         TYPE[TypeScript]
-        TEST[Jest Tests]
+        TEST[Vitest Tests]
         E2E[Playwright]
     end
 

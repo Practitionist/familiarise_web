@@ -6,6 +6,7 @@
  * bounds rather than one.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 import {
   PROPOSAL_MAX_LIFETIME_HOURS,
@@ -116,12 +117,12 @@ describe("proposedSessionsOf", () => {
 });
 
 describe("auto-confirmation is asymmetric", () => {
-  it("lets a consultee's proposal confirm without the consultant", () => {
+  it("lets a learner's proposal confirm without the expert", () => {
     // Published availability is standing consent to be booked inside it.
     expect(mayAutoConfirm("LEARNER")).toBe(true);
   });
 
-  it("never lets a consultant's proposal confirm without the consultee", () => {
+  it("never lets an expert's proposal confirm without the learner", () => {
     // Being free at a time is not consent to be moved to it.
     expect(mayAutoConfirm("EXPERT")).toBe(false);
   });
@@ -252,7 +253,7 @@ describe("rescheduleNotificationVariant", () => {
   it("emits no destination for a plain release", () => {
     // The bug this replaces: a template rendering "from {{oldDateTime}} to
     // {{newDateTime}}" against a payload carrying neither, which reached the
-    // consultant's inbox as "rescheduled ... from  to".
+    // expert's inbox as "rescheduled ... from  to".
     const variant = rescheduleNotificationVariant({
       releasedAt: released,
       proposedAt: null,

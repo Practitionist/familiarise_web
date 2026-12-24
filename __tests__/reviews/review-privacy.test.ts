@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,6 +11,7 @@
  * only real if the server never sends the name.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   publicReviewerName,
   stripAnonymousReviewer,
@@ -56,9 +57,9 @@ describe("anonymous reviewers", () => {
     expect(serialised).not.toContain("y.png");
   });
 
-  it("drops the appointment id, which identifies the reviewer to the consultant", () => {
+  it("drops the appointment id, which identifies the reviewer to the expert", () => {
     // Provenance is harmless to a stranger and decisive to the reviewed
-    // consultant: they know their own appointment ids, so shipping this names
+    // expert: they know their own appointment ids, so shipping this names
     // the reviewer to the exact party anonymity is kept from.
     expect(stripAnonymousReviewer(anon).appointmentId).toBeNull();
     expect(JSON.stringify(stripAnonymousReviewer(anon))).not.toContain(
@@ -82,7 +83,7 @@ describe("anonymous reviewers", () => {
 
   it("drops the rating unit, which names the event the reviewer attended", () => {
     // `class:<id>` / `webinar:<id>` narrows an anonymous reviewer to the roster
-    // of one run, and a consultant knows which runs they taught. It rode
+    // of one run, and an expert knows which runs they taught. It rode
     // through the `...review` spread while its two siblings were nulled.
     expect(stripAnonymousReviewer(anon).ratingUnitId).toBeNull();
     expect(JSON.stringify(stripAnonymousReviewer(anon))).not.toContain(
@@ -114,7 +115,7 @@ describe("anonymous reviewers", () => {
     expect(row.learnerProfile).not.toBeNull();
   });
 
-  it("handles a review with no consultee profile at all", () => {
+  it("handles a review with no learner profile at all", () => {
     const orphan = { isAnonymous: true, learnerProfile: null };
     expect(() => stripAnonymousReviewer(orphan)).not.toThrow();
   });
@@ -135,7 +136,7 @@ describe("publicReviewerName", () => {
     ["प्रिया शर्मा", "प्रिया श."],
     ["王", "王"],
     ["Ana 𝒵eta", "Ana 𝒵."],
-  ])("shows %p as %p", (stored, shown) => {
+  ])("shows %j as %j", (stored, shown) => {
     expect(publicReviewerName(stored)).toBe(shown);
   });
 });

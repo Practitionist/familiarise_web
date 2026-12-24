@@ -12,7 +12,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/admin/approval-payments
- * Fetch all consultations and subscriptions that are in APPROVED_PENDING_PAYMENT status
+ * Fetch all consultations and mentorships that are in APPROVED_PENDING_PAYMENT status
  * The Appointments "Awaiting payment" tab (#1527 Q9): both trees read it, so
  * it is gated on `appointments.manage` (it used to be ADMIN-only).
  */
@@ -30,7 +30,7 @@ export async function GET() {
     // cost grows unboundedly with platform history.
     const TAKE_LIMIT = 200;
 
-    const [pendingConsultations, pendingSubscriptions, pendingTrials] =
+    const [pendingConsultations, pendingMentorships, pendingTrials] =
       await Promise.all([
         // Consultations with APPROVED_PENDING_PAYMENT status
         prisma.consultation.findMany({
@@ -76,7 +76,7 @@ export async function GET() {
           take: TAKE_LIMIT,
         }),
 
-        // Subscriptions with APPROVED_PENDING_PAYMENT status
+        // Mentorships with APPROVED_PENDING_PAYMENT status
         prisma.mentorship.findMany({
           relationLoadStrategy: "join",
           where: {
@@ -120,7 +120,7 @@ export async function GET() {
           take: TAKE_LIMIT,
         }),
 
-        // Paid trials the consultant accepted but the learner hasn't paid for.
+        // Paid trials the expert accepted but the learner hasn't paid for.
         // Support needs these alongside consultations/subscriptions — the failure
         // mode is identical (accepted, slot held, money not collected).
         prisma.trial.findMany({
@@ -162,14 +162,14 @@ export async function GET() {
           appointmentId: consultation.appointment?.id ?? null,
           type: "consultation" as const,
           title: consultation.consultationPlan?.title || "Consultation",
-          consultantName:
+          expertName:
             consultation.consultationPlan?.expertProfile?.user?.name ||
-            "Unknown Consultant",
-          consultantEmail:
+            "Unknown Expert",
+          expertEmail:
             consultation.consultationPlan?.expertProfile?.user?.email || "",
-          consulteeName:
-            consultation.requestedBy?.user?.name || "Unknown Consultee",
-          consulteeEmail: consultation.requestedBy?.user?.email || "",
+          learnerName:
+            consultation.requestedBy?.user?.name || "Unknown Learner",
+          learnerEmail: consultation.requestedBy?.user?.email || "",
           amountPaise: consultation.consultationPlan?.pricePaise || 0,
           currency: SETTLEMENT_CURRENCY,
           paymentUrl: consultation.pendingPaymentUrl || "",
@@ -180,12 +180,12 @@ export async function GET() {
           status: consultation.status,
         };
       }),
-      ...pendingSubscriptions.map((subscription) => {
+      ...pendingMentorships.map((mentorship) => {
         // #1703 D2 — same source as the consultation branch above.
         const expiresAt =
-          subscription.appointment?.payments[0]?.expiresAt ??
+          mentorship.appointment?.payments[0]?.expiresAt ??
           new Date(
-            subscription.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
+            mentorship.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );
         const now = Date.now();
         const timeUntilExpiry = expiresAt.getTime() - now;
@@ -194,26 +194,25 @@ export async function GET() {
           !isExpired && timeUntilExpiry < APPROVAL_PAYMENT_REMINDER_MS;
 
         return {
-          id: subscription.id,
-          appointmentId: subscription.appointment?.id ?? null,
-          type: "subscription" as const,
-          title: subscription.mentorshipPlan?.title || "Subscription",
-          consultantName:
-            subscription.mentorshipPlan?.expertProfile?.user?.name ||
-            "Unknown Consultant",
-          consultantEmail:
-            subscription.mentorshipPlan?.expertProfile?.user?.email || "",
-          consulteeName:
-            subscription.requestedBy?.user?.name || "Unknown Consultee",
-          consulteeEmail: subscription.requestedBy?.user?.email || "",
-          amountPaise: subscription.mentorshipPlan?.pricePaise || 0,
+          id: mentorship.id,
+          appointmentId: mentorship.appointment?.id ?? null,
+          type: "mentorship" as const,
+          title: mentorship.mentorshipPlan?.title || "Mentorship",
+          expertName:
+            mentorship.mentorshipPlan?.expertProfile?.user?.name ||
+            "Unknown Expert",
+          expertEmail:
+            mentorship.mentorshipPlan?.expertProfile?.user?.email || "",
+          learnerName: mentorship.requestedBy?.user?.name || "Unknown Learner",
+          learnerEmail: mentorship.requestedBy?.user?.email || "",
+          amountPaise: mentorship.mentorshipPlan?.pricePaise || 0,
           currency: SETTLEMENT_CURRENCY,
-          paymentUrl: subscription.pendingPaymentUrl || "",
-          approvedAt: subscription.updatedAt.toISOString(),
+          paymentUrl: mentorship.pendingPaymentUrl || "",
+          approvedAt: mentorship.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
           isExpired,
           isExpiringSoon,
-          status: subscription.status,
+          status: mentorship.status,
         };
       }),
       ...pendingTrials.map((trial) => {
@@ -229,14 +228,11 @@ export async function GET() {
           appointmentId: trial.appointmentId,
           type: "trial" as const,
           title: `${trial.mentorshipPlan?.title ?? "Trial"} — trial`,
-          consultantName:
-            trial.mentorshipPlan?.expertProfile?.user?.name ||
-            "Unknown Consultant",
-          consultantEmail:
-            trial.mentorshipPlan?.expertProfile?.user?.email || "",
-          consulteeName:
-            trial.learnerProfile?.user?.name || "Unknown Consultee",
-          consulteeEmail: trial.learnerProfile?.user?.email || "",
+          expertName:
+            trial.mentorshipPlan?.expertProfile?.user?.name || "Unknown Expert",
+          expertEmail: trial.mentorshipPlan?.expertProfile?.user?.email || "",
+          learnerName: trial.learnerProfile?.user?.name || "Unknown Learner",
+          learnerEmail: trial.learnerProfile?.user?.email || "",
           amountPaise: Number(trial.mentorshipPlan?.trialPricePaise ?? 0),
           currency: SETTLEMENT_CURRENCY,
           paymentUrl: trial.pendingPaymentUrl || "",

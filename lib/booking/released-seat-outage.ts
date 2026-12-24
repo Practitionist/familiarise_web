@@ -1,8 +1,8 @@
 /**
  * A class seat released while the class keeps its sessions keeps paying for the ones it had by then. When one of
  * those is later found lost to a platform problem, the seat is owed its share: once, whichever door names the
- * outage, less money already given back towards it, and never past what was paid. A released seat of a cancelled
- * class follows the same rule.
+ * outage, less money already given back towards it, and never past what was paid. Cancelling the class
+ * releases every seat still on it.
  */
 import type { Prisma } from "@prisma/client";
 
@@ -11,6 +11,7 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import { rupees } from "@/lib/payments/operations/owed-refund-failure";
+import { holdForCreditReturnTx } from "@/lib/payments/operations/partial-credit";
 import {
   heldInsteadOf,
   stampRefundsOwed,
@@ -27,6 +28,7 @@ import { occurrenceRefundKey } from "./class-sessions";
 import {
   isDelivered,
   refundPaidForPaise,
+  sessionPrices,
   storedSessionsSold,
 } from "./class-series";
 import { INCIDENT_UNDATED_SEAT_PREFIX } from "./incident-keys";
@@ -35,6 +37,10 @@ import {
   moneyOnlyPaise,
   PLAN_REFUND_SELECT,
 } from "./plan-advances";
+import {
+  LIVE_PARTICIPANT_STATUSES,
+  RELEASED_PARTICIPANT_STATUSES,
+} from "./participants";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { seatReleasedAt } from "./seat-history";
@@ -161,30 +167,54 @@ export function releasedSeatOutagePaise(args: {
   if (forThis.waits) return 0;
 
   const paid = Number(payment.amountPaise);
-  const unit = Math.floor(paid / sold.length);
+  const prices = sessionPrices(paid, sold);
+  const worth = (numbers: Iterable<number>) =>
+    [...numbers].reduce((sum, n) => sum + (prices.get(n) ?? 0), 0);
   const advances = live
     .filter((r) => r.createdAt > releasedAt)
     .reduce((sum, r) => sum + moneyOnlyPaise(r), 0);
   const balance = owedBalancePaise(paid, payment);
-  const keptUnits = sold.filter((n) =>
+  const kept = sold.filter((n) =>
     sessions.some(
       (s) => s.ordinal === n && isDelivered(s, releasedAt) && !isRuined(s),
     ),
-  ).length;
+  );
   const returned = paid - balance - goodwillPaise(live);
   return Math.max(
     0,
     Math.min(
-      unit - forThis.paise,
-      unit * ruined.size - paidFor(ruined).paise - advances,
-      paid - unit * keptUnits - returned,
+      worth([ordinal]) - forThis.paise,
+      worth(ruined) - paidFor(ruined).paise - advances,
+      paid - worth(kept) - returned,
       balance,
     ),
   );
 }
 
+/** When and by whom the class was cancelled, unknown when no history says so; null while it stands. */
+export async function classCancellation(
+  tx: Tx,
+  appointmentId: string,
+): Promise<{ at: Date | undefined; actorUserId: string | null } | null> {
+  const cancelled = await tx.class.findFirst({
+    where: { appointment: { id: appointmentId }, status: "CANCELLED" },
+    select: { id: true },
+  });
+  if (!cancelled) return null;
+  const row = await tx.bookingStatusHistory.findFirst({
+    where: {
+      entity: "CLASS",
+      entityId: cancelled.id,
+      toStatus: "CANCELLED",
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { createdAt: true, actorUserId: true },
+  });
+  return { at: row?.createdAt, actorUserId: row?.actorUserId ?? null };
+}
+
 /**
- * The released seats still owed for `occ`, just named an outage; a credit seat's share is queued for an operator
+ * The released seats still owed for `occ`, just named an outage or, on a cancelled class, a session the expert missed; a credit seat's share is queued for an operator
  * here, and so is a seat with no recorded release time. The caller holds the class's payments
  * (`lockBookingPayments`).
  */
@@ -192,13 +222,25 @@ export async function releasedSeatsOwed(
   tx: Tx,
   occ: RuinedClassSession,
 ): Promise<ReleasedSeatShare[]> {
+  const cancelled = await classCancellation(tx, occ.appointmentId);
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId: occ.appointmentId,
       role: "LEARNER",
-      status: { in: ["CANCELLED", "REFUNDED"] },
+      status: {
+        in: [
+          ...RELEASED_PARTICIPANT_STATUSES,
+          ...(cancelled ? LIVE_PARTICIPANT_STATUSES : []),
+        ],
+      },
     },
-    select: { id: true, userId: true, paymentId: true, sessionsSold: true },
+    select: {
+      id: true,
+      userId: true,
+      paymentId: true,
+      status: true,
+      sessionsSold: true,
+    },
   });
   if (seats.length === 0) return [];
   const payments = await readSeatPayments(
@@ -240,7 +282,10 @@ export async function releasedSeatsOwed(
   });
   const owed: ReleasedSeatShare[] = [];
   for (const { seat, payment, sold } of bought) {
-    const releasedAt = released.get(seat.id);
+    // A door that cancels the class may leave its seats live: they left with it.
+    const releasedAt = LIVE_PARTICIPANT_STATUSES.includes(seat.status)
+      ? cancelled?.at
+      : released.get(seat.id);
     const share = (amountPaise: number) => ({
       paymentId: payment.id,
       userId: payment.userId,
@@ -248,7 +293,7 @@ export async function releasedSeatsOwed(
     });
     if (!releasedAt) {
       if (sold.includes(occ.ordinal)) {
-        await reportUndatedSeat(tx, occ, payment, sold.length);
+        await reportUndatedSeat(tx, occ, payment, sold);
       }
       continue;
     }
@@ -279,6 +324,7 @@ export async function releasedSeatsOwed(
         occurrenceId: occ.id,
         sessionsTotal: sold.length,
       });
+      await holdForCreditReturnTx(tx, payment.id);
     }
   }
   return owed;
@@ -292,11 +338,11 @@ async function reportUndatedSeat(
   tx: Tx,
   occ: RuinedClassSession,
   payment: SeatPayment,
-  sessionsSold: number,
+  sold: readonly number[],
 ): Promise<void> {
   const paid = Number(payment.amountPaise);
   const unitPaise = Math.min(
-    Math.floor(paid / sessionsSold),
+    sessionPrices(paid, sold).get(occ.ordinal) ?? 0,
     owedBalancePaise(paid, payment),
   );
   const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${occ.id}:${payment.id}`;
@@ -314,7 +360,7 @@ async function reportUndatedSeat(
     strict: true,
     category: "BOOKING",
     severity: "WARN",
-    message: `A platform problem took a session of a class seat released before release times were recorded; nothing was refunded. Refund its ${rupees(unitPaise)} by hand only if the seat's refund at its release kept this session`,
+    message: `A session of a class seat was lost, and the seat was released before release times were recorded; nothing was refunded. Refund its ${rupees(unitPaise)} by hand only if the seat's refund at its release kept this session`,
     context: {
       occurrenceId: occ.id,
       appointmentId: occ.appointmentId,

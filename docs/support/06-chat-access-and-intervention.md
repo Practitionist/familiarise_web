@@ -37,7 +37,7 @@ Both chat surfaces belong to STAFF and ADMIN (`lib/auth/backoffice-permissions.t
 5. a trial booking, which has no chat (409 `CHAT_DISABLED`);
 6. a booking with no canonical channel, or only a collaborator channel (404 `CHAT_NOT_FOUND`).
 
-The canonical channel is the booking's 1:1 DM for consultations and subscriptions, or its cohort channel for webinars and classes (`resolveCanonicalMeetingChannel()` in `lib/meetings/mirror-room-chat.ts`). A moderation report on its own never unlocks a chat. Staff first open a case from the report (see below), then grant on the case.
+The canonical channel is the booking's 1:1 DM for consultations and mentorships, or its cohort channel for webinars and classes (`resolveCanonicalMeetingChannel()` in `lib/meetings/mirror-room-chat.ts`). A moderation report on its own never unlocks a chat. Staff first open a case from the report (see below), then grant on the case.
 
 ## Bases, kinds and durations
 
@@ -55,7 +55,7 @@ No grant can be extended. Staff open a new grant with a new reason. The database
 `scopeFor()` decides `scopeUserIds`:
 
 - **1:1 DM.** Always both members of the pair. A target outside the pair is refused (400 `TARGET_NOT_PARTY`).
-- **Group channel.** The reporter (the case requester, if they are a party) plus the targets staff pick at grant time. Every target must be a live party: a delivering party (the plan's consultant, confirmed consultant participants, accepted PRESENTER collaborators; crew never counts) or a live attendee (`deliveringPartiesByAppointment()` in `lib/support/evidence-parties.ts`). If the reporter is an attendee and picks nobody, the delivering parties are used. Otherwise an empty pick is refused (400 `TARGETS_REQUIRED`). At most 20 targets.
+- **Group channel.** The reporter (the case requester, if they are a party) plus the targets staff pick at grant time. Every target must be a live party: a delivering party (the plan's expert, confirmed expert participants, accepted PRESENTER collaborators; crew never counts) or a live attendee (`deliveringPartiesByAppointment()` in `lib/support/evidence-parties.ts`). If the reporter is an attendee and picks nobody, the delivering parties are used. Otherwise an empty pick is refused (400 `TARGETS_REQUIRED`). At most 20 targets.
 - **Time window.** Messages from `appointment.createdAt` minus 7 days (`CHAT_DM_LEAD_IN_MS`) onwards, for both DM and group grants. There is no end bound; the grant's expiry bounds access instead.
 
 ## Grant states
@@ -113,7 +113,7 @@ sequenceDiagram
     end
 ```
 
-`readTranscriptPage()` (`lib/support/chat-transcript.ts`) keeps messages written by a scoped user, by Familiarise Support, or by the system, at or after the window start. Soft-deleted messages show their original text (up to 20 lookups per page) flagged as deleted by the sender. Attachments show only their type and name, never a URL. Every page writes a `SystemEvent` (category `SUPPORT_CHAT_ACCESS`, severity WARN, `correlationId` = grant id, with the message ids) before it is returned, and the write is strict: if it fails, the page is not served. A channel Stream no longer has returns 404 `CHAT_NOT_FOUND` with no audit row.
+`readTranscriptPage()` (`lib/support/chat-transcript.ts`) keeps messages written by a scoped user, by Familiarise Support, or by the system, at or after the window start. Soft-deleted messages show their original text (up to 20 lookups per page) flagged as deleted by the sender. An edited message carries its last edit time (`editedAt`) and shows **Edited**; only the current text is kept. Attachments show only their type and name, never a URL. Every page writes a `SystemEvent` (category `SUPPORT_CHAT_ACCESS`, severity WARN, `correlationId` = grant id, with the message ids) before it is returned, and the write is strict: if it fails, the page is not served. A channel Stream no longer has returns 404 `CHAT_NOT_FOUND` with no audit row.
 
 Only the grant's opener can read with it, whether it is a READ or an INTERVENE grant. Another operator opens their own READ.
 

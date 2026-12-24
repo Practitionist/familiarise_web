@@ -4,16 +4,25 @@
  */
 
 // Mock the Stream SDKs before importing
-const mockStreamChatGetInstance = jest.fn();
-const mockStreamClientConstructor = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockStreamChatGetInstance = vi.hoisted(() => vi.fn());
+const mockStreamClientConstructor = vi.hoisted(() => vi.fn());
 
-jest.mock("stream-chat", () => ({
+vi.mock("stream-chat", () => ({
   StreamChat: {
     getInstance: mockStreamChatGetInstance,
   },
 }));
 
-jest.mock("@stream-io/node-sdk", () => ({
+vi.mock("@stream-io/node-sdk", () => ({
   StreamClient: mockStreamClientConstructor,
 }));
 
@@ -36,44 +45,50 @@ jest.mock("@stream-io/node-sdk", () => ({
  * a suspended-app error must NOT trip Stream's breaker. Recording the verdict
  * here is what makes it assertable.
  */
-let lastShouldTripVerdict: boolean | null = null;
-const recordingBreaker = () =>
-  jest.fn(
-    async (
-      op: () => unknown,
-      _fallback?: () => unknown,
-      shouldTrip?: (e: unknown) => boolean,
-    ) => {
-      try {
-        return await op();
-      } catch (err) {
-        // Mirror the real breaker: consult the predicate, and rethrow either way.
-        lastShouldTripVerdict = shouldTrip ? shouldTrip(err) : true;
-        throw err;
-      }
-    },
-  );
-let mockWithCircuitBreaker: jest.Mock = recordingBreaker();
-const mockCreateCircuitBreaker = jest.fn((name: string) => ({
-  run: (...args: unknown[]) => mockWithCircuitBreaker(...args),
-  reset: jest.fn(),
-  status: () => ({
-    name,
-    state: "CLOSED",
-    failures: 0,
-    lastFailure: null,
+let lastShouldTripVerdict: boolean | null = vi.hoisted(() => null);
+const recordingBreaker = vi.hoisted(
+  () => () =>
+    vi.fn(
+      async (
+        op: () => unknown,
+        _fallback?: () => unknown,
+        shouldTrip?: (e: unknown) => boolean,
+      ) => {
+        try {
+          return await op();
+        } catch (err) {
+          // Mirror the real breaker: consult the predicate, and rethrow either way.
+          lastShouldTripVerdict = shouldTrip ? shouldTrip(err) : true;
+          throw err;
+        }
+      },
+    ),
+);
+let mockWithCircuitBreaker: Mock = vi.hoisted(() => recordingBreaker());
+const mockCreateCircuitBreaker = vi.hoisted(() =>
+  vi.fn(function (name: string) {
+    return {
+      run: (...args: unknown[]) => mockWithCircuitBreaker(...args),
+      reset: vi.fn(),
+      status: () => ({
+        name,
+        state: "CLOSED",
+        failures: 0,
+        lastFailure: null,
+      }),
+    };
   }),
-}));
-jest.mock("../../lib/redis", () => ({
+);
+vi.mock("../../lib/redis", () => ({
   createCircuitBreaker: (name: string) => mockCreateCircuitBreaker(name),
   withCircuitBreaker: (...args: unknown[]) => mockWithCircuitBreaker(...args),
 }));
 
 // #899 — spy on Sentry so we can assert expected "channel not found" misses are
 // NOT reported while genuine Stream errors are.
-const mockCaptureException = jest.fn();
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+const mockCaptureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
 
@@ -85,7 +100,7 @@ describe("Stream Client Module", () => {
 
   beforeEach(() => {
     lastShouldTripVerdict = null;
-    jest.resetModules();
+    vi.resetModules();
     process.env = {
       ...originalEnv,
       NEXT_PUBLIC_STREAM_API_KEY: mockApiKey,
@@ -101,7 +116,7 @@ describe("Stream Client Module", () => {
 
   afterEach(() => {
     process.env = originalEnv;
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe("validateStreamConfig", () => {
@@ -112,7 +127,7 @@ describe("Stream Client Module", () => {
 
     it("should throw when API key is missing", async () => {
       delete process.env.NEXT_PUBLIC_STREAM_API_KEY;
-      jest.resetModules();
+      vi.resetModules();
       const { validateStreamConfig } = await import("@/lib/stream-client");
       expect(() => validateStreamConfig()).toThrow(
         "NEXT_PUBLIC_STREAM_API_KEY is not configured",
@@ -121,7 +136,7 @@ describe("Stream Client Module", () => {
 
     it("should throw when API secret is missing", async () => {
       delete process.env.STREAM_API_SECRET;
-      jest.resetModules();
+      vi.resetModules();
       const { validateStreamConfig } = await import("@/lib/stream-client");
       expect(() => validateStreamConfig()).toThrow(
         "STREAM_API_SECRET is not configured",
@@ -137,14 +152,14 @@ describe("Stream Client Module", () => {
 
     it("should return false when API key is missing", async () => {
       delete process.env.NEXT_PUBLIC_STREAM_API_KEY;
-      jest.resetModules();
+      vi.resetModules();
       const { isStreamConfigured } = await import("@/lib/stream-client");
       expect(isStreamConfigured()).toBe(false);
     });
 
     it("should return false when API secret is missing", async () => {
       delete process.env.STREAM_API_SECRET;
-      jest.resetModules();
+      vi.resetModules();
       const { isStreamConfigured } = await import("@/lib/stream-client");
       expect(isStreamConfigured()).toBe(false);
     });
@@ -153,7 +168,7 @@ describe("Stream Client Module", () => {
   describe("getStreamChatClient", () => {
     it("should create a singleton StreamChat instance", async () => {
       const mockInstance = {
-        createToken: jest.fn().mockReturnValue("mock-token"),
+        createToken: vi.fn().mockReturnValue("mock-token"),
       };
       mockStreamChatGetInstance.mockReturnValue(mockInstance);
 
@@ -180,9 +195,11 @@ describe("Stream Client Module", () => {
   describe("getStreamVideoClient", () => {
     it("should create a singleton StreamClient instance", async () => {
       const mockVideoClient = {
-        generateUserToken: jest.fn().mockReturnValue("mock-video-token"),
+        generateUserToken: vi.fn().mockReturnValue("mock-video-token"),
       };
-      mockStreamClientConstructor.mockImplementation(() => mockVideoClient);
+      mockStreamClientConstructor.mockImplementation(function () {
+        return mockVideoClient;
+      });
 
       const { getStreamVideoClient, resetClients } =
         await import("@/lib/stream-client");
@@ -208,7 +225,7 @@ describe("Stream Client Module", () => {
     it("should generate token without expiration", async () => {
       const mockToken = "chat-token-no-exp";
       const mockInstance = {
-        createToken: jest.fn().mockReturnValue(mockToken),
+        createToken: vi.fn().mockReturnValue(mockToken),
       };
       mockStreamChatGetInstance.mockReturnValue(mockInstance);
 
@@ -234,7 +251,7 @@ describe("Stream Client Module", () => {
       const mockToken = "chat-token-with-exp";
       const expirationSeconds = 7200; // 2 hours
       const mockInstance = {
-        createToken: jest.fn().mockReturnValue(mockToken),
+        createToken: vi.fn().mockReturnValue(mockToken),
       };
       mockStreamChatGetInstance.mockReturnValue(mockInstance);
 
@@ -266,9 +283,11 @@ describe("Stream Client Module", () => {
     it("should generate video token with default expiration", async () => {
       const mockToken = "video-token";
       const mockVideoClient = {
-        generateUserToken: jest.fn().mockReturnValue(mockToken),
+        generateUserToken: vi.fn().mockReturnValue(mockToken),
       };
-      mockStreamClientConstructor.mockImplementation(() => mockVideoClient);
+      mockStreamClientConstructor.mockImplementation(function () {
+        return mockVideoClient;
+      });
 
       const { generateVideoToken, resetClients } =
         await import("@/lib/stream-client");
@@ -288,9 +307,11 @@ describe("Stream Client Module", () => {
       const mockToken = "video-token-custom";
       const customExpiration = 7200;
       const mockVideoClient = {
-        generateUserToken: jest.fn().mockReturnValue(mockToken),
+        generateUserToken: vi.fn().mockReturnValue(mockToken),
       };
-      mockStreamClientConstructor.mockImplementation(() => mockVideoClient);
+      mockStreamClientConstructor.mockImplementation(function () {
+        return mockVideoClient;
+      });
 
       const { generateVideoToken, resetClients } =
         await import("@/lib/stream-client");
@@ -315,7 +336,7 @@ describe("Stream Client Module", () => {
 
     it("should throw when API key is missing", async () => {
       delete process.env.NEXT_PUBLIC_STREAM_API_KEY;
-      jest.resetModules();
+      vi.resetModules();
       const { getStreamApiKey } = await import("@/lib/stream-client");
       expect(() => getStreamApiKey()).toThrow(
         "NEXT_PUBLIC_STREAM_API_KEY is not configured",
@@ -325,11 +346,13 @@ describe("Stream Client Module", () => {
 
   describe("resetClients", () => {
     it("should reset client instances", async () => {
-      const mockChatInstance = { createToken: jest.fn() };
-      const mockVideoInstance = { generateUserToken: jest.fn() };
+      const mockChatInstance = { createToken: vi.fn() };
+      const mockVideoInstance = { generateUserToken: vi.fn() };
 
       mockStreamChatGetInstance.mockReturnValue(mockChatInstance);
-      mockStreamClientConstructor.mockImplementation(() => mockVideoInstance);
+      mockStreamClientConstructor.mockImplementation(function () {
+        return mockVideoInstance;
+      });
 
       const {
         getStreamChatClient,
@@ -397,7 +420,7 @@ describe("Stream Client Module", () => {
 
     it("passes a shouldTrip predicate that excludes expected misses but trips on real errors", async () => {
       let shouldTrip: ((e: unknown) => boolean) | undefined;
-      mockWithCircuitBreaker = jest.fn(
+      mockWithCircuitBreaker = vi.fn(
         (op: () => unknown, _fb: unknown, st: (e: unknown) => boolean) => {
           shouldTrip = st;
           return op();
@@ -513,7 +536,7 @@ describe("Stream Client Module", () => {
     });
 
     it("throws StreamUnavailableError (and reports it) when the breaker is OPEN with no fallback", async () => {
-      mockWithCircuitBreaker = jest.fn(() =>
+      mockWithCircuitBreaker = vi.fn(() =>
         Promise.reject(
           // #1302 review — the exact string `createCircuitBreaker("stream")`
           // throws (lib/redis.ts). The old fixture said "Redis", which passed
@@ -537,7 +560,7 @@ describe("Stream Client Module", () => {
     });
 
     it("runs the fallback (no throw, no Sentry) when the breaker is OPEN", async () => {
-      mockWithCircuitBreaker = jest.fn(() =>
+      mockWithCircuitBreaker = vi.fn(() =>
         Promise.reject(
           // #1302 review — the exact string `createCircuitBreaker("stream")`
           // throws (lib/redis.ts). The old fixture said "Redis", which passed

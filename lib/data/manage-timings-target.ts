@@ -21,7 +21,7 @@ import type { ManageTimingsAppointmentLike } from "@/lib/scheduling/manage-timin
  * page, and a consultation or mentorship is placed on the allocate page. An
  * UNSCHEDULED webinar/class has no `Appointment` row at all, so it travels as
  * a synthetic id (`unscheduled-class-<id>` / `unscheduled-webinar-<id>`), the
- * prefix the consultant appointments list gives such a row.
+ * prefix the expert appointments list gives such a row.
  */
 
 const UNSCHEDULED_CLASS_PREFIX = "unscheduled-class-";

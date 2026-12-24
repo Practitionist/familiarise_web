@@ -3,6 +3,7 @@
  * order a ban takes them in, so the two cannot deadlock on one seat. A second
  * connection holds the seat row while the verdict runs.
  */
+import { expect, it } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

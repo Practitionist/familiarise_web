@@ -42,7 +42,7 @@ model SupportTicket {
 
   // Optional entity links (for Swiggy-style context)
   consultationId String?
-  subscriptionId String?
+  mentorshipId String?
   paymentId      String?
   refundId       String?
 
@@ -108,7 +108,7 @@ Content-Type: application/json
 
 {
   "title": "Session issue",
-  "description": "The consultant didn't join the scheduled call",
+  "description": "The expert didn't join the scheduled call",
   "priority": "HIGH",               // Optional: LOW, MEDIUM, HIGH, URGENT
   "issueType": "EXPERT_NO_SHOW", // Optional: See enum above
   "consultationId": "clx..."        // Optional: Link to booking for context
@@ -121,7 +121,7 @@ Content-Type: application/json
 {
   "id": "uuid-...",
   "title": "Session issue",
-  "description": "The consultant didn't join the scheduled call",
+  "description": "The expert didn't join the scheduled call",
   "priority": "HIGH",
   "status": "OPEN",
   "issueType": "EXPERT_NO_SHOW",
@@ -290,7 +290,7 @@ When creating a ticket about a specific booking:
 await apiClient.createSupportTicket(
   title: "Issue with my consultation",
   description: userDescription,
-  issueType: SupportIssueType.consultantNoShow,
+  issueType: SupportIssueType.expertNoShow,
   consultationId: booking.consultationId, // Link to specific booking
 );
 ```

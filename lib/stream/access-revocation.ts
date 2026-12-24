@@ -19,15 +19,27 @@ import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
 import { withExtraSessions } from "@/lib/booking/extra-sessions";
-import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
+import {
+  accountInStanding,
+  liveParticipant,
+  paidParticipant,
+} from "@/lib/booking/participants";
+import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
 import { endBlocksRejoin } from "@/lib/meetings/end-reasons";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
-import { planWhere, type PlanRef } from "@/lib/collaborators/team";
-import { driveCollaboratorRevocation } from "@/lib/stream/collaborator-access";
+import { planWhere, teamPlanOf, type PlanRef } from "@/lib/collaborators/team";
+import {
+  driveCollaboratorRevocation,
+  teamCallRole,
+} from "@/lib/stream/collaborator-access";
 import { isDmContextEligible } from "@/lib/stream/dm-eligibility";
 import { removeUsersFromEventChannel } from "@/lib/stream/event-channel-service";
 import { driveConductCallBlock } from "@/lib/stream/conduct-call-block";
+import {
+  stopRecordingNow,
+  verifyRecordingStart,
+} from "@/lib/stream/recording-stop";
 import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
@@ -216,13 +228,16 @@ const TERMINAL_BOOKING_STATUSES = new Set([
 const directPlanSelect = {
   select: {
     organizationId: true,
+    expertProfileId: true,
     expertProfile: { select: { userId: true } },
   },
 } as const;
 
 const eventPlanSelect = {
   select: {
+    id: true,
     organizationId: true,
+    expertProfileId: true,
     expertProfile: { select: { userId: true } },
     collaborators: {
       where: {
@@ -306,6 +321,7 @@ function planStaffUserIds(
 /**
  * Everyone the meeting gate admits as staff: the plan owner, every accepted collaborator and
  * the host of each session, the extra ones included, as `resolveMeetingAccess` grants them.
+ * Someone the plan's organisation has suspended is not among them.
  */
 async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
   const staff = new Set(planStaffUserIds(ctx, { presentersOnly: false }));
@@ -324,7 +340,25 @@ async function seatStaffUserIds(ctx: SeatContext): Promise<Set<string>> {
     });
     for (const host of hosts) staff.add(host.id);
   }
+  const plan =
+    ctx.webinar?.webinarPlan ??
+    ctx.class?.classPlan ??
+    ctx.consultation?.consultationPlan ??
+    ctx.mentorship?.mentorshipPlan;
+  for (const id of await barredFromHosting(prisma, plan, [...staff])) {
+    staff.delete(id);
+  }
   return staff;
+}
+
+/** The appointment's staff user ids, so a seat write never replaces the call role their work earns, and the plan it re-checks them on. */
+export async function appointmentStaff(
+  appointmentId: string,
+): Promise<{ staff: Set<string>; plan: PlanRef | null }> {
+  const ctx = await loadSeatContext(appointmentId);
+  return ctx
+    ? { staff: await seatStaffUserIds(ctx), plan: teamPlanOf(ctx) }
+    : { staff: new Set(), plan: null };
 }
 
 function seatOrganizationId(ctx: SeatContext): string | null {
@@ -347,13 +381,6 @@ function bookingStatusOf(ctx: SeatContext): string | null {
     null
   );
 }
-
-/** An account that may sign in: not erased, not banned, and past the end of any suspension. */
-const accountInStanding = () =>
-  ({
-    erasedAt: null,
-    OR: [{ banned: false }, { banExpires: { lte: new Date() } }],
-  }) satisfies Prisma.UserWhereInput;
 
 /**
  * The users the join gate still admits: a paid seat for a group room, a live one for a 1:1.
@@ -448,7 +475,7 @@ type VideoCall = ReturnType<
   ReturnType<typeof getStreamVideoClient>["video"]["call"]
 >;
 
-/** An ended call is sealed at Stream: `call_member` holds no `join-ended-call`. */
+/** An ended call is sealed at Stream: no call role holds `join-ended-call`. */
 async function callHasEnded(
   call: VideoCall,
   deadlineMs: number,
@@ -785,6 +812,16 @@ async function driveSeatRevocation(
     deadlineMs,
     pending,
   );
+  const plan = teamPlanOf(ctx);
+  if (plan) {
+    // The sweep asks for staff too: an earlier drive may have taken their room and not given it back.
+    const lowered = regrantAdmitted ? userIds : revoked;
+    try {
+      await withinBudget(restoreTeamPlaces(plan, lowered), deadlineMs);
+    } catch {
+      pending.add(lowered, "team place re-check deferred");
+    }
+  }
   return pending.byUser;
 }
 
@@ -843,6 +880,8 @@ async function rearmReadmittedSeats(
   }
   const owed = userIds.filter((id) => admitted.has(id));
   if (owed.length > 0) await persistSeatRevocation(appointmentId, owed);
+  const plan = teamPlanOf(ctx);
+  if (plan) await restoreTeamPlaces(plan, userIds);
 }
 
 /** Writes intents through the caller's transaction at a fresh generation, which it returns. */
@@ -1158,22 +1197,19 @@ export async function fenceSeatGrants(
   try {
     const ctx = await loadSeatContext(appointmentId);
     if (!ctx) return { verified: true, lost: [] };
-    const [seatHolders, admitted, staff] = await Promise.all([
+    const [seatHolders, admitted] = await Promise.all([
       prisma.appointmentParticipant.findMany({
         where: { appointmentId, role: "LEARNER", userId: { in: ids } },
         select: { userId: true },
       }),
       admittedSeatHolders(appointmentId, ctx, ids),
-      seatStaffUserIds(ctx),
     ]);
     // Client seats only: the host and accepted crew reach the room through their own roles.
-    lost = Array.from(
-      new Set(
-        seatHolders
-          .map((s) => s.userId)
-          .filter((id) => !admitted.has(id) && !staff.has(id)),
-      ),
+    const ended = new Set(
+      seatHolders.map((s) => s.userId).filter((id) => !admitted.has(id)),
     );
+    const staff = ended.size > 0 ? await seatStaffUserIds(ctx) : ended;
+    lost = [...ended].filter((id) => !staff.has(id));
   } catch (error) {
     await persistSeatRevocation(appointmentId, ids);
     captureThrottled("stream.seat.fenceGrant", error, {
@@ -1314,37 +1350,22 @@ const collaboratorTarget = (ref: PlanRef, userId: string) => ({
     ref.planType === "webinar" ? ("WEBINAR" as const) : ("CLASS" as const),
 });
 
-/** True while the user is on the plan's team, which is all a collaborator's Stream access rests on. */
-async function isAcceptedCollaborator(
-  ref: PlanRef,
-  userId: string,
-): Promise<boolean> {
-  const row = await prisma.collaborator.findFirst({
-    where: {
-      ...planWhere(ref),
-      status: "ACCEPTED",
-      expertProfile: { userId, deletedAt: null },
-    },
-    select: { id: true },
-  });
-  return row !== null;
-}
-
 /**
- * Drives a collaborator revocation unless Postgres has the user on the team
- * again, waiting no longer than `deadlineMs`. Returns the error to record, or null.
+ * Drives the user's place in the plan's rooms, waiting no longer than `deadlineMs`; a change the
+ * drive could not settle re-arms the intent. Returns the error to record, or null.
  */
 async function driveCollaboratorIntent(
   ref: PlanRef,
   userId: string,
   deadlineMs: number,
 ): Promise<string | null> {
-  const drive = async () =>
-    (await isAcceptedCollaborator(ref, userId))
-      ? null
-      : driveCollaboratorRevocation(ref, userId, deadlineMs);
   try {
-    return await withinBudget(drive(), deadlineMs);
+    return await withinBudget(
+      driveCollaboratorRevocation(ref, userId, deadlineMs, () =>
+        persistCollaboratorRevocation(ref, userId),
+      ),
+      deadlineMs,
+    );
   } catch (error) {
     if (error instanceof RevocationBudgetSpent) return "time budget spent";
     throw error;
@@ -1368,7 +1389,7 @@ function persistCollaboratorRevocation(
 
 /**
  * Writes the collaborator's revocation intent through the transaction that ends
- * the collaboration, so both commit or roll back together. Returns the row's generation.
+ * the collaboration or suspends the collaborator, so both commit or roll back together. Returns the row's generation.
  */
 export async function persistCollaboratorRevocationInTx(
   tx: Tx,
@@ -1379,7 +1400,8 @@ export async function persistCollaboratorRevocationInTx(
 }
 
 /**
- * Ends the Stream access an ended collaboration no longer justifies. Without the
+ * Ends the room access an ended or suspended collaboration no longer justifies, and
+ * gives it back to someone who holds their place by the time it runs. Without the
  * `generation` the ending transaction wrote, the obligation is persisted before
  * any lookup or vendor call. It is driven inside the request's budget and settles
  * only that generation; `drain-vendor-revocations` owns the rest. Never throws.
@@ -1421,7 +1443,7 @@ export type CollaboratorGrantFence =
 
 /**
  * Re-checks a user who was just granted Stream access as a collaborator, and
- * takes it back when the collaboration ended meanwhile: a revoker that ran
+ * takes it back when the collaboration ended, or was suspended, meanwhile: a revoker that ran
  * between the grant's check and its write saw nothing to remove. When the
  * re-check cannot be read, the grant stays owed to the sweep, which spares
  * anyone still on the team.
@@ -1432,7 +1454,7 @@ export async function fenceCollaboratorGrant(
 ): Promise<CollaboratorGrantFence> {
   let accepted: boolean;
   try {
-    accepted = await isAcceptedCollaborator(ref, userId);
+    accepted = (await teamCallRole(ref, userId)) !== null;
   } catch (error) {
     await persistCollaboratorRevocation(ref, userId);
     captureThrottled("stream.collaborator.fenceGrant", error, {
@@ -1445,6 +1467,69 @@ export async function fenceCollaboratorGrant(
   if (accepted) return { verified: true, lost: false };
   await revokeCollaboratorAccess(ref, userId);
   return { verified: true, lost: true };
+}
+
+/**
+ * Re-checks people whose room role was just lowered or taken for their seat's sake, and gives a
+ * team role back to anyone who holds a place on the plan's team by now. When the re-check cannot
+ * be read, each place stays owed to the sweep. Never throws.
+ */
+export async function restoreTeamPlaces(
+  ref: PlanRef,
+  userIds: string[],
+): Promise<void> {
+  if (userIds.length === 0) return;
+  try {
+    const team = await prisma.collaborator.findMany({
+      where: {
+        ...planWhere(ref),
+        status: "ACCEPTED",
+        expertProfile: { userId: { in: userIds }, deletedAt: null },
+      },
+      select: { expertProfile: { select: { userId: true } } },
+    });
+    for (const { expertProfile } of team) {
+      // A suspended member's seat is all they hold, so their viewer role stands.
+      if (await teamCallRole(ref, expertProfile.userId)) {
+        await revokeCollaboratorAccess(ref, expertProfile.userId);
+      }
+    }
+  } catch (error) {
+    await enqueueOrReport(
+      userIds.map((userId) => collaboratorTarget(ref, userId)),
+      "collaborator.restorePlace",
+      { nextRetryAt: intentNotBefore() },
+    );
+    streamLogger.warn("Team place re-check left owed", {
+      ...ref,
+      users: userIds.length,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** The people a room was just created with, under the booking and the plan their places rest on. */
+export interface RoomGrant {
+  /** The booking whose seats admit to the room: an extra session's is its class or mentorship. */
+  appointmentId: string | null;
+  /** Null for a 1:1, whose room has no team. */
+  plan: PlanRef | null;
+  userIds: string[];
+  /** Those named for a place on the plan's team. */
+  teamUserIds: string[];
+}
+
+/**
+ * Re-checks everyone a room was just created with, once its Meeting names it: a seat or team place
+ * that ended before then found no room to clear. What cannot be read or taken back stays owed. Never throws.
+ */
+export async function fenceRoomGrant(grant: RoomGrant): Promise<void> {
+  const { appointmentId, plan, userIds, teamUserIds } = grant;
+  if (appointmentId) await fenceSeatGrants(appointmentId, userIds);
+  if (!plan) return;
+  await Promise.all(
+    teamUserIds.map((userId) => fenceCollaboratorGrant(plan, userId)),
+  );
 }
 
 /** Queues an org-member revocation that did not fully land. */
@@ -1506,6 +1591,14 @@ export async function redriveAccessRevocation(
       return driveConductCallBlock(row.planId, row.userId, deadlineMs, () =>
         rearmConductBlock(row.planId, row.userId),
       );
+    case "RECORDING_STOP":
+      return (await stopRecordingNow(row.planId, deadlineMs))
+        ? null
+        : "Stream has not confirmed that the recording stopped";
+    case "RECORDING_START_CHECK":
+      // What it cannot confirm it orders to stop, and that order carries on from here.
+      await verifyRecordingStart(row.planId, row.userId);
+      return null;
   }
 }
 

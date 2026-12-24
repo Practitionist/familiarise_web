@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * A purchase order is valid through the whole of its `validUntil` day in IST.
@@ -7,6 +7,7 @@
  * proves it on any session zone:
  * `__tests__/db/enterprise/purchase-order-valid-until.db.test.ts`.
  */
+import { expect, it, vi } from "vitest";
 import {
   drawCoveringPurchaseOrder,
   drawPurchaseOrder,
@@ -24,8 +25,10 @@ it.each([
   // 01:30 IST on 1 January: it has lapsed.
   ["2026-12-31T20:00:00.000Z", "2027-01-01T00:00:00.000Z"],
 ])("at %s both draws need validUntil on or after %s", async (at, day) => {
-  const updateMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
-  const findMany = jest.fn(async (_a: unknown) => [{ id: "po-1" }]);
+  const updateMany = vi.fn(async function (_a: unknown) {
+    return { count: 1 };
+  });
+  const findMany = vi.fn(async (_a: unknown) => [{ id: "po-1" }]);
   const tx = { purchaseOrder: { updateMany, findMany } };
   const now = new Date(at);
 

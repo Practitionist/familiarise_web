@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * instead of reading every tenant.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   scopeOrgId,
   scopeToPlanHostWhere,

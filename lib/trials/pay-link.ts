@@ -31,7 +31,7 @@ import {
  * for one. Zero rows means the trial moved (cancelled by the sweep, paid, or a
  * concurrent mint won) between the mint and this write; the orphaned order is
  * then tombstoned and reported (reconcileOrphanedPayLink). Returns the link
- * the consultee may use now, or null when the trial is no longer payable.
+ * the learner may use now, or null when the trial is no longer payable.
  * Never throws on the lost race.
  */
 export async function persistTrialPayLink(args: {
@@ -118,7 +118,7 @@ export async function remintTrialPayLink(
   const appointmentId = trial.appointment.id;
 
   try {
-    // The appointment atom serialises two consultee reads racing here; it is
+    // The appointment atom serialises two learner reads racing here; it is
     // ordered before the mint atom createApprovalPaymentIntent takes itself,
     // so the mint is nested underneath exactly as on the accept path.
     return await withAppointmentLock(appointmentId, async () => {

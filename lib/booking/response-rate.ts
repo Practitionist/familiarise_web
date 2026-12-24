@@ -3,7 +3,7 @@ import { BookingHistoryEntity } from "@prisma/client";
 import { HISTORY_FROM_CREATED } from "@/lib/booking/transitions";
 
 /**
- * #1703 D4 — a consultant's request response rate, read from
+ * an expert's request response rate, read from
  * BookingStatusHistory: of the PENDING → APPROVED / APPROVED_PENDING_PAYMENT /
  * REJECTED transitions in the last 30 days, the share that landed within 24 h
  * of the request's creation row. Read-only on Home; no ranking use yet.
@@ -33,7 +33,7 @@ export const EMPTY_RESPONSE_RATE: ResponseRate = {
 /**
  * Pure: pairs each answer with its request's creation instant. An answer whose
  * request row has no creation stamp is left out of both counts rather than
- * counted against the consultant.
+ * counted against the expert.
  */
 export function computeResponseRate(
   answers: ReadonlyArray<{ entityId: string; createdAt: Date }>,
@@ -60,8 +60,8 @@ export function computeResponseRate(
   };
 }
 
-export async function getConsultantResponseRate(
-  consultantProfileId: string,
+export async function getExpertResponseRate(
+  expertProfileId: string,
   now = new Date(),
 ): Promise<ResponseRate> {
   const since = new Date(
@@ -85,12 +85,12 @@ export async function getConsultantResponseRate(
         OR: [
           {
             consultation: {
-              consultationPlan: { expertProfileId: consultantProfileId },
+              consultationPlan: { expertProfileId },
             },
           },
           {
             mentorship: {
-              mentorshipPlan: { expertProfileId: consultantProfileId },
+              mentorshipPlan: { expertProfileId },
             },
           },
         ],

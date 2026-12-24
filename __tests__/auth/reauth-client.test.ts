@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchWithReauth,
   registerReauthHandler,
@@ -12,7 +13,7 @@ const reauthRequired = () =>
   new Response(JSON.stringify({ code: "REAUTH_REQUIRED" }), { status: 403 });
 
 describe("reauth-client", () => {
-  const fetchMock = jest.fn();
+  const fetchMock = vi.fn();
   beforeEach(() => {
     fetchMock.mockReset();
     global.fetch = fetchMock;
@@ -20,7 +21,7 @@ describe("reauth-client", () => {
   });
 
   it("re-authenticates and retries once on REAUTH_REQUIRED", async () => {
-    const handler = jest.fn().mockResolvedValue(true);
+    const handler = vi.fn().mockResolvedValue(true);
     registerReauthHandler(handler);
     fetchMock
       .mockResolvedValueOnce(reauthRequired())
@@ -32,7 +33,7 @@ describe("reauth-client", () => {
   });
 
   it("returns the refusal when the user cancels", async () => {
-    registerReauthHandler(jest.fn().mockResolvedValue(false));
+    registerReauthHandler(vi.fn().mockResolvedValue(false));
     fetchMock.mockResolvedValueOnce(reauthRequired());
     const res = await fetchWithReauth("/api/x");
     expect(res.status).toBe(403);
@@ -40,7 +41,7 @@ describe("reauth-client", () => {
   });
 
   it("leaves other 403s alone", async () => {
-    const handler = jest.fn();
+    const handler = vi.fn();
     registerReauthHandler(handler);
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ code: "FORBIDDEN" }), { status: 403 }),
@@ -50,8 +51,8 @@ describe("reauth-client", () => {
   });
 
   it("retries a BetterAuth client call", async () => {
-    registerReauthHandler(jest.fn().mockResolvedValue(true));
-    const call = jest
+    registerReauthHandler(vi.fn().mockResolvedValue(true));
+    const call = vi
       .fn()
       .mockResolvedValueOnce({ data: null, error: { code: "REAUTH_REQUIRED" } })
       .mockResolvedValueOnce({ data: { ok: true }, error: null });

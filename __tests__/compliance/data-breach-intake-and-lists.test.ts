@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,29 +9,34 @@
  * the nav badge's open work, or the decided history, on request.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
 
-const mockBreach = {
-  create: jest.fn(),
-  count: jest.fn(),
-  findMany: jest.fn(),
-  findUnique: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockErasure = { count: jest.fn(), findMany: jest.fn() };
-const mockOpsLog = { create: jest.fn(async () => ({ id: "ops-row" })) };
-jest.mock("../../lib/prisma", () => {
+const mockBreach = vi.hoisted(() => ({
+  create: vi.fn(),
+  count: vi.fn(),
+  findMany: vi.fn(),
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockErasure = vi.hoisted(() => ({ count: vi.fn(), findMany: vi.fn() }));
+const mockOpsLog = vi.hoisted(() => ({
+  create: vi.fn(async function () {
+    return { id: "ops-row" };
+  }),
+}));
+vi.mock("../../lib/prisma", () => {
   const db = {
     get dataBreach() {
       return mockBreach;
@@ -71,12 +76,14 @@ const post = (body: Record<string, unknown>) =>
 const get = (path: string) => new NextRequest(`http://test${path}`);
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers({ now: NOW });
-  mockBreach.create.mockImplementation(async ({ data }) => ({
-    id: "b-1",
-    ...data,
-  }));
+  vi.clearAllMocks();
+  vi.useFakeTimers({ now: NOW });
+  mockBreach.create.mockImplementation(async function ({ data }) {
+    return {
+      id: "b-1",
+      ...data,
+    };
+  });
   mockBreach.count.mockResolvedValue(0);
   mockBreach.findMany.mockResolvedValue([]);
   mockBreach.updateMany.mockResolvedValue({ count: 1 });
@@ -85,7 +92,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("logging a breach", () => {

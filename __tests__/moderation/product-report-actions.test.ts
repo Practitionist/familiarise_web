@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,30 +9,33 @@
  * write with one audit row, and a second attempt is refused.
  */
 
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockAfter = jest.fn();
-jest.mock("../../lib/api/after-safe", () => ({
+const mockAfter = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (...args: unknown[]) => mockAfter(...args),
 }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
 // The real permission matrix decides who reaches each route.
-let mockRole: "ADMIN" | "STAFF" = "ADMIN";
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: async (surface: string) => {
-    const { hasBackofficePermission } = jest.requireActual(
-      "../../lib/auth/backoffice-permissions",
-    );
+let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: async (surface: BackofficeSurface) => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("../../lib/auth/backoffice-permissions")
+    >("../../lib/auth/backoffice-permissions");
     if (!hasBackofficePermission(mockRole, surface)) {
-      const { NextResponse } = jest.requireActual("next/server");
+      const { NextResponse } =
+        await vi.importActual<typeof import("next/server")>("next/server");
       return {
         error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
       };
@@ -41,11 +44,18 @@ jest.mock("../../lib/auth-helpers", () => ({
   },
 }));
 
-const mockReport = { updateMany: jest.fn(), count: jest.fn() };
-const mockProduct = { findUnique: jest.fn(), updateMany: jest.fn() };
-const mockPurchase = { updateMany: jest.fn() };
-const mockOpsLog = { create: jest.fn(async () => ({ id: "ops-row" })) };
-jest.mock("../../lib/prisma", () => {
+const mockReport = vi.hoisted(() => ({ updateMany: vi.fn(), count: vi.fn() }));
+const mockProduct = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  updateMany: vi.fn(),
+}));
+const mockPurchase = vi.hoisted(() => ({ updateMany: vi.fn() }));
+const mockOpsLog = vi.hoisted(() => ({
+  create: vi.fn(async function () {
+    return { id: "ops-row" };
+  }),
+}));
+vi.mock("../../lib/prisma", () => {
   const tx = {
     get digitalProductReport() {
       return mockReport;
@@ -126,7 +136,7 @@ const TAKEN_DOWN_AT = new Date("2026-12-01T08:00:00.000Z");
 
 beforeEach(() => {
   mockRole = "ADMIN";
-  jest.useFakeTimers({ now: new Date("2026-12-03T00:00:00.000Z") });
+  vi.useFakeTimers({ now: new Date("2026-12-03T00:00:00.000Z") });
   mockReport.updateMany.mockResolvedValue({ count: 1 });
   mockReport.count.mockResolvedValue(1);
   mockProduct.findUnique.mockResolvedValue({
@@ -140,7 +150,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("POST /api/admin/digital-products/[id]/reports/[reportId]/dismiss", () => {

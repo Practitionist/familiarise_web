@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { afterEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveDefaultTracesSampleRate } from "../../sentry.shared.config";
@@ -105,6 +106,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: origNodeEnv,
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       if (origSentryEnv === undefined) {
         delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
@@ -118,6 +120,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: "production",
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       expect(resolveDefaultTracesSampleRate()).toBe(0.1);
 
@@ -125,6 +128,7 @@ describe("Lighthouse CWV & Anti-Runaway Billing Guardrails", () => {
         value: "development",
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
       expect(resolveDefaultTracesSampleRate()).toBe(0.1);

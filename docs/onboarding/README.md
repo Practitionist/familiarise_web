@@ -1,6 +1,6 @@
 # Onboarding
 
-This directory documents how a signed-up user becomes a consultant, a learner or an organisation operator, and everything that follows from that choice until the account is production-ready. Read the documents in order the first time; each later one assumes the vocabulary of the earlier ones.
+This directory documents how a signed-up user becomes an expert, a learner or an organisation operator, and everything that follows from that choice until the account is production-ready. Read the documents in order the first time; each later one assumes the vocabulary of the earlier ones.
 
 | Document                                                                   | What it covers                                                                                                                                                                               |
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

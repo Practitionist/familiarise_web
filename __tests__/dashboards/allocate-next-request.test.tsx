@@ -2,18 +2,19 @@
  * The allocate page's way on: a "Next request" link in its header and on the
  * saved page when another booking awaits the expert, the list otherwise.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const push = jest.fn();
-const refresh = jest.fn();
-jest.mock("next/navigation", () => ({
+const push = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh }),
 }));
-jest.mock("@/components/dashboard/breadcrumb-override", () => ({
+vi.mock("@/components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => {},
 }));
-jest.mock("@/components/scheduling/TimePicker", () => ({
+vi.mock("@/components/scheduling/TimePicker", () => ({
   TimePicker: (props: { policy: { onSubmit: (s: object) => void } }) => (
     <button type="button" onClick={() => props.policy.onSubmit({})}>
       Grid saved
@@ -21,17 +22,17 @@ jest.mock("@/components/scheduling/TimePicker", () => ({
   ),
 }));
 
-import { AllocateClient } from "@/app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/AllocateClient";
+import { AllocateClient } from "@/app/dashboard/expert/[expertId]/(features)/requests/[requestId]/allocate/AllocateClient";
 
-const BACK = "/dashboard/consultant/c1/requests";
-const NEXT = "/dashboard/consultant/c1/requests/r2/allocate?type=subscription";
+const BACK = "/dashboard/expert/c1/requests";
+const NEXT = "/dashboard/expert/c1/requests/r2/allocate?type=subscription";
 
 function renderPage(nextRequestHref: string | null) {
   render(
     <AllocateClient
       subject={{
         expertProfileId: "c1",
-        eventType: "subscription",
+        eventType: "mentorship",
         eventId: "r1",
       }}
       settled

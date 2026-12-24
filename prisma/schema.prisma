@@ -156,12 +156,12 @@ model User {
   opsProposalsDecided            OpsActionProposal[]              @relation("OpsProposalDecider")
   declaredIncidents              PlatformIncident[]
   incidentRemedies               IncidentRemedy[]
-  // A8 — documents this consultant reviewed (back-relation for the FK-ified
+  // Documents this expert reviewed (back-relation for the FK-ified
   // AppointmentDocument.reviewedById; named to avoid the implicit-relation guess).
   documentsReviewed              AppointmentDocument[]            @relation("DocumentReviewer")
   // Soft-delete audit — who tombstoned an appointment document.
   documentsDeleted               AppointmentDocument[]            @relation("DocumentDeleter")
-  // #366 — publish-time redistribution-consent attestations made by consultants.
+  // Publish-time redistribution-consent attestations made by experts.
   recordingsUploaded             Recording[]                      @relation("RecordingUploadedBy")
   multipartUploads               MultipartUpload[]                @relation("MultipartUploadUploader")
   // #366 — replay purchases this user made.
@@ -234,11 +234,11 @@ model OnboardingDraft {
   ///     Zod-validated big-bang transaction into fully-normalized tables;
   ///     this row is a convenience cache deleted on completion.
   ///   * The real tables CANNOT be reused as draft storage. Achievement and
-  ///     AvailabilityWindowWeekly both require a consultantProfileId, and no
-  ///     consultant profile exists until processOnboardingData creates one at
+  ///     AvailabilityWindowWeekly both require an expertProfileId, and no
+  ///     expert profile exists until processOnboardingData creates one at
   ///     the very end of the wizard. Drafting into them would mean either
   ///     creating a half-built profile hours before the user commits to being
-  ///     a consultant, or duplicating each table with a nullable FK — which
+  ///     an expert, or duplicating each table with a nullable FK — which
   ///     is the mirror below, not reuse.
   ///   * A mirror would not buy stronger typing. Every mirrored column has to
   ///     be nullable, because a draft is by definition incomplete: the user
@@ -589,8 +589,8 @@ model SupportFinancialRecommendation {
   isApproved        Boolean?
   /// Marks the funded seat REFUNDED once the refund is sent (no session or recording access; group seats resell); never cancels the booking or its sessions.
   releasesSeat     Boolean     @default(false)
-  /// Subscription sessions this remedy removes from the plan when approved
-  /// (Subscription.sessionsRefunded); null = a money-only remedy.
+  /// Mentorship sessions this remedy removes from the plan when approved
+  /// (Mentorship.sessionsRefunded); null = a money-only remedy.
   sessionsRemoved Int?
   /// The voided sessions those are, when staff name them; at most `sessionsRemoved`.
   coveredOccurrenceIds String[] @default([]) @db.Uuid
@@ -747,18 +747,18 @@ enum SupportChatAccessEndReason {
 }
 
 // #appt-support — per-appointment private CSAT (1-5), distinct from the public
-// ConsultantReview. Gives webinar/class a feedback path they lack today and
+// ExpertReview. Gives webinar/class a feedback path they lack today and
 // feeds the org-level quality signal. One per (appointment, user).
 model AppointmentFeedback {
   id        String    @id @default(uuid(7)) @db.Uuid
   deletedAt DateTime? @db.Timestamptz(3)
 
   // #1554 — the held call being rated; NULL means the rating is about the
-  // whole appointment (a subscription or class as a purchase).
+  // whole appointment (a mentorship or class as a purchase).
   occurrence              AppointmentOccurrence? @relation(fields: [appointmentOccurrenceId], references: [id], onDelete: Cascade)
   appointmentOccurrenceId String? @db.Uuid
 
-  // #1550 — the consultant on the rated call (or the plan's, for a whole-
+  // The expert on the rated call (or the plan's, for a whole-
   // appointment rating), so the org rollup groups without a join.
   expertProfileId      String? @db.Uuid
   // Neither written nor read; a contract migration drops it once no deploy writes it.
@@ -776,7 +776,7 @@ model AppointmentFeedback {
   rating         Int           @db.SmallInt
   comment        String?       @db.Text
 
-  // Who is rating whom. The POST authorizes any participant, so a consultant's
+  // Who is rating whom. The POST authorizes any participant, so an expert's
   // rating of their OWN session must stay distinguishable from an attendee's;
   // aggregates filter on LEARNER.
   raterRole AppointmentFeedbackRole
@@ -788,7 +788,7 @@ model AppointmentFeedback {
   updatedAt DateTime? @db.Timestamptz(3)
 
   // #1300 — the rater's CLAIM of cause, and the staff-only adjudication that removes
-  // the row from every aggregate. Same taxonomy as ConsultantReview; the actor is on ModerationAction.
+  // the row from every aggregate. Same taxonomy as ExpertReview; the actor is on ModerationAction.
   ratingCause             RatingCause?
   excludedFromAggregateAt DateTime?          @db.Timestamptz(3)
   moderationActions       ModerationAction[]
@@ -804,7 +804,7 @@ model AppointmentFeedback {
   // The org aggregate filters raterRole before the date range, so
   // (organizationId, createdAt) is no longer a usable prefix for it.
   @@index([organizationId, raterRole, createdAt])
-  // #1550 — the org rollup groups attendee ratings by consultant.
+  // The org rollup groups attendee ratings by expert.
   @@index([organizationId, raterRole, expertProfileId])
 }
 
@@ -869,7 +869,7 @@ enum SupportPriority {
   URGENT
 }
 
-// Cancellation reasons for Consultations and Subscriptions
+// Cancellation reasons for Consultations and Mentorships
 
 // Issue types for support tickets (Swiggy-style categorization)
 
@@ -1120,7 +1120,7 @@ model Organization {
   verificationRejectedAt  DateTime? @db.Timestamptz(3)
 
   // Capabilities (replace OrganizationKind enum).
-  // An org can sponsor (pays for its members' sessions), host (hosts consultants
+  // An org can sponsor (pays for its members' sessions), host (hosts experts
   // who earn through the org), both (HYBRID), or neither (inert).
   canSponsor Boolean @default(true)
   canHost    Boolean @default(false)
@@ -1139,7 +1139,7 @@ model Organization {
   dataResidencyRegion DataRegion        @default(IN)
 
   // #771 D10 — tax / MSME / KYB carved into 1:1 satellites (mirrors
-  // ConsultantTaxInfo). Keeps the core Organization row focused on identity +
+  // ExpertTaxInfo). Keeps the core Organization row focused on identity +
   // capabilities and isolates encrypted PII. Read via the relation include
   // (`org.taxInfo?.gstin`, `org.msmeInfo?.msmeStatus`, `org.kybVerification?.kybVerifiedAt`).
   taxInfo         OrganizationTaxInfo?
@@ -1159,7 +1159,7 @@ model Organization {
   invoiceNumberPrefix String? @db.VarChar(6)
 
   // #768 lockdown #6 — branding fields carved out into OrgBrandingProfile.
-  // Optional 1:1 sibling pattern (mirrors ConsultantProfile and
+  // Optional 1:1 sibling pattern (mirrors ExpertProfile and
   // OrgWorkspaceProfile). Org-render code reads via the relation include.
   brandingProfile OrgBrandingProfile?
 
@@ -1399,9 +1399,9 @@ model OrgMembership {
   rateCardOverrideId String? @db.Uuid
   rateCardOverride   RateCard?       @relation("OrgMembershipRateCardOverride", fields: [rateCardOverrideId], references: [id], onUpdate: Cascade, onDelete: SetNull)
 
-  /// ADR 18 — org-declared exclusivity for internal consultants (pairs with
+  /// ADR 18 — org-declared exclusivity for internal experts (pairs with
   /// payoutRecipient=ORGANIZATION). ENFORCED at checkout (#982): while an ACTIVE
-  /// membership sets this flag, the consultant's independent (non-org-owned)
+  /// membership sets this flag, the expert's independent (non-org-owned)
   /// plans cannot be booked — see lib/payments/checkout/pricing.ts. The "hide" half (filtering those
   /// plans out of marketplace listings) remains future work per the ADR.
   isExclusive Boolean @default(false)
@@ -1491,8 +1491,8 @@ enum DataRegion {
 }
 
 enum PayoutRecipient {
-  SELF // Consultant receives their share directly (marketplace default)
-  ORGANIZATION // Internal/salaried consultant; org captures consultant's share
+  SELF // Expert receives their share directly (marketplace default)
+  ORGANIZATION // Internal/salaried expert; org captures expert's share
 }
 
 //////////////////////////////////////////////////// COMMERCIAL / SETTLEMENT ////////////////////////////////////////////////////
@@ -1502,7 +1502,7 @@ enum PayoutRecipient {
 // is most-likely-never (decision 2026-06-10) — deliberately absent.
 // Contract links the org to one or more Programs with negotiated terms.
 
-// #771 D10 — Organization tax identity (1:1 satellite; mirrors ConsultantTaxInfo).
+// Organization tax identity (1:1 satellite; mirrors ExpertTaxInfo).
 model OrganizationTaxInfo {
   organizationId  String          @id @db.Uuid
   organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1811,7 +1811,7 @@ model LicensedSeatConfig {
   /// Per-assignment cap, counted in *engagements* — one engagement is one
   /// calendar occurrence (one Appointment row), regardless of duration.
   /// A 4-hour CONSULTATION = 1 engagement; a 12-call MENTORSHIP burns
-  /// 12 over the cycle (one per consultant allocation); an 8-day CLASS
+  /// 12 over the cycle (one per expert allocation); an 8-day CLASS
   /// burns 8 at enrolment. Per-engagement *price* is governed by
   /// `priceCapPerEngagementPaise` below — this field controls *quantity*.
   /// `null` means unlimited — used for LICENSE-funded contracts where
@@ -1925,10 +1925,10 @@ model BookingUtilization {
   ///   - CONSULTATION/WEBINAR: at checkout, always 1 (one Appointment).
   ///   - CLASS: at checkout, equal to the count of distinct Appointments
   ///     the learner is being enrolled in (slots are pre-allocated by
-  ///     the consultant; all appointments are known at enrolment time).
-  ///   - MENTORSHIP: at slot-allocation time, 1 per consultant
+  ///     the expert; all appointments are known at enrolment time).
+  ///   - MENTORSHIP: at slot-allocation time, 1 per expert
   ///     allocation — see createAppointments in lib/booking/allocation/commit. The
-  ///     subscription checkout itself does NOT write a utilization row.
+  ///     mentorship checkout itself does NOT write a utilization row.
   /// Reversal is the negative of this value via reverseBookingUtilization.
   engagementsConsumed Int               @default(1)
   priceAtBookingPaise BigInt
@@ -1943,8 +1943,8 @@ model BookingUtilization {
 
   /// PR-1e (G3): tracks which Appointment IDs have already been counted
   /// against this utilization. MENTORSHIP lazy-debit calls
-  /// `recordBookingUtilization` once per consultant allocation; if a
-  /// consultant deletes a slot and re-allocates the same appointment, the
+  /// `recordBookingUtilization` once per expert allocation; if a
+  /// expert deletes a slot and re-allocates the same appointment, the
   /// helper computes `newDelta = (incoming - alreadyTracked).length` so
   /// re-counting is impossible. Empty array = pre-PR-1e rows or non-
   /// MENTORSHIP bookings (which always pass appointmentIds at first
@@ -1962,9 +1962,9 @@ model BookingUtilization {
   @@index([programAssignmentId, createdAt])
 }
 
-/// ADR 18 — optional curated consultant panel for a Program. ENFORCED at
+/// ADR 18 — optional curated expert panel for a Program. ENFORCED at
 /// checkout (#971): a Program with zero rows keeps the sponsor network open;
-/// once rows exist, an org-sponsored booking's consultant must be listed or
+/// once rows exist, an org-sponsored booking's expert must be listed or
 /// the checkout is rejected under the distributed lock (see the ADR-18
 /// allowlist block in lib/payments/checkout/revalidate.ts).
 model ProgramExpertAllowlist {
@@ -2015,7 +2015,7 @@ enum OverageBehavior {
 //   either:        → REVERSED (booking refunded)
 
 // #726 — Plan visibility enum + marketplace leak guard. Org-owned plans
-// (ConsultationPlan / SubscriptionPlan / WebinarPlan / ClassPlan with
+// (ConsultationPlan / MentorshipPlan / WebinarPlan / ClassPlan with
 // `organizationId` set) need a way to opt out of public marketplace
 // discovery. Personal plans (no organizationId) default to PUBLIC and
 // are unaffected.
@@ -2161,7 +2161,7 @@ model OrganizationEarnings {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  // One row per (payment, organization, consultant, role, cycle): the NULLS NOT
+  // One row per (payment, organization, expert, role, cycle): the NULLS NOT
   // DISTINCT sidecar unique organization_earnings_split_key in prisma/sql;
   // no @@unique on that set here so Postgres doesn't carry a duplicate NULLS DISTINCT index.
   @@index([paymentId, organizationId])
@@ -2199,7 +2199,7 @@ model OrganizationPayout {
   // India statutory (fields final; cron + derivation stubbed in v1)
   tdsSectionApplied     String? // "194J" | "194O" | "194C"
   // #1354 — the rate and the FY the withholding was reckoned in, mirroring
-  // ConsultantPayout. The TDSRecord written at COMPLETED reads both, so
+  // ExpertPayout. The TDSRecord written at COMPLETED reads both, so
   // without them a re-derivation at completion time could pick a different
   // rate (rate cards are effective-dated) or file the row under the wrong FY
   // when a batch built in March settles in April.
@@ -2822,7 +2822,7 @@ enum OrgAuditCategory {
 
 // #778 elegance — the standalone OrganizationPlan catalog (+ its 4 typed config
 // children) was collapsed into the per-type plans. An org's catalog is now
-// simply its org-owned per-type plans (ConsultationPlan/SubscriptionPlan/
+// simply its org-owned per-type plans (ConsultationPlan/MentorshipPlan/
 // WebinarPlan/ClassPlan with organizationId set + visibility), which are the
 // rows that actually get booked — one representation instead of a parallel,
 // never-booked shape. See the per-type plan models below.
@@ -2878,7 +2878,7 @@ model LedgerAccount {
   // resolveAccountId() upserts dedupe per scope without the Postgres
   // nullable-unique gotcha (a unique index doesn't dedupe NULLs).
   id              String            @id
-  // Scope: platform-wide accounts leave both owners null; org / consultant
+  // Scope: platform-wide accounts leave both owners null; org / expert
   // sub-ledgers set the relevant owner. One account per (owner, kind).
   organizationId  String? @db.Uuid
   expertProfileId String? @db.Uuid
@@ -2899,15 +2899,15 @@ enum LedgerAccountKind {
   PLATFORM_GOODWILL // contra-revenue: refunds support gave as goodwill, less what later covered money owed
   REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
   DISCOUNT // contra-revenue: discount given to the buyer (#771 AF-3 booking posting)
-  EXPERT_PAYABLE // owed to a consultant
+  EXPERT_PAYABLE // owed to an expert
   ORG_PAYABLE // owed to a host org
   ORG_RECEIVABLE // an INVOICE-funded org owes us (accrued, cleared on invoice payment)
-  // A consultant owes us money we already disbursed to them and cannot pull
+  // An expert owes us money we already disbursed to them and cannot pull
   // back — a lost dispute or a chargeback on an already-PAID earning. Distinct
   // from ORG_RECEIVABLE on purpose: that one is an org's invoice receivable,
-  // and a consultant balance parked in an org-scoped kind misreports both the
+  // and an expert balance parked in an org-scoped kind misreports both the
   // org-receivables query and the chart of accounts. Always consultant-scoped.
-  EXPERT_RECEIVABLE // clawback owed BY a consultant (no inbound recovery path)
+  EXPERT_RECEIVABLE // clawback owed BY an expert (no inbound recovery path)
   TDS_PAYABLE // TDS withheld, owed to the government
   GST_PAYABLE // GST collected, owed to the government
   UNAPPLIED_RECEIPTS // a capture staged for auto-refund, owed back to the payer
@@ -3183,7 +3183,7 @@ model ExpertProfile {
   ratedClientsOneToOne    Int    @default(0) @ignore
   ratedEventsGroup        Int    @default(0) @ignore
 
-  // New fields for enhanced consultant profile
+  // New fields for enhanced expert profile
   headline                    String?                      @db.VarChar(120) // Professional headline, max 120 chars
   websiteUrl                  String?
   twitterUrl                  String?
@@ -3200,7 +3200,7 @@ model ExpertProfile {
   profileCompletionPercentage Int                          @default(0)
   isVerified                  Boolean                      @default(false)
   verificationStatus          ExpertVerificationStatus     @default(PENDING_VERIFICATION)
-  /// DISTINCT PEOPLE this consultant has delivered a session to — not sessions,
+  /// DISTINCT PEOPLE this expert has delivered a session to — not sessions,
   /// not bookings, not requests; see lib/profiles/mentees-helped.ts for the
   /// definition and the arms. Stored rather than counted at read time because
   /// three public surfaces project it and a browse card must not run five
@@ -3233,7 +3233,7 @@ model ExpertProfile {
 
   trials Trial[]
 
-  // ADR 18 — program curated panels this consultant is listed on (enforced at checkout, #971)
+  // ADR 18 — program curated panels this expert is listed on (enforced at checkout, #971)
   programAllowlists ProgramExpertAllowlist[]
 
   // Note: Professional background (workExperiences, certifications, education)
@@ -3265,7 +3265,7 @@ model ExpertProfile {
   customerRelationships ExpertCustomerRelationship[]
   feeWaivers            ExpertFeeWaiver[]
 
-  // Enterprise: optional org memberships. A consultant can belong to zero or
+  // Enterprise: optional org memberships. An expert can belong to zero or
   // more HOST/HYBRID orgs via typed OrgMembership rows.
   orgMemberships OrgMembership[] @relation("ExpertOrgMembership")
   isIndependent Boolean      @default(true)
@@ -3282,7 +3282,7 @@ model ExpertProfile {
   /// Checkout refuses a new client at it; CHECK >= 1 lives in prisma/sql.
   maxActivePlanClients Int?
 
-  // India statutory (compliance stubs read these; PAN lives encrypted on ConsultantTaxInfo)
+  // India statutory (compliance stubs read these; PAN lives encrypted on ExpertTaxInfo)
   msmeStatus                      MsmeStatus      @default(NONE)
   udyamNumber                     String?         @db.VarChar(19)
   writtenAgreementWithFamiliarise Boolean         @default(false)
@@ -3290,7 +3290,7 @@ model ExpertProfile {
   /// An administrator paused this expert's payouts: none is minted, approved or sent until it is cleared.
   payoutsPausedAt DateTime? @db.Timestamptz(3)
 
-  // #1778 — learners waiting on one of this consultant's held windows.
+  // Learners waiting on one of this expert's held windows.
   windowBackupInterests WindowBackupInterest[]
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -3306,7 +3306,7 @@ model ExpertProfile {
   @@index([publishedRatingGroup])
 }
 
-// #1703 D1 — placed after ConsultantProfile, the one model it serves.
+// Placed after ExpertProfile, the one model it serves.
 enum BookingMode {
   INSTANT
   REQUEST
@@ -3363,7 +3363,7 @@ model ExpertReview {
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   learnerProfileId   String @db.Uuid
 
-  // #705 — PROVENANCE, not subject. The review is about the consultant and
+  // PROVENANCE, not subject. The review is about the expert and
   // renders on their profile; this records which session prompted or last
   // updated it, which is what makes "verified booking" a fact rather than a
   // claim. SetNull, not Cascade: tombstoning an appointment must not silently
@@ -3380,11 +3380,11 @@ model ExpertReview {
   track ReviewTrack
 
   // #1300 — version of the LIVE text; 1 = never edited. Also the allocator for
-  // ConsultantReviewRevision.revisionNo: this row's lock serialises concurrent edits.
+  // ExpertReviewRevision.revisionNo: this row's lock serialises concurrent edits.
   revisionNo Int @default(1)
 
   // #1300 — when the review TEXT last changed; NULL = never edited. `updatedAt`
-  // cannot answer this, because a consultant's reply moves it too.
+  // cannot answer this, because an expert's reply moves it too.
   editedAt DateTime? @db.Timestamptz(3)
 
   // #1300 — the reviewer's CLAIM of cause, and the staff ADJUDICATION that removes the
@@ -3402,21 +3402,21 @@ model ExpertReview {
   // #1300 — reports naming this review; a real relation, not a bare string.
   moderationReports ModerationReport[]
 
-  // #705 — the consultant's right of reply. One reply per review, so columns
+  // The expert's right of reply. One reply per review, so columns
   // rather than a table: every read of a review already loads this row.
   // replyDeletedAt is separate from the review's own deletedAt so staff can
   // remove an abusive reply without erasing the consumer review beneath it.
   replyBody      String?      @db.Text
   repliedAt      DateTime?    @db.Timestamptz(3)
   replyDeletedAt DateTime?    @db.Timestamptz(3)
-  // #1562 — set with replyDeletedAt (sidecar CHECK): the consultant may write again after
+  // Set with replyDeletedAt (sidecar CHECK): the expert may write again after
   // their own withdrawal, never after a takedown. The staff actor is the ModerationAction row.
   replyRemovedBy ReviewActor?
 
   // Display choice only. Authenticity never depends on it: the review is welded
   // to a paid, attended session either way, which is what separates this from
   // the anonymous public reviews Google stepped away from. What it buys is
-  // candour — a consultee who wants to book this person again has an obvious
+  // candour — a learner who wants to book this person again has an obvious
   // reason to soften criticism that carries their name.
   isAnonymous Boolean @default(false)
 
@@ -3432,22 +3432,22 @@ model ExpertReview {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  // ONE review per consultee per consultant, ever — Practo's model. A reader
+  // ONE review per learner per expert, ever — Practo's model. A reader
   // wants one considered opinion of a person, not four near-identical ones from
   // the same client; the reviewer edits theirs as the relationship develops, and
   // `appointmentId` above records which session last prompted that.
   //
-  // #1549 — the unique is the sidecar `consultant_review_pair_track_event_key` on
+  // #1549 — the unique is the sidecar `expert_review_pair_track_event_key` on
   // (…, track, ratingUnitId) NULLS NOT DISTINCT; never declare that tuple here (Prisma would clobber it).
   @@index([expertProfileId, learnerProfileId])
   // Serves the score recompute's per-consultant scan. No longer a groupBy: per-row
   // decay weights cannot be expressed as a Prisma aggregate.
   @@index([expertProfileId, deletedAt, ratingUnitId])
   @@index([appointmentId])
-  // #696 — explore "trending" sort orders ConsultantProfile by
+  // Explore "trending" sort orders ExpertProfile by
   // reviews._count; without this the per-profile aggregate seq-scans the
   // whole review table. Also serves the FK join + rating>=4 social-proof reads.
-  // (The @@unique above already prefixes consultantProfileId, so no separate
+  // (The @@unique above already prefixes expertProfileId, so no separate
   // single-column index is needed for it.)
   @@index([learnerProfileId])
 }
@@ -3467,7 +3467,7 @@ enum ReviewActor {
 }
 
 /// #1300 — one append-only row per SUPERSEDED version of a review's text. The live
-/// text stays on ConsultantReview, so a never-edited review has zero rows here and
+/// text stays on ExpertReview, so a never-edited review has zero rows here and
 /// the "Edited" disclosure is an existence check. See docs/reviews/03-edit-trail-and-disclosure.md.
 model ExpertReviewRevision {
   id String @id @default(uuid(7)) @db.Uuid
@@ -3476,7 +3476,7 @@ model ExpertReviewRevision {
   review   ExpertReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
   reviewId String @db.Uuid
 
-  /// The version this snapshot WAS, allocated from ConsultantReview.revisionNo in the same transaction.
+  /// The version this snapshot WAS, allocated from ExpertReview.revisionNo in the same transaction.
   revisionNo Int
 
   /// The superseded values. `rating` is not nullable — a review always had one; erasure clears the text only.
@@ -3487,7 +3487,7 @@ model ExpertReviewRevision {
   supersededAt DateTime @default(now()) @db.Timestamptz(3)
 
   /// STORED, not derived: `repliedAt` is mutable. Moderation context only — every edit
-  /// is marked regardless, or a reply would become the consultant's switch.
+  /// is marked regardless, or a reply would become the expert's switch.
   afterPublicReply Boolean @default(false)
 
   /// No editor column: only the author edits (#1562), and no `createdAt`: `supersededAt` is the insert time.
@@ -3567,7 +3567,7 @@ model AdminProfile {
 /// Created inside POST /api/organizations when a user creates their first
 /// org, and surfaced to the UI via user.orgWorkspaceProfileId. The
 /// "Personal Dashboard" link in the org sidebar resolves here first
-/// (priority order: orgWorkspace > consultant > consultee), so an org-owner
+/// (priority order: orgWorkspace > expert > learner), so an org-owner
 /// no longer gets routed into the consumer LearnerProfile surface by
 /// default.
 model OrgWorkspaceProfile {
@@ -3690,7 +3690,7 @@ model WorkExperience {
   isCurrent     Boolean   @default(false)
   description   String?   @db.Text
 
-  // Consolidated to User level (was ConsultantProfile)
+  // Consolidated to User level (was ExpertProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String @db.Uuid
 
@@ -3716,7 +3716,7 @@ model Certification {
   fileMimeType     String?
   fileSize         Int?
 
-  // Consolidated to User level (was ConsultantProfile)
+  // Consolidated to User level (was ExpertProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String @db.Uuid
 
@@ -3738,7 +3738,7 @@ model Education {
   activities        String?
   description       String? @db.Text
 
-  // Consolidated to User level (was ConsultantProfile/LearnerProfile)
+  // Consolidated to User level (was ExpertProfile/LearnerProfile)
   user   User   @relation(fields: [userId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   userId String @db.Uuid
 
@@ -3778,17 +3778,17 @@ enum AchievementType {
 
 //////////////////////////////////////////////////// AVAILABILITY WINDOWS ////////////////////////////////////////////////////
 
-// #1554 — the hours a consultant offers; never booked directly. Weekly rows keep
+// The hours an expert offers; never booked directly. Weekly rows keep
 // weekday + minutes-since-midnight with a frozen offset (#503); custom rows are concrete.
 //
 // Neither model carries a `deletedAt` tombstone. Every removal path HARD-deletes
 // (the per-row DELETE routes, the profile soft-delete sweep in
-// app/api/user/consultants/[id], the onboarding re-save, and the availability
+// app/api/user/experts/[id], the onboarding re-save, and the availability
 // coalescers in utils/scheduling-engine/mergeAdjacentWeeklyRows.ts), so a
 // tombstone could only ever be set on rows nothing reads. `lib/profiles/profile-completion.ts`
 // used to filter `deletedAt: null` on these two `_count`s, which made it look
-// maintained; the filter was the only reader and it is gone. A consultant
-// tombstone belongs on `ConsultantProfile.deletedAt`, which IS written, and one
+// maintained; the filter was the only reader and it is gone. An expert
+// tombstone belongs on `ExpertProfile.deletedAt`, which IS written, and one
 // row there already covers "this profile is gone" for every window it owned.
 model AvailabilityWindowWeekly {
   id                String     @id @default(uuid(7)) @db.Uuid
@@ -3825,7 +3825,7 @@ model AvailabilityWindowCustom {
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
-  // CA-1 — availability-window range scans by consultant (#676).
+  // Availability-window range scans by expert.
   @@index([expertProfileId, startsAt, endsAt])
 }
 
@@ -3845,10 +3845,10 @@ model ConsultationPlan {
 
   // #1134 P1-6 — 1:1 recording was structurally impossible: isAppointmentOwner
   // and isRecordingEnabledForAppointment only understood webinar and class, so
-  // a consultation or subscription always 403'd on start and reported
+  // a consultation or mentorship always 403'd on start and reported
   // recordingEnabled:false. Mirrors WebinarPlan/ClassPlan exactly, and defaults
   // OFF — a 1:1 is the most sensitive session type on the platform, so
-  // recording it stays an explicit per-plan opt-in by the consultant.
+  // recording it stays an explicit per-plan opt-in by the expert.
   recordingEnabled Boolean   @default(false)
   language         String    @default("English")
   level            PlanLevel @default(BEGINNER)
@@ -4007,10 +4007,10 @@ model MentorshipPlan {
 
   // #1134 P1-6 — 1:1 recording was structurally impossible: isAppointmentOwner
   // and isRecordingEnabledForAppointment only understood webinar and class, so
-  // a consultation or subscription always 403'd on start and reported
+  // a consultation or mentorship always 403'd on start and reported
   // recordingEnabled:false. Mirrors WebinarPlan/ClassPlan exactly, and defaults
   // OFF — a 1:1 is the most sensitive session type on the platform, so
-  // recording it stays an explicit per-plan opt-in by the consultant.
+  // recording it stays an explicit per-plan opt-in by the expert.
   recordingEnabled       Boolean          @default(false)
   // #1011 — was `callsPerWeek`. Renamed to match ClassPlan so both recurring
   // plan types name the same quantity the same way before the schema freeze.
@@ -4069,7 +4069,7 @@ model MentorshipPlan {
   @@index([expertProfileId])
 }
 
-// #1527 Q4 — the sale state of a 1:1 or subscription plan. Webinars and classes
+// The sale state of a 1:1 or mentorship plan. Webinars and classes
 // keep their drafts on Webinar.status / Class.status instead.
 enum OfferingPlanStatus {
   DRAFT
@@ -4080,17 +4080,17 @@ model Mentorship {
   id                       String    @id @default(uuid(7)) @db.Uuid
   schedulingPeriodStartsAt DateTime  @db.Timestamptz(3)
   /// First-cycle end at purchase (exclusive); informational. Never read for
-  /// expiry or the live cycle: use subscriptionPlanEnd() and
-  /// subscriptionEntitlement().cycle.
+  /// expiry or the live cycle: use mentorshipPlanEnd() and
+  /// mentorshipEntitlement().cycle.
   schedulingPeriodEndsAt   DateTime  @db.Timestamptz(3)
   /// Fixed plan end (exclusive): start + durationInWeeks × 7 zone-days, or +
-  /// durationInMonths (month-end clamped), on the consultant's calendar.
+  /// durationInMonths (month-end clamped), on the expert's calendar.
   /// Null rows derive it from the start.
   planEndsAt               DateTime? @db.Timestamptz(3)
-  // #1076 — stamped from the owning consultant's user.timezone at creation, so
-  // the per-day/week caps bucket on the consultant's days. Pinned at creation
+  // Stamped from the owning expert's user.timezone at creation, so
+  // the per-day/week caps bucket on the expert's days. Pinned at creation
   // rather than followed live: moving it would shift an existing booking's day
-  // boundaries. The default only applies where the consultant has no zone.
+  // boundaries. The default only applies where the expert has no zone.
   schedulingTimezone       String    @default("Asia/Kolkata") @db.VarChar(64)
 
   status             AppointmentStatus   @default(PENDING)
@@ -4121,7 +4121,7 @@ model Mentorship {
   /// check-constraints banner.
   sessionsTotal Int?
 
-  /// Sessions the consultee returned to the plan; each moved the plan end
+  /// Sessions the learner returned to the plan; each moved the plan end
   /// 7 days later. CHECK 0..2 lives in prisma/sql.
   sessionsReturned Int @default(0)
 
@@ -4167,7 +4167,7 @@ model Mentorship {
 enum AppointmentStatus {
   PENDING
   APPROVED
-  APPROVED_PENDING_PAYMENT // Approved by consultant but awaiting payment
+  APPROVED_PENDING_PAYMENT // Approved by expert but awaiting payment
   COMPLETED
   REJECTED
   CANCELLED
@@ -4175,12 +4175,12 @@ enum AppointmentStatus {
 
 }
 
-// Trials: the free or paid first call that precedes a subscription
+// Trials: the free or paid first call that precedes a mentorship
 
 model Trial {
   id     String      @id @default(uuid(7)) @db.Uuid
   status TrialStatus // Written at request: SCHEDULED (free) or AWAITING_PAYMENT (paid)
-  notes  String?     @db.Text // Consultee's questions/goals
+  notes  String?     @db.Text // Learner's questions/goals
 
   learnerProfile     LearnerProfile @relation(fields: [learnerProfileId], references: [id])
   learnerProfileId   String @db.Uuid
@@ -4195,7 +4195,7 @@ model Trial {
   /// it. Null = read the plan (rows created before the column).
   agreedPricePaise BigInt?
 
-  // The held call, once the consultant has picked a time.
+  // The held call, once the expert has picked a time.
   appointment   Appointment? @relation(fields: [appointmentId], references: [id])
   appointmentId String?      @unique @db.Uuid
 
@@ -4214,7 +4214,7 @@ model Trial {
   // Enterprise (arch-4) — optional org tag. Set when the trial booker
   // is a LEARNER of an active org, so analytics can answer "how many
   // trials did Wipro's members take, and how many converted?". The org
-  // pays nothing either way (a paid trial charges the consultee), so
+  // pays nothing either way (a paid trial charges the learner), so
   // this is pure *attribution*, not sponsorship. Full BookingUtilization
   // integration (sub-trial-pool consumption / org-sponsored trials) is
   // deferred to Programs v2.
@@ -4246,7 +4246,7 @@ model Trial {
   @@index([organizationId])
   // Expiry job scans for overdue unpaid trials.
   @@index([status, paymentDueAt])
-  // Requests inbox filters by consultant + status + orders by requestedAt.
+  // Requests inbox filters by expert + status + orders by requestedAt.
   // The 3-col covers the 2-col prefix, so only one is kept.
   @@index([expertProfileId, status, requestedAt])
 }
@@ -4255,7 +4255,7 @@ enum TrialStatus {
   AWAITING_PAYMENT // A paid trial holding its picked time until paid or its pay window ends
   SCHEDULED // A free trial at request, or a paid one once captured
   COMPLETED // Trial call held
-  CONVERTED // Consultee subscribed after trial
+  CONVERTED // Learner subscribed after trial
   CANCELLED // Cancelled by either party or lapsed unpaid
 }
 
@@ -4278,7 +4278,7 @@ model WebinarPlan {
   waitlistEnabled                 Boolean   @default(true)
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                     Int?
-  recordingEnabled                Boolean   @default(false) // Allow consultant to record sessions
+  recordingEnabled                Boolean   @default(false) // Allow expert to record sessions
   // An ended session of a run with no playable recording catches up from the same session of another run.
   shareRecordingsWithAllAttendees Boolean   @default(false)
   durationInHours                 Float     @default(1) // Duration in hours
@@ -4296,7 +4296,7 @@ model WebinarPlan {
   slug                            String?   @unique
 
   // Nullable by design: org-curated catalog plans may have no single owning
-  // consultant (the org is the owner), unlike ConsultationPlan/SubscriptionPlan
+  // expert (the org is the owner), unlike ConsultationPlan/MentorshipPlan
   // which always name exactly one expert.
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
   expertProfileId String? @db.Uuid
@@ -4415,9 +4415,9 @@ model ClassPlan {
   waitlistEnabled              Boolean          @default(true)
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                  Int?
-  recordingEnabled             Boolean          @default(false) // Allow consultant to record sessions
+  recordingEnabled             Boolean          @default(false) // Allow expert to record sessions
   durationInMonths             Int              @default(1) // Duration in months
-  // #1011 — was `meetingsPerWeek`. See SubscriptionPlan.sessionsPerWeek.
+  // Was `meetingsPerWeek`. See MentorshipPlan.sessionsPerWeek.
   sessionsPerWeek              Int              @default(1)
   sessionDurationInHours       Float            @default(1.0) // Duration of each session in hours
   totalSessions                Int              @default(4) // sessionsPerWeek × durationInMonths × 4
@@ -4442,7 +4442,7 @@ model ClassPlan {
   slug                         String?          @unique
 
   // Nullable by design: org-curated catalog plans may have no single owning
-  // consultant. See the mirror comment on WebinarPlan.
+  // expert. See the mirror comment on WebinarPlan.
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
   expertProfileId String? @db.Uuid
 
@@ -4488,13 +4488,13 @@ model ClassPlan {
 // feedbackSummary. Asymmetry is intentional; do not "fix" it with columns.
 model Class {
   id                       String      @id @default(uuid(7)) @db.Uuid
-  // Nullable while a Subscription's window is required: class draft authoring
+  // Nullable while a Mentorship's window is required: class draft authoring
   // allows saving a plan run with no start date yet (the editor gates publish,
   // not draft, on one). Deliberate asymmetry — do not "fix" it to NOT NULL.
   schedulingPeriodStartsAt DateTime?   @db.Timestamptz(3)
   schedulingPeriodEndsAt   DateTime?   @db.Timestamptz(3)
-  // #1076 — stamped from the host consultant's user.timezone at creation. See
-  // Subscription.schedulingTimezone for why it is pinned, not followed.
+  // Stamped from the host expert's user.timezone at creation. See
+  // Mentorship.schedulingTimezone for why it is pinned, not followed.
   schedulingTimezone       String      @default("Asia/Kolkata") @db.VarChar(64)
   status                   ScheduledEventStatus @default(SCHEDULED)
 
@@ -4543,7 +4543,7 @@ model ClassContent {
   contentUrl    String?
   order         Int
   hoursAllotted Float
-  // The "Week 1" / "Phase 2" / "Sprint 1" chip. Free text because consultants
+  // The "Week 1" / "Phase 2" / "Sprint 1" chip. Free text because experts
   // group by weeks, modules and phases interchangeably; items sharing a label
   // render under one heading while `order` still drives sequence.
   sectionLabel  String?
@@ -4558,7 +4558,7 @@ model ClassContent {
   @@index([classPlanId, order])
 }
 
-// Session-by-session curriculum for subscriptions (similar to ClassContent)
+// Session-by-session curriculum for mentorships (similar to ClassContent)
 
 model MentorshipContent {
   id            String   @id @default(uuid(7)) @db.Uuid
@@ -4803,7 +4803,7 @@ model Appointment {
   consultation   Consultation? @relation(fields: [consultationId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   consultationId String?       @unique @db.Uuid
 
-  // #1554 — one Appointment per purchase: a subscription or class is one
+  // One Appointment per purchase: a mentorship or class is one
   // wrapper with N occurrences, so its link is unique like the other three.
   mentorship   Mentorship? @relation(fields: [mentorshipId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   mentorshipId String?     @unique @db.Uuid
@@ -4896,12 +4896,12 @@ model AppointmentParticipant {
   appointmentId String @db.Uuid
 
   /// Restrict, not Cascade. A seat row is the record that a person held a place
-  /// on someone's event and that the consultant delivered it — the same class of
+  /// on someone's event and that the expert delivered it — the same class of
   /// record as the Payment beside it, which has been SetNull since #781 §B with
   /// the comment "a soft-deleted Payment must not take the participation record
   /// with it". Cascade on `user` contradicted that on the same model, so deleting
   /// a user erased both the funding fact AND the fact of participation at once,
-  /// and left the appointment, its occurrences and the consultant's earnings
+  /// and left the appointment, its occurrences and the expert's earnings
   /// pointing at a delivery nobody can account for. This is the same reasoning
   /// #1877 already applied to `Payment.user` and `Payment.appointment`.
   ///
@@ -5102,9 +5102,9 @@ enum CancellationPolicyStatus {
 ///
 /// Reschedule used to carry LESS information than the original booking: the API
 /// accepted only which slots to RELEASE, so a request landed back in the
-/// consultant's queue with no stated preference and they re-allocated
+/// expert's queue with no stated preference and they re-allocated
 /// unilaterally. Worse, the released rows keep their original `startsAt`, so
-/// "use the requested times" re-confirmed exactly what the consultee asked to
+/// "use the requested times" re-confirmed exactly what the learner asked to
 /// move away from.
 model RescheduleRequest {
   id               String    @id @default(uuid(7)) @db.Uuid
@@ -5120,8 +5120,8 @@ model RescheduleRequest {
 
   /// Load-bearing, not descriptive: only a LEARNER proposal may auto-confirm.
   /// Publishing availability is standing consent to be booked inside it, so
-  /// confirming there asks nothing new of the consultant. The reverse does not
-  /// hold — a consultee being free at a time is not consent to be moved to it.
+  /// confirming there asks nothing new of the expert. The reverse does not
+  /// hold — a learner being free at a time is not consent to be moved to it.
   initiatorRole RescheduleInitiatorRole
   initiatedBy   User                    @relation("RescheduleInitiator", fields: [initiatedById], references: [id], onDelete: Cascade)
   initiatedById String @db.Uuid
@@ -5135,7 +5135,7 @@ model RescheduleRequest {
   releasedOccurrenceIds String[] @db.Uuid
 
   /// 1 = the opening proposal, 2 = the single permitted counter. There is no
-  /// round 3; an unresolved counter falls back to consultant allocation.
+  /// round 3; an unresolved counter falls back to expert allocation.
   round Int @default(1)
 
   /// min(now + 72h, first released occurrence − 24h). A proposal on a call three
@@ -5157,7 +5157,7 @@ model RescheduleRequest {
   resolvedAt     DateTime? @db.Timestamptz(3)
   resolvedBy     User?     @relation("RescheduleResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
   resolvedById   String? @db.Uuid
-  /// The answering party's reply. `reason` runs consultee -> consultant; this
+  /// The answering party's reply. `reason` runs learner -> expert; this
   /// is the return leg, and it is the difference between "your sessions moved"
   /// and "moved to Thursdays, I have blocked Tuesdays from September".
   resolutionNote String?
@@ -5172,7 +5172,7 @@ model RescheduleRequest {
   /// "weekday mornings" is expressible and each half scores on its own.
   ///
   /// These SCORE candidates in the allocator, they never filter them: preferring
-  /// mornings against a consultant with no morning availability must cost a
+  /// mornings against an expert with no morning availability must cost a
   /// less-liked time, not the whole allocation. NULL means no preference and
   /// scores neutrally. Evaluated in the event's schedulingTimezone (ADR B9) —
   /// "morning" is the customer's morning, not the server's.
@@ -5185,7 +5185,7 @@ model RescheduleRequest {
   // liveness marker — it is claimed while the request is open and NULLed the
   // moment it resolves, and every reader of "is there a live proposal for this
   // appointment" is that column. A tombstone would duplicate it. #1319 added the
-  // column and no path wrote it; `lib/data/consultant-needs-you.ts` filtered
+  // column and no path wrote it; `lib/data/expert-needs-you.ts` filtered
   // `deletedAt: null` on it, which was a tautology.
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
@@ -5252,7 +5252,7 @@ enum ReschedulePreferredDays {
 }
 
 enum RescheduleRequestStatus {
-  /// Landed in the consultant's published availability and was free for both
+  /// Landed in the expert's published availability and was free for both
   /// parties, so it confirmed with no approval step.
   AUTO_ACCEPTED
   PENDING_REVIEW
@@ -5264,7 +5264,7 @@ enum RescheduleRequestStatus {
   /// no longer wants it. Collapsing the two would make the audit trail unable
   /// to say who ended it.
   WITHDRAWN
-  /// Lapsed unanswered; the request falls back to consultant allocation.
+  /// Lapsed unanswered; the request falls back to expert allocation.
   EXPIRED
   // `COUNTERED` was removed. It was the round-2 counter-offer: specified in the
   // enum, present in RESCHEDULE_ALLOWED_FROM, the `round` column and a
@@ -5305,7 +5305,7 @@ model AppointmentDocument {
   // Upload role - who uploaded this document
   uploadedByRole DocumentUploadRole @default(LEARNER)
 
-  // Response document linking - for consultant responses to consultee submissions
+  // Response document linking - for expert responses to learner submissions
   responseToDocumentId String? @db.Uuid
   responseToDocument   AppointmentDocument?  @relation("DocumentResponse", fields: [responseToDocumentId], references: [id], onUpdate: Cascade, onDelete: SetNull)
   responseDocuments    AppointmentDocument[] @relation("DocumentResponse")
@@ -5330,7 +5330,7 @@ model AppointmentDocument {
 
   // Soft delete — rows are tombstoned first (hidden from lists/review); the
   // nightly cleanup job removes the storage object after a grace window and
-  // then hard-deletes the row. Only PENDING consultee uploads are deletable.
+  // then hard-deletes the row. Only PENDING learner uploads are deletable.
   deletedAt   DateTime? @db.Timestamptz(3)
   deletedById String? @db.Uuid
   deletedBy   User?     @relation("DocumentDeleter", fields: [deletedById], references: [id], onDelete: SetNull)
@@ -5482,12 +5482,12 @@ model AppointmentOccurrence {
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   appointmentId String @db.Uuid
 
-  /// #440 / #2010 — denormalized host consultant for the DB-level single-active-
+  /// denormalized host expert for the DB-level single-active-
   /// session overlap guard across all 5 offering types (Consultation,
-  /// Subscription, Webinar, Class, Trial). The exclusion constraint (btree_gist
-  /// on (consultantProfileId, tstzrange(startsAt, endsAt)) WHERE NOT isTentative
+  /// Mentorship, Webinar, Class, Trial). The exclusion constraint (btree_gist
+  /// on (expertProfileId, tstzrange(startsAt, endsAt)) WHERE NOT isTentative
   /// AND deletedAt IS NULL AND completionStatus NOT IN ('CANCELLED', 'RESCHEDULED'))
-  /// and CHECK constraint (occurrence_confirmed_requires_consultant_chk) live in
+  /// and CHECK constraint (occurrence_confirmed_requires_expert_chk) live in
   /// prisma/sql/check-constraints.sql; a violation surfaces as Postgres 23P01 → 409.
   expertProfileId String? @db.Uuid
 
@@ -5576,6 +5576,8 @@ model Meeting {
   isRecording        Boolean   @default(false)
   recordingStartedAt DateTime? @db.Timestamptz(3)
   recordingStartedBy String? // userId who started recording
+  /// When a 1:1 learner first said no to a session whose recording had started: that recording is discarded, and no later answer clears this.
+  recordingDiscardDecidedAt DateTime? @db.Timestamptz(3)
 
   // Session lifecycle
   endedAt     DateTime? @db.Timestamptz(3) // When session actually ended
@@ -5648,7 +5650,7 @@ enum MeetingEndReason {
 
 /// #1134 P1-7 — per-session recording consent.
 ///
-/// Before this, a consultee learned a session was being recorded from a passive
+/// Before this, a learner learned a session was being recorded from a passive
 /// `REC hh:mm` pill that appeared AFTER recording had already started. No
 /// pre-join notice, no way to refuse, and no record that anyone had been told —
 /// on a platform whose 1:1 sessions are career and health consultations.
@@ -5726,7 +5728,7 @@ model MeetingPresence {
 // A standalone file sale with lifetime access; never an appointment or plan.
 model DigitalProduct {
   id                 String                 @id @default(uuid(7)) @db.Uuid
-  // Exactly one owner: a consultant or an organisation (digital_product_single_owner).
+  // Exactly one owner: an expert or an organisation (digital_product_single_owner).
   expertProfile      ExpertProfile?         @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
   expertProfileId    String? @db.Uuid
   organization       Organization?          @relation("DigitalProductByOrg", fields: [organizationId], references: [id], onDelete: SetNull)
@@ -6589,13 +6591,13 @@ enum EarningStatus {
   /// the payout reaches COMPLETED with a UTR. Excluded from batch-eligibility.
   BATCHED
   PAID // Cash actually disbursed (payout COMPLETED + UTR)
-  REFUNDED // Refunded to consultee
+  REFUNDED // Refunded to learner
   /// Earnings accrued from a PENDING_VERIFICATION INVOICE-funded org
   /// before the org has been verified or paid its first invoice. The
   /// `release-pending-trust-earnings` cron flips these to PENDING (and
   /// thence READY) once the org transitions to ACTIVE OR pays an
   /// invoice. Without this state, an unverified org could accumulate
-  /// real consultant earnings and ghost — see #687 invoice-fraud.
+  /// real expert earnings and ghost, which is invoice fraud.
   PENDING_TRUST
 }
 
@@ -6618,7 +6620,7 @@ model ExpertEarnings {
   // Revenue breakdown (paise)
   grossAmountPaise    BigInt // Total sale price (paise)
   platformFeePaise    BigInt // Platform cut (20%)
-  expertSharePaise    BigInt // Consultant cut (80%)
+  expertSharePaise    BigInt // Expert cut (80%)
   refundedSharePaise  BigInt @default(0) // Cumulative refunded amount in paise
 
   // Collaborator support
@@ -6627,7 +6629,7 @@ model ExpertEarnings {
   // Float percentage. Derived display field; the authoritative cut is the paise.
   shareBps Int         @default(10000)
 
-  /// #1766 — 0-based earnings tranche of a subscription; NULL for every other row.
+  /// 0-based earnings tranche of a mentorship; NULL for every other row.
   cycleOrdinal Int?
 
   // Status tracking
@@ -6654,8 +6656,8 @@ model ExpertEarnings {
   payout            ExpertPayout? @relation(fields: [payoutId], references: [id])
   reversals         ExpertEarningsReversal[]
 
-  // One row per (payment, consultant, role, cycle): the NULLS NOT DISTINCT
-  // sidecar unique consultant_earnings_occurrence_key in prisma/sql, not here.
+  // One row per (payment, expert, role, cycle): the NULLS NOT DISTINCT
+  // sidecar unique expert_earnings_occurrence_key in prisma/sql, not here.
   @@index([expertProfileId, status])
   @@index([status, holdUntilAt])
   @@index([payoutId])
@@ -6736,7 +6738,7 @@ enum EarningsHoldReason {
   SUPPORT_CASE // a support case froze the payment's unpaid earnings
 }
 
-/// Payouts to individual consultants (1099-style). The parallel
+/// Payouts to individual experts (1099-style). The parallel
 /// OrganizationPayout serves HOST/HYBRID orgs receiving the org-share
 /// portion of a 3-way split. Renamed from `Payout` in the v0 lockdown
 /// (#768 Lockdown #8) to make the split explicit.
@@ -6772,15 +6774,15 @@ model ExpertPayout {
   /// the operator's bind and every retry compare against it, never the account row as it reads now.
   sentFundAccountId     String?
   // 194-O threshold: the FY whose catch-up this payout took (one per expert per FY,
-  // `consultant_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
+  // `expert_payout_one_tds_catch_up_per_fy`), TDS carried to later payouts (+) or
   // collected from earlier ones (−), and excess TDS credited back in cash.
   tdsCatchUpFy          String?
   tdsCarryPaise         BigInt    @default(0)
   tdsCreditPaise        BigInt    @default(0)
 
   // MSME 43B(h) settlement deadline; mirrors OrganizationPayout. #776 — the
-  // consultant is the supplier here, so the deadline derives from the
-  // consultant's own msmeStatus/writtenAgreement, not the buyer org's.
+  // expert is the supplier here, so the deadline derives from the
+  // expert's own msmeStatus/writtenAgreement, not the buyer org's.
   mustPayByAt DateTime? @db.Timestamptz(3)
 
   // Processing
@@ -6805,7 +6807,7 @@ model ExpertPayout {
   // W1a — clawback counterpart of OrganizationPayout.clawbackAmountPaise.
   // Raised when an earning already PAID here is later reversed (a refund or a
   // lost dispute). The amount is booked to EXPERT_RECEIVABLE and netted
-  // from the consultant's next payouts (clawback-recovery.ts). Amount is NET
+  // from the expert's next payouts (clawback-recovery.ts). Amount is NET
   // of TDS: the transfer was net, `recordTdsReversal` owns the tax leg, and
   // clawing back gross would take back tax the platform never disbursed.
   clawbackAmountPaise BigInt    @default(0)
@@ -6981,14 +6983,14 @@ model ExpertTaxInfo {
   /// The name the expert states is on the PAN; verifying the PAN attests it as the payout reference name.
   panHolderName    String?
   isPanVerified      Boolean        @default(false)
-  gstin            String? @db.VarChar(15) // GSTIN for registered consultants
+  gstin            String? @db.VarChar(15) // GSTIN for registered experts
   isGstinVerified    Boolean        @default(false)
   country          String         @default("IN") @db.VarChar(2) // ISO 3166-1 alpha-2
   isIndianResident Boolean        @default(true)
   /// #1132 — limb 1 of the 194-O ₹5L exemption: only INDIVIDUAL/HUF get a
   /// threshold, everyone else is withheld from the first rupee. Nullable and
   /// read as ineligible when absent — under-withholding is our s.201 liability,
-  /// over-withholding the consultant reclaims at assessment.
+  /// over-withholding the expert reclaims at assessment.
   taxEntityType    TaxEntityType?
 
   expertProfile ExpertProfile @relation(fields: [expertProfileId], references: [id], onUpdate: Cascade, onDelete: Cascade)
@@ -7000,7 +7002,7 @@ model ExpertTaxInfo {
 
 model TDSRecord {
   id              String  @id @default(uuid(7)) @db.Uuid
-  // #1354 — the deductee is a consultant XOR a host organisation. Both are
+  // The deductee is an expert XOR a host organisation. Both are
   // nullable so one table carries both rails; `tds_record_deductee_xor` in
   // prisma/sql/check-constraints.sql is what makes "exactly one" structural.
   expertProfileId String? @db.Uuid
@@ -7009,11 +7011,11 @@ model TDSRecord {
   quarter         Int // 1=Apr-Jun, 2=Jul-Sep, 3=Oct-Dec, 4=Jan-Mar
 
   // Amounts in paise
-  cumulativeAmountCreditedPaise BigInt // FY cumulative of amounts credited/paid to consultant (sum of completed payouts)
+  cumulativeAmountCreditedPaise BigInt // FY cumulative of amounts credited/paid to expert (sum of completed payouts)
   tdsAmountPaise                BigInt // TDS amount deducted this record
   tdsRateBps               Int // #781 §C — bps at time of deduction
   // #776 — statutory section applied ("194O" | "194J" | "195" | …) for forensic
-  // audit + Form 26Q/27Q line classification. Consultant payouts are 194-O (ECO)
+  // audit + Form 26Q/27Q line classification. Expert payouts are 194-O (ECO)
   // post-consolidation; org payouts already stamp the section on OrganizationPayout.
   tdsSection               String?
 
@@ -7047,7 +7049,7 @@ model TDSRecord {
 
   /// Statutory withholding rows had NO unique constraint at all, so a retried
   /// payout, a replayed webhook, or a re-run reconciler could write a second
-  /// deduction for one disbursement — over-withholding from the consultant and
+  /// deduction for one disbursement — over-withholding from the expert and
   /// over-reporting to TRACES in Form 26Q, which is a correction filing to undo.
   /// Deduplication was app-side only, in tds-service.
   ///
@@ -7058,7 +7060,7 @@ model TDSRecord {
   /// transaction in recordTdsReversal.
   ///
   /// #1354 — the org rail gets its OWN unique rather than joining the
-  /// consultant one. A single key spanning both rails would be useless in
+  /// expert one. A single key spanning both rails would be useless in
   /// exactly the way that matters: Postgres treats NULLs as distinct, so
   /// `(NULL, "2026-27", 2, NULL, orgPayoutId, false)` never conflicts with
   /// itself and every org row would dedupe against nothing. Two keys, one per
@@ -7215,7 +7217,7 @@ enum CreditNoteDocType {
 // deferred.
 model TdsAdjustment {
   id              String         @id @default(uuid(7)) @db.Uuid
-  // #1354 — deductee is a consultant XOR a host organisation, mirroring
+  // Deductee is an expert XOR a host organisation, mirroring
   // TDSRecord. `tds_adjustment_deductee_xor` enforces the "exactly one".
   expertProfileId String? @db.Uuid
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id], onDelete: Restrict)
@@ -7583,7 +7585,7 @@ model ExpertFeeWaiver {
   reason            ExpertFeeWaiverReason
   sessionsRemaining Int
   expiresAt         DateTime                  @db.Timestamptz(3)
-  // Null exactly when reason is FOUNDING_EXPERT, at most one per consultant (sidecar CHECK + partial unique).
+  // Null exactly when reason is FOUNDING_EXPERT, at most one per expert (sidecar CHECK + partial unique).
   referralId        String? @db.Uuid
   referral          Referral?                 @relation(fields: [referralId], references: [id], onDelete: Restrict)
   createdAt         DateTime                  @default(now()) @db.Timestamptz(3)
@@ -7815,7 +7817,7 @@ enum BudgetPreference {
   FLEXIBLE // No specific preference
 }
 
-// #1554 — the SHAPES of work a consultant offers; not a scheduling unit.
+// The SHAPES of work an expert offers; not a scheduling unit.
 enum OfferingFormat {
   ONE_ON_ONE // 1:1 video/audio calls
   GROUP // Group events
@@ -7986,10 +7988,10 @@ model ExpertProfileVerification {
   // Staff review
   reviewedAt   DateTime? @db.Timestamptz(3)
   reviewedById String? @db.Uuid
-  reviewNotes  String?   @db.Text // Internal staff notes (not shown to consultant)
+  reviewNotes  String?   @db.Text // Internal staff notes (not shown to expert)
 
-  // Feedback to consultant (shown when rejected/needs revision)
-  rejectionReason String? @db.Text // Brief reason shown to consultant (e.g., "Documents unclear")
+  // Feedback to expert (shown when rejected/needs revision)
+  rejectionReason String? @db.Text // Brief reason shown to expert (e.g., "Documents unclear")
   feedbackDetails String? @db.Text // Detailed feedback (e.g., "12th certificate appears to be forged")
 
   // Day-7 reminder stamp for an unanswered NEEDS_INFO; the day-14 sweep closes it.
@@ -8027,7 +8029,7 @@ model ProfileVerificationDocument {
   // Document-specific review (for granular feedback)
   isValid       Boolean? // null = not reviewed, true = valid, false = invalid
   staffFeedback String? // Feedback on this specific document (e.g., "Certificate appears forged")
-  // Structured reason when staff mark a document invalid; drives the consultant's fix list.
+  // Structured reason when staff mark a document invalid; drives the expert's fix list.
   issue         VerificationDocumentIssue?
 
   // A row exists from upload; null until a submission links it (unlinked rows are swept).
@@ -8255,7 +8257,7 @@ model Announcement {
   @@index([startDate, endDate])
 }
 
-//////////////////////////////////////////////////// CONSULTANT VERIFICATION ////////////////////////////////////////////////////
+//////////////////////////////////////////////////// EXPERT VERIFICATION ////////////////////////////////////////////////////
 
 enum ExpertVerificationStatus {
   PENDING_VERIFICATION // Onboarding complete, awaiting review
@@ -8397,7 +8399,7 @@ enum IncidentRemedyKind {
   REFUND_NOW
   /// A free trial: the trial is cancelled, which frees the pair for a new request.
   TRIAL_REOFFER
-  /// A subscription session: back in the allowance, and the plan end moves 7 days.
+  /// A mentorship session: back in the allowance, and the plan end moves 7 days.
   MENTORSHIP_EXTEND
   /// A class session: the existing make-up or day-14 refund applies.
   CLASS_EXISTING
@@ -8850,6 +8852,10 @@ enum StreamRevocationKind {
   REFUND_ACCESS_REVOKE
   /// The appointment's open rooms block the user while their conduct removal stands and unblock it once overturned; planId is the appointment.
   CONDUCT_CALL_BLOCK
+  /// A recording that must stop; planId is the Meeting, userId whose no, voice or failed start owes it.
+  RECORDING_STOP
+  /// A recording start not confirmed yet, verified by the sweep if its request died; planId is the Meeting, userId who pressed Record.
+  RECORDING_START_CHECK
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,
@@ -8966,7 +8972,7 @@ enum OrgDataExportKind {
 //////////////////////////////////////////////////// V0 LOCKDOWN ADDITIONS (#768) ////////////////////////////////////////////////////
 
 /// #768 lockdown #6 — branding carve-out from Organization (was God-Model
-/// resident; mirrors ConsultantProfile + OrgWorkspaceProfile pattern).
+/// resident; mirrors ExpertProfile + OrgWorkspaceProfile pattern).
 /// 1:1 with Organization; row created lazily on first branding edit.
 model OrgBrandingProfile {
   organizationId String       @id @db.Uuid

@@ -1,19 +1,20 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockSocial = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const mockSocial = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   signIn: { social: (...a: unknown[]) => mockSocial(...a) },
 }));
 
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   __esModule: true,
   useToast: () => ({ toast: mockToast }),
 }));

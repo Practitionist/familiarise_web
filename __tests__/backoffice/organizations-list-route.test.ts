@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,18 @@
  * view reads the wallet freezes.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
 
-const mockOrg = { count: jest.fn(), findMany: jest.fn() };
-const mockEvents = { findMany: jest.fn() };
-jest.mock("../../lib/prisma", () => ({
+const mockOrg = vi.hoisted(() => ({ count: vi.fn(), findMany: vi.fn() }));
+const mockEvents = vi.hoisted(() => ({ findMany: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get organization() {
@@ -83,7 +84,7 @@ const whereOf = () => mockOrg.findMany.mock.calls[0][0].where;
 const contains = (value: string) => ({ contains: value, mode: "insensitive" });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockOrg.count.mockResolvedValue(1);
   mockOrg.findMany.mockResolvedValue([row()]);
   mockEvents.findMany.mockResolvedValue([]);

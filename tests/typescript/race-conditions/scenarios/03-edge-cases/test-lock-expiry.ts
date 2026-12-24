@@ -35,7 +35,7 @@ import {
 
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -52,24 +52,24 @@ async function runTest() {
     category: "03-edge-cases",
     concurrentUsers: 1, // Only User 2 actually attempts to book (after lock expiry)
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1, // User 2 succeeds after lock expires
     expectedConflicts: 0,
     expectedErrors: 0,
   };
 
   const slot = generateTestSlot(7, 10, 0);
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
   const user1 = generateUserId(1);
   const user2 = generateUserId(2);
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Consultant ID": expertId,
     "Lock TTL": "2000ms (short for testing)",
     "Expected Outcome": "User 1 holds lock until expiry, User 2 succeeds after",
   });
@@ -80,7 +80,7 @@ async function runTest() {
   try {
     // User 1: Acquire lock with short TTL and DON'T release it (simulating hung request)
     const lock1Start = Date.now();
-    const lock1 = await lockSlotBooking(consultantId, slot.start, thirtyAfter(slot.start), 2000); // 2s TTL
+    await lockSlotBooking(expertId, slot.start, thirtyAfter(slot.start), 2000); // 2s TTL
 
     // Simulate processing but DON'T unlock (testing auto-expiry)
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -104,7 +104,12 @@ async function runTest() {
     let lock2: ApprovalLock[] | null = null;
 
     try {
-      lock2 = await lockSlotBooking(consultantId, slot.start, thirtyAfter(slot.start), 15000);
+      lock2 = await lockSlotBooking(
+        expertId,
+        slot.start,
+        thirtyAfter(slot.start),
+        15000,
+      );
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       results.push({

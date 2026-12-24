@@ -222,7 +222,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.ORG_EXPERT_REMOVED,
     name: "Removed from org",
-    description: "The consultant whose EXPERT membership was removed.",
+    description: "The expert whose EXPERT membership was removed.",
     category: "ORG_MEMBERSHIP",
     inApp: {
       subject: "Membership ended",

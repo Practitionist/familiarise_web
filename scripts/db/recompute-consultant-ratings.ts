@@ -1,7 +1,7 @@
 /**
- * #1300 — recompute every consultant's rating aggregates.
+ * recompute every expert's rating aggregates.
  *
- * Not a backfill migration: it calls the same `recomputeConsultantRating` every
+ * Not a backfill migration: it calls the same `recomputeExpertRating` every
  * review mutation calls, is idempotent, touches no DDL, and nothing in the schema
  * depends on it having run. Until it runs after a push the new score columns are
  * NULL, which renders as "suppressed". docs/reviews/02-single-review-score.md
@@ -11,12 +11,12 @@
  *        `npm run db:recompute-ratings -- --dry-run`  report what would change
  */
 import prisma from "../../lib/prisma";
-import { recomputeAllConsultantRatings } from "../../lib/reviews-recompute";
+import { recomputeAllExpertRatings } from "../../lib/reviews-recompute";
 
 async function main(): Promise<void> {
   const dryRun = process.argv.includes("--dry-run");
   const { wouldChange, recomputed, ...result } =
-    await recomputeAllConsultantRatings({ dryRun });
+    await recomputeAllExpertRatings({ dryRun });
 
   console.log(
     JSON.stringify({

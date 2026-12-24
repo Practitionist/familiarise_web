@@ -2,13 +2,14 @@
  * A case opened from a booking offers a refund on the payment it is about: the booking's one payment
  * on a 1:1, and on a class or webinar only the payment of the person the case is about.
  */
+import { expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readCaseResolution } from "../../../lib/support/case-actions";
 import { readCaseWorkspace } from "../../../lib/support/case-workspace";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -30,10 +31,10 @@ const paid = { status: "SUCCEEDED", expiresAt: null } as const;
 
 it("names the plan payment of a case opened on a mentorship, as its session refund does", async () => {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

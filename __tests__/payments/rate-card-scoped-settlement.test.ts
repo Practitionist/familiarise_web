@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,6 +17,15 @@
  * earnings rows.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 const EXPERT = "consultant-expert";
 const ORG = "org-host";
 const OTHER_ORG = "org-someone-else";
@@ -47,66 +56,78 @@ const FOREIGN_CONTRACT_CARD = {
 interface Captured {
   [k: string]: unknown;
 }
-const capturedConsultantEarnings: Captured[] = [];
-const capturedOrgEarnings: Captured[] = [];
+const capturedExpertEarnings: Captured[] = vi.hoisted(() => []);
+const capturedOrgEarnings: Captured[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../lib/feature-flags"),
+vi.mock("../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
+    "../../lib/feature-flags",
+  )),
   ENABLE_HOST_ORGS: true,
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  ...jest.requireActual("../../lib/payments/ledger/post"),
-  postLedgerTxn: jest
+vi.mock("../../lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/ledger/post")>(
+    "../../lib/payments/ledger/post",
+  )),
+  postLedgerTxn: vi
     .fn()
     .mockResolvedValue({ transactionId: "ltxn-stub", created: true }),
 }));
 
-jest.mock("../../lib/prisma", () => {
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
+vi.mock("../../lib/prisma", async () => {
   const mockTx = {
     ledgerAccount: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    supportCase: { findMany: jest.fn(async () => []) },
-    ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
+    supportCase: { findMany: vi.fn(async () => []) },
+    ledgerTransaction: { findUnique: vi.fn().mockResolvedValue(null) },
     expertEarnings: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi
         .fn()
         .mockImplementation(async ({ data }: { data: Captured }) => {
-          capturedConsultantEarnings.push(data);
+          capturedExpertEarnings.push(data);
           return { id: "earn-1", ...data };
         }),
     },
-    ...jest.requireActual("../fixtures/no-member-overage").noMemberOverage(),
-    expertProfile: { update: jest.fn().mockResolvedValue({}) },
+    ...(
+      await vi.importActual<typeof import("../fixtures/no-member-overage")>(
+        "../fixtures/no-member-overage",
+      )
+    ).noMemberOverage(),
+    expertProfile: { update: vi.fn().mockResolvedValue({}) },
     organization: {
-      findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
+      findUnique: vi.fn().mockResolvedValue({ status: "ACTIVE" }),
     },
-    organizationInvoice: { count: jest.fn().mockResolvedValue(1) },
+    organizationInvoice: { count: vi.fn().mockResolvedValue(1) },
     organizationEarnings: {
-      create: jest
+      create: vi
         .fn()
         .mockImplementation(async ({ data }: { data: Captured }) => {
           capturedOrgEarnings.push(data);
           return { id: "org-earn-1", ...data };
         }),
     },
-    orgMembership: { findFirst: jest.fn() },
-    webinarPlan: { findUnique: jest.fn() },
+    orgMembership: { findFirst: vi.fn() },
+    webinarPlan: { findUnique: vi.fn() },
     classPlan: {
-      findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
+      findUnique: vi.fn().mockResolvedValue({ organizationId: null }),
     },
-    bookingUtilization: { findUnique: jest.fn().mockResolvedValue(null) },
-    rateCard: { findFirst: jest.fn() },
+    bookingUtilization: { findUnique: vi.fn().mockResolvedValue(null) },
+    rateCard: { findFirst: vi.fn() },
   };
   return {
     __esModule: true,
     default: {
-      $transaction: jest
+      $transaction: vi
         .fn()
         .mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
           fn(mockTx),
@@ -116,7 +137,6 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-import prisma from "@/lib/prisma";
 import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-service";
 
 type CardWhere = {
@@ -126,16 +146,19 @@ type CardWhere = {
   planId?: string | null;
 };
 
-const tx = (
-  prisma as unknown as {
-    __mockTx: {
-      rateCard: { findFirst: jest.Mock };
-      bookingUtilization: { findUnique: jest.Mock };
-      orgMembership: { findFirst: jest.Mock };
-      webinarPlan: { findUnique: jest.Mock };
-    };
-  }
-).__mockTx;
+const tx = await vi.hoisted(async () => {
+  const { default: prisma } = await import("@/lib/prisma");
+  return (
+    prisma as unknown as {
+      __mockTx: {
+        rateCard: { findFirst: Mock };
+        bookingUtilization: { findUnique: Mock };
+        orgMembership: { findFirst: Mock };
+        webinarPlan: { findUnique: Mock };
+      };
+    }
+  ).__mockTx;
+});
 
 function payment() {
   return {
@@ -161,7 +184,7 @@ async function settle() {
 }
 
 beforeEach(() => {
-  capturedConsultantEarnings.length = 0;
+  capturedExpertEarnings.length = 0;
   capturedOrgEarnings.length = 0;
   delete process.env.RATE_CARD_SCOPED_RESOLUTION;
   tx.bookingUtilization.findUnique.mockResolvedValue(null);
@@ -203,7 +226,7 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       expertSharePaise: 70_000,
       orgSharePaise: 10_000,
     });
-    expect(capturedConsultantEarnings[0]).toMatchObject({
+    expect(capturedExpertEarnings[0]).toMatchObject({
       platformFeePaise: 20_000,
       expertSharePaise: 70_000,
     });
@@ -221,20 +244,20 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       expertSharePaise: 80_000,
       orgSharePaise: 10_000,
     });
-    expect(capturedConsultantEarnings[0]).toMatchObject({
+    expect(capturedExpertEarnings[0]).toMatchObject({
       platformFeePaise: 10_000,
       expertSharePaise: 80_000,
     });
     // The scoped tiers must not even be queried while the flag is off.
-    const wheres = tx.rateCard.findFirst.mock.calls.map(
-      ([args]: [{ where: CardWhere }]) => args.where,
-    );
+    const wheres = (
+      tx.rateCard.findFirst.mock.calls as [{ where: CardWhere }][]
+    ).map(([args]: [{ where: CardWhere }]) => args.where);
     expect(wheres.every((w: CardWhere) => w.planId === null)).toBe(true);
   });
 
   it("an ORGANIZATION-recipient snapshot carries bps that sum to 10000 (#1584 P1-EC01)", async () => {
-    // The org absorbs the consultant slice; the persisted bps used to keep
-    // the card's 10/80 split next to consultantSharePaise: 0.
+    // The org absorbs the expert slice; the persisted bps used to keep
+    // the card's 10/80 split next to expertSharePaise: 0.
     tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-1",
       rateCardOverrideId: null,
@@ -275,9 +298,9 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
 
     await settle();
 
-    const wheres = tx.rateCard.findFirst.mock.calls.map(
-      ([args]: [{ where: CardWhere }]) => args.where,
-    );
+    const wheres = (
+      tx.rateCard.findFirst.mock.calls as [{ where: CardWhere }][]
+    ).map(([args]: [{ where: CardWhere }]) => args.where);
     expect(wheres.some((w: CardWhere) => w.ownerContractId !== undefined)).toBe(
       false,
     );

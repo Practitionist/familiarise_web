@@ -1,12 +1,12 @@
 /**
- * #1675 / #1527 W2 — the ONE derivation the consultant Earnings page reads an
+ * the ONE derivation the expert Earnings page reads an
  * earning or a payout through: which of three buckets a row sits in
  * (Available, Pending, Paid out), the badge word, and the one line under it.
  * Before this module the page showed the machine's vocabulary (READY,
  * BATCHED, PENDING_TRUST) in five tiles and eight filter tabs, and hardcoded
  * the hold-date rule inline.
  *
- * Pure and Prisma-free (type-only imports), so the client page and a jest pin
+ * Pure and Prisma-free (type-only imports), so the client page and a unit pin
  * both run it. Nothing here decides legality — `earning-status.ts` owns the
  * transitions; this only names what the rows say.
  */
@@ -221,7 +221,7 @@ function pendingLine(availableOn: Date | null, now: Date): string {
     : "releasing shortly";
 }
 
-/** What an earning row says to the consultant who earned it. */
+/** What an earning row says to the expert who earned it. */
 export function deriveEarningPresentation(
   e: EarningRowInput,
   opts: DeriveEarningOptions,
@@ -318,7 +318,7 @@ const KNOWN_FAILURE_OUTPUTS = new Set([
 
 /**
  * A gateway failure string can embed provider ids (the reconcile note does), so
- * the consultant sees plain words, never the raw text. Idempotent, so the read
+ * the expert sees plain words, never the raw text. Idempotent, so the read
  * can sanitise before the payload leaves the server and the derivation can run
  * again on the client.
  */
@@ -333,7 +333,7 @@ export function sanitizePayoutFailure(reason: string | null): string {
  * account it went to is paused, and how payouts to it resume.
  */
 export const PAYOUT_ACCOUNT_PAUSED_NOTICE = {
-  CONSULTANT:
+  EXPERT:
     "the amount is back in your balance and payouts to that account are paused; check its details or choose another account, then contact support to resume",
   ORG: "the amount is back in your balance and payouts to that account are paused; confirm or correct the bank details on the Payouts page to resume",
 } as const;
@@ -412,7 +412,7 @@ export function withSubmittedFlag<
   return { ...rest, submitted: providerPayoutId !== null };
 }
 
-/** What a payout row says to the consultant it pays. */
+/** What a payout row says to the expert it pays. */
 export function derivePayoutPresentation(
   p: PayoutRowInput,
 ): PayoutPresentation {
@@ -567,7 +567,7 @@ export function nextClearDate(
   return soonest;
 }
 
-/** What the consultant will actually receive from a row: the share less what was refunded. */
+/** What the expert will actually receive from a row: the share less what was refunded. */
 const netShare = (e: EarningRowInput) =>
   e.expertSharePaise - (e.refundedSharePaise ?? 0);
 

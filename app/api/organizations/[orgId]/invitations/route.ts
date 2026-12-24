@@ -162,7 +162,7 @@ export async function POST(
   // mixed-case duplicate must not slip past the pre-check or the insert.
   const email = parsed.data.email.trim().toLowerCase();
 
-  // Persona EXPERT is only valid for orgs that host consultants. Sponsor-only
+  // Persona EXPERT is only valid for orgs that host experts. Sponsor-only
   // orgs have no payout account / RateCard / settlement path for an
   // expert's earnings, so it is refused even if a stale dashboard payload
   // smuggles it through. The typed code lets humanizeOrgError explain it.

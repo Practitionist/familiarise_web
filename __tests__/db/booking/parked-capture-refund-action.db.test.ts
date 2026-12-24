@@ -5,6 +5,9 @@
  * dashboard refund already made is netted first; a pending one refuses the click. A capture not in INR goes back
  * in its own currency and touches no rupee entry. Postgres refuses an over-refund.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { NextRequest } from "next/server";
@@ -33,43 +36,74 @@ import {
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
 
 /** The console user each request acts as. */
-const mockActor = { id: "", role: "ADMIN", signedInAt: new Date() };
+const mockActor = vi.hoisted(() => ({
+  id: "",
+  role: "ADMIN" as PlatformRole,
+  signedInAt: new Date(),
+}));
 /** Every refund the fake gateway holds, as its account listing returns them. */
-const mockListedRefunds = () => [...refundsAt.values()].flat();
+const mockListedRefunds = vi.hoisted(
+  () => () => [...refundsAt.values()].flat(),
+);
 
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("./harness-webhook").razorpayClientMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).razorpayClientMock()),
   listRazorpayRefundsCreatedBetween: async () => mockListedRefunds(),
 }));
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/auth-helpers", () => {
-  const { NextResponse } = jest.requireActual("next/server");
-  const { hasBackofficePermission } = jest.requireActual(
-    "../../../lib/auth/backoffice-permissions",
-  );
+vi.mock("../../../lib/auth-helpers", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
+    typeof import("../../../lib/auth/backoffice-permissions")
+  >("../../../lib/auth/backoffice-permissions");
   return {
-    ...jest.requireActual("../../../lib/auth-helpers"),
-    requireBackofficeSurface: async (surface: string) =>
+    ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+      "../../../lib/auth-helpers",
+    )),
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockActor.role, surface)
         ? {
             session: {
@@ -94,7 +128,7 @@ signWebhooksWithSuiteSecret();
 const seatedOn = closeUnpaidSeatOrdersAfterAll();
 
 /** The gateway's refunds of each payment, and every refund request it was sent. */
-const refundsAt = new Map<string, GatewayRefund[]>();
+const refundsAt = vi.hoisted(() => new Map<string, GatewayRefund[]>());
 const refundRequests: Array<{
   gatewayPaymentId: string;
   idempotencyKey: string | null;

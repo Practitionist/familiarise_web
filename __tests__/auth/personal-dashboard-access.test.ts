@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * it issues no database read of its own.
  */
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -35,20 +36,22 @@ function session(user: Record<string, unknown>) {
   mockGetSession.mockResolvedValue({ user: { id: "u1", ...user } });
 }
 
-beforeEach(() => mockGetSession.mockReset());
+beforeEach(() => {
+  mockGetSession.mockReset();
+});
 
 describe("requirePersonalProfileAccess", () => {
-  it("lets a learner open their own consultee profile", async () => {
+  it("lets a learner open their own learner profile", async () => {
     session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
-      requirePersonalProfileAccess("consultee", "ce1"),
+      requirePersonalProfileAccess("learner", "ce1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
   });
 
-  it("lets an expert open their own consultant profile", async () => {
-    session({ role: "CONSULTANT", expertProfileId: "ca1" });
+  it("lets an expert open their own expert profile", async () => {
+    session({ role: "EXPERT", expertProfileId: "ca1" });
     await expect(
-      requirePersonalProfileAccess("consultant", "ca1"),
+      requirePersonalProfileAccess("expert", "ca1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
   });
 
@@ -57,7 +60,7 @@ describe("requirePersonalProfileAccess", () => {
     async (role) => {
       session({ role });
       await expect(
-        requirePersonalProfileAccess("consultee", "someone-else"),
+        requirePersonalProfileAccess("learner", "someone-else"),
       ).resolves.toEqual({ userId: "u1", isInspecting: true });
     },
   );
@@ -65,35 +68,35 @@ describe("requirePersonalProfileAccess", () => {
   it("does not mark an operator opening their own profile as inspecting", async () => {
     session({ role: "ADMIN", learnerProfileId: "ce1" });
     await expect(
-      requirePersonalProfileAccess("consultee", "ce1"),
+      requirePersonalProfileAccess("learner", "ce1"),
     ).resolves.toEqual({ userId: "u1", isInspecting: false });
   });
 
   it("sends a non-owner back to the dashboard router", async () => {
     session({ role: "LEARNER", learnerProfileId: "ce1" });
     await expect(
-      requirePersonalProfileAccess("consultee", "ce2"),
+      requirePersonalProfileAccess("learner", "ce2"),
     ).rejects.toThrow("REDIRECT /dashboard");
   });
 
   it("does not accept the other profile kind's id as ownership", async () => {
-    session({ role: "CONSULTANT", expertProfileId: "ca1" });
+    session({ role: "EXPERT", expertProfileId: "ca1" });
     await expect(
-      requirePersonalProfileAccess("consultee", "ca1"),
+      requirePersonalProfileAccess("learner", "ca1"),
     ).rejects.toThrow("REDIRECT /dashboard");
   });
 
   it("sends a signed-out visitor to sign-in", async () => {
     mockGetSession.mockResolvedValue(null);
     await expect(
-      requirePersonalProfileAccess("consultee", "ce1"),
+      requirePersonalProfileAccess("learner", "ce1"),
     ).rejects.toThrow("REDIRECT /auth/signin");
   });
 
   it("refuses a banned session even for the owner", async () => {
     session({ role: "LEARNER", learnerProfileId: "ce1", banned: true });
     await expect(
-      requirePersonalProfileAccess("consultee", "ce1"),
+      requirePersonalProfileAccess("learner", "ce1"),
     ).rejects.toThrow("REDIRECT /auth/signin");
   });
 });

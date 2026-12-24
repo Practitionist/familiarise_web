@@ -6,7 +6,8 @@
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import {
@@ -229,7 +230,7 @@ describe("Novu workflow templates", () => {
       {
         planTitle: "Systems",
         dateTime: "6 Sep",
-        consultantName: "Asha",
+        expertName: "Asha",
         makeUpBy: "20 Sep",
       },
       "A class session was cancelled",

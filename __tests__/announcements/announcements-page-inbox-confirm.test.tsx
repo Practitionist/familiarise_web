@@ -1,11 +1,12 @@
+import { beforeAll, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/announcements",
   useSearchParams: () => new URLSearchParams(),
 }));
@@ -37,14 +38,16 @@ beforeAll(() => {
 });
 
 function mockFetch(audience: { eligible: number | null; cap: number }) {
-  globalThis.fetch = jest.fn(async (url: string) => ({
-    ok: true,
-    status: 200,
-    json: async () =>
-      url.endsWith("/audience")
-        ? { success: true, data: audience }
-        : { success: true, data: [] },
-  })) as unknown as typeof fetch;
+  globalThis.fetch = vi.fn(async function (url: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        url.endsWith("/audience")
+          ? { success: true, data: audience }
+          : { success: true, data: [] },
+    };
+  }) as unknown as typeof fetch;
 }
 
 async function openCreateAndTickInbox() {
@@ -90,7 +93,7 @@ it("never offers an earlier count for confirmation while it is recounted", async
   await screen.findByRole("checkbox", { name: /post to 5 eligible users/i });
 
   let finishRecount: (value: unknown) => void = () => {};
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     () =>
       new Promise((resolve) => {
         finishRecount = resolve;

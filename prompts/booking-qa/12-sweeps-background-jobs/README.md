@@ -9,8 +9,8 @@ Journey cases elsewhere already assert the main outcome of several sweeps (CO-36
 | File | Cases | What |
 | --- | --- | --- |
 | [01-holds-checkouts-pay-links.md](01-holds-checkouts-pay-links.md) | SW-01 – SW-08 | Preflight (has anyone run jobs on the dev database), abandoned checkout scope and re-run, what a released hold looks like, legacy 35-min rows, lapsed pay links once, pay-link reminder, tentative-slot cleanup, payment status reconcile |
-| [02-requests-reschedules-parked.md](02-requests-reschedules-parked.md) | SW-09 – SW-17 | 48-h request expiry edge, 30-day / 7-day backstops, paid plan never scheduled (nudges, 48-h refund), 30-day approved-unallocated edge, stale released subscription sessions, parked consultation deadlines, proposal expiry restore, waitlist and backup-interest lapse, plan-week nudges |
-| [03-trials-completion-no-shows.md](03-trials-completion-no-shows.md) | SW-18 – SW-24 | Unpaid trial lapse, a retired paid-trial case, completion at end + 1 h, consultant no-show, sessions parked for ops (72 h alert, 7-day escalation), reminders, class end refunds stamped |
+| [02-requests-reschedules-parked.md](02-requests-reschedules-parked.md) | SW-09 – SW-17 | 48-h request expiry edge, 30-day / 7-day backstops, paid plan never scheduled (nudges, 48-h refund), 30-day approved-unallocated edge, stale released mentorship sessions, parked consultation deadlines, proposal expiry restore, waitlist and backup-interest lapse, plan-week nudges |
+| [03-trials-completion-no-shows.md](03-trials-completion-no-shows.md) | SW-18 – SW-24 | Unpaid trial lapse, a retired paid-trial case, completion at end + 1 h, expert no-show, sessions parked for ops (72 h alert, 7-day escalation), reminders, class end refunds stamped |
 | [04-refunds-settlement-earnings.md](04-refunds-settlement-earnings.md) | SW-25 – SW-32 | Refund-owed retry and reconcile in order, host-cancelled class sessions after 14 days, voided sessions, plan end settlement, earnings release, missing earnings, stale tentative flags and double-booking detection, a partly scheduled plan is left for the expert to place |
 | [05-maintenance-and-ops.md](05-maintenance-and-ops.md) | SW-33 – SW-39 | DEGRADED gating, production-only run doors, overlapping runs, platform incidents, maintenance remediation, the day after a full sweep cycle, cleanup |
 
@@ -27,7 +27,7 @@ Journey cases elsewhere already assert the main outcome of several sweeps (CO-36
 | `reschedule-proposals` | `expire-reschedule-proposals` | 15 min | no | Lapse reschedule proposals nobody answered and restore the original time | SW-15 |
 | `expire-unpaid-trials` | same | 15 min | yes | Cancel paid trials whose pay window ended unpaid | SW-18 |
 | `auto-complete-appointments` | same | 30 min | yes | Move finished sessions to completed once Stream's record is read (six hours after the latest of the room end, the recorded end and the last join, and later if Stream lists a later session end; an occurrence with no `Meeting` row from end + 1 h, but a `Meeting` whose Stream call was never created still waits the six hours); stamps class-end refunds | SW-20, SW-22, SW-24 |
-| `detect-consultant-no-shows` | same | 30 min | yes | Propose a no-show on sessions the consultant never joined (120-min grace); the refund follows confirmation | SW-21 |
+| `detect-consultant-no-shows` | same | 30 min | yes | Propose a no-show on sessions the expert never joined (120-min grace); the refund follows confirmation | SW-21 |
 | `appointment-reminders` | `send-appointment-reminders` | 15 min | no | Send the 24-hour, 1-hour and 15-minute session reminders | SW-23 |
 | `retry-auto-refunds` | same | 15 min | yes | Re-drive auto-refunds the capture webhook could not complete (and every booking door's refund-owed marker) | SW-25 (detail MO-55…MO-58) |
 | `reconcile-refunds` | `reconcile-pending-refunds` | 15 min | yes | Sync pending refund status with Razorpay | SW-25 (detail MO-59) |
@@ -46,7 +46,7 @@ Journey cases elsewhere already assert the main outcome of several sweeps (CO-36
    - **Preview:** prepare the fixtures, check the case's predicate SQL, read the "before" surfaces and any read-time rule, and see the refusal. Nothing that happens after a job can be proven here.
    - **Local run by the owner:** mark the case **NEEDS-OWNER-RUN** with the slug, the precondition rows and the verification SQL. The owner starts `next dev` on the PR branch and calls `curl -X POST -H "Authorization: Bearer $CRON_SECRET" "http://localhost:3000/api/cleanup/<slug>?limit=50"`. This is the only route that proves the screens, bells and run record.
    - **Database tier:** `scripts/dev/db-tier-local.sh <log-file> <suite path>` runs a `__tests__/db/` suite on a disposable Postgres (it needs Docker). It proves the database rule on the suite's own rows. It does not read your fixtures and proves no screen.
-   - **Mocked suite:** `npx jest <suite path>` proves the job's logic against a mocked database, and nothing about real rows.
+   - **Mocked suite:** `npx vitest run <suite path>` proves the job's logic against a mocked database, and nothing about real rows.
 3. **Choose the local run's database with care.**
    - On a database built on the owner's own machine from the PR branch (`npm run db:schema-pr-local`, `docs/prisma/10-check-a-schema-pr-locally.md`), no other person's row can move. The fixtures must then be made in that database, through the local app.
    - With the usual `.env`, the run acts on `familiarise-dev` and processes **every** row that matches the job's predicate, not only QA fixtures (`limit` only caps the batch). The owner first runs the case's predicate SQL and goes ahead only if every match is a row they are content to have the job change. Otherwise the case stays NEEDS-OWNER-RUN.

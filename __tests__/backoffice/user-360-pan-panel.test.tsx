@@ -1,17 +1,22 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /**
  * The User 360 PAN panel shows the name the expert stated on their PAN, and its Verify and
  * Reject doors send the PAN ending, that name and the record's stamp as the reviewed values,
  * parsed by the route's schema.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { z } from "zod";
 
-const mockCallOpsDoor = jest.fn(async (_url: string, _body: unknown) => ({}));
-jest.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
+const mockCallOpsDoor = vi.hoisted(() =>
+  vi.fn(async function (_url: string, _body: unknown) {
+    return {};
+  }),
+);
+vi.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
   callOpsDoor: (url: string, body: unknown) => mockCallOpsDoor(url, body),
 }));
 
@@ -54,7 +59,7 @@ function pan(overrides: Partial<User360Pan> = {}): User360Pan {
 }
 
 function show(value: User360Pan, canDecide = true) {
-  const onDone = jest.fn();
+  const onDone = vi.fn();
   render(
     <ExpertPanSection
       userId={USER_ID}

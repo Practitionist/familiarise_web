@@ -1,4 +1,5 @@
 /** The history trigger frees only rows older than three years; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 

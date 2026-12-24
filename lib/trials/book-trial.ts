@@ -1,5 +1,5 @@
 /**
- * The buyer's trial pick (`POST /api/trials`): the consultee chooses a start
+ * The buyer's trial pick (`POST /api/trials`): the learner chooses a start
  * from the expert's open windows, and the time is written in the same
  * transaction as the trial. A free trial is confirmed at once (SCHEDULED, a
  * confirmed session); a paid one holds the time as a tentative session while
@@ -17,7 +17,7 @@ import type { Tx } from "@/lib/prisma";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { recordParticipants } from "@/lib/booking/participants";
 import { appendCreationHistory } from "@/lib/booking/transitions";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { blockingTrialWhere } from "@/lib/trials/eligibility";
 import { payWindowEnd } from "@/lib/payments/operations/approval-payment";
 import {
@@ -27,10 +27,10 @@ import {
   type TrialWindowRefusal,
 } from "@/lib/trials/slot-check";
 import {
-  lockConsulteeBooking,
+  lockLearnerBooking,
   lockSlotBatch,
   requestLockBudget,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotBooking,
   type LockRetryConfig,
   type SlotBatchEntry,
@@ -76,7 +76,7 @@ export const TRIAL_CREATED_INCLUDE = {
   },
   expertProfile: {
     select: {
-      ...consultantPublicScalars,
+      ...expertPublicScalars,
       user: { select: { id: true, name: true, email: true, image: true } },
     },
   },
@@ -89,8 +89,8 @@ export interface BookTrialArgs {
   mentorshipPlanId: string;
   notes?: string | null;
   organizationId: string | null;
-  consulteeUserId: string;
-  consultantUserId: string;
+  learnerUserId: string;
+  expertUserId: string;
   /** A priced trial holds its time until the capture confirms it. */
   paid: boolean;
   /** The plan's trial price the request was checked against, agreed on the row. */
@@ -101,10 +101,10 @@ export interface BookTrialArgs {
 }
 
 /** Writes the trial, its appointment and its session on the caller's transaction;
- *  the caller holds the consultee lock and the window's slot atoms. */
+ *  the caller holds the learner lock and the window's slot atoms. */
 export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
   const now = args.now ?? new Date();
-  // Counted under the caller's consultee lock, in the transaction that
+  // Counted under the caller's learner lock, in the transaction that
   // inserts, so two requests cannot both take the day's last trial.
   const requestedToday = await tx.trial.findMany({
     where: {
@@ -120,7 +120,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     throw new TrialDailyLimitError(new Date(oldest.getTime() + TRIAL_DAY_MS));
   }
 
-  // Re-read under the caller's consultee lock, so a rival request for the pair has committed.
+  // Re-read under the caller's learner lock, so a rival request for the pair has committed.
   const held = await tx.trial.findFirst({
     where: blockingTrialWhere({
       learnerProfileId: args.learnerProfileId,
@@ -132,15 +132,15 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 
   const refusal = await trialWindowRefusal(tx, {
     expertProfileId: args.expertProfileId,
-    consultantUserId: args.consultantUserId,
-    consulteeUserId: args.consulteeUserId,
+    expertUserId: args.expertUserId,
+    learnerUserId: args.learnerUserId,
     startsAt: args.startsAt,
     endsAt: args.endsAt,
     selfHoldAppointmentIds: [],
   });
   if (refusal) throw new TrialTimeRefusedError(refusal);
 
-  // consultantProfileId keeps a confirmed session inside the
+  // expertProfileId keeps a confirmed session inside the
   // occurrence_no_confirmed_overlap constraint; a paid hold is tentative, so
   // the slot atoms and the occupancy read above are what serialise it.
   const appointment = await tx.appointment.create({
@@ -163,8 +163,8 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
     tx,
     appointment.id,
     [
-      { userId: args.consulteeUserId, role: "LEARNER" },
-      { userId: args.consultantUserId, role: "EXPERT" },
+      { userId: args.learnerUserId, role: "LEARNER" },
+      { userId: args.expertUserId, role: "EXPERT" },
     ],
     {
       organizationId: args.organizationId,
@@ -194,7 +194,7 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 
   await appendCreationHistory(tx, "TRIAL", created.id, to, {
     appointmentId: appointment.id,
-    actorUserId: args.consulteeUserId,
+    actorUserId: args.learnerUserId,
     organizationId: args.organizationId,
     reason: "trial requested",
   });
@@ -204,20 +204,20 @@ export async function bookTrialInTx(tx: Tx, args: BookTrialArgs) {
 
 interface TrialPick {
   /** The learner: their own time is taken with the host's. */
-  consulteeUserId: string;
+  learnerUserId: string;
   expertProfileId: string;
-  buyerConsultantProfileId: string | null | undefined;
+  buyerExpertProfileId: string | null | undefined;
   startsAt: Date;
   endsAt: Date;
 }
 
 /** The window on the host's calendar and, for a buyer who is an expert too, on their own. */
 function trialPickEntries(pick: TrialPick): SlotBatchEntry[] {
-  return [pick.expertProfileId, pick.buyerConsultantProfileId]
+  return [pick.expertProfileId, pick.buyerExpertProfileId]
     .filter((id): id is string => !!id)
     .filter((id, i, all) => all.indexOf(id) === i)
-    .map((consultantProfileId) => ({
-      expertProfileId: consultantProfileId,
+    .map((expertProfileId) => ({
+      expertProfileId,
       startsAt: pick.startsAt,
       endsAt: pick.endsAt,
     }));
@@ -235,7 +235,7 @@ export async function lockTrialPickInTx(
 ): Promise<void> {
   await lockHostTimeInTx(tx, trialPickEntries(pick), refusal, [
     {
-      userId: pick.consulteeUserId,
+      userId: pick.learnerUserId,
       startsAt: pick.startsAt,
       endsAt: pick.endsAt,
     },
@@ -243,7 +243,7 @@ export async function lockTrialPickInTx(
 }
 
 /**
- * The consultee lock, then the slot atoms over the host's calendar and, for a
+ * The learner lock, then the slot atoms over the host's calendar and, for a
  * buyer who is an expert too, their own: checkout's global order (taken after
  * the expert's request-cap lock). Resolves to the release, which frees them in
  * reverse. Throws the lock module's typed errors; nothing is held on a throw.
@@ -255,8 +255,8 @@ export async function lockTrialPick(
   },
 ): Promise<() => Promise<void>> {
   const lockBudget = args.lockBudget ?? requestLockBudget();
-  const consulteeLock = await lockConsulteeBooking(
-    args.consulteeUserId,
+  const learnerLock = await lockLearnerBooking(
+    args.learnerUserId,
     undefined,
     lockBudget,
   );
@@ -264,11 +264,11 @@ export async function lockTrialPick(
   try {
     slots = await lockSlotBatch(trialPickEntries(args), undefined, lockBudget);
   } catch (error) {
-    await unlockConsulteeBooking(consulteeLock);
+    await unlockLearnerBooking(learnerLock);
     throw error;
   }
   return async () => {
     await unlockSlotBooking(slots);
-    await unlockConsulteeBooking(consulteeLock);
+    await unlockLearnerBooking(learnerLock);
   };
 }

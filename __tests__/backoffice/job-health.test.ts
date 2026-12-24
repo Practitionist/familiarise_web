@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * failing since its last finished run, or one past its freshness budget.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   humaniseJobName,
   isProblem,

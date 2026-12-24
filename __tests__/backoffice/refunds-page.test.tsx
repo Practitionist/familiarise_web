@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,18 +7,27 @@
  * the list alone for one who may only read, and the All list's columns.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSearch = new URLSearchParams();
-let mockSurfaces: "all" | string[] = "all";
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/admin/money/refunds",
   useSearchParams: () => mockSearch,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -29,13 +38,12 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
-  "../../components/dashboard/backoffice/money/RefundDoorDialog",
-  () => ({ RefundDoorDialog: () => null }),
-);
+vi.mock("../../components/dashboard/backoffice/money/RefundDoorDialog", () => ({
+  RefundDoorDialog: () => null,
+}));
 
 import { RefundsPage } from "../../components/dashboard/shared/RefundsPage";
 
@@ -76,7 +84,7 @@ const originalFetch = global.fetch;
 let requests: string[] = [];
 function serve(refunds: unknown[], needs: unknown[] = []) {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     requests.push(url);
     const body = url.includes("/needs-human")
@@ -260,7 +268,7 @@ describe("the All list", () => {
     expect(text).not.toMatch(/\bdoors?\b/i);
     expect(text).not.toContain("Stripe");
     expect(text).not.toContain("Gateway");
-    expect(text).not.toContain("Consultant");
+    expect(text).not.toContain("Expert");
   });
 });
 
