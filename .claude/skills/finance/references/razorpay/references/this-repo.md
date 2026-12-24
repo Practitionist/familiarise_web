@@ -71,7 +71,7 @@ Every Razorpay Order created by this app stamps `notes.type` so webhooks (`payme
 
 | `notes.type`                 | Success Handler                            | Failure Handler                       | Target Record                                         |
 | ---------------------------- | ------------------------------------------ | ------------------------------------- | ----------------------------------------------------- |
-| `"credit_purchase"`          | `handleOrgPaymentSuccess` → `confirmTopUp` | `handleOrgPaymentFailure`             | `WalletEntry` (`walletEntryOrderId`)                  |
+| `"credit_purchase"`          | `handleOrgPaymentSuccess` → `confirmTopUp` | `handleOrgPaymentFailure`             | `WalletTopUp` (`walletEntryOrderId`)                  |
 | `"invoice_payment"`          | `handleOrgPaymentSuccess`                  | `handleOrgPaymentFailure`             | `OrganizationInvoice` (`invoiceId`)                   |
 | `"overage_member"`           | `handleOverageMemberSuccess`               | `handleOverageMemberFailure`          | Member overage side-payment (`orderId`)               |
 | `"digital_product_purchase"` | `handleDigitalProductPurchaseSuccess`      | `handleDigitalProductPurchaseFailure` | `DigitalProductPurchase` (`gatewayOrderId`)           |

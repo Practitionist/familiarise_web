@@ -15,7 +15,12 @@ import { stageOrgOperationalEmail } from "../../lib/email/senders/money";
 import { attemptStaged } from "../../lib/email/send-to-recipients";
 import { EMAIL_BUDGET_MS } from "../../lib/email/config";
 import { attemptTrigger } from "../../lib/novu/outbox";
-import { adminStorage, removeObjects } from "../../lib/supabase-storage-core";
+import {
+  adminStorage,
+  ensureBucketExists,
+  removeObjects,
+} from "../../lib/supabase-storage-core";
+import { DATA_EXPORT_BUCKET } from "@/lib/storage/bucket-policies";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import type { OrgDataExportKind, Prisma } from "@prisma/client";
@@ -204,22 +209,17 @@ async function buildFullBundleFor(
 }
 
 async function uploadBundle(
-  bucket: string,
   storagePath: string,
   bundle: ExportBundle,
 ): Promise<number> {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !supabaseServiceKey) {
-    throw new Error("Data export storage is not configured");
-  }
-
   const json = JSON.stringify(bundle, null, 2);
   const sizeBytes = Buffer.byteLength(json, "utf8");
-  const { createClient } = await import("@supabase/supabase-js");
-  const supabase = createClient(supabaseUrl, supabaseServiceKey);
-  const { error: uploadErr } = await supabase.storage
-    .from(bucket)
+  // Creates a missing bucket as private, and refuses one it cannot make private.
+  if (!(await ensureBucketExists(DATA_EXPORT_BUCKET))) {
+    throw new Error("The data export bucket is unavailable");
+  }
+  const { error: uploadErr } = await adminStorage()
+    .from(DATA_EXPORT_BUCKET)
     .upload(storagePath, json, {
       contentType: "application/json",
       upsert: false,
@@ -312,7 +312,6 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
   const claimAt = new Date(
     Math.max(Date.now(), (priorStartedAt?.getTime() ?? 0) + 1),
   );
-  const bucket = process.env.SUPABASE_DATA_EXPORT_BUCKET ?? "org-exports";
   const storagePath = `${job.organizationId}/${job.id}/${claimAt.getTime()}.json`;
   const artifactExpiry = new Date(claimAt.getTime() + 7 * 24 * 60 * 60 * 1000);
   const claimed = await prisma.$transaction(async (tx) => {
@@ -329,7 +328,7 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
       data: {
         exportJobId: job.id,
         attemptStartedAt: claimAt,
-        bucket,
+        bucket: DATA_EXPORT_BUCKET,
         storagePath,
         expiresAt: artifactExpiry,
       },
@@ -350,7 +349,7 @@ async function processDataExportsUnlocked(): Promise<DataExportResult> {
       );
     }
     const bundle = await buildBundleFor(job.organizationId, job.kind);
-    const sizeBytes = await uploadBundle(bucket, storagePath, bundle);
+    const sizeBytes = await uploadBundle(storagePath, bundle);
     const completedAt = new Date();
     const expiresAt = new Date(completedAt.getTime() + 7 * 24 * 60 * 60 * 1000);
     const staged = await prisma.$transaction(async (tx) => {

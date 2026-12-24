@@ -50,11 +50,11 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 30-refunds-disputes
 
-[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md).
+[Overview](30-refunds-disputes/README.md), [refunds](30-refunds-disputes/01-refunds.md), [chargebacks](30-refunds-disputes/02-chargebacks.md), [service complaints](30-refunds-disputes/03-service-complaints-and-remedies.md), [released seats and owed refunds](30-refunds-disputes/04-released-seats-and-owed-refunds.md).
 
 ### 40-payouts
 
-[How payouts work](40-payouts/01-how-payouts-work.md), [earnings lifecycle](40-payouts/02-earnings-lifecycle.md), [expert payouts](40-payouts/03-expert-payouts.md), [RazorpayX](40-payouts/04-razorpayx.md), [organisation payouts and clawbacks](40-payouts/05-org-payouts-and-clawbacks.md), [TDS withholding](40-payouts/06-tds-withholding.md).
+[How payouts work](40-payouts/01-how-payouts-work.md), [earnings lifecycle](40-payouts/02-earnings-lifecycle.md), [expert payouts](40-payouts/03-expert-payouts.md), [RazorpayX](40-payouts/04-razorpayx.md), [organisation payouts and clawbacks](40-payouts/05-org-payouts-and-clawbacks.md), [TDS withholding](40-payouts/06-tds-withholding.md), [failed and lost payouts](40-payouts/07-failed-and-lost-payouts.md).
 
 ### 50-b2b
 

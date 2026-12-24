@@ -122,6 +122,7 @@ import {
   markBackupInterestBooked,
   registerBackupInterest,
   stageBackupInterestNotices,
+  stageNoticesForFreedWindows,
 } from "@/lib/booking/backup-interest";
 import {
   INTEREST_RENOTIFY_COOLDOWN_MS,
@@ -229,4 +230,28 @@ it("settled rows past retention are purged and the idle probe sees them", async 
   });
   expect(rows.map((r) => r.userId)).toEqual(["u-2"]);
   expect(await hasLapsedBackupInterest(db, now)).toBe(false);
+});
+
+it("a long series nobody waits on costs one read, and a waited window is still told", async () => {
+  rows.length = 0;
+  const reads = vi.spyOn(prisma.windowBackupInterest, "findMany");
+  const freed = Array.from({ length: 12 }, (_, i) => ({
+    startsAt: at(i * 2),
+    endsAt: at(i * 2 + 1),
+  }));
+  const free = () =>
+    stageNoticesForFreedWindows(
+      prisma as unknown as Parameters<typeof stageNoticesForFreedWindows>[0],
+      "cp-1",
+      freed,
+      [],
+      new Date(Date.UTC(2029, 11, 31)),
+    );
+  await free();
+  expect(reads).toHaveBeenCalledTimes(1);
+
+  await register("u-1", 4);
+  await free();
+  expect(rows[0].status).toBe("NOTIFIED");
+  reads.mockRestore();
 });

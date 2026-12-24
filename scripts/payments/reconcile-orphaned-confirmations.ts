@@ -41,6 +41,7 @@ import {
   DOUBLE_BOOKING_BLOCKED_NOTE,
   notSettledElsewhereWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
+import { agreedTrialPricePaise } from "@/lib/booking/sold-terms";
 import { postUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
@@ -307,6 +308,8 @@ const ORPHAN_PAYMENT_WINDOW_DAYS = 7;
 
 type OrphanPaymentRow = {
   id: string;
+  /** The list price, before GST. */
+  originalAmountPaise: number;
   paymentIntent: string;
   userId: string;
   createdAt: Date;
@@ -439,6 +442,7 @@ async function reconcileOrphanedPaymentsUnlocked(
     select: {
       id: true,
       amountPaise: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       userId: true,
       createdAt: true,
@@ -470,6 +474,7 @@ async function reconcileOrphanedPaymentsUnlocked(
     select: {
       id: true,
       amountPaise: true,
+      originalAmountPaise: true,
       paymentIntent: true,
       userId: true,
       createdAt: true,
@@ -567,11 +572,29 @@ async function healOneOrphan(
       occurrences: { some: { isTentative: true, ...liveOccurrenceWhere } },
       payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      trial: {
+        select: {
+          agreedPricePaise: true,
+          mentorshipPlan: { select: { trialPricePaise: true } },
+          learnerProfile: { select: { userId: true } },
+        },
+      },
+    },
     take: 2,
   });
   if (candidates.length === 1) {
-    const appointmentId = candidates[0].id;
+    const { id: appointmentId, trial } = candidates[0];
+    // Linking marks a trial paid, so only its learner's payment at its own price
+    // may. Any other stays unlinked until the escrow arm hands it to an operator.
+    if (
+      trial &&
+      (trial.learnerProfile.userId !== payment.userId ||
+        agreedTrialPricePaise(trial) !== payment.originalAmountPaise)
+    ) {
+      return;
+    }
     let refused = false;
     const won = await claimAndNotifyOnce({
       claim: () =>
