@@ -760,36 +760,17 @@ async function reportDiscoveryFindings(
       ...notHandedOver,
     });
   }
-  if (notHeld.length > 0) {
-    const ids = notHeld.map((entry) => entry.id);
-    const groups = Object.entries(NOT_HELD_GROUPS)
-      .map(([kind, label]) => ({
-        label,
-        ids: notHeld.filter((entry) => entry.kind === kind).map((e) => e.id),
-      }))
-      .filter((group) => group.ids.length > 0)
-      .map((group) => `${group.label}: ${group.ids.join(", ")}`);
-    const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times or was refused for its currency at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
-    await reportStandingFinding(
-      {
-        key: `${REFUND_DISCOVERY_JOB}:discovery-not-held`,
-        ids,
-        message,
-      },
-      live || notHeld.some((entry) => entry.kind === "failed")
-        ? () =>
-            reportSentryMessage(message, {
-              subsystem: "payments",
-              op: "refund-discovery.not-held",
-              level: "error",
-              tags: { provider: "razorpay" },
-              extra: { gatewayRefundIds: ids },
-              // The message lists ids, so grouping by text would open an issue per set.
-              fingerprint: ["refund-discovery", "not-held"],
-            })
-        : undefined,
-    );
-  }
+  await reportNotHeld(
+    "discovery-not-held",
+    notHeld.filter((entry) => entry.kind !== "failed"),
+    live,
+  );
+  // Its own key: an id already recorded as merely waiting must not silence its failure.
+  await reportNotHeld(
+    "discovery-not-held-failed",
+    notHeld.filter((entry) => entry.kind === "failed"),
+    true,
+  );
   if (stoppedShort && next.cutRuns >= CUT_RUNS_BEFORE_FINDING) {
     await reportStandingFinding({
       key: `${REFUND_DISCOVERY_JOB}:discovery-cut`,
@@ -797,4 +778,36 @@ async function reportDiscoveryFindings(
       message: `Refund discovery was cut by its ${stoppedShort.bound} bound on ${next.cutRuns} runs in a row; gateway refunds created after ${new Date((next.window?.to ?? 0) * 1000).toISOString()} are not read until the window ends`,
     });
   }
+}
+
+async function reportNotHeld(
+  key: string,
+  notHeld: NotHeld[],
+  toSentry: boolean,
+): Promise<void> {
+  if (notHeld.length === 0) return;
+  const ids = notHeld.map((entry) => entry.id);
+  const groups = Object.entries(NOT_HELD_GROUPS)
+    .map(([kind, label]) => ({
+      label,
+      ids: notHeld.filter((entry) => entry.kind === kind).map((e) => e.id),
+    }))
+    .filter((group) => group.ids.length > 0)
+    .map((group) => `${group.label}: ${group.ids.join(", ")}`);
+  const message = `Refund discovery: ${notHeld.length} gateway refund(s) are no longer retried and need an operator: one deferred or never handed over leaves 7 days after the gateway created it, one still pending after 30 days, one whose hand-over threw ${MAX_HANDOVER_FAILURES} times or was refused for its currency at once, and one met with no room left to remember it at once. ${groups.join(". ")}. Record each by hand`;
+  await reportStandingFinding(
+    { key: `${REFUND_DISCOVERY_JOB}:${key}`, ids, message },
+    toSentry
+      ? () =>
+          reportSentryMessage(message, {
+            subsystem: "payments",
+            op: "refund-discovery.not-held",
+            level: "error",
+            tags: { provider: "razorpay" },
+            extra: { gatewayRefundIds: ids },
+            // The message lists ids, so grouping by text would open an issue per set.
+            fingerprint: ["refund-discovery", "not-held"],
+          })
+      : undefined,
+  );
 }

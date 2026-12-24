@@ -311,6 +311,10 @@ describe("what reaches the refund webhook's handler", () => {
       expiring({ failures: 2 });
       await withKey("rzp_test_1");
       expect(sent()).toEqual(["refund-discovery.not-held"]);
+      // Its own key, so an id already recorded as waiting cannot silence it.
+      expect(mockStanding.mock.calls.map(([args]) => args.key)).toContain(
+        "reconcile-pending-refunds:discovery-not-held-failed",
+      );
     });
   });
 
@@ -1366,7 +1370,7 @@ describe("the window and its position", () => {
     expect(third).toMatchObject({ notHeld: 1 });
     expect(mockStanding).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        key: "reconcile-pending-refunds:discovery-not-held",
+        key: "reconcile-pending-refunds:discovery-not-held-failed",
         ids: ["rfnd_bad"],
         message: expect.stringContaining("Hand-over kept failing: rfnd_bad"),
       }),
