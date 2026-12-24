@@ -9,9 +9,9 @@ last-reviewed: 2026-12-24
 
 # Where background jobs could run
 
-Every scheduled job runs today from one Netlify clock, in Netlify functions in Singapore, against Postgres in Mumbai. This page says why that is the launch choice and what would reopen it; [the measurements page](07-job-runtime-measurements.md) holds the evidence. How jobs run today is on [ticker dispatch](02-cron-and-reconciliation-reference.md), [runs and leases](03-job-machinery-catalog.md), [worker recovery](04-worker-recovery.md) and [outboxes and owed work](05-outboxes-and-owed-work.md). Anything marked **(planned)** is not built.
+Every scheduled job runs from one Netlify clock in Singapore, against Postgres in Mumbai. This page says why, and what would reopen that choice; [the measurements page](07-job-runtime-measurements.md) holds the evidence. How jobs run today is on [ticker dispatch](02-cron-and-reconciliation-reference.md), [runs and leases](03-job-machinery-catalog.md), [worker recovery](04-worker-recovery.md) and [outboxes and owed work](05-outboxes-and-owed-work.md). Anything marked **(planned)** is not built.
 
-Four labels mark a claim: **MEASURED** (an experiment ran it), **DOCS** (a vendor page said so), **ESTIMATE** (arithmetic, no run) and **UNVERIFIED** (no primary source).
+Claims are labelled **MEASURED** (an experiment ran it), **DOCS** (a vendor page said so), **ESTIMATE** (arithmetic, no run) and **UNVERIFIED** (no primary source).
 
 ## 1. The decision
 
@@ -42,7 +42,7 @@ Launch on **option 4**: the Netlify ticker, plus Background Functions for jobs t
 
 Organisation invoicing was to stay off until dunning staged its notices with its claim; it now does (`stageOverdueNotices()`).
 
-**Example.** A recording-copy job that needs five minutes runs today as a Background Function. Nobody adds a queue vendor for it.
+**Example.** A five-minute recording copy runs today as a Background Function, with no queue vendor.
 
 **Look again when** any of these is observed:
 
@@ -50,11 +50,11 @@ Organisation invoicing was to stay off until dunning staged its notices with its
 - a job's backlog keeps ageing between ticks. The known ceiling is `transfer-recordings`: one recording for each 15-minute run, at most 96 attempts a day, with retries using the same places. Faster SQL does not raise it. Judge a worker pilot on arrival rate, copy time and size, retry rate, the oldest pending item against its source expiry, and the room to recover. A fresh, green run does not show that the backlog drains, here or in any sliced queue. A throughput and poison-row audit of each job is planned;
 - a flow gains three or more external steps that cannot be repeated and that an idempotency key cannot make safe, or many items must each wait hours or days ([the review of 13 November 2026](../infrastructure/08-jobs-runtime-and-cold-start-review.md)).
 
-See also [the database plan](../infrastructure/01-scale-path-research.md), [the database split](../deployment/db-split-plan.md) and [what reaches Sentry](../observability/01-ownership-sentry-betterstack.md). Vendor prices are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
+See [the database plan](../infrastructure/01-scale-path-research.md), [the database split](../deployment/db-split-plan.md) and [what reaches Sentry](../observability/01-ownership-sentry-betterstack.md). Vendor prices are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
 
 ## 2. Clock or engine
 
-A vendor can play two roles. A **clock** only wakes our endpoint. An **engine** also holds the retries, the steps and the state. Look for where the state lives.
+A **clock** only wakes our endpoint. An **engine** also holds the retries, the steps and the state. Look for where the state lives.
 
 ```mermaid
 flowchart LR
@@ -77,20 +77,20 @@ flowchart LR
 | An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows) | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai |
 | Netlify Background Functions                                                 | Long jobs get 15 minutes                         | In use for five jobs                                       |
 
-The one-scheduler rule bans a second clock beside the ticker, not a different one. An external clock would call one endpoint that runs whatever is due (planned). That endpoint cannot be a `_due` folder under `app/api/cleanup/`, because Next.js never routes a folder whose name starts with an underscore. Such a swap needs four things:
+The one-scheduler rule bans a second clock beside the ticker, not a different one. An external clock would call one endpoint that runs whatever is due (planned), which cannot be a `_due` folder under `app/api/cleanup/`, because Next.js never routes a folder whose name starts with an underscore. Such a swap needs four things:
 
 - the database guards stay, and exactly one scheduler runs;
 - the endpoint answers 200 even when a job failed, as the tick does now, because QStash retries any answer outside 2xx;
 - removing a schedule is checked afterwards: a removed Cloudflare cron kept firing for about 4 to 9 minutes;
 - an independent heartbeat watches it.
 
-An external clock that still calls Netlify saves no Netlify invocations.
+A clock calling Netlify saves no invocations.
 
 ### Why no hosted engine shortens the database path
 
 **Decided** 31 October 2026. **Enforced by** there being no engine SDK among the dependencies.
 
-Inngest, QStash and Upstash Workflow call a route that we host, so each statement still crosses from Singapore to Mumbai, and the host's time limit still applies to each call. Trigger.dev runs the code on its own machines, but its nearest region was Frankfurt, at 125 ms a trip. Only code that runs in Mumbai removes the cost.
+Inngest, QStash and Upstash Workflow call our own route, so statements still cross to Mumbai under the host's time limit. Trigger.dev runs code itself, but its nearest region was Frankfurt, at 125 ms a trip. Only code that runs in Mumbai removes the cost.
 
 | Considered                            | Why not                                                                                         |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -102,33 +102,33 @@ Inngest, QStash and Upstash Workflow call a route that we host, so each statemen
 
 ## 3. How the runtimes rank
 
-A reading of the evidence, not a decision. "With" counts latency; "Without" judges correctness, limits, operations and migration only.
+Our reading, not a decision. "Without" ignores latency and judges correctness, limits, operations and migration.
 
-| Runtime                                 | With | Without | What decides its place                                               |
-| --------------------------------------- | ---: | ------: | -------------------------------------------------------------------- |
-| Vercel Workflows in `bom1`              |    1 |       2 | Managed durable steps, but starting a run is outside our transaction |
-| Vercel Cron and functions in `bom1`     |    2 |       - | Today's design next to the data, on a Pro plan                       |
-| DBOS on a Mumbai machine (not measured) |    3 |       1 | Transactional enqueue and step recovery, but we run the server       |
-| pg-boss drained from `bom1`             |    4 |       5 | No duplicates, but each tick must call `supervise()`                 |
-| Cloudflare pinned to Mumbai             |    5 |       9 | 4 ms a trip, but only request handlers can be pinned                 |
-| Restate Cloud in Europe, calling `bom1` |    6 |       3 | Journaled steps, but a European hop on each call and no cron         |
-| Netlify ticker and Background Functions |    7 |       4 | Built already, but 62 to 64 ms a trip and the most job code          |
-| Upstash Workflow or QStash on Netlify   |    8 | 6 or 10 | Reliable delivery, cut at about 30 s                                 |
-| Inngest on Netlify                      |    9 |       8 | Good timers, which the vendor owns                                   |
-| Netlify Async Workloads                 |   10 |      11 | Native, but coarse timers and repeated steps                         |
-| Trigger.dev                             |   11 |       7 | No time cap, and no Asian region                                     |
+| Runtime                                 | With | Without | What decides its place                                                                                  |
+| --------------------------------------- | ---: | ------: | ------------------------------------------------------------------------------------------------------- |
+| Vercel Workflows in `bom1`              |    1 |       2 | Managed durable steps, but starting a run is outside our transaction                                    |
+| Vercel Cron and functions in `bom1`     |    2 |       - | Today's design next to the data, on a Pro plan                                                          |
+| DBOS on a Mumbai machine (not measured) |    3 |       1 | Transactional enqueue and step recovery, but we run the server                                          |
+| pg-boss drained from `bom1`             |    4 |       5 | No duplicates, but each tick must call `supervise()`                                                    |
+| Cloudflare pinned to Mumbai             |    5 |       9 | 4 ms a trip, but only request handlers can be pinned                                                    |
+| Restate Cloud in Europe, calling `bom1` |    6 |       3 | Journaled steps, open source and self-hostable, hence third without latency; a European hop and no cron |
+| Netlify ticker and Background Functions |    7 |       4 | Built already, but 62 to 64 ms a trip and the most job code                                             |
+| Upstash Workflow or QStash on Netlify   |    8 | 6 or 10 | Reliable delivery, cut at about 30 s                                                                    |
+| Inngest on Netlify                      |    9 |       8 | Good timers, which the vendor owns                                                                      |
+| Netlify Async Workloads                 |   10 |      11 | Native, but coarse timers and repeated steps                                                            |
+| Trigger.dev                             |   11 |       7 | No time cap, and no Asian region                                                                        |
 
 ## 4. Correctness when two copies overlap
 
-No runtime tested removes these three problems.
+No tested runtime removes these.
 
-| Problem                                                              | What we saw                                                                                  | What answers it                                                                                         |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Dual write:** we commit, then tell a second system to start        | A committed row with no message, and a workflow that ran for a rolled-back order             | The state is the queue ([outboxes](05-outboxes-and-owed-work.md)), or an enqueue inside the transaction |
-| **Repeats:** a timeout or crash is retried after the effect happened | One message wrote three effects on QStash. One Async Workloads crash run ran a step 29 times | Conditional writes and idempotency keys                                                                 |
-| **Time limit:** an edge answers 504 while the function runs on       | The caller records a failure and the function records a success                              | Small slices, and handlers that are safe to run twice                                                   |
+| Problem                                                              | What we saw                                                                                           | What answers it                                                                                         |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Dual write:** we commit, then tell a second system to start        | A committed row with no message, and a workflow that ran for a rolled-back order                      | The state is the queue ([outboxes](05-outboxes-and-owed-work.md)), or an enqueue inside the transaction |
+| **Repeats:** a timeout or crash is retried after the effect happened | One message wrote at least three effects on QStash. One Async Workloads crash run ran a step 29 times | Conditional writes and idempotency keys                                                                 |
+| **Time limit:** an edge answers 504 while the function runs on       | The caller records a failure and the function records a success                                       | Small slices, and handlers that are safe to run twice                                                   |
 
-The state is the queue only where the obligation is written in the same transaction as the change. A side effect fired after a commit, with no row behind it, has nothing to be found by.
+The state is the queue only where the obligation is written in the same transaction as the change. A side effect fired after a commit, with no row, cannot be found.
 
 These guards hold on any host:
 
@@ -139,7 +139,7 @@ These guards hold on any host:
 | Idempotency keys, such as the unique `Refund.dedupeKey`, and reconcilers                                          | Stop or repair a repeat at vendors | They make nothing exactly-once                                                                                                                                                                           |
 | `ledger_txn_balanced`, `payment_legs_sum_to_amount` and `occurrence_no_confirmed_overlap` in `prisma/migrations/` | Refuse an invalid state at commit  | They do not stop a valid repeat                                                                                                                                                                          |
 
-An engine's concurrency limits only save wasted work. A remote worker does not make a transaction distributed: it is still one transaction on one database, held open longer. Locks wait longer, and two Serializable copies of one write lose one of the pair at any distance, which `withSerializableRetry()` (`lib/db/serializable-retry.ts`) retries.
+An engine's concurrency limits only save wasted work. A remote worker's transaction is not distributed, only held open longer: locks wait longer, and two Serializable copies of one write lose one of the pair at any distance, which `withSerializableRetry()` (`lib/db/serializable-retry.ts`) retries.
 
 Under load a Postgres queue backs up but never gives one claim to two workers, and a job aborted in a deadlock runs on a later tick.
 
@@ -159,11 +159,13 @@ Priya cancels her consultation with Hannah on Monday 4 January 2027 at 10:00 IST
 - **What if an engine was told after the commit and the message was lost?** Only a sweep that reads the row still pays it.
 - **What if Razorpay is down?** The debt [backs off](05-outboxes-and-owed-work.md#why-an-owed-refund-backs-off-and-the-queue-that-comes-next).
 
-Distance changes how long a competing write waits. In a lab transaction of ten trips on a scratch table, the lock was held about 690 ms from Netlify, 1,258 ms from Frankfurt and 10.6 to 19.6 ms from `bom1` (MEASURED).
+Distance lengthens a competing write's wait. In a lab transaction of ten trips on a scratch table, the lock was held about 690 ms from Netlify, 1,258 ms from Frankfurt and 10.6 to 19.6 ms from `bom1` (MEASURED).
+
+**Open:** may a worker more than about 100 ms from the database hold locks on booking rows, or must it keep to short transactions?
 
 ## 5. Which choices constrain each other
 
-Five rules limit how trigger, durability, compute and database access mix:
+Five rules limit the mixes:
 
 1. **A durable engine is tied to its compute.** Managed Vercel Workflows run on Vercel, Cloudflare Workflows on Workers and Trigger.dev on its own machines, so failing back to Netlify cannot resume their runs. The self-hosted Postgres World for Vercel's library is DOCS only, untested, and needs a long-running server. Inngest, Upstash Workflow and Restate call a route on any host.
 2. **An in-process engine or schedule needs a long-lived process.** This covers Inngest `connect`, DBOS and pg-boss's own cron. DBOS needs a pool of about ten, which a Netlify function (a pool of one) cannot give.
@@ -197,18 +199,19 @@ A move replaces the trigger and its packing. The jobs, the money logic and every
 | `lib/cron/run-deadline.ts` (66)                                                                  | Stays. Its 16 s budget is re-set for the new caller |
 | `lib/cron/cleanup-registry.ts` (3,400), the route wrapper, the lease and the run records         | Stays on every host                                 |
 
-About 1,500 to 2,000 lines go (ESTIMATE, 31 October 2026). Vercel Pro allows 100 cron jobs a project (DOCS), enough for one each. Each job is already one HTTP route behind a bearer secret, so another scheduler can call it. Only the trigger, `lib/runtime-host.ts`, `next.config.mjs` and `lib/api/cdn-cache.ts` are host-specific. Limits, region and egress stay configuration, not code branches.
+About 1,500 to 2,000 lines go (ESTIMATE, 31 October 2026). Another scheduler can call each job's HTTP route with the bearer secret; Vercel Pro allows 100 cron jobs a project (DOCS). Host-specific besides the trigger: `lib/runtime-host.ts`, `lib/db/pool-size.ts`, `lib/cron/dispatch-refusal.ts`, `lib/cron/dispatch-background.ts`, `lib/url.ts`, `lib/api/cdn-cache.ts`, `lib/blog/loader.ts`, `sentry.server.config.ts`, `scripts/ci/migrate-gate.ts`, `next.config.mjs`, and the health and two expert routes that set `Netlify-Vary` themselves. Limits, region and egress stay configuration, not code branches.
 
 Before another host takes the schedule:
 
+- It must set the Sentry environment (`NEXT_PUBLIC_SENTRY_ENVIRONMENT`) to `production`, or `jobsMayRunHere()` refuses every job.
 - The five background jobs need equivalents there. Until then Netlify keeps the ticker.
 - Netlify stays the hot standby ([deployment](../deployment/README.md)), and the two schedulers must never both fire. The fleet switch offers only `netlify` and `paused-prelaunch`, and only the Netlify ticker obeys it.
 - The real app must run there. On Vercel it did not without build changes ([the attempt](07-job-runtime-measurements.md#4-vercel)), so option 1 is not a configuration switch.
-- RazorpayX live calls need a fixed outbound address. Netlify has none, so they go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest()` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy, only for the code that runs there.
+- RazorpayX live calls need a fixed outbound address. Netlify has none, so they go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest()` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy, only for the code that runs there. Removing it needs a reviewed direct-egress change and a kept failback route, because Netlify has no fixed address ([strategy review](../infrastructure/02-runtime-strategy-review.md)).
 
 ## 7. Target design (planned)
 
-This is a proposal for a fresh start, not a decision. It puts compute next to the database, keeps correctness in Postgres, writes the job in the same transaction as the business change, and runs one long-lived worker with no 30-second slicing.
+A fresh-start proposal, not a decision: compute next to the database, correctness in Postgres, the job written with the business change, and one long-lived worker with no 30-second slicing.
 
 ```mermaid
 flowchart TB
@@ -233,7 +236,7 @@ flowchart TB
 | Removed   | -                                  | Fan-out, packing, background adapters, the fleet switch and the proxy   |
 | Kept      | -                                  | The registry, leases (to choose a leader), guards, keys and run records |
 
-The engine would be DBOS, or pg-boss as the fallback. Delayed jobs would replace frequent polls, and each item would get a run log. A step that dies before its checkpoint runs again, so every vendor step stays idempotent.
+The engine would be DBOS, or pg-boss as the fallback. Jobs would move to a Mumbai DBOS worker first, and the web tier after a spike. Delayed jobs would replace frequent polls, and each item would get a run log. A step that dies before its checkpoint runs again, so every vendor step stays idempotent.
 
 A move to a machine is estimated at 5 to 7 days of work plus a web spike, and 1 to 2 hours a month to run the server (ESTIMATE). It should not happen before launch, and each step must be reversible to the ticker.
 
