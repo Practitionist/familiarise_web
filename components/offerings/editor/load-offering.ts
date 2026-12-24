@@ -13,6 +13,7 @@ import {
   DigitalProductStatus,
 } from "@prisma/client";
 
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 
 import { OFFERING_MANIFESTS } from "./manifests";
@@ -35,7 +36,11 @@ interface InstanceRow {
     id?: string;
     /** Seats taken, host excluded. */
     _count?: { participants?: number };
-    occurrences?: Array<{ startsAt?: string | Date | null }>;
+    occurrences?: Array<{
+      startsAt?: string | Date | null;
+      completionStatus?: string | null;
+      deletedAt?: string | Date | null;
+    }>;
   } | null;
 }
 
@@ -82,8 +87,10 @@ export function wrapPlanAsEvent(
       plan.webinars as InstanceRow[] | undefined,
       instanceId,
     );
-    // The plan row has no scheduledAt column; the first slot is the session.
-    const startsAt = webinar?.appointment?.occurrences?.[0]?.startsAt ?? null;
+    // The plan row has no scheduledAt column; the first live slot is the session.
+    const startsAt =
+      webinar?.appointment?.occurrences?.find((row) => !isDeadOccurrence(row))
+        ?.startsAt ?? null;
     const scheduledAt =
       startsAt instanceof Date ? startsAt.toISOString() : startsAt;
     return {
