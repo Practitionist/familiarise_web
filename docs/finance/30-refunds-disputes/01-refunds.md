@@ -212,7 +212,7 @@ Every rupee of a refund is attributed once (`refundPaidForPaise` in `lib/booking
 
 Worked example: an ₹8,000 class seat of eight sessions owes ₹1,000 for session 3. An operator refunds session 4's ₹1,000 under session 4's key. Session 3's ₹1,000 is still owed and the sweep sends it, so the learner has ₹2,000 for two sessions.
 
-**A held top-up is paid once.** A refund sent from a top-up's row names it (`paysTopUp`). The refund's Serializable transaction takes off the owed refund it settles first and refuses the rest when it is more than the top-up still owes: 409 `REFUND_QUOTE_CHANGED`, "What this top-up still owes has changed. Open the refund again." Two people who send the same row send one refund, and the same click again answers the refund it made. A refund names a session or a top-up, never both (400 `INVALID_BODY`), and a full refund names neither.
+**A held top-up is paid once.** A refund sent from a top-up's row names it (`paysTopUp`). The refund's Serializable transaction takes off the owed refund it settles first and refuses the rest when it is more than the top-up still owes: 409 `REFUND_QUOTE_CHANGED`, "What this top-up still owes has changed. Open the refund again." Two people who send the same row send one refund, and the same click again answers the refund it made. A refund names a session or a top-up, never both (400 `INVALID_BODY`), and a full refund names no top-up.
 
 ### What the money is for
 
