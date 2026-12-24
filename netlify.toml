@@ -1,15 +1,17 @@
 [build]
   # Build command for production. A read-only `prisma migrate status` refuses the build while the
   # database lacks a migration, or when the checkout has no migration history (scripts/ci/migrate-gate.ts).
-  command = "node_modules/.bin/tsx scripts/ci/migrate-gate.ts --build && npm run build"
+  # The first two commands log the builder's size, which decides whether a build fits.
+  command = "free -m; nproc; node_modules/.bin/tsx scripts/ci/migrate-gate.ts --build && npm run build"
   publish = ".next"
 
 [build.environment]
   # Node version
   NODE_VERSION = "22"
-  # V8 heap for the webpack compile; prerender workers are separate processes that ignore it.
-  # Production also builds Sentry source maps and needs more than 5376 MB; the 8 GB image fits 6144.
+  # V8 heap for the Node build processes. Turbopack's compile memory is native and outside this cap.
   NODE_OPTIONS = "--max-old-space-size=6144"
+  # mimalloc's own setting, not a Next.js one: Turbopack returns freed memory at once, for a lower build peak.
+  MIMALLOC_PURGE_DELAY = "0"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Function memory / #1124 stall — RESOLVED IN next.config.mjs (#1972).

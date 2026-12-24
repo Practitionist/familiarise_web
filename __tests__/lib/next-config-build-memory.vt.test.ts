@@ -20,4 +20,9 @@ describe("next.config.mjs build memory", () => {
     );
     expect(src).toMatch(/sourcemaps: \{\s*disable: SKIP_SOURCE_MAPS,\s*\}/);
   });
+
+  it("has Netlify's builds release Turbopack's freed memory at once", () => {
+    const toml = readFileSync(path.join(process.cwd(), "netlify.toml"), "utf8");
+    expect(toml).toMatch(/^\s*MIMALLOC_PURGE_DELAY = "0"$/m);
+  });
 });

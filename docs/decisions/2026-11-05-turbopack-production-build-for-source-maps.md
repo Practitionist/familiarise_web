@@ -38,6 +38,8 @@ The owner kept the host move as a later option, not as the fix.
 - the production build log shows Sentry uploading source maps;
 - the next production server error in Sentry shows a mapped frame with the original file and line.
 
+**Memory:** Turbopack generates server source maps unless `experimental.turbopackSourceMaps` is false, so every build that uploads no maps sets it. A production build with maps needs about 9.2 GiB on an unrestricted runner and is not sure to fit the builder; figures and choices are in `docs/perf/netlify-build-oom-runbook.md`.
+
 **Smaller consequences:**
 
 - `@sentry/nextjs` (10.76.0) supports Turbopack. It uploads after compilation through its `runAfterProductionCompile` hook, and the webpack-only `webpack.treeshake.removeDebugLogging` option has no effect under Turbopack. The Sentry SDK's debug logging is therefore no longer tree-shaken from the bundle, which is a small size cost.

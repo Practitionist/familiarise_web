@@ -1,92 +1,81 @@
-# Netlify build OOM runbook (exit 137 / heap-limit)
+# Netlify build memory runbook
 
-Date: 2026-09-23. Status: mitigations landed on `feat/support-help-center`, awaiting green deploy.
+Date: 2026-12-24.
 
 ## The one-paragraph version
 
-The app has ~334 statically generated pages and Netlify's standard build box has
-8 GB of RAM. The build now needs roughly all of it, so it dies of memory
-starvation. There are **two different deaths** with two different fixes, and
-mixing them up cost us a round trip (see chronology). None of the mitigations
-affect how fast the shipped site feels — they only change how many pages the
-build cooks at once.
+`next build --turbopack` needs most of what a Netlify build machine has. Turbopack's memory is native, so `NODE_OPTIONS=--max-old-space-size` does not bound it, and source maps are the largest part that configuration can remove. Builds that upload no maps (deploy previews, branch deploys and `CI_LEAN_BUILD`) therefore turn Turbopack's source maps off as well as Sentry's, and Netlify's builds tell Turbopack's allocator to return freed memory at once. **A production build with source maps on still needs about 9.2 GiB**, which is not sure to fit; the choices are below.
 
-## The two deaths — learn to tell them apart
+## The machine
 
-| Signal in the log | Killer | Meaning | Fix direction |
-|---|---|---|---|
-| `Killed`, exit 137, dies mid `Generating static pages (N/M)`, no stack trace | Linux OOM killer on container RSS | Whole-box memory exhausted | Use LESS at once: fewer workers, fewer pages, less retained per page |
-| `FATAL ERROR: Reached heap limit`, `Abounded`/exit 2, JS stack trace, dies in `Creating an optimized production build` | V8 heap limit | One Node process exceeded its heap cap | RAISE the heap cap (or shrink what compile loads) |
+Netlify's [support guide](https://answers.netlify.com/t/support-guide-making-sure-your-builds-use-appropriate-resources-for-netlifys-build-system/5349) (reviewed July 2025) gives 8 GiB and 3 CPUs on Free and Starter, and "up to" 11 GiB and 6 CPUs on Pro. This has not been verified for this site: the build command prints `free -m` and `nproc` so that a build log shows it.
 
-Rule of thumb: **137 = lower the parallelism; heap-limit = raise the cap.**
-They point in opposite directions. Getting this backwards fails the build the
-other way — proven below.
+## Tell the deaths apart
 
-## Why this happens here
+| Signal in the log                                                                                                 | Phase             | What ran out                           |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------- |
+| `Next.js build worker exited with code: null and signal: SIGKILL` during `Creating an optimized production build` | Turbopack compile | The machine. Turbopack's native memory |
+| `Killed`, exit 137, during `Generating static pages (N/M)`, no stack trace                                        | Prerender         | The machine. Lower the parallelism     |
+| `FATAL ERROR: Reached heap limit`, exit 134, with a JavaScript stack                                              | Any Node process  | One V8 heap. Raise that cap            |
 
-- `next build` has two memory-hungry phases: **compile** (webpack bundles the
-  app in the parent process, honors `NODE_OPTIONS --max-old-space-size`) and
-  **static generation** (prerenders every static route).
-- Static generation runs on **two levels of parallelism**: L1 = worker
-  processes (`experimental.cpus`, default 4) × L2 = pages in flight per worker
-  (`experimental.staticGenerationMaxConcurrency`, default 8). Worst case was
-  4×8 = **32 pages in flight**, each loading the full server bundle and —
-  for DB-touching routes — opening its own Prisma pool.
-- Critical gotcha (vercel/next.js#95744): prerender workers spawn with
-  `isolatedMemory`, which **strips `--max-old-space-size`**. The heap flag in
-  `netlify.toml` never bound the workers that were dying; they run uncapped.
-  It only governs the parent/compile phase.
-- Growth, not a cliff: 282 prerendered pages passed; ~334 (after #1795's ~50
-  support URLs) did not. GitHub CI (bigger runners) always passed — only the
-  8 GB Netlify box fails.
+## What holds the peak down
 
-## Knobs that exist (all verified against next@15.5.15)
+| Setting                                                                                           | Where             | Effect                                                                                |
+| ------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------- |
+| `experimental.turbopackSourceMaps: false` when no maps are uploaded                               | `next.config.mjs` | About 2.5 GiB. Turbopack writes server maps in a production build unless this is off  |
+| `MIMALLOC_PURGE_DELAY=0`                                                                          | `netlify.toml`    | About 0.8 GiB with maps on, 0.1 GiB with maps off. A setting of mimalloc, not Next.js |
+| `staticGenerationMaxConcurrency: 2`, `cpus: 1`, `enablePrerenderSourceMaps: false` (Netlify only) | `next.config.mjs` | Bound the prerender phase. They do not change Turbopack's compile                     |
 
-| Knob | Scope | Effect |
-|---|---|---|
-| `NODE_OPTIONS=--max-old-space-size` (`netlify.toml`) | Parent/compile only | Raise for heap-limit deaths; lowering starves compile |
-| `experimental.staticGenerationMaxConcurrency` | Static phase, per worker | Fewer pages in flight per worker |
-| `experimental.cpus` | Compile AND static (`getNumberOfWorkers`) | Fewer worker processes overall |
-| `experimental.enablePrerenderSourceMaps: false` | Static phase | Drops source-map retention during prerender (Next memory guide) |
-| `widenClientFileUpload: false` (Sentry, #1792) | Finalize phase | Skips holding full client source-map set in memory |
-| `webpackMemoryOptimizations: true` | Compile | Already on |
-| On-demand ISR (no `generateStaticParams` + `revalidate`) | Build total | Page skips build-time prerender; generated on first request, then cached. Crawler-safe on the Netlify v5 plugin (blocking render, sitemap-listed). Repo precedent: `explore/experts/[consultantId]`, `explore/enterprise/organisations/[orgSlug]` |
+`turbopackSourceMaps` covers server and client maps together. No setting keeps the client maps and drops the server maps, and the server maps are what cost: client maps add about 0.2 GiB to them.
 
-## Chronology (#1795)
+## Measured (2026-12-24)
 
-1. Deploy preview OOM'd: exit 137 at static page 166/334.
-2. Applied: `staticGenerationMaxConcurrency: 4` (Netlify only) + on-demand ISR
-   for all 49 support URLs (index stays static). Sound first steps, insufficient
-   alone.
-3. Wrong move: heap 6144 → 4096. Next build died EARLIER with `Reached heap
-   limit` in compile — the flag binds compile, which needs >4 GB.
-4. Reverted heap to 6144 with the corrected comment.
-5. Applied: `enablePrerenderSourceMaps: false` (Netlify only).
-6. Applied: `cpus: 1` + `staticGenerationMaxConcurrency: 2` (Netlify only) →
-   worst case 1×2 = 2 pages in flight. Build time explicitly traded; it does
-   not touch runtime performance.
+GitHub Actions `ubuntu-latest` (4 vCPU, 16 GB), `npm run build` in a memory cgroup with swap off. The figure is anonymous plus kernel memory, so file cache is left out. One process, the Turbopack build worker, holds almost all of it.
 
-## If it OOMs again, in order
+| Build                                         | Peak             | Under an 8 GiB limit | Seconds    |
+| --------------------------------------------- | ---------------- | -------------------- | ---------- |
+| Preview with Turbopack maps on                | 9.78 to 9.81 GiB | Killed               | 171 to 271 |
+| Preview, as configured                        | 7.19 to 7.23 GiB | Passes, 3 of 3       | 181 to 229 |
+| Production with `CI_LEAN_BUILD=true`          | 7.17 to 7.22 GiB | Passes, 3 of 3       | 185 to 222 |
+| Production with maps, without the purge delay | 9.99 GiB         | Killed               | 251        |
+| Production with maps, as configured           | 9.21 to 9.27 GiB | Killed               | 225 to 303 |
 
-1. Confirm the phase from the log (table above) before changing anything.
-2. Static-phase 137 again → the driver is cumulative per-page retention, not
-   concurrency. Next rung: the **Prisma prerender diet** — slimmer build-time
-   queries, shared connections during prerender (`PG_POOL_MAX=1` at build),
-   minimal `select`s. Permanent headroom that also helps runtime.
-3. Extend on-demand ISR to the heaviest DB-backed routes (needs revalidate
-   purges on writes + post-deploy warming; deploys invalidate the cache).
-4. Escape hatch, not a fix: bigger builder (Netlify Pro 11 GB) or build on GH
-   Actions and ship the artifact. Masks growth; page count keeps climbing.
-5. Hard guardrail: Netlify also enforces a build *time* limit. If serial builds
-   approach it, raise `maxConcurrency` before touching anything else.
+Compare rows with each other rather than with one limit, since the builder's own is "up to" a figure.
+
+These did not lower the peak with maps on: a V8 heap of 4096 or 3072 MB, two CPUs (`taskset -c 0,1`), `TOKIO_WORKER_THREADS` with `RAYON_NUM_THREADS`, `turbopackMemoryLimit`, `turbopackScopeHoisting: false`, `turbopackRemoveUnusedExports: false` and `next build --no-mangling`. `turbopackTreeShaking: true` fails the build with a Turbopack internal error. `turbopackMinify: false` reaches 7.69 GiB with the purge delay, but ships unminified browser code.
+
+## Production with source maps
+
+`CI_LEAN_BUILD=true` in Netlify's production context builds production without maps and without a Sentry release, at the cost of minified stack traces. It is the sure way to fit. Keeping maps needs more memory than the maps-off build, so it is one of the owner's choices:
+
+- rely on the machine's size once a build log shows it;
+- a Netlify build machine with more memory;
+- building production on a GitHub Actions runner (16 GB on a public repository) and deploying the output to Netlify, which needs deploy, database and Sentry credentials there;
+- a Next.js release whose Turbopack build holds less.
+
+## How to measure
+
+Never run `next build` on a shared development machine. Use a temporary workflow on a branch of its own, with the `Build` job's placeholder environment and no secret, `NETLIFY=true` and the `CONTEXT` being tested. Make a cgroup, set `memory.max` and `memory.swap.max`, move the build's shell into it, and read `memory.stat` once a second and `memory.peak` at the end. Block Sentry's hosts in `/etc/hosts`. Repeat a result three times before relying on it.
+
+The `Build` job in `ci.yaml` prints the largest process's peak in its summary and warns above 8000 MiB; the lean build read 7535 MiB when the line was added. It builds without maps and only on release runs, so read it as a growth signal.
+
+## If it runs out of memory again, in order
+
+1. Find the phase in the table above before changing anything.
+2. Read the machine's size at the top of the build log.
+3. Compare the `Build` job's figure with earlier releases. A rise means the module graph grew.
+4. In the compile phase, check that the build is not generating maps it never uploads, then measure.
+5. In the prerender phase, render the heaviest database-backed routes on demand (no `generateStaticParams`, with `revalidate`).
+6. Otherwise take one of the production choices above.
 
 ## References
 
-- vercel/next.js#95744, #95745, #97464 (worker heap-flag stripping, RSS vs heap)
-- vercel/next.js#71439 (Prisma pool exhaustion → concurrency cap as official fix)
-- vercel/next.js#82577 (constrained-container OOM while CI passes — our analogue)
-- getsentry/sentry-javascript#13836 (Sentry upload memory — our #1792 fix)
-- Next docs: `staticGeneration*` config, memory-usage guide, ISR guide
-- Netlify: 8 GiB/3 CPU standard builders; plugin v5 ISR support
-- Repo: `netlify.toml` (annotated), `next.config.mjs` (`experimental` block),
-  `.claude/skills/nextjs-netlify-serverless-gotchas/`, `docs/perf/vercel-experiment-runbook.md`
+- `netlify.toml` and the `experimental` block of `next.config.mjs`
+- `docs/decisions/2026-11-05-turbopack-production-build-for-source-maps.md`
+- vercel/next.js#95744 (prerender workers drop `--max-old-space-size`)
+
+## Deprecated & Superseded Approaches
+
+- **webpack builds.** Compile ran in the parent process under the V8 heap cap, and lowering the cap from 6144 to 4096 MB made it fail earlier. Source-map tuning under webpack did not fit; see the decision record.
+- **Treating every build OOM as prerender parallelism.** The static-phase settings fixed the webpack-era exit 137 and remain, but they do not touch the Turbopack compile.
+- **Disabling only Sentry's source maps off production.** Turbopack still generated server maps, so previews paid for maps nobody received.

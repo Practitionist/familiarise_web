@@ -490,7 +490,17 @@ jobs:
         # A raised V8 heap stops `next build` running out of memory. CI_LEAN_BUILD
         # (next.config.mjs) drops the type check (the `typecheck` job covers it) and the
         # Sentry source maps and release.
-        run: npm run build
+        # The peak is the largest process's, which is Turbopack's. This lean build has no source
+        # maps, so a Netlify production build needs more than the figure shown.
+        run: |
+          rc=0
+          /usr/bin/time -f %M -o /tmp/build-peak npm run build || rc=$?
+          mb=$(($(tail -n 1 /tmp/build-peak) / 1024))
+          echo "Build peak memory: ${mb} MiB (Netlify's builder has 8 GB)" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$mb" -gt 8000 ]; then
+            echo "::warning::Build peak memory is ${mb} MiB, above 8000: docs/perf/netlify-build-oom-runbook.md"
+          fi
+          exit "$rc"
         env:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
