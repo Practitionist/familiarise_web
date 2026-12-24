@@ -58,7 +58,7 @@ function WebinarMove({
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
         <CalendarClock className="mr-2 h-4 w-4" aria-hidden />
-        Move
+        {move.newDate ? "Set a new date" : "Move"}
       </Button>
       <RetimeDialog
         isOpen={open}
@@ -77,6 +77,7 @@ function WebinarMove({
         webinarId={move.webinarId}
         appointmentId={appointmentId}
         ownHoursOnly
+        newDate={move.newDate}
         isLoading={isLoading}
       />
     </>
@@ -173,7 +174,10 @@ function ClassMove({
 export function OrgEventMoveSection(props: Readonly<MoveProps>) {
   const { move } = props;
   return (
-    <Section title="Move" variant="card">
+    <Section
+      title={move.kind === "WEBINAR" && move.newDate ? "New date" : "Move"}
+      variant="card"
+    >
       {move.kind === "CLASS" ? (
         <ClassMove {...props} move={move} />
       ) : move.blockedBecause ? (
