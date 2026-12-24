@@ -2,6 +2,7 @@
  * "Needs attention" and "On hold" are kinds of booked time only a host sees:
  * they refine a booked cell, draw as a titled block, and say why in the tooltip.
  */
+import { describe, expect, it } from "vitest";
 import { busyTooltip } from "@/components/scheduling/WeekGrid";
 import {
   buildHeldBuckets,

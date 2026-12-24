@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,51 +13,56 @@
  * `status`; a database that really fails still does.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findFirst: jest.fn() },
-    systemJobExecution: { findFirst: jest.fn() },
+    user: { findFirst: vi.fn() },
+    systemJobExecution: { findFirst: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
-  default: { get: jest.fn() },
-  isMockRedis: jest.fn(() => true),
-  isRedisCircuitOpen: jest.fn(() => false),
+  default: { get: vi.fn() },
+  isMockRedis: vi.fn(() => true),
+  isRedisCircuitOpen: vi.fn(() => false),
 }));
 
-jest.mock("../../lib/maintenance", () => ({
-  getMaintenanceState: jest.fn(async () => ({
-    phase: "OFF",
-    reason: null,
-    estimatedEnd: null,
-    bypassSecret: null,
-    betterstackIncidentId: null,
-  })),
+vi.mock("../../lib/maintenance", () => ({
+  getMaintenanceState: vi.fn(async function () {
+    return {
+      phase: "OFF",
+      reason: null,
+      estimatedEnd: null,
+      bypassSecret: null,
+      betterstackIncidentId: null,
+    };
+  }),
 }));
 
-const readMaintenancePhase = jest.fn(
-  async (_job: string, _options?: { bypassCache?: boolean }) => "OFF",
+const readMaintenancePhase = vi.hoisted(() =>
+  vi.fn(async (_job: string, _options?: { bypassCache?: boolean }) => "OFF"),
 );
-jest.mock("../../lib/maintenance-cron", () => ({
+vi.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (job: string, options?: { bypassCache?: boolean }) =>
     readMaintenancePhase(job, options),
 }));
 
-jest.mock("../../lib/stream/health", () => ({
-  getStreamStatus: jest.fn(async () => ({
-    configured: true,
-    reachable: true,
-    breakerOpen: false,
-    latencyMs: 12,
-  })),
+vi.mock("../../lib/stream/health", () => ({
+  getStreamStatus: vi.fn(async function () {
+    return {
+      configured: true,
+      reachable: true,
+      breakerOpen: false,
+      latencyMs: 12,
+    };
+  }),
 }));
 
 import * as Sentry from "@sentry/nextjs";
@@ -68,12 +73,11 @@ import { GET as LIVE } from "../../app/api/health/live/route";
 import prisma from "@/lib/prisma";
 import redis, { isMockRedis, isRedisCircuitOpen } from "@/lib/redis";
 
-const findFirst = prisma.user.findFirst as unknown as jest.Mock;
-const jobFindFirst = prisma.systemJobExecution
-  .findFirst as unknown as jest.Mock;
-const warn = Sentry.logger.warn as jest.Mock;
-const mockIsMockRedis = isMockRedis as jest.Mock;
-const mockRedisGet = redis.get as jest.Mock;
+const findFirst = prisma.user.findFirst as unknown as Mock;
+const jobFindFirst = prisma.systemJobExecution.findFirst as unknown as Mock;
+const warn = Sentry.logger.warn as Mock;
+const mockIsMockRedis = isMockRedis as Mock;
+const mockRedisGet = redis.get as Mock;
 
 const request = () => new Request("https://x.test/api/health");
 
@@ -88,7 +92,7 @@ function blockLoopSoon(ms: number): void {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   findFirst.mockResolvedValue({ id: "u1" });
   jobFindFirst.mockResolvedValue(null);
   mockIsMockRedis.mockReturnValue(true);
@@ -233,7 +237,7 @@ describe("GET /api/health", () => {
     it("reports degraded when the GET succeeds but the breaker is open", async () => {
       mockIsMockRedis.mockReturnValue(false);
       mockRedisGet.mockResolvedValue(null);
-      (isRedisCircuitOpen as jest.Mock).mockReturnValueOnce(true);
+      (isRedisCircuitOpen as Mock).mockReturnValueOnce(true);
 
       const body = await (await GET(request())).json();
 
@@ -303,7 +307,7 @@ describe("GET /api/health", () => {
   });
 
   it("degrades instead of throwing when the maintenance read fails", async () => {
-    (getMaintenanceState as jest.Mock).mockRejectedValueOnce(
+    (getMaintenanceState as Mock).mockRejectedValueOnce(
       new Error("column does not exist"),
     );
     const res = await GET(request());

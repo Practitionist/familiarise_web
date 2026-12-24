@@ -13,7 +13,7 @@ import type { FieldValues } from "react-hook-form";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
@@ -24,7 +24,7 @@ import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
 import { defaultPriceForSession } from "@/lib/payments/pricing/price-bounds";
 import type { PlanImageType } from "@/lib/storage/image-upload-policy";
 import { ConsultationService } from "@/components/planner/services/plans/consultation-service";
-import { SubscriptionService } from "@/components/planner/services/plans/subscription-service";
+import { MentorshipService } from "@/components/planner/services/plans/mentorship-service";
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
 import { ClassService } from "@/components/planner/services/events/class-service";
 import type { OfferingType } from "./manifest";
@@ -80,7 +80,7 @@ export interface OfferingAdapter {
   /** Save, returning the planner event. Handles create and update alike. */
   save: (
     values: Record<string, unknown>,
-    consultantId: string,
+    expertId: string,
     ctx?: OfferingSaveContext,
   ) => Promise<unknown>;
 }
@@ -143,7 +143,7 @@ const toFormValues = (
 
 /**
  * #1527 Q4 — the container speaks the webinar/class vocabulary (SCHEDULED or
- * DRAFT); 1:1 and subscription plans store PUBLISHED or DRAFT.
+ * DRAFT); 1:1 and mentorship plans store PUBLISHED or DRAFT.
  */
 /**
  * #1527 — webinar/class drafts live on the instance. A create takes the
@@ -220,16 +220,16 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ?.consultationPlan;
       return plan ? toFormValues(plan) : undefined;
     },
-    save: (values, consultantId) =>
+    save: (values, expertId) =>
       ConsultationService.saveConsultationPlan(
         { consultationPlan: withPlanStatus(values) } as never,
-        consultantId,
+        expertId,
       ),
   },
 
-  subscription: {
-    schema: SubscriptionPlanSchema,
-    imageType: "subscription-plans",
+  mentorship: {
+    schema: MentorshipPlanSchema,
+    imageType: "mentorship-plans",
     defaults: {
       ...sharedDefaults,
       // New plans are sold in weeks; months follow from them.
@@ -245,8 +245,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       trialPrice: 0,
     },
     planOf: (event) => {
-      const plan = (event as { subscriptionPlan?: Record<string, unknown> })
-        ?.subscriptionPlan;
+      const plan = (event as { mentorshipPlan?: Record<string, unknown> })
+        ?.mentorshipPlan;
       if (!plan) return undefined;
       // The trial price is edited in rupees like `price`; the service converts back.
       const trialPaise = plan.trialPricePaise;
@@ -269,10 +269,10 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           typeof trialPaise === "number" ? trialPaise / 100 : trialPaise,
       };
     },
-    save: (values, consultantId) =>
-      SubscriptionService.saveSubscriptionPlan(
-        { subscriptionPlan: withPlanStatus(values) } as never,
-        consultantId,
+    save: (values, expertId) =>
+      MentorshipService.saveMentorshipPlan(
+        { mentorshipPlan: withPlanStatus(values) } as never,
+        expertId,
       ),
   },
 
@@ -296,7 +296,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ?.webinarPlan;
       return plan ? toFormValues(plan) : undefined;
     },
-    save: (values, consultantId, ctx) =>
+    save: (values, expertId, ctx) =>
       WebinarService.saveWebinar(
         {
           id: ctx?.instanceId,
@@ -304,7 +304,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
           webinarPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         (values.scheduledAt as string | Date | null) ?? null,
-        consultantId,
+        expertId,
         ctx?.organizationId,
       ),
   },
@@ -335,14 +335,14 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       if (!wrapper?.classPlan) return undefined;
       return toFormValues(wrapper.classPlan);
     },
-    save: ({ schedulingStartDate, ...values }, consultantId, ctx) =>
+    save: ({ schedulingStartDate, ...values }, expertId, ctx) =>
       ClassService.saveClass(
         {
           id: ctx?.instanceId,
           ...eventStatus(values, ctx),
           classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
-        consultantId,
+        expertId,
         // The expert sets the times on Manage timings; an organisation has no
         // such page, so its form names the first session.
         ctx?.organizationId ? toGridIsoDate(schedulingStartDate) : undefined,

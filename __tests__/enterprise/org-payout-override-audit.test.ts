@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,21 +9,24 @@
  * Pins that the override route writes PAYOUT_STATUS_OVERRIDDEN.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "mem_1", role: "OWNER" },
-    session: { user: { id: "user_1" }, session: { createdAt: new Date() } },
-    org: { slug: "acme" },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "mem_1", role: "OWNER" },
+      session: { user: { id: "user_1" }, session: { createdAt: new Date() } },
+      org: { slug: "acme" },
+    };
+  }),
 }));
 
-const auditCreate = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const auditCreate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>

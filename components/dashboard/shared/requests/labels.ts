@@ -6,7 +6,7 @@
  * so no `[CONFLICT]` / code text ever reaches a toast (#1705).
  */
 
-import type { SubscriptionEntitlement } from "@/lib/booking/entitlement";
+import type { MentorshipEntitlement } from "@/lib/booking/entitlement";
 import { ALREADY_SCHEDULED_COPY } from "@/lib/scheduling/allocationMessages";
 import type {
   InboxBucket,
@@ -23,13 +23,13 @@ import { formatDateTimeLabel, type DisplayOpts } from "@/lib/time/display";
 
 export const TYPE_LABEL: Record<InboxType, string> = {
   consultation: "Consultations",
-  subscription: "Subscriptions",
+  mentorship: "Mentorships",
   trial: "Trials",
 };
 
 export const KIND_LABEL: Record<InboxRowKind, string> = {
   consultation: "Consultation",
-  subscription: "Subscription",
+  mentorship: "Mentorship",
   trial: "Trial",
   "next-cycle": "Next cycle",
 };
@@ -70,8 +70,8 @@ export const EMPTY_STATE: Record<InboxType, { title: string; body: string }> = {
     title: "No consultation requests",
     body: "New requests land here the moment someone asks for a session.",
   },
-  subscription: {
-    title: "No subscription requests",
+  mentorship: {
+    title: "No mentorship requests",
     body: "New plans, pay links and cycles to schedule land here.",
   },
   trial: {
@@ -89,7 +89,7 @@ export const NEXT_CYCLE_BADGE = bookingStatusBadge(
 );
 
 /** "Set times for the next 2 · 4 of 24 booked" — sessions, never slots. */
-export function nextCycleLine(entitlement: SubscriptionEntitlement): string {
+export function nextCycleLine(entitlement: MentorshipEntitlement): string {
   return `Set times for the next ${entitlement.cycle.nextBatch} · ${entitlement.held} of ${entitlement.total} booked`;
 }
 
@@ -167,7 +167,7 @@ const CODE_SENTENCE: Record<string, string> = {
   // here. Each arrived as a bracketed/raw server string, which is both ugly and
   // a lie: the sentence beside the code is the actionable half and the code is
   // the durable one. Registered rather than left to the regex fallback so a
-  // reworded server message cannot change what the consultant is told.
+  // reworded server message cannot change what the expert is told.
   //
   // The reschedule family: a second reschedule click, a proposal that closed
   // while they were choosing, or the notice window. The last one is not a

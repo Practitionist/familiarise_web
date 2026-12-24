@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,36 +8,47 @@
  * read, and the multipart handlers that took image bytes without a byte check.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest.fn(async () => null),
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn(async () => null),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    org: {
-      id: "org_1",
-      status: "ACTIVE",
-      canSponsor: false,
-      dataResidencyRegion: "IN",
-    },
-    member: { id: "mem_1", role: "OWNER" },
-  })),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      org: {
+        id: "org_1",
+        status: "ACTIVE",
+        canSponsor: false,
+        dataResidencyRegion: "IN",
+      },
+      member: { id: "mem_1", role: "OWNER" },
+    };
+  }),
 }));
-jest.mock("@/lib/data/public-cache", () => ({
-  purgeOrgSurfaces: jest.fn(),
-  purgeDigitalProductSurfaces: jest.fn(),
+vi.mock("@/lib/data/public-cache", () => ({
+  purgeOrgSurfaces: vi.fn(),
+  purgeDigitalProductSurfaces: vi.fn(),
 }));
 
-const orgUpdate = jest.fn(async (args: { data: object }) => ({
-  id: "org_1",
-  slug: "acme",
-  ...args.data,
-}));
-const auditCreate = jest.fn(async () => ({}));
-jest.mock("@/lib/prisma", () => ({
+const orgUpdate = vi.hoisted(() =>
+  vi.fn(async function (args: { data: object }) {
+    return {
+      id: "org_1",
+      slug: "acme",
+      ...args.data,
+    };
+  }),
+);
+const auditCreate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
@@ -76,7 +87,7 @@ const patch = (body: unknown) =>
     { params: Promise.resolve({ orgId: "org_1" }) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("organization-images", () => {
   it("does not accept SVG", () => {

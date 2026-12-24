@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,13 +10,14 @@
  * names or participants the view never shows. Mine keeps both filters.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { count: jest.fn(), findMany: jest.fn() },
-    user: { findMany: jest.fn() },
-    planMaterial: { findMany: jest.fn() },
-    recording: { findMany: jest.fn() },
+    appointment: { count: vi.fn(), findMany: vi.fn() },
+    user: { findMany: vi.fn() },
+    planMaterial: { findMany: vi.fn() },
+    recording: { findMany: vi.fn() },
   },
 }));
 
@@ -27,10 +28,10 @@ import { readRecordingLibrary } from "../../lib/data/recording-library";
 import { parseLibraryQuery } from "../../lib/library/library-query";
 
 const db = prisma as unknown as {
-  appointment: { count: jest.Mock; findMany: jest.Mock };
-  user: { findMany: jest.Mock };
-  planMaterial: { findMany: jest.Mock };
-  recording: { findMany: jest.Mock };
+  appointment: { count: Mock; findMany: Mock };
+  user: { findMany: Mock };
+  planMaterial: { findMany: Mock };
+  recording: { findMany: Mock };
 };
 
 const ORG = "org-1";
@@ -45,7 +46,7 @@ const query = (qs: string) => {
 const FILTERED = "q=cv&person=u-other&source=expert&status=done";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.appointment.count.mockResolvedValue(0);
   db.appointment.findMany.mockResolvedValue([]);
   db.user.findMany.mockResolvedValue([]);

@@ -2,6 +2,7 @@
  * Record-id segments, including unscheduled class/webinar synthetic ids, are
  * named by the page's override label; ordinary slugs keep their page label.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 
@@ -11,13 +12,13 @@ import {
 } from "@/components/dashboard/breadcrumb-override";
 import { useDashboardBreadcrumbs } from "@/components/dashboard/breadcrumbs";
 
-const mockParams: Record<string, string> = {};
-jest.mock("next/navigation", () => ({
+const mockParams: Record<string, string> = vi.hoisted(() => ({}));
+vi.mock("next/navigation", () => ({
   useParams: () => mockParams,
 }));
 
-const CONSULTANT_ID = "cmconsultant0000000000001";
-const BASE = `/dashboard/consultant/${CONSULTANT_ID}`;
+const EXPERT_ID = "cmexpert0000000000001";
+const BASE = `/dashboard/expert/${EXPERT_ID}`;
 const pageLabels = { appointments: "Appointments", timings: "Timings" };
 
 function wrapper({ children }: { children: ReactNode }) {
@@ -46,7 +47,7 @@ describe("useDashboardBreadcrumbs record ids", () => {
   ])(
     "names an unscheduled %s crumb by the page title",
     (_kind, appointmentId) => {
-      mockParams.consultantId = CONSULTANT_ID;
+      mockParams.expertId = EXPERT_ID;
       mockParams.appointmentId = appointmentId;
       const crumbs = crumbsFor(
         `${BASE}/appointments/${appointmentId}/timings`,

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Pin the 20 reachable funding-program paths and three-tier permutation guidance.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   REACHABLE_ORG_FUNDING_PATHS,
   defaultOverageBehaviorForFunding,
@@ -243,4 +244,3 @@ describe("REACHABLE_ORG_FUNDING_PATHS — full enterprise permutation matrix", (
     );
   });
 });
-

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,40 +8,41 @@
  * page with the full "Couldn't load" screen.
  */
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) =>
     queryKey[0] === "appointment-detail"
-      ? { refetch: jest.fn(), ...currentQuery }
-      : { data: [], isLoading: false, error: null, refetch: jest.fn() },
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
+      ? { refetch: vi.fn(), ...currentQuery }
+      : { data: [], isLoading: false, error: null, refetch: vi.fn() },
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: { id: "u-rachel", name: "Rachel", organizationMemberships: [] },
     },
   }),
 }));
-jest.mock("../../hooks/useSessionFeedback", () => ({
+vi.mock("../../hooks/useSessionFeedback", () => ({
   useSessionFeedback: () => ({
     ratings: {},
     rateable: new Set<string>(),
     isError: false,
-    retry: jest.fn(),
+    retry: vi.fn(),
   }),
 }));
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
+vi.mock("../../components/support/AppointmentSupportStatusCard", () => ({
   AppointmentSupportStatusCard: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: () => null,
   SessionFiles: () => null,
 }));
@@ -55,7 +56,7 @@ import { SupportRequestError } from "@/lib/support/error-copy";
 
 const NOW = Date.now();
 const DAY = 24 * 60 * 60 * 1000;
-let currentQuery: Record<string, unknown> = {};
+let currentQuery: Record<string, unknown> = vi.hoisted(() => ({}));
 
 const user = (id: string, name: string) => ({ id, name, image: null });
 
@@ -114,7 +115,7 @@ const detail = {
 } as unknown as TAppointmentDetail;
 
 const adapter: AppointmentActionAdapter = {
-  role: "consultee",
+  role: "learner",
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
   overflowItems: () => [],
@@ -126,7 +127,7 @@ function render(query: Record<string, unknown>) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
-      role="consultee"
+      role="learner"
       adapter={adapter}
       backHref="/back"
       resourceHrefs={{ documents: "/d", recordings: "/r" }}

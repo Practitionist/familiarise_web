@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,12 +10,13 @@
  * pins the same fix there: a ticket case carries its `FAM-` reference.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findMany: jest.fn(),
-      count: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
       fields: { statutoryDueAt: "statutoryDueAt" },
     },
   },
@@ -50,8 +51,8 @@ const TICKET_ROW = {
 };
 
 beforeEach(() => {
-  (prisma.supportCase.findMany as jest.Mock).mockResolvedValue([TICKET_ROW]);
-  (prisma.supportCase.count as jest.Mock).mockResolvedValue(1);
+  (prisma.supportCase.findMany as Mock).mockResolvedValue([TICKET_ROW]);
+  (prisma.supportCase.count as Mock).mockResolvedValue(1);
 });
 
 describe("Support inbox list (E2E F-4)", () => {

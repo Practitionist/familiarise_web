@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,6 +17,7 @@
  * `refundBookingPayment` branches on.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   fundingRailForIntent,
   isFreeCreditIntent,

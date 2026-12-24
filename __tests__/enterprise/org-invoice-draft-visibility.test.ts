@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,14 +9,15 @@
  * so a MANAGER can neither list nor count a draft.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { OrgRole } from "@prisma/client";
 
 type Row = { id: string; organizationId: string; status: string };
-const ROWS: Row[] = [
+const ROWS: Row[] = vi.hoisted(() => [
   { id: "inv-draft", organizationId: "org-1", status: "DRAFT" },
   { id: "inv-issued", organizationId: "org-1", status: "ISSUED" },
-];
+]);
 
 /** Evaluates the subset of Prisma `where` these routes build. */
 function matches(row: Row, where: Record<string, unknown>): boolean {
@@ -33,39 +34,41 @@ function matches(row: Row, where: Record<string, unknown>): boolean {
     return row[key as keyof Row] === cond;
   });
 }
-const select = (args: { where: Record<string, unknown> }) =>
-  ROWS.filter((r) => matches(r, args.where)).map((r) => ({
-    ...r,
-    invoiceNumber: r.id,
-    subtotalPaise: 0,
-    igstPaise: 0,
-    cgstPaise: 0,
-    sgstPaise: 0,
-    totalPaise: 0,
-    issuedAt: null,
-    dueDate: null,
-    paidAt: null,
-    purchaseOrderId: null,
-    contractId: null,
-    createdAt: new Date("2026-11-01T00:00:00Z"),
-    organization: { name: "Wipro", billingEmail: null, taxInfo: null },
-    lineItems: [],
-    creditNotes: [],
-    billedPayments: [],
-    payment: null,
-  }));
+const select = vi.hoisted(
+  () => (args: { where: Record<string, unknown> }) =>
+    ROWS.filter((r) => matches(r, args.where)).map((r) => ({
+      ...r,
+      invoiceNumber: r.id,
+      subtotalPaise: 0,
+      igstPaise: 0,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      totalPaise: 0,
+      issuedAt: null,
+      dueDate: null,
+      paidAt: null,
+      purchaseOrderId: null,
+      contractId: null,
+      createdAt: new Date("2026-11-01T00:00:00Z"),
+      organization: { name: "Wipro", billingEmail: null, taxInfo: null },
+      lineItems: [],
+      creditNotes: [],
+      billedPayments: [],
+      payment: null,
+    })),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
     organizationInvoice: {
-      count: jest.fn(async (args) => select(args).length),
-      findMany: jest.fn(async (args) => select(args)),
-      findFirst: jest.fn(async (args) => select(args)[0] ?? null),
+      count: vi.fn(async (args) => select(args).length),
+      findMany: vi.fn(async (args) => select(args)),
+      findFirst: vi.fn(async (args) => select(args)[0] ?? null),
     },
     purchaseOrder: {
-      findMany: jest.fn(async (args) => [
+      findMany: vi.fn(async (args) => [
         {
           id: "po-1",
           _count: {
@@ -75,55 +78,65 @@ jest.mock("../../lib/prisma", () => ({
           },
         },
       ]),
-      findFirst: jest.fn(async (args) => ({
-        id: "po-1",
-        contracts: [],
-        invoices: linkedInvoices(args.include.invoices).map((r) => ({
-          id: r.id,
-        })),
-      })),
+      findFirst: vi.fn(async function (args) {
+        return {
+          id: "po-1",
+          contracts: [],
+          invoices: linkedInvoices(args.include.invoices).map((r) => ({
+            id: r.id,
+          })),
+        };
+      }),
     },
     organization: {
-      findUnique: jest.fn(async (args) => ({
-        billingAccount: {
-          id: "ba-1",
-          _count: {
-            invoices: linkedInvoices(
-              args.select.billingAccount.include._count.select.invoices,
-            ).length,
+      findUnique: vi.fn(async function (args) {
+        return {
+          billingAccount: {
+            id: "ba-1",
+            _count: {
+              invoices: linkedInvoices(
+                args.select.billingAccount.include._count.select.invoices,
+              ).length,
+            },
           },
-        },
-      })),
+        };
+      }),
     },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   },
 }));
 /** The invoices a purchase-order relation `select`/`include` entry reads. */
 function linkedInvoices(entry: true | { where?: Record<string, unknown> }) {
   return ROWS.filter((r) => entry === true || matches(r, entry.where ?? {}));
 }
-let mockRole: OrgRole = "MANAGER";
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "m-1", role: mockRole },
-    org: { id: "org-1" },
-  })),
-  requireBackofficeSurface: jest.fn(),
+let mockRole: OrgRole = vi.hoisted(() => "MANAGER");
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "m-1", role: mockRole },
+      org: { id: "org-1" },
+    };
+  }),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
-  outstandingPaiseByInvoice: jest.fn(async () => new Map()),
-  invoiceOutstandingPaise: jest.fn(async () => 0),
+vi.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
+  outstandingPaiseByInvoice: vi.fn(async () => new Map()),
+  invoiceOutstandingPaise: vi.fn(async () => 0),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   moneyOpsLimiter: {},
 }));
-jest.mock("../../lib/pdf/supplier", () => ({
+vi.mock("../../lib/pdf/supplier", () => ({
   getPlatformSupplier: () => ({ gstin: "29AAAAA0000A1Z5" }),
   SUPPLIER_UNAVAILABLE_MESSAGE: "unavailable",
 }));
-jest.mock("../../lib/pdf/storage", () => ({}));
-jest.mock("../../lib/pdf/invoice-renderer", () => ({}));
+vi.mock("../../lib/pdf/storage", () => ({}));
+vi.mock("../../lib/pdf/invoice-renderer", () => ({}));
 
 import { GET as getBillingAccount } from "../../app/api/organizations/[orgId]/billing-account/route";
 import { GET as listInvoices } from "../../app/api/organizations/[orgId]/billing-account/invoices/route";

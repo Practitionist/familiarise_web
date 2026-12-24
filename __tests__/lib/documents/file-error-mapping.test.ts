@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * status, fixed server text and UI copy; the body's code wins over the status.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   FILE_ERROR_MESSAGE,
   FILE_ERROR_STATUS,

@@ -3,6 +3,7 @@
  * name. A map survives only on an enum value whose stored text is not an
  * upper-case name (a resolution's "720p", an end reason's "call_ended").
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 

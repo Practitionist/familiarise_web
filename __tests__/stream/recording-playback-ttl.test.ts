@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../lib/supabase-storage-core", () => ({
-  adminStorage: jest.fn(),
-  removeObjects: jest.fn(),
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/supabase-storage-core", () => ({
+  adminStorage: vi.fn(),
+  removeObjects: vi.fn(),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { error: jest.fn(), info: jest.fn(), warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
 
 import {

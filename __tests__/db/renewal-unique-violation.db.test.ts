@@ -2,6 +2,7 @@
  * A second renewal of one plan fails on the renewal's unique column, and the
  * checkout handler's matcher must recognise that column by the name Postgres reports.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { isUniqueViolationOn } from "../../lib/db/unique-violation";

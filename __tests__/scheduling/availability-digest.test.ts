@@ -3,6 +3,7 @@
  * the same hours give the same digest whatever the row order, and a change of
  * schedule type, profile zone or any row gives a different one.
  */
+import { expect, it } from "vitest";
 import {
   availabilityDigest,
   type AvailabilityDigestInput,

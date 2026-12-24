@@ -3,6 +3,7 @@
  * that answers the occupancy readers' reads by their own `where` (`mem-db`),
  * so a suite proves what a reader's real query sees.
  */
+import { vi } from "vitest";
 import { matchesWhere, type Row, type Where } from "./mem-db";
 
 export const HOST = { profileId: "host-profile", userId: "host-user" };
@@ -132,19 +133,17 @@ export function occupancyDb(
       .filter((session) => matchesWhere(session, args.where));
   return {
     appointment: {
-      findMany: jest.fn(async (args?: ReadArgs) => appointmentsFor(args)),
-      findFirst: jest.fn(
+      findMany: vi.fn(async (args?: ReadArgs) => appointmentsFor(args)),
+      findFirst: vi.fn(
         async (args?: ReadArgs) => appointmentsFor(args)[0] ?? null,
       ),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async (args?: ReadArgs) => sessionsFor(args)),
-      findFirst: jest.fn(
-        async (args?: ReadArgs) => sessionsFor(args)[0] ?? null,
-      ),
+      findMany: vi.fn(async (args?: ReadArgs) => sessionsFor(args)),
+      findFirst: vi.fn(async (args?: ReadArgs) => sessionsFor(args)[0] ?? null),
     },
     expertProfile: {
-      findUnique: jest.fn(async (args: { where: { userId?: string } }) => {
+      findUnique: vi.fn(async (args: { where: { userId?: string } }) => {
         const found = profiles.find((p) => p.userId === args.where.userId);
         return found ? { id: found.profileId } : null;
       }),

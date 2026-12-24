@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,12 +8,13 @@
  * handlers and server pages, so no org write path admits the stub.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
 
-const mockMembershipFindUnique = jest.fn();
+const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-session-lookup", () => ({
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () => ({
     kind: "found",
@@ -22,7 +23,7 @@ jest.mock("../../lib/auth-session-lookup", () => ({
     },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: {

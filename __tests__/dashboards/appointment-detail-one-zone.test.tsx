@@ -5,17 +5,22 @@
  * browser's zone are pinned, so the runner's own zone decides nothing.
  */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../fixtures/detail-page-mocks";
 import { detailWorld } from "../fixtures/detail-page-modules";
 import { expert, learner, plan, wrapper } from "../fixtures/stored-bookings";
 
-jest.mock("@/lib/prisma", () =>
-  jest.requireActual("../fixtures/detail-page-modules").detailPrismaModule(),
+vi.mock("@/lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/detail-page-modules")>(
+      "../fixtures/detail-page-modules",
+    )
+  ).detailPrismaModule(),
 );
-jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
 }));
-jest.mock("../../components/appointments/detail/SessionAttendance", () => ({
+vi.mock("../../components/appointments/detail/SessionAttendance", () => ({
   SessionAttendance: () => null,
 }));
 
@@ -46,13 +51,13 @@ const session = (ordinal: number, startsAt: string) => ({
   meeting: null,
 });
 
-const row = (startsAt: string[]) =>
+const row = (startsAt: string[], status = "SCHEDULED") =>
   wrapper({
     appointmentType: "CLASS",
     classId: "cls-1",
     class: {
       id: "cls-1",
-      status: "SCHEDULED",
+      status,
       schedulingTimezone: "America/New_York",
       createdAt: new Date("2027-09-01T00:00:00Z"),
       classPlan: {
@@ -85,17 +90,21 @@ function ControlZone() {
   return <p data-testid="control-zone">{`${zone} ${own}`}</p>;
 }
 
-async function openPage(profileZone: string, startsAt: string[]) {
-  detailWorld.stored = row(startsAt);
+async function openPage(
+  profileZone: string,
+  startsAt: string[],
+  status?: string,
+) {
+  detailWorld.stored = row(startsAt, status);
   detailWorld.detail = await readAppointmentDetail("appt-1");
   detailWorld.viewerId = expert.userId;
   render(
     <SwitchableZoneProvider zone={profileZone}>
       <AppointmentDetailClient
         appointmentId="appt-1"
-        role="consultant"
+        role="expert"
         adapter={{
-          role: "consultant",
+          role: "expert",
           detailHref: () => null,
           primaryAction: () => ({ kind: "view", label: "View" }),
           overflowItems: () => [],
@@ -105,7 +114,7 @@ async function openPage(profileZone: string, startsAt: string[]) {
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
         operatorView={false}
-        consultantId={expert.id}
+        expertId={expert.id}
         renderNotices={() => <ControlZone />}
       />
     </SwitchableZoneProvider>,
@@ -123,16 +132,16 @@ const rows = () =>
 beforeEach(() => {
   // The browser's zone is pinned before the fake timers wrap Intl.
   const real = Intl.DateTimeFormat.prototype.resolvedOptions;
-  jest
-    .spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
-    .mockImplementation(function (this: Intl.DateTimeFormat) {
+  vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(
+    function (this: Intl.DateTimeFormat) {
       return { ...real.call(this), timeZone: "Asia/Kolkata" };
-    });
-  jest.useFakeTimers({ now: NOW });
+    },
+  );
+  vi.useFakeTimers({ now: NOW });
 });
 afterEach(() => {
-  jest.restoreAllMocks();
-  jest.useRealTimers();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 it("switching to the device's zone moves the headline, the join hint and the rows together", async () => {
@@ -182,4 +191,16 @@ it("the headline's date follows the zone, and an end on the next day carries its
   );
   expect(headline()).toContain("Monday, 15 November 2027");
   expect(headline()).toContain("10:00 AM – 11:00 AM");
+});
+
+it("captions the last session held on a cancelled booking as the last one, never as the next", async () => {
+  await openPage(
+    "America/New_York",
+    ["2027-10-16T14:00:00Z", "2027-10-23T14:00:00Z"],
+    "CANCELLED",
+  );
+  expect(screen.queryByText("Next session")).toBeNull();
+  expect(
+    screen.getByText("Last session").parentElement?.textContent ?? "",
+  ).toContain("Saturday, 23 October 2027");
 });

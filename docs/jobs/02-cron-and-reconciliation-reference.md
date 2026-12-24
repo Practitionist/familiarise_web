@@ -11,7 +11,7 @@ last-reviewed: 2026-10-25
 
 This is the operational counterpart to [platform architecture](../start-here/04-platform-architecture.md). It covers dispatch, response codes, maintenance admission, leases, Postgres sidecars and reconciler boundaries.
 
-The generated [configured cron jobs reference](./01-cron-jobs-reference.md) owns the inventory, executable entrypoints, declared leases, request bounds and configured schedules. Run `npm run cron:reference` after changing those sources and `npm run cron:reference:check` to detect stale output. Configuration does not establish deployed execution or completed business obligations. The generator traverses local imports for at most two levels, parses fleet steps from source and labels unresolved lease metadata explicitly. For generator refactors, verify unchanged output against the same registry/catalog inputs, then run the normal Jest configuration with mocked dependencies; do not import workers or connect to shared services to validate documentation.
+The generated [configured cron jobs reference](./01-cron-jobs-reference.md) owns the inventory, executable entrypoints, declared leases, request bounds and configured schedules. Run `npm run cron:reference` after changing those sources and `npm run cron:reference:check` to detect stale output. Configuration does not establish deployed execution or completed business obligations. The generator traverses local imports for at most two levels, parses fleet steps from source and labels unresolved lease metadata explicitly. For generator refactors, verify unchanged output against the same registry/catalog inputs, then run the normal Vitest configuration with mocked dependencies; do not import workers or connect to shared services to validate documentation.
 
 ## The dispatch path
 
@@ -139,17 +139,17 @@ The constraints, triggers, partial uniques and views the Prisma schema cannot ho
 
 ### The load-bearing objects
 
-| Object                                   | File                        | Enforces                                                                                                                                                                                                               |
-| ---------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `occurrence_no_confirmed_overlap`        | `check-constraints.sql`     | `EXCLUDE USING gist` over `(consultantProfileId, tstzrange(startsAt, endsAt))`. Two confirmed live occurrences cannot overlap for one expert. Violation is SQLSTATE `23P01`, mapped to a typed `SCHEDULE_CONFLICT` 409 |
-| `program_assignment_no_active_overlap`   | `check-constraints.sql`     | Two active programme assignments cannot overlap for one member                                                                                                                                                         |
-| `ledger_txn_balanced`                    | `ledger-triggers.sql`       | Deferrable constraint trigger. `SUM(DEBIT) - SUM(CREDIT) = 0` per transaction, checked at `COMMIT`                                                                                                                     |
-| `ledger_entry_immutable`                 | `ledger-triggers.sql`       | Append-only journal; refuses any `UPDATE` or `DELETE`                                                                                                                                                                  |
-| `payment_legs_sum_to_amount`             | `payment-legs-triggers.sql` | Deferrable constraint trigger on `PaymentLeg`. Funding legs sum to `Payment.amount`, with `REFERRAL_CREDIT` and licence-only payments carved out                                                                       |
-| `payment_amount_vs_legs`                 | `payment-legs-triggers.sql` | The same invariant from a direct `Payment.amount` write, which the leg-side trigger would not see                                                                                                                      |
-| `ledger_entry_amount_positive`           | `check-constraints.sql`     | `amountPaise > 0`. Without it a negative entry could cancel a positive one and an unbalanced transaction would sum to zero and pass                                                                                    |
-| `rate_card_bps_sum_is_whole`             | `check-constraints.sql`     | `platformBps + orgBps + consultantBps = 10000`                                                                                                                                                                         |
-| `SystemJobExecution_running_jobName_key` | `check-constraints.sql`     | One `RUNNING` lease per job name                                                                                                                                                                                       |
+| Object                                   | File                        | Enforces                                                                                                                                                                                                           |
+| ---------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `occurrence_no_confirmed_overlap`        | `check-constraints.sql`     | `EXCLUDE USING gist` over `(expertProfileId, tstzrange(startsAt, endsAt))`. Two confirmed live occurrences cannot overlap for one expert. Violation is SQLSTATE `23P01`, mapped to a typed `SCHEDULE_CONFLICT` 409 |
+| `program_assignment_no_active_overlap`   | `check-constraints.sql`     | Two active programme assignments cannot overlap for one member                                                                                                                                                     |
+| `ledger_txn_balanced`                    | `ledger-triggers.sql`       | Deferrable constraint trigger. `SUM(DEBIT) - SUM(CREDIT) = 0` per transaction, checked at `COMMIT`                                                                                                                 |
+| `ledger_entry_immutable`                 | `ledger-triggers.sql`       | Append-only journal; refuses any `UPDATE` or `DELETE`                                                                                                                                                              |
+| `payment_legs_sum_to_amount`             | `payment-legs-triggers.sql` | Deferrable constraint trigger on `PaymentLeg`. Funding legs sum to `Payment.amount`, with `REFERRAL_CREDIT` and licence-only payments carved out                                                                   |
+| `payment_amount_vs_legs`                 | `payment-legs-triggers.sql` | The same invariant from a direct `Payment.amount` write, which the leg-side trigger would not see                                                                                                                  |
+| `ledger_entry_amount_positive`           | `check-constraints.sql`     | `amountPaise > 0`. Without it a negative entry could cancel a positive one and an unbalanced transaction would sum to zero and pass                                                                                |
+| `rate_card_bps_sum_is_whole`             | `check-constraints.sql`     | `platformBps + orgBps + expertBps = 10000`                                                                                                                                                                         |
+| `SystemJobExecution_running_jobName_key` | `check-constraints.sql`     | One `RUNNING` lease per job name                                                                                                                                                                                   |
 
 The two carve-outs in `payment_legs_sum_to_amount` are both deliberate and both documented in the file header. `REFERRAL_CREDIT` is excluded because the credit is already netted out of `Payment.amount`, so counting the leg would demand it twice. A payment whose non-reversal legs are all zero-value licence legs skips the comparison entirely, because the licence is absorbed at contract time. A payment that mixes a licence leg with a card co-pay still enters the check.
 
@@ -233,8 +233,8 @@ The general rule these rows all illustrate: **verify a named object with a grep 
 
 ```bash
 # The registry's own drift guards (these run in CI).
-npx jest __tests__/maintenance/cron-lock-registry.test.ts
-npx jest __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
+npx vitest run __tests__/maintenance/cron-lock-registry.test.ts
+npx vitest run __tests__/maintenance/cleanup-job-scheduler-drift.test.ts
 
 # Sidecars are present in the live catalog.
 npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts

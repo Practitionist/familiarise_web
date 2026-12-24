@@ -11,6 +11,7 @@
  * Paint ordering (layout effect lands before the browser paints) is a browser
  * guarantee and is deliberately NOT asserted here — it cannot be.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import {
@@ -73,7 +74,7 @@ describe("auth-remembered state", () => {
   it("clears the previous identity when the replacement write throws", () => {
     writeAuthedFlag(true, IDENTITY);
     const original = Storage.prototype.setItem;
-    const spy = jest
+    const spy = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(function (this: Storage, key: string, value: string) {
         if (key === "familiarise.auth_identity") {

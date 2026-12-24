@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,21 +9,28 @@
  * gateway payout id.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
-const approvePayout = jest.fn(async () => {});
-const resolveParked = jest.fn(async (..._a: unknown[]) => ({
-  status: "PROCESSING",
-  amountPaise: 900000,
-}));
-jest.mock("../../lib/payments/payouts", () => {
+const approvePayout = vi.hoisted(() => vi.fn(async () => {}));
+const resolveParked = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      status: "PROCESSING",
+      amountPaise: 900000,
+    };
+  }),
+);
+vi.mock("../../lib/payments/payouts", () => {
   class PayoutNotParkedError extends Error {
     readonly code = "PAYOUT_NOT_PARKED" as const;
   }
@@ -40,24 +47,30 @@ jest.mock("../../lib/payments/payouts", () => {
   }
   return {
     approvePayout: (...a: unknown[]) => approvePayout(...(a as [])),
-    resolveParkedConsultantPayout: (...a: unknown[]) => resolveParked(...a),
+    resolveParkedExpertPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
     ParkedPayoutGatewayCheckError,
-    rejectPayout: jest.fn(),
-    getPayoutById: jest.fn(),
+    rejectPayout: vi.fn(),
+    getPayoutById: vi.fn(),
   };
 });
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: {
-      findUnique: jest.fn(async () => ({
-        status: "PENDING",
-        isInstant: true,
-        amountPaise: 900000,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "PENDING",
+          isInstant: true,
+          amountPaise: 900000,
+        };
+      }),
     },
     opsActionLog: { create: (a: unknown) => create(a) },
   },
@@ -82,7 +95,7 @@ const post = (body: unknown) =>
     { params: Promise.resolve({ id: "po_1" } as never) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("refuses an approval without a reason before touching the payout", async () => {
   const res = await post({ action: "approve" });
@@ -103,8 +116,7 @@ it("answers 409 EXPERT_PAYOUTS_PAUSED when the payout's expert is paused", async
 
 it("refuses an approval of ₹10,000 or more without the typed word before any audit row, and takes it with the word", async () => {
   const large = { status: "PENDING", isInstant: false, amountPaise: 1_250_000 };
-  jest
-    .mocked(prisma.expertPayout.findUnique)
+  vi.mocked(prisma.expertPayout.findUnique, { deep: true })
     .mockResolvedValueOnce(large as never)
     .mockResolvedValueOnce(large as never)
     .mockResolvedValueOnce(large as never);

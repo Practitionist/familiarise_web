@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,19 @@
  * listed as removed rather than hidden.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { AppointmentsType } from "@prisma/client";
 
-const mockCount = jest.fn(async (_args: unknown) => 1);
-const mockFindMany = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 1));
+const mockFindMany = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
 // No booking has a session to order by, so the list is the undated bookings.
-const mockGroupBy = jest.fn(async (_args: unknown): Promise<unknown[]> => []);
+const mockGroupBy = vi.hoisted(() =>
+  vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -35,7 +40,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "STAFF" } },
   }),
@@ -115,7 +120,7 @@ const removedWrapper = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockReset();
   mockFindMany.mockResolvedValue([]);
 });
@@ -193,9 +198,9 @@ it("prices a trial from what the buyer agreed to, not the plan's later price", a
     free: false,
     removed: false,
     duration: 30,
-    // The trial's own consultant hosts it, whoever wrote the plan.
-    consultant: { name: "Bela" },
-    consultee: { name: "Ravi" },
+    // The trial's own expert hosts it, whoever wrote the plan.
+    expert: { name: "Bela" },
+    learner: { name: "Ravi" },
   });
   expect(staffStatus(appointments[0]).label).toBe("Awaiting payment");
 });

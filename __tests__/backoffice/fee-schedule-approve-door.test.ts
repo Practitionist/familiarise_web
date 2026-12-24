@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * POST /api/admin/fee-schedules/[scheduleId]/approve: any ADMIN, the schedule's
@@ -6,15 +6,18 @@
  * and the door never counts the ADMIN rows.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "admin-1", role: "ADMIN" } },
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin-1", role: "ADMIN" } },
+    };
+  }),
 }));
 
-const proposed = new Date();
-const schedule = {
+const proposed = vi.hoisted(() => new Date());
+const schedule = vi.hoisted(() => ({
   id: "sched-1",
   marketplaceBps: 1250,
   ownLinkBps: 500,
@@ -24,12 +27,20 @@ const schedule = {
   approvedAt: null,
   reason: "New rates",
   createdAt: proposed,
-};
-const findUnique = jest.fn(async () => schedule);
-const updateMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
-const count = jest.fn(async () => 2);
-const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => {
+}));
+const findUnique = vi.hoisted(() => vi.fn(async () => schedule));
+const updateMany = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { count: 1 };
+  }),
+);
+const count = vi.hoisted(() => vi.fn(async () => 2));
+const create = vi.hoisted(() =>
+  vi.fn(async function (_a: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => {
   const tx = {
     platformFeeSchedule: {
       findUnique: () => findUnique(),
@@ -61,7 +72,7 @@ const approve = (
     { params: Promise.resolve({ scheduleId: "sched-1" } as never) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("lets the author approve the schedule a moment after proposing it, with two ADMIN rows", async () => {
   const res = await approve();

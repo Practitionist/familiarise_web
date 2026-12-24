@@ -5,9 +5,10 @@
  * holding a cancelled, voided or released row keeps every number.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import {
   classSessionNumbers,
@@ -118,11 +119,11 @@ describe("numberClassSessionsInTx", () => {
       ],
     }) as unknown as AppointmentWithSlots;
   const txWith = (learnerRows: number) => ({
-    appointmentParticipant: { count: jest.fn().mockResolvedValue(learnerRows) },
+    appointmentParticipant: { count: vi.fn().mockResolvedValue(learnerRows) },
     appointmentOccurrence: {
-      updateMany: jest.fn().mockResolvedValue({ count: 3 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 3 }),
     },
-    $executeRaw: jest.fn().mockResolvedValue(3),
+    $executeRaw: vi.fn().mockResolvedValue(3),
   });
 
   it("moves the changing rows off their numbers, then writes the new ones", async () => {

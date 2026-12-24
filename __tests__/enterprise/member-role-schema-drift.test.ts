@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * it. The self-service set is the org-creation wizard's subset.
  */
 
+import { describe, expect, it } from "vitest";
 import { OrgRole, Persona } from "@prisma/client";
 
 import {

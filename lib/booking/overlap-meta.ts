@@ -1,8 +1,8 @@
 import { THIRTY_MIN_MS } from "@/utils/scheduling-engine/intervals";
 
 /** #997 Phase 2 — tooltip display metadata for a booked slot. Only computed
- * (and only ever returned) when the caller is the owning consultant/staff —
- * this route is otherwise PUBLIC/unauthenticated (consultee browsing), so
+ * (and only ever returned) when the caller is the owning expert/staff —
+ * this route is otherwise PUBLIC/unauthenticated (learner browsing), so
  * participant names must never leak onto that path. */
 export interface OverlapAppointmentMeta {
   id: string;
@@ -60,7 +60,7 @@ export function extractOverlapTitleAndParticipant(
       };
     case "MENTORSHIP":
       return {
-        title: appt.mentorship?.mentorshipPlan?.title || "Subscription",
+        title: appt.mentorship?.mentorshipPlan?.title || "Mentorship",
         with: appt.mentorship?.requestedBy?.user?.name || undefined,
       };
     case "WEBINAR":

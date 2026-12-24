@@ -38,13 +38,19 @@ export const REPORTED_PRODUCT_WHERE: Prisma.DigitalProductWhereInput = {
 
 // ── Verification ────────────────────────────────────────────────────────
 
-export const PENDING_CONSULTANT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
+export const PENDING_EXPERT_VERIFICATION_WHERE: Prisma.ExpertProfileVerificationWhereInput =
   { status: "PENDING" };
 
 /** Waiting on us: submitted, not verified, and not bounced back to the owner. */
 export const ORG_AWAITING_VERIFICATION_WHERE: Prisma.OrganizationWhereInput = {
   status: "PENDING_VERIFICATION",
   verificationRejectedAt: null,
+};
+
+// ── Blog ────────────────────────────────────────────────────────────────
+
+export const PENDING_BLOG_SUBMISSION_WHERE: Prisma.BlogSubmissionWhereInput = {
+  status: "SUBMITTED",
 };
 
 // ── Money ───────────────────────────────────────────────────────────────

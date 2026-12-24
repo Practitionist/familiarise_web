@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockFindMany = jest.fn();
-const mockDeleteMany = jest.fn();
-const mockReport = jest.fn();
-const mockRemoveSubscriber = jest.fn();
+import { afterEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockDeleteMany = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockRemoveSubscriber = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -16,14 +17,14 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
     fn(),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   removeSubscriber: (...args: unknown[]) => mockRemoveSubscriber(...args),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...args: unknown[]) => mockReport(...args),
 }));
 
@@ -34,7 +35,7 @@ import {
 
 const NOW = new Date("2026-10-09T03:00:00Z");
 
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 describe("unverifiedUserPurgeWhere", () => {
   const where = unverifiedUserPurgeWhere(NOW);

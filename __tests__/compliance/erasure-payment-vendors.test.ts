@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // #1771 rows 1 and 5 — erasure deletes saved-card tokens, deactivates the
@@ -8,51 +8,58 @@
 // Digital product erasure has its own suite; this scrub owns no products.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/documents/document-erasure", () => ({
-  eraseUserSessionDocuments: jest.fn(async () => []),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: vi.fn(async () => []),
 }));
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-const vendor = {
-  deleteTokens: jest.fn(async (_customerId: string) => 2),
-  deactivateFundAccount: jest.fn(async () => ({})),
-  deactivateContact: jest.fn(async () => ({})),
-};
-const erasePii = jest.fn(async (_customerId: string, _userId: string) => {});
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const vendor = vi.hoisted(() => ({
+  deleteTokens: vi.fn(async (_customerId: string) => 2),
+  deactivateFundAccount: vi.fn(async function () {
+    return {};
+  }),
+  deactivateContact: vi.fn(async function () {
+    return {};
+  }),
+}));
+const erasePii = vi.hoisted(() =>
+  vi.fn(async (_customerId: string, _userId: string) => {}),
+);
+vi.mock("../../lib/payments/core/razorpay", () => ({
   deleteRazorpayCustomerTokens: (id: string) => vendor.deleteTokens(id),
   eraseRazorpayCustomerPii: (id: string, userId: string) =>
     erasePii(id, userId),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => vendor,
 }));
 // `scrubUser` also off-boards Novu, so this test has to stub it or it reaches
 // the real client and reports a vendor failure for a mocked-out scenario.
 // The Novu path has its own coverage in erasure-novu-offboarding.test.ts.
-jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: jest.fn(async () => true),
+vi.mock("../../lib/novu/subscriber", () => ({
+  deleteSubscriber: vi.fn(async () => true),
 }));
 // `scrubUser` checks `isNovuConfigured()` before trusting `deleteSubscriber`'s
 // boolean, because an unconfigured runtime cannot confirm anything. Mocking
 // only the subscriber module leaves the real config check running, so the test
 // silently depends on whether NOVU_KEY happens to be set in the environment
 // that is running it — which is how it passed locally and failed in CI.
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({}),
   validateNovuConfig: () => {},
 }));
 
 import "../fixtures/erasure-side-legs-free";
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
@@ -62,35 +69,49 @@ function models(overrides: Record<string, unknown>) {
   return new Proxy(overrides, {
     get: (target, model: string) =>
       target[model] ??
-      new Proxy({}, { get: () => jest.fn(async () => ({ count: 0 })) }),
+      new Proxy(
+        {},
+        {
+          get: () =>
+            vi.fn(async function () {
+              return { count: 0 };
+            }),
+        },
+      ),
   });
 }
 
-const payoutAccountUpdate = jest.fn(async () => ({ count: 1 }));
-const userUpdate = jest.fn(async () => ({}));
+const payoutAccountUpdate = vi.fn(async function () {
+  return { count: 1 };
+});
+const userUpdate = vi.fn(async function () {
+  return {};
+});
 const tx = models({
   ...supportScrubModels(),
   payoutAccount: { updateMany: payoutAccountUpdate },
-  collaborator: { findMany: jest.fn(async () => []) },
-  erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
+  collaborator: { findMany: vi.fn(async () => []) },
+  erasureRequest: { updateManyAndReturn: vi.fn(async () => []) },
 });
 const db = models({
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "u1",
-      erasedAt: null,
-      pseudonymousId: null,
-      razorpayCustomerId: "cust_1",
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "u1",
+        erasedAt: null,
+        pseudonymousId: null,
+        razorpayCustomerId: "cust_1",
+      };
+    }),
     update: userUpdate,
   },
-  orgMembership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: vi.fn(async () => []) },
   payoutAccount: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       { id: "pa1", razorpayContactId: "cont_1", razorpayFundAccId: "fa_1" },
     ]),
   },
-  $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+  $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
 });
 
 it("off-boards the payment vendors and keeps only references", async () => {

@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
 } from "../../utilities/fixtures.js";
 import type { TestConfig, SummaryReport } from "../../utilities/types.js";
 
@@ -35,7 +35,7 @@ async function runTest() {
     category: "01-concurrent-access",
     concurrentUsers: 2,
     slotTime: "", // Will be set below
-    consultantId: "", // Will be set below
+    expertId: "", // Will be set below
     expectedSuccesses: 1,
     expectedConflicts: 1,
     expectedErrors: 0,
@@ -43,17 +43,17 @@ async function runTest() {
 
   // Generate test data
   const slot = generateTestSlot(7, 10, 30); // 7 days ahead, 10:30 AM
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   // Log test start
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
 
@@ -61,7 +61,7 @@ async function runTest() {
   const startTime = Date.now();
   const results = await executeConcurrentBookings(
     slot.start,
-    consultantId,
+    expertId,
     config.concurrentUsers,
   );
   const duration = Date.now() - startTime;

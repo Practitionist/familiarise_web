@@ -1,11 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Nothing in checkout compared the booking user against the plan's owner.
  *
- * That matters because `ConsultantProfile` and `LearnerProfile` are
+ * That matters because `ExpertProfile` and `LearnerProfile` are
  * independent 1:1s off `User` and deliberately not mutually exclusive — the
  * roles doc says so outright, and ADR 18 keeps the B2B/B2C boundary open. So a
  * LEARNER in a sponsoring organization may also sell on the marketplace, and
@@ -14,7 +14,7 @@
  *
  * The same-org EXPERT+LEARNER block in `lib/enterprise/role-transitions.ts`
  * does not reach this. It governs one OrgMembership row; this needs only a
- * LearnerProfile and a plan. `ProgramConsultantAllowlist` would have caught
+ * LearnerProfile and a plan. `ProgramExpertAllowlist` would have caught
  * it, but under ADR 18's open network it is empty by default.
  *
  * The guard lives inside `revalidateInsideLock` — the same place ADR 18 chose
@@ -22,6 +22,7 @@
  * already loaded and the distributed lock closes the check-then-book race.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -33,40 +34,42 @@ import {
   webinar,
 } from "../booking/repro/checkout-harness/mocks/setup";
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   ProgramAssignmentLimitError: class extends Error {},
-  recordBookingUtilization: jest.fn(async () => ({
-    wasOverage: false,
-    engagementsConsumedDelta: 1,
-    engagementsUsedAfter: 1,
-    cap: null,
-    programType: "LICENSED_SEAT",
-    consumedPaiseAfter: 0,
-    creditBudgetPaise: null,
-  })),
+  recordBookingUtilization: vi.fn(async function () {
+    return {
+      wasOverage: false,
+      engagementsConsumedDelta: 1,
+      engagementsUsedAfter: 1,
+      cap: null,
+      programType: "LICENSED_SEAT",
+      consumedPaiseAfter: 0,
+      creditBudgetPaise: null,
+    };
+  }),
 }));
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
-  ensurePlatformCancellationPolicy: jest.fn(async () => undefined),
-  resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
+  ensurePlatformCancellationPolicy: vi.fn(async () => undefined),
+  resolveCheckoutCancellationPolicyId: vi.fn(async () => "policy-1"),
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
 import { calls, resetDouble } from "../booking/repro/checkout-harness/setup";
 import type { Overrides } from "../booking/repro/checkout-harness/setup";
 
-/** The buyer, who may also hold a consultant profile of their own. */
-const buyer = (consultantProfileId: string | null) => ({
+/** The buyer, who may also hold an expert profile of their own. */
+const buyer = (expertProfileId: string | null) => ({
   ...buyerRow(),
-  expertProfile: consultantProfileId ? { id: consultantProfileId } : null,
+  expertProfile: expertProfileId ? { id: expertProfileId } : null,
 });
 /** The in-lock plan lookup: its owner and its PENDING/ACCEPTED collaborators. */
 const lookup = (owner: string | null, collaborators: string[] = []) => ({
   expertProfileId: owner,
   organizationId: null,
-  collaborators: collaborators.map((consultantProfileId) => ({
-    expertProfileId: consultantProfileId,
+  collaborators: collaborators.map((expertProfileId) => ({
+    expertProfileId,
   })),
 });
 function setup(
@@ -102,7 +105,7 @@ beforeEach(() => {
   mintOrder("order_1");
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("a user cannot book their own plan", () => {
   it("refuses a seat whose event is not on the plan named, so a foreign planId cannot dodge the guard", async () => {

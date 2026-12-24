@@ -4,9 +4,9 @@
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), DR.
 **Docs under test:** `docs/booking/06-booking-lifecycle.md` §7 and "Approval-path corrections", `.claude/skills/booking/SKILL.md` doctrine §5, `lib/booking/approve-request.ts`, `lib/booking/request-caps.ts`, `lib/booking/lead-time.ts`.
 
-**Mode for this file:** at the start, as H1 set Settings → Booking → "Review requests first" (S-07) and record `bookingMode = 'REQUEST'`. CO-45 (end of 03-d) switches back. While H1 is in REQUEST mode, every new H1 consultation, subscription and trial comes in as a request: don't run 04 or 07 for H1 in parallel.
+**Mode for this file:** at the start, as H1 set Settings → Booking → "Review requests first" (S-07) and record `bookingMode = 'REQUEST'`. CO-45 (end of 03-d) switches back. While H1 is in REQUEST mode, every new H1 consultation, mentorship and trial comes in as a request: don't run 04 or 07 for H1 in parallel.
 
-How a request reaches H1: a request exists only when the expert reviews requests first (`bookingMode = 'REQUEST'`, Settings → Booking → "Review requests first"); an instant-booking expert's times go to checkout and the request door refuses them (CO-24). B presses **Book Now** on a plan card and picks a day in the month, then a time in the day's list (the dark single-time picker); under REQUEST mode the button reads **Request this time** with the line "Request this time — the expert confirms before you pay." Times already taken sit behind "Show N taken times", each with **Notify me**. The request is `POST /api/scheduling/request-for-approval`. H1 answers in `/dashboard/consultant/[H1 cid]/requests` (row actions "Approve", "Decline", later "Remind", "Withdraw approval") or on the allocate page (`…/requests/[rid]/allocate`: manual pick, Auto-schedule, Save picked times).
+How a request reaches H1: a request exists only when the expert reviews requests first (`bookingMode = 'REQUEST'`, Settings → Booking → "Review requests first"); an instant-booking expert's times go to checkout and the request door refuses them (CO-24). B presses **Book Now** on a plan card and picks a day in the month, then a time in the day's list (the dark single-time picker); under REQUEST mode the button reads **Request this time** with the line "Request this time — the expert confirms before you pay." Times already taken sit behind "Show N taken times", each with **Notify me**. The request is `POST /api/scheduling/request-for-approval`. H1 answers in `/dashboard/expert/[H1 cid]/requests` (row actions "Approve", "Decline", later "Remind", "Withdraw approval") or on the allocate page (`…/requests/[rid]/allocate`: manual pick, Auto-schedule, Save picked times).
 
 After every case: R-03, R-04 (if money), R-05 (H1), R-07.
 
@@ -44,7 +44,7 @@ After every case: R-03, R-04 (if money), R-05 (H1), R-07.
 2. A 60-min window for the 90-min plan (salvaged from old 014 Phase 5).
 3. Start at 09:15 IST (off the UTC half hour).
 4. CO-20's exact time (already held by B1's request).
-5. A plan id that is a DRAFT (S-13's draft plan is a subscription; use any DRAFT consultation you create as "qa-CO-21 draft").
+5. A plan id that is a DRAFT (S-13's draft plan is a mentorship; use any DRAFT consultation you create as "qa-CO-21 draft").
 
 **Expect:**
 
@@ -57,7 +57,7 @@ After every case: R-03, R-04 (if money), R-05 (H1), R-07.
 
 **Probe further:** the UI path for 1: does the expert page even list times inside 2 h for a REQUEST-mode priced plan (it shouldn't; the picker uses the request lead, and those times are not in the taken list either)? For 4, through the UI: B2 picks a time B1's request holds before the page refreshes; the pick clears, "That time was just taken — pick another." shows and the taken list opens with that time.
 
-## CO-22 — Request caps: consultee's three, the expert's queue limit, the pause
+## CO-22 — Request caps: learner's three, the expert's queue limit, the pause
 
 **Why it matters:** caps keep a queue answerable; each must say what to do next.
 
@@ -71,8 +71,8 @@ After every case: R-03, R-04 (if money), R-05 (H1), R-07.
 **Expect:**
 
 - 1: the fourth gets 4xx `REQUEST_CAP_REACHED`: "You already have 3 requests waiting for an answer. Wait for an expert to reply, or withdraw one from your dashboard, then try again."
-- 2: 409 `CONSULTANT_AT_CAPACITY`: "This expert's request queue is full — try again in a day or two, or pick another expert." (H1 already has more than one open request.)
-- 3: 409 `CONSULTANT_PAUSED`.
+- 2: 409 `EXPERT_AT_CAPACITY`: "This expert's request queue is full — try again in a day or two, or pick another expert." (H1 already has more than one open request.)
+- 3: 409 `EXPERT_PAUSED`.
 - 4: the three become `CANCELLED` (abandon door; not EXPIRED, not REJECTED); their holds released.
 
 **Probe further:** does H1's Requests page show a banner when paused or at capacity? Does B3 see in advance that the expert's queue is full (before typing a note)?

@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import { invitationBody } from "@/app/dashboard/organization/[orgId]/members/AddPeopleDialog";
 import {
   CreateInvitationPayloadSchema,
@@ -12,8 +13,8 @@ import {
   PersonalInfoAndRoleFormSchema,
 } from "@/utils/onboarding";
 
-jest.mock("@/lib/auth/identity-header", () => ({
-  fetchWithIdentity: jest.fn(),
+vi.mock("@/lib/auth/identity-header", () => ({
+  fetchWithIdentity: vi.fn(),
 }));
 
 describe("controls send what the routes parse", () => {

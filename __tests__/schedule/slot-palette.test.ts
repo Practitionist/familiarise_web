@@ -2,6 +2,7 @@
  * The legend and the grid paint from one table, the base cell string cannot fight a
  * token, and no scheduling file names a hue of its own.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -9,7 +10,7 @@ import {
   SLOT_CELL_BASE_CLASS,
   SLOT_STATUS_TOKENS,
   BUYER_LEGEND_KEYS,
-  CONSULTANT_LEGEND_KEYS,
+  EXPERT_LEGEND_KEYS,
   NOT_AVAILABLE_REASON_KEYS,
   REQUESTED_OUTLINE,
   legendKeysFor,
@@ -135,7 +136,7 @@ describe("slot palette — closed is flat and off the legend", () => {
   });
 
   it("has no legend row", () => {
-    expect(CONSULTANT_LEGEND_KEYS).not.toContain("unavailable");
+    expect(EXPERT_LEGEND_KEYS).not.toContain("unavailable");
     expect(BUYER_LEGEND_KEYS).not.toContain("unavailable");
   });
 });
@@ -181,7 +182,7 @@ describe("slot palette — states of one family are told apart without a hue", (
 
 describe("slot palette — the legend", () => {
   it("lists the host's states with the not-available reasons together, then past", () => {
-    expect(CONSULTANT_LEGEND_KEYS).toEqual([
+    expect(EXPERT_LEGEND_KEYS).toEqual([
       "available",
       "selected",
       "justTaken",
@@ -202,13 +203,11 @@ describe("slot palette — the legend", () => {
       "available",
       "unavailable",
     ]);
-    expect(legendKeysFor(CONSULTANT_LEGEND_KEYS, painted)).toEqual([
+    expect(legendKeysFor(EXPERT_LEGEND_KEYS, painted)).toEqual([
       "available",
       "thisEvent",
     ]);
-    expect(legendKeysFor(CONSULTANT_LEGEND_KEYS, null)).toEqual(
-      CONSULTANT_LEGEND_KEYS,
-    );
+    expect(legendKeysFor(EXPERT_LEGEND_KEYS, null)).toEqual(EXPERT_LEGEND_KEYS);
   });
 });
 

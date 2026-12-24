@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,29 +8,30 @@
  * (cycleOverageSoFarPaise excludes only REVERSED/FAILED). This job FAILs
  * the abandoned ones so they stop blocking legit bookings.
  */
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const client = {
-    overageEvent: { findMany: jest.fn() },
+    overageEvent: { findMany: vi.fn() },
     // #812 — the sweep claims per-event in a tx (FAIL + basePaise restore).
-    $transaction: jest.fn(
+    $transaction: vi.fn(
       (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => fn(client),
     ),
   };
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-base-carve", () => ({
-  restoreOverageBaseCarve: jest.fn().mockResolvedValue("restored"),
+vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
+  restoreOverageBaseCarve: vi.fn().mockResolvedValue("restored"),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   // `*Safe` is the one the sweep calls for audit writes. Returning a
   // hand-resolved promise lets a test observe how many writes the sweep holds
   // open at once, which is the whole point: the batch change exists so that
   // number stops scaling with `limit`.
-  const recordSystemErrorSafe = jest.fn(() => {
+  const recordSystemErrorSafe = vi.fn(() => {
     auditWriteDepth += 1;
     auditWritePeak = Math.max(auditWritePeak, auditWriteDepth);
     return new Promise<void>((resolve) => {
@@ -48,24 +49,28 @@ jest.mock("../../lib/enterprise/system-events", () => {
 
 // `let` is enough: the mock above only reads these when a mocked call runs
 // during a test, long after this declaration has initialised them.
-let auditWriteDepth = 0;
-let auditWritePeak = 0;
-let auditReleases: Array<() => void> = [];
+let auditWriteDepth = vi.hoisted(() => 0);
+let auditWritePeak = vi.hoisted(() => 0);
+let auditReleases: Array<() => void> = vi.hoisted(() => []);
 
 // #476 — the sweep cores are now wrapped in withCronLock; pass through so
 // these unit tests exercise the sweep logic, not the lock (covered in
 // with-cron-lock.test.ts).
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 
-const mockReportError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const mockReportError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportError(...args),
 }));
 
@@ -75,15 +80,14 @@ import { restoreOverageBaseCarve } from "../../lib/payments/billing/overage-base
 import { recordSystemErrorSafe } from "../../lib/enterprise/system-events";
 import { sweepAbandonedOverageCharges } from "../../scripts/cleanup/sweep-abandoned-overage-charges";
 
-const mockFindMany = (
-  prisma as unknown as { overageEvent: { findMany: jest.Mock } }
-).overageEvent.findMany;
-const mockTransition = transitionOverage as jest.Mock;
-const mockRestore = restoreOverageBaseCarve as jest.Mock;
-const mockSafeAudit = recordSystemErrorSafe as jest.Mock;
+const mockFindMany = (prisma as unknown as { overageEvent: { findMany: Mock } })
+  .overageEvent.findMany;
+const mockTransition = transitionOverage as Mock;
+const mockRestore = restoreOverageBaseCarve as Mock;
+const mockSafeAudit = recordSystemErrorSafe as Mock;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // Default: the normal path, no audit writes. The batching test opts in.
   mockRestore.mockResolvedValue("restored");
   mockTransition.mockResolvedValue(1);

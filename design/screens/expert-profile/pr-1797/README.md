@@ -6,7 +6,7 @@ An editorial review list, a booking-status palette (emerald for book now, amber 
 
 From [#1797](https://github.com/Practitionist/familiarise_web/pull/1797), "Refine expert and program discovery UI": branch `fix/explore-modern-elegant-ui` at `114743514`, built on dev `ab4ea5e16` (2026-09-29). Names predate the expert and learner renames and the UUIDv7 cutover, so this code does not compile against today's dev.
 
-Files under `src/` keep their repository paths and end in `.txt`, so the build, linter, type checker and knip skip them. A `.css.diff.txt` file holds only the PR's change to that stylesheet. Tests, API routes, data loaders and PDF code stayed on the branch.
+Files under `src/` keep their repository paths and end in `.txt`, so the build, linter and type checker skip them. A `.css.diff.txt` file holds only the PR's change to that stylesheet. Tests, API routes, data loaders and PDF code stayed on the branch.
 
 | File                                                                                  | What it is                   |
 | ------------------------------------------------------------------------------------- | ---------------------------- |

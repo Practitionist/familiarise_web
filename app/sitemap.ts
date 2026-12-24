@@ -8,10 +8,8 @@ import { domainPath, productTopicPath } from "@/lib/explore/domain-slug";
 import { listProductTopics } from "@/lib/data/digital-products-public";
 import { listIndexableEventPlanIds } from "@/lib/data/indexable-plans";
 import { reportSentryError } from "@/lib/observability/report";
-import {
-  supportArticles,
-  supportCategories,
-} from "./support/_data/support-content";
+import { supportArticles } from "./support/_data/support-content";
+import { supportCategories } from "./support/_data/support-categories";
 
 const BASE_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 

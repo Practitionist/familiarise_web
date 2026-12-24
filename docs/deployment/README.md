@@ -34,7 +34,7 @@ Netlify is the current verified compute host. Every commit merged to `dev` and `
    - The stamp is trustworthy only on paths the middleware matcher covers. The matcher covers all of `/api` and every page path without a dot, so a new IP reader must live on one of those paths. Unknown `/api` paths stay inside it too: they reach the JSON 404 catch-all `app/api/[...notFound]/route.ts`, never the HTML not-found page.
    - Before sending traffic to a new host, make a few anonymous requests to a rate-limited route and read the Upstash `rl:*` keys: they must show the visitor's address, not `unknown_ip` or a constant infrastructure address.
 3. **Standard `Vary: Cookie` Alongside `Netlify-Vary`**:
-   - Any public cacheable API route whose response varies by authentication state (e.g., `/api/user/consultants/[id]`) must return `Cache-Control: private, no-store` when a session cookie is present and include standard `Vary: Cookie, Accept-Encoding` alongside `Netlify-Vary` on anonymous responses so non-Netlify CDNs never serve anonymous cached payloads to signed-in users.
+   - Any public cacheable API route whose response varies by authentication state (e.g., `/api/user/experts/[id]`) must return `Cache-Control: private, no-store` when a session cookie is present and include standard `Vary: Cookie, Accept-Encoding` alongside `Netlify-Vary` on anonymous responses so non-Netlify CDNs never serve anonymous cached payloads to signed-in users.
 4. **Conditional `output: "standalone"` & Native `sharp` Tracing (`next.config.mjs`)**:
    - Enable `output: "standalone"` strictly via `process.env.NEXT_STANDALONE === "true"`.
    - Exclude `"node_modules/sharp/**"` and `"node_modules/@img/**"` in `outputFileTracingExcludes` **only** when `process.env.NETLIFY === "true" || process.env.VERCEL === "1"` so Docker containers (`Cloud Run`, `Fly.io`, `DigitalOcean`, `Railway`, `Render`) retain in-process `sharp` image optimization.
@@ -110,7 +110,7 @@ This section explains, in plain terms, how the app reaches Postgres and which li
 Two workflows change something outside Netlify when `dev` or `prod` moves:
 
 - **DB Migrate** (`db-migrate.yml`) applies new migrations after an approval.
-- **Novu Sync** (`novu-sync.yml`) writes the notification templates. `dev` needs no approval; `prod` needs one, and the run stops before retiring a workflow that was not named. At a release, approve DB Migrate first and then Novu Sync, without waiting for the site build. Start it by hand from **Actions → Novu Sync → Run workflow**; after a failure, start a new run rather than re-running the old one. Full page, including the one-time GitHub setup: [How the Novu templates reach Novu](../notifications/07-template-sync.md).
+- **Novu Sync** (`novu-sync.yml`) writes the notification templates. `dev` needs no approval; `prod` needs one, and the run deletes no workflow it was not told to. At a release, approve Novu Sync first and then DB Migrate, so the templates are in Novu before the new build can be live. Start it by hand from **Actions → Novu Sync → Run workflow**; after a failure, start a new run rather than re-running the old one. Full page, including the one-time GitHub setup: [How the Novu templates reach Novu](../notifications/07-template-sync.md).
 
 ---
 

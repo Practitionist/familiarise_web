@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The build-time job coverage check, on the real registry and on each violation it must catch. */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

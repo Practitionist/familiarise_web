@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A discount code prices in basis points or paise: a 21 percent code is
  * `percentBps` 2100, so a ₹10,000 (1,000,000 paise) booking prices at ₹7,900;
  * a fixed code takes its paise, never more than the base; a code without the
  * value its type reads is refused.
  */
+import { describe, expect, it } from "vitest";
 import { appliedDiscountLabel } from "@/app/checkout/plans/math";
 import { computeDiscountPaise } from "@/lib/payments/pricing/derive-checkout-amount";
 

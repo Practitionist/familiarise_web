@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -24,6 +24,7 @@
  * site uses, not what a mocked Prisma row would return.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -72,7 +73,7 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
     ).toBeNull();
   });
 
-  // The regression this helper was written for: `createSubscriptionChannel`
+  // The regression this helper was written for: `createMentorshipChannel`
   // filtered a subscription's many appointments to the org-tagged row while
   // every consumer read an unordered `[0]`, so one relationship minted two
   // channels. #1554 made a subscription ONE appointment, so the org tag is a
@@ -108,9 +109,9 @@ describe("no site re-types the precedence chain", () => {
     (_label, rel) => {
       const src = read(rel);
       expect(src).not.toContain("consultationPlan?.organizationId ??");
-      expect(src).not.toContain("subscriptionPlan?.organizationId ??");
+      expect(src).not.toContain("mentorshipPlan?.organizationId ??");
       expect(src).not.toContain("consultationPlan.organizationId ??");
-      expect(src).not.toContain("subscriptionPlan.organizationId ??");
+      expect(src).not.toContain("mentorshipPlan.organizationId ??");
     },
   );
 
@@ -119,7 +120,7 @@ describe("no site re-types the precedence chain", () => {
     ["chat desired state", "lib/stream/chat-channel/desired-state.ts"],
     ["search", "app/api/stream/channels/search-appointments/route.ts"],
   ])("%s reads the one wrapper, not a list", (_label, rel) => {
-    // #1554 — a subscription is ONE appointment. The old `take: 1` over a
+    // a mentorship is ONE appointment. The old `take: 1` over a
     // filtered, ordered list was how two callers could see two rows; a site
     // that grows a plural read back reopens that divergence one layer down.
     const src = read(rel);

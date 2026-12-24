@@ -131,7 +131,7 @@ interface SummaryRow {
 export interface BackofficeProduct {
   id: string;
   title: string;
-  /** The owning consultant's user; null for an organisation's product. */
+  /** The owning expert's user; null for an organisation's product. */
   owner: PersonLike | null;
   organizationName: string | null;
   category: DigitalProductCategory;

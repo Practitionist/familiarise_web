@@ -14,7 +14,7 @@ import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCa
  */
 
 export type ClientEventType =
-  "subscription" | "class" | "webinar" | "consultation";
+  "mentorship" | "class" | "webinar" | "consultation";
 
 /** The subset of hook options the validators need (structurally compatible
  * with UseEventSlotAllocationOptions). */
@@ -100,7 +100,7 @@ export function getEventConstraints(
         isOneTimeEvent: false,
       };
 
-    case "subscription":
+    case "mentorship":
       return {
         requireConsecutive: true, // individual calls must be consecutive within the same day
         maxCallsPerDay: options.maxCallsPerDay || 1,
@@ -178,24 +178,24 @@ export function getSlotLimits(
       };
     }
 
-    case "subscription": {
-      const subscriptionSessionSlots = Math.ceil(
+    case "mentorship": {
+      const mentorshipSessionSlots = Math.ceil(
         (options.sessionDurationInHours || 1) / 0.5,
       );
-      const totalCalls = Math.ceil(requiredSlots / subscriptionSessionSlots);
+      const totalCalls = Math.ceil(requiredSlots / mentorshipSessionSlots);
       const rawMaxCalls = options.maxTotalCalls || totalCalls;
       // Subtract past completed sessions so the interactive guard caps at
       // remaining sessions for in-progress events.
       const pastSessions = Math.floor(
-        (options.pastConfirmedSlotCount || 0) / subscriptionSessionSlots,
+        (options.pastConfirmedSlotCount || 0) / mentorshipSessionSlots,
       );
       const remainingCalls = Math.max(0, rawMaxCalls - pastSessions);
       return {
-        minSlots: remainingCalls * subscriptionSessionSlots,
+        minSlots: remainingCalls * mentorshipSessionSlots,
         // Floor at 0 — over-allocated data (past sessions > plan total) must
         // read as "nothing left", not a negative cap.
-        maxSlots: remainingCalls * subscriptionSessionSlots,
-        slotsPerSession: subscriptionSessionSlots,
+        maxSlots: remainingCalls * mentorshipSessionSlots,
+        slotsPerSession: mentorshipSessionSlots,
         totalSessions: remainingCalls,
       };
     }
@@ -504,7 +504,7 @@ export function findConsecutiveGroupContaining(
   return sortedDaySlots.slice(startIdx, endIdx + 1);
 }
 
-export interface SubscriptionSlotValidation {
+export interface MentorshipSlotValidation {
   dailyCallsValid: boolean;
   totalCallsValid: boolean;
   weeklyCallsValid: boolean;
@@ -514,11 +514,11 @@ export interface SubscriptionSlotValidation {
   incompleteCallWarning?: string;
 }
 
-export function validateSubscriptionSlots(
+export function validateMentorshipSlots(
   slots: CalendarInterval[],
   options: SlotValidationOptions,
   limits: SlotLimits,
-): SubscriptionSlotValidation {
+): MentorshipSlotValidation {
   if (!slots || !Array.isArray(slots)) {
     return {
       dailyCallsValid: false,
@@ -607,7 +607,7 @@ export function validateSubscriptionSlots(
 
   if (maxTotalCalls && totalConfirmedCalls > maxTotalCalls) {
     totalCallsValid = false;
-    totalCallsError = `Maximum ${maxTotalCalls} sessions allowed for this subscription. Currently have ${totalConfirmedCalls} confirmed.`;
+    totalCallsError = `Maximum ${maxTotalCalls} sessions allowed for this mentorship. Currently have ${totalConfirmedCalls} confirmed.`;
   }
 
   return {
@@ -622,7 +622,7 @@ export function validateSubscriptionSlots(
 }
 
 /**
- * Basic count bounds: max hard error, min soft warning. Subscriptions count
+ * Basic count bounds: max hard error, min soft warning. Mentorships count
  * complete calls; other types count raw slots.
  */
 function validateSelectionCounts(
@@ -632,7 +632,7 @@ function validateSelectionCounts(
   result: ValidationResult,
   timeZone?: string,
 ): void {
-  if (eventType === "subscription") {
+  if (eventType === "mentorship") {
     const completeCalls = countCompleteCallsInMap(
       groupSlotsByDay(slots, timeZone, limits.slotsPerSession),
       limits.slotsPerSession,
@@ -641,14 +641,14 @@ function validateSelectionCounts(
     if (completeCalls > limits.totalSessions) {
       result.isValid = false;
       result.errors.push(
-        `Maximum ${limits.totalSessions} calls allowed for this subscription (${completeCalls} complete calls selected)`,
+        `Maximum ${limits.totalSessions} calls allowed for this mentorship (${completeCalls} complete calls selected)`,
       );
     }
 
     const requiredCalls = Math.ceil(limits.minSlots / limits.slotsPerSession);
     if (completeCalls < requiredCalls) {
       result.warnings.push(
-        `Need ${requiredCalls - completeCalls} more calls for this subscription (${completeCalls}/${requiredCalls} complete calls selected)`,
+        `Need ${requiredCalls - completeCalls} more calls for this mentorship (${completeCalls}/${requiredCalls} complete calls selected)`,
       );
     }
     return;
@@ -740,45 +740,40 @@ function validateClassSelection(
   }
 }
 
-function validateSubscriptionSelection(
+function validateMentorshipSelection(
   slots: CalendarInterval[],
   options: SlotValidationOptions,
   limits: SlotLimits,
   result: ValidationResult,
 ): void {
-  const subscriptionValidation = validateSubscriptionSlots(
-    slots,
-    options,
-    limits,
-  );
-  result.dailyCallsValid = subscriptionValidation.dailyCallsValid;
-  result.totalCallsValid = subscriptionValidation.totalCallsValid;
-  result.weeklyDistributionValid = subscriptionValidation.weeklyCallsValid;
+  const mentorshipValidation = validateMentorshipSlots(slots, options, limits);
+  result.dailyCallsValid = mentorshipValidation.dailyCallsValid;
+  result.totalCallsValid = mentorshipValidation.totalCallsValid;
+  result.weeklyDistributionValid = mentorshipValidation.weeklyCallsValid;
 
   if (!result.dailyCallsValid) {
     result.isValid = false;
     result.errors.push(
-      subscriptionValidation.dailyCallsError || "Daily session limit exceeded",
+      mentorshipValidation.dailyCallsError || "Daily session limit exceeded",
     );
   }
 
   if (!result.totalCallsValid) {
     result.isValid = false;
     result.errors.push(
-      subscriptionValidation.totalCallsError || "Total session limit exceeded",
+      mentorshipValidation.totalCallsError || "Total session limit exceeded",
     );
   }
 
   if (!result.weeklyDistributionValid) {
     result.isValid = false;
     result.errors.push(
-      subscriptionValidation.weeklyCallsError ||
-        "Weekly session limit exceeded",
+      mentorshipValidation.weeklyCallsError || "Weekly session limit exceeded",
     );
   }
 
-  if (subscriptionValidation.incompleteCallWarning) {
-    result.warnings.push(subscriptionValidation.incompleteCallWarning);
+  if (mentorshipValidation.incompleteCallWarning) {
+    result.warnings.push(mentorshipValidation.incompleteCallWarning);
   }
 }
 
@@ -798,7 +793,7 @@ function validateConsultationSelection(
   }
 }
 
-/** Soft weekly-spread warning for a subscription; a class may meet more often than its plan. */
+/** Soft weekly-spread warning for a mentorship; a class may meet more often than its plan. */
 function warnOnWeeklyDistribution(
   slots: CalendarInterval[],
   eventType: ClientEventType,
@@ -809,7 +804,7 @@ function warnOnWeeklyDistribution(
 ): void {
   if (!options.sessionsPerWeek || slots.length === 0) return;
 
-  if (eventType === "subscription") {
+  if (eventType === "mentorship") {
     result.weeklyDistributionValid = validateWeeklyDistribution(
       slots,
       options.sessionsPerWeek,
@@ -858,8 +853,8 @@ export function validateEventSlots(
     case "class":
       validateClassSelection(slots, constraints, limits, result, timeZone);
       break;
-    case "subscription":
-      validateSubscriptionSelection(slots, options, limits, result);
+    case "mentorship":
+      validateMentorshipSelection(slots, options, limits, result);
       break;
     case "consultation":
       validateConsultationSelection(slots, result);

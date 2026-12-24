@@ -3,13 +3,14 @@
  * payouts are off; the typed slug confirmation stays in both modes. The approve
  * confirmation states the organisation's own rule and Familiarise's co-approval.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-jest.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: jest.fn() }));
+vi.mock("@/lib/auth/reauth-client", () => ({ fetchWithReauth: vi.fn() }));
 // Pins the create-batch dialog's copy; the dialog's own behaviour has its own suites.
-jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+vi.mock("@/components/dashboard/ConfirmDialog", () => ({
   ConfirmDialog: (props: {
     title: string;
     description: string;
@@ -34,27 +35,29 @@ import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout
 let served: unknown[] = [];
 beforeEach(() => {
   served = [];
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: served,
-      pagination: {
-        total: served.length,
-        limit: 20,
-        offset: 0,
-        hasMore: false,
-      },
-      stats: served.length
-        ? {
-            totalPaidPaise: 0,
-            totalTdsPaise: 0,
-            pendingPaise: 0,
-            counts: { total: served.length, PENDING: served.length },
-          }
-        : undefined,
-    }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: served,
+        pagination: {
+          total: served.length,
+          limit: 20,
+          offset: 0,
+          hasMore: false,
+        },
+        stats: served.length
+          ? {
+              totalPaidPaise: 0,
+              totalTdsPaise: 0,
+              pendingPaise: 0,
+              counts: { total: served.length, PENDING: served.length },
+            }
+          : undefined,
+      }),
+    };
+  }) as unknown as typeof fetch;
 });
 
 function renderPanel(livePayoutsEnabled: boolean) {

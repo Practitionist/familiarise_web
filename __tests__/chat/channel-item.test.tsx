@@ -1,12 +1,13 @@
 /**
  * A list row: what it says, and the per-user actions in its menu.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { Channel } from "stream-chat";
 
-const clientHandlers = new Map<string, () => void>();
-jest.mock("stream-chat-react", () => ({
+const clientHandlers = vi.hoisted(() => new Map<string, () => void>());
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
     client: {
       userID: "me",
@@ -94,9 +95,9 @@ function team() {
 }
 
 function setup(channel: Channel, props: { isPinned?: boolean } = {}) {
-  const onClick = jest.fn();
-  const onTogglePin = jest.fn();
-  const onRemove = jest.fn();
+  const onClick = vi.fn();
+  const onTogglePin = vi.fn();
+  const onRemove = vi.fn();
   const view = render(
     <ChannelItem
       channel={channel}

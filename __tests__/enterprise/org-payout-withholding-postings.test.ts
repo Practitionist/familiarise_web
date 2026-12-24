@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,30 +18,31 @@
  * `7cf818fb…`): 852,516 pre-withholding, 852 withheld, 851,664 transferred.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationPayout: {
-      updateMany: jest.fn(),
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      aggregate: jest.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      aggregate: vi.fn(),
     },
-    organizationEarnings: { updateMany: jest.fn().mockResolvedValue({}) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    tDSRecord: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
+    organizationEarnings: { updateMany: vi.fn().mockResolvedValue({}) },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    tDSRecord: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   __esModule: true,
-  postLedgerTxn: jest.fn().mockResolvedValue(undefined),
+  postLedgerTxn: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     __esModule: true,
     recordSystemError,
@@ -49,28 +50,32 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/payments/tax/tds-service"),
-  recordOrgTDSDeduction: jest.fn().mockResolvedValue(undefined),
-  recordOrgTdsReversal: jest.fn().mockResolvedValue(undefined),
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/tax/tds-service")
+  >("../../lib/payments/tax/tds-service")),
+  recordOrgTDSDeduction: vi.fn().mockResolvedValue(undefined),
+  recordOrgTdsReversal: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
+vi.mock("../../lib/novu/org-workflows", () => ({
+  VISIBILITY_ROLES: undefined,
+  rosterForOrg: undefined,
   __esModule: true,
-  notifyOrgPayoutCompleted: jest.fn().mockResolvedValue(undefined),
-  notifyOrgPayoutFailed: jest.fn().mockResolvedValue([]),
+  notifyOrgPayoutCompleted: vi.fn().mockResolvedValue(undefined),
+  notifyOrgPayoutFailed: vi.fn().mockResolvedValue([]),
 }));
 
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   __esModule: true,
-  getRazorpayPayoutsService: jest.fn(),
+  getRazorpayPayoutsService: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
@@ -99,13 +104,13 @@ const AMOUNT_PAISE = 851_664;
 
 const mockedPrisma = prisma as unknown as {
   organizationPayout: {
-    updateMany: jest.Mock;
-    findUniqueOrThrow: jest.Mock;
-    aggregate: jest.Mock;
+    updateMany: Mock;
+    findUniqueOrThrow: Mock;
+    aggregate: Mock;
   };
-  organizationEarnings: { updateMany: jest.Mock };
-  tDSRecord: { deleteMany: jest.Mock };
-  $transaction: jest.Mock;
+  organizationEarnings: { updateMany: Mock };
+  tDSRecord: { deleteMany: Mock };
+  $transaction: Mock;
 };
 
 function payoutRow(overrides: Record<string, unknown> = {}) {
@@ -124,7 +129,7 @@ function payoutRow(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // The service runs `prisma.$transaction(async (tx) => ...)`; handing the
   // callback the same mocked client puts every inner call on these spies.
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) =>
@@ -148,7 +153,7 @@ describe("#1470 — markOrgPayoutCompleted ORG_PAYOUT posting", () => {
 
     expect(result).toEqual({ wasNoOp: false, status: "COMPLETED" });
     expect(postLedgerTxn).toHaveBeenCalledTimes(1);
-    const [, txnArg] = (postLedgerTxn as jest.Mock).mock.calls[0];
+    const [, txnArg] = (postLedgerTxn as Mock).mock.calls[0];
     expect(txnArg.idempotencyKey).toBe(`orgpayout:${PAYOUT_ID}`);
     expect(txnArg.kind).toBe("ORG_PAYOUT");
     expect(txnArg.postings).toEqual([
@@ -193,11 +198,11 @@ describe("#1470 — markOrgPayoutCompleted ORG_PAYOUT posting", () => {
     mockedPrisma.organizationPayout.findUniqueOrThrow.mockResolvedValue(
       payoutRow({ tdsDeductedAt: new Date("2026-03-31T10:00:00.000Z") }),
     );
-    jest.useFakeTimers({ now: new Date("2026-04-01T06:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-04-01T06:00:00.000Z") });
     try {
       await markOrgPayoutCompleted(PAYOUT_ID);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
 
     expect(recordOrgTDSDeduction).toHaveBeenCalledWith(
@@ -281,7 +286,7 @@ describe("#1470 — markOrgPayoutReversed mirrors the corrected posting", () => 
 
     expect(result).toEqual({ wasNoOp: false, status: "REVERSED" });
     expect(postLedgerTxn).toHaveBeenCalledTimes(1);
-    const [, txnArg] = (postLedgerTxn as jest.Mock).mock.calls[0];
+    const [, txnArg] = (postLedgerTxn as Mock).mock.calls[0];
     expect(txnArg.idempotencyKey).toBe(`orgpayout-reversal:${PAYOUT_ID}`);
     expect(txnArg.postings).toEqual([
       {
@@ -329,7 +334,7 @@ describe("#1474 — payout bells report the received figure, not the gross", () 
     await markOrgPayoutCompleted(PAYOUT_ID);
 
     expect(notifyOrgPayoutCompleted).toHaveBeenCalledTimes(1);
-    const [, payload] = (notifyOrgPayoutCompleted as jest.Mock).mock.calls[0];
+    const [, payload] = (notifyOrgPayoutCompleted as Mock).mock.calls[0];
     // The org reconciles this against its bank credit: 851,664, not 852,516.
     expect(payload.amountPaise).toBe(AMOUNT_PAISE);
     expect(payload.netPayoutPaise).toBe(NET_PAYOUT_PAISE);
@@ -340,7 +345,7 @@ describe("#1474 — payout bells report the received figure, not the gross", () 
     await markOrgPayoutReversed(PAYOUT_ID, "bank returned funds");
 
     expect(notifyOrgPayoutFailed).toHaveBeenCalledTimes(1);
-    const [, payload] = (notifyOrgPayoutFailed as jest.Mock).mock.calls[0];
+    const [, payload] = (notifyOrgPayoutFailed as Mock).mock.calls[0];
     expect(payload.kind).toBe("REVERSED");
     expect(payload.amountPaise).toBe(AMOUNT_PAISE);
     expect(payload.netPayoutPaise).toBe(NET_PAYOUT_PAISE);
@@ -358,7 +363,7 @@ describe("#1474 — payout bells report the received figure, not the gross", () 
 
     expect(result).toEqual({ wasNoOp: false, status: "FAILED" });
     expect(notifyOrgPayoutFailed).toHaveBeenCalledTimes(1);
-    const [, payload] = (notifyOrgPayoutFailed as jest.Mock).mock.calls[0];
+    const [, payload] = (notifyOrgPayoutFailed as Mock).mock.calls[0];
     expect(payload.kind).toBe("FAILED");
     expect(payload.amountPaise).toBe(NET_PAYOUT_PAISE);
     expect(payload.netPayoutPaise).toBe(NET_PAYOUT_PAISE);

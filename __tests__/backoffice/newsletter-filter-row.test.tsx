@@ -1,21 +1,22 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ can: () => false }),
   }),
 );
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 // A URL store that re-renders on writes, standing in for the App Router's
 // sync of `history.replaceState` into `useSearchParams`.
-const mockUrlListeners = new Set<() => void>();
-jest.mock("next/navigation", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
+const mockUrlListeners = vi.hoisted(() => new Set<() => void>());
+vi.mock("next/navigation", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
   return {
     usePathname: () => "/dashboard/admin/newsletter",
     useSearchParams: () => {
@@ -30,20 +31,20 @@ jest.mock("next/navigation", () => {
     },
   };
 });
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     mockUrlListeners.forEach((listener) => listener());
   },
 }));
-jest.mock("@/hooks/use-media-query", () => ({
+vi.mock("@/hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
 
 import { NewsletterManagement } from "@/components/dashboard/backoffice/growth/NewsletterManagement";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function listSearches() {
   return fetchMock.mock.calls
@@ -54,7 +55,7 @@ function listSearches() {
 
 beforeEach(() => {
   window.history.replaceState(null, "", "/dashboard/admin/newsletter");
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({
     ok: true,
@@ -70,7 +71,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("searches subscribers live after the pause, and Clear resets it", async () => {
@@ -91,7 +92,7 @@ it("searches subscribers live after the pause, and Clear resets it", async () =>
   fireEvent.change(input, { target: { value: "ravi@" } });
   expect(listSearches()).not.toContain("ravi@");
   await act(async () => {
-    jest.advanceTimersByTime(300);
+    vi.advanceTimersByTime(300);
   });
   expect(listSearches()).toContain("ravi@");
 

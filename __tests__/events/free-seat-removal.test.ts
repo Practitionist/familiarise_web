@@ -1,17 +1,18 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The removal dialog decides "free" from the seat's own payment, never from
  * the plan's current price: a seat bought at ₹500 on a plan now listed at ₹0
  * is still refunded, and a ₹0 seat is free whatever the plan says today.
  */
+import { expect, it, vi } from "vitest";
 import { projectRow } from "../fixtures/prisma-projection";
 
-let mockRows: Record<string, unknown>[] = [];
-jest.mock("@/lib/prisma", () => ({
+let mockRows: Record<string, unknown>[] = vi.hoisted(() => []);
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
-      findMany: jest.fn(async (args: Record<string, unknown>) =>
+      findMany: vi.fn(async (args: Record<string, unknown>) =>
         mockRows.map((row) => projectRow(row, args)),
       ),
     },
@@ -21,7 +22,7 @@ jest.mock("@/lib/prisma", () => ({
 import { readSeatPayments } from "@/lib/data/seat-payments";
 import { removingFreeSeat } from "@/lib/appointments/seat-payments";
 
-const row = (over: Record<string, unknown>) => ({
+const row = vi.hoisted(() => (over: Record<string, unknown>) => ({
   id: "pay-1",
   userId: "u-1",
   appointmentId: "appt-1",
@@ -34,7 +35,7 @@ const row = (over: Record<string, unknown>) => ({
   deletedAt: null,
   refunds: [],
   ...over,
-});
+}));
 
 it("a ₹0 seat is free, whatever the plan is listed at now", async () => {
   mockRows = [row({})];

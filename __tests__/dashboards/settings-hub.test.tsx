@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The Settings hub: every section has its own URL and no two share one. */
 
+import { describe, expect, it } from "vitest";
 import {
   SETTINGS_SECTIONS,
   settingsSectionGroups,
   settingsSectionHref,
-} from "@/app/dashboard/consultant/[consultantId]/(features)/settings/settings";
+} from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
 
-const BASE = "/dashboard/consultant/cp-1";
+const BASE = "/dashboard/expert/cp-1";
 
 describe("settings section registry", () => {
   it("gives every section a unique URL in the locked group order", () => {

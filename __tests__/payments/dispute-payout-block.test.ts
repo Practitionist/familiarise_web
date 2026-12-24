@@ -1,48 +1,56 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1020 — dispute guard at disbursement. A payout whose earnings sit on a
  * payment with a LIVE dispute must never reach the gateway: pre-claim reject
- * (consultant rail) / in-tx reject before the claim (org rail), with the
+ * (expert rail) / in-tx reject before the claim (org rail), with the
  * residual window backstopped by the LOST-handler clawback.
  *
  * Also pins the payment-legs sum trigger's sidecar wiring: the database is
  * the only enforcer of the funding-sum identity, and the CI sidecar checker
  * reads the file.
  */
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     platformPayoutConfig: {
       findUnique: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .OPEN_CONTROLS_ROW,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).OPEN_CONTROLS_ROW,
     },
     expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     expertPayout: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
       // The send boundary reads the payout and its account again.
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
       groupBy: async () => [],
     },
-    $transaction: jest.fn(),
-    overageEvent: { updateMany: jest.fn() },
+    $transaction: vi.fn(),
+    overageEvent: { updateMany: vi.fn() },
     expertEarnings: {
-      updateMany: jest.fn(),
-      findFirst: jest.fn(),
-      aggregate: jest.fn().mockResolvedValue({
+      updateMany: vi.fn(),
+      findFirst: vi.fn(),
+      aggregate: vi.fn().mockResolvedValue({
         _sum: { expertSharePaise: 500000, refundedSharePaise: 0 },
       }),
     },
-    expertTaxInfo: { findUnique: jest.fn().mockResolvedValue(null) },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    expertTaxInfo: { findUnique: vi.fn().mockResolvedValue(null) },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 import { readFileSync } from "fs";
@@ -59,24 +67,24 @@ import { processApprovedPayouts } from "../../lib/payments/payouts/payout-servic
 /** The Prisma surface processApprovedPayouts touches in these tests. */
 interface PayoutPrismaMock {
   expertPayout: {
-    findMany: jest.Mock;
-    findUnique: jest.Mock;
-    updateMany: jest.Mock;
-    update: jest.Mock;
+    findMany: Mock;
+    findUnique: Mock;
+    updateMany: Mock;
+    update: Mock;
   };
-  $transaction: jest.Mock;
-  expertEarnings: { updateMany: jest.Mock; findFirst: jest.Mock };
-  expertTaxInfo: { findUnique: jest.Mock };
+  $transaction: Mock;
+  expertEarnings: { updateMany: Mock; findFirst: Mock };
+  expertTaxInfo: { findUnique: Mock };
 }
 
 // One seam over the generated client (repo-wide mock idiom): everything
 // downstream reads the fully-typed PayoutPrismaMock.
 const mocks = prisma as unknown as PayoutPrismaMock;
 
-let gatewayFetch: jest.Mock;
+let gatewayFetch: Mock;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   gatewayFetch = stubRazorpayXGateway();
   mocks.expertTaxInfo.findUnique.mockResolvedValue(null);
   mocks.expertPayout.findUnique.mockResolvedValue(APPROVED);
@@ -87,7 +95,7 @@ beforeEach(() => {
   mocks.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
 });
 
-describe("consultant rail — live-dispute disbursement block (#1020)", () => {
+describe("expert rail — live-dispute disbursement block (#1020)", () => {
   it("a disputed earning blocks submission BEFORE the CAS claim or any gateway call", async () => {
     mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
     mocks.expertEarnings.findFirst.mockResolvedValue({ id: "ce_1" });
@@ -121,10 +129,11 @@ describe("consultant rail — live-dispute disbursement block (#1020)", () => {
   });
 });
 
-describe("consultant rail: the sends of a run stay within what the balance preflight summed", () => {
-  const { assertPayoutBalance } = jest.requireMock(
-    "../../lib/payments/payouts/balance-preflight",
-  ) as { assertPayoutBalance: jest.Mock };
+describe("expert rail: the sends of a run stay within what the balance preflight summed", async () => {
+  const { assertPayoutBalance } =
+    (await import("../../lib/payments/payouts/balance-preflight")) as unknown as {
+      assertPayoutBalance: Mock;
+    };
   /** Approved payouts, oldest first; the ones named in `held` sit on a disputed payment. */
   const queue = (rows: [id: string, amount: number][], held: string[]) => {
     const payouts = rows.map(([id, amount]) => ({
@@ -180,7 +189,7 @@ describe("consultant rail: the sends of a run stay within what the balance prefl
 
 // #1582 (owner decision Q4) — 194-O is the default engine; LEGACY (the ₹50K
 // gate) applies only when TDS_ENGINE is set to it explicitly.
-describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
+describe("expert rail — TDS_ENGINE defaults to 194O", () => {
   it("an unset TDS_ENGINE withholds 194-O on the full payout instead of the LEGACY gate", async () => {
     delete process.env.TDS_ENGINE;
     mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
@@ -190,9 +199,13 @@ describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
 
     // ₹5,000 payout under the ₹50K LEGACY gate would withhold nothing; pure
     // 194-O taxes the full amount — at the 5 % no-PAN rate here, since the
-    // fixture has no ConsultantTaxInfo on file.
+    // fixture has no ExpertTaxInfo on file.
     // #1846 — the TDS outcome is staged by CAS before the gateway call.
-    const processingWrite = mocks.expertPayout.updateMany.mock.calls.find(
+    const processingWrite = (
+      mocks.expertPayout.updateMany.mock.calls as [
+        { data: { tdsAmountPaise?: number } },
+      ][]
+    ).find(
       ([arg]: [{ data: { tdsAmountPaise?: number } }]) =>
         arg.data.tdsAmountPaise !== undefined && arg.data.tdsAmountPaise > 0,
     );

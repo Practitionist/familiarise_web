@@ -2,14 +2,17 @@
  * The class pattern scheduler on a spring-forward night (New York's Sun 14 Mar
  * 2027, Nuuk's Sat 27 Mar 2027): what the preview says and what Save sends.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/lib/scheduling/use-availability-window", () => ({
-  ...jest.requireActual("@/lib/scheduling/use-availability-window"),
+vi.mock("@/lib/scheduling/use-availability-window", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/scheduling/use-availability-window")
+  >("@/lib/scheduling/use-availability-window")),
   useAvailabilityWindow: () => ({ data: undefined }),
 }));
 // With no published hours every session is "outside your hours", so Save asks first.
-jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+vi.mock("@/components/dashboard/ConfirmDialog", () => ({
   ConfirmDialog: ({
     open,
     onConfirm,
@@ -23,13 +26,13 @@ jest.mock("@/components/dashboard/ConfirmDialog", () => ({
       </button>
     ) : null,
 }));
-jest.mock("@/hooks/use-now-tick", () => ({
+vi.mock("@/hooks/use-now-tick", () => ({
   useNowTick: () => new Date("2027-03-01T12:00:00.000Z"),
 }));
 
 import { ClassPatternScheduler } from "@/components/scheduling/ClassPatternScheduler";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -57,13 +60,13 @@ function arrange({
   render(
     <ClassPatternScheduler
       classId="class-1"
-      consultantId="cp-1"
+      expertId="cp-1"
       zone={zone}
       sessionMinutes={sessionMinutes}
       totalSessions={totalSessions}
       sessionsPerWeek={2}
       hasSessions={false}
-      onSaved={jest.fn()}
+      onSaved={vi.fn()}
     />,
   );
   fireEvent.change(screen.getByLabelText("First possible day"), {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * loadEmailRecipients/sendToRecipients and are covered by their own suites.
  */
 
+import { describe, expect, it } from "vitest";
 import { verificationDecidedSubject } from "../../emails/verification/VerificationDecidedEmail";
 import {
   memberRoleLabel,

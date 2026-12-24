@@ -3,6 +3,7 @@
  * with their role, and links the name to the expert page only when that page
  * exists for the public: a verified profile.
  */
+import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import {

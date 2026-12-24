@@ -40,9 +40,9 @@
 2. As H1, from the Requests inbox, approve a request with **Use requested times** after making its requested time invalid (shrink H1's hours under it in another tab, then approve; or a request whose time is now inside the 2-h unpaid lead).
 3. The same approval from **Batch approve**.
 
-**Expect:** step 1: 400 `errorCode: "VALIDATION_ERROR"` with the plain rule sentence ("A subscription is scheduled one plan week at a time…", "That's more sessions than this plan week has room for…", "One of these times is outside the expert's available hours…"); the allocate page toast shows that sentence.
+**Expect:** step 1: 400 `errorCode: "VALIDATION_ERROR"` with the plain rule sentence ("A mentorship is scheduled one plan week at a time…", "That's more sessions than this plan week has room for…", "One of these times is outside the expert's available hours…"); the allocate page toast shows that sentence.
 
-**Probe further:** steps 2–3: `errorSentence()` in `labels.ts` maps `VALIDATION_ERROR` to "That request could not be read. Refresh and try again." before it looks at the server sentence. The consultant is told the request is unreadable when the real reason is a rule. Report **FALSE-INFO** (P2) with both texts. The writer report (04–06) also notes that `PLAN_WEEK_FULL`, `OUTSIDE_PLAN_WEEK` and `PLAN_TOTAL_REACHED` exist only as internal tags, never as codes a client can branch on.
+**Probe further:** steps 2–3: `errorSentence()` in `labels.ts` maps `VALIDATION_ERROR` to "That request could not be read. Refresh and try again." before it looks at the server sentence. The expert is told the request is unreadable when the real reason is a rule. Report **FALSE-INFO** (P2) with both texts. The writer report (04–06) also notes that `PLAN_WEEK_FULL`, `OUTSIDE_PLAN_WEEK` and `PLAN_TOTAL_REACHED` exist only as internal tags, never as codes a client can branch on.
 
 ## UX-49 — `SCHEDULE_CONFLICT`
 
@@ -128,9 +128,9 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 ## UX-59 — `ALLOCATE_FORBIDDEN` (403)
 
-**Trigger:** CO-09 (the consultee calls allocate on their booking).
+**Trigger:** CO-09 (the learner calls allocate on their booking).
 
-**Expect:** "Only the expert or their organisation can set times for this booking." The consultee UI never offers it.
+**Expect:** "Only the expert or their organisation can set times for this booking." The learner UI never offers it.
 
 **Probe further:** the client copy for 403 on the allocate page is "You can't schedule this booking." Which shows?
 
@@ -152,9 +152,9 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 ## UX-62 — `NOT_PLACEABLE`: one code, two meanings
 
-**Trigger:** SU-28 (checkout with nothing free in week 1); CO-47 style consultee proposal whose auto-confirm was refused (reschedule outcome).
+**Trigger:** SU-28 (checkout with nothing free in week 1); CO-47 style learner proposal whose auto-confirm was refused (reschedule outcome).
 
-**Expect:** checkout 409, toast "No Free Time In The First Week", sentence "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours."; reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the consultant to place it. Withdraw the request to keep your original time."
+**Expect:** checkout 409, toast "No Free Time In The First Week", sentence "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours."; reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time."
 
 **Probe further:** the second is a success response reusing an error code's name. Clients that branch on `code` can't tell them apart. **COPY** (P3, code naming). Is the second sentence true (is the original time still restorable by withdrawing)?
 
@@ -182,7 +182,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Probe further:** "today" in which zone? The date field's `min` is the browser date (TZ-36).
 
-## UX-66 — `SUBSCRIPTION_ALREADY_ACTIVE` (409)
+## UX-66 — `MENTORSHIP_ALREADY_ACTIVE` (409)
 
 **Trigger:** SU-29.
 
@@ -216,7 +216,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Trigger:** CO-22 (caps, pause), CO-21 (too soon), CO-28 (unpaid 2-h lead on approval), CO-06 / TR-14 (paused expert).
 
-**Expect:** `REQUEST_CAP_REACHED` "You already have 3 requests waiting for an answer. Wait for an expert to reply, or withdraw one from your dashboard, then try again."; `CONSULTANT_AT_CAPACITY` "This expert's request queue is full — try again in a day or two, or pick another expert."; `CONSULTANT_PAUSED` "This expert is not taking new requests right now. Pick another expert, or try again later."; `NOT_ACCEPTING_BOOKINGS` "This expert is not taking new 1:1 bookings right now. …"; `REQUEST_TOO_SOON` "Your expert needs time to accept and you need time to pay — pick a time at least <lead> away."; `TOO_CLOSE_TO_START` "This session starts too soon for the client to pay first. Propose a later time instead."
+**Expect:** `REQUEST_CAP_REACHED` "You already have 3 requests waiting for an answer. Wait for an expert to reply, or withdraw one from your dashboard, then try again."; `EXPERT_AT_CAPACITY` "This expert's request queue is full — try again in a day or two, or pick another expert."; `EXPERT_PAUSED` "This expert is not taking new requests right now. Pick another expert, or try again later."; `NOT_ACCEPTING_BOOKINGS` "This expert is not taking new 1:1 bookings right now. …"; `REQUEST_TOO_SOON` "Your expert needs time to accept and you need time to pay — pick a time at least <lead> away."; `TOO_CLOSE_TO_START` "This session starts too soon for the client to pay first. Propose a later time instead."
 
 **Probe further:** "Propose a later time instead" on an approval: can the expert propose from that screen? `CHECKOUT_IN_PROGRESS` "This client is still paying — try again in a few minutes." uses "client", the pay page "learner".
 
@@ -234,7 +234,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Expect:** each toast in `payment-error-toast-map.ts` names who can fix it and says the card wasn't charged.
 
-**Probe further:** `CONSENT_WITHDRAWN` (the expert withdrew their booking consent, `occupancy-validate.ts`) toasts "Booking Not Available" / "This consultant has paused bookings; your card was not charged." while the server says "This expert isn't taking bookings right now." Two words for one person on one screen; does the page also hide the expert's other plans or keep offering them? Record. `ORG_CANNOT_SPONSOR`'s server sentence includes "(canSponsor=false)": developer text if it ever reaches a toast. **COPY** (P2).
+**Probe further:** `CONSENT_WITHDRAWN` (the expert withdrew their booking consent, `occupancy-validate.ts`) toasts "Booking Not Available" / "This expert has paused bookings; your card was not charged." while the server says "This expert isn't taking bookings right now." Two words for one person on one screen; does the page also hide the expert's other plans or keep offering them? Record. `ORG_CANNOT_SPONSOR`'s server sentence includes "(canSponsor=false)": developer text if it ever reaches a toast. **COPY** (P2).
 
 ## UX-73 — Availability editor codes
 
@@ -242,13 +242,13 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Expect:** `OVERLAP` "Windows 1 and 2 overlap"; `ORDER` "Window 1: start must be before end"; `RANGE` "Window 1: times must be whole minutes from 0 to 1439"; `EMPTY` "Add at least one weekly availability window"; `PAST` "Window 1 has already ended"; `ZONE` (TZ-15); `GRID` "times must start on the hour or half hour".
 
-**Probe further:** "Window 1" means nothing to a consultant looking at a week of days. "whole minutes from 0 to 1439" is developer text. Which of these does the editor show, and which does the client replace with its own (UX-08)? **COPY** (P2) for any raw one shown.
+**Probe further:** "Window 1" means nothing to an expert looking at a week of days. "whole minutes from 0 to 1439" is developer text. Which of these does the editor show, and which does the client replace with its own (UX-08)? **COPY** (P2) for any raw one shown.
 
 ## UX-74 — Grid endpoint refusals
 
 **Trigger:** from the page, call the grid endpoint with a 40-day range, as B1 for H1's own appointment details, and as B2 for another buyer's quota.
 
-**Expect:** `WINDOW_TOO_WIDE` "That date range is too wide. Ask for up to 32 days at a time — the visible week or month."; `NOT_OWNER` "Only this consultant can see their appointment details."; `QUOTA_FORBIDDEN` "You can't see the booking limits for this plan."
+**Expect:** `WINDOW_TOO_WIDE` "That date range is too wide. Ask for up to 32 days at a time — the visible week or month."; `NOT_OWNER` "Only this expert can see their appointment details."; `QUOTA_FORBIDDEN` "You can't see the booking limits for this plan."
 
 **Probe further:** API-only. Note any UI path (month view at a month boundary) that asks for more than 32 days.
 

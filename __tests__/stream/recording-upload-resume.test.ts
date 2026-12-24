@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,26 +8,29 @@
  * neither gets parts signed. Parts are signed only for the file the session holds.
  */
 
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/auth-server", () => ({
   __esModule: true,
   getSession: async () => ({
     user: { id: "host-1", expertProfileId: "cp-1" },
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   streamApiLimiter: {},
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-const r2 = {
-  listR2MultipartParts: jest.fn(),
-  headR2Object: jest.fn(),
-  createR2PresignedUploadPartUrl: jest.fn(
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+const r2 = vi.hoisted(() => ({
+  listR2MultipartParts: vi.fn(),
+  headR2Object: vi.fn(),
+  createR2PresignedUploadPartUrl: vi.fn(
     (o: { partNumber: number }) => `https://r2/part/${o.partNumber}`,
   ),
-};
-jest.mock("@/lib/storage/r2-client", () => ({
-  ...jest.requireActual("@/lib/storage/r2-client"),
+}));
+vi.mock("@/lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/storage/r2-client")>(
+    "@/lib/storage/r2-client",
+  )),
   listR2MultipartParts: (...a: unknown[]) =>
     r2.listR2MultipartParts(...(a as [])),
   headR2Object: (...a: unknown[]) => r2.headR2Object(...(a as [])),
@@ -37,7 +40,7 @@ jest.mock("@/lib/storage/r2-client", () => ({
 
 const MiB = 1024 * 1024;
 const FINGERPRINT = "a".repeat(64);
-const row: Record<string, unknown> = {};
+const row: Record<string, unknown> = vi.hoisted(() => ({}));
 const freshRow = () => ({
   id: "s-1",
   status: "OPEN",
@@ -54,7 +57,7 @@ const freshRow = () => ({
   expiresAt: new Date(Date.now() + 60_000),
   createdAt: new Date(),
 });
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     multipartUpload: {
@@ -104,7 +107,7 @@ const askParts = async (body: unknown) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const key of Object.keys(row)) delete row[key];
   Object.assign(row, freshRow());
 });

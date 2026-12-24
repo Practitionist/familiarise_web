@@ -83,7 +83,7 @@ const PeopleList = ({
  * or the conversation is not in your list.
  *
  * It lists the same people the search can find (everyone you share a consultation
- * or subscription with) and opens one through `/api/stream/channels/open`, so the
+ * or mentorship with) and opens one through `/api/stream/channels/open`, so the
  * server's booking check is the only gate. With no text it shows your most recent
  * connections; typing searches all of them.
  */

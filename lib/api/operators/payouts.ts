@@ -44,9 +44,9 @@ export type OperatorPayoutFilters = {
 export type OperatorPayout = {
   id: string;
   expertProfileId: string;
-  consultantUserId: string;
-  consultantName: string;
-  consultantEmail: string;
+  expertUserId: string;
+  expertName: string;
+  expertEmail: string;
   amountPaise: number;
   currency: string;
   status: PayoutStatus;
@@ -170,9 +170,9 @@ function toOperatorPayout(p: PayoutRow): OperatorPayout {
   return {
     id: p.id,
     expertProfileId: p.expertProfileId,
-    consultantUserId: p.expertProfile.userId,
-    consultantName: p.expertProfile.user.name || "Unknown",
-    consultantEmail: p.expertProfile.user.email,
+    expertUserId: p.expertProfile.userId,
+    expertName: p.expertProfile.user.name || "Unknown",
+    expertEmail: p.expertProfile.user.email,
     // Paise arrive as numbers; the payload type still says bigint.
     amountPaise: Number(p.amountPaise),
     currency: SETTLEMENT_CURRENCY,

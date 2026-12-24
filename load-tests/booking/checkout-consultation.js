@@ -2,9 +2,9 @@
 //
 // Body shape is `checkoutSchema` (schemas/checkout.ts). For CONSULTATION the
 // superRefine demands startsAt, endsAt, and exactly one of the two availability
-// ids; the whole window must also sit inside the consultant's published
+// ids; the whole window must also sit inside the expert's published
 // availability (#1320), so the slot times handed to this script must be times
-// the target consultant genuinely publishes.
+// the target expert genuinely publishes.
 //
 // `isMockPayment` is read off the RAW body by the route, not off the parsed
 // schema, and it is honoured only when the target runs with

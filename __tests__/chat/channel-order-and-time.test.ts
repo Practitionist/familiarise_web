@@ -2,6 +2,7 @@
  * Pinned chats lead the list without disturbing the newest-activity order, and
  * a row's time reads like a messenger's rather than "25 days".
  */
+import { describe, expect, it } from "vitest";
 import type { Channel } from "stream-chat";
 
 import {

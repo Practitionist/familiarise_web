@@ -1,8 +1,8 @@
 /**
- * #705 — the sessions this consultee may review.
+ * #705 — the sessions this learner may review.
  *
  * Reviews became per-session, so "can I review X" is a question about an
- * appointment rather than about a consultant. The review card asks this before
+ * appointment rather than about an expert. The review card asks this before
  * rendering, and the same helper backs the POST's authorization — one rule, not
  * two that can disagree.
  */
@@ -52,18 +52,14 @@ export async function GET(req: NextRequest) {
         context: { route: ROUTE },
       });
     }
-    const {
-      expertProfileId: consultantProfileId,
-      appointmentId,
-      unreviewed,
-    } = query.data;
+    const { expertProfileId, appointmentId, unreviewed } = query.data;
     const onlyUnreviewed = unreviewed === "1";
 
-    if (consultantProfileId) {
+    if (expertProfileId) {
       const items = await listReviewableSessions(
         learnerProfileId,
         session.user.id,
-        consultantProfileId,
+        expertProfileId,
         { unreviewedOnly: onlyUnreviewed },
       );
       return NextResponse.json({

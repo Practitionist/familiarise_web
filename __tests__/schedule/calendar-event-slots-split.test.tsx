@@ -4,22 +4,31 @@
 // fresh REQUEST_SUBMITTED hold (tentative + SCHEDULED — those times ARE the
 // request) rendered amber "Being moved" exactly like a genuine reschedule
 // release (tentative + RESCHEDULED). The list and dialog already gate on the
-// release predicate; the grid did not, sending consultants hunting for a
+// release predicate; the grid did not, sending experts hunting for a
 // reschedule that never happened (preview E2E on #1682).
 //
 // Assertions are on the hook's slot buckets, deliberately: the bug was in
 // classification, not in cell paint.
 
-jest.mock("../../lib/scheduling/allocationService", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
-    fetchAvailabilitySlots: jest.fn(),
-    fetchConsultantData: jest.fn(),
-    fetchEventSlots: jest.fn(),
+    fetchAvailabilitySlots: vi.fn(),
+    fetchExpertData: vi.fn(),
+    fetchEventSlots: vi.fn(),
   },
 }));
 
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return { useToast: () => ({ toast }) };
 });
 
@@ -32,10 +41,9 @@ import {
 } from "../../hooks/scheduling/useCalendarData";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as jest.Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as jest.Mock;
-const fetchEventSlots = AllocationService.fetchEventSlots as jest.Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
+const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 let latest: ReturnType<typeof useCalendarData> | null = null;
 
@@ -48,7 +56,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "expert-1",
   eventType: "consultation",
   eventId: "consult-1",
   view: "week",
@@ -71,13 +79,13 @@ function occurrence(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
   fetchEventSlots.mockResolvedValue({
     data: [],
     weeklyConfirmedCallCounts: {},
   });
-  jest.useFakeTimers({
-    doNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
+  vi.useFakeTimers({
+    toNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
   });
 
   latest = null;
@@ -89,8 +97,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  jest.useRealTimers();
-  jest.clearAllMocks();
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
 describe("event slot buckets distinguish fresh holds from releases", () => {

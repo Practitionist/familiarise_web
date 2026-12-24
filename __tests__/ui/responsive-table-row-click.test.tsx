@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { afterEach, beforeAll, expect, it, vi, type Mock } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
@@ -13,8 +14,8 @@ import {
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   usePathname: () => "/dashboard/admin/money/disputes",
   useSearchParams: () => new URLSearchParams(),
@@ -53,7 +54,7 @@ const COLUMNS: ResponsiveColumn<Row>[] = [
 
 const ROWS: Row[] = [{ id: "row-12345678", label: "Row one" }];
 
-function renderTable(onRowClick: jest.Mock) {
+function renderTable(onRowClick: Mock) {
   render(
     <ResponsiveTable<Row>
       columns={COLUMNS}
@@ -83,7 +84,7 @@ afterEach(() => {
 });
 
 it("does not activate a row across a double-click selection sequence on a copyable ID", () => {
-  const onRowClick = jest.fn();
+  const onRowClick = vi.fn();
   const { copyableIds } = renderTable(onRowClick);
 
   for (const idEl of copyableIds) {
@@ -105,7 +106,7 @@ it("does not activate a row across a double-click selection sequence on a copyab
 });
 
 it("does not activate a row when the click ends a drag text selection", () => {
-  const onRowClick = jest.fn();
+  const onRowClick = vi.fn();
   const { labels } = renderTable(onRowClick);
   selectElementText(labels[0]);
 
@@ -115,7 +116,7 @@ it("does not activate a row when the click ends a drag text selection", () => {
 });
 
 it("activates a row on a plain click after clearing an unrelated selection", () => {
-  const onRowClick = jest.fn();
+  const onRowClick = vi.fn();
   const { labels } = renderTable(onRowClick);
   window.getSelection()?.removeAllRanges();
 
@@ -145,7 +146,7 @@ it("ignores copyable ID clicks on getRowHref tables while following plain row cl
     />,
   );
   const link = document.querySelector<HTMLAnchorElement>("a[data-row-link]");
-  const linkClick = jest.fn((e: MouseEvent) => e.preventDefault());
+  const linkClick = vi.fn((e: MouseEvent) => e.preventDefault());
   link?.addEventListener("click", linkClick);
 
   const copyable = screen.getAllByText("12345678")[0];
@@ -161,9 +162,9 @@ it("ignores copyable ID clicks on getRowHref tables while following plain row cl
 });
 
 it("keeps dispute ID clicks, double-clicks and copies from opening the dispute row", async () => {
-  const writeText = jest.fn().mockResolvedValue(undefined);
+  const writeText = vi.fn().mockResolvedValue(undefined);
   Object.assign(navigator, { clipboard: { writeText } });
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       disputes: [
@@ -219,7 +220,7 @@ it("keeps dispute ID clicks, double-clicks and copies from opening the dispute r
   expect(link?.getAttribute("href")).toBe(
     "/dashboard/admin/disputes/cm9dispute9876abcd",
   );
-  const linkClick = jest.fn((e: MouseEvent) => e.preventDefault());
+  const linkClick = vi.fn((e: MouseEvent) => e.preventDefault());
   link?.addEventListener("click", linkClick);
   for (const idText of ids) {
     window.getSelection()?.removeAllRanges();
@@ -246,7 +247,7 @@ it("keeps dispute ID clicks, double-clicks and copies from opening the dispute r
 });
 
 it("shows each payout id in full with a copy button, on Payouts and on Organisation payouts", async () => {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input.toString();
     if (url.startsWith("/api/admin/org-payouts")) {
       return {
@@ -280,9 +281,9 @@ it("shows each payout id in full with a copy button, on Payouts and on Organisat
           {
             id: "cm9pendpayout3344ccdd",
             expertProfileId: "cp-1",
-            consultantUserId: "user-2",
-            consultantName: "Aarav Anderson",
-            consultantEmail: "aarav.anderson@gmail.com",
+            expertUserId: "user-2",
+            expertName: "Aarav Anderson",
+            expertEmail: "aarav.anderson@gmail.com",
             amountPaise: 75_000,
             currency: "INR",
             status: "PENDING",
@@ -317,8 +318,8 @@ it("shows each payout id in full with a copy button, on Payouts and on Organisat
         }}
         viewerId="admin-1"
       >
-        <PayoutsList />
-        <OrgPayoutsTab />
+        <PayoutsList livePayoutsEnabled />
+        <OrgPayoutsTab livePayoutsEnabled />
       </BackofficeCapabilityProvider>
     </QueryClientProvider>,
   );

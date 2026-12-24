@@ -1,14 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Credential mail while sending is stopped, on a real BetterAuth instance
  * (memory adapter): sign-up, a new code, a reset link and an unverified
- * sign-in answer with one honest refusal, the same for every address, and
- * the auth screens turn it into the person's own words and local time.
+ * sign-in answer with one honest refusal, the same for every address.
+ * What the screens make of it: `sending-stop-screens.test.ts`.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
@@ -16,13 +25,16 @@ import {
   codeRefusedLater,
   sendingStopPolicy,
 } from "../../lib/auth/sending-stop-policy";
-import { humanizeAuthError } from "../../lib/labels/auth-errors";
 import type { SendingStop } from "../../lib/email/sending-stop";
 
-const mockStop: { current: SendingStop | null } = { current: null };
-const mockStopReads = jest.fn();
-jest.mock("../../lib/email/sending-stop", () => ({
-  ...jest.requireActual("../../lib/email/sending-stop"),
+const mockStop: { current: SendingStop | null } = vi.hoisted(() => ({
+  current: null,
+}));
+const mockStopReads = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email/sending-stop", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/sending-stop")>(
+    "../../lib/email/sending-stop",
+  )),
   readSendingStop: async () => {
     mockStopReads();
     return mockStop.current;
@@ -202,28 +214,6 @@ describe("while sending is stopped", () => {
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
     expect(db.user.map((u) => u.email)).not.toContain("new@example.test");
     expect(mailed).toEqual([]);
-  });
-
-  it("shows the person the daily stop's time in their own locale, and 'later' for a monthly stop", async () => {
-    mockStop.current = stop("DAILY_QUOTA");
-    const res = await call("/request-password-reset", {
-      email: "nobody@example.test",
-    });
-    const error = { ...(await res.json()), status: res.status };
-
-    const local = new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(UNTIL);
-    expect(humanizeAuthError("forgot", error).description).toBe(
-      `We can't send email right now. Please try again after ${local}.`,
-    );
-    expect(
-      humanizeAuthError("verify", {
-        ...error,
-        sendingStop: { reason: "MONTHLY_QUOTA", until: UNTIL.toISOString() },
-      }).description,
-    ).toBe("We can't send email right now. Please try again later.");
   });
 
   it("refuses a rate-limit pause the code could not wait out, and lets a 2 s one through", async () => {

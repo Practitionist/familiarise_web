@@ -10,7 +10,7 @@ import { PaymentStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { incidentRefundKey } from "@/lib/booking/incident-keys";
-import { freeTrialPair } from "@/lib/booking/platform-incidents";
+import { freeTrialPair } from "@/lib/trials/free-trial-pair";
 import { findDedupedRefund } from "./refund";
 import {
   driveRefundOwed,
@@ -86,7 +86,8 @@ export async function refundIncidentSeat(
       // This key stamped earlier (a settled plan's one-session unit) keeps its amount.
       owed = markerFromRow(pay) ?? marker;
     }
-    if (seat.trialId) await freeTrialPair(tx, seat.trialId, seat.incidentId);
+    if (seat.trialId)
+      await freeTrialPair(tx, seat.trialId, `incident:${seat.incidentId}`);
     return { kind: "drive" as const, owed };
   });
   if (claim.kind !== "drive") return claim;

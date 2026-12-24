@@ -1,25 +1,31 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-jest.mock("@/app/explore/programs/components/ProgramRow", () => ({
-  __esModule: true,
-  default: ({ programs }: { programs: { title: string }[] }) => {
-    const { programScore } = jest.requireActual("@/lib/explore/programs");
-    return (
-      <ul>
-        {programs.map((p) => {
-          const star = programScore(p);
-          const label = star?.instructor ? ` · Instructor ${star.score}` : "";
-          return <li key={p.title}>{`${p.title}${label}`}</li>;
-        })}
-      </ul>
-    );
-  },
-}));
+vi.mock("@/app/explore/programs/components/ProgramRow", async () => {
+  const { programScore } = await vi.importActual<
+    typeof import("@/lib/explore/programs")
+  >("@/lib/explore/programs");
+  return {
+    __esModule: true,
+    default: ({ programs }: { programs: Program[] }) => {
+      return (
+        <ul>
+          {programs.map((p) => {
+            const star = programScore(p);
+            const label = star?.instructor ? ` · Instructor ${star.score}` : "";
+            return <li key={p.title}>{`${p.title}${label}`}</li>;
+          })}
+        </ul>
+      );
+    },
+  };
+});
 
-import { ClassesAndWebinars } from "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars";
+import type { Program } from "@/lib/explore/programs";
+import { ClassesAndWebinars } from "@/app/explore/experts/[expertId]/components/ClassesAndWebinars";
 
 const plan = (id: string, title: string) =>
   ({ id, title, description: "", imageUrl: null, pricePaise: 1000 }) as never;

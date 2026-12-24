@@ -106,7 +106,7 @@ check; provider-side token expiry and revocation remain the provider's contract.
 
 ## Expiry and refund responsibility
 
-A pending consultation and an approved unallocated subscription can both have a
+A pending consultation and an approved unallocated mentorship can both have a
 successful payment when they expire. Their winning transaction records EXPIRED,
 history and the full remaining refund obligation using the existing payment
 marker and arm-specific idempotency key. Failure to stage the complete marker
@@ -129,7 +129,7 @@ After commit, `driveRefundOwed` invokes the canonical refund door. The existing
 `retry-auto-refunds` sweep owns unfinished markers; stable keys preserve replay
 identity after an uncertain gateway result. This does not change refund amounts,
 rails, attempt ceilings or operator handoff. The already hardened 48-hour paid
-unallocated arm keeps its existing contract. The unpaid pending-subscription
+unallocated arm keeps its existing contract. The unpaid pending-mentorship
 cohort continues to exclude successful payments in both selection and mutation.
 
 Already-expired rows without an owed marker are not selected for retrospective

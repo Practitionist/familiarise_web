@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Guards the public `/support` content model: categories resolve, slugs are
  * unique, related links point at real articles, and escalation categories
  * stay in sync with the contact form's INQUIRY_CATEGORIES.
  */
+import { describe, expect, it } from "vitest";
 import { INQUIRY_CATEGORIES } from "@/app/(pages)/constants";
 import {
   articleLinksByTopic,
@@ -16,8 +17,8 @@ import {
   relatedArticles,
   suggestedArticlesFor,
   supportArticles,
-  supportCategories,
 } from "@/app/support/_data/support-content";
+import { supportCategories } from "@/app/support/_data/support-categories";
 
 describe("support content model", () => {
   it("has eight categories with unique slugs", () => {
@@ -120,7 +121,7 @@ describe("support content model", () => {
   it("gives learners and experts their own help-centre topics (#1527)", () => {
     const slugs = (audience: "learner" | "expert") =>
       helpCenterFor(audience).map((c) => c.category.slug);
-    // The consultee Help page used to serve the consultant FAQ.
+    // The learner Help page used to serve the expert FAQ.
     expect(slugs("learner")).not.toContain("experts");
     expect(slugs("learner")).not.toContain("organizations");
     expect(slugs("expert")).toContain("experts");

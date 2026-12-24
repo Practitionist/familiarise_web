@@ -1,33 +1,31 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // Desktop layout: the modal and the table render as dialog and table.
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ role: "OWNER", canSponsor: false, canHost: true }),
   useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
 }));
-jest.mock(
-  "@/app/dashboard/organization/[orgId]/members/AddPeopleDialog",
-  () => ({
-    AddPeopleDialog: () => null,
-  }),
-);
+vi.mock("@/app/dashboard/organization/[orgId]/members/AddPeopleDialog", () => ({
+  AddPeopleDialog: () => null,
+}));
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { timezone: "UTC" } } }),
 }));
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 import { MemberInvitationsPanel } from "@/app/dashboard/organization/[orgId]/members/MemberInvitationsPanel";
 import type { InvitationRow } from "@/schemas/organizations";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const json = (body: unknown) => ({
   ok: true,
   status: 200,
@@ -55,9 +53,9 @@ const invitation = (
 // Between the fixtures' expiry dates, so a row's state never depends on the day the suite runs.
 const TODAY = Date.parse("2026-12-23T00:00:00.000Z");
 beforeEach(() => {
-  jest.spyOn(Date, "now").mockReturnValue(TODAY);
+  vi.spyOn(Date, "now").mockReturnValue(TODAY);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 beforeEach(() => {
   fetchMock.mockReset();

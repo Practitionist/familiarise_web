@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,15 @@
  * someone else's.
  */
 
-const mockPersistBlock = jest.fn(async () => new Date());
-jest.mock("../../lib/stream/access-revocation", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockPersistBlock = vi.hoisted(() => vi.fn(async () => new Date()));
+vi.mock("../../lib/stream/access-revocation", () => ({
   persistConductBlockInTx: () => mockPersistBlock(),
-  persistSeatRevocationInTx: jest.fn(),
-  syncConductCallBlock: jest.fn(),
-  revokeEndedSeatAccess: jest.fn(),
+  persistSeatRevocationInTx: vi.fn(),
+  syncConductCallBlock: vi.fn(),
+  revokeEndedSeatAccess: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import {
@@ -31,8 +32,12 @@ const removalCase = {
 };
 
 function txWith(liftedSinceCase: boolean) {
-  const cas = jest.fn(async () => ({ count: 1 }));
-  const history = jest.fn(async () => ({ count: 1 }));
+  const cas = vi.fn(async function () {
+    return { count: 1 };
+  });
+  const history = vi.fn(async function () {
+    return { count: 1 };
+  });
   const tx = {
     supportCase: {
       findUniqueOrThrow: async () => ({

@@ -4,6 +4,7 @@
  * replayed to every later visitor, so degrading is opt-in per call site
  * (`perRequest`) and everything else fails CLOSED. (#932, #1119)
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
 import {
@@ -103,14 +104,14 @@ describe("withBuildTimeRetry", () => {
   // error boundary at all. Pin the build-only shape so it does not creep back.
   it("does not retry at request time — one attempt, error propagates", async () => {
     setBuildPhase(false);
-    const read = jest.fn().mockRejectedValue(transient);
+    const read = vi.fn().mockRejectedValue(transient);
     await expect(withBuildTimeRetry(read)).rejects.toThrow(transient);
     expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("retries a transient failure during the build and succeeds", async () => {
     setBuildPhase(true);
-    const read = jest
+    const read = vi
       .fn()
       .mockRejectedValueOnce(transient)
       .mockResolvedValue("ok");
@@ -120,21 +121,21 @@ describe("withBuildTimeRetry", () => {
 
   it("gives up after the configured build attempts and fails the build", async () => {
     setBuildPhase(true);
-    const read = jest.fn().mockRejectedValue(transient);
+    const read = vi.fn().mockRejectedValue(transient);
     await expect(withBuildTimeRetry(read)).rejects.toThrow(transient);
     expect(read).toHaveBeenCalledTimes(3);
   });
 
   it("does not retry a non-transient error during the build", async () => {
     setBuildPhase(true);
-    const read = jest.fn().mockRejectedValue(real);
+    const read = vi.fn().mockRejectedValue(real);
     await expect(withBuildTimeRetry(read)).rejects.toThrow(real);
     expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("does not retry a non-transient error at request time", async () => {
     setBuildPhase(false);
-    const read = jest.fn().mockRejectedValue(real);
+    const read = vi.fn().mockRejectedValue(real);
     await expect(withBuildTimeRetry(read)).rejects.toThrow(real);
     expect(read).toHaveBeenCalledTimes(1);
   });

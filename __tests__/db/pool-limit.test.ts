@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * one-connection host gets one read in flight whether or not PG_POOL_MAX is set.
  */
 
+import { afterEach, expect, it, vi } from "vitest";
 import { poolLimit } from "../../lib/db/bounded";
 
 const HOST_KEYS = [
@@ -25,12 +26,15 @@ function limitUnder(
 ): number {
   const next: NodeJS.ProcessEnv = { ...process.env };
   for (const key of HOST_KEYS) delete next[key];
-  jest.replaceProperty(process, "env", { ...next, ...env, NODE_ENV: nodeEnv });
+  process.env = { ...next, ...env, NODE_ENV: nodeEnv };
   return poolLimit();
 }
 
+const realEnv = process.env;
+
 afterEach(() => {
-  jest.restoreAllMocks();
+  process.env = realEnv;
+  vi.restoreAllMocks();
 });
 
 it.each([

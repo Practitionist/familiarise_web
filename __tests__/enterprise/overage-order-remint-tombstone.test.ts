@@ -1,44 +1,49 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Re-minting a member overage order moves the replaced order to a tombstone in the CAS transaction.
 
-const tx = {
-  payment: { updateMany: jest.fn() },
-  paymentLeg: { create: jest.fn() },
-};
-const mockPrisma = {
-  overageEvent: { findUnique: jest.fn() },
-  payment: { findUnique: jest.fn() },
-  $transaction: jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
-};
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const tx = vi.hoisted(() => ({
+  payment: { updateMany: vi.fn() },
+  paymentLeg: { create: vi.fn() },
+}));
+const mockPrisma = vi.hoisted(() => ({
+  overageEvent: { findUnique: vi.fn() },
+  payment: { findUnique: vi.fn() },
+  $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({ session: { user: { id: "u1" } } })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return { session: { user: { id: "u1" } } };
+  }),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  createRazorpayOrder: jest.fn(async () => ({
-    id: "order_new",
-    amount: 129_500,
-    currency: "INR",
-  })),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  createRazorpayOrder: vi.fn(async function () {
+    return {
+      id: "order_new",
+      amount: 129_500,
+      currency: "INR",
+    };
+  }),
   getRazorpayClient: () => null,
-  withRazorpaySdkTimeout: jest.fn(),
+  withRazorpaySdkTimeout: vi.fn(),
 }));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn(async () => 0),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn(async () => 0),
 }));
-jest.mock("../../lib/payments/billing/overage-base-carve", () => ({
-  recarveOverageBase: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
+  recarveOverageBase: vi.fn(),
 }));
-const mockTombstone = jest.fn();
-jest.mock("../../lib/payments/operations/prior-intent-tombstone", () => ({
+const mockTombstone = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/prior-intent-tombstone", () => ({
   tombstonePriorIntent: (...a: unknown[]) => mockTombstone(...a),
 }));
 
@@ -64,7 +69,7 @@ const call = () =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPrisma.overageEvent.findUnique.mockResolvedValue({
     id: "ev1",
     overageBehavior: "CHARGE_MEMBER",

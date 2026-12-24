@@ -3,7 +3,8 @@
  * body carries no `priceCurrency`: a stale client's key is stripped, never stored.
  */
 // schemas/plans loads `bad-words` (ESM-only) through utils/contentValidation.
-jest.mock("../../utils/contentValidation", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   hasDuplicates: () => false,
   isProfanityFree: () => true,
@@ -13,7 +14,7 @@ jest.mock("../../utils/contentValidation", () => ({
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import {
@@ -23,7 +24,7 @@ import {
 
 const plans = {
   consultation: ConsultationPlanSchema,
-  mentorship: SubscriptionPlanSchema,
+  mentorship: MentorshipPlanSchema,
   webinar: WebinarPlanSchema,
   class: ClassPlanSchema,
 };

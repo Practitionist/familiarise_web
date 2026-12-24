@@ -4,6 +4,7 @@
  * this pins that both the badge route and each page's own route use them.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -31,10 +32,7 @@ const SHARED: Array<[string, string]> = [
   // The Support inbox list and its badge read the same builders.
   ["inboxBadgeCountReads", "lib/support/case-read.ts"],
   ["PENDING_REPORT_WHERE", "app/api/staff/moderation/reports/route.ts"],
-  [
-    "PENDING_CONSULTANT_VERIFICATION_WHERE",
-    "app/api/admin/verification/route.ts",
-  ],
+  ["PENDING_EXPERT_VERIFICATION_WHERE", "app/api/admin/verification/route.ts"],
   ["ORG_AWAITING_VERIFICATION_WHERE", "app/api/admin/organizations/route.ts"],
   // The disputes route builds its `where` here.
   ["OPEN_DISPUTE_WHERE", "lib/backoffice/money-list-filters.ts"],

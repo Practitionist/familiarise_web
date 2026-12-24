@@ -2,17 +2,22 @@
  * Search boxes that also find a row by its id. A uuid column has no substring
  * match, so ordinary text must never reach one, and a whole id must still match.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({
     session: { user: { id: "operator", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_TDS_ADMIN_VIEW: true,
 }));
 
@@ -47,7 +52,7 @@ it("the support inbox finds a case by text in its title and by its whole id", as
   expect(await find(`no-such-${word}`)).toEqual([]);
 });
 
-it("the consultant TDS view finds a deductee by text in the name and by the whole profile id", async () => {
+it("the expert TDS view finds a deductee by text in the name and by the whole profile id", async () => {
   const host = await seedHost();
   const name = `needle${randomUUID().slice(0, 8)}`;
   await prisma.user.update({ where: { id: host.userId }, data: { name } });
@@ -64,14 +69,14 @@ it("the consultant TDS view finds a deductee by text in the name and by the whol
   const find = async (q: string) => {
     const response = await tdsGet(
       new NextRequest(
-        `http://test/api/admin/tds?fy=2041-42&view=consultants&q=${encodeURIComponent(q)}`,
+        `http://test/api/admin/tds?fy=2041-42&view=experts&q=${encodeURIComponent(q)}`,
       ),
     );
     expect(response.status).toBe(200);
     const body = await response.json();
-    return body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey);
+    return body.experts.map((c: { deducteeKey: string }) => c.deducteeKey);
   };
-  const wanted = `consultant:${host.expertProfileId}`;
+  const wanted = `expert:${host.expertProfileId}`;
 
   expect(await find(name.toUpperCase())).toEqual([wanted]);
   expect(await find(host.expertProfileId.toUpperCase())).toEqual([wanted]);

@@ -1,23 +1,24 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: only the booking-settings PATCH writes bookingMode /
 // isAcceptingRequests / maxOpenRequests, and it writes only while every value
 // the screen showed still holds; the whole-profile PUT refuses those keys.
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
-      update: jest.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
+      update: vi.fn(),
     },
   },
 }));
@@ -25,16 +26,16 @@ jest.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { PATCH, PUT } from "@/app/api/user/consultants/[id]/route";
+import { PATCH, PUT } from "@/app/api/user/experts/[id]/route";
 
 const profile = prisma.expertProfile as unknown as {
-  findUnique: jest.Mock;
-  updateMany: jest.Mock;
-  update: jest.Mock;
+  findUnique: Mock;
+  updateMany: Mock;
+  update: Mock;
 };
 const params = { params: Promise.resolve({ id: "cp-1" }) };
 const request = (method: "PATCH" | "PUT", body: unknown) =>
-  new NextRequest("http://localhost/api/user/consultants/cp-1", {
+  new NextRequest("http://localhost/api/user/experts/cp-1", {
     method,
     body: JSON.stringify(body),
     headers: { "content-type": "application/json" },
@@ -47,13 +48,13 @@ let stored: {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   stored = {
     bookingMode: "INSTANT",
     isAcceptingRequests: true,
     maxOpenRequests: 5,
   };
-  (getSession as jest.Mock).mockResolvedValue({ user: { id: "u-1" } });
+  (getSession as Mock).mockResolvedValue({ user: { id: "u-1" } });
   profile.findUnique.mockImplementation(
     async ({ select }: { select: Record<string, boolean> }) =>
       select.userId ? { userId: "u-1" } : { ...stored },

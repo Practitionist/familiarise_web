@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The refund-to-source toast names what the server asked the gateway for, not the amount the row showed.
  */
+import { expect, it } from "vitest";
 import { refundSentToast } from "@/components/dashboard/backoffice/ParkedCaptureRefundButton";
 
 it("names the amount and currency the server refunded", () => {

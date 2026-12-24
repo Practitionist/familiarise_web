@@ -8,6 +8,10 @@
  */
 
 import {
+  BLOG_FILE_MAX_BYTES,
+  BLOG_FILE_MIME_TYPES,
+} from "@/lib/blog-submissions/contract";
+import {
   ALLOWED_FILE_MIME_TYPES,
   MAX_FILE_BYTES,
 } from "@/lib/documents/file-policy";
@@ -56,7 +60,7 @@ export const BUCKET_POLICIES = {
     // No SVG: an SVG can carry script, and nothing here can sanitise one.
     allowedMimeTypes: [...IMAGE_TYPES],
   },
-  // Consultant cover images and intro videos; both sit on cached public pages.
+  // Expert cover images and intro videos; both sit on cached public pages.
   "profile-media": {
     public: true,
     fileSizeLimit: 50 * MB,
@@ -66,6 +70,12 @@ export const BUCKET_POLICIES = {
     public: false,
     fileSizeLimit: SUPPORT_ATTACHMENT_MAX_BYTES,
     allowedMimeTypes: [...SUPPORT_ATTACHMENT_MIME_TYPES],
+  },
+  // Articles experts submit for the blog, with their images; the commit sets each kind's own limits.
+  "blog-submissions": {
+    public: false,
+    fileSizeLimit: Math.max(...Object.values(BLOG_FILE_MAX_BYTES)),
+    allowedMimeTypes: [...BLOG_FILE_MIME_TYPES],
   },
   // Every unchecked upload waits here: the largest staged target's cap and the union of their types.
   // Each target's own cap and types are enforced at its grant and its commit.
@@ -77,6 +87,7 @@ export const BUCKET_POLICIES = {
         ...ALLOWED_FILE_MIME_TYPES,
         ...IMAGE_TYPES,
         INTRO_VIDEO_CONTENT_TYPE,
+        ...BLOG_FILE_MIME_TYPES,
       ]),
     ],
   },
@@ -85,6 +96,9 @@ export const BUCKET_POLICIES = {
 /** The private bucket every browser upload lands in until its commit checks the bytes. */
 export const UPLOAD_STAGING_BUCKET =
   "upload-staging" satisfies keyof typeof BUCKET_POLICIES;
+
+export const BLOG_SUBMISSIONS_BUCKET =
+  "blog-submissions" satisfies keyof typeof BUCKET_POLICIES;
 
 /** The policy for a listed bucket, with caller limits merged over it; visibility is never overridable. */
 export function bucketPolicyFor(

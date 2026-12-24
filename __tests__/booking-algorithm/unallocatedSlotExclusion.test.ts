@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * Verifies Part 1 Bugs 08, 09, 15, 20; Part 2 Bugs 05, 06
  */
 
+import { describe, expect, it } from "vitest";
 import {
   buildOccupiedAppointmentFilter,
   OCCUPIED_REQUEST_STATUSES,
@@ -28,7 +29,7 @@ import { AppointmentStatus, TrialStatus } from "@prisma/client";
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("buildOccupiedAppointmentFilter", () => {
-  // Consultation, subscription, webinar, class, a draft webinar and a draft class through their confirmed sessions, trial.
+  // Consultation, mentorship, webinar, class, a draft webinar and a draft class through their confirmed sessions, trial.
   it("should return 8 filter entries, the extra sessions seventh and the trial last", () => {
     const filters = buildOccupiedAppointmentFilter("cp-001");
     expect(filters).toHaveLength(8);
@@ -36,7 +37,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     expect(filters.at(-1)).toHaveProperty("trial");
   });
 
-  it("should return 8 filter entries without consultantProfileId", () => {
+  it("should return 8 filter entries without expertProfileId", () => {
     const filters = buildOccupiedAppointmentFilter();
     expect(filters).toHaveLength(8);
   });
@@ -74,7 +75,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     });
   });
 
-  it("should include subscription filter with correct statuses", () => {
+  it("should include mentorship filter with correct statuses", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[1]).toMatchObject({
       mentorship: {
         status: { in: OCCUPIED_REQUEST_STATUSES },
@@ -110,7 +111,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     });
   });
 
-  it("should omit consultantProfileId scoping when not provided", () => {
+  it("should omit expertProfileId scoping when not provided", () => {
     const [consultation] = buildOccupiedAppointmentFilter();
     expect(consultation).toMatchObject({
       consultation: { status: expect.anything() },
@@ -120,7 +121,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     });
   });
 
-  it("should include trial filter without consultantProfileId when not provided", () => {
+  it("should include trial filter without expertProfileId when not provided", () => {
     const trial = buildOccupiedAppointmentFilter().at(-1);
     expect(trial).toMatchObject({
       trial: { is: { status: { in: occupyingTrial } } },

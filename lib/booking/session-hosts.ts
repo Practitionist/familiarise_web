@@ -1,5 +1,5 @@
 /**
- * Who counts as "the host side" of a session: the plan's consultant plus every
+ * Who counts as "the host side" of a session: the plan's expert plus every
  * collaborator on a webinar or class, whatever their tier. A crew member
  * keeping the room alive still delivers the session.
  */

@@ -3,16 +3,27 @@
  * issues: prefilled, labelled "Net N", and sent exactly as before when untouched.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { z } from "zod";
 
 // The route's schema module also holds the issuing service; its vendors stay out.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/novu/org-workflows", () => ({}));
-jest.mock("../../lib/email/senders/money", () => ({}));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/novu/org-workflows", () => ({}));
+vi.mock("../../lib/email/senders/money", () => ({}));
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
 
 import { InvoiceComposer } from "../../components/organization/billing/InvoiceComposer";
 import { CreateOrgInvoiceSchema } from "../../lib/payments/billing/create-org-invoice";
@@ -35,10 +46,10 @@ beforeAll(() => {
 });
 
 const originalFetch = global.fetch;
-let nowSpy: jest.SpyInstance;
+let nowSpy: MockInstance;
 beforeEach(() => {
-  nowSpy = jest.spyOn(Date, "now").mockReturnValue(NOW);
-  global.fetch = jest.fn().mockResolvedValue({
+  nowSpy = vi.spyOn(Date, "now").mockReturnValue(NOW);
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 201,
     json: async () => ({ data: { id: "inv_1" } }),
@@ -73,7 +84,7 @@ function compose() {
 
 async function sentBody() {
   await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
-  const init = (global.fetch as jest.Mock).mock.calls[0][1] as {
+  const init = (global.fetch as Mock).mock.calls[0][1] as {
     body: string;
   };
   return RouteBody.parse(JSON.parse(init.body));

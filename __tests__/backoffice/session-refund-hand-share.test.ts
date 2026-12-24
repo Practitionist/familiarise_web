@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,14 +8,20 @@
  * doors do. An ₹8,000 seat, ₹1,000 a session.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 const occurrences: { id: string; appointmentId: string; ordinal: number }[] =
-  [];
-const payments: unknown[] = [];
-jest.mock("../../lib/prisma", () => ({
+  vi.hoisted(() => []);
+const payments: unknown[] = vi.hoisted(() => []);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: { findMany: async () => occurrences },
     payment: { findMany: async () => payments },
+    appointmentParticipant: {
+      findMany: async () => [
+        { paymentId: "pay-1", sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8] },
+      ],
+    },
   },
 }));
 
@@ -119,12 +125,35 @@ describe("sessionRefundedPaise (Ops class panel)", () => {
 });
 
 describe("dropRefundedSessions (held paid seat)", () => {
-  const item = { id: "evt-1", paymentId: PAY, occurrenceId: "o-3" };
+  const item = {
+    id: "evt-1",
+    paymentId: PAY,
+    occurrenceId: "o-3",
+    unitPaise: 100_000,
+  };
 
   beforeEach(() => {
     occurrences.length = 0;
     payments.length = 0;
     occurrences.push({ id: "o-3", appointmentId: "ap-1", ordinal: 3 });
+  });
+
+  it("keeps a held seat a person returned ₹250 of its ₹1,000 session to, for the ₹750 left", async () => {
+    payments.push({
+      id: PAY,
+      amountPaise: 800_000,
+      refundOwedKey: null,
+      refunds: [
+        {
+          dedupeKey: "ops:k-1",
+          amountPaise: 25_000,
+          metadata: { paysSession: { key: occKey("o-3"), paise: 25_000 } },
+        },
+      ],
+    });
+    expect(await dropRefundedSessions([item])).toEqual([
+      { ...item, unitPaise: 75_000 },
+    ]);
   });
 
   it("keeps a held seat whose session has no refund", async () => {

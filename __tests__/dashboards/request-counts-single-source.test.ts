@@ -1,29 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the nav badge, Home's Needs-you strip and the personal NeedsYou
 // context are one number, countRequestsToAnswer: real PENDING consultations and
-// live PENDING subscriptions (a trial never waits on the expert), never a checkout in flight.
+// live PENDING mentorships (a trial never waits on the expert), never a checkout in flight.
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(),
-  isPrivileged: jest.fn(() => false),
-  forbiddenResponse: jest.fn(),
+  requireApiAuth: vi.fn(),
+  isPrivileged: vi.fn(() => false),
+  forbiddenResponse: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultation: { count: jest.fn() },
-    mentorship: { count: jest.fn() },
-    trial: { count: jest.fn() },
-    orgMembership: { findMany: jest.fn() },
-    rescheduleRequest: { findMany: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn() },
-    appointmentDocument: { count: jest.fn() },
-    collaborator: { count: jest.fn() },
-    expertReview: { count: jest.fn() },
+    consultation: { count: vi.fn() },
+    mentorship: { count: vi.fn() },
+    trial: { count: vi.fn() },
+    orgMembership: { findMany: vi.fn() },
+    rescheduleRequest: { findMany: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn() },
+    appointmentDocument: { count: vi.fn() },
+    collaborator: { count: vi.fn() },
+    expertReview: { count: vi.fn() },
   },
 }));
 
@@ -31,7 +32,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { GET as getInbox } from "@/app/api/bookings/inbox/route";
-import { readConsultantNeedsYou } from "@/lib/data/consultant-needs-you";
+import { readExpertNeedsYou } from "@/lib/data/expert-needs-you";
 import {
   BEING_MOVED,
   countOpenRequestsForCap,
@@ -39,10 +40,10 @@ import {
   getNeedsYouSummary,
 } from "@/lib/data/needs-you";
 
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const m = prisma as unknown as Record<string, Record<string, Mock>>;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   m.consultation.count.mockResolvedValue(2);
   m.mentorship.count.mockResolvedValue(3);
   m.trial.count.mockResolvedValue(1);
@@ -52,9 +53,9 @@ beforeEach(() => {
   m.appointmentDocument.count.mockResolvedValue(0);
   m.collaborator.count.mockResolvedValue(0);
   m.expertReview.count.mockResolvedValue(0);
-  (requireApiAuth as jest.Mock).mockResolvedValue({
+  (requireApiAuth as Mock).mockResolvedValue({
     session: {
-      user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+      user: { id: "u-1", role: "EXPERT", expertProfileId: "cp-1" },
     },
   });
 });
@@ -71,7 +72,7 @@ describe("one requests-to-answer number", () => {
     );
     expect((await badge.json()).toAnswer).toBe(count);
 
-    const home = await readConsultantNeedsYou("cp-1");
+    const home = await readExpertNeedsYou("cp-1");
     expect(home.requestsToAnswer).toBe(count);
 
     const summary = await getNeedsYouSummary("u-1", "cp-1");
@@ -81,7 +82,7 @@ describe("one requests-to-answer number", () => {
   });
 
   it("counts only invitations on live webinar and class plans, as the Collaborations page lists them", async () => {
-    await readConsultantNeedsYou("cp-1");
+    await readExpertNeedsYou("cp-1");
     expect(m.collaborator.count).toHaveBeenCalledWith({
       where: {
         expertProfileId: "cp-1",
@@ -94,7 +95,7 @@ describe("one requests-to-answer number", () => {
     });
   });
 
-  it("every subscription count reads live rows only", async () => {
+  it("every mentorship count reads live rows only", async () => {
     await getNeedsYouSummary("u-1", "cp-1");
     for (const [{ where }] of m.mentorship.count.mock.calls) {
       expect(where.deletedAt).toBeNull();
@@ -134,7 +135,7 @@ describe("a move past its deadline is not a request to answer", () => {
 
 it("Home's reschedule replies leave out a proposal past its deadline", async () => {
   const now = new Date("2026-11-15T12:00:00Z");
-  await readConsultantNeedsYou("cp-1", now);
+  await readExpertNeedsYou("cp-1", now);
   const [{ where }] = m.rescheduleRequest.findMany.mock.calls[0];
   expect(where).toMatchObject({
     status: "PENDING_REVIEW",
@@ -163,7 +164,7 @@ it("Home's owed make-ups count a confirmed void's 14 days from its confirmation 
     ])
     .mockResolvedValueOnce([]);
 
-  const home = await readConsultantNeedsYou("cp-1", now);
+  const home = await readExpertNeedsYou("cp-1", now);
 
   expect(home.owedMakeUps).toEqual([
     {
@@ -179,9 +180,9 @@ describe("countOpenRequestsForCap", () => {
   it("counts real submitted requests in every tenant, inside their hold; a trial is never one", async () => {
     const now = new Date("2026-10-27T12:00:00Z");
     const tx = {
-      consultation: { count: jest.fn().mockResolvedValue(2) },
-      mentorship: { count: jest.fn().mockResolvedValue(1) },
-      trial: { count: jest.fn().mockResolvedValue(1) },
+      consultation: { count: vi.fn().mockResolvedValue(2) },
+      mentorship: { count: vi.fn().mockResolvedValue(1) },
+      trial: { count: vi.fn().mockResolvedValue(1) },
     };
     await expect(countOpenRequestsForCap("cp-1", tx, now)).resolves.toBe(3);
 
@@ -193,8 +194,8 @@ describe("countOpenRequestsForCap", () => {
       requestedAt: { gte: new Date("2026-10-25T12:00:00Z") },
       NOT: { appointment: BEING_MOVED },
     });
-    const [{ where: subscription }] = tx.mentorship.count.mock.calls[0];
-    expect(subscription).toMatchObject({
+    const [{ where: mentorship }] = tx.mentorship.count.mock.calls[0];
+    expect(mentorship).toMatchObject({
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
       deletedAt: null,
@@ -203,10 +204,8 @@ describe("countOpenRequestsForCap", () => {
     // The only appointment arm EXCLUDES a booking being moved (a NOT over a
     // to-one relation is true when there is no appointment), so an
     // unallocated request still counts in every tenant.
-    expect(subscription.NOT).toEqual({ appointment: BEING_MOVED });
-    expect(JSON.stringify([consultation, subscription])).not.toContain(
-      "payment",
-    );
+    expect(mentorship.NOT).toEqual({ appointment: BEING_MOVED });
+    expect(JSON.stringify([consultation, mentorship])).not.toContain("payment");
     expect(tx.trial.count).not.toHaveBeenCalled();
     // The global client is never touched when a transaction is passed.
     expect(m.consultation.count).not.toHaveBeenCalled();

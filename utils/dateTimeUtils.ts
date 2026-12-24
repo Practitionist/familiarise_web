@@ -123,7 +123,7 @@ export const convertTimezoneToUtc = (
     // zone, so the one branch that promised an absolute answer was the only
     // branch that depended on the machine. Both availability write paths fall
     // back to the literal "UTC" when no zone resolves (`timezone || "UTC"`), so
-    // on a host that is not UTC a consultant's whole week was published shifted
+    // on a host that is not UTC an expert's whole week was published shifted
     // by the host's offset — silently, and only on that host.
     //
     // "UTC" is not a mode to detect, it is a zone whose offset is zero, and the

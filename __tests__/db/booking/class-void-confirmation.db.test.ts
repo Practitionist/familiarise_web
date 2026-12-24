@@ -4,22 +4,27 @@
  * sweep's unconfirmed void raises nothing, ops Confirm raises both once, and an
  * outage void counts toward the exit right as before with no flag.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
-const mockFlush = jest.fn();
-jest.mock("../../../lib/booking/session-outcome-sweep", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/session-outcome-sweep",
-  );
+const mockFlush = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep");
   return {
     ...actual,
-    flushClassVoidNotices: (...a: unknown[]) => {
+    flushClassVoidNotices: (
+      ...a: Parameters<typeof actual.flushClassVoidNotices>
+    ) => {
       mockFlush(...a);
       return actual.flushClassVoidNotices(...a);
     },
@@ -34,7 +39,7 @@ import {
 import { seriesLedger } from "../../../lib/booking/class-series";
 import { leaveAsShown } from "./harness-seat-leave";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import {
   CLASS_UNDER_WAY as SHAPE,
   seatClassBuyer,
@@ -182,7 +187,7 @@ it("ops relabelling an unconfirmed host void to an outage counts the miss and se
   await overturnSessionOutcome({
     occurrenceId: third,
     outcome: "PLATFORM_OUTAGE",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
   // The void waited for a confirmation, so its 14 days now count from the relabel: the sweep leaves it.

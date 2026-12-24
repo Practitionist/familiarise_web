@@ -2,7 +2,7 @@
  * Resolve the refund facts for a WHOLE booking, not one appointment (#1006).
  *
  * Cancellation is a whole-booking act. Since #1554 every booking is ONE
- * Appointment wrapper with N occurrence rows: a subscription's wrapper carries
+ * Appointment wrapper with N occurrence rows: a mentorship's wrapper carries
  * its Payment and gains an occurrence per allocated session, and a class's
  * wrapper carries every attendee's Payment and one participant row per seat
  * (a seat's own ledger is lib/booking/class-series.ts, #1780).
@@ -10,13 +10,13 @@
  * The cancel route used to read the payment, the frozen policy snapshot and
  * the start time straight off the appointment it was handed, so:
  *
- *   - cancelling a subscription refunded NOTHING. The dashboards target the
+ *   - cancelling a mentorship refunded NOTHING. The dashboards target the
  *     next actionable session, which never carries a Payment, so the route
  *     found no payment and skipped the refund block entirely while still
- *     cancelling every slot and the subscription itself.
+ *     cancelling every slot and the mentorship itself.
  *   - the refund tier depended on WHICH session you cancelled from, and was
  *     computed from the earliest slot including already-delivered ones — so a
- *     live subscription whose first session is in the past always scored 0%.
+ *     live mentorship whose first session is in the past always scored 0%.
  *
  * This module answers those questions once, against every appointment of the
  * booking: which payment funds it, whose terms were frozen at purchase, when
@@ -45,6 +45,7 @@ import {
   readPlanAdvancesPaise,
   readRemovedSessionsPaise,
 } from "@/lib/booking/plan-advances";
+import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
@@ -52,6 +53,7 @@ import {
   cancelWindowState,
   type SessionWindowState,
 } from "@/lib/booking/session-window";
+import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -114,7 +116,7 @@ export type BookingRefundContext = {
   policy: CancellationPolicyTerms;
   /**
    * Hours until the earliest session that has not been delivered or cancelled,
-   * capped by the shortest notice the consultee gave when moving that session;
+   * capped by the shortest notice the learner gave when moving that session;
    * null when the booking has no live session at all.
    */
   hoursUntilNextSession: number | null;
@@ -123,7 +125,7 @@ export type BookingRefundContext = {
   /** Sessions still owed to the buyer. */
   sessionsRemaining: number;
   /**
-   * #1766 — the plan entitlement a subscription was sold as (the frozen
+   * the plan entitlement a mentorship was sold as (the frozen
    * `Subscription.sessionsTotal`, or the plan's total for an older row); null
    * for every other booking, which quotes off its slots.
    */
@@ -133,14 +135,14 @@ export type BookingRefundContext = {
   /**
    * One entry (soonest notice first) per session a plan cancel prices at a
    * notice tier: each confirmed session, and each session released for a move
-   * at its original start, with the notice the consultee gave when they
+   * at its original start, with the notice the learner gave when they
    * released it.
    */
   scheduledStarts: ScheduledStart[];
   /** The instant `scheduledStarts` were measured at; the quote reads the same clock. */
   quotedAtMs: number;
   /**
-   * Subscriptions: what the payment already got back for single voided
+   * Mentorships: what the payment already got back for single voided
    * sessions, and money-only refunds not marked as goodwill. A session-count remedy
    * and an incident's refund are counted through `sessionsRefunded` instead, never both.
    */
@@ -155,7 +157,7 @@ export type BookingRefundContext = {
    * Slots of ANY status on the booking. Zero means no session was ever
    * scheduled, which is a different fact from "every session is terminal" —
    * and the two must not be conflated, because only the former means the
-   * consultant never held time for this buyer.
+   * expert never held time for this buyer.
    */
   slotsTotal: number;
   /** Slots of any status that were ever confirmed (not an unpaid tentative hold). */
@@ -340,7 +342,7 @@ export async function resolveBookingRefundContext(
   // The notice the client gave when they released a session caps its notice.
   const floors =
     row && outstanding.length > 0
-      ? await consulteeReleaseNoticeFloors(db, row.id)
+      ? await learnerReleaseNoticeFloors(db, row.id)
       : new Map<number, number>();
   // A released session whose time has passed was never given a new one: it
   // counts as full notice, unless the client released it themselves.
@@ -467,30 +469,48 @@ export async function resolveBookingRefundContext(
 /**
  * The clock state of a group event (or any booking with no refund context),
  * read on the caller's client so the cancel transaction sees its own snapshot.
+ * A session lasts until its room ends, the host's extension included, and a
+ * class that still owes a session with no time is not delivered yet.
  */
 export async function readCancelWindowState(
   db: Db | Tx,
-  appointmentId: string,
+  { appointmentId, classId }: { appointmentId: string; classId: string | null },
   now: Date = new Date(),
 ): Promise<SessionWindowState> {
   const occurrences = await db.appointmentOccurrence.findMany({
     where: { appointmentId, deletedAt: null },
+    relationLoadStrategy: "join",
     select: {
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       completionStatus: true,
       isTentative: true,
+      seatsSettledAt: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+      meeting: { select: { extendedSeconds: true } },
     },
   });
-  return cancelWindowState(occurrences, now);
+  const state = cancelWindowState(
+    occurrences.map((o) => ({
+      ...o,
+      endsAt: resolveRoomEndsAt(o.endsAt, o.meeting?.extendedSeconds ?? 0),
+    })),
+    now,
+  );
+  if (state !== "DELIVERED" || !classId) return state;
+  return (await classOwesUntimedSession(db, classId, occurrences, now))
+    ? "BEFORE"
+    : state;
 }
 
 /**
- * Per session (its ordinal), the shortest notice the consultee side gave when
+ * Per session (its ordinal), the shortest notice the learner side gave when
  * it moved it, read from the release records on its reschedule requests: the
  * original start against the instant of the release.
  */
-async function consulteeReleaseNoticeFloors(
+async function learnerReleaseNoticeFloors(
   db: Db | Tx,
   appointmentId: string,
 ): Promise<Map<number, number>> {

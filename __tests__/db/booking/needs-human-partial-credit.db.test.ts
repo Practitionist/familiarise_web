@@ -3,6 +3,7 @@
  * Refunds needs-a-person reader: a ₹6,000 credit seat of four ₹1,500 sessions with sessions 3 and 4 each queued for
  * a person's partial credit return, as the door that writes one item per missed session writes them.
  */
+import { expect, it } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";

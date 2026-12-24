@@ -4,6 +4,7 @@
  * nothing new is written, and the same key's retry mints a fresh order for
  * the same window.
  */
+import { expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { futureAt, seedHost } from "./harness";
@@ -14,22 +15,31 @@ import {
   seedConsultationPlan,
 } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { CheckoutDeadlineError } from "../../../lib/payments/checkout/request-deadline";
 
-const { createPaymentIntent } = jest.requireMock<{
-  createPaymentIntent: jest.Mock;
-}>("../../../lib/payments/index");
+const { createPaymentIntent } =
+  (await import("../../../lib/payments/index")) as unknown as {
+    createPaymentIntent: Mock;
+  };
 
 /** A deadline already past when the commit would start; every stage before it keeps its full limits. */
 const spentBeforeCommit = () =>

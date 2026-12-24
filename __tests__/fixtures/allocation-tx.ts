@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import { standingRead } from "./expert-standing";
 
 /** The transaction client an allocation of one 1:1 request writes through, with a verified expert. */
@@ -5,36 +6,36 @@ export function allocationTx() {
   return {
     $queryRaw: standingRead(),
     consultation: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     expertProfile: {
-      findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+      findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
     },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
+    collaborator: { findMany: vi.fn().mockResolvedValue([]) },
     // Allocation records the participant edge and status history inside the CAS helpers.
     appointmentWaitlist: { findFirst: async () => null },
     appointmentParticipant: {
-      createMany: jest.fn().mockResolvedValue({ count: 1 }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      createMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
     appointment: {
       // The earnings-hold recompute reads the wrapper; none is paid here.
-      findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       // No originating appointment, so the created rows carry no policy version.
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
-      update: jest.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
-      deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
+      update: vi.fn().mockResolvedValue({ id: "apt-1", occurrences: [] }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     appointmentOccurrence: {
-      findFirst: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn(),
-      deleteMany: jest.fn(),
-      count: jest.fn().mockResolvedValue(0),
+      findFirst: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn(),
+      deleteMany: vi.fn(),
+      count: vi.fn().mockResolvedValue(0),
     },
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
   };
 }

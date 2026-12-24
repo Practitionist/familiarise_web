@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,73 +20,76 @@
  * handlers driven with real NextRequest objects.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
 // ---- Shared mocks -----------------------------------------------------
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     programAssignment: {
-      findFirst: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(),
     },
     contract: {
-      findFirst: jest.fn(),
-      create: jest.fn(),
-      update: jest.fn(
-        async ({
-          where,
-          data,
-        }: {
-          where: { id: string };
-          data: Record<string, unknown>;
-        }) => ({ id: where.id, ...data }),
-      ),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(async function ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Record<string, unknown>;
+      }) {
+        return { id: where.id, ...data };
+      }),
+      updateMany: vi.fn(),
     },
     rateCard: {
-      findFirst: jest.fn(),
+      findFirst: vi.fn(),
     },
-    program: { updateMany: jest.fn() },
+    program: { updateMany: vi.fn() },
     // E2E-audit P0 — supersession carries the licence onto the successor
     // contract (BillingSubscription is contractId @unique, so the row used to
     // strand on the retired term: successor unlicensed, seat count frozen).
     billingSubscription: {
-      findUnique: jest.fn(),
-      update: jest.fn().mockResolvedValue({}),
+      findUnique: vi.fn(),
+      update: vi.fn().mockResolvedValue({}),
     },
     orgMembership: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      updateMany: jest.fn(),
-      count: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(),
+      count: vi.fn(),
     },
-    user: { findUnique: jest.fn() },
+    user: { findUnique: vi.fn() },
     // #729/#819 who-is-acting rule: direct-add requires a pre-existing
     // profile for LEARNER/EXPERT, probed before the transaction opens.
-    learnerProfile: { findUnique: jest.fn() },
-    expertProfile: { findUnique: jest.fn() },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(),
+    learnerProfile: { findUnique: vi.fn() },
+    expertProfile: { findUnique: vi.fn() },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    $transaction: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
 }));
 
-jest.mock("../../lib/api/organizations/membership-transitions", () => ({
-  applyMembershipRoleEffects: jest.fn(async () => ({
-    learnerProfileId: "cp-1",
-    expertProfileId: null,
-    payoutRecipient: null,
-  })),
+vi.mock("../../lib/api/organizations/membership-transitions", () => ({
+  applyMembershipRoleEffects: vi.fn(async function () {
+    return {
+      learnerProfileId: "cp-1",
+      expertProfileId: null,
+      payoutRecipient: null,
+    };
+  }),
 }));
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => {}),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(async () => {}),
 }));
 
 import prisma from "@/lib/prisma";
@@ -94,10 +97,10 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { PATCH as patchAssignment } from "@/app/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]/route";
 import { POST as supersedeContract } from "@/app/api/organizations/[orgId]/contracts/[contractId]/supersede/route";
 
-const m = prisma as unknown as Record<string, Record<string, jest.Mock>> & {
-  $transaction: jest.Mock;
+const m = prisma as unknown as Record<string, Record<string, Mock>> & {
+  $transaction: Mock;
 };
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 
 function ownerAccess() {
   return {
@@ -134,7 +137,7 @@ function wireTxShim(extraTxModels: string[] = []) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedRequireOrgAccess.mockResolvedValue(ownerAccess());
 });
 

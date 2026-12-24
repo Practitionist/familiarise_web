@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { resolveInboxAuth } from "@/lib/novu/inbox-auth";
 
 describe("resolveInboxAuth", () => {
@@ -38,7 +39,7 @@ describe("resolveInboxAuth", () => {
   });
 
   it.each(["", "abc", " ".repeat(64), "g".repeat(64)])(
-    "refuses a malformed digest %p",
+    "refuses a malformed digest %j",
     (hash) => {
       expect(
         resolveInboxAuth("success", { success: true, subscriberHash: hash }),

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -27,39 +27,47 @@
  *     payout-webhook-reconciler.test.ts for that surface).
  */
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     platformPayoutConfig: {
       findUnique: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .OPEN_CONTROLS_ROW,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).OPEN_CONTROLS_ROW,
     },
     organizationPayout: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      update: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      update: vi.fn(),
     },
     organizationPayoutAccount: {
-      findUnique: jest.fn(),
+      findUnique: vi.fn(),
     },
     organizationEarnings: {
-      updateMany: jest.fn(),
+      updateMany: vi.fn(),
       // #1020 — the disbursement dispute guard probes for live disputes.
-      findFirst: jest.fn().mockResolvedValue(null),
-      aggregate: jest.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      aggregate: vi.fn(),
     },
     orgAuditLog: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
     },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
-    overageEvent: { updateMany: jest.fn() },
-    $transaction: jest.fn(),
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
+    overageEvent: { updateMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -68,16 +76,18 @@ jest.mock("../../lib/prisma", () => ({
 // HTTP-status comparison, so a mock that returned a stub would make the
 // "definitive 4xx releases earnings" contract untestable — and would silently
 // pass if the classifier regressed back to sniffing prose.
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/razorpay-payouts")
+  >("../../lib/payments/payouts/razorpay-payouts")),
   __esModule: true,
-  getRazorpayPayoutsService: jest.fn(),
+  getRazorpayPayoutsService: vi.fn(),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
+vi.mock("../../lib/novu/org-workflows", () => ({
   __esModule: true,
-  notifyOrgPayoutCompleted: jest.fn().mockResolvedValue(undefined),
-  notifyOrgPayoutFailed: jest.fn().mockResolvedValue([]),
+  notifyOrgPayoutCompleted: vi.fn().mockResolvedValue(undefined),
+  notifyOrgPayoutFailed: vi.fn().mockResolvedValue([]),
 }));
 
 import prisma from "@/lib/prisma";
@@ -92,18 +102,18 @@ import {
 
 const mockedPrisma = prisma as unknown as {
   organizationPayout: {
-    findMany: jest.Mock;
-    updateMany: jest.Mock;
-    findUnique: jest.Mock;
-    findUniqueOrThrow: jest.Mock;
-    update: jest.Mock;
+    findMany: Mock;
+    updateMany: Mock;
+    findUnique: Mock;
+    findUniqueOrThrow: Mock;
+    update: Mock;
   };
-  organizationPayoutAccount: { findUnique: jest.Mock };
-  organizationEarnings: { updateMany: jest.Mock; aggregate: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
+  organizationPayoutAccount: { findUnique: Mock };
+  organizationEarnings: { updateMany: Mock; aggregate: Mock };
+  orgAuditLog: { create: Mock };
+  $transaction: Mock;
 };
-const mockedGetService = getRazorpayPayoutsService as jest.Mock;
+const mockedGetService = getRazorpayPayoutsService as Mock;
 
 const PAYOUT_ID = "po_test_123";
 const ORG_ID = "org-1";
@@ -113,7 +123,7 @@ const RAZORPAY_PAYOUT_ID = "pout_NXXXX";
 function wireTxAsPassthrough() {
   // The service runs `prisma.$transaction(async (tx) => ...)` — we
   // swap `tx` for the same mocked client so all calls land on our
-  // jest.fn() spies. Inner-tx returns whatever the callback returns.
+  // vi.fn() spies. Inner-tx returns whatever the callback returns.
   mockedPrisma.$transaction.mockImplementation(async (fn: unknown) => {
     if (typeof fn === "function") {
       return (fn as (tx: typeof mockedPrisma) => Promise<unknown>)(
@@ -169,7 +179,7 @@ function setupVerifiedAccount() {
   });
 }
 
-function setupGatewayService(opts: { createPayout: jest.Mock }) {
+function setupGatewayService(opts: { createPayout: Mock }) {
   mockedGetService.mockReturnValue({
     generateIdempotencyKey: (id: string) => `payout_${id}`,
     determinePayoutMode: () => "IMPS" as const,
@@ -179,7 +189,7 @@ function setupGatewayService(opts: { createPayout: jest.Mock }) {
 
 describe("processOrgPayout — live submission gating", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     delete process.env.ENABLE_LIVE_PAYOUTS;
     wireTxAsPassthrough();
   });
@@ -191,7 +201,7 @@ describe("processOrgPayout — live submission gating", () => {
     mockedPrisma.organizationPayout.findUnique.mockResolvedValue({
       status: "PENDING",
     });
-    const createPayout = jest.fn();
+    const createPayout = vi.fn();
     setupGatewayService({ createPayout });
 
     const result = await processOrgPayout(PAYOUT_ID);
@@ -212,7 +222,7 @@ describe("processOrgPayout — live submission gating", () => {
     process.env.ENABLE_LIVE_PAYOUTS = "true";
     setupHappyClaim();
     setupVerifiedAccount();
-    const createPayout = jest.fn().mockResolvedValue({
+    const createPayout = vi.fn().mockResolvedValue({
       id: RAZORPAY_PAYOUT_ID,
       status: "queued",
       amount: 250000,
@@ -265,7 +275,7 @@ describe("processOrgPayout — live submission gating", () => {
     setupVerifiedAccount();
     // A real 400: classification is by `httpStatus`, never by message prose,
     // so the test states the status the gateway would actually return.
-    const createPayout = jest
+    const createPayout = vi
       .fn()
       .mockRejectedValue(
         new RazorpayXHttpError(
@@ -353,7 +363,7 @@ describe("processOrgPayout — live submission gating", () => {
       ...(await mockedPrisma.organizationPayout.findUnique()),
       debitAccountHash: "fingerprint-of-another-account",
     });
-    const createPayout = jest.fn();
+    const createPayout = vi.fn();
     setupGatewayService({ createPayout });
 
     const result = await processOrgPayout(PAYOUT_ID);
@@ -389,7 +399,7 @@ describe("processOrgPayout — live submission gating", () => {
       process.env.ENABLE_LIVE_PAYOUTS = "true";
       setupHappyClaim();
       setupVerifiedAccount();
-      const createPayout = jest
+      const createPayout = vi
         .fn()
         .mockRejectedValue(
           new RazorpayXHttpError(
@@ -431,7 +441,7 @@ describe("processOrgPayout — live submission gating", () => {
     mockedPrisma.organizationPayout.findUnique.mockResolvedValue({
       status: "PROCESSING",
     });
-    const createPayout = jest.fn();
+    const createPayout = vi.fn();
     setupGatewayService({ createPayout });
 
     const result = await processOrgPayout(PAYOUT_ID);
@@ -456,17 +466,19 @@ describe("processOrgPayout — live submission gating", () => {
     setupHappyClaim();
     // The row is APPROVED: the claim lands only if its WHERE admits APPROVED; the deduction date is then written on the PROCESSING row before the send.
     mockedPrisma.organizationPayout.updateMany.mockImplementation(
-      async (args: { where: { status?: string | { in: string[] } } }) => ({
-        count:
-          args.where.status === "PROCESSING" ||
-          (typeof args.where.status === "object" &&
-            args.where.status.in.includes("APPROVED"))
-            ? 1
-            : 0,
-      }),
+      async function (args: { where: { status?: string | { in: string[] } } }) {
+        return {
+          count:
+            args.where.status === "PROCESSING" ||
+            (typeof args.where.status === "object" &&
+              args.where.status.in.includes("APPROVED"))
+              ? 1
+              : 0,
+        };
+      },
     );
     setupVerifiedAccount();
-    const createPayout = jest
+    const createPayout = vi
       .fn()
       .mockResolvedValue({ id: RAZORPAY_PAYOUT_ID, status: "queued" });
     setupGatewayService({ createPayout });

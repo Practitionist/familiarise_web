@@ -6,7 +6,7 @@ Program cards with real covers, collapsed discovery rails and the shared hero.
 
 From [#1750](https://github.com/Practitionist/familiarise_web/pull/1750), "Explore redesign: unified heroes, Recommended sort, tabbed org profiles, collapsed program rails": branch `hotfix/unified-explore-cards` at `4a3ae1fb6`, built on dev `1a9bddc34` (2026-09-19). Names predate the expert and learner renames and the UUIDv7 cutover, so this code does not compile against today's dev.
 
-Files under `src/` keep their repository paths and end in `.txt`, so the build, linter, type checker and knip skip them. A `.css.diff.txt` file holds only the PR's change to that stylesheet. Tests, API routes, data loaders and PDF code stayed on the branch.
+Files under `src/` keep their repository paths and end in `.txt`, so the build, linter and type checker skip them. A `.css.diff.txt` file holds only the PR's change to that stylesheet. Tests, API routes, data loaders and PDF code stayed on the branch.
 
 | File                                                          | What it is                   |
 | ------------------------------------------------------------- | ---------------------------- |

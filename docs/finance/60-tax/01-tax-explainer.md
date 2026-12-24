@@ -67,7 +67,7 @@ If the platform pays a micro or small enterprise late, the platform cannot deduc
 | ---------------------- | ----------------------------- | -------------------------------------------- | ------------------------------------------------ |
 | GST                    | The buyer's payment           | Checkout, then invoice                       | `lib/payments/tax/`, `lib/compliance/gst.ts`     |
 | GST registration alarm | The financial year's sales    | Daily, in the ops digest, while unregistered | `lib/compliance/gst-turnover.ts`                 |
-| TDS                    | The expert's or org's payout  | When the payout is sent                      | `lib/payments/payouts/consultant-tds.ts`         |
+| TDS                    | The expert's or org's payout  | When the payout is sent                      | `lib/payments/payouts/expert-tds.ts`             |
 | MSME deadline          | The payout                    | When the payout is created                   | `lib/compliance/msme.ts`                         |
 | Monthly GST register   | Every invoice and credit note | The 2nd of each month                        | `jobs/compliance/gst-outward-register-export.ts` |
 | Quarterly TDS draft    | The quarter's TDS records     | The 5th after each quarter closes            | `jobs/compliance/tds-26q-draft-export.ts`        |
@@ -87,5 +87,5 @@ If the platform pays a micro or small enterprise late, the platform cannot deduc
 ## Deprecated & Superseded Approaches
 
 - **The facilitator framing with GST TCS.** Older tax notes describe the platform as a facilitator that collects 0.5 percent TCS and files a monthly GSTR-8. The principal-supplier decision replaced that, and no TCS code exists. Do not build a GSTR-8 builder.
-- **"Consultant TDS is 10 percent above ₹50,000."** That is section 194J and was how earlier documents described consultant tax. The platform withholds under 194-O.
+- **"Expert TDS is 10 percent above ₹50,000."** That is section 194J and was how earlier documents described expert tax. The platform withholds under 194-O.
 - **"Every domestic order carries 18 percent GST."** Checkout used to charge 18 percent whether or not the platform was registered. It now charges GST only while `PLATFORM_GSTIN` holds a valid GSTIN.

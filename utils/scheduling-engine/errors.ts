@@ -44,7 +44,7 @@ export class AllocationValidationError extends AllocationError {
 /**
  * 400 — SLOT_SHORTAGE, carrying how many WHOLE sessions the search COULD place
  * (#1206). Without that number the client can only say "not enough free
- * slots"; with it, it can offer the consultant the choice between waiting and
+ * slots"; with it, it can offer the expert the choice between waiting and
  * placing what fits now.
  */
 export class SlotShortageError extends AllocationValidationError {
@@ -68,7 +68,7 @@ export class PickedTimesBookedError extends AllocationValidationError {
   }
 }
 
-/** 400 — event or consultant not found */
+/** 400 — event or expert not found */
 export class AllocationNotFoundError extends AllocationError {
   readonly httpStatus = 400 as const;
   readonly errorCode = "NOT_FOUND" as const;

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,16 +10,21 @@
  * A refused time writes nothing.
  */
 
-const refusal = { value: null as null | "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN" };
-jest.mock("../../lib/trials/slot-check", () => {
-  const actual = jest.requireActual("../../lib/trials/slot-check");
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const refusal = vi.hoisted(() => ({
+  value: null as null | "OUTSIDE_AVAILABILITY" | "SLOT_TAKEN",
+}));
+vi.mock("../../lib/trials/slot-check", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/trials/slot-check")
+  >("../../lib/trials/slot-check");
   return {
     ...actual,
-    trialWindowRefusal: jest.fn(async () => refusal.value),
+    trialWindowRefusal: vi.fn(async () => refusal.value),
   };
 });
-const recordParticipants = jest.fn(async () => undefined);
-jest.mock("../../lib/booking/participants", () => ({
+const recordParticipants = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/booking/participants", () => ({
   recordParticipants: (...a: unknown[]) => recordParticipants(...(a as [])),
 }));
 
@@ -39,11 +44,15 @@ const END = new Date("2026-11-12T10:30:00.000Z");
 function fakeTx(requestedToday: Date[] = []) {
   const requested = [...requestedToday];
   const tx = {
-    appointment: { create: jest.fn(async () => ({ id: "apt-1" })) },
+    appointment: {
+      create: vi.fn(async function () {
+        return { id: "apt-1" };
+      }),
+    },
     trial: {
       // The pair holds no blocking trial.
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(
         async ({
           where,
           take,
@@ -57,13 +66,17 @@ function fakeTx(requestedToday: Date[] = []) {
             .slice(0, take)
             .map((requestedAt) => ({ requestedAt })),
       ),
-      create: jest.fn(async ({ data }: { data: { status: string } }) => {
+      create: vi.fn(async ({ data }: { data: { status: string } }) => {
         requested.push(NOW);
         return { id: "trial-1", status: data.status, appointmentId: "apt-1" };
       }),
-      updateMany: jest.fn(),
+      updateMany: vi.fn(),
     },
-    bookingStatusHistory: { create: jest.fn(async () => ({})) },
+    bookingStatusHistory: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   };
   return { tx };
 }
@@ -77,8 +90,8 @@ const args = (paid: boolean) => ({
   mentorshipPlanId: "plan-1",
   notes: null,
   organizationId: null,
-  consulteeUserId: "u-buyer",
-  consultantUserId: "u-expert",
+  learnerUserId: "u-buyer",
+  expertUserId: "u-expert",
   paid,
   agreedPricePaise: paid ? 49_900 : 0,
   startsAt: START,
@@ -87,7 +100,7 @@ const args = (paid: boolean) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   refusal.value = null;
 });
 

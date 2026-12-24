@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,6 +22,7 @@
  * guard: add an enum member and it must land in exactly one of them.
  */
 
+import { describe, expect, it } from "vitest";
 import { SupportIssueType } from "@prisma/client";
 import { SESSION_SCOPED_ISSUE_TYPES } from "@/lib/support/create-ticket";
 import {

@@ -4,19 +4,22 @@
  * "Sign in again" with the same callback.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const replace = jest.fn();
+const replace = vi.hoisted(() => vi.fn());
 // Stable identity: the page's session-check effect lists `router` in its deps.
-const router = { replace };
-const searchParams = new URLSearchParams("callbackUrl=/dashboard/ops");
-jest.mock("next/navigation", () => ({
+const router = vi.hoisted(() => ({ replace }));
+const searchParams = vi.hoisted(
+  () => new URLSearchParams("callbackUrl=/dashboard/ops"),
+);
+vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => searchParams,
 }));
-jest.mock("next/link", () => ({
+vi.mock("next/link", () => ({
   __esModule: true,
   default: ({
     href,
@@ -27,11 +30,11 @@ jest.mock("next/link", () => ({
   }) => <a href={href}>{children}</a>,
 }));
 
-const getSession = jest.fn();
-const verifyTotp = jest.fn();
-const verifyBackupCode = jest.fn();
-const authFetch = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const getSession = vi.hoisted(() => vi.fn());
+const verifyTotp = vi.hoisted(() => vi.fn());
+const verifyBackupCode = vi.hoisted(() => vi.fn());
+const authFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   authClient: {
     $fetch: (...args: unknown[]) => authFetch(...args),
     getSession: (...args: unknown[]) => getSession(...args),
@@ -95,7 +98,7 @@ async function render() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);

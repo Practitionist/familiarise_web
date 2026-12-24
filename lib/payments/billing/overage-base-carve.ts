@@ -85,7 +85,7 @@ export async function releaseOverageHeldParentEarnings(
       },
     },
   };
-  const consultantIds = (
+  const expertIds = (
     await tx.expertEarnings.findMany({
       where: overageHeld,
       select: { id: true },
@@ -97,10 +97,10 @@ export async function releaseOverageHeldParentEarnings(
       select: { id: true },
     })
   ).map((r) => r.id);
-  if (consultantIds.length + orgIds.length === 0) return;
+  if (expertIds.length + orgIds.length === 0) return;
   // Lock the held rows before counting: a batch holding them concurrently is
   // then either committed and counted, or forces this transaction to retry.
-  await lockHeldOverageEarnings(tx, consultantIds, orgIds);
+  await lockHeldOverageEarnings(tx, expertIds, orgIds);
   const unpaidSiblings = await tx.overageEvent.count({
     where: unpaidMemberOverageWhere(parentPaymentId, settledSidePaymentId),
   });
@@ -110,7 +110,7 @@ export async function releaseOverageHeldParentEarnings(
     reasons: [EarningsHoldReason.OVERAGE],
     sourceRef: parentPaymentId,
   };
-  await releaseEarningsHolds(tx, "consultant", consultantIds, match);
+  await releaseEarningsHolds(tx, "expert", expertIds, match);
   await releaseEarningsHolds(tx, "org", orgIds, match);
 }
 
@@ -141,7 +141,7 @@ export async function holdParentEarningsForMemberOverage(
       { status: EarningStatus.HELD, preHoldStatus: EarningStatus.PENDING },
     ],
   };
-  const consultantIds = (
+  const expertIds = (
     await tx.expertEarnings.findMany({
       where: holdable,
       select: { id: true },
@@ -153,12 +153,12 @@ export async function holdParentEarningsForMemberOverage(
       select: { id: true },
     })
   ).map((r) => r.id);
-  await lockHeldOverageEarnings(tx, consultantIds, orgIds);
+  await lockHeldOverageEarnings(tx, expertIds, orgIds);
   const overageHold = {
     reason: EarningsHoldReason.OVERAGE,
     sourceRef: parentPaymentId,
   };
-  await placeEarningsHolds(tx, "consultant", consultantIds, overageHold);
+  await placeEarningsHolds(tx, "expert", expertIds, overageHold);
   await placeEarningsHolds(tx, "org", orgIds, overageHold);
 }
 
@@ -180,13 +180,13 @@ export async function holdNewEarningsForUnpaidMemberOverage(
 /** A no-op write on the parent's HELD earnings, taken by both the overage place and release. */
 export async function lockHeldOverageEarnings(
   tx: EarningsHoldDb,
-  consultantIds: string[],
+  expertIds: string[],
   orgIds: string[],
 ): Promise<void> {
   const held = { status: EarningStatus.HELD };
-  if (consultantIds.length > 0) {
+  if (expertIds.length > 0) {
     await tx.expertEarnings.updateMany({
-      where: { id: { in: consultantIds }, ...held },
+      where: { id: { in: expertIds }, ...held },
       data: held,
     });
   }

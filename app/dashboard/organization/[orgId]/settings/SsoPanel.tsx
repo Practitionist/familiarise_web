@@ -222,7 +222,7 @@ async function deleteProvider(orgId: string, providerId: string) {
 // grant when SSO was enabled. Admins promote explicitly via the
 // members page after first signin; that path is audit-logged.
 //
-// EXPERT remains invite-driven (the ConsultantProfile FK is wired by
+// EXPERT remains invite-driven (the ExpertProfile FK is wired by
 // the invite-accept path), SUPPORT is manual, OWNER/MAINTAINER/MANAGER
 // require deliberate action. LEARNER is the only safe auto-grant.
 

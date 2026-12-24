@@ -1,25 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Referral notices stage inside the transaction that moves the credit: the
  * bell is policy-filtered and formatted, one row per payment or referral, and
  * a credits-applied email rendered before the capture is staged, not re-rendered.
  */
 
-const mockUsers = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockUsers = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { user: { findMany: (...args: unknown[]) => mockUsers(...args) } },
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
-  getNovuClient: jest.fn(),
+  getNovuClient: vi.fn(),
 }));
-const mockRender = jest.fn(async () => ({ html: "<p>x</p>", text: "x" }));
-jest.mock("../../lib/email/render", () => ({
+const mockRender = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { html: "<p>x</p>", text: "x" };
+  }),
+);
+vi.mock("../../lib/email/render", () => ({
   renderEmail: (...args: unknown[]) => mockRender(...(args as [])),
 }));
-jest.mock("../../lib/url", () => ({ getAppUrl: () => "http://localhost" }));
+vi.mock("../../lib/url", () => ({ getAppUrl: () => "http://localhost" }));
 
 import {
   prepareCreditsAppliedEmail,
@@ -48,18 +53,18 @@ function makeTx() {
   const bells: Record<string, unknown>[] = [];
   const emails: Record<string, unknown>[] = [];
   const tx = {
-    user: { findMany: jest.fn(findPeople) },
+    user: { findMany: vi.fn(findPeople) },
     referralCreditUsage: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { originalAmountPaise: 3000 },
         { originalAmountPaise: 1500 },
       ]),
     },
     referralCredit: {
-      findMany: jest.fn(async () => [{ remainingAmountPaise: 2500 }]),
+      findMany: vi.fn(async () => [{ remainingAmountPaise: 2500 }]),
     },
     notificationOutbox: {
-      upsert: jest.fn(
+      upsert: vi.fn(
         async (q: {
           where: { transactionId: string };
           create: Record<string, unknown>;
@@ -73,11 +78,11 @@ function makeTx() {
       ),
     },
     emailOutbox: {
-      create: jest.fn(async (q: { data: Record<string, unknown> }) => {
+      create: vi.fn(async (q: { data: Record<string, unknown> }) => {
         emails.push(q.data);
         return { id: `fe_${emails.length}` };
       }),
-      createManyAndReturn: jest.fn(
+      createManyAndReturn: vi.fn(
         async (q: {
           data: (Record<string, unknown> & { recipient: string })[];
         }) =>
@@ -88,15 +93,15 @@ function makeTx() {
       ),
     },
     emailSuppression: {
-      findUnique: jest.fn(async () => null),
-      findMany: jest.fn(async () => []),
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
     },
   };
   return { tx, bells, emails };
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUsers.mockImplementation(findPeople);
   process.env.EMAIL_DELIVERY_MODE = "live";
 });

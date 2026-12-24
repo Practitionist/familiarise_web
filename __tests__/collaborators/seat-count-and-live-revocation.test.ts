@@ -1,67 +1,87 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-const mockUpdateCallMembers = jest.fn(async () => ({}));
-const mockUpdateUserPermissions = jest.fn(async () => ({}));
-const mockKickUser = jest.fn(async () => ({}));
-const mockRemoveChannelMembers = jest.fn(async () => undefined);
+const mockUpdateCallMembers = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const mockUpdateUserPermissions = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const mockKickUser = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const mockRemoveChannelMembers = vi.hoisted(() => vi.fn(async () => undefined));
 
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn(() => ({
-    channel: () => ({ removeMembers: mockRemoveChannelMembers }),
-    queryChannels: jest.fn(async () => []),
-  })),
-  getStreamVideoClient: jest.fn(() => ({
-    video: {
-      call: () => ({
-        updateCallMembers: mockUpdateCallMembers,
-        updateUserPermissions: mockUpdateUserPermissions,
-        kickUser: mockKickUser,
-      }),
-    },
-  })),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn(function () {
+    return {
+      channel: () => ({ removeMembers: mockRemoveChannelMembers }),
+      queryChannels: vi.fn(async () => []),
+    };
+  }),
+  getStreamVideoClient: vi.fn(function () {
+    return {
+      video: {
+        call: () => ({
+          updateCallMembers: mockUpdateCallMembers,
+          updateUserPermissions: mockUpdateUserPermissions,
+          kickUser: mockKickUser,
+        }),
+      },
+    };
+  }),
   isExpectedStreamError: () => false,
 }));
 
-jest.mock("../../lib/stream/event-channel-service", () => ({
+vi.mock("../../lib/stream/event-channel-service", () => ({
   getChannelId: (type: string, id: string) => `${type}-${id}`,
   getChannelType: () => "team",
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
-    $transaction: jest.fn(async (run: (tx: unknown) => unknown) => run(db)),
-    webinarPlan: { findUnique: jest.fn(), findMany: jest.fn() },
-    classPlan: { findUnique: jest.fn(), findMany: jest.fn() },
-    consultationPlan: { findMany: jest.fn() },
-    mentorshipPlan: { findMany: jest.fn() },
-    expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
+    $transaction: vi.fn(async (run: (tx: unknown) => unknown) => run(db)),
+    webinarPlan: { findUnique: vi.fn(), findMany: vi.fn() },
+    classPlan: { findUnique: vi.fn(), findMany: vi.fn() },
+    consultationPlan: { findMany: vi.fn() },
+    mentorshipPlan: { findMany: vi.fn() },
+    expertProfile: { findFirst: vi.fn(), findUnique: vi.fn() },
     collaborator: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
-    webinar: { findMany: jest.fn() },
-    class: { findMany: jest.fn() },
-    consultation: { groupBy: jest.fn() },
-    mentorship: { groupBy: jest.fn() },
+    webinar: { findMany: vi.fn() },
+    class: { findMany: vi.fn() },
+    consultation: { groupBy: vi.fn() },
+    mentorship: { groupBy: vi.fn() },
     appointmentParticipant: {
-      findMany: jest.fn(),
-      updateMany: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
     },
-    appointmentOccurrence: { findMany: jest.fn() },
-    expertEarnings: { groupBy: jest.fn(), findMany: jest.fn() },
-    organizationEarnings: { groupBy: jest.fn(), findMany: jest.fn() },
-    appointmentWaitlist: { groupBy: jest.fn(async () => []) },
-    appointment: { findMany: jest.fn(async () => []) },
+    appointmentOccurrence: { findMany: vi.fn() },
+    expertEarnings: { groupBy: vi.fn(), findMany: vi.fn() },
+    organizationEarnings: { groupBy: vi.fn(), findMany: vi.fn() },
+    appointmentWaitlist: { groupBy: vi.fn(async () => []) },
+    appointment: { findMany: vi.fn(async () => []) },
   };
   return { __esModule: true, default: db };
 });
@@ -72,14 +92,14 @@ import { readOfferingStats } from "@/lib/data/offering-stats";
 
 describe("learner seat counts and live-room revocation", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   describe("learner seat count exclusion (role: LEARNER vs COLLABORATOR)", () => {
     it("filters appointment participant counts strictly to role LEARNER", async () => {
-      (prisma.consultationPlan.findMany as jest.Mock).mockResolvedValue([]);
-      (prisma.mentorshipPlan.findMany as jest.Mock).mockResolvedValue([]);
-      (prisma.webinarPlan.findMany as jest.Mock)
+      (prisma.consultationPlan.findMany as Mock).mockResolvedValue([]);
+      (prisma.mentorshipPlan.findMany as Mock).mockResolvedValue([]);
+      (prisma.webinarPlan.findMany as Mock)
         .mockResolvedValueOnce([
           {
             id: "wp-1",
@@ -91,20 +111,18 @@ describe("learner seat counts and live-room revocation", () => {
           },
         ])
         .mockResolvedValueOnce([]);
-      (prisma.classPlan.findMany as jest.Mock).mockResolvedValue([]);
-      (prisma.webinar.findMany as jest.Mock).mockResolvedValueOnce([
+      (prisma.classPlan.findMany as Mock).mockResolvedValue([]);
+      (prisma.webinar.findMany as Mock).mockResolvedValueOnce([
         {
           id: "w-1",
           webinarPlanId: "wp-1",
           appointment: { _count: { participants: 3 } },
         },
       ]);
-      (prisma.expertEarnings.groupBy as jest.Mock).mockResolvedValueOnce([]);
-      (prisma.organizationEarnings.groupBy as jest.Mock).mockResolvedValueOnce(
-        [],
-      );
+      (prisma.expertEarnings.groupBy as Mock).mockResolvedValueOnce([]);
+      (prisma.organizationEarnings.groupBy as Mock).mockResolvedValueOnce([]);
 
-      (prisma.appointmentWaitlist.groupBy as jest.Mock).mockResolvedValueOnce([
+      (prisma.appointmentWaitlist.groupBy as Mock).mockResolvedValueOnce([
         {
           planKind: "WEBINAR",
           planId: "wp-1",
@@ -112,7 +130,7 @@ describe("learner seat counts and live-room revocation", () => {
           _count: { _all: 4 },
         },
       ]);
-      (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
+      (prisma.appointment.findMany as Mock).mockResolvedValueOnce([
         { id: "appt-1", webinarId: "w-1", classId: null },
       ]);
 
@@ -148,26 +166,23 @@ describe("learner seat counts and live-room revocation", () => {
 
   describe("live SFU revocation (updateUserPermissions + kickUser)", () => {
     it("revokes live track permissions and kicks unseated collaborator from open SFU rooms", async () => {
-      (prisma.webinarPlan.findUnique as jest.Mock).mockResolvedValueOnce({
+      (prisma.webinarPlan.findUnique as Mock).mockResolvedValueOnce({
         title: "System Design Live",
       });
-      (
-        prisma.appointmentParticipant.updateMany as jest.Mock
-      ).mockResolvedValueOnce({ count: 1 });
-      (prisma.webinar.findMany as jest.Mock).mockResolvedValueOnce([
+      (prisma.appointmentParticipant.updateMany as Mock).mockResolvedValueOnce({
+        count: 1,
+      });
+      (prisma.webinar.findMany as Mock).mockResolvedValueOnce([
         { id: "w-live" },
       ]);
-      (
-        prisma.appointmentOccurrence.findMany as jest.Mock
-      ).mockResolvedValueOnce([
+      (prisma.appointmentOccurrence.findMany as Mock).mockResolvedValue([
         {
           appointmentId: "appt-live",
+          appointment: { extraOfAppointmentId: null },
           meeting: { streamCallId: "occurrence-occ-live" },
         },
       ]);
-      (
-        prisma.appointmentParticipant.findMany as jest.Mock
-      ).mockResolvedValueOnce([]);
+      (prisma.appointmentParticipant.findMany as Mock).mockResolvedValue([]);
 
       const owed = await driveCollaboratorRevocation(
         { planType: "webinar", planId: "wp-live" },

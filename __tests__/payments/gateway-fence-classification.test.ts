@@ -2,6 +2,7 @@
  * A stub gateway must reach the caller as a business rejection, not a 500
  * UNKNOWN_ERROR recorded by Sentry as an unexpected exception.
  */
+import { describe, expect, it } from "vitest";
 import {
   classifyError,
   ErrorTypes,
@@ -168,7 +169,7 @@ describe("gateway fence classification", () => {
   // Wrong" with no mention that no money moved.
   it.each([
     ["EVENT_CHECKOUT_BUSY", "Someone just beat you to it"],
-    ["CONSULTEE_BOOKING_BUSY", "A booking is already in progress"],
+    ["LEARNER_BOOKING_BUSY", "A booking is already in progress"],
     ["CHECKOUT_IN_PROGRESS", "Still preparing your checkout"],
     ["SEAT_HOLD_LAPSED", "Your reserved seat expired"],
   ])("gives %s a not-charged toast (%s)", (code, title) => {

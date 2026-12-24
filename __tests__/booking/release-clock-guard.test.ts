@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,15 +8,18 @@
  * a session that has started by then is not released, and that one reading is
  * returned for the caller's other timed rules.
  */
-const transition = jest.fn(async () => 1);
-jest.mock("@/lib/booking/transitions", () => ({
+import { expect, it, vi } from "vitest";
+const transition = vi.hoisted(() => vi.fn(async () => 1));
+vi.mock("@/lib/booking/transitions", () => ({
   transitionOccurrenceCompletion: (...a: unknown[]) => transition(...(a as [])),
 }));
-jest.mock("@/lib/booking/backup-interest", () => ({
-  stageNoticesForFreedWindows: jest.fn(async () => ({
-    bells: [],
-    emails: [],
-  })),
+vi.mock("@/lib/booking/backup-interest", () => ({
+  stageNoticesForFreedWindows: vi.fn(async function () {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
 }));
 
 import { releaseToPlan } from "@/lib/booking/session-return";
@@ -37,7 +40,7 @@ it.each([
 ])(
   "a write the clock still clears is $result.kind, with the reading that decided it",
   async ({ clear, result }) => {
-    const queryRaw = jest.fn(async () => [{ clear, at: LANDED }]);
+    const queryRaw = vi.fn(async () => [{ clear, at: LANDED }]);
     const tx = { $queryRaw: queryRaw } as never;
 
     await expect(

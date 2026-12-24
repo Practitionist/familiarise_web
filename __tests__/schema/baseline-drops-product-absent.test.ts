@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * the sidecar and production source.
  */
 
+import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -121,7 +122,7 @@ describe("dropped columns", () => {
     BookingUtilization: [
       "platformBpsAtBooking",
       "orgBpsAtBooking",
-      "consultantBpsAtBooking",
+      "expertBpsAtBooking",
     ],
     UsageLedgerEntry: ["minutesConsumed"],
     OrgWorkspaceProfile: ["notificationRoutingMode"],

@@ -33,7 +33,7 @@ const STRIKE_CAUSE: Record<
   string
 > = {
   EXPERT_CANCEL: "Cancelled a confirmed booking",
-  CONSULTANT_NO_SHOW: "Did not join a session",
+  EXPERT_NO_SHOW: "Did not join a session",
   EXPERT_SHORT_NOTICE_DROP: "Dropped a session at short notice",
 };
 

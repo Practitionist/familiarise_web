@@ -33,7 +33,7 @@ import type { SupportContext, SupportStage } from "./types";
  *
  * The context used to describe the current-or-next session regardless of what
  * was being asked, which is only right for the forward-looking intents. On a
- * subscription holding up to 24 meetings, a no-show reported for last week was
+ * mentorship holding up to 24 meetings, a no-show reported for last week was
  * answered with next week's session — its stage, its window, its recording
  * eligibility. Reporting a missed call and being told about a call that has not
  * happened yet is the same confusion #1061 caused elsewhere, one level up.
@@ -281,7 +281,7 @@ export async function buildSupportContext(
     select: { id: true },
   });
 
-  // Policy refund % if cancelled now (consultee-initiated). Only meaningful when
+  // Policy refund % if cancelled now (learner-initiated). Only meaningful when
   // there is a start time to measure notice against; the caller re-derives the real
   // amount at execution time (this is a preview for the flow). #1499 — the guard no
   // longer requires a stored policy: a booking with none is governed by the platform

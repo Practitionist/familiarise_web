@@ -15,15 +15,15 @@ than prepaying a wallet — the org books now and is invoiced later. That
 credit relationship is fine for a verified org, but it opens a fraud hole
 during the window before verification. An organization can register, sit
 in `PENDING_VERIFICATION`, and immediately have its members book sponsored
-sessions with real consultants. Those sessions generate real consultant
-earnings — a real liability the platform owes the consultant — while the
+sessions with real experts. Those sessions generate real expert
+earnings — a real liability the platform owes the expert — while the
 org has paid nothing and may never pay, because it has not yet been
 verified and has no settled invoice. If the org then ghosts, the platform
-is left having promised consultants money funded by an invoice that will
+is left having promised experts money funded by an invoice that will
 never be collected (#687, the invoice-fraud guard). The platform needed a
 way to let unverified orgs _transact_ (the pilot-before-verify sales
 motion depends on it) without letting their unfunded bookings turn into
-payable consultant liabilities until some trust signal arrives.
+payable expert liabilities until some trust signal arrives.
 
 ## Decision
 
@@ -35,9 +35,9 @@ The earnings service makes this decision **once** at accrual time
 (`lib/payments/payouts/earnings-service.ts`): it reads the sponsoring org's
 status, and if that org is `PENDING_VERIFICATION` it counts its `PAID`
 `OrganizationInvoice` rows; only if that count is zero does it park. The
-decision then applies to **every** row the booking writes — the consultant
+decision then applies to **every** row the booking writes — the expert
 earning, the primary org earning, and each collaborator-org earning — so
-an unverified sponsor cannot let consultant _or_ org money clear. (Keying
+an unverified sponsor cannot let expert _or_ org money clear. (Keying
 on the sponsor rather than the host is the fix for the earlier version,
 which keyed on the expert's HOST org and parked only the org-share row.)
 Upstream of accrual, the checkout path additionally hard-requires a
@@ -46,7 +46,7 @@ verified domain claim before the org may fund anything by INVOICE at all
 accrue the INVOICE debt without first proving domain ownership. The enum
 carries the rationale inline
 (`prisma/schema.prisma`, `EarningStatus.PENDING_TRUST`): "Without this
-state, an unverified org could accumulate real consultant earnings and
+state, an unverified org could accumulate real expert earnings and
 ghost." A parked earning never reaches the payout pipeline, because that
 pipeline only ever claims `READY` rows and `PENDING_TRUST` is upstream of
 `PENDING`.
@@ -100,12 +100,12 @@ payment), not the mere passage of time.
 
 ## Consequences
 
-The real cost is a consultant-visible payout delay for sessions delivered
-to an unverified org's members: the consultant has done the work and the
+The real cost is an expert-visible payout delay for sessions delivered
+to an unverified org's members: the expert has done the work and the
 earning exists, but it cannot pay out until the org earns trust, which the
-consultant did not control and may not understand. That delay surfaces in
-the consultant's arrangement view and has to be explained, because from
-the consultant's side it looks like withheld pay. A second cost is the
+expert did not control and may not understand. That delay surfaces in
+the expert's arrangement view and has to be explained, because from
+the expert's side it looks like withheld pay. A second cost is the
 extra status and the extra cron: `PENDING_TRUST` is a fifth pre-payout
 state that every earnings consumer and the reconciler must account for,
 and the release cron is one more scheduled job to keep healthy — though it
@@ -118,6 +118,6 @@ gate could key off that commitment instead of verification/first-payment,
 or be removed if the commitment makes the ghost scenario impossible. Until
 invoice-funded organizations can no longer ghost, the parking state stays.
 
-## Addendum (2026-09-20, #1766 PR-Z2) — subscription earnings are escrow per cycle
+## Addendum (2026-09-20, #1766 PR-Z2) — mentorship earnings are escrow per cycle
 
-The hold this ADR describes assumed one earnings row per payment. A subscription is now the exception: `createEarningsFromPayment` mints one `ConsultantEarnings` row per cycle (`cycleOrdinal`), each starting in the same `PENDING` or `PENDING_TRUST` state this ADR governs but with `holdUntilAt` NULL, which means the cycle has not been delivered. The completion path stamps a tranche's hold when its cycle's last session completes, and a cancellation stamps whatever is still NULL so the value a refund leaves behind can still pay out. A refund claws back one proportion of the summed tranche share from the newest tranche first, so a delivered cycle is touched only after the undelivered ones are exhausted. The `PENDING_TRUST` park composes with this unchanged: a parked tranche can be stamped, and it still cannot reach `READY` until the trust cron promotes it.
+The hold this ADR describes assumed one earnings row per payment. A mentorship is now the exception: `createEarningsFromPayment` mints one `ExpertEarnings` row per cycle (`cycleOrdinal`), each starting in the same `PENDING` or `PENDING_TRUST` state this ADR governs but with `holdUntilAt` NULL, which means the cycle has not been delivered. The completion path stamps a tranche's hold when its cycle's last session completes, and a cancellation stamps whatever is still NULL so the value a refund leaves behind can still pay out. A refund claws back one proportion of the summed tranche share from the newest tranche first, so a delivered cycle is touched only after the undelivered ones are exhausted. The `PENDING_TRUST` park composes with this unchanged: a parked tranche can be stamped, and it still cannot reach `READY` until the trust cron promotes it.

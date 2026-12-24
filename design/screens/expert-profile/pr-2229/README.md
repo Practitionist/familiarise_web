@@ -24,7 +24,7 @@ The ideas that live on in [#2228](https://github.com/Practitionist/familiarise_w
 
 ## Files
 
-Files under `src/` keep their repository paths and end in `.txt`, so the build, linter, type checker and knip skip them. The schema, routes, editor manifests, data loader and tests stayed on the branch.
+Files under `src/` keep their repository paths and end in `.txt`, so the build, linter and type checker skip them. The schema, routes, editor manifests, data loader and tests stayed on the branch.
 
 | File                                                                                  | What it is                   |
 | ------------------------------------------------------------------------------------- | ---------------------------- |

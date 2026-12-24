@@ -62,14 +62,14 @@ interface FeedbackSummary {
   responses30d: number | null;
   respondents30d: number | null;
   minRespondents: number;
-  byConsultant: {
+  byExpert: {
     expertProfileId: string;
     name: string | null;
     average: number | null;
     responses: number | null;
     respondents: number | null;
   }[];
-  consultantsSuppressed: number;
+  expertsSuppressed: number;
 }
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -285,13 +285,13 @@ export function OrgSupportTriage({ orgId }: { orgId: string }) {
         {/* #1300 — the question an enterprise buyer actually has is per expert,
             not per organisation. Still aggregate, still floored; the endpoint
             has already applied secondary suppression on distinct people. */}
-        {!summary.isLoading && (s?.byConsultant?.length ?? 0) > 0 && (
+        {!summary.isLoading && (s?.byExpert?.length ?? 0) > 0 && (
           <div className="mt-4">
             <p className="mb-2 text-xs font-medium text-foreground">
               By expert
             </p>
             <ul className="divide-y divide-border rounded-lg border border-border">
-              {s?.byConsultant.map((c) => (
+              {s?.byExpert.map((c) => (
                 <li
                   key={c.expertProfileId}
                   className="flex items-center justify-between gap-3 px-3 py-2"
@@ -312,12 +312,11 @@ export function OrgSupportTriage({ orgId }: { orgId: string }) {
             </ul>
           </div>
         )}
-        {!summary.isLoading && (s?.consultantsSuppressed ?? 0) > 0 && (
+        {!summary.isLoading && (s?.expertsSuppressed ?? 0) > 0 && (
           <p className="mt-2 text-xs text-muted-foreground">
-            {s?.consultantsSuppressed} expert
-            {(s?.consultantsSuppressed ?? 0) === 1 ? "" : "s"} withheld — too
-            few people have rated their sessions for an average to stay
-            anonymous.
+            {s?.expertsSuppressed} expert
+            {(s?.expertsSuppressed ?? 0) === 1 ? "" : "s"} withheld — too few
+            people have rated their sessions for an average to stay anonymous.
           </p>
         )}
         <p className="mt-2 text-xs text-muted-foreground">

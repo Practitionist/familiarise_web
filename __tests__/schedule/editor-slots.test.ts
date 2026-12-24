@@ -4,6 +4,15 @@
  * in, both sorted once on load.
  */
 import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
+import {
   copyDayWindows,
   customDateKey,
   customWindowsToSlots,
@@ -33,9 +42,9 @@ const weeklyRow = (
 });
 
 describe("weeklyRowsToSlots", () => {
-  let warn: jest.SpyInstance;
+  let warn: MockInstance;
   beforeEach(() => {
-    warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   });
   afterEach(() => warn.mockRestore());
 
@@ -147,9 +156,7 @@ describe("customWindowsToSlots", () => {
   });
 
   it("leaves out a window that does not parse", () => {
-    const warn = jest
-      .spyOn(console, "warn")
-      .mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     expect(
       customWindowsToSlots(
         [{ startsAt: "not a date", endsAt: window.endsAt }, window],

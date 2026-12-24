@@ -1,19 +1,20 @@
 /**
- * One transaction double for a suite that prices a subscription checkout with the real
+ * One transaction double for a suite that prices a mentorship checkout with the real
  * pricing read and then runs a commit step against the same rows. Mock `lib/prisma` with
  * `prismaOnPricingTx()` so pricing's own transaction runs on `pricingTx`.
  */
 
+import { vi, type Mock } from "vitest";
 const reads = <Method extends string>(...methods: Method[]) =>
-  Object.fromEntries(methods.map((method) => [method, jest.fn()])) as Record<
+  Object.fromEntries(methods.map((method) => [method, vi.fn()])) as Record<
     Method,
-    jest.Mock
+    Mock
   >;
 
 /** Every model the pricing read and the commit's payment legs touch. */
 export const pricingTx = {
   /** The row lock the commit takes on the code; a case may move the clock inside it. */
-  $executeRaw: jest.fn(),
+  $executeRaw: vi.fn(),
   user: reads("findUnique"),
   mentorshipPlan: reads("findUnique"),
   discountCode: reads("findUnique", "update"),
@@ -43,7 +44,7 @@ const HOST = { profileId: "cp-1", userId: "u-host" };
  * buyer `buyer`: a 20% fee, no referral, no fee waiver, no host organisation, no credits
  * and no open order.
  */
-export function arrangeMarketplaceSubscription(listPaise: number): void {
+export function arrangeMarketplaceMentorship(listPaise: number): void {
   const unset = [
     pricingTx.referralProgramConfig.findUnique,
     pricingTx.referral.findFirst,

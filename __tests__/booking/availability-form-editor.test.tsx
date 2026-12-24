@@ -3,21 +3,30 @@
  * order and copy as in the wizard, and both arms shown and typed in the
  * schedule's zone, whatever zone the device is in.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // An expert whose account and hours are Asia/Kolkata, on a laptop in Los Angeles.
-jest.mock("../../hooks/useTimezone", () => ({
+vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: "America/Los_Angeles", isLoading: false }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("../../lib/time/use-viewer-zone", () => ({
+vi.mock("../../lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("@/components/ui/use-toast", () => ({
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({
     toast: () => ({
       id: "t",
@@ -27,9 +36,9 @@ jest.mock("@/components/ui/use-toast", () => ({
   }),
 }));
 
-import { AvailabilityForm } from "../../app/dashboard/consultant/[consultantId]/(features)/availability/AvailabilityForm";
-import type { TConsultantProfile } from "@/types/consultant";
-import { consultantSettingsSaveSchema } from "@/schemas/consultant-settings";
+import { AvailabilityForm } from "../../app/dashboard/expert/[expertId]/(features)/availability/AvailabilityForm";
+import type { TExpertProfile } from "@/types/expert";
+import { expertSettingsSaveSchema } from "@/schemas/expert-settings";
 import {
   addSlot,
   chooseScheduleType,
@@ -44,7 +53,7 @@ import {
   jsonResponse,
   ownerRead,
   ownerReadCustom,
-} from "../fixtures/consultant-owner-read";
+} from "../fixtures/expert-owner-read";
 
 const DIGEST = "a".repeat(64);
 /** Tuesday 10:00 to 12:00, kept in Asia/Kolkata. */
@@ -58,7 +67,7 @@ const customProfile = ownerReadCustom(DIGEST, [CUSTOM_WINDOW]);
 
 let saves: unknown[] = [];
 /** What the owner read answers after a save. */
-let reloaded: TConsultantProfile = weeklyProfile;
+let reloaded: TExpertProfile = weeklyProfile;
 const alerts = () =>
   screen.queryAllByRole("alert").map((alert) => alert.textContent);
 
@@ -67,7 +76,7 @@ beforeAll(stubResizeObserver);
 beforeEach(() => {
   saves = [];
   reloaded = weeklyProfile;
-  globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init) => {
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init) => {
     const url = String(input);
     if (url.endsWith("/can-switch-schedule")) {
       return jsonResponse(200, { canSwitch: true });
@@ -85,10 +94,10 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
-async function renderPage(profile: TConsultantProfile) {
+async function renderPage(profile: TExpertProfile) {
   const view = render(
     <QueryClientProvider client={new QueryClient()}>
-      <AvailabilityForm consultant={profile} />
+      <AvailabilityForm expert={profile} />
     </QueryClientProvider>,
   );
   // The schedule-switch check answers.
@@ -102,7 +111,7 @@ async function savedHours() {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   });
   expect(saves).toHaveLength(1);
-  return consultantSettingsSaveSchema.parse(saves[0]).availability;
+  return expertSettingsSaveSchema.parse(saves[0]).availability;
 }
 
 describe("weekly hours on the Availability page", () => {
@@ -175,7 +184,7 @@ describe("weekly hours on the Availability page", () => {
 
 describe("switching schedule type on the Availability page", () => {
   beforeEach(() => freezeNow("2026-01-02T20:00:00.000Z"));
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   const NOT_SAVED =
     "Only the selected schedule type is saved. The 1 slot typed here is kept while you edit and discarded once your hours are saved.";
@@ -320,7 +329,7 @@ describe("custom dates on the Availability page, on a device outside the account
 
 describe("dates typed while the weekly hours are kept in an older zone", () => {
   // Weekly rows kept in New York, account in Kolkata. Only the rows' zone matters to the editor.
-  const keptInNewYork: TConsultantProfile = {
+  const keptInNewYork: TExpertProfile = {
     ...weeklyProfile,
     availabilityWindowsWeekly: weeklyProfile.availabilityWindowsWeekly.map(
       (row) => ({ ...row, timezone: "America/New_York" }),
@@ -328,7 +337,7 @@ describe("dates typed while the weekly hours are kept in an older zone", () => {
   };
 
   beforeEach(() => freezeNow("2026-01-02T20:00:00.000Z"));
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("the custom line names both zones before the save; after it the same instants show at the account zone's clock times", async () => {
     await renderPage(keptInNewYork);

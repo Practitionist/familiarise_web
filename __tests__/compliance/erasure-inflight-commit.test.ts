@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,41 +10,53 @@
  * fake and Prisma a stub; nothing leaves the process.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { audio, box, concat, ftyp, mdat, mvhd, video } from "../fixtures/mp4";
 
-const mockState: { erased: boolean; writes: string[] } = {
+const mockState: { erased: boolean; writes: string[] } = vi.hoisted(() => ({
   erased: false,
   writes: [],
-};
+}));
 
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const none = {
-    findMany: jest.fn(async () => []),
-    updateManyAndReturn: jest.fn(async () => []),
+    findMany: vi.fn(async () => []),
+    updateManyAndReturn: vi.fn(async () => []),
   };
   const db: Record<string, unknown> = {
     user: {
-      findUnique: jest.fn(async () => ({
-        erasedAt: mockState.erased ? new Date(0) : null,
-        image: null,
-        profileDisplayImage: null,
-      })),
-      updateMany: jest.fn(async () => {
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockState.erased ? new Date(0) : null,
+          image: null,
+          profileDisplayImage: null,
+        };
+      }),
+      updateMany: vi.fn(async () => {
         mockState.writes.push("user");
         return { count: 1 };
       }),
     },
     expertProfile: {
-      findUnique: jest.fn(async () => ({ id: "cp1" })),
-      findFirst: jest.fn(async () => ({
-        videoIntroPath: null,
-        videoIntroDurationSeconds: null,
-      })),
-      updateMany: jest.fn(async () => {
+      findUnique: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
+      findFirst: vi.fn(async function () {
+        return {
+          videoIntroPath: null,
+          videoIntroDurationSeconds: null,
+        };
+      }),
+      updateMany: vi.fn(async () => {
         mockState.writes.push("expertProfile");
         return { count: 1 };
       }),
@@ -56,18 +68,18 @@ jest.mock("@/lib/prisma", () => {
     classPlan: none,
     digitalProduct: none,
     // The owner's share lock reads no row once the owner is erased.
-    $queryRaw: jest.fn(async () => (mockState.erased ? [] : [{ id: "u1" }])),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $queryRaw: vi.fn(async () => (mockState.erased ? [] : [{ id: "u1" }])),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
 });
-jest.mock("@/lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
-  purgeDigitalProductSurfaces: jest.fn(),
+vi.mock("@/lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
+  purgeDigitalProductSurfaces: vi.fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
@@ -93,14 +105,14 @@ const MP4 = concat(
 );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fakeStorage.reset();
   mockState.erased = false;
   mockState.writes.length = 0;
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://proj.supabase.co";
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("purgeProfileFiles against a commit in flight", () => {
   it.each([

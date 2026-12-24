@@ -1,65 +1,72 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  executePatchLifecycleTx: jest.fn(async () => ({ ok: true })),
-  latestCaseDecisionTx: jest.fn(async () => null),
-  caseDecidedDetail: jest.requireActual("../../lib/support/case-service")
-    .caseDecidedDetail,
+vi.mock("../../lib/support/case-service", async () => ({
+  executePatchLifecycleTx: vi.fn(async function () {
+    return { ok: true };
+  }),
+  latestCaseDecisionTx: vi.fn(async () => null),
+  caseDecidedDetail: (
+    await vi.importActual<typeof import("../../lib/support/case-service")>(
+      "../../lib/support/case-service",
+    )
+  ).caseDecidedDetail,
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
-    supportCase: { findFirst: jest.fn(), updateMany: jest.fn() },
+    supportCase: { findFirst: vi.fn(), updateMany: vi.fn() },
     supportCaseDecision: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
     },
-    supportCaseEvidenceRequest: { findUnique: jest.fn(), findMany: jest.fn() },
+    supportCaseEvidenceRequest: { findUnique: vi.fn(), findMany: vi.fn() },
     supportFinancialRecommendation: {
-      findUnique: jest.fn(),
-      findFirst: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      create: vi.fn(),
     },
-    supportCaseSubject: { findFirst: jest.fn(async () => null) },
-    payment: { findFirst: jest.fn() },
-    moderationAction: { findUnique: jest.fn() },
-    supportCaseEvent: { create: jest.fn() },
+    supportCaseSubject: { findFirst: vi.fn(async () => null) },
+    payment: { findFirst: vi.fn() },
+    moderationAction: { findUnique: vi.fn() },
+    supportCaseEvent: { create: vi.fn() },
     opsActionLog: {
-      create: jest.fn(async () => ({ id: "log-1" })),
-      findFirst: jest.fn(async () => null),
+      create: vi.fn(async function () {
+        return { id: "log-1" };
+      }),
+      findFirst: vi.fn(async () => null),
     },
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
   );
   // The overturn gate reads the case by id before the transaction: the same row.
   Object.assign(db.supportCase, {
-    findUnique: jest.fn((args: unknown) => db.supportCase.findFirst(args)),
+    findUnique: vi.fn((args: unknown) => db.supportCase.findFirst(args)),
   });
   return { __esModule: true, default: db };
 });
 
-import prisma from "../../lib/prisma";
 import { stageBell } from "../../lib/novu/stage-bell";
 import {
   executePatchLifecycleTx,
@@ -71,7 +78,10 @@ import {
 } from "../../lib/support/case-actions";
 import { SELF_REVIEW_APPEAL_NOTICE } from "../../lib/support/case-notice";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const updatedAt = new Date("2026-10-20T10:00:00Z");
 const admin = { userId: "admin-1", role: "ADMIN" as const };
 const staff = { userId: "staff-1", role: "STAFF" as const };
@@ -120,7 +130,7 @@ const uniqueViolation = () =>
   Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.findFirst.mockResolvedValue(incident as never);
   db.supportCase.updateMany.mockResolvedValue({ count: 1 });
   db.supportCaseDecision.findUnique.mockImplementation((async (args: {
@@ -140,8 +150,10 @@ beforeEach(() => {
   db.supportFinancialRecommendation.findFirst.mockImplementation((async (args: {
     where: Record<string, unknown>;
   }) => ("refund" in args.where ? { id: "rec-live" } : null)) as never);
-  jest.mocked(latestCaseDecisionTx).mockResolvedValue(null);
-  jest.mocked(executePatchLifecycleTx).mockResolvedValue({ ok: true } as never);
+  vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(null);
+  vi.mocked(executePatchLifecycleTx, { deep: true }).mockResolvedValue({
+    ok: true,
+  } as never);
 });
 
 describe("what a decision may be recorded on", () => {
@@ -217,7 +229,9 @@ describe("what a decision may be recorded on", () => {
 
 describe("decisions are terminal", () => {
   it("refuses a second decision without an explicit supersede", async () => {
-    jest.mocked(latestCaseDecisionTx).mockResolvedValue(latest() as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest() as never,
+    );
     await expect(
       performCaseAction(
         "case-1",
@@ -270,7 +284,9 @@ describe("superseding a decision", () => {
       ...incident,
       status: "RESOLVED",
     } as never);
-    jest.mocked(latestCaseDecisionTx).mockResolvedValue(latest() as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest() as never,
+    );
   });
 
   it("is admin-only", async () => {
@@ -293,11 +309,9 @@ describe("superseding a decision", () => {
   });
 
   it("closes with the original appeal window", async () => {
-    jest
-      .mocked(latestCaseDecisionTx)
-      .mockResolvedValue(
-        latest({ appealUntil: new Date(Date.now() - 1000) }) as never,
-      );
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest({ appealUntil: new Date(Date.now() - 1000) }) as never,
+    );
     await expect(
       performCaseAction("case-1", admin, supersede()),
     ).rejects.toMatchObject({ code: "SUPERSEDE_WINDOW_CLOSED" });
@@ -319,7 +333,9 @@ describe("superseding a decision", () => {
 
   it("inherits the original deadline and leaves the resolution untouched", async () => {
     const original = latest();
-    jest.mocked(latestCaseDecisionTx).mockResolvedValue(original as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      original as never,
+    );
     await performCaseAction("case-1", admin, supersede());
     expect(executePatchLifecycleTx).not.toHaveBeenCalled();
     expect(db.supportCaseDecision.create).toHaveBeenCalledWith({
@@ -342,9 +358,9 @@ describe("superseding a decision", () => {
   });
 
   it("refuses to supersede an approved refund while that refund is live", async () => {
-    jest
-      .mocked(latestCaseDecisionTx)
-      .mockResolvedValue(latest({ outcome: "REFUND_APPROVED" }) as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest({ outcome: "REFUND_APPROVED" }) as never,
+    );
     await expect(
       performCaseAction("case-1", admin, supersede()),
     ).rejects.toMatchObject({ code: "REFUND_APPROVED_EXISTS", status: 409 });
@@ -360,9 +376,9 @@ describe("superseding a decision", () => {
   });
 
   it("supersedes an approved refund once no refund under it is live", async () => {
-    jest
-      .mocked(latestCaseDecisionTx)
-      .mockResolvedValue(latest({ outcome: "REFUND_APPROVED" }) as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest({ outcome: "REFUND_APPROVED" }) as never,
+    );
     db.supportFinancialRecommendation.findFirst.mockResolvedValue(null);
     await expect(
       performCaseAction("case-1", admin, supersede()),
@@ -373,9 +389,9 @@ describe("superseding a decision", () => {
   });
 
   it("lets an approved refund be restated with a corrected explanation", async () => {
-    jest
-      .mocked(latestCaseDecisionTx)
-      .mockResolvedValue(latest({ outcome: "REFUND_APPROVED" }) as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest({ outcome: "REFUND_APPROVED" }) as never,
+    );
     await expect(
       performCaseAction(
         "case-1",
@@ -394,9 +410,9 @@ describe("superseding a decision", () => {
     db.moderationAction.findUnique.mockResolvedValue({
       takenById: "moderator",
     } as never);
-    jest
-      .mocked(latestCaseDecisionTx)
-      .mockResolvedValue(latest({ outcome: "OVERTURNED" }) as never);
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValue(
+      latest({ outcome: "OVERTURNED" }) as never,
+    );
     await expect(
       performCaseAction("case-1", admin, supersede({ outcome: "UPHELD" })),
     ).rejects.toMatchObject({ code: "COMPENSATING_ACTION_REQUIRED" });
@@ -545,8 +561,8 @@ describe("an appeal decided by the operator who made the original decision", () 
         ? { decidedById: deciderId }
         : null) as never);
   const noticeStatuses = () =>
-    jest
-      .mocked(stageBell)
+    vi
+      .mocked(stageBell, { deep: true })
       .mock.calls.map(
         ([, input]) => (input.payload as { status: string }).status,
       );

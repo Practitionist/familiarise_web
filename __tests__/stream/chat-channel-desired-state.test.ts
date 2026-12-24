@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatChannelKind } from "@prisma/client";
 
-const db = {
+const db = vi.hoisted(() => ({
   people: [] as {
     id: string;
     expertProfile: { id: string } | null;
@@ -19,14 +20,14 @@ const db = {
   operators: [] as { organizationId: string; userId: string }[],
   departures: [] as { organizationId: string; userId: string }[],
   orgs: [] as { id: string; status: string; deletedAt: Date | null }[],
-};
+}));
 
 type Args = {
   where?: Record<string, unknown>;
   select?: Record<string, unknown>;
 };
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -217,7 +218,7 @@ describe("a direct message", () => {
     expect(purged.purgeAt).toEqual(NOW);
   });
 
-  it("keeps a paid subscription open until its plan ends, plus 30 days", async () => {
+  it("keeps a paid mentorship open until its plan ends, plus 30 days", async () => {
     db.mentorships = [
       {
         status: "APPROVED",

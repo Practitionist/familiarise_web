@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a replay on a posted key is a no-op only when its per-account totals, kind and
 // linked references equal the stored journal; any other replay throws LedgerReplayConflictError,
 // reported once per key. A retryable write conflict is not an unexpected fault.
 
-jest.mock("@/lib/observability/report", () => ({
-  noteReportedFault: jest.fn(),
-  reportSentryError: jest.fn(() => "evt-conflict"),
-  reportSentryMessage: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@/lib/observability/report", () => ({
+  noteReportedFault: vi.fn(),
+  reportSentryError: vi.fn(() => "evt-conflict"),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { reportSentryError } from "@/lib/observability/report";
@@ -79,23 +80,31 @@ function refundInput(
 }
 
 function dbWith(over: {
-  findUnique?: jest.Mock;
-  create?: jest.Mock;
-}): PrismaLike & { create: jest.Mock } {
-  const create = over.create ?? jest.fn(async () => ({ id: "ltxn_new" }));
+  findUnique?: Mock;
+  create?: Mock;
+}): PrismaLike & { create: Mock } {
+  const create =
+    over.create ??
+    vi.fn(async function () {
+      return { id: "ltxn_new" };
+    });
   return {
-    ledgerAccount: { createMany: jest.fn(async () => ({ count: 0 })) },
+    ledgerAccount: {
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
     ledgerTransaction: {
-      findUnique: over.findUnique ?? jest.fn(async () => storedRow()),
+      findUnique: over.findUnique ?? vi.fn(async () => storedRow()),
       create,
     },
     create,
-  } as unknown as PrismaLike & { create: jest.Mock };
+  } as unknown as PrismaLike & { create: Mock };
 }
 
 const conflictReports = () =>
-  jest
-    .mocked(reportSentryError)
+  vi
+    .mocked(reportSentryError, { deep: true })
     .mock.calls.filter(([error]) => error instanceof LedgerReplayConflictError);
 
 const swapped = [
@@ -109,7 +118,7 @@ const shifted = [
   { account: cash, direction: "CREDIT" as const, amountPaise: 100_000 },
 ];
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("an identical replay in a different posting order, with a line split in two, is a quiet no-op", async () => {
   const db = dbWith({});
@@ -217,17 +226,17 @@ it("reports a conflicting key once per process however often it is replayed", as
 describe("the unique race: the insert loses to a concurrent poster", () => {
   const uniqueViolation = () =>
     Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
-  const raceDb = (reread: jest.Mock, violation = uniqueViolation()) =>
+  const raceDb = (reread: Mock, violation = uniqueViolation()) =>
     dbWith({
-      findUnique: jest
+      findUnique: vi
         .fn()
         .mockResolvedValueOnce(null)
         .mockImplementation(reread),
-      create: jest.fn().mockRejectedValue(violation),
+      create: vi.fn().mockRejectedValue(violation),
     });
 
   it("on the base client returns the winner when it posted the same journal", async () => {
-    const db = raceDb(jest.fn(async () => storedRow({ id: "ltxn_winner" })));
+    const db = raceDb(vi.fn(async () => storedRow({ id: "ltxn_winner" })));
 
     await expect(postLedgerTxn(db, refundInput())).resolves.toEqual({
       transactionId: "ltxn_winner",
@@ -236,7 +245,7 @@ describe("the unique race: the insert loses to a concurrent poster", () => {
   });
 
   it("on the base client throws a typed conflict when the winner posted different lines", async () => {
-    const db = raceDb(jest.fn(async () => storedRow({ id: "ltxn_winner" })));
+    const db = raceDb(vi.fn(async () => storedRow({ id: "ltxn_winner" })));
 
     const error = await postLedgerTxn(
       db,
@@ -254,7 +263,7 @@ describe("the unique race: the insert loses to a concurrent poster", () => {
   it("inside an aborted transaction the re-read fails and the original unique violation is rethrown", async () => {
     const violation = uniqueViolation();
     const db = raceDb(
-      jest.fn(async () => {
+      vi.fn(async () => {
         throw Object.assign(new Error("current transaction is aborted"), {
           code: "25P02",
         });
@@ -274,8 +283,8 @@ it("a retryable write conflict on the insert is rethrown and reported as expecte
   const post = (err: Error) =>
     postLedgerTxn(
       dbWith({
-        findUnique: jest.fn(async () => null),
-        create: jest.fn(async () => {
+        findUnique: vi.fn(async () => null),
+        create: vi.fn(async () => {
           throw err;
         }),
       }),
@@ -285,7 +294,7 @@ it("a retryable write conflict on the insert is rethrown and reported as expecte
   await expect(post(conflict)).rejects.toBe(conflict);
   await expect(post(broken)).rejects.toBe(broken);
 
-  const reports = jest.mocked(reportSentryError).mock.calls;
+  const reports = vi.mocked(reportSentryError, { deep: true }).mock.calls;
   expect(reports.find(([err]) => err === conflict)?.[1]).toMatchObject({
     expected: true,
   });

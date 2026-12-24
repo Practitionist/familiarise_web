@@ -1,34 +1,37 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A large import over several requests: every entry is issued once, and a sending stop leaves the rest not reached. */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockRequireOrgAccess = jest.fn();
-const mockIssue = jest.fn();
-const mockAttemptOne = jest.fn();
-const mockReadStop = jest.fn();
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+const mockIssue = vi.hoisted(() => vi.fn());
+const mockAttemptOne = vi.hoisted(() => vi.fn());
+const mockReadStop = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (tx: unknown) => unknown) => fn({}) },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
-jest.mock("@/lib/enterprise/invitations", () => ({
-  ...jest.requireActual("@/lib/enterprise/invitations"),
+vi.mock("@/lib/enterprise/invitations", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/enterprise/invitations")>(
+    "@/lib/enterprise/invitations",
+  )),
   issueInvitation: (...a: unknown[]) => mockIssue(...a),
 }));
-jest.mock("@/lib/email/send-to-recipients", () => ({
+vi.mock("@/lib/email/send-to-recipients", () => ({
   attemptOne: (...a: unknown[]) => mockAttemptOne(...a),
 }));
-jest.mock("@/lib/email/sending-stop", () => ({
+vi.mock("@/lib/email/sending-stop", () => ({
   readSendingStop: (...a: unknown[]) => mockReadStop(...a),
 }));
-jest.mock("@/lib/novu", () => ({ attemptTrigger: jest.fn() }));
+vi.mock("@/lib/novu", () => ({ attemptTrigger: vi.fn() }));
 
 import { POST } from "@/app/api/organizations/[orgId]/members/bulk-import/route";
 import { BulkImportResponseSchema } from "@/schemas/organizations";
@@ -44,8 +47,8 @@ const entries = Array.from({ length: 200 }, (_, i) => ({
 const pending = new Map<string, { id: string; token: string }>();
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: new Date("2026-12-21T08:30:00Z") });
-  jest.clearAllMocks();
+  vi.useFakeTimers({ now: new Date("2026-12-21T08:30:00Z") });
+  vi.clearAllMocks();
   pending.clear();
   mockRequireOrgAccess.mockResolvedValue({
     session: { user: { id: "u-owner", name: "Priya" } },
@@ -54,7 +57,7 @@ beforeEach(() => {
   });
   mockIssue.mockImplementation(
     async (_tx: unknown, input: { email: string }) => {
-      jest.setSystemTime(Date.now() + ENTRY_MS);
+      vi.setSystemTime(Date.now() + ENTRY_MS);
       const existing = pending.get(input.email);
       const invitation = existing ?? {
         id: `inv-${pending.size}`,
@@ -76,7 +79,7 @@ beforeEach(() => {
   );
   mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 async function post(body: unknown) {
   const res = await POST(

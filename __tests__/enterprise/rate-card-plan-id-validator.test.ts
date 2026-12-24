@@ -1,16 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // ConsultationPlan ids are cuids, so the rate-card planId filter must accept one.
 
-const mockFindMany = jest.fn(async (_args: unknown) => []);
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn(async (_args: unknown) => []));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { rateCard: { findMany: (args: unknown) => mockFindMany(args) } },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({ member: { id: "m1" } })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return { member: { id: "m1" } };
+  }),
 }));
 
 import { NextRequest } from "next/server";

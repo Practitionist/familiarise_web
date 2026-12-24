@@ -652,9 +652,7 @@ export async function handleGroupParticipantDelete(
 
     const isSelfLeave = userId === session.user.id;
     if (!isSelfLeave && !(await canOrganiserRemoveParticipant(session))) {
-      return forbiddenResponse(
-        "Only consultants can remove other participants",
-      );
+      return forbiddenResponse("Only experts can remove other participants");
     }
 
     const exists = await verifyGroupEventExistsForDelete(

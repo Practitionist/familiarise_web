@@ -73,7 +73,7 @@ export function ClassExtraSessions({
   appointmentId: string;
   classId: string;
   expertProfileId: string | null;
-  role: "consultant" | "consultee";
+  role: "expert" | "learner";
   /** The viewer acts for the class's host, not a co-host. */
   canManage: boolean;
   joinWindowMs?: number;
@@ -112,7 +112,7 @@ export function ClassExtraSessions({
     onSettled: refresh,
   });
 
-  const manages = role === "consultant" && canManage;
+  const manages = role === "expert" && canManage;
   const data = read.data;
   if (!data && !read.isError) return null;
   if (data?.extras.length === 0 && !manages) return null;
@@ -358,7 +358,7 @@ function AddExtraDialog({
           </fieldset>
           <SingleTimePicker
             className="w-full"
-            consultantId={expertProfileId}
+            expertId={expertProfileId}
             zone={viewer.zone}
             theme="light"
             audience="host"

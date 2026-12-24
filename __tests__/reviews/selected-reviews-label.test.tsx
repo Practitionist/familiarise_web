@@ -2,12 +2,13 @@
  * The landing strip and the sign-in panel show selected reviews (4 stars and
  * up), and say so in the words "Selected reviews".
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("framer-motion", () => ({
+vi.mock("framer-motion", () => ({
   motion: { div: (props: object) => <div {...props} /> },
 }));
-jest.mock("@/lib/data/home", () => ({
+vi.mock("@/lib/data/home", () => ({
   getFeaturedReviews: async () => [
     {
       id: "r1",
@@ -44,7 +45,7 @@ it("heads the landing strip Selected reviews", () => {
 });
 
 it.each([null, "", "  "])(
-  "quotes nobody for a review whose text is %p",
+  "quotes nobody for a review whose text is %j",
   (reviewDescription) => {
     render(
       <TestimonialsSection

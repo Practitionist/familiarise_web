@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * naming a key the door does not take, such as a currency, is a 400 and
  * nothing is written.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "admin-1", role: "ADMIN" },
@@ -17,25 +18,35 @@ jest.mock("@/lib/auth-helpers", () => ({
     },
   }),
 }));
-jest.mock("@/lib/auth/step-up", () => ({ requireFreshSession: () => null }));
-jest.mock("@/lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("@/lib/novu/org-workflows", () => ({}));
-jest.mock("@/lib/email/senders/money", () => ({}));
-jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({}));
-const mockCreate = jest.fn(async (..._: unknown[]) => ({
-  invoice: { id: "inv-1", invoiceNumber: "INV-1", totalPaise: 118_000 },
-}));
-jest.mock("@/lib/payments/billing/create-org-invoice", () => ({
-  ...jest.requireActual("@/lib/payments/billing/create-org-invoice"),
+vi.mock("@/lib/auth/step-up", () => ({ requireFreshSession: () => null }));
+vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("@/lib/novu/org-workflows", () => ({}));
+vi.mock("@/lib/email/senders/money", () => ({}));
+vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({}));
+const mockCreate = vi.hoisted(() =>
+  vi.fn(async function (..._: unknown[]) {
+    return {
+      invoice: { id: "inv-1", invoiceNumber: "INV-1", totalPaise: 118_000 },
+    };
+  }),
+);
+vi.mock("@/lib/payments/billing/create-org-invoice", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/billing/create-org-invoice")
+  >("@/lib/payments/billing/create-org-invoice")),
   createOrgInvoice: (...args: unknown[]) => mockCreate(...args),
 }));
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
   organization: {
     findUnique: async () => ({ status: "ACTIVE", canSponsor: true }),
   },
-  opsActionLog: { create: jest.fn(async () => ({ id: "ops-1" })) },
-};
-jest.mock("@/lib/prisma", () => ({
+  opsActionLog: {
+    create: vi.fn(async function () {
+      return { id: "ops-1" };
+    }),
+  },
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: typeof mockTx) => unknown) => run(mockTx),
@@ -59,7 +70,7 @@ const post = (extra: Record<string, unknown>) =>
     { params: Promise.resolve({ orgId: "org-1" }) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("refuses a body that still names a currency, and writes nothing", async () => {
   const res = await post({ displayCurrency: "USD" });

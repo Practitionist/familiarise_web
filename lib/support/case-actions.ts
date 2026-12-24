@@ -60,6 +60,7 @@ import {
 } from "./money-policy";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "./staff-refund-limits";
 import { deliveringPartiesByAppointment } from "./evidence-parties";
+import { bookingPaymentWhere, financialPaymentScope } from "./case-payment";
 import {
   planRefundBasis,
   removePlanSessions,
@@ -196,28 +197,6 @@ async function caseEvent(
   await tx.supportCaseEvent.create({
     data: { caseId, actorId, kind, toValue, note, createdAt: new Date() },
   });
-}
-
-function financialPaymentScope(
-  supportCase: Pick<
-    SupportCase,
-    "ownershipScope" | "requesterUserId" | "organizationId"
-  >,
-): Prisma.PaymentWhereInput {
-  if (supportCase.ownershipScope === "PERSONAL")
-    return { userId: supportCase.requesterUserId };
-  const organizationId = supportCase.organizationId;
-  // An organisation case with no organisation matches no payment.
-  if (!organizationId) return { OR: [] };
-  if (supportCase.ownershipScope === "ORG_BILLING")
-    return { billingAccount: { ownerOrgId: organizationId } };
-  return {
-    OR: [
-      { billingAccount: { ownerOrgId: organizationId } },
-      { hostOrganizationId: organizationId },
-      { organizationEarnings: { some: { organizationId } } },
-    ],
-  };
 }
 
 async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
@@ -406,16 +385,17 @@ async function casePlanRefund(
     orderBy: { id: "asc" },
     select: { subjectId: true },
   });
-  const { appointmentId } = supportCase;
-  if (!subject && !appointmentId) return null;
+  const linked = subject
+    ? {
+        ...financialPaymentScope(supportCase),
+        id: subject.subjectId,
+        paymentStatus: "SUCCEEDED" as const,
+        deletedAt: null,
+      }
+    : bookingPaymentWhere(supportCase);
+  if (!linked) return null;
   const payment = await prisma.payment.findFirst({
-    where: {
-      ...financialPaymentScope(supportCase),
-      ...(subject ? { id: subject.subjectId } : { appointmentId }),
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      appointment: { mentorshipId: { not: null } },
-    },
+    where: { AND: [linked, { appointment: { mentorshipId: { not: null } } }] },
     select: { id: true, amountPaise: true, paymentIntent: true },
   });
   if (!payment || payment.paymentIntent.startsWith("free_")) return null;
@@ -1154,7 +1134,7 @@ async function recordCaseDecisionTx(
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
   await assertRemovalRefundedFirst(tx, supportCase, input.outcome, false);
   await assertNoOpenRecommendation(tx, caseId);
-  const restoredConsultantProfileId = await reverseModerationIfOverturned(
+  const restoredExpertProfileId = await reverseModerationIfOverturned(
     tx,
     supportCase,
     actor,
@@ -1208,7 +1188,7 @@ async function recordCaseDecisionTx(
     selfReviewReason !== null,
   );
   await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
-  return { ...decision, restoredConsultantProfileId };
+  return { ...decision, restoredExpertProfileId };
 }
 
 /** A correction may not orphan what the decision in force already did: a reversed moderation action or a live refund. */
@@ -1299,7 +1279,7 @@ async function supersedeDecisionTx(
   await assertSupersedeKeepsEffects(tx, supportCase, latest, input.outcome);
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
   await assertRemovalRefundedFirst(tx, supportCase, input.outcome, true);
-  const restoredConsultantProfileId =
+  const restoredExpertProfileId =
     latest.outcome === "OVERTURNED"
       ? undefined
       : await reverseModerationIfOverturned(tx, supportCase, actor, input);
@@ -1343,7 +1323,7 @@ async function supersedeDecisionTx(
   );
   if (latest.outcome !== "OVERTURNED")
     await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
-  return { ...decision, restoredConsultantProfileId };
+  return { ...decision, restoredExpertProfileId };
 }
 
 async function requestEvidenceTx(
@@ -1884,7 +1864,7 @@ async function applyHoldTx(
       holdId: active.id,
       paymentId: input.paymentId,
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
       cancelledPayoutIds: [],
     };
@@ -1931,7 +1911,7 @@ async function releaseHoldTx(
       holdId: applied.id,
       paymentId,
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
     };
   await touchCase(tx, caseId, input.expectedUpdatedAt);
@@ -2073,9 +2053,9 @@ export async function performCaseAction(
   if (input.action === "DECIDE" && input.outcome === "OVERTURNED") {
     await settleDecidedRemoval(caseId);
     purgeReviewSurfaces(
-      "restoredConsultantProfileId" in result &&
-        typeof result.restoredConsultantProfileId === "string"
-        ? result.restoredConsultantProfileId
+      "restoredExpertProfileId" in result &&
+        typeof result.restoredExpertProfileId === "string"
+        ? result.restoredExpertProfileId
         : undefined,
     );
   }
