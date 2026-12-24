@@ -49,13 +49,18 @@ const policy = {
   ],
   consultantInitiatedPct: 100,
 };
+const sessionsAhead = (ledger: ReturnType<typeof ledgerFor>) => ({
+  remaining: ledger.remaining.map((r) => ({
+    startsAtMs: r.startsAt.getTime(),
+    pricePaise: ledger.prices.get(r.ordinal) ?? 0,
+  })),
+  neverScheduledPaise: ledger.neverScheduledPaise,
+});
 const quote = (ledger: ReturnType<typeof ledgerFor>) =>
   quoteClassSeatRefund({
     policy,
     isConsultantInitiated: false,
-    unitPaise: ledger.unitPaise,
-    remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-    neverScheduled: ledger.neverScheduled,
+    ...sessionsAhead(ledger),
     refundablePaise: 80_000,
     nowMs: NOW.getTime(),
   }).refundPaise;
@@ -107,7 +112,7 @@ it("three seats leaving at different times each get their own quote", () => {
     }),
   );
   expect(seats.map((s) => s.heldCount)).toEqual([8, 7, 5]);
-  expect(seats.map(quote)).toEqual([50_000, 57_140, 80_000]);
+  expect(seats.map(quote)).toEqual([50_000, 57_144, 80_000]);
 });
 
 it("a session the seat already took back (skip, occ:*) leaves the exit quote (#1780 E-3b)", () => {
@@ -116,9 +121,7 @@ it("a session the seat already took back (skip, occ:*) leaves the exit quote (#1
     quoteClassSeatRefund({
       policy,
       isConsultantInitiated: true,
-      unitPaise: ledger.unitPaise,
-      remainingStartsMs: ledger.remaining.map((r) => r.startsAt.getTime()),
-      neverScheduled: ledger.neverScheduled,
+      ...sessionsAhead(ledger),
       alreadyRefundedPaise,
       refundablePaise: 80_000,
       nowMs: NOW.getTime(),

@@ -6,6 +6,7 @@ vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 import {
+  sessionPrices,
   sessionReturnsBeyondSharePaise,
   type LedgerOccurrence,
 } from "@/lib/booking/class-series";
@@ -37,8 +38,7 @@ it("keeps the returned share out of what the remaining sessions are owed", () =>
     refunds: [returnedAtCapture],
     marker: null,
     occurrences: [row(2, -48), row(3, 48), row(4, 72)],
-    sessionsSold: [2, 3, 4],
-    unitPaise: 3_000,
+    prices: sessionPrices(9_000, [2, 3, 4]),
     releasedAt: NOW,
     forfeitsInProgress: false,
   });

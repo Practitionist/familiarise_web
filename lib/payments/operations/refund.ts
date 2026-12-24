@@ -164,10 +164,11 @@ import {
 import { reservedRefundRequest } from "./refund-request";
 import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
-import { paysTopUpsTx } from "./top-up-attribution";
+import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
   refundMetadataObject,
   type HandSettledOwed,
+  type PaidSessionPart,
   type PaidTopUp,
 } from "@/schemas/refund-metadata";
 
@@ -607,6 +608,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // successful reservation or a typed AMOUNT_EXCEEDS_REFUNDABLE rejection).
   let settledOwed = null as HandSettledOwed | null;
   let paysTopUps = null as PaidTopUp[] | null;
+  let paysSession = null as PaidSessionPart | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
@@ -615,6 +617,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
     ...(paysTopUps ? { paysTopUps } : {}),
+    ...(paysSession ? { paysSession } : {}),
   });
   const reserveRefund = () =>
     withSerializableRetry(() =>
@@ -622,6 +625,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         async (tx) => {
           settledOwed = null;
           paysTopUps = null;
+          paysSession = null;
           await input.assertInTx?.(tx);
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
@@ -714,6 +718,12 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             handPaise: requested,
             settled: settledOwed,
           });
+          paysSession = await paysSessionTx(
+            tx,
+            input.paymentId,
+            input.paysSession,
+            { handPaise: requested, settled: settledOwed },
+          );
 
           return tx.refund.create({
             data: {

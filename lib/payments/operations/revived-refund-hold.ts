@@ -2,7 +2,12 @@
 import { RefundStatus } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import { refundPaidForPaise } from "@/lib/booking/class-series";
+import {
+  deliveredOccurrenceIds,
+  refundPaidForPaise,
+  seatSessionsByAppointment,
+} from "@/lib/booking/class-series";
+import { seatReleasedAt } from "@/lib/booking/seat-history";
 import { CLEARED_MARKER } from "./owed-refund-failure";
 import {
   isSeatReleaseStamp,
@@ -49,6 +54,7 @@ export async function holdReleaseForRevivedRefundTx(
     where: { id: refund.paymentId },
     relationLoadStrategy: "join",
     select: {
+      userId: true,
       appointmentId: true,
       refundOwedKey: true,
       refundOwedPaise: true,
@@ -112,8 +118,43 @@ export async function holdReleaseForRevivedRefundTx(
           failedSince: failedSince.toISOString(),
           heldPaise: held ? (stampedPaise ?? money.balancePaise) : 0,
         },
+        returnedPaise: 0,
+        deliveredOccurrenceIds: await deliveredBeforeRelease(tx, {
+          id: refund.paymentId,
+          userId: payment.userId,
+          appointmentId: payment.appointmentId,
+        }),
       },
       refunds: money.refunds,
     },
   ]);
+}
+
+/** The class sessions the payment's seat had been delivered when it was released. */
+async function deliveredBeforeRelease(
+  tx: Tx,
+  payment: { id: string; userId: string; appointmentId: string | null },
+): Promise<string[]> {
+  const { appointmentId } = payment;
+  if (!appointmentId) return [];
+  const seat = await tx.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      OR: [
+        { paymentId: payment.id },
+        { paymentId: null, userId: payment.userId },
+      ],
+    },
+    select: { id: true, sessionsSold: true },
+  });
+  if (!seat) return [];
+  const releasedAt = (await seatReleasedAt(tx, [seat.id])).get(seat.id);
+  const sessions = await seatSessionsByAppointment(tx, [appointmentId]);
+  return releasedAt
+    ? deliveredOccurrenceIds(
+        sessions.get(appointmentId)?.occurrences ?? [],
+        seat.sessionsSold,
+        releasedAt,
+      )
+    : [];
 }
