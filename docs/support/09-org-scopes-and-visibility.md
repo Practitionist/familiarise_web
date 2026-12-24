@@ -4,126 +4,148 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-24
 ---
 
 # Organization scopes and visibility
 
-Every case has an **ownership scope** that decides who may read and write it. A PERSONAL case belongs to its submitter (`submitterUserId`), which is the customer even when staff file it for them. An ORG_OPERATIONS or ORG_BILLING case belongs to an organization, and whoever currently holds the matching organization permission may work on it, not the individual who happened to file it. A booking's organization tag never grants access to a personal case. This page is the "who can see what" grid for support, and it ends with how support sits beside the private feedback and public review rails.
+This page answers one question: who can see which case, and where? It ends with how support sits beside private feedback and public reviews.
+
+Every case has an **ownership scope**. A `PERSONAL` case belongs to its submitter, which is the customer even when staff file it for them. An `ORG_OPERATIONS` or `ORG_BILLING` case belongs to an organisation: whoever holds the matching permission today may work on it, not the person who filed it. A booking's organisation tag never grants access to a personal case.
 
 ## Scopes
 
-| Scope            | Owned by        | Who corresponds (reads and writes the transcript)                                                         | Org permission                   |
-| ---------------- | --------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| `PERSONAL`       | The submitter   | The submitter, and platform operators.                                                                    | none                             |
-| `ORG_OPERATIONS` | An organization | Any ACTIVE member whose role holds `supportCases.operations.manage`: OWNER, MAINTAINER, MANAGER, SUPPORT. | `supportCases.operations.manage` |
-| `ORG_BILLING`    | An organization | Any ACTIVE member whose role holds `supportCases.billing.manage`: OWNER, MAINTAINER, BILLING_ADMIN.       | `supportCases.billing.manage`    |
+| Scope            | Who reads and writes the transcript                                                              | Permission                       |
+| ---------------- | ------------------------------------------------------------------------------------------------ | -------------------------------- |
+| `PERSONAL`       | The submitter and platform operators                                                             | none                             |
+| `ORG_OPERATIONS` | Any `ACTIVE` member whose role holds the permission: `OWNER`, `MAINTAINER`, `MANAGER`, `SUPPORT` | `supportCases.operations.manage` |
+| `ORG_BILLING`    | The same, for `OWNER`, `MAINTAINER`, `BILLING_ADMIN`                                             | `supportCases.billing.manage`    |
 
-The mapping is `caseOwnershipPermission()` in `lib/support/case-access.ts`, and the role grants are in `ORG_PERMISSIONS` (`lib/auth/org-permissions.ts`). The database requires an organization on every non-personal case (`support_case_ownership_and_appeal_shape` in `prisma/sql/check-constraints.sql`).
+`caseOwnershipPermission()` in `lib/support/case-access.ts` maps scope to permission, and `ORG_PERMISSIONS` in `lib/auth/org-permissions.ts` grants it. The database requires an organisation on every non-personal case. Platform operators (`STAFF` and `ADMIN`, through `tickets.manage`) correspond on every case.
 
-**Collaborators have no access to a case another person opened.** A co-presenter or crew member of a webinar or class plan (any `Collaborator` row on it, seated or not) does not see, read or reply to a case someone else opened about that plan or one of its sessions, and gets no case notice: no list row, no count, no case page, no message, no case bell and no email (`visibleCaseAccess()`, `canCorrespondOnCase()` and `caseCorrespondentIds()` know only the submitter, organization grants and staff). A complaint may be about them. Two other doors reach an accepted co-presenter, and neither opens the case: an evidence request staff address to them (below), and the bell each party of a booking chat gets when staff join or read it ([chat access](06-chat-access-and-intervention.md)), which carries no case title, reference or case link. A case a collaborator opened themselves is theirs like anyone's. The plan's host has no access to a learner's case either; staff ask the delivering side through evidence requests (below). Messages a presenter wrote while presenters could reply still show as the presenter's (`isPresenterAuthoredMessage()`).
+A case that an outside complainant filed without an account (`externalRequesterEmail` set) is staff-only and appears in no customer or organisation list.
 
-Platform operators (STAFF and ADMIN, via `tickets.manage`) correspond on every case. A case filed by an anonymous public grievance (`externalRequesterEmail` set) is staff-only: it has no in-app correspondents and appears in no customer or organization list.
+## What a viewer gets
+
+Look for the three outcomes of opening a case: the full view, a summary, or 404.
 
 ```mermaid
 flowchart TD
-    V["Viewer opens a case"] --> S{"Holds tickets.manage?"}
-    S -- yes --> Full["Full staff view (contact and payment fields need users.read and payments.read)"]
-    S -- no --> X{"Anonymous grievance case?"}
-    X -- yes --> NF["404"]
-    X -- no --> P{"Scope"}
-    P -- PERSONAL --> Sub{"Viewer is the submitter?"}
-    Sub -- yes --> Cust2["Customer view"]
-    P -- "ORG_OPERATIONS or ORG_BILLING" --> G{"ACTIVE membership whose role holds the scope's permission?"}
-    G -- yes --> Cust2
-    Sub -- no --> Req{"Viewer is the requester someone else filed for?"}
-    G -- no --> Req
-    Req -- yes --> Sum["Summary only: 'Organization support request', no messages"]
-    Req -- no --> NF
+  accTitle: What a viewer gets when opening a case
+  accDescr: Operators see everything, the submitter of a personal case and current permission holders of an organisation case see the customer view, the member a case was filed about sees a summary, and everyone else gets 404.
+  V["Viewer opens a case"] --> S{"Holds tickets.manage?"}
+  S -->|yes| Full["Staff view"]
+  S -->|no| X{"Outside complainant?"}
+  X -->|yes| NF["404"]
+  X -->|no| P{"Personal scope?"}
+  P -->|yes| Sub{"Submitter?"}
+  P -->|no| G{"ACTIVE member with<br/>the permission?"}
+  Sub -->|yes| C["Customer view"]
+  G -->|yes| C
+  Sub -->|no| R{"Filed about them<br/>by someone else?"}
+  G -->|no| R
+  R -->|yes| M["Summary only"]
+  R -->|no| NF
 ```
 
-## The rules and who enforces them
+| Outcome       | What it holds                                                                                                                                                                                                          |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Staff view    | Everything, including internal notes. The callback number needs `users.read`, and payment, refund and invoice subjects need `payments.read`                                                                            |
+| Customer view | Public messages and a short timeline. No internal notes and no assignee. Only the submitter sees the callback number                                                                                                   |
+| Summary only  | The title "Organization support case", reference, status, category and date. No messages and no description (`projectCaseForViewer()`). The lists show the same, so a member filed about never loses sight of the case |
+| 404           | Nothing. A member who filed an organisation case and then lost the permission lands here, unless they are also the person it was filed about                                                                           |
 
-| Rule                                                                                                                             | Enforcer                                                                                           | Test                                                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Tagging a personal case with an organization grants no member access.                                                            | App: `canCorrespondOnCase()`.                                                                      | `__tests__/support/case-access.test.ts`                                                    |
-| A co-presenter or crew member never reaches a case another person opened about their plan: list, page, messages or case notices. | App: `visibleCaseAccess()`, `canCorrespondOnCase()`, `caseCorrespondentIds()`.                     | `__tests__/support/case-access.test.ts`, `__tests__/db/support/operating-fixes.db.test.ts` |
-| An organization case follows current membership: a departed filer loses access; any current permission holder continues it.      | App: `canCorrespondOnCase()` re-reads the ACTIVE membership on every call.                         | `__tests__/support/case-access.test.ts`, `__tests__/support/own-case-read.test.ts`         |
-| Notifications go only to current correspondents.                                                                                 | App: `caseCorrespondentIds()` for every case notice.                                               | `__tests__/support/case-access.test.ts`                                                    |
-| The member a case was filed about sees a summary, never the transcript.                                                          | App: `projectCaseForViewer()` (`ORG_FILED_CASE_TITLE`, `filedByOrganizationNotice`).               | `__tests__/support/org-filed-subject-and-evidence-parties.test.ts`                         |
-| Only an ACTIVE OWNER or MAINTAINER may file about another member, who must be an ACTIVE member of the same organization.         | App: `resolveOrgMembershipAccess()` in `app/api/support/cases/route.ts`.                           | `__tests__/support/route-authz-matrix.test.ts`                                             |
-| An on-behalf filing never stays PERSONAL.                                                                                        | App: `withOnBehalfOwnership()` coerces it to ORG_OPERATIONS.                                       | `__tests__/support/case-intake-scope.test.ts`                                              |
-| Organization views count sensitive personal complaints but never show who raised them.                                           | App: `ORG_SENSITIVE_PERSONAL_CATEGORIES` and the triage feed's `withheld.sensitivePersonal` count. | `__tests__/security/org-support-threads-sensitive.test.ts`                                 |
-| Organization feeds return metadata only, never message bodies.                                                                   | App: `THREAD_METADATA_SELECT` in `app/api/organizations/[orgId]/support-threads/route.ts`.         | `__tests__/security/org-scope-payload-allowlist.test.ts`                                   |
-| Evidence recipients see their own prompt and answer, never the case transcript.                                                  | App: `GET /api/support/evidence/[requestId]`.                                                      | `__tests__/support/evidence-route-authz.test.ts`                                           |
-| Organization admins never read booking chats.                                                                                    | App: chat routes need `supportChat.read`, a platform-operator surface.                             | `__tests__/support/route-authz-matrix.test.ts`                                             |
+**Collaborators have no access to a case someone else opened.** A co-presenter or crew member of a webinar or class plan gets no list row, page, message, bell or email for it, because the access rules know only the submitter, organisation grants and staff. A complaint may be about them. Two other doors reach an accepted co-presenter and neither opens the case: an [evidence request](04-evidence-and-attachments.md) addressed to them, and the bell every party of a booking chat gets when staff read or join it ([chat access](06-chat-access-and-intervention.md)). The plan's host has no access to a learner's case either.
 
-## Filing for an organization
+## Filing for an organisation
 
-`POST /api/support/cases` (`app/api/support/cases/route.ts`) applies these checks for a non-staff caller:
+`POST /api/support/cases` checks, for a caller who is not staff:
 
-- **Organization scope.** Filing ORG_OPERATIONS or ORG_BILLING needs the scope's permission on an ACTIVE membership (403 otherwise) and an organization id (400 "Organization is required").
-- **About another member.** Only an ACTIVE OWNER or MAINTAINER (`ALLOWED_ORG_SUBMITTER_ROLES`) may name another member as the requester, and that member must be ACTIVE in the same organization (403 `FORBIDDEN`). The case becomes ORG_OPERATIONS, so the member who is the subject sees only a summary, and access follows the organization's current team.
-- **Payments.** A non-staff filer may attach only their own payment, or, for ORG_BILLING, a payment whose billing account belongs to the organization (404 "Payment not found" otherwise).
-- **"About" an organization.** A member may tag a personal request as being about an organization only while ACTIVE and holding `supportRequests.org` (`canRaiseAboutOrg()` in `lib/support/about-org.ts`). The tag does not make the organization a correspondent.
+| Filing                                     | Rule                                                                                                                                                                             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An organisation scope                      | Needs the scope's permission on an `ACTIVE` membership, and an organisation id                                                                                                   |
+| About another member                       | Only an `ACTIVE` `OWNER` or `MAINTAINER` may name them, and they must be `ACTIVE` in the same organisation. The case becomes `ORG_OPERATIONS`, so the member sees only a summary |
+| With a payment                             | Only the filer's own payment, or for `ORG_BILLING` a payment billed to the organisation                                                                                          |
+| A personal request "about" an organisation | The member must be `ACTIVE` and hold `supportRequests.org` (`canRaiseAboutOrg()`). The tag does not make the organisation a correspondent                                        |
 
-Staff file a PERSONAL case for a customer with the customer as submitter, so it lands in the customer's own correspondence.
+When staff file a personal case for a customer, the customer is the submitter.
 
 ## What each surface shows
 
-| Surface                                                                 | Gate                  | Shows                                                                                                                                                                      |
-| ----------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Customer "Requests" (`GET /api/support/requests`)                       | Signed in             | Personal cases the viewer filed or requested, and organization cases where they hold the permission (`visibleCaseAccess()`). Operators see only their own requests here.   |
-| Organization Support page (`/dashboard/organization/[orgId]/support`)   | `supportRequests.org` | ORG_OPERATIONS and ORG_BILLING cases the viewer may work on, with subject and metadata (`GET /api/organizations/[orgId]/support-tickets`).                                 |
-| Organization Activity page (`.../support/activity`, `OrgSupportTriage`) | `operations.read`     | Appointment-linked cases of any scope as metadata only, with sensitive personal categories withheld as a count; a row links to the case only if the viewer may correspond. |
-| Organization evidence inbox                                             | Recipient only        | Evidence requests addressed to the viewer for bookings the organization sponsors or hosts (`evidenceAppointmentScope()` in `lib/support/evidence-scope.ts`).               |
-| Org-workspace Support pages                                             | Workspace member      | The viewer's personal and workspace requests only; organization-owned cases stay in the organization dashboard.                                                            |
-| Back-office inbox and workspace                                         | `tickets.manage`      | Every case; contact details need `users.read`, payment subjects need `payments.read`, recommendations and holds need `payments.read`.                                      |
+| Surface                                          | Gate                  | Shows                                                                                                                                                                  |
+| ------------------------------------------------ | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Requests" on a learner, expert or org-workspace | Signed in             | The viewer's personal cases and cases filed about them (`ownership=personal` on `GET /api/support/requests`). Operators see only their own                             |
+| Organisation "Support cases"                     | `supportRequests.org` | Organisation-scope cases the viewer may work on, with subject and metadata (`.../support-tickets`)                                                                     |
+| Organisation "Member support activity"           | `operations.read`     | Booking-linked cases as metadata only, including the member's name, never a message. A row links to the case only if the viewer may correspond (`.../support-threads`) |
+| Organisation "Evidence requests"                 | The named recipient   | Requests addressed to the viewer for bookings the organisation sponsors or hosts                                                                                       |
+| Back-office inbox                                | `tickets.manage`      | Every case                                                                                                                                                             |
 
-`ORG_SENSITIVE_PERSONAL_CATEGORIES` lists the personal categories an organization may count but not see: ORG_ADMIN_DISPUTE, QUALITY_COMPLAINT, GRIEVANCE, PRIVACY_COMPLAINT, EXPERT_NO_SHOW, EXPERT_LATE, SESSION_ENDED_EARLY, SESSION_QUALITY_POOR and WRONG_EXPERT and SAFETY_CONCERN. Non-sensitive personal cases on the organization's bookings do appear in the activity feed as metadata, including the requester's name.
+The activity feed lists a personal case only if its category is not in `ORG_SENSITIVE_PERSONAL_CATEGORIES` (`lib/support/case-access.ts`). A case in that list is added to a single count, `withheld.sensitivePersonal`, without the member's name. Feeds return an explicit column list with no message text. Organisation admins never read booking chats: chat routes need the operator permission `supportChat.read`. What an organisation sees across the product is in [what organisations see](../enterprise/20-iam-and-security/05-what-organisations-see.md).
 
-## Evidence parties
+## Inbox and case pages
 
-Staff can ask the other side for evidence. The eligible recipients for a booking (`evidenceRecipientsByAppointment()` in `lib/support/case-actions.ts`) are: confirmed or attended expert participants, the plan's expert, ACCEPTED PRESENTER collaborators (crew never), and ACTIVE OWNER, MAINTAINER, MANAGER and SUPPORT members of the host organization of a captured payment on the booking. Banned users are excluded. A recipient who stops being eligible loses the request (404 on read, 403 "Your delivery or organization access has changed" on answer). An evidence request shows the recipient their own prompt and answer and the case's decisions; it never opens the case thread. Details are in [evidence and attachments](04-evidence-and-attachments.md).
+A case has one address. `lib/support/case-key.ts` writes `c_<caseId>` for a case and `b_<appointmentId>` for booking help that has no case yet, so "Get help" has a stable page before the first message.
+
+- Bells and emails link to `/dashboard/support/c_<id>`, which sends each viewer to their own tree: staff to the admin or staff inbox, an organisation-scope case to the organisation dashboard, anyone else to their own dashboard. A viewer who cannot see the case gets 404.
+- Every user tree (learner, expert, organisation, org-workspace) has a page per request at `.../support/requests/<caseKey>`.
+- The back office has one inbox at `.../support`, with a case at `.../support/c_<id>`. Views and filters live in the URL, 25 cases a page and up to 1,000 rows deep.
+- The inbox routes under `/api/staff/support-inbox` need `tickets.manage`, and responses are not cached. The case workspace adds contact details only with `users.read`, the payment card only with `payments.read` and error links only with `engineering.escalate`, so a role without one still sees the rest.
+- Staff drafts of a private note are kept per case in the browser's local storage.
+
+The layout of the inbox is in the [support index](README.md#back-office-inbox-layout).
+
+## Why it works this way
+
+### Why organisation access follows membership
+
+**Enforced by** `canCorrespondOnCase()`, which reads the `ACTIVE` membership on every call.
+
+A tag on a booking or the fact that someone filed a case is not a permission. When a filer leaves, the other permission holders carry on with the full transcript and no handover is needed.
+
+### Why one inbox and a URL for every request
+
+**Enforced by** `lib/support/case-key.ts` and the routes above.
+
+| Considered                             | Why not                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------- |
+| Separate ticket and conversation lists | One problem could be worked twice, and staff had no single view of what needs a reply |
+| A drawer over the current page         | It cannot be linked, bookmarked or opened from a notification                         |
 
 ## Worked example
 
-IIT Madras (the seeded hybrid organization) sponsors and hosts a class taught by Hannah Anderson. Priya Anderson attends.
+IIT Madras sponsors and hosts a class taught by Hannah Anderson. Priya Anderson attends and is also a `LEARNER` member of IIT Madras.
 
-- Priya files "The session ended 20 minutes early" about the class. It is PERSONAL with category SESSION_ENDED_EARLY. IIT Madras's MANAGER sees one more item in the activity feed's withheld count, never Priya's name or words. Staff ask Hannah and IIT Madras's SUPPORT member for evidence; each sees only their own prompt.
-- IIT Madras's OWNER files a billing question about an invoice. It is ORG_BILLING. IIT Madras's BILLING_ADMIN and MAINTAINER can read and reply; the MANAGER cannot.
-- Priya is also a LEARNER member of IIT Madras. The OWNER files about her repeated no-shows, naming her as requester. The route makes it ORG_OPERATIONS. Priya sees a summary titled "Organization support request" with no messages; the OWNER, MAINTAINER, MANAGER and SUPPORT members correspond.
-- The OWNER leaves IIT Madras. Their membership is no longer ACTIVE, so they lose both organization cases at once. The MAINTAINER continues them with the full transcript.
+1. On Monday 11 January 2027 at 18:00 IST Priya asks for help: the session ended early. Her case is `PERSONAL` with category `QUALITY_COMPLAINT`. IIT Madras's `MANAGER` sees the activity feed's withheld count go up, never her name or words. Staff ask Hannah and IIT Madras's `SUPPORT` member for evidence, and each sees only their own question.
+2. IIT Madras's `OWNER` files a billing question about an invoice. It is `ORG_BILLING`: the `BILLING_ADMIN` and `MAINTAINER` can read and reply, the `MANAGER` cannot.
+3. The `OWNER` files about Priya's missed sessions, naming her. The case becomes `ORG_OPERATIONS`. Priya sees only the summary; the `OWNER`, `MAINTAINER`, `MANAGER` and `SUPPORT` members correspond.
+4. The `OWNER` leaves. Their membership is no longer `ACTIVE`, so both organisation cases disappear for them, and the `MAINTAINER` continues them.
 
 ## Support beside feedback and reviews
 
-Three sibling rails hang off a booking, and each answers a different question. A **rating** is about a conversation, a **review** is about a person, and a **case** is about a problem.
+A **rating** is about a conversation, a **review** is about a person and a **case** is about a problem.
 
-| Rail                      | Model                                  | Visibility                                                                                                             | Reference                                   |
-| ------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Private per-call feedback | `AppointmentFeedback`                  | The rater sees score and note; the rated party sees the score; an organization sees an aggregate above a cohort floor. | [feedback](../feedback/README.md)           |
-| Public review             | `ExpertReview`, `ExpertReviewRevision` | Public on the expert's profile; staff moderate through `ModerationAction`.                                             | [reviews](../reviews/README.md)             |
-| Support case              | `SupportCase` and related rows         | As in the scopes above.                                                                                                | This folder                                 |
-| Support CSAT              | `SupportCase.csatRating`               | Staff reporting only.                                                                                                  | [case lifecycle](02-case-lifecycle.md#csat) |
+| Rail             | Model                                  | Who sees it                                                                                          | Home                                        |
+| ---------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Private feedback | `AppointmentFeedback`                  | The rater sees score and note, the rated party the score, an organisation an aggregate above a floor | [feedback](../feedback/README.md)           |
+| Public review    | `ExpertReview`, `ExpertReviewRevision` | Public on the expert's profile; staff moderate it                                                    | [reviews](../reviews/README.md)             |
+| Support case     | `SupportCase`                          | The scopes above                                                                                     | this folder                                 |
+| Support CSAT     | `SupportCase.csatRating`               | Staff reporting only                                                                                 | [case lifecycle](02-case-lifecycle.md#csat) |
 
-A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`), reviewed by a different operator; see [decisions and appeals](03-decisions-appeals-and-supersede.md#appeals).
-
-A requester who loses organization correspondence keeps only the summary. Payment and CSAT fields require a current correspondent grant.
+A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`). The operator who took the action may decide it only with a self-review reason ([decisions and appeals](03-decisions-appeals-and-supersede.md#appeals)).
 
 ## Where in code
 
-- `lib/support/case-access.ts`: `canCorrespondOnCase()`, `caseCorrespondentIds()`, `visibleCaseAccess()`, `projectCaseForViewer()`, `caseOwnershipPermission()`, `ORG_SENSITIVE_PERSONAL_CATEGORIES`.
-- `lib/support/evidence-parties.ts`: `deliveringPartiesByAppointment()` (evidence recipients and chat parties).
-- `lib/support/case-message-actor.ts`: `isPresenterAuthoredMessage()`, the marker on messages presenters wrote earlier.
-- `lib/support/about-org.ts`, `lib/support/evidence-scope.ts`, `lib/auth/org-permissions.ts`, `lib/auth/backoffice-permissions.ts`.
-- `app/api/support/cases/route.ts`, `app/api/support/requests/route.ts`, `app/api/organizations/[orgId]/support-threads/route.ts`, `app/api/organizations/[orgId]/support-tickets/route.ts`.
-- `app/dashboard/organization/[orgId]/support/OrgSupportRequests.tsx`, `app/dashboard/organization/[orgId]/support/OrgSupportTriage.tsx`.
+- `lib/support/case-access.ts`: `canCorrespondOnCase()`, `caseCorrespondentIds()`, `visibleCaseAccess()`, `projectCaseForViewer()`, `ORG_SENSITIVE_PERSONAL_CATEGORIES`.
+- `lib/support/about-org.ts`, `evidence-parties.ts`, `evidence-scope.ts`, `case-key.ts`, `inbox-query.ts`, `case-workspace.ts`.
+- `lib/auth/org-permissions.ts`, `lib/auth/backoffice-permissions.ts`.
+- `app/api/support/cases/route.ts`, `app/api/organizations/[orgId]/support-threads/route.ts`, `app/api/organizations/[orgId]/support-tickets/route.ts`, `app/api/staff/support-inbox/`.
+- Tests: `__tests__/support/case-access.test.ts`, `__tests__/support/own-case-read.test.ts`, `__tests__/security/org-support-threads-sensitive.test.ts`, `__tests__/security/org-scope-payload-allowlist.test.ts`.
 
 ## Deprecated & Superseded Approaches
 
-- **Co-presenter thread access.** An accepted presenter on the linked booking could read and reply to an ordinary case thread and received its notices, while their seat lasted; sensitive complaints were filtered out by category. A complaint can be about the presenter whatever its category, so collaborators now have no access to a case another person opened; staff ask them through evidence requests.
-
-- **The ticket and thread split.** Support used to be stored as separate tickets and per-appointment threads, with reporters aggregated across them, so ownership was implied by where a message lived. One case with an explicit ownership scope replaced both. Thread-era names survive only in identifiers such as the `/support-threads` route, `SupportThreadCategory` and the `threads.manage` surface, which no route uses.
-- **Access inferred from an organization tag.** Older guidance warned against reading correspondence access from a booking's organization tag. The scope column now decides access, and a personal case stays private to its submitter and operators however it is tagged.
-- **Access tied to the filer.** Organization cases are never owned by the member who filed them; access is re-read from current ACTIVE memberships on every request, so departures and successors need no handover step.
-- **Operator controls shown to customers.** The early resolution panel showed customers operator controls such as "Record organization handover". Staff and customer views are now separate components, and the handover action no longer exists.
+- Co-presenters could once read and reply to a case on their booking. A complaint may be about them, so they now have no access.
+- Tickets and per-appointment threads were stored apart, with ownership implied by where a message lived. The `/support-threads` route, `SupportThreadCategory` and the unused `threads.manage` surface keep the old name.
+- Access was once inferred from a booking's organisation tag; the scope column decides now.
+- Organisation cases were once tied to the filer; access is now re-read from current memberships.
+- The customer view once showed operator controls such as "Record organization handover"; the two views are now separate components.
+- Cases once opened in a drawer, under `t_` and `s_` addresses.
