@@ -215,7 +215,7 @@ function txStub() {
         return {};
       }),
     },
-    // #1008 — org earnings hold/release/refund mirror the expert side.
+    // org earnings hold/release/refund mirror the expert side.
     organizationEarnings: {
       updateMany: vi.fn(async function () {
         return { count: 0 };
