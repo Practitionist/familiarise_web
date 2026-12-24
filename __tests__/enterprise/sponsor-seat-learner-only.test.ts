@@ -46,8 +46,10 @@ vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
 
-vi.mock("../../lib/api/organizations/program-helpers", () => ({
-  __esModule: true,
+vi.mock("../../lib/api/organizations/program-helpers", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/api/organizations/program-helpers")
+  >("../../lib/api/organizations/program-helpers")),
   claimProgramAssignment: (...a: unknown[]) => mockClaimProgramAssignment(...a),
 }));
 

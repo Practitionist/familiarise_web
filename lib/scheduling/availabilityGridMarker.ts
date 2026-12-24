@@ -28,7 +28,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * Bump when the response SHAPE changes (new field, different bucketing). Every
  * previously issued ETag then misses and the next poll repaints.
  */
-const MARKER_VERSION = "av7";
+const MARKER_VERSION = "av8";
 
 export interface AvailabilityGridMarker {
   /** Null when no such expert — the caller must fall through to its 404. */
@@ -72,7 +72,8 @@ export interface AvailabilityGridMarker {
   /** Parent request rows — status flips that start or stop occupying. */
   requestsUpdatedAt: Date | null;
   /**
-   * Earliest still-future PENDING payment deadline among those appointments.
+   * Earliest still-future hold deadline among those appointments: a PENDING
+   * payment's `expiresAt` or an unpaid trial's `paymentDueAt`.
    * The clock fold: when now() passes it the row drops out of the subquery and
    * this value moves to the next hold, so a lapsing hold changes the ETag even
    * though no row was written. Null when nothing is pending.
@@ -293,11 +294,19 @@ export async function readAvailabilityGridMarker(
             FROM "Trial" ts
             JOIN reach r ON r.id = ts."appointmentId"
        ) b) AS "requestsUpdatedAt",
-      (SELECT min(p."expiresAt")
-         FROM "Payment" p
-         JOIN reach r ON r.id = p."appointmentId"
-        WHERE p."paymentStatus" = 'PENDING'
-          AND p."expiresAt" > now()) AS "nextHoldExpiry"
+      (SELECT min(t) FROM (
+          SELECT min(p."expiresAt") AS t
+            FROM "Payment" p
+            JOIN reach r ON r.id = p."appointmentId"
+           WHERE p."paymentStatus" = 'PENDING'
+             AND p."expiresAt" > now()
+          UNION ALL
+          SELECT min(ts."paymentDueAt")
+            FROM "Trial" ts
+            JOIN reach r ON r.id = ts."appointmentId"
+           WHERE ts.status::text = 'AWAITING_PAYMENT'
+             AND ts."paymentDueAt" > now()
+       ) h) AS "nextHoldExpiry"
   `;
 
   const row = rows[0];
