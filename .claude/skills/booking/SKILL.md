@@ -25,7 +25,8 @@ reader that finds sessions through a kind never sees one, which keeps money, cla
 end and counts right. A reader that starts from a session or an appointment must
 read the parent (`governingBooking`, `withParentPlan` in
 `lib/booking/extra-sessions.ts`), and seats and disputes are read on the parent.
-The host adds one through `addExtraSession` and cancels it until it starts
+The host adds one through `addExtraSession`, moves it while it is 24 hours away
+through `moveExtraSession`, and cancels it until it starts
 (`lib/booking/extra-session-doors.ts`; the allowance and dates are in
 `extra-session-rules.ts`, what the class or plan was sold with in
 `extra-session-parent.ts`). A door that confirms or ends a class seat calls

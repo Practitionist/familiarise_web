@@ -204,11 +204,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.APPOINTMENT_COMPLETED,
     name: "Appointment completed",
-    description: "Both parties, when the auto-complete sweep closes a session.",
+    description:
+      "Both parties, when the auto-complete sweep closes a session, or when a host ends a class early.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Session complete",
-      body: "Your {{payload.appointmentType}} for {{payload.planTitle}} has ended. Open it to rate the session or find the recording.",
+      body: "{% if payload.endedEarlyText %}{{payload.expertName}} ended {{payload.planTitle}} early. {{payload.endedEarlyText}} It stays on your bookings with its recordings.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} has ended. Open it to rate the session or find the recording.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

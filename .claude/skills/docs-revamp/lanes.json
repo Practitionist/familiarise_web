@@ -21,7 +21,6 @@
         "docs/enterprise/70-design-decisions/21-single-writer-for-payment-confirmation.md",
         "docs/decisions/2026-09-13-appointment-money-is-per-seat.md",
         "docs/decisions/2026-09-19-pay-link-gst-parity.md",
-        "docs/decisions/2026-11-09-payment-gateways-one-rail.md",
         "docs/decisions/2026-11-20-money-line-says-only-what-is-provable.md",
         "docs/decisions/2026-11-20-request-again-closes-the-old-order.md",
         "docs/decisions/2026-11-20-unpaid-approval-orders-return-what-checkout-consumed.md",

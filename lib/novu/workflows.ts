@@ -197,6 +197,11 @@ export type AppointmentPayloadInput = Omit<
   "appointmentTypeCode" | "dateTimeIso"
 >;
 
+/** `endedEarlyText` says how many sessions of a class ran and what comes back, when its host ended it early. */
+export type AppointmentCompletedInput = AppointmentPayloadInput & {
+  endedEarlyText?: string;
+};
+
 /** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
 type BookedFields = { paidBy?: string; subscribed?: boolean };
 
