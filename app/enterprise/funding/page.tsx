@@ -1,157 +1,89 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "../_components/EnterprisePage";
-import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
-import {
-  EnterpriseAlternatingRows,
-  EnterpriseComparison,
-  EnterpriseFaqs,
-} from "../_components/EnterpriseSections";
+import { Stage } from "@/components/marketing/Hero";
+import { Section } from "@/components/marketing/Section";
 import { orgBillingOpen } from "@/lib/enterprise/availability";
 
+import { BusinessPage, Rows } from "../_components/business";
+import { FundingBuilder } from "./_components/FundingBuilder";
+
 export const metadata: Metadata = {
-  title: "How funding works | Familiarise for business",
+  title: "How Funding Works | Familiarise for Business",
   description:
-    "Seats or a shared credit pool, and what happens when usage goes over: how funding works for organisations on Familiarise.",
+    "Seats or a shared credit pool, four ways to pay, and your own rule for what happens at the limit.",
 };
+
+const soon = orgBillingOpen ? "" : " Opens soon.";
+
+const WAYS_TO_PAY = [
+  {
+    title: "Prepaid wallet",
+    text: `Top up once. Each covered booking comes out of the wallet when it’s made, so the balance always shows what’s left.${soon}`,
+  },
+  {
+    title: "Monthly invoice",
+    text: `Bookings add up through the month into one invoice, with a purchase order if your procurement team needs one.${soon}`,
+  },
+  {
+    title: "Prepaid licence",
+    text: `A contract paid up front. Covered bookings cost the person nothing and take nothing further from you.${soon}`,
+  },
+  {
+    title: "People pay, you track",
+    text: "People pay by card as usual, while your organisation tags the bookings and tracks them against an allowance.",
+  },
+];
 
 const FAQS = [
   {
-    question: "Who pays when a learner books?",
-    answer:
-      "The funding source you choose for the program: your prepaid wallet, your monthly invoice, or a prepaid licence. The learner sees a covered booking instead of a card payment. A program can also leave the learner paying personally while the organisation tracks the spend.",
+    question: "Who pays when someone books?",
+    answer: `${orgBillingOpen ? "" : "Company payments open soon. Once they do: "}It depends on how the program is funded: your prepaid wallet, your monthly invoice or a prepaid licence. The person sees a covered booking instead of a card payment. A program can also leave them paying for themselves while you track the spend.`,
   },
   {
-    question: "What happens when a program runs over its allowance?",
-    answer:
-      "You choose per program. Block further bookings, charge the overage to the organisation (with an optional surcharge, plus GST), or have the learner pay the overage themselves.",
+    question: "What happens when a program goes past its allowance?",
+    answer: `You choose for each program: stop further bookings, charge the extra to the company (with an optional surcharge${orgBillingOpen ? ", plus GST" : ""}), or have the person pay it.`,
   },
   {
     question: "Can we require a purchase order?",
-    answer:
-      "Yes. When a purchase order is required, a contract cannot be signed and an invoice is not issued without an active one.",
+    answer: `${orgBillingOpen ? "Yes." : "Yes, once company billing opens."} When a purchase order is required, a contract can’t be signed and an invoice isn’t issued without an active one.`,
   },
-  {
-    question: "Do we get GST invoices?",
-    answer: orgBillingOpen
-      ? "Yes. Organisation billing produces GST-compliant invoices. E-invoice (IRN) generation is handled case by case, so tell us if your finance team needs it."
-      : "Not yet. Organisation invoices with GST open together with organisation billing.",
-  },
+  ...(orgBillingOpen
+    ? [
+        {
+          question: "Do we get GST invoices?",
+          answer:
+            "Yes. Company billing produces GST invoices. E-invoices (IRN) are handled case by case, so tell us if your finance team needs them.",
+        },
+      ]
+    : []),
   {
     question: "Is there a price list?",
     answer:
-      "Not yet. Commercial terms are agreed with our team, based on headcount, domains and how you want to fund the program. Book a demo and we will scope it with you.",
+      "Not yet. Terms are agreed with our team, based on how many people, what they work on and how you’d like to pay.",
   },
 ];
 
 export default function EnterpriseFundingPage() {
   return (
-    <EnterprisePageLayout
-      hero={enterpriseHero({
-        eyebrow: "For business · Funding",
-        titleLead: "Decide who pays,",
-        titleAccent: "and how far it goes.",
-        subtitle:
-          "Pick how a program is shared (seats or a credit pool), how it is paid (wallet, invoice or licence) and what happens when usage goes over.",
-        secondaryCta: {
-          label: "All business options",
-          href: "/enterprise",
-        },
-        assurances: [
-          "Seats or shared credits",
-          "Wallet, invoice or licence",
-          "You set the overage rule",
-        ],
-        card: {
-          title: "Three choices per program",
-          items: [
-            "How it is shared: licensed seats for a cohort, or a credit pool people draw from.",
-            "How it is paid: prepaid wallet, monthly invoice, or a prepaid licence.",
-            "What happens at the limit: block, bill the organisation, or bill the learner.",
-          ],
-          footnote:
-            "Commercial terms are agreed with our team during onboarding.",
-        },
-      })}
-      faqsJsonLd={FAQS}
-      closing={enterpriseClosing({
-        title: "Not sure which combination fits?",
+    <BusinessPage
+      title="Decide who pays, and where it stops."
+      subtitle="Choose how a program is shared, how it’s paid for and what happens when your people reach the limit."
+      faqs={FAQS}
+      closing={{
+        title: "Not sure which mix fits?",
         description:
-          "Tell us your headcount, who should be able to book, and how finance wants to settle. We will propose a setup and walk you through it.",
-        secondaryCta: {
-          label: "See team training",
-          href: "/enterprise/team-training",
-        },
-      })}
+          "Tell us who should be able to book and how finance likes to pay.",
+      }}
     >
-      <EnterpriseComparison
-        eyebrow="How it is shared"
-        title="Seats or a credit pool"
-        intro="The two ways a program spreads its budget across people."
-        left={{
-          label: "Seats",
-          title: "Licensed seats",
-          points: [
-            "A fixed number of seats for a cohort",
-            "Every assigned learner has the same access",
-            "Predictable for finance",
-            "Suits graduate batches and new-manager ramps",
-          ],
-          href: "/enterprise/team-training",
-          ctaLabel: "See team training",
-        }}
-        right={{
-          label: "Credits",
-          title: "Credit pool",
-          points: [
-            "One shared budget drawn down per booking",
-            "Usage can vary widely by role",
-            "People choose experts as the need appears",
-            "Suits mentorship where few people book often",
-          ],
-          href: "/enterprise/corporate-mentorship",
-          ctaLabel: "See corporate mentorship",
-        }}
-      />
-
-      <EnterpriseAlternatingRows
-        eyebrow="How it is paid"
-        title="Four ways to fund a booking"
-        intro="Each program points at one of these. Different programs in the same organisation can use different ones."
-        rows={[
-          {
-            icon: "wallet",
-            title: "Prepaid wallet",
-            description:
-              "Top up once. Each covered booking debits the wallet at the moment it is made, so the balance always shows what is left.",
-          },
-          {
-            icon: "fileCheck",
-            title: "Monthly invoice",
-            description:
-              "Bookings accrue through the month and roll up into one invoice, with a purchase order if your procurement needs one.",
-          },
-          {
-            icon: "briefcase",
-            title: "Prepaid licence",
-            description:
-              "A contract paid up front. Covered bookings cost the learner nothing and draw nothing further.",
-          },
-          {
-            icon: "users",
-            title: "Learner pays, organisation tracks",
-            description:
-              "People pay by card as they do today while the organisation tags the bookings and tracks spend against an allowance.",
-          },
-        ]}
-      />
-
-      <EnterpriseFaqs
-        eyebrow="Questions"
-        title="Funding FAQs"
-        intro="The questions finance and L&D teams ask first."
-        items={FAQS}
-      />
-    </EnterprisePageLayout>
+      <Stage caption="An illustration. Your terms are agreed with our team.">
+        <FundingBuilder />
+      </Stage>
+      <Section
+        title="Four ways to pay"
+        intro="Each program uses one. Different programs in the same organisation can use different ones."
+      >
+        <Rows items={WAYS_TO_PAY} />
+      </Section>
+    </BusinessPage>
   );
 }
