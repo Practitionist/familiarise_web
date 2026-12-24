@@ -154,7 +154,7 @@ export default async function TrialCheckoutPage({
             },
             // The amount the gateway will actually take. `createApprovalPaymentIntent`
             // froze it onto this row when the expert accepted, and minted the
-            // pay-link for exactly that figure — while `SubscriptionPlan.trialPricePaise`
+            // pay-link for exactly that figure — while `MentorshipPlan.trialPricePaise`
             // stays editable underneath. Quoting the plan meant an expert who
             // repriced after accepting turned this page into a number the charge
             // would not honour.

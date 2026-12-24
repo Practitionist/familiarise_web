@@ -151,7 +151,7 @@ describe("learner list mapper", () => {
           appointment: { id: "appt-c1", occurrences: [inverted, offGrid] },
         },
       ],
-      subscriptions: [
+      mentorships: [
         {
           id: "s-1",
           status: "APPROVED",
@@ -164,15 +164,15 @@ describe("learner list mapper", () => {
       trials: [],
     } as unknown as TLearnerEventsResponse;
 
-    const [consultation, subscription] = mapLearnerEvents(data, NOW);
+    const [consultation, mentorship] = mapLearnerEvents(data, NOW);
     expect(consultation.occurrences.map((o) => o.occurrenceId)).toEqual([
       "off-grid",
     ]);
     expect(consultation.raw.rawOccurrences?.map((o) => o.id)).toEqual([
       "off-grid",
     ]);
-    expect(subscription.needsActionReason).toBe("AWAITING_SCHEDULING");
-    expect(subscription.occurrences).toEqual([]);
+    expect(mentorship.needsActionReason).toBe("AWAITING_SCHEDULING");
+    expect(mentorship.occurrences).toEqual([]);
   });
 });
 
@@ -269,7 +269,7 @@ describe("detail mapper and presentation input", () => {
       },
     });
     const { vm } = mapAppointmentDetail(detail, "learner", NOW);
-    expect(vm.title).toBe("Subscription");
+    expect(vm.title).toBe("Mentorship");
     expect(vm.needsActionReason).toBe("AWAITING_SCHEDULING");
     expect(bookingEntitlement(detail.appointment, NOW)).toBeNull();
     const input = toPresentationInput(detail, {

@@ -87,7 +87,7 @@ export const FAQ_POOL = [
   ],
 ];
 
-export const SUBSCRIPTION_ROADMAP = [
+export const MENTORSHIP_ROADMAP = [
   {
     sectionLabel: "Week 1",
     title: "Baseline and goal setting",

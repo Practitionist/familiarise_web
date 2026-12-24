@@ -13,7 +13,7 @@ import { sameSessionNumbers } from "@/lib/booking/class-enrolment";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import prisma, { type Tx } from "@/lib/prisma";
@@ -133,7 +133,7 @@ type OpenOrderVerdict = (
   | { order: { id: string }; verdict: "superseded"; reason: string }
 ) & {
   /** The mentorship a plan order's hold is on. */
-  subscriptionId: string | null;
+  mentorshipId: string | null;
 };
 
 export async function findReusablePendingOrderPayment(
@@ -197,7 +197,7 @@ export function openOrderTargetOf(
     | "schedulingPeriodStartsAt"
     | "schedulingPeriodEndsAt"
     | "paymentGateway"
-    | "renewsSubscriptionId"
+    | "renewsMentorshipId"
   >,
   userId: string,
   organizationId: string | null,
@@ -232,7 +232,7 @@ export function openOrderTargetOf(
           schedulingPeriod: resolvedSchedulingPeriod ?? requestedPeriod,
           // No start, or one already past, is clamped by resolvePlanStart to the request's clock.
           startsNow:
-            !input.renewsSubscriptionId &&
+            !input.renewsMentorshipId &&
             (!input.schedulingPeriodStartsAt ||
               new Date(input.schedulingPeriodStartsAt).getTime() <= Date.now()),
         }
@@ -274,12 +274,12 @@ export async function ownOpenOrderHolds(
  * resumes or replaces each of those orders, so their unplaced sessions are
  * never counted against the buyer.
  */
-export async function ownOpenOrderSubscriptionIds(
+export async function ownOpenOrderMentorshipIds(
   db: Pick<Tx, "payment">,
   target: OpenOrderTarget,
 ): Promise<string[]> {
   return (await classifyOpenOrders(db, target)).flatMap((entry) =>
-    entry.subscriptionId ? [entry.subscriptionId] : [],
+    entry.mentorshipId ? [entry.mentorshipId] : [],
   );
 }
 
@@ -366,7 +366,7 @@ async function classifyOpenOrders(
   const entries: OpenOrderVerdict[] = [];
 
   for (const candidate of candidates) {
-    const subscriptionId = candidate.appointment?.mentorship?.id ?? null;
+    const mentorshipId = candidate.appointment?.mentorship?.id ?? null;
     // #1478 — a PENDING row whose hold window has lapsed is never resumed,
     // and must be actively superseded so its tentative slot / participant seat
     // is released before the new booking writes (even if the cleanup cron has
@@ -379,7 +379,7 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "hold-expired",
-        subscriptionId,
+        mentorshipId,
       });
       continue;
     }
@@ -400,7 +400,7 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "seat-released",
-        subscriptionId,
+        mentorshipId,
       });
       continue;
     }
@@ -452,7 +452,7 @@ async function classifyOpenOrders(
     entries.push({
       order: candidate,
       verdict: "same-item",
-      subscriptionId,
+      mentorshipId,
       classSessions:
         params.appointmentType === "CLASS"
           ? (appt?.participants.find((seat) => seat.status === "HELD")
@@ -589,7 +589,7 @@ export async function releaseSupersededHolds(params: {
           });
         }
         if (appointment.mentorship) {
-          await transitionSubscriptionRequest(tx, {
+          await transitionMentorshipRequest(tx, {
             where: { id: appointment.mentorship.id },
             to: "CANCELLED",
             fromIn: ["PENDING"],

@@ -104,7 +104,7 @@ describe("recordingRetentionDeadline", () => {
         input({
           session: {
             kind: "MENTORSHIP",
-            subscriptionEndsAt: day("2027-03-01"),
+            mentorshipEndsAt: day("2027-03-01"),
           },
         }),
       ),
@@ -117,7 +117,7 @@ describe("recordingRetentionDeadline", () => {
         input({
           session: {
             kind: "MENTORSHIP",
-            subscriptionEndsAt: day("2027-09-01"),
+            mentorshipEndsAt: day("2027-09-01"),
           },
         }),
       ),
@@ -166,7 +166,7 @@ describe("recordingRetentionDeadline", () => {
         input({
           session: {
             kind: "MENTORSHIP",
-            subscriptionEndsAt: day("2027-09-01"),
+            mentorshipEndsAt: day("2027-09-01"),
           },
           orgRetentionDays: 60,
         }),

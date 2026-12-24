@@ -15,13 +15,13 @@ const mockStageStarted = vi.hoisted(() =>
 );
 vi.mock("@/lib/email/senders/booking", () => ({
   stageAppointmentBookedEmail: (...args: unknown[]) => mockStageBooked(...args),
-  stageSubscriptionLifecycleEmailOrAbort: (...args: unknown[]) =>
+  stageMentorshipLifecycleEmailOrAbort: (...args: unknown[]) =>
     mockStageStarted(...args),
 }));
 import {
   notifyAppointmentBooked,
   notifyAppointmentPartiallyScheduled,
-  notifySubscriptionStarted,
+  notifyMentorshipStarted,
 } from "@/lib/novu";
 import { stageAllocationNotices } from "@/lib/booking/allocation/notify";
 import type { Tx } from "@/lib/prisma";
@@ -95,7 +95,7 @@ const tx = {
 } as unknown as Tx;
 
 it("names the next live session on a mentorship top-up", async () => {
-  await stageAllocationNotices(tx, "subscription", "sub-1");
+  await stageAllocationNotices(tx, "mentorship", "sub-1");
 
   const payload = (notifyAppointmentBooked as Mock).mock.calls[0][1];
   expect(payload.dateTime).toBe(OCCURRENCES[3].startsAt.toISOString());
@@ -106,7 +106,7 @@ it("keys each placement batch apart, so week two is not deduplicated into week o
   const week = (days: number) => [`occ-week-${days}`];
   await stageAllocationNotices(
     tx,
-    "subscription",
+    "mentorship",
     "sub-1",
     undefined,
     undefined,
@@ -114,7 +114,7 @@ it("keys each placement batch apart, so week two is not deduplicated into week o
   );
   await stageAllocationNotices(
     tx,
-    "subscription",
+    "mentorship",
     "sub-1",
     undefined,
     undefined,
@@ -244,7 +244,7 @@ describe("a booking paid before its time was set gets its confirmation at the fi
           earlierRows: 0,
           confirmedEmails: 0,
         }),
-        "subscription",
+        "mentorship",
         "sub-1",
         undefined,
         "approved",
@@ -278,7 +278,7 @@ describe("a booking paid before its time was set gets its confirmation at the fi
           earlierRows,
           confirmedEmails,
         }),
-        "subscription",
+        "mentorship",
         "sub-1",
         undefined,
         "approved",
@@ -307,7 +307,7 @@ describe("a plan's first approval stages the learner's started bell and email", 
 
   beforeEach(() => {
     mockStageStarted.mockClear();
-    (notifySubscriptionStarted as Mock).mockClear();
+    (notifyMentorshipStarted as Mock).mockClear();
   });
 
   it.each([
@@ -323,20 +323,20 @@ describe("a plan's first approval stages the learner's started bell and email", 
       history = [{ fromStatus: "PENDING", toStatus: "APPROVED" }];
       const notices = await stageAllocationNotices(
         staged(organizationId),
-        "subscription",
+        "mentorship",
         "sub-1",
         undefined,
         "approved",
       );
 
-      const [learner, payload, key, opts] = (notifySubscriptionStarted as Mock)
+      const [learner, payload, key, opts] = (notifyMentorshipStarted as Mock)
         .mock.calls[0];
       expect([learner, key]).toEqual(["consultee-1", "sub:sub-1:started"]);
       expect(opts).toHaveProperty("tx");
       expect(payload.dashboardUrl).toContain(link);
       const [, emailArgs] = mockStageStarted.mock.calls[0];
       expect(emailArgs).toMatchObject({
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         userIds: ["consultee-1"],
         kind: "SUBSCRIPTION_STARTED",
         planTitle: "Weekly coaching",
@@ -376,12 +376,12 @@ describe("a plan's first approval stages the learner's started bell and email", 
     }));
     const notices = await stageAllocationNotices(
       staged(null),
-      "subscription",
+      "mentorship",
       "sub-1",
       undefined,
       "approved",
     );
-    expect(notifySubscriptionStarted).not.toHaveBeenCalled();
+    expect(notifyMentorshipStarted).not.toHaveBeenCalled();
     expect(mockStageStarted).not.toHaveBeenCalled();
     expect(notices.emails ?? []).not.toContainEqual(
       expect.objectContaining({ emailType: "SUBSCRIPTION_STARTED" }),

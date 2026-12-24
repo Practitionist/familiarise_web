@@ -44,7 +44,7 @@ export async function claimPlanTerms(
 }
 
 /** Holds a mentorship plan to the pack floor only when it is a short pack. */
-export function assertSubscriptionPlanFloor(plan: {
+export function assertMentorshipPlanFloor(plan: {
   pricePaise: number;
   sessionDurationInHours: number;
   totalSessions: number;

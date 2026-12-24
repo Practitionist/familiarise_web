@@ -158,7 +158,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
 }));
 
 import { returnSessionToPlan } from "@/lib/booking/session-return";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 import {
   readOwnStrikes,
   recordExpertStrike,
@@ -252,11 +252,11 @@ describe("returning a mentorship session to the plan", () => {
       schedulingTimezone: "Asia/Kolkata",
       now: NOW,
     };
-    const before = subscriptionEntitlement({
+    const before = mentorshipEntitlement({
       ...base,
       occurrences: [occ("SCHEDULED")],
     });
-    const after = subscriptionEntitlement({
+    const after = mentorshipEntitlement({
       ...base,
       occurrences: [occ("CANCELLED")],
     });

@@ -96,7 +96,7 @@ function wrapper(
   };
 }
 
-const subscriptionPlan = {
+const mentorshipPlan = {
   id: "plan-s",
   title: "Weekly coaching",
   sessionsPerWeek: 2,
@@ -108,7 +108,7 @@ const subscriptionPlan = {
   expertProfile: consultant,
 };
 
-function subscription(
+function mentorship(
   id: string,
   status: string,
   requestedAt: Date,
@@ -126,7 +126,7 @@ function subscription(
     sessionsTotal: 24,
     sessionsRefunded: 0,
     planEndsAt: null,
-    mentorshipPlan: subscriptionPlan,
+    mentorshipPlan,
     requestedBy: learner(`ce-${id}`),
     appointment,
   };
@@ -219,13 +219,13 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     // Older: asked 10 days ago for a session in 10 days. Newer: asked
     // yesterday for a session in 2 days.
     only("mentorship", [
-      subscription(
+      mentorship(
         "s-old",
         "PENDING",
         hoursAgo(24 * 10),
         wrapper("a-old", { starts: [hoursAhead(24 * 10)] }),
       ),
-      subscription(
+      mentorship(
         "s-new",
         "PENDING",
         hoursAgo(24),
@@ -234,7 +234,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     ]);
     const page = await readRequestsInbox({
       expertProfileId: CP,
-      type: "subscription",
+      type: "mentorship",
       chip: "answer-today",
       sort: "deadline",
       page: 1,
@@ -281,7 +281,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     // The shared fixture: a next cycle due NOW (asked 20 days ago); a plan never awaits payment.
     const page = await readRequestsInbox({
       expertProfileId: CP,
-      type: "subscription",
+      type: "mentorship",
       sort: "deadline",
       page: 1,
       now: NOW,

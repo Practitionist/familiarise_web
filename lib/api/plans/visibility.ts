@@ -61,7 +61,7 @@ export function marketplaceVisibilityWhere() {
  *
  * This used to apply only to WebinarPlan and ClassPlan, because they were the
  * only models with an `archivedAt` column and Prisma rejects a filter naming a
- * column the model lacks. ConsultationPlan and SubscriptionPlan now carry it
+ * column the model lacks. ConsultationPlan and MentorshipPlan now carry it
  * too, so this is the correct filter for all four and
  * `marketplaceVisibilityWhere()` is the narrower one — use it only where
  * archived rows are deliberately in scope.
@@ -78,7 +78,7 @@ export function eventPlanDiscoverableWhere() {
 }
 
 /**
- * #1527 Q4 — the discovery filter for ConsultationPlan and SubscriptionPlan,
+ * the discovery filter for ConsultationPlan and MentorshipPlan,
  * the only plan models with a draft state. Webinar and class drafts live on
  * `Webinar.status` / `Class.status`, which is why `eventPlanDiscoverableWhere()`
  * stays unchanged for them.

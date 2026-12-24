@@ -47,7 +47,7 @@ const row = buildOfferingRows({
       },
     } as never,
   ],
-  subscriptionPlans: [],
+  mentorshipPlans: [],
   webinars: [],
   classes: [],
   participantCounts: {},

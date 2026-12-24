@@ -24,7 +24,7 @@ import { timeRangeParts } from "@/lib/time/time-range";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",

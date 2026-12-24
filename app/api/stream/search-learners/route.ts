@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
       searchParams,
       "consultationPlan",
     );
-    const subscriptionScopeWhere = buildBookingOrgScopeWhere(
+    const mentorshipScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
       "mentorshipPlan",
     );
@@ -143,7 +143,7 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Get learners from active mentorships
-    const subscriptions = await prisma.mentorship.findMany({
+    const mentorships = await prisma.mentorship.findMany({
       where: {
         mentorshipPlan: {
           expertProfileId: consultantProfileId,
@@ -153,7 +153,7 @@ export async function GET(req: NextRequest) {
         },
         ...excludeNonDmDirectBooking(),
         ...(userSearchWhere ? { requestedBy: { user: userSearchWhere } } : {}),
-        ...(subscriptionScopeWhere ? { AND: [subscriptionScopeWhere] } : {}),
+        ...(mentorshipScopeWhere ? { AND: [mentorshipScopeWhere] } : {}),
       },
       orderBy: deterministicOrderBy,
       take: 100,
@@ -173,8 +173,8 @@ export async function GET(req: NextRequest) {
       },
     });
 
-    for (const subscription of subscriptions) {
-      const learnerUser = subscription.requestedBy?.user;
+    for (const mentorship of mentorships) {
+      const learnerUser = mentorship.requestedBy?.user;
       if (
         learnerUser &&
         !seenUserIds.has(learnerUser.id) &&
@@ -188,7 +188,7 @@ export async function GET(req: NextRequest) {
           name: learnerUser.name,
           email: learnerUser.email,
           image: learnerUser.image,
-          relationshipType: "subscription",
+          relationshipType: "mentorship",
         });
       }
     }

@@ -82,7 +82,7 @@ export function declinedFunding(
 }
 
 type RejectionArgs = {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   requestId: string;
   /**
    * Who declined. `LEARNER` must never reach here — the PATCH routes reject
@@ -133,7 +133,7 @@ export async function stampRejectionRefundOwed(
     refundPct > 0 && (amountPaise === null || amountPaise > 0)
       ? { paymentId: paid.id, amountPaise, key, reason }
       : null;
-  if (args.kind === "subscription") {
+  if (args.kind === "mentorship") {
     await coverWithGoodwill(tx, {
       paymentId: paid.id,
       owedPaise: duePaise,

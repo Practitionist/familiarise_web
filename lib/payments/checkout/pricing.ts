@@ -44,7 +44,7 @@ import {
   assertClassEnrolmentOpen,
   refusesBeforeReuse,
 } from "@/lib/payments/checkout/seats";
-import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
+import { resolveMentorshipCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-validate";
 import {
   openOrderTargetOf,
@@ -82,7 +82,7 @@ export async function calculateAmountAndValidate(
     let classSessionsQuoted: number | null = null;
     /** The session numbers a class seat sold now would store; null for any other type. */
     let classSessionsOnSale: number[] | null = null;
-    let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
+    let mentorshipSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
     // Lazy-create LearnerProfile if this is the user's first
@@ -222,18 +222,15 @@ export async function calculateAmountAndValidate(
           organizationId,
           plan.expertProfile.id,
         );
-        subscriptionSchedulingPeriod = await resolveSubscriptionCheckoutPeriod(
-          tx,
-          {
-            schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
-            renewsSubscriptionId: validatedData.renewsSubscriptionId,
-            learnerProfileId: user.learnerProfile.id,
-            plan,
-            schedulingTimezone: resolveSchedulingTimezone(
-              plan.expertProfile?.user?.timezone,
-            ),
-          },
-        );
+        mentorshipSchedulingPeriod = await resolveMentorshipCheckoutPeriod(tx, {
+          schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
+          renewsMentorshipId: validatedData.renewsMentorshipId,
+          learnerProfileId: user.learnerProfile.id,
+          plan,
+          schedulingTimezone: resolveSchedulingTimezone(
+            plan.expertProfile?.user?.timezone,
+          ),
+        });
         amount = plan.pricePaise;
         break;
 
@@ -398,7 +395,7 @@ export async function calculateAmountAndValidate(
       validatedData,
       userId,
       organizationId,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
     );
     let ownHolds: ReturnType<typeof ownOpenOrderHolds> | null = null;
     const readOwnHolds = () =>
@@ -524,7 +521,7 @@ export async function calculateAmountAndValidate(
       creditsApplied,
       classSessionsQuoted,
       classSessionsOnSale,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
       attributionSource: attribution.source,
       attributionReferralId: attribution.referralId,
       platformFeeBps: attribution.platformFeeBps,

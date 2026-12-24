@@ -90,7 +90,7 @@ function occurrence(
   };
 }
 
-const subscriptionRow = {
+const mentorshipRow = {
   sessionsTotal: null,
   mentorshipPlan: {
     expertProfileId: "cp-1",
@@ -164,7 +164,7 @@ beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
 
   existingAppointments = [];
-  mockPrisma.mentorship.findUnique.mockResolvedValue(subscriptionRow);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(mentorshipRow);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockImplementation(
     async () => existingAppointments,
@@ -193,7 +193,7 @@ afterEach(() => {
 
 const allocateManual = (expectedTentativeSlotCount: number) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "sub-1",
     mode: "manual",
     slots: ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"],
@@ -269,7 +269,7 @@ describe("assertNoConfirmedSlots counts only live confirmed rows", () => {
     // `assertHeldSessionCountInTx` spreads, so a confirmed-but-voided row can no
     // longer block a fresh initialAllocation the way a deleted one does not.
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       initialAllocation: true,
@@ -288,7 +288,7 @@ describe("assertNoConfirmedSlots counts only live confirmed rows", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(1);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       initialAllocation: true,

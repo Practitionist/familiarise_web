@@ -72,7 +72,7 @@ describe("the plan lock a schedule writer takes", () => {
   it("takes no plan lock for a 1:1 or a mentorship", async () => {
     const { tx, log } = planTx(["anyone"]);
     await lockPlanForAllocation(tx, "consultation", "plan-1", ["host"]);
-    await lockPlanForAllocation(tx, "subscription", "plan-1", ["host"]);
+    await lockPlanForAllocation(tx, "mentorship", "plan-1", ["host"]);
     expect(log).toEqual([]);
   });
 });

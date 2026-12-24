@@ -53,9 +53,9 @@ vi.mock(
 import { GET as classList } from "@/app/api/plans/classes/route";
 import { GET as webinarList } from "@/app/api/plans/webinars/route";
 import { GET as consultationList } from "@/app/api/plans/consultations/route";
-import { GET as subscriptionList } from "@/app/api/plans/subscriptions/route";
+import { GET as mentorshipList } from "@/app/api/plans/mentorships/route";
 import { GET as consultationDetail } from "@/app/api/plans/consultations/[consultationPlanId]/route";
-import { GET as subscriptionDetail } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
+import { GET as mentorshipDetail } from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
 import {
   getConsultantDetail,
   getConsultantReviewSummary,
@@ -137,7 +137,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "mentorship list",
       "mentorshipPlan",
       "findMany",
-      () => subscriptionList(req("/api/plans/subscriptions")),
+      () => mentorshipList(req("/api/plans/mentorships")),
     ],
     [
       "consultation detail",
@@ -151,7 +151,7 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "mentorship detail",
       "mentorshipPlan",
       "findUniqueOrThrow",
-      () => subscriptionDetail(req("/x"), planParams("subscriptionPlanId")),
+      () => mentorshipDetail(req("/x"), planParams("mentorshipPlanId")),
       () =>
         (rows["mentorshipPlan.findUniqueOrThrow"] = { id: "p1", topics: [] }),
     ],

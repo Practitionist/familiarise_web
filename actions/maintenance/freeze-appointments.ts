@@ -15,7 +15,7 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
   transitionClassEvent,
   transitionOccurrenceCompletion,
@@ -328,16 +328,16 @@ async function freezeConsultation(
 }
 
 // Cancel mentorship appointment if applicable — CAS-guarded.
-async function freezeSubscription(
+async function freezeMentorship(
   tx: Tx,
   ctx: FreezeContext,
 ): Promise<FreezeStepResult> {
-  const subscription = ctx.appointment.mentorship;
-  if (!subscription) return noEffects();
+  const mentorship = ctx.appointment.mentorship;
+  if (!mentorship) return noEffects();
 
   try {
-    await transitionSubscriptionRequest(tx, {
-      where: { id: subscription.id },
+    await transitionMentorshipRequest(tx, {
+      where: { id: mentorship.id },
       to: "CANCELLED",
       data: {
         cancellationReason: "TECHNICAL_ISSUE",
@@ -354,16 +354,16 @@ async function freezeSubscription(
       openAppointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "MENTORSHIP",
-      consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
-      participantIds: subscription.requestedBy?.user?.id
-        ? [subscription.requestedBy.user.id]
+      consultantUser: mentorship.mentorshipPlan?.expertProfile?.user,
+      participantIds: mentorship.requestedBy?.user?.id
+        ? [mentorship.requestedBy.user.id]
         : [],
-      learnerIds: subscription.requestedBy?.user?.id
-        ? [subscription.requestedBy.user.id]
+      learnerIds: mentorship.requestedBy?.user?.id
+        ? [mentorship.requestedBy.user.id]
         : [],
-      planTitle: subscription.mentorshipPlan?.title || "Subscription",
+      planTitle: mentorship.mentorshipPlan?.title || "Mentorship",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      learnerName: subscription.requestedBy?.user?.name || "User",
+      learnerName: mentorship.requestedBy?.user?.name || "User",
     }),
   );
   return effects;
@@ -528,7 +528,7 @@ async function freezeExtra(
  */
 const FREEZE_STEPS = [
   freezeConsultation,
-  freezeSubscription,
+  freezeMentorship,
   freezeWebinar,
   freezeClass,
   freezeTrial,

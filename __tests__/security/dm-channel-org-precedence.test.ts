@@ -73,7 +73,7 @@ describe("bookingOrgId — the one resolver every DM key goes through", () => {
     ).toBeNull();
   });
 
-  // The regression this helper was written for: `createSubscriptionChannel`
+  // The regression this helper was written for: `createMentorshipChannel`
   // filtered a subscription's many appointments to the org-tagged row while
   // every consumer read an unordered `[0]`, so one relationship minted two
   // channels. #1554 made a subscription ONE appointment, so the org tag is a
@@ -109,9 +109,9 @@ describe("no site re-types the precedence chain", () => {
     (_label, rel) => {
       const src = read(rel);
       expect(src).not.toContain("consultationPlan?.organizationId ??");
-      expect(src).not.toContain("subscriptionPlan?.organizationId ??");
+      expect(src).not.toContain("mentorshipPlan?.organizationId ??");
       expect(src).not.toContain("consultationPlan.organizationId ??");
-      expect(src).not.toContain("subscriptionPlan.organizationId ??");
+      expect(src).not.toContain("mentorshipPlan.organizationId ??");
     },
   );
 

@@ -138,7 +138,7 @@ export const CONSULTANT_PAGE_LABELS: Record<string, string> = {
   classes: "Class",
   class: "Class",
   consultation: "Consultation",
-  subscription: "Subscription",
+  mentorship: "Mentorship",
   webinars: "Webinar",
   webinar: "Webinar",
   offerings: "Sell",

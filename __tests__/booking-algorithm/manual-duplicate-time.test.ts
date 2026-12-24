@@ -13,7 +13,6 @@ vi.mock("../../lib/booking/allocation/idempotency", () => ({
 vi.mock("../../lib/booking/allocation/identity", () => ({
   getConsultantProfileId: vi.fn(async () => "cp-1"),
   getLearnerUserId: vi.fn(async () => null),
-  getEventRelationField: vi.fn(),
 }));
 vi.mock("../../lib/booking/allocation/guards", async () => ({
   ...(await vi.importActual<

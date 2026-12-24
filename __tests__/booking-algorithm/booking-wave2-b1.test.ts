@@ -26,11 +26,11 @@ import { THIRTY_MIN_MS } from "@/utils/scheduling-engine/intervals";
 import { buildConsultantOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
-import { SubscriptionValidationService } from "@/utils/subscriptionValidation";
+import { MentorshipValidationService } from "@/utils/mentorshipValidation";
 import {
   makeMockPrisma,
-  makeSubscription,
-  makeSubscriptionPlan,
+  makeMentorship,
+  makeMentorshipPlan,
 } from "../fixtures/booking.mockData";
 
 describe("#1693 — Unified SCHEDULING_INTERVAL_MS", () => {
@@ -335,25 +335,25 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
     expect(result.errors).toEqual([]);
   });
 
-  it("SubscriptionValidationService counts an overnight call crossing midnight as 1 call and rejects slots extending past windowEnd", async () => {
+  it("MentorshipValidationService counts an overnight call crossing midnight as 1 call and rejects slots extending past windowEnd", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
 
-      const sub = makeSubscription({
+      const sub = makeMentorship({
         schedulingTimezone: "UTC",
         schedulingPeriodStartsAt: new Date("2025-01-05T00:00:00.000Z"),
         schedulingPeriodEndsAt: new Date("2025-02-02T00:00:00.000Z"),
-        mentorshipPlan: makeSubscriptionPlan({
+        mentorshipPlan: makeMentorshipPlan({
           sessionsPerWeek: 1,
           sessionDurationInHours: 1,
         }),
       });
       const mockPrisma = makeMockPrisma(sub, []);
-      const service = new SubscriptionValidationService(mockPrisma);
+      const service = new MentorshipValidationService(mockPrisma);
 
       // 1-hour call crossing midnight Mon Jan 6 23:30 UTC -> Tue Jan 7 00:30 UTC
-      const overnightRes = await service.validateSubscriptionSlots("sub-1", [
+      const overnightRes = await service.validateMentorshipSlots("sub-1", [
         "2025-01-06T23:30:00.000Z",
         "2025-01-07T00:00:00.000Z",
       ]);
@@ -361,8 +361,8 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
       expect(overnightRes.totalCallsScheduled).toBe(1);
 
       // Slot starting right at windowEnd (so slotEnd > windowEnd) is rejected
-      const endWindowIso = overnightRes.subscriptionPeriod.end.toISOString();
-      const pastEndRes = await service.validateSubscriptionSlots("sub-1", [
+      const endWindowIso = overnightRes.mentorshipPeriod.end.toISOString();
+      const pastEndRes = await service.validateMentorshipSlots("sub-1", [
         endWindowIso,
       ]);
       expect(pastEndRes.isValid).toBe(false);
@@ -413,15 +413,15 @@ describe("#1692 — Reschedule schema guard", () => {
 });
 
 describe("#1743 — Mentorship renewal schema and error classification", () => {
-  it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
+  it("accepts optional renewsMentorshipId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
       appointmentType: "MENTORSHIP",
       planId: "0196f0a0-0000-7000-8000-000000000001",
       paymentGateway: "RAZORPAY",
-      renewsSubscriptionId: "0196f0a0-0000-7000-8000-000000000002",
+      renewsMentorshipId: "0196f0a0-0000-7000-8000-000000000002",
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.success ? parsed.data.renewsSubscriptionId : null).toBe(
+    expect(parsed.success ? parsed.data.renewsMentorshipId : null).toBe(
       "0196f0a0-0000-7000-8000-000000000002",
     );
   });
@@ -443,7 +443,7 @@ describe("#1743 — Mentorship renewal schema and error classification", () => {
 
 describe("#1715 Bug 4 — Mentorship slot limits use 30-min slots and totalSessions", () => {
   it("computes minSlots and maxSlots in 30-min slots while preserving totalSessions as call count", () => {
-    const limits = getSlotLimits("subscription", {
+    const limits = getSlotLimits("mentorship", {
       sessionDurationInHours: 1.5,
       sessionsPerWeek: 1,
       durationInMonths: 1,

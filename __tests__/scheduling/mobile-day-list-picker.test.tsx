@@ -91,7 +91,7 @@ function Harness({
   initial = [],
   timesNeeded = 2,
   onChange,
-  mentorshipId: subscriptionId,
+  mentorshipId,
   releasingIds,
   dayCap,
   allowedStart,
@@ -124,7 +124,7 @@ function Harness({
         zone="UTC"
         sessionMinutes={sessionMinutes}
         timesNeeded={timesNeeded}
-        mentorshipId={subscriptionId}
+        mentorshipId={mentorshipId}
         releasingIds={releasingIds}
         dayCap={dayCap}
         allowedStart={allowedStart}

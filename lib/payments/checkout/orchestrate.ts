@@ -137,7 +137,7 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "CREDIT_SHORTFALL",
     "DISCOUNT_EXHAUSTED",
     "DISCOUNT_CODE_INVALID",
-    "SUBSCRIPTION_ALREADY_ACTIVE",
+    "MENTORSHIP_ALREADY_ACTIVE",
     "NOT_PLACEABLE",
     "PLAN_CLIENTS_FULL",
     "NOT_ACCEPTING_BOOKINGS",
@@ -232,7 +232,7 @@ export async function handleCheckout(
       taxAmount,
       currency,
       creditsApplied,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
     } = priced;
 
     // Before any lock, order or release: a refused price mints and frees nothing. The rail
@@ -461,7 +461,7 @@ export async function handleCheckout(
       validatedData,
       userId,
       organizationId,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
     );
     const { reusable: reusableOrder, supersede: supersededOrders } =
       openOrderTarget

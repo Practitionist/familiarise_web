@@ -21,7 +21,7 @@ import {
   HOUR_MS,
   seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./booking/harness";
 import { seedUser } from "./seed";
 
@@ -139,7 +139,7 @@ it("groups a class and a mentorship by booking, part and state in one statement"
   }
 
   const buyer = await seedLearner();
-  const plan = await seedPaidSubscription(host, buyer, now, {
+  const plan = await seedPaidMentorship(host, buyer, now, {
     sessionsPerWeek: 1,
     totalSessions: 4,
   });
@@ -207,7 +207,7 @@ it("groups a class and a mentorship by booking, part and state in one statement"
   );
 
   const weeks = rows
-    .filter((r) => r.planType === "subscription")
+    .filter((r) => r.planType === "mentorship")
     .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
   expect(
     weeks.map((r) => [r.ordinal, r.status, r.holdUntilAt, r.sharePaise]),
@@ -239,7 +239,7 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
   const now = new Date();
   const host = await seedHost();
   const buyer = await seedLearner();
-  const plan = await seedPaidSubscription(host, buyer, now, {
+  const plan = await seedPaidMentorship(host, buyer, now, {
     sessionsPerWeek: 1,
     totalSessions: 3,
   });

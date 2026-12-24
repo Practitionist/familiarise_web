@@ -90,7 +90,7 @@ export interface MyAppointmentItem {
 
 const TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -145,7 +145,7 @@ function resolveIdentity(
   }
   if (item.mentorship) {
     return pick(
-      item.mentorship.mentorshipPlan?.title ?? "Subscription",
+      item.mentorship.mentorshipPlan?.title ?? "Mentorship",
       item.mentorship.mentorshipPlan,
       item.mentorship.requestedBy,
     );

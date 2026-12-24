@@ -128,10 +128,7 @@ import { isId } from "@/schemas/common/id";
 import { lockBookingPayments } from "./plan-advances";
 import { settleCancelledClassMissTx } from "./cancelled-class-miss";
 import { oweReleasedSeats } from "./released-seat-outage";
-import {
-  lockPlanTranches,
-  settleSubscriptionCycle,
-} from "./subscription-cycle";
+import { lockPlanTranches, settleMentorshipCycle } from "./mentorship-cycle";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
@@ -466,7 +463,7 @@ async function writeSlotOutcomeTransaction(
       // A plan's cycle settles with the verdict that may close it: its tranche dates, bell and required email.
       const cycle =
         count > 0 && plan
-          ? await settleSubscriptionCycle(tx, {
+          ? await settleMentorshipCycle(tx, {
               appointmentId: slot.appointmentId,
               now,
             })

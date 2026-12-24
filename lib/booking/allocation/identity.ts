@@ -27,7 +27,7 @@ export async function getConsultantProfileId(
       });
       return event?.consultationPlan?.expertProfileId ?? null;
     }
-    case "subscription": {
+    case "mentorship": {
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
@@ -77,7 +77,7 @@ export async function getLearnerUserId(
       });
       return event?.requestedBy?.user?.id ?? null;
     }
-    case "subscription": {
+    case "mentorship": {
       const event = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: {
@@ -97,16 +97,9 @@ export async function getLearnerUserId(
 export function getAppointmentType(eventType: EventType): AppointmentsType {
   const map: Record<EventType, AppointmentsType> = {
     consultation: AppointmentsType.CONSULTATION,
-    subscription: AppointmentsType.MENTORSHIP,
+    mentorship: AppointmentsType.MENTORSHIP,
     webinar: AppointmentsType.WEBINAR,
     class: AppointmentsType.CLASS,
   };
   return map[eventType];
-}
-
-/**
- * Get event relation field name for Prisma; `${field}Id` is its foreign key.
- */
-export function getEventRelationField(eventType: EventType): string {
-  return eventType === "subscription" ? "mentorship" : eventType;
 }

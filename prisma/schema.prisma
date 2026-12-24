@@ -2822,7 +2822,7 @@ enum OrgAuditCategory {
 
 // #778 elegance — the standalone OrganizationPlan catalog (+ its 4 typed config
 // children) was collapsed into the per-type plans. An org's catalog is now
-// simply its org-owned per-type plans (ConsultationPlan/SubscriptionPlan/
+// simply its org-owned per-type plans (ConsultationPlan/MentorshipPlan/
 // WebinarPlan/ClassPlan with organizationId set + visibility), which are the
 // rows that actually get booked — one representation instead of a parallel,
 // never-booked shape. See the per-type plan models below.
@@ -4080,8 +4080,8 @@ model Mentorship {
   id                       String    @id @default(uuid(7)) @db.Uuid
   schedulingPeriodStartsAt DateTime  @db.Timestamptz(3)
   /// First-cycle end at purchase (exclusive); informational. Never read for
-  /// expiry or the live cycle: use subscriptionPlanEnd() and
-  /// subscriptionEntitlement().cycle.
+  /// expiry or the live cycle: use mentorshipPlanEnd() and
+  /// mentorshipEntitlement().cycle.
   schedulingPeriodEndsAt   DateTime  @db.Timestamptz(3)
   /// Fixed plan end (exclusive): start + durationInWeeks × 7 zone-days, or +
   /// durationInMonths (month-end clamped), on the expert's calendar.
@@ -4296,7 +4296,7 @@ model WebinarPlan {
   slug                            String?   @unique
 
   // Nullable by design: org-curated catalog plans may have no single owning
-  // expert (the org is the owner), unlike ConsultationPlan/SubscriptionPlan
+  // expert (the org is the owner), unlike ConsultationPlan/MentorshipPlan
   // which always name exactly one expert.
   expertProfile   ExpertProfile? @relation(fields: [expertProfileId], references: [id])
   expertProfileId String? @db.Uuid

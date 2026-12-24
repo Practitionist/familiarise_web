@@ -16,7 +16,7 @@ import type {
   Event,
   PlannerClassEvent,
   PlannerWebinarEvent,
-  SubscriptionPlanEvent,
+  MentorshipPlanEvent,
 } from "@/types/planner-events";
 import type { OfferingPlanType } from "@/lib/offerings/stats";
 import { offeringStatKey } from "@/lib/offerings/stats";
@@ -24,14 +24,14 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export const OFFERING_TYPE_LABEL: Record<OfferingPlanType, string> = {
   consultation: "1:1",
-  subscription: "Subscription",
+  mentorship: "Mentorship",
   webinar: "Webinar",
   class: "Class",
 };
 
 const PUBLIC_SEGMENT: Record<OfferingPlanType, string> = {
   consultation: "consultations",
-  subscription: "subscriptions",
+  mentorship: "mentorships",
   webinar: "webinars",
   class: "classes",
 };
@@ -157,8 +157,8 @@ function consultationRow(event: ConsultationPlanEvent): OfferingRow {
   };
 }
 
-function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
-  const plan = event.subscriptionPlan;
+function mentorshipRow(event: MentorshipPlanEvent): OfferingRow {
+  const plan = event.mentorshipPlan;
   const planId = plan.id ?? event.id;
   const status = planStatus(plan.status, plan.archivedAt);
   const legacyCallsPerWeek = (plan as { callsPerWeek?: number }).callsPerWeek;
@@ -167,8 +167,8 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
   const trialEnabled = plan.trialEnabled ?? false;
   return {
     key: `subscription:${planId ?? plan.title}`,
-    statKey: planId ? offeringStatKey("subscription", planId) : null,
-    type: "subscription",
+    statKey: planId ? offeringStatKey("mentorship", planId) : null,
+    type: "mentorship",
     planId,
     instanceId: undefined,
     title: plan.title,
@@ -324,7 +324,7 @@ function classRows(
 
 export interface OfferingSources {
   consultationPlans: ConsultationPlanEvent[];
-  subscriptionPlans: SubscriptionPlanEvent[];
+  mentorshipPlans: MentorshipPlanEvent[];
   webinars: PlannerWebinarEvent[];
   classes: PlannerClassEvent[];
   participantCounts: Record<string, number>;
@@ -333,7 +333,7 @@ export interface OfferingSources {
 export function buildOfferingRows(sources: Readonly<OfferingSources>) {
   return [
     ...sources.consultationPlans.map(consultationRow),
-    ...sources.subscriptionPlans.map(subscriptionRow),
+    ...sources.mentorshipPlans.map(mentorshipRow),
     ...sources.webinars.map((w) => webinarRow(w, sources.participantCounts)),
     ...classRows(sources.classes, sources.participantCounts),
   ];

@@ -74,7 +74,7 @@ import {
   type RefundPayload,
   type ReviewPayload,
   type RescheduleOutcomeFields,
-  type SubscriptionPayload,
+  type MentorshipPayload,
   type SupportTicketPayload,
   type TrialInput,
   type TrialPayload,
@@ -835,13 +835,15 @@ export const notifyTrialCancelled = defineZonedMultiNotifier(
 );
 
 // Mentorships
-export const notifySubscriptionStarted =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_STARTED);
-export const notifySubscriptionRenewed =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_RENEWED);
+export const notifyMentorshipStarted = defineSingleNotifier<MentorshipPayload>(
+  W.SUBSCRIPTION_STARTED,
+);
+export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
+  W.SUBSCRIPTION_RENEWED,
+);
 
 // Consultant-Specific
-export const notifyUnscheduledSubscriptionNudge = defineZonedSingleNotifier<
+export const notifyUnscheduledMentorshipNudge = defineZonedSingleNotifier<
   BookingRequestInput & { nudgeHours: number }
 >(W.NEW_BOOKING_REQUEST, bookingRequestWire);
 export const notifyRequestExpiringSoon = defineZonedSingleNotifier<

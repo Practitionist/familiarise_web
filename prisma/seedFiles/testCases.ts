@@ -332,7 +332,7 @@ export const userCornerCases = {
     name: "all_plan_types_consultant",
     description: "Expert offering all 4 plan types",
     getPlanTypes: () =>
-      ["consultation", "subscription", "webinar", "class"] as const,
+      ["consultation", "mentorship", "webinar", "class"] as const,
   },
 
   /**
@@ -359,7 +359,7 @@ export const userCornerCases = {
 // MENTORSHIP EDGE CASES
 // =============================================================================
 
-export const subscriptionEdgeCases = {
+export const mentorshipEdgeCases = {
   /**
    * Maximum duration mentorship (6 months)
    */
@@ -381,7 +381,7 @@ export const subscriptionEdgeCases = {
   /**
    * Minimum mentorship (1 month, 1 call/week)
    */
-  minimumSubscription: {
+  minimumMentorship: {
     name: "min_subscription",
     description: "Minimum mentorship configuration",
     getDurationMonths: () => 1,
@@ -491,8 +491,8 @@ export const testCaseSummary = {
     edgeCases: Object.keys(userEdgeCases),
     cornerCases: Object.keys(userCornerCases),
   },
-  subscriptions: {
-    edgeCases: Object.keys(subscriptionEdgeCases),
+  mentorships: {
+    edgeCases: Object.keys(mentorshipEdgeCases),
   },
   availability: {
     edgeCases: Object.keys(availabilityEdgeCases),

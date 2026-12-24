@@ -73,7 +73,7 @@ function setViewport(wide: boolean) {
 
 const subject: TimePickerSubject = {
   expertProfileId: "consultant-1",
-  eventType: "subscription",
+  eventType: "mentorship",
   eventId: "subscription-1",
   sessionDurationInHours: 1,
   slots: [occurrence(0), occurrence(1), occurrence(2)],

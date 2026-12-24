@@ -181,7 +181,7 @@ import { GET as paymentGet } from "../../app/api/admin/payments/[paymentId]/rout
 import { GET as refundsGet } from "../../app/api/admin/refunds/route";
 import { GET as disputesGet } from "../../app/api/admin/disputes/route";
 import { GET as disputeGet } from "../../app/api/admin/disputes/[disputeId]/route";
-import { GET as subscriptionsGet } from "../../app/api/admin/subscriptions/route";
+import { GET as mentorshipsGet } from "../../app/api/admin/mentorships/route";
 import { GET as tdsReturnGet } from "../../app/api/admin/compliance/tds-return/route";
 import { GET as gstRegisterGet } from "../../app/api/admin/compliance/gst-register/route";
 import { POST as erasureProcess } from "../../app/api/admin/erasure-requests/[id]/process/route";
@@ -334,9 +334,9 @@ const routes: Array<
     404,
   ],
   [
-    "GET /api/admin/subscriptions",
+    "GET /api/admin/mentorships",
     "subscriptions.read",
-    () => subscriptionsGet(get("/api/admin/subscriptions")),
+    () => mentorshipsGet(get("/api/admin/mentorships")),
   ],
   [
     "GET /api/admin/compliance/tds-return",

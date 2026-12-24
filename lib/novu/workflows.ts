@@ -62,9 +62,9 @@ export const NOVU_WORKFLOWS = {
 
   // Mentorships
   SUBSCRIPTION_STARTED: "subscription-started",
-  SUBSCRIPTION_CANCELLED: "subscription-cancelled",
+  MENTORSHIP_CANCELLED: "subscription-cancelled",
   SUBSCRIPTION_RENEWED: "subscription-renewed",
-  SUBSCRIPTION_UNALLOCATED_REFUNDED: "subscription-unallocated-refunded",
+  MENTORSHIP_UNALLOCATED_REFUNDED: "subscription-unallocated-refunded",
 
   // Consultant-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
@@ -530,8 +530,8 @@ export type TrialPayload = {
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 
-export type SubscriptionPayload = Partial<NotificationScope> & {
-  subscriptionId?: string;
+export type MentorshipPayload = Partial<NotificationScope> & {
+  mentorshipId?: string;
   planTitle: string;
   consultantName: string;
   learnerName?: string;

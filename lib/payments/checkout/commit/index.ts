@@ -16,7 +16,7 @@ import {
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";
-import { handleSubscriptionCheckout } from "@/lib/payments/checkout/handlers/subscription";
+import { handleMentorshipCheckout } from "@/lib/payments/checkout/handlers/mentorship";
 import { handleConsultationCheckout } from "@/lib/payments/checkout/handlers/consultation";
 import {
   assertWithinInvoiceCreditLimit,
@@ -68,7 +68,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     amount,
     learnerProfileId,
     classSessionsQuoted,
-    subscriptionSchedulingPeriod,
+    mentorshipSchedulingPeriod,
   } = input.priced;
 
   let attempts = 0;
@@ -201,17 +201,17 @@ export async function commitCheckout(input: CheckoutCommitInput) {
 
           case "MENTORSHIP": {
             await assertBuyerSlotFree();
-            const subscriptionResult = await handleSubscriptionCheckout(
+            const mentorshipResult = await handleMentorshipCheckout(
               tx,
               validatedData,
               learnerProfileId,
               skipPayment,
               appointmentOrganizationId,
               cancellationPolicyId,
-              subscriptionSchedulingPeriod,
+              mentorshipSchedulingPeriod,
             );
-            createdAppointment = subscriptionResult.appointment;
-            bookedPlan = subscriptionResult.plan;
+            createdAppointment = mentorshipResult.appointment;
+            bookedPlan = mentorshipResult.plan;
             break;
           }
 

@@ -38,7 +38,7 @@ import {
   ifNoneMatchSatisfied,
   leadTimeBucket,
   readAvailabilityGridMarker,
-  subscriptionQuotaFold,
+  mentorshipQuotaFold,
 } from "@/lib/scheduling/availabilityGridMarker";
 import {
   cellLimitReached,
@@ -46,10 +46,7 @@ import {
   quotaDayKey,
   type GridQuota,
 } from "@/lib/scheduling/grid-quota";
-import {
-  soldTermsOf,
-  subscriptionEntitlement,
-} from "@/lib/booking/entitlement";
+import { soldTermsOf, mentorshipEntitlement } from "@/lib/booking/entitlement";
 import {
   isBeyondBookingHorizon,
   LEAD_PURPOSES,
@@ -270,7 +267,7 @@ export async function GET(
     // A picker that lets the host go outside their own hours must still know
     // which of that time a co-host has closed.
     const wantsCoHostClosed = searchParams.get("coHostClosed") === "1";
-    const requestedSubscriptionId = searchParams.get("mentorshipId");
+    const requestedMentorshipId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
     const leadQuery = GridLeadQuerySchema.safeParse({
@@ -295,14 +292,14 @@ export async function GET(
       movingEvent || (searchParams.get("replan") === "1" && Boolean(classId));
     // The booking horizon binds a 1:1 session, request or trial, placed or
     // moved: not a webinar, a class or a mentorship's plan weeks.
-    const horizonApplies = !webinarId && !classId && !requestedSubscriptionId;
+    const horizonApplies = !webinarId && !classId && !requestedMentorshipId;
 
     // The gates below need the caller's identity, so resolve it once. Skipped
     // on the public path, where none of these parameters is present.
     const session =
       includeAppointmentDetailsRequested ||
       requestedLearnerUserId ||
-      requestedSubscriptionId ||
+      requestedMentorshipId ||
       freesOwnSessions
         ? await getSession()
         : null;
@@ -487,10 +484,10 @@ export async function GET(
       planEndsAt: Date | null;
       fold: string;
     } | null = null;
-    if (requestedSubscriptionId) {
-      const subscription = await prisma.mentorship.findFirst({
+    if (requestedMentorshipId) {
+      const mentorship = await prisma.mentorship.findFirst({
         where: {
-          id: requestedSubscriptionId,
+          id: requestedMentorshipId,
           deletedAt: null,
           mentorshipPlan: { expertProfileId: consultantId },
         },
@@ -513,39 +510,39 @@ export async function GET(
           },
         },
       });
-      if (!subscription || !session?.user?.id) return quotaRefused();
+      if (!mentorship || !session?.user?.id) return quotaRefused();
       const callerId = session.user.id;
-      const subscriptionLearnerId = subscription.requestedBy.userId;
-      const isSubscriptionLearner = callerId === subscriptionLearnerId;
+      const mentorshipLearnerId = mentorship.requestedBy.userId;
+      const isMentorshipLearner = callerId === mentorshipLearnerId;
       // Fresh role, as in the learner gate: the cached session can lag a demotion.
       const mayReadQuota =
-        isSubscriptionLearner ||
+        isMentorshipLearner ||
         isOwningConsultant ||
         isPrivileged((await getSession())?.user?.role) ||
         (await isOrgAdminOfConsultant(
           callerId,
           consultantId,
-          subscriptionLearnerId,
+          mentorshipLearnerId,
         ));
       if (!mayReadQuota) return quotaRefused();
 
       const occurrenceStats = await prisma.appointmentOccurrence.aggregate({
-        where: { appointment: { mentorshipId: subscription.id } },
+        where: { appointment: { mentorshipId: mentorship.id } },
         _count: { _all: true },
         _max: { updatedAt: true },
       });
       quotaSubject = {
-        id: subscription.id,
-        ...soldTermsOf(subscription),
-        schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-        schedulingTimezone: subscription.schedulingTimezone,
-        planEndsAt: subscription.planEndsAt,
-        fold: subscriptionQuotaFold({
-          mentorshipId: subscription.id,
-          subscriptionUpdatedAt: subscription.updatedAt,
+        id: mentorship.id,
+        ...soldTermsOf(mentorship),
+        schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+        schedulingTimezone: mentorship.schedulingTimezone,
+        planEndsAt: mentorship.planEndsAt,
+        fold: mentorshipQuotaFold({
+          mentorshipId: mentorship.id,
+          mentorshipUpdatedAt: mentorship.updatedAt,
           occurrenceCount: occurrenceStats._count._all,
           occurrencesUpdatedAt: occurrenceStats._max.updatedAt,
-          todayKey: quotaDayKey(now, subscription.schedulingTimezone),
+          todayKey: quotaDayKey(now, mentorship.schedulingTimezone),
           releasingIds: [...releasingIds],
         }),
       };
@@ -1272,7 +1269,7 @@ export async function GET(
           ? { ...o, isTentative: true, completionStatus: "RESCHEDULED" }
           : o,
       );
-      const entitlement = subscriptionEntitlement({
+      const entitlement = mentorshipEntitlement({
         sessionsTotal: quotaSubject.sessionsTotal,
         sessionsRefunded: quotaSubject.sessionsRefunded,
         sessionsPerWeek: quotaSubject.sessionsPerWeek,

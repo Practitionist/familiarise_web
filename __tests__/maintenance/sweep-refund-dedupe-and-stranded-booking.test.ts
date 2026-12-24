@@ -120,7 +120,7 @@ vi.mock("../../lib/support/create-ticket", () => ({
 
 vi.mock("../../lib/novu/service", () => ({
   __esModule: true,
-  notifyUnscheduledSubscriptionNudge: vi.fn(async function () {
+  notifyUnscheduledMentorshipNudge: vi.fn(async function () {
     return { success: true };
   }),
   notifyAppointmentCancelled: vi.fn(async () => undefined),
@@ -143,9 +143,9 @@ vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { JOB: 1 },
   refundOnItsWay: (paise: number) => `₹${paise / 100}`,
-  SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUB_NUDGE",
+  MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUB_NUDGE",
   unscheduledNudgeEntityRef: (id: string, s: number) => `sub:${id}:${s}`,
-  stageUnscheduledSubscriptionNudgeEmail: vi.fn(async function () {
+  stageUnscheduledMentorshipNudgeEmail: vi.fn(async function () {
     return {
       staged: [],
       renderFailures: 0,
@@ -615,7 +615,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
     // The lost race moves no money and reports nothing expired.
     expect(refundBookingPayment).not.toHaveBeenCalled();
     expect(result.refundsIssued).toBe(0);
-    expect(result.subscriptionsExpired).toBe(0);
+    expect(result.mentorshipsExpired).toBe(0);
   });
 
   it("still expires and refunds an ordinary unallocated paid plan", async () => {
@@ -627,7 +627,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
 
     const result = await expireStaleRequests();
 
-    expect(result.subscriptionsExpired).toBe(1);
+    expect(result.mentorshipsExpired).toBe(1);
     // The 48 h arm's own pre-existing key is untouched by this change.
     expect(refundKeys()).toEqual(["sub-unalloc:pay-1"]);
   });

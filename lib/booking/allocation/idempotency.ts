@@ -17,9 +17,8 @@ import {
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
-import { subscriptionUnpaidError } from "@/lib/booking/booking-rule-error";
+import { mentorshipUnpaidError } from "@/lib/booking/booking-rule-error";
 import { AllocationIdempotencyMismatchError } from "@/utils/scheduling-engine/errors";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 
 /**
@@ -97,7 +96,7 @@ export async function replayOutcome(
           where: { id: eventId },
           select: { status: true },
         })
-      : eventType === "subscription"
+      : eventType === "mentorship"
         ? await db.mentorship.findUnique({
             where: { id: eventId },
             select: { status: true },
@@ -105,8 +104,8 @@ export async function replayOutcome(
         : null;
   if (row?.status === AppointmentStatus.APPROVED_PENDING_PAYMENT) {
     // A plan is paid at purchase and never gets a pay link: answer as a fresh allocation does.
-    if (eventType === "subscription") {
-      throw subscriptionUnpaidError();
+    if (eventType === "mentorship") {
+      throw mentorshipUnpaidError();
     }
     return "awaiting_payment";
   }
@@ -135,7 +134,7 @@ export async function loadIdempotentBatchAppointments(
   });
   if (!stamped) return null;
 
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const stampedEventId = (stamped as Record<string, string | null>)[
     `${relationField}Id`
   ];
@@ -343,8 +342,8 @@ export async function replayPartialCounts(
   if (!isRecurringEventType(eventType)) return {};
 
   // a mentorship's total is the frozen entitlement, not the plan.
-  const subscriptionRow =
-    eventType === "subscription"
+  const mentorshipRow =
+    eventType === "mentorship"
       ? await db.mentorship.findUnique({
           where: { id: eventId },
           select: {
@@ -356,9 +355,9 @@ export async function replayPartialCounts(
       : null;
   // A mentorship needs the sessions sold less those a support refund removed.
   const requiredSessions =
-    eventType === "subscription"
-      ? subscriptionRow &&
-        sessionsTotalOf(subscriptionRow) - subscriptionRow.sessionsRefunded
+    eventType === "mentorship"
+      ? mentorshipRow &&
+        sessionsTotalOf(mentorshipRow) - mentorshipRow.sessionsRefunded
       : (
           await db.class.findUnique({
             where: { id: eventId },

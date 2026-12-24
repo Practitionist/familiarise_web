@@ -14,7 +14,7 @@ const OpenHoursSchema = z.object({
 
 /** What the hours mean for this offering; null when there is nothing to say. */
 function noteFor(
-  type: "consultation" | "subscription",
+  type: "consultation" | "mentorship",
   { hasHours, sessionsAWeek }: z.infer<typeof OpenHoursSchema>,
 ): { text: string; link: string; warns: boolean } | null {
   if (!hasHours) {
@@ -46,7 +46,7 @@ function noteFor(
 export function OpenHoursNote({
   type,
   consultantId,
-}: Readonly<{ type: "consultation" | "subscription"; consultantId: string }>) {
+}: Readonly<{ type: "consultation" | "mentorship"; consultantId: string }>) {
   const hours = useWatch({
     name:
       type === "consultation" ? "durationInHours" : "sessionDurationInHours",

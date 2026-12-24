@@ -35,10 +35,10 @@ import DocumentAndRecordingEmail, {
   type DocumentAndRecordingEmailKind,
 } from "@/emails/booking/DocumentAndRecordingEmail";
 import NewBookingRequestEmail from "@/emails/booking/NewBookingRequestEmail";
-import TrialAndSubscriptionEmail, {
-  trialAndSubscriptionSubject,
-  type TrialAndSubscriptionEmailKind,
-} from "@/emails/booking/TrialAndSubscriptionEmail";
+import TrialAndMentorshipEmail, {
+  trialAndMentorshipSubject,
+  type TrialAndMentorshipEmailKind,
+} from "@/emails/booking/TrialAndMentorshipEmail";
 import TrialScheduledEmail from "@/emails/booking/TrialScheduledEmail";
 import WindowOpenedEmail from "@/emails/booking/WindowOpenedEmail";
 import SessionOutcomeNoticeEmail from "@/emails/booking/SessionOutcomeNoticeEmail";
@@ -607,8 +607,8 @@ export function prepareNewBookingRequestEmail(
 
 // ── Unscheduled-subscription nudge ─────────────────────────────────────────
 
-export interface UnscheduledSubscriptionNudgeEmailArgs {
-  subscriptionId: string;
+export interface UnscheduledMentorshipNudgeEmailArgs {
+  mentorshipId: string;
   consultantUserId: string;
   learnerName: string;
   planTitle: string;
@@ -618,23 +618,23 @@ export interface UnscheduledSubscriptionNudgeEmailArgs {
   timingsUrl: string;
 }
 
-export const SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE =
+export const MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE =
   "SUBSCRIPTION_UNSCHEDULED_NUDGE";
 
 export function unscheduledNudgeEntityRef(
-  subscriptionId: string,
+  mentorshipId: string,
   nudgeHours: number,
 ): string {
-  return `subscription:${subscriptionId}:h${nudgeHours}`;
+  return `subscription:${mentorshipId}:h${nudgeHours}`;
 }
 
 function unscheduledNudgeSpec(
-  args: UnscheduledSubscriptionNudgeEmailArgs,
+  args: UnscheduledMentorshipNudgeEmailArgs,
 ): RecipientEmailSpec {
   return {
-    emailType: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
+    emailType: MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE,
     category: "APPOINTMENTS",
-    entityRef: unscheduledNudgeEntityRef(args.subscriptionId, args.nudgeHours),
+    entityRef: unscheduledNudgeEntityRef(args.mentorshipId, args.nudgeHours),
     subject: () =>
       `${args.learnerName}'s mentorship is waiting for session times`,
     render: (r) =>
@@ -655,18 +655,18 @@ function unscheduledNudgeSpec(
 const DEADLINE_EMAIL_CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Stages the nudge once per stage; the claim commits with the row. */
-export function stageUnscheduledSubscriptionNudgeEmail(
-  args: UnscheduledSubscriptionNudgeEmailArgs,
+export function stageUnscheduledMentorshipNudgeEmail(
+  args: UnscheduledMentorshipNudgeEmailArgs,
 ) {
   const entityRef = unscheduledNudgeEntityRef(
-    args.subscriptionId,
+    args.mentorshipId,
     args.nudgeHours,
   );
   return stageSpecOncePerRecipientQuietly(
     unscheduledNudgeSpec(args),
     [args.consultantUserId],
     {
-      scope: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
+      scope: MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE,
       key: (userId) => `${entityRef}:${userId}`,
       ttlMs: DEADLINE_EMAIL_CLAIM_MS,
     },
@@ -743,7 +743,7 @@ export interface UnplacedWeekNudgeEmailArgs {
   }[];
 }
 
-export const SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE = "SUBSCRIPTION_WEEK_NUDGE";
+export const MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE = "SUBSCRIPTION_WEEK_NUDGE";
 
 export function unplacedWeekNudgeEntityRef(
   consultantProfileId: string,
@@ -756,7 +756,7 @@ export const sendUnplacedWeekNudgeEmail =
   defineBudgetedEmailSender<UnplacedWeekNudgeEmailArgs>((args) => ({
     userIds: [args.consultantUserId],
     spec: {
-      emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
+      emailType: MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
       category: "APPOINTMENTS",
       entityRef: unplacedWeekNudgeEntityRef(
         args.expertProfileId,
@@ -1206,7 +1206,7 @@ export interface TrialLifecycleEmailArgs {
   trialId: string;
   userIds: string[];
   kind: Extract<
-    TrialAndSubscriptionEmailKind,
+    TrialAndMentorshipEmailKind,
     "TRIAL_COMPLETED" | "TRIAL_CANCELLED"
   >;
   planTitle: string;
@@ -1234,7 +1234,7 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
       ...serviceSpec(args.attendeeUserIds, args.requiredFor),
       entityRef: `trial:${args.trialId}`,
       subject: () =>
-        trialAndSubscriptionSubject({
+        trialAndMentorshipSubject({
           kind: args.kind,
           planTitle: args.planTitle,
           learnerName: args.learnerName,
@@ -1247,7 +1247,7 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
             Boolean(
               args.consultantName && r.name?.trim() === args.consultantName,
             ));
-        return React.createElement(TrialAndSubscriptionEmail, {
+        return React.createElement(TrialAndMentorshipEmail, {
           kind: args.kind,
           recipientName: greet(r),
           recipientRole: isConsultant ? "consultant" : "learner",
@@ -1278,12 +1278,12 @@ export const stageTrialLifecycleEmailOrAbort =
 export const prepareTrialLifecycleEmail =
   defineLifecyclePreparer<TrialLifecycleEmailArgs>(buildTrialLifecycleEmail);
 
-export interface SubscriptionLifecycleEmailArgs {
-  subscriptionId: string;
+export interface MentorshipLifecycleEmailArgs {
+  mentorshipId: string;
   /** The subscriber, its only recipient: the notice is service mail for them. */
   userIds: string[];
   kind: Extract<
-    TrialAndSubscriptionEmailKind,
+    TrialAndMentorshipEmailKind,
     "SUBSCRIPTION_STARTED" | "SUBSCRIPTION_RENEWED"
   >;
   planTitle: string;
@@ -1293,9 +1293,7 @@ export interface SubscriptionLifecycleEmailArgs {
   dashboardUrl: string;
 }
 
-function buildSubscriptionLifecycleEmail(
-  args: SubscriptionLifecycleEmailArgs,
-): {
+function buildMentorshipLifecycleEmail(args: MentorshipLifecycleEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
 } {
@@ -1305,15 +1303,15 @@ function buildSubscriptionLifecycleEmail(
       emailType: args.kind,
       category: "MENTORSHIPS",
       ...serviceSpec(args.userIds),
-      entityRef: `subscription:${args.subscriptionId}`,
+      entityRef: `subscription:${args.mentorshipId}`,
       subject: () =>
-        trialAndSubscriptionSubject({
+        trialAndMentorshipSubject({
           kind: args.kind,
           planTitle: args.planTitle,
           consultantName: args.consultantName,
         }),
       render: (r) =>
-        React.createElement(TrialAndSubscriptionEmail, {
+        React.createElement(TrialAndMentorshipEmail, {
           kind: args.kind,
           recipientName: greet(r),
           planTitle: args.planTitle,
@@ -1328,15 +1326,15 @@ function buildSubscriptionLifecycleEmail(
 }
 
 /** Stages a plan's start or cycle email in a change that must not commit without the subscriber's required copy. */
-export const stageSubscriptionLifecycleEmailOrAbort =
-  defineRequiredLifecycleStager<SubscriptionLifecycleEmailArgs>(
-    buildSubscriptionLifecycleEmail,
+export const stageMentorshipLifecycleEmailOrAbort =
+  defineRequiredLifecycleStager<MentorshipLifecycleEmailArgs>(
+    buildMentorshipLifecycleEmail,
   );
 
 /** Renders a plan's start email before the transaction that stages it. */
-export const prepareSubscriptionLifecycleEmail =
-  defineLifecyclePreparer<SubscriptionLifecycleEmailArgs>(
-    buildSubscriptionLifecycleEmail,
+export const prepareMentorshipLifecycleEmail =
+  defineLifecyclePreparer<MentorshipLifecycleEmailArgs>(
+    buildMentorshipLifecycleEmail,
   );
 
 // ── Shared documents & session recordings ───────────────────────────────────

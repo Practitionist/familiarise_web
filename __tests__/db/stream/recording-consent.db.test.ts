@@ -683,7 +683,7 @@ it("whose yes an extra session of a mentorship would need is read from the mento
   const [host, client] = [await seedHost(), await seedLearner()];
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const { appointmentId } = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     client,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

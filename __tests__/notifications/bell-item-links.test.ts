@@ -120,8 +120,8 @@ describe("the new-request bell", () => {
     expect(orgRequest("Consultation")).toBe(
       `${APP}/dashboard/organization/org-1/requests?type=consultation&focus=cons-1`,
     );
-    expect(orgRequest("Subscription")).toBe(
-      `${APP}/dashboard/organization/org-1/requests?type=subscription&focus=cons-1`,
+    expect(orgRequest("Mentorship")).toBe(
+      `${APP}/dashboard/organization/org-1/requests?type=mentorship&focus=cons-1`,
     );
   });
 });

@@ -289,7 +289,7 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
     const buyer = await seedLearner();
     const startsAt = new Date(Date.now() - 3 * HOUR_MS);
     const plan = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       buyer,
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

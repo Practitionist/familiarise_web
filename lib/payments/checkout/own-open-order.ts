@@ -10,7 +10,7 @@ import {
   ownOpenOrderHolds,
   type OpenOrderTarget,
 } from "@/lib/payments/checkout/order-reuse";
-import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
+import { resolveMentorshipCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 
 const NOTHING_HELD = {
   paymentId: null,
@@ -46,9 +46,9 @@ async function ownOpenOrderTarget(
     });
     if (!plan || !learner) return null;
     try {
-      period = await resolveSubscriptionCheckoutPeriod(tx, {
+      period = await resolveMentorshipCheckoutPeriod(tx, {
         schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
-        renewsSubscriptionId: input.renewsSubscriptionId,
+        renewsMentorshipId: input.renewsMentorshipId,
         learnerProfileId: learner.id,
         plan,
         schedulingTimezone: resolveSchedulingTimezone(

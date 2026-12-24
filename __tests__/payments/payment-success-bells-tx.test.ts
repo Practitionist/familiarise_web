@@ -40,7 +40,7 @@ import { deriveTransactionId } from "@/lib/novu/outbox";
 import {
   loadAppointmentForEmails,
   stagePaymentSuccessBells,
-  subscriptionBoughtKey,
+  mentorshipBoughtKey,
   type PaymentWithUser,
 } from "@/lib/payments/webhooks/staged-emails";
 
@@ -76,7 +76,7 @@ const PAYMENT = {
 } as unknown as PaymentWithUser;
 
 // A mentorship bought at checkout: its placeholder booking has no session yet.
-const SUBSCRIPTION_ROW = {
+const MENTORSHIP_ROW = {
   ...APPOINTMENT_ROW,
   occurrences: [],
   consultation: null,
@@ -187,7 +187,7 @@ describe("stagePaymentSuccessBells", () => {
   });
 
   it("tells only the expert of a captured mentorship, under the key the checkout rails use", async () => {
-    const { tx, upserts } = confirmationTx(SUBSCRIPTION_ROW);
+    const { tx, upserts } = confirmationTx(MENTORSHIP_ROW);
     const appointment = await loadAppointmentForEmails(tx, "appt-1");
     if (!appointment) throw new Error("appointment not loaded");
 
@@ -209,7 +209,7 @@ describe("stagePaymentSuccessBells", () => {
         "appointment-booked",
         ["host-1"],
         {},
-        subscriptionBoughtKey("pay-1"),
+        mentorshipBoughtKey("pay-1"),
       ),
     );
   });

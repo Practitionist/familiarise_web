@@ -90,7 +90,7 @@ describe("lapseApprovedRequest (B-1)", () => {
   it("a won CAS carries the money predicate in the WHERE, then tombstones the open order and releases the holds", async () => {
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     const out = await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "WITHDRAWN_BY_CONSULTANT",
       actorUserId: "u-consultant",

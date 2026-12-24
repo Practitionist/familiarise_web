@@ -18,7 +18,7 @@ function db(counts: Partial<Record<string, number>>) {
   });
   return {
     consultation: count("consultation"),
-    mentorship: count("subscription"),
+    mentorship: count("mentorship"),
     webinar: count("webinar"),
     class: count("class"),
     trial: count("trial"),

@@ -27,7 +27,7 @@ interface ApprovalPayment {
   id: string;
   /** The booking row, when one exists (a trial may not have one yet). */
   appointmentId: string | null;
-  type: "consultation" | "subscription" | "trial";
+  type: "consultation" | "mentorship" | "trial";
   title: string;
   consultantName: string;
   learnerName: string;

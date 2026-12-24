@@ -129,7 +129,7 @@ export const ABOUT_DATA = {
         "Personal sessions with an expert on a subject or skill, tailored to your goals",
     },
     {
-      title: "Subscriptions",
+      title: "Mentorships",
       description:
         "Recurring programs with regular live sessions over a set period",
     },

@@ -62,7 +62,7 @@ function consultationDetail(
   } as unknown as TAppointmentDetail;
 }
 
-function subscriptionDetail(): TAppointmentDetail {
+function mentorshipDetail(): TAppointmentDetail {
   return {
     appointment: {
       id: "appt-sub-1",
@@ -118,9 +118,9 @@ describe("buildRescheduleSubject event context", () => {
   });
 
   it("passes mentorship eventId + eventType and hasReleasedSlots when tentative", () => {
-    const subject = buildRescheduleSubject(subscriptionDetail());
+    const subject = buildRescheduleSubject(mentorshipDetail());
     expect(subject).not.toBeNull();
-    expect(subject!.subject.eventType).toBe("subscription");
+    expect(subject!.subject.eventType).toBe("mentorship");
     expect(subject!.subject.eventId).toBe("clxxxxxxxxxxxxxxxxxxxxxxx");
     expect(subject!.subject.hasReleasedSlots).toBe(true);
   });

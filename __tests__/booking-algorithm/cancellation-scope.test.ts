@@ -82,7 +82,7 @@ function policyRow(
  * A mentorship mid-plan: session 1 delivered, sessions 2 and 3 still owed,
  * the money on the one wrapper they all hang off.
  */
-function subscriptionRow() {
+function mentorshipRow() {
   return {
     id: WRAPPER,
     cancellationPolicy: null,
@@ -148,7 +148,7 @@ describe("bookingAppointmentFilter", () => {
 
 describe("resolveBookingRefundContext", () => {
   it("finds the mentorship's payment on the wrapper", async () => {
-    mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
+    mockAppointmentFindFirst.mockResolvedValue(mentorshipRow());
 
     const ctx = await resolveBookingRefundContext({
       appointmentId: WRAPPER,
@@ -165,7 +165,7 @@ describe("resolveBookingRefundContext", () => {
   });
 
   it("times the tier off the next UNDELIVERED session of the booking", async () => {
-    mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
+    mockAppointmentFindFirst.mockResolvedValue(mentorshipRow());
 
     const ctx = await resolveBookingRefundContext({
       mentorshipId: "sub-1",
@@ -178,7 +178,7 @@ describe("resolveBookingRefundContext", () => {
   });
 
   it("counts what has been delivered and what is still owed", async () => {
-    mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
+    mockAppointmentFindFirst.mockResolvedValue(mentorshipRow());
 
     const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
 
@@ -596,12 +596,12 @@ describe("resolveBookingRefundContext", () => {
     const voidedRow = (
       over: Record<string, unknown> = {},
       siblings: Record<string, unknown>[] = [],
-      subscription: unknown = null,
+      mentorship: unknown = null,
     ) => ({
       id: WRAPPER,
       cancellationPolicy: null,
       payments: [{ id: "pay-1", amount: 100_000, refunds: [], disputes: [] }],
-      mentorship: subscription,
+      mentorship,
       occurrences: [
         {
           id: "occ-void",

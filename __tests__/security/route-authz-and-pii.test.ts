@@ -84,9 +84,9 @@ describe("expert statutory PII is never returned by a bare include", () => {
     "app/api/plans/classes/route.ts",
     "app/api/plans/webinars/route.ts",
     "app/api/plans/consultations/route.ts",
-    "app/api/plans/subscriptions/route.ts",
+    "app/api/plans/mentorships/route.ts",
     "app/api/plans/consultations/[consultationPlanId]/route.ts",
-    "app/api/plans/subscriptions/[subscriptionPlanId]/route.ts",
+    "app/api/plans/mentorships/[mentorshipPlanId]/route.ts",
   ];
 
   it.each(PLAN_READS)("%s GET projects the expert", (rel) => {

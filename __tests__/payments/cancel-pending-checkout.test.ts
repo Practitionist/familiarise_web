@@ -37,7 +37,7 @@ interface SeatRow {
 interface Store {
   payments: Map<string, Row>;
   consultations: Map<string, Row>;
-  subscriptions: Map<string, Row>;
+  mentorships: Map<string, Row>;
   slots: SlotRow[];
   seats: SeatRow[];
 }
@@ -48,7 +48,7 @@ function newStore(): Store {
   return {
     payments: new Map(),
     consultations: new Map(),
-    subscriptions: new Map(),
+    mentorships: new Map(),
     slots: [],
     seats: [],
   };
@@ -180,7 +180,7 @@ function makeTx() {
     mentorship: {
       findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
-          state.subscriptions.get(where.id) ?? null,
+          state.mentorships.get(where.id) ?? null,
       ),
       updateMany: vi.fn(
         async ({
@@ -190,7 +190,7 @@ function makeTx() {
           where: { id: string; status?: { in?: string[] } };
           data: Row;
         }) => {
-          const s = state.subscriptions.get(where.id);
+          const s = state.mentorships.get(where.id);
           if (!s) return { count: 0 };
           const allowed = where.status?.in as string[] | undefined;
           if (allowed && !allowed.includes(s.status as string))
@@ -501,7 +501,7 @@ describe("cancelPendingCheckout — mentorship parent", () => {
       webinarId: null,
       classId: null,
     });
-    state.subscriptions.set("sub-1", {
+    state.mentorships.set("sub-1", {
       id: "sub-1",
       status: "PENDING",
     });
@@ -522,7 +522,7 @@ describe("cancelPendingCheckout — mentorship parent", () => {
 
     expect(result).toEqual({ ok: true, slotsReleased: 1 });
     expect(state.payments.get("pay-s")?.paymentStatus).toBe("EXPIRED");
-    const sub = state.subscriptions.get("sub-1");
+    const sub = state.mentorships.get("sub-1");
     expect(sub?.status).toBe("CANCELLED");
     expect(sub?.cancellationNotes).toBe("Cancelled by user during checkout");
     expect(sub?.cancelledAt).toBeInstanceOf(Date);
@@ -542,7 +542,7 @@ describe("cancelPendingCheckout — mentorship parent", () => {
       webinarId: null,
       classId: null,
     });
-    state.subscriptions.set("sub-2", { id: "sub-2", status: "SCHEDULED" });
+    state.mentorships.set("sub-2", { id: "sub-2", status: "SCHEDULED" });
 
     await expect(
       cancelPendingCheckout({ paymentId: "pay-s2", userId: "user-1" }),

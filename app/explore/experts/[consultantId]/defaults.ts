@@ -1,5 +1,5 @@
 export interface PricingOption {
-  /** Backing plan id from ConsultationPlan / SubscriptionPlan. Required so
+  /** Backing plan id from ConsultationPlan / MentorshipPlan. Required so
    *  tabs are uniquely keyed and booking handlers can route to the exact plan
    *  the user selected, even when multiple plans share the same duration. */
   id: string;

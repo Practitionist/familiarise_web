@@ -150,7 +150,7 @@ export function earliestSelectedSlot(
 
 export interface UseEventSlotAllocationOptions {
   /** Event type - determines validation rules and constraints */
-  eventType: "subscription" | "class" | "webinar" | "consultation";
+  eventType: "mentorship" | "class" | "webinar" | "consultation";
 
   /** Unique identifier for the event */
   eventId: string;
@@ -810,7 +810,7 @@ export function useEventSlotAllocation(
 
       // Mentorship: the plan's total. The rolling cycle (not a calendar
       // week) is the only weekly cap; the grid paints it as "Limit reached".
-      if (eventType === "subscription") {
+      if (eventType === "mentorship") {
         const slotsPerCall = slotLimits.slotsPerSession;
         const targetDayKey = sessionDayOf(newSelection, slot);
 
@@ -927,7 +927,7 @@ export function useEventSlotAllocation(
       }
 
       // Mentorship: per-day consecutiveness and progress feedback
-      if (eventType === "subscription" && options.sessionDurationInHours) {
+      if (eventType === "mentorship" && options.sessionDurationInHours) {
         const slotsPerCall = slotLimits.slotsPerSession;
 
         const targetDayKey = sessionDayOf(newSelection, slot);

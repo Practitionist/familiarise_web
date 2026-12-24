@@ -19,7 +19,7 @@ const keyOf = (call: number): string =>
 function renderDoor() {
   render(
     <MobileAutoSchedule
-      eventType="subscription"
+      eventType="mentorship"
       eventId="sub-1"
       consultantId="cp-1"
       zone="Asia/Kolkata"

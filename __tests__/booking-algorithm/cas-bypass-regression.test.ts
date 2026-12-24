@@ -126,7 +126,7 @@ describe("moderation and the two sweeps write status through the helpers", () =>
       "transitionWebinarEvent(",
       "transitionClassEvent(",
       "transitionConsultationRequest(",
-      "transitionSubscriptionRequest(",
+      "transitionMentorshipRequest(",
     ]) {
       expect(src).toContain(helper);
     }

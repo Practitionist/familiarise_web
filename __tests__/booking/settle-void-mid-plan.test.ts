@@ -48,20 +48,20 @@ vi.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...a),
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...a),
 }));
-const transitionSubscriptionRequest = vi.hoisted(() =>
+const transitionMentorshipRequest = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => {}),
 );
 vi.mock("../../lib/booking/transitions", async () => ({
   ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
     "../../lib/booking/transitions",
   )),
-  transitionSubscriptionRequest: (...a: unknown[]) =>
-    transitionSubscriptionRequest(...a),
+  transitionMentorshipRequest: (...a: unknown[]) =>
+    transitionMentorshipRequest(...a),
 }));
 const stampTranchesOnCancel = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => 0),
 );
-vi.mock("../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
 const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
@@ -201,7 +201,7 @@ const occurrenceUpdateMany = vi.hoisted(() =>
     };
   }),
 );
-const subscriptionUpdateMany = vi.hoisted(() =>
+const mentorshipUpdateMany = vi.hoisted(() =>
   vi.fn(async function (..._a: unknown[]) {
     return {
       count: 1,
@@ -225,7 +225,7 @@ vi.mock("../../lib/prisma", () => {
       // a mentorship comes back only when the WHERE names mentorships.
       findMany: async ({ where }: { where: Record<string, unknown> }) => {
         if ("appointmentId" in where) return state.rows;
-        return JSON.stringify(where).includes('"subscription"') &&
+        return JSON.stringify(where).includes('"mentorship"') &&
           state.plan.schedulingPeriodEndsAt < NOW
           ? [VOID_SESSION()]
           : [];
@@ -262,7 +262,7 @@ vi.mock("../../lib/prisma", () => {
             : found,
         );
       },
-      updateMany: (...a: unknown[]) => subscriptionUpdateMany(...a),
+      updateMany: (...a: unknown[]) => mentorshipUpdateMany(...a),
     },
     rescheduleRequest: { findFirst: async () => null },
     // An approved session-count remedy with no live refund holds the plan.
@@ -335,7 +335,7 @@ it("a mid-plan void with nothing scheduled is not paid back while the plan runs"
   expect(refundBookingPayment).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
   expect(driveRefundOwed).not.toHaveBeenCalled();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
 });
 
 it("a plan past its end waits while its payment is under a dispute: nothing is completed or stamped", async () => {
@@ -351,7 +351,7 @@ it("a plan past its end waits while its payment is under a dispute: nothing is c
   expect(guard.bookingIsFrozen).toHaveBeenCalledWith(expect.anything(), {
     appointmentId: expect.any(String),
   });
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stageBell).not.toHaveBeenCalled();
 });
 
@@ -366,7 +366,7 @@ it("at plan end, every undelivered session settles pro rata through one plan-end
     reason: "PLAN_ENDED_UNUSED_SESSIONS",
   };
   // The CAS carries the status and plan end the commit re-read.
-  expect(transitionSubscriptionRequest).toHaveBeenCalledWith(
+  expect(transitionMentorshipRequest).toHaveBeenCalledWith(
     expect.anything(),
     expect.objectContaining({
       where: { id: "sub-1", planEndsAt: new Date("2026-05-15T06:00:00Z") },
@@ -422,23 +422,23 @@ it("derives the end of a plan with no stored end from its start", async () => {
     },
   });
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).toHaveBeenCalled();
+  expect(transitionMentorshipRequest).toHaveBeenCalled();
 });
 
 it("waits while a session is undecided, writing nothing to the plan", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.undecided = 1;
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
-  expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+  expect(mentorshipUpdateMany).not.toHaveBeenCalled();
 });
 
 it("waits while an approved session-count remedy's refund is not live", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.unsentRemedy = { id: "rec-1" };
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
@@ -446,13 +446,13 @@ it("re-reads the plan under the lock: an extension that landed first wins", asyn
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.reread = plan({ planEndsAt: new Date("2026-05-22T06:00:00Z") });
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).not.toHaveBeenCalled();
+  expect(transitionMentorshipRequest).not.toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
 it("a lease lost while the plan-end commit runs starts no refund: the marker stays owed for the retry sweep", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
-  transitionSubscriptionRequest.mockImplementationOnce(async () => {
+  transitionMentorshipRequest.mockImplementationOnce(async () => {
     mockLease.controller.abort();
   });
 
@@ -503,7 +503,7 @@ it("a fully delivered plan completes with nothing owed", async () => {
   state.plan = plan({ planEndsAt: new Date("2026-05-15T06:00:00Z") });
   state.rows = delivered(12);
   await settleCancelledSessions();
-  expect(transitionSubscriptionRequest).toHaveBeenCalled();
+  expect(transitionMentorshipRequest).toHaveBeenCalled();
   expect(stampRefundOwed).not.toHaveBeenCalled();
 });
 
@@ -538,7 +538,7 @@ describe("a plan paid wholly in referral credit", () => {
         }),
       }),
     );
-    expect(transitionSubscriptionRequest).toHaveBeenCalled();
+    expect(transitionMentorshipRequest).toHaveBeenCalled();
   });
 
   it("a plan paid by a 100% discount has no credit to return: no review, tranches held", async () => {
@@ -550,7 +550,7 @@ describe("a plan paid wholly in referral credit", () => {
       paymentId: "pay-1",
       now: NOW,
     });
-    expect(transitionSubscriptionRequest).toHaveBeenCalled();
+    expect(transitionMentorshipRequest).toHaveBeenCalled();
   });
 });
 
@@ -563,7 +563,7 @@ describe("the plan-end pass resumes where the last run stopped", () => {
     }),
   );
   const settled = () =>
-    transitionSubscriptionRequest.mock.calls.map(
+    transitionMentorshipRequest.mock.calls.map(
       (c) => (c[1] as { where: { id: string } }).where.id,
     );
   const tick = async () => {

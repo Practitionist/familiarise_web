@@ -70,8 +70,8 @@ import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
   redateTranchesAfterVoid,
-  settleSubscriptionCycle,
-} from "@/lib/booking/subscription-cycle";
+  settleMentorshipCycle,
+} from "@/lib/booking/mentorship-cycle";
 import {
   claimNoShowTx,
   NoShowDuringOutageError,
@@ -385,7 +385,7 @@ async function relabel(
 /** The ruling's cycle settle; a required email that does not render refuses the ruling with nothing written. */
 async function settleRuledCycle(tx: Tx, appointmentId: string, now: Date) {
   try {
-    return await settleSubscriptionCycle(tx, { appointmentId, now });
+    return await settleMentorshipCycle(tx, { appointmentId, now });
   } catch (error) {
     if (!(error instanceof RequiredEmailRenderError)) throw error;
     throw new OpsRefusal(

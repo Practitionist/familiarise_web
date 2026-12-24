@@ -214,7 +214,7 @@ export function ExpertProfileClient({
     [consultantDetails, session?.user?.id, router, toast],
   );
 
-  const handleSubscriptionBooking = useCallback(
+  const handleMentorshipBooking = useCallback(
     async (
       option: {
         id: string;
@@ -251,7 +251,7 @@ export function ExpertProfileClient({
         schedulingPeriodStartsAt,
         schedulingPeriodEndsAt,
       });
-      const checkoutUrl = `/checkout/plans/subscription/${activePlan.id}?${params.toString()}`;
+      const checkoutUrl = `/checkout/plans/mentorship/${activePlan.id}?${params.toString()}`;
       // #booking-journey — same explicit guest handoff as consultations: the
       // checkout URL (plan + scheduling period) becomes the auth callback so
       // the purchase resumes untouched after sign-in/sign-up/onboarding.
@@ -358,7 +358,7 @@ export function ExpertProfileClient({
               userDetails={userDetails}
               consultantDetails={consultantDetails}
               handleConsultationBooking={handleConsultationBooking}
-              handleSubscriptionBooking={handleSubscriptionBooking}
+              handleMentorshipBooking={handleMentorshipBooking}
               displayZone={displayZone}
               learnerUserId={learnerUserId}
               bypassRef={bypassCacheOnce}

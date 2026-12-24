@@ -140,7 +140,7 @@ vi.mock("../../../lib/booking/transitions", () => ({
   transitionClassEvent: vi.fn(),
   transitionConsultationRequest: vi.fn(async () => 1),
   transitionOccurrenceCompletion: vi.fn(async () => 1),
-  transitionSubscriptionRequest: vi.fn(),
+  transitionMentorshipRequest: vi.fn(),
   transitionWebinarEvent: vi.fn(),
 }));
 vi.mock("../../../lib/booking/backup-interest", () => ({
@@ -207,7 +207,7 @@ vi.mock("../../../lib/payments/dispute-guard", () => ({
   __esModule: true,
   hasActiveDisputeForAppointment: async () => false,
 }));
-vi.mock("../../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../../lib/booking/mentorship-cycle", () => ({
   __esModule: true,
   stampTranchesOnCancel: async () => undefined,
 }));

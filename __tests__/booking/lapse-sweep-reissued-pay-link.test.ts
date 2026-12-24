@@ -85,7 +85,7 @@ describe("the pay-link sweep's lapse CAS", () => {
   it("a mentorship keeps its OR money predicate and adds the live-order clause", async () => {
     const tx = fakeTx();
     await lapseApprovedRequest(tx as unknown as Tx, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "m-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,

@@ -38,14 +38,9 @@ export interface OrgPlanOption {
   planType: MaterialPlanType;
 }
 
-/** The lowercase plan-kind label: "mentorship" is the MENTORSHIP plan type. */
-function planKindLabel(planType: MaterialPlanType): string {
-  return planType === "MENTORSHIP" ? "subscription" : planType.toLowerCase();
-}
-
 const PlanKindSchema = z.enum([
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
 ]);
@@ -126,7 +121,7 @@ export function MaterialsPanel({
   const list = useListParams({ filterKeys: ["planId"] as const });
   const selected = plans.find((p) => p.id === list.filters.planId) ?? null;
   const kind = selected
-    ? PlanKindSchema.safeParse(planKindLabel(selected.planType))
+    ? PlanKindSchema.safeParse(selected.planType.toLowerCase())
     : null;
 
   return (

@@ -268,7 +268,7 @@ describe("OrgActorDetail", () => {
     },
     canCancel: true,
     canReschedule: true,
-    isSubscription: false,
+    isMentorship: false,
   };
 
   it("offers the org's Reschedule and Cancel to an org operator", () => {

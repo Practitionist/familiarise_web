@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
               ...(planType === "all" || planType === "consultation"
                 ? { consultationPlans: true }
                 : {}),
-              ...(planType === "all" || planType === "subscription"
+              ...(planType === "all" || planType === "mentorship"
                 ? { mentorshipPlans: true }
                 : {}),
             },
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
             programCount = count.webinarPlans ?? 0;
           } else if (planType === "consultation") {
             programCount = count.consultationPlans ?? 0;
-          } else if (planType === "subscription") {
+          } else if (planType === "mentorship") {
             programCount = count.mentorshipPlans ?? 0;
           } else {
             programCount =

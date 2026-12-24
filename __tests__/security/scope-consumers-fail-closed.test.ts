@@ -87,7 +87,7 @@ describe("every scoped list helper fails closed", () => {
 describe("every self-scoped consumer treats orgMember as an org filter", () => {
   const CONSUMERS = [
     "app/api/bookings/classes/route.ts",
-    "app/api/bookings/subscriptions/route.ts",
+    "app/api/bookings/mentorships/route.ts",
     "app/api/bookings/webinars/route.ts",
     "app/api/dashboard/consultant/[consultantId]/planner/route.ts",
     // #1770 — the payments route delegates to this read; the org question is

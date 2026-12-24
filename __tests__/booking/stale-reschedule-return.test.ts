@@ -128,7 +128,7 @@ vi.mock("../../lib/booking/expiry-notices", () => ({
   notifyLearnerRequestExpired: vi.fn(),
 }));
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi
+  notifyUnscheduledMentorshipNudge: vi
     .fn()
     .mockResolvedValue({ success: true }),
 }));
@@ -137,7 +137,7 @@ vi.mock("../../lib/novu/outbox", () => ({
 }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: vi
+  stageUnscheduledMentorshipNudgeEmail: vi
     .fn()
     .mockResolvedValue({ staged: [], renderFailures: 0 }),
 }));

@@ -22,7 +22,7 @@ export interface RecordingData {
   streamUrlExpiresAt: string | null;
   transferredAt: string | null;
   planType:
-    "webinar" | "class" | "consultation" | "subscription" | "trial" | null;
+    "webinar" | "class" | "consultation" | "mentorship" | "trial" | null;
   planId: string | null;
   planTitle: string | null;
   appointmentId?: string | null;

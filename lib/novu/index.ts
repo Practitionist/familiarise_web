@@ -49,10 +49,10 @@ export {
   notifyTrialCompleted,
   notifyTrialCancelled,
   // Mentorships
-  notifySubscriptionStarted,
-  notifySubscriptionRenewed,
+  notifyMentorshipStarted,
+  notifyMentorshipRenewed,
   // Expert
-  notifyUnscheduledSubscriptionNudge,
+  notifyUnscheduledMentorshipNudge,
   notifyVerificationStatusChanged,
   notifyPayoutProcessed,
   notifyPayoutFailed,

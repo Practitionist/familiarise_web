@@ -42,7 +42,7 @@ const withPlan = (kind: string, plan: OwnedPlan): AppointmentWithOwnership => {
   }
 };
 
-const KINDS = ["webinar", "class", "consultation", "subscription"] as const;
+const KINDS = ["webinar", "class", "consultation", "mentorship"] as const;
 
 describe("recording capability covers every appointment kind", () => {
   it.each(KINDS)("%s: the owning expert is the owner", (kind) => {

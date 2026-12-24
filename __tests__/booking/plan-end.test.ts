@@ -10,9 +10,9 @@
 import { describe, expect, it } from "vitest";
 import {
   planEndOf,
-  subscriptionEntitlement,
-  subscriptionIsOver,
-  subscriptionPlanEnd,
+  mentorshipEntitlement,
+  mentorshipIsOver,
+  mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
 import { resolvePlanStart } from "@/lib/payments/checkout/renewal";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
@@ -70,7 +70,7 @@ describe("planEndOf", () => {
   });
 });
 
-describe("subscriptionPlanEnd / subscriptionIsOver", () => {
+describe("mentorshipPlanEnd / mentorshipIsOver", () => {
   const base = {
     schedulingPeriodStartsAt: new Date("2026-03-15T04:30:00Z"),
     schedulingTimezone: KOLKATA,
@@ -79,25 +79,19 @@ describe("subscriptionPlanEnd / subscriptionIsOver", () => {
 
   it("reads the stored end when present", () => {
     const stored = new Date("2026-06-01T00:00:00Z");
-    expect(subscriptionPlanEnd({ ...base, planEndsAt: stored })).toEqual(
-      stored,
-    );
+    expect(mentorshipPlanEnd({ ...base, planEndsAt: stored })).toEqual(stored);
   });
 
   it("derives the end from the start when none is stored", () => {
-    expect(
-      subscriptionPlanEnd({ ...base, planEndsAt: null }).toISOString(),
-    ).toBe("2026-05-15T04:30:00.000Z");
+    expect(mentorshipPlanEnd({ ...base, planEndsAt: null }).toISOString()).toBe(
+      "2026-05-15T04:30:00.000Z",
+    );
   });
 
   it("is over exactly at the (exclusive) end", () => {
     const sub = { ...base, planEndsAt: null };
-    expect(subscriptionIsOver(sub, new Date("2026-05-15T04:29:59Z"))).toBe(
-      false,
-    );
-    expect(subscriptionIsOver(sub, new Date("2026-05-15T04:30:00Z"))).toBe(
-      true,
-    );
+    expect(mentorshipIsOver(sub, new Date("2026-05-15T04:29:59Z"))).toBe(false);
+    expect(mentorshipIsOver(sub, new Date("2026-05-15T04:30:00Z"))).toBe(true);
   });
 });
 
@@ -111,7 +105,7 @@ describe("the cycle window stops at the plan end", () => {
 
   it("clamps the last cycle to the plan end", () => {
     const planEndsAt = new Date("2026-04-03T06:00:00Z");
-    const e = subscriptionEntitlement({
+    const e = mentorshipEntitlement({
       ...plan,
       occurrences: [],
       schedulingPeriodStartsAt: new Date("2026-03-03T06:00:00Z"),
@@ -125,7 +119,7 @@ describe("the cycle window stops at the plan end", () => {
   });
 
   it("offers nothing once the plan has ended, though sessions remain", () => {
-    const e = subscriptionEntitlement({
+    const e = mentorshipEntitlement({
       ...plan,
       occurrences: [],
       schedulingPeriodStartsAt: new Date("2026-03-03T06:00:00Z"),

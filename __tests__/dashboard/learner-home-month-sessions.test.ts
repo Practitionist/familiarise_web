@@ -53,7 +53,7 @@ function webinar(id: string, payment: Pay[]) {
 
 function count(webinars: TLearnerEventsResponse["webinars"]): number {
   const events = processAllEvents(
-    { consultations: [], subscriptions: [], webinars, classes: [], trials: [] },
+    { consultations: [], mentorships: [], webinars, classes: [], trials: [] },
     NOW,
   );
   return sessionsThisMonth(events, ZONE, NOW);

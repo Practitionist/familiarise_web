@@ -83,7 +83,7 @@ function withQuery(ui: React.ReactElement) {
 
 it("Mentorships opens the booking on Appointments, never the missing /bookings page", async () => {
   serve(() => ({
-    subscriptions: [
+    mentorships: [
       {
         id: "pay-1",
         paymentId: "pay-1",

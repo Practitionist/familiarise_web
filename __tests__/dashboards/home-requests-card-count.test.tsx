@@ -84,7 +84,7 @@ import {
   NOW,
   awaitingConsultation,
   movingConsultation,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
   serveInboxFixture,
 } from "../fixtures/requests-inbox";
@@ -94,10 +94,10 @@ const db = prisma as unknown as Record<string, Record<string, Mock>>;
 
 type Rows = Parameters<typeof serve>[0];
 
-function serveRows(consultations: Rows, subscriptions: Rows) {
+function serveRows(consultations: Rows, mentorships: Rows) {
   const models = {
     consultation: serve(consultations),
-    mentorship: serve(subscriptions),
+    mentorship: serve(mentorships),
     trial: serve([]),
   };
   for (const [model, rows] of Object.entries(models)) {
@@ -130,7 +130,7 @@ function serveRoute(body?: unknown) {
 }
 
 beforeEach(() => {
-  serveRows([], [paidUnallocatedSubscription]);
+  serveRows([], [paidUnallocatedMentorship]);
   db.orgMembership.findMany.mockResolvedValue([]);
   db.expertProfile = {
     findUnique: vi.fn(async function () {
@@ -197,7 +197,7 @@ it("lists the paid plan the Home count includes", async () => {
 
 describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
   beforeEach(() =>
-    serveRows([awaitingConsultation], [paidUnallocatedSubscription]),
+    serveRows([awaitingConsultation], [paidUnallocatedMentorship]),
   );
 
   it("is counted once, and Home lists only the plan", async () => {
@@ -209,8 +209,8 @@ describe("a pay link waiting on its buyer beside an unplaced paid plan", () => {
 
   it("opens Mentorships, the tab holding the counted row", async () => {
     const { landingType, seededTabs } = await openRequests();
-    expect(landingType).toBe("subscription");
-    expect(seededTabs).toEqual(["subscription"]);
+    expect(landingType).toBe("mentorship");
+    expect(seededTabs).toEqual(["mentorship"]);
   });
 
   it("still opens a tab the link names", async () => {
@@ -241,35 +241,35 @@ describe("the tab a Requests link without `type` opens", () => {
     expect((await openRequests()).landingType).toBe("consultation");
     expect(
       landingInboxType(
-        { consultation: 0, subscription: 0 },
+        { consultation: 0, mentorship: 0 },
         (await readTab("consultation")).meta.counts,
       ),
     ).toBe("consultation");
     expect(
       landingInboxType(
-        { consultation: 0, subscription: 0 },
-        { consultation: 0, subscription: 0, trial: 3 },
+        { consultation: 0, mentorship: 0 },
+        { consultation: 0, mentorship: 0, trial: 3 },
       ),
     ).toBe("trial");
-    expect(landingInboxType({ consultation: 1, subscription: 2 })).toBe(
+    expect(landingInboxType({ consultation: 1, mentorship: 2 })).toBe(
       "consultation",
     );
   });
 
   it("keeps its filter after a reload once the counts change", () => {
     // Bare /requests landed on Mentorships; the expert picks "Next cycle".
-    const written = nextInboxSearch("", { chip: "next-cycle" }, "subscription");
+    const written = nextInboxSearch("", { chip: "next-cycle" }, "mentorship");
     // A consultation arrives, so a bare link would now land on Consultations.
     const reloaded = readInboxParams(
       (key) => new URLSearchParams(written).get(key),
-      landingInboxType({ consultation: 1, subscription: 1 }),
+      landingInboxType({ consultation: 1, mentorship: 1 }),
     );
     expect([reloaded.type, reloaded.chip]).toEqual([
-      "subscription",
+      "mentorship",
       "next-cycle",
     ]);
     // A tab the URL already names is left alone.
-    expect(nextInboxSearch("type=trial", { sort: "new" }, "subscription")).toBe(
+    expect(nextInboxSearch("type=trial", { sort: "new" }, "mentorship")).toBe(
       "type=trial&sort=new",
     );
   });
@@ -278,14 +278,14 @@ describe("the tab a Requests link without `type` opens", () => {
 describe("an inbox body the renderers cannot draw", () => {
   // Valid metadata around a row cut short.
   const truncated = async () => {
-    const { meta } = await readTab("subscription");
+    const { meta } = await readTab("mentorship");
     return { rows: [{ id: "r-1", kind: "consultation" }], meta };
   };
 
   it("is refused while every real row kind parses", async () => {
     const kinds = new Set<string>();
     const collect = async () => {
-      for (const type of ["consultation", "subscription", "trial"] as const) {
+      for (const type of ["consultation", "mentorship", "trial"] as const) {
         const { rows } = parseRequestsInboxPayload(await readTab(type));
         for (const row of rows) kinds.add(row.kind);
       }
@@ -295,8 +295,8 @@ describe("an inbox body the renderers cannot draw", () => {
     await collect();
     expect([...kinds].sort()).toEqual([
       "consultation",
+      "mentorship",
       "next-cycle",
-      "subscription",
       "trial",
     ]);
     const body = await truncated();

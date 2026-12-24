@@ -25,7 +25,7 @@ import {
 import { CONSULTANT_PII_FIELDS } from "../../lib/data/consultant-public";
 
 const mockConsultationFind = vi.hoisted(() => vi.fn());
-const mockSubscriptionFind = vi.hoisted(() => vi.fn());
+const mockMentorshipFind = vi.hoisted(() => vi.fn());
 const mockWebinarFind = vi.hoisted(() => vi.fn());
 const mockClassFind = vi.hoisted(() => vi.fn());
 
@@ -36,7 +36,7 @@ vi.mock("../../lib/prisma", () => ({
       findUniqueOrThrow: (...a: unknown[]) => mockConsultationFind(...a),
     },
     mentorship: {
-      findUniqueOrThrow: (...a: unknown[]) => mockSubscriptionFind(...a),
+      findUniqueOrThrow: (...a: unknown[]) => mockMentorshipFind(...a),
     },
     webinar: {
       findUniqueOrThrow: (...a: unknown[]) => mockWebinarFind(...a),
@@ -107,19 +107,16 @@ describe("booking expert projection (behavioural)", () => {
   });
 
   it("mentorship detail GET uses HOST_PROFILE_SELECT", async () => {
-    mockSubscriptionFind.mockResolvedValue({
+    mockMentorshipFind.mockResolvedValue({
       mentorshipPlan: { expertProfile: { id: "cp" } },
     });
     const { GET } =
-      await import("../../app/api/bookings/subscriptions/[subscriptionId]/route");
+      await import("../../app/api/bookings/mentorships/[mentorshipId]/route");
     const res = await GET(new NextRequest("http://x/"), {
-      params: Promise.resolve({ subscriptionId: ID }),
+      params: Promise.resolve({ mentorshipId: ID }),
     });
     expect(res.status).toBe(200);
-    expectProjection(
-      mockSubscriptionFind.mock.calls[0][0],
-      HOST_PROFILE_SELECT,
-    );
+    expectProjection(mockMentorshipFind.mock.calls[0][0], HOST_PROFILE_SELECT);
   });
 
   it("webinar detail GET uses PROFILE_WITH_USER_SELECT", async () => {
@@ -155,13 +152,13 @@ describe("booking expert projection (source)", () => {
       "PARTY_PROFILE_SELECT",
     ],
     [
-      "app/api/bookings/subscriptions/[subscriptionId]/route.ts",
+      "app/api/bookings/mentorships/[mentorshipId]/route.ts",
       "PARTY_PROFILE_SELECT",
     ],
     ["app/api/bookings/consultations/route.ts", "PROFILE_WITH_USER_SELECT"],
     ["app/api/bookings/consultations/route.ts", "PARTY_PROFILE_SELECT"],
-    ["app/api/bookings/subscriptions/route.ts", "PROFILE_WITH_USER_SELECT"],
-    ["app/api/bookings/subscriptions/route.ts", "PARTY_PROFILE_SELECT"],
+    ["app/api/bookings/mentorships/route.ts", "PROFILE_WITH_USER_SELECT"],
+    ["app/api/bookings/mentorships/route.ts", "PARTY_PROFILE_SELECT"],
     ["app/api/bookings/classes/[classId]/route.ts", "PROFILE_WITH_USER_SELECT"],
     [
       "app/api/bookings/webinars/[webinarId]/route.ts",

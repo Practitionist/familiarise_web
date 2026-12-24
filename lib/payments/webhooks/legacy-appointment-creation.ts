@@ -37,7 +37,7 @@ export interface ConsultationData {
   agreedPricePaise: number;
 }
 
-export interface SubscriptionData {
+export interface MentorshipData {
   planId: string;
   startsAt?: string;
   endsAt?: string;
@@ -138,7 +138,7 @@ export async function createAppointmentFromWebhook(
           timestamp: new Date().toISOString(),
         }),
       );
-      appointment = await createSubscription(tx, {
+      appointment = await createMentorship(tx, {
         planId,
         startsAt,
         endsAt,
@@ -264,7 +264,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
   return appointment;
 }
 
-async function createSubscription(tx: Tx, data: SubscriptionData) {
+async function createMentorship(tx: Tx, data: MentorshipData) {
   const plan = await tx.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
@@ -284,7 +284,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
     schedulingTimezone,
   );
 
-  const subscription = await tx.mentorship.create({
+  const mentorship = await tx.mentorship.create({
     data: {
       mentorshipPlanId: data.planId,
       status: AppointmentStatus.PENDING,
@@ -301,7 +301,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
   const wrapper = await tx.appointment.create({
     data: {
       appointmentType: AppointmentsType.MENTORSHIP,
-      mentorshipId: subscription.id,
+      mentorshipId: mentorship.id,
     },
     include: {
       occurrences: true,
@@ -311,8 +311,8 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
   await appendCreationHistory(
     tx,
     "MENTORSHIP",
-    subscription.id,
-    subscription.status,
+    mentorship.id,
+    mentorship.status,
     {
       appointmentId: wrapper.id,
     },

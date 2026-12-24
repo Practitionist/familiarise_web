@@ -92,7 +92,7 @@ export const NO_LEARNER_ENTITLED = {
   consultation: {
     consultations: { none: paidRequestWhere() },
   } satisfies Prisma.ConsultationPlanWhereInput,
-  subscription: {
+  mentorship: {
     mentorships: { none: paidRequestWhere() },
     trials: { none: heldTrialWhere() },
   } satisfies Prisma.MentorshipPlanWhereInput,

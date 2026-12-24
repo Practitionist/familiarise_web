@@ -20,7 +20,7 @@ import { CatalogClient } from "./CatalogClient";
  * Programs is sponsor-side — the entitlement that funds bookings of anybody's
  * plans. No toggle sensibly spans them.
  *
- * Only Webinar and Class appear here. `ConsultationPlan` and `SubscriptionPlan`
+ * Only Webinar and Class appear here. `ConsultationPlan` and `MentorshipPlan`
  * require a `consultantProfileId` in the schema, so an org can never solely own
  * one — those stay on the expert's own Sell pages with the org as a tag.
  */
@@ -123,7 +123,7 @@ function readExperts(orgId: string) {
 async function readOrgPlans(orgId: string) {
   const where = { organizationId: orgId };
   const select = { id: true, title: true } as const;
-  const [consultations, subscriptions, webinars, classes] = await Promise.all([
+  const [consultations, mentorships, webinars, classes] = await Promise.all([
     prisma.consultationPlan.findMany({ where, select, take: 100 }),
     prisma.mentorshipPlan.findMany({ where, select, take: 100 }),
     prisma.webinarPlan.findMany({ where, select, take: 100 }),
@@ -131,7 +131,7 @@ async function readOrgPlans(orgId: string) {
   ]);
   return [
     ...consultations.map((p) => ({ ...p, planType: "CONSULTATION" as const })),
-    ...subscriptions.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
+    ...mentorships.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
     ...webinars.map((p) => ({ ...p, planType: "WEBINAR" as const })),
     ...classes.map((p) => ({ ...p, planType: "CLASS" as const })),
   ];

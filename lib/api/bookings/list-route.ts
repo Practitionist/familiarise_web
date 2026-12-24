@@ -12,7 +12,7 @@ export function pageMeta(total: number, page: number, limit: number) {
 /** The 500 a booking list route's catch answers: one Sentry capture, a log line, and a sentence naming the list. */
 export function bookingListFailure(
   error: unknown,
-  noun: "consultations" | "subscriptions",
+  noun: "consultations" | "mentorships",
 ) {
   Sentry.captureException(
     error instanceof Error ? error : new Error(String(error)),

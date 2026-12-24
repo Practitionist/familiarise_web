@@ -39,7 +39,7 @@ function open(answer: unknown, props: Props = {}) {
         onCancel={vi.fn()}
         title="Spoken Hindi"
         consultant="Priya"
-        appointmentType="Subscription"
+        appointmentType="Mentorship"
         appointmentId="apt-1"
         {...props}
       />

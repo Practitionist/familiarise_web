@@ -54,12 +54,12 @@ import {
   SLOT_RESCHEDULABLE_FROM,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
 } from "./transitions";
 
 export type AbandonKind =
-  "consultation" | "subscription" | "trial" | "webinar" | "class";
+  "consultation" | "mentorship" | "trial" | "webinar" | "class";
 
 export type AbandonResult =
   | {
@@ -148,7 +148,7 @@ async function abandonRequest(
         data,
       });
     } else {
-      await transitionSubscriptionRequest(tx, {
+      await transitionMentorshipRequest(tx, {
         ...audit,
         where: { id: target.requestId, ...NO_CAPTURED_WRAPPER },
         to: "CANCELLED",
@@ -333,7 +333,7 @@ async function resolveTarget(
   }
   if (appt.mentorship) {
     return appt.mentorship.requestedBy.userId === userId
-      ? { ...base, kind: "subscription", requestId: appt.mentorship.id }
+      ? { ...base, kind: "mentorship", requestId: appt.mentorship.id }
       : null;
   }
   if (appt.trial) {

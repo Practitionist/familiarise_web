@@ -19,7 +19,7 @@ import { AllocationService } from "./allocationService";
  */
 
 export interface AllocationOptions {
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   eventId: string;
   durationInMonths?: number;
   sessionsPerWeek?: number;
@@ -178,10 +178,7 @@ export class AllocationAlgorithms {
       }
 
       // BUSINESS RULE: Subscription/Class distribution validation
-      if (
-        options.eventType === "subscription" ||
-        options.eventType === "class"
-      ) {
+      if (options.eventType === "mentorship" || options.eventType === "class") {
         if (!options.sessionsPerWeek) {
           return {
             success: false,

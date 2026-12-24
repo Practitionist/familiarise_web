@@ -24,7 +24,7 @@ export type AllocationMode = "auto" | "manual" | "requested";
 /**
  * Event types that can be allocated
  */
-export type EventType = "consultation" | "subscription" | "webinar" | "class";
+export type EventType = "consultation" | "mentorship" | "webinar" | "class";
 
 /**
  * Event types that are recurring (have multiple sessions over time).
@@ -32,7 +32,7 @@ export type EventType = "consultation" | "subscription" | "webinar" | "class";
  */
 export const RECURRING_EVENT_TYPES: ReadonlyArray<EventType> = [
   "class",
-  "subscription",
+  "mentorship",
 ] as const;
 
 /** Type-safe check for whether an event type is recurring */
@@ -189,7 +189,7 @@ export interface ConflictDetail {
   /** Seconds-precision UTC ISO of the proposed slot, as the routes report it. */
   slot: string;
   appointmentId: string;
-  type: "Consultation" | "Subscription" | "Webinar" | "Class" | "Booking";
+  type: "Consultation" | "Mentorship" | "Webinar" | "Class" | "Booking";
   /** On the expert's own calendar; otherwise the learner is the busy party. */
   onConsultantCalendar: boolean;
 }
@@ -245,7 +245,7 @@ export type AllocationErrorCode =
   | "SLOT_SHORTAGE" // not enough free slots in the window — 400
   | "COLLABORATOR_UNAVAILABLE" // AE-2 (#784) — a co-host is already committed — 409
   | "COHOST_OUTSIDE_HOURS" // a time a co-host has not published — 409
-  | "SUBSCRIPTION_UNPAID" // #1775 C-1 — a plan with no settled payment is never approved — 409
+  | "MENTORSHIP_UNPAID" // a plan with no settled payment is never approved — 409
   | "CHECKOUT_IN_PROGRESS" // the buyer's own direct checkout is still being paid — 409
   | "TOO_CLOSE_TO_START" // an unpaid approval whose first session starts too soon to pay — 409
   | "EXPERT_NOT_VERIFIED" // an unpaid request for an expert who is not verified is never approved — 409

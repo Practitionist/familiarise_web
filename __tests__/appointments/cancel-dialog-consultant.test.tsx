@@ -18,7 +18,7 @@ const QUOTE = {
   expectedPaid: true,
 };
 
-function openAsConsultant(appointmentType = "Subscription") {
+function openAsConsultant(appointmentType = "Mentorship") {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <CancelConfirmationDialog

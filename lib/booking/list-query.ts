@@ -3,9 +3,9 @@ import { z } from "zod";
 
 /**
  * Query contract for the two request lists (`/api/bookings/consultations`,
- * `/api/bookings/subscriptions`). #1704 — bare `parseInt` let `?page=abc`
- * reach Prisma as NaN (a 500) and the status/sort params were cast, not
- * checked. The clamp matches `listAppointmentsScoped` (1..100, default 10).
+ * `/api/bookings/mentorships`). Every parameter is parsed, not
+ * cast: a bad `page` must not reach Prisma as NaN. The clamp matches
+ * `listAppointmentsScoped` (1..100, default 10).
  */
 export const REQUEST_LIST_DEFAULT_LIMIT = 10;
 

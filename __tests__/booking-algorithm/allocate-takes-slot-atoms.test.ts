@@ -62,7 +62,6 @@ vi.mock("../../utils/appointmentlock", async () => ({
 vi.mock("../../lib/booking/allocation/identity", () => ({
   getConsultantProfileId: vi.fn().mockResolvedValue("cp-host"),
   getLearnerUserId: vi.fn().mockResolvedValue("u-buyer"),
-  getEventRelationField: () => "consultation",
 }));
 vi.mock("../../lib/booking/allocation/event-data", () => ({
   fetchEventData: vi.fn().mockResolvedValue({

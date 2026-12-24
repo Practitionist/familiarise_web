@@ -273,7 +273,7 @@ function makeConsultationAppointment(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeSubscriptionAppointment(overrides: Record<string, unknown> = {}) {
+function makeMentorshipAppointment(overrides: Record<string, unknown> = {}) {
   return {
     id: "apt-1",
     appointmentType: "MENTORSHIP",
@@ -640,7 +640,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it("should enforce 24-hour restriction even if only one of multiple slots is near", async () => {
-    const appointment = makeSubscriptionAppointment({
+    const appointment = makeMentorshipAppointment({
       occurrences: [
         makeSlot("slot-1", FUTURE_DATE), // 48h ahead — OK
         makeSlot("slot-2", NEAR_DATE), // 12h ahead — too close
@@ -909,7 +909,7 @@ describe("Reschedule Route Handler - POST", () => {
           user: { id: "consultant-1", expertProfileId: "cp-1" },
         });
         mockTx.appointment.findUnique.mockResolvedValue(
-          makeSubscriptionAppointment({
+          makeMentorshipAppointment({
             occurrences: [
               makeSlot(`slot-${target}`, FUTURE_DATE, { ordinal: target }),
             ],
@@ -980,7 +980,7 @@ describe("Reschedule Route Handler - POST", () => {
   describe("MENTORSHIP", () => {
     it("should mark ALL mentorship slots tentative when no slotIds provided", async () => {
       // the mentorship is ONE wrapper; every session is a row on it.
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP");
@@ -1021,7 +1021,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should mark only specified slots when slotIds provided (individual)", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1052,7 +1052,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should return 'multiple_sessions' type when slotIds span multiple sessions", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       // #448 / #1554 — multiple_sessions means several occurrence rows: each
@@ -1072,7 +1072,7 @@ describe("Reschedule Route Handler - POST", () => {
     it("answers 409 when the partial path's locking touch matches no live parent", async () => {
       // #1583 A-P0-03 — the touch is an updateMany so the row lock is held
       // to commit; a zero count means a sweep terminalised the parent first.
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.mentorship.updateMany.mockResolvedValueOnce({ count: 0 });
 
@@ -1089,7 +1089,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should return 404 when requested slotIds not found in mentorship", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1103,7 +1103,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("names the open request, not a missing session, to the side that lost the race for it", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       appointment.occurrences[0].completionStatus = "RESCHEDULED";
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
       mockTx.rescheduleRequest.findFirst.mockResolvedValueOnce({ id: "rr-1" });
@@ -1118,7 +1118,7 @@ describe("Reschedule Route Handler - POST", () => {
     });
 
     it("should support legacy single slotId parameter", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
       const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1180,7 +1180,7 @@ describe("Reschedule Route Handler - POST", () => {
   });
 
   it("should return session(s) message for partial reschedule", async () => {
-    const appointment = makeSubscriptionAppointment();
+    const appointment = makeMentorshipAppointment();
     mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
     const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1228,7 +1228,7 @@ describe("Reschedule Route Handler - POST", () => {
 
   it("refuses a malformed session list rather than releasing the whole booking", async () => {
     mockTx.appointment.findUnique.mockResolvedValue(
-      makeSubscriptionAppointment(),
+      makeMentorshipAppointment(),
     );
 
     const req = makeRescheduleRequest("apt-1", "MENTORSHIP", {
@@ -1489,7 +1489,7 @@ describe("Cancel Route Handler - POST", () => {
 
   describe("MENTORSHIP", () => {
     it("should update mentorship with cancellation data", async () => {
-      const appointment = makeSubscriptionAppointment();
+      const appointment = makeMentorshipAppointment();
       (prisma.appointment.findUnique as Mock).mockResolvedValue(appointment);
 
       const req = makeCancelRequest("apt-1", {

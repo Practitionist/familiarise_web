@@ -73,7 +73,7 @@ const ID = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 // The shape `getStaffAppointments` returns: a lowercased kind and status.
 const APPOINTMENT: StaffAppointment = {
   id: ID,
-  type: "subscription",
+  type: "mentorship",
   title: "Career coaching",
   consultant: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
   learner: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },

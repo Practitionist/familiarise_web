@@ -13,7 +13,7 @@ export interface LearnerActiveBookingsResult {
   total: number;
   breakdown: {
     liveConsultations: number;
-    liveSubscriptions: number;
+    liveMentorships: number;
     liveTrials: number;
     openReschedules: number;
     upcomingSeats: number;
@@ -44,7 +44,7 @@ export async function checkLearnerActiveBookings(
   const now = new Date();
   const [
     liveConsultations,
-    liveSubscriptions,
+    liveMentorships,
     liveTrials,
     openReschedules,
     upcomingSeats,
@@ -95,7 +95,7 @@ export async function checkLearnerActiveBookings(
 
   const total =
     liveConsultations +
-    liveSubscriptions +
+    liveMentorships +
     liveTrials +
     openReschedules +
     upcomingSeats;
@@ -104,7 +104,7 @@ export async function checkLearnerActiveBookings(
     `${n} ${n === 1 ? one : `${one}s`}`;
   const detailParts = [
     [liveConsultations, "live consultation"],
-    [liveSubscriptions, "live mentorship"],
+    [liveMentorships, "live mentorship"],
     [liveTrials, "live trial"],
     [openReschedules, "open reschedule request"],
     [upcomingSeats, "upcoming seat"],
@@ -119,7 +119,7 @@ export async function checkLearnerActiveBookings(
     total,
     breakdown: {
       liveConsultations,
-      liveSubscriptions,
+      liveMentorships,
       liveTrials,
       openReschedules,
       upcomingSeats,

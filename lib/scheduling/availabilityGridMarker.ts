@@ -322,7 +322,7 @@ export interface AvailabilityGridEtagKey {
   leadBucket: number;
   /** The purpose's lead time (`leadMsFor`): a different lead paints different cells. */
   leadMs: number;
-  /** {@link subscriptionQuotaFold} when the quota overlay was asked for. */
+  /** {@link mentorshipQuotaFold} when the quota overlay was asked for. */
   quotaFold?: string | null;
   /** The moving event's own appointment, left out of the busy time. */
   excludedAppointmentId?: string | null;
@@ -359,9 +359,9 @@ export function horizonBucket(nowMs: number): number {
  * the sessions a reschedule is releasing. Those inputs, folded into one tag
  * component from an aggregate so a 304 never loads the occurrence list.
  */
-export function subscriptionQuotaFold(input: {
+export function mentorshipQuotaFold(input: {
   mentorshipId: string;
-  subscriptionUpdatedAt: Date;
+  mentorshipUpdatedAt: Date;
   occurrenceCount: number;
   occurrencesUpdatedAt: Date | null;
   todayKey: string;
@@ -369,7 +369,7 @@ export function subscriptionQuotaFold(input: {
 }): string {
   return [
     input.mentorshipId,
-    input.subscriptionUpdatedAt.toISOString(),
+    input.mentorshipUpdatedAt.toISOString(),
     String(input.occurrenceCount),
     String(input.occurrencesUpdatedAt?.getTime() ?? 0),
     input.todayKey,

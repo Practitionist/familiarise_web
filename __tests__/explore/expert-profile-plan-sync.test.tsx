@@ -176,14 +176,14 @@ vi.mock(
   },
 );
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/SubscriptionPricingToggle",
+  "@/app/explore/experts/[consultantId]/components/MentorshipPricingToggle",
   () => {
     const Sidebar = mockSidebar("mentorship");
     return {
       __esModule: true,
       default: (
-        props: SidebarProps & { subscriptionOptions: SidebarOption[] },
-      ) => <Sidebar {...props} options={props.subscriptionOptions} />,
+        props: SidebarProps & { mentorshipOptions: SidebarOption[] },
+      ) => <Sidebar {...props} options={props.mentorshipOptions} />,
     };
   },
 );

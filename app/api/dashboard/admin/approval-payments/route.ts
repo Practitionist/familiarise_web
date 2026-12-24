@@ -30,7 +30,7 @@ export async function GET() {
     // cost grows unboundedly with platform history.
     const TAKE_LIMIT = 200;
 
-    const [pendingConsultations, pendingSubscriptions, pendingTrials] =
+    const [pendingConsultations, pendingMentorships, pendingTrials] =
       await Promise.all([
         // Consultations with APPROVED_PENDING_PAYMENT status
         prisma.consultation.findMany({
@@ -180,12 +180,12 @@ export async function GET() {
           status: consultation.status,
         };
       }),
-      ...pendingSubscriptions.map((subscription) => {
+      ...pendingMentorships.map((mentorship) => {
         // #1703 D2 — same source as the consultation branch above.
         const expiresAt =
-          subscription.appointment?.payments[0]?.expiresAt ??
+          mentorship.appointment?.payments[0]?.expiresAt ??
           new Date(
-            subscription.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
+            mentorship.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );
         const now = Date.now();
         const timeUntilExpiry = expiresAt.getTime() - now;
@@ -194,26 +194,25 @@ export async function GET() {
           !isExpired && timeUntilExpiry < APPROVAL_PAYMENT_REMINDER_MS;
 
         return {
-          id: subscription.id,
-          appointmentId: subscription.appointment?.id ?? null,
-          type: "subscription" as const,
-          title: subscription.mentorshipPlan?.title || "Subscription",
+          id: mentorship.id,
+          appointmentId: mentorship.appointment?.id ?? null,
+          type: "mentorship" as const,
+          title: mentorship.mentorshipPlan?.title || "Mentorship",
           consultantName:
-            subscription.mentorshipPlan?.expertProfile?.user?.name ||
+            mentorship.mentorshipPlan?.expertProfile?.user?.name ||
             "Unknown Expert",
           consultantEmail:
-            subscription.mentorshipPlan?.expertProfile?.user?.email || "",
-          learnerName:
-            subscription.requestedBy?.user?.name || "Unknown Learner",
-          learnerEmail: subscription.requestedBy?.user?.email || "",
-          amountPaise: subscription.mentorshipPlan?.pricePaise || 0,
+            mentorship.mentorshipPlan?.expertProfile?.user?.email || "",
+          learnerName: mentorship.requestedBy?.user?.name || "Unknown Learner",
+          learnerEmail: mentorship.requestedBy?.user?.email || "",
+          amountPaise: mentorship.mentorshipPlan?.pricePaise || 0,
           currency: SETTLEMENT_CURRENCY,
-          paymentUrl: subscription.pendingPaymentUrl || "",
-          approvedAt: subscription.updatedAt.toISOString(),
+          paymentUrl: mentorship.pendingPaymentUrl || "",
+          approvedAt: mentorship.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
           isExpired,
           isExpiringSoon,
-          status: subscription.status,
+          status: mentorship.status,
         };
       }),
       ...pendingTrials.map((trial) => {

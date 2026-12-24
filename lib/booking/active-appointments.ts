@@ -14,7 +14,7 @@ export interface ActiveAppointmentsResult {
   total: number;
   breakdown: {
     consultations: number;
-    subscriptions: number;
+    mentorships: number;
     webinars: number;
     classes: number;
     trials: number;
@@ -102,7 +102,7 @@ export async function checkActiveAppointments(
 
   const [
     consultations,
-    subscriptions,
+    mentorships,
     webinars,
     classes,
     trials,
@@ -198,7 +198,7 @@ export async function checkActiveAppointments(
 
   const total =
     consultations +
-    subscriptions +
+    mentorships +
     webinars +
     classes +
     trials +
@@ -208,14 +208,14 @@ export async function checkActiveAppointments(
   const plural = (n: number, one: string, many: string) =>
     `${n} ${n === 1 ? one : many}`;
   type Words = readonly [one: string, many: string];
-  const words: Record<"consultations" | "subscriptions" | "classes", Words> =
+  const words: Record<"consultations" | "mentorships" | "classes", Words> =
     needsHours
       ? {
           consultations: [
             "consultation with a session ahead or still to be placed",
             "consultations with a session ahead or still to be placed",
           ],
-          subscriptions: [
+          mentorships: [
             "mentorship with a session ahead or still to be placed",
             "mentorships with a session ahead or still to be placed",
           ],
@@ -226,12 +226,12 @@ export async function checkActiveAppointments(
         }
       : {
           consultations: ["pending consultation", "pending consultations"],
-          subscriptions: ["active mentorship", "active mentorships"],
+          mentorships: ["active mentorship", "active mentorships"],
           classes: ["upcoming class", "upcoming classes"],
         };
   const counted: [number, Words][] = [
     [consultations, words.consultations],
-    [subscriptions, words.subscriptions],
+    [mentorships, words.mentorships],
     [webinars, ["upcoming webinar", "upcoming webinars"]],
     [classes, words.classes],
     [trials, ["active trial", "active trials"]],
@@ -247,7 +247,7 @@ export async function checkActiveAppointments(
     total,
     breakdown: {
       consultations,
-      subscriptions,
+      mentorships,
       webinars,
       classes,
       trials,

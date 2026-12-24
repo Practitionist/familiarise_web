@@ -187,7 +187,7 @@ async function quoteIndividualBooking(
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
     outageVoids: ctx.outageVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
-    isSubscription: !!appointment.mentorshipId,
+    isMentorship: !!appointment.mentorshipId,
     isConsultantInitiated,
     // #1500 — a booking funded entirely by referral credit. The rail alone is not
     // enough: `free_` with a non-zero amount is a mixed payment and settles on the

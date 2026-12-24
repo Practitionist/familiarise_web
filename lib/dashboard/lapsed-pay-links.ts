@@ -16,7 +16,7 @@ export const LAPSED_PAY_LINK_LIMIT = 3;
 
 export interface LapsedPayLink {
   id: string;
-  type: "consultation" | "subscription";
+  type: "consultation" | "mentorship";
   title: string;
   consultantName: string;
   /** ISO — the EXPIRED history row's clock, i.e. when the link lapsed. */
@@ -28,7 +28,7 @@ export interface LapsedPayLink {
 /** One EXPIRED request with every EXPIRED history row it has, any order. */
 export interface ExpiredRequestRow {
   id: string;
-  type: "consultation" | "subscription";
+  type: "consultation" | "mentorship";
   title: string;
   consultantName: string;
   expertProfileId: string;

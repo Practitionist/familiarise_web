@@ -153,7 +153,7 @@ describe("HomePageClient in operator view", () => {
     });
     qc.setQueryData(createLearnerQueries("cp_learner").eventsHome.queryKey, {
       consultations: [],
-      subscriptions: [],
+      mentorships: [],
     });
     render(
       <QueryClientProvider client={qc}>

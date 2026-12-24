@@ -10,7 +10,7 @@ export function allocatePageHref(args: {
 }): string | null {
   const requestId = args.consultationId ?? args.mentorshipId;
   if (!requestId) return null;
-  const type = args.consultationId ? "consultation" : "subscription";
+  const type = args.consultationId ? "consultation" : "mentorship";
   return `/dashboard/consultant/${encodeURIComponent(args.consultantId)}/requests/${encodeURIComponent(requestId)}/allocate?type=${type}`;
 }
 

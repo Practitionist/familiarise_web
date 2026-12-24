@@ -195,9 +195,9 @@ export function HomeTab({
     return Object.entries(groupedAll)
       .sort(([keyA, aptsA], [keyB, aptsB]) => {
         const isRecurringA =
-          keyA.startsWith("subscription-") || keyA.startsWith("class-");
+          keyA.startsWith("mentorship-") || keyA.startsWith("class-");
         const isRecurringB =
-          keyB.startsWith("subscription-") || keyB.startsWith("class-");
+          keyB.startsWith("mentorship-") || keyB.startsWith("class-");
         const timeA = isRecurringA
           ? getNextUpcomingSlotTime(aptsA[0])
           : getStartTime(aptsA[0]);
@@ -499,7 +499,7 @@ export function HomeTab({
                   <div className="space-y-3">
                     {upcomingGroups.map(([groupKey, groupAppointments]) => {
                       const isRecurring =
-                        groupKey.startsWith("subscription-") ||
+                        groupKey.startsWith("mentorship-") ||
                         groupKey.startsWith("class-");
                       const firstAppointment = groupAppointments[0];
                       const userName = getConsumeeName(

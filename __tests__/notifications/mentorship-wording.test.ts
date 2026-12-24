@@ -9,9 +9,9 @@ import * as React from "react";
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import AppointmentBookedEmail from "@/emails/booking/AppointmentBookedEmail";
-import TrialAndSubscriptionEmail, {
-  trialAndSubscriptionSubject,
-} from "@/emails/booking/TrialAndSubscriptionEmail";
+import TrialAndMentorshipEmail, {
+  trialAndMentorshipSubject,
+} from "@/emails/booking/TrialAndMentorshipEmail";
 import TrialScheduledEmail from "@/emails/booking/TrialScheduledEmail";
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
@@ -56,7 +56,7 @@ it("no mentorship or trial email says it", () => {
   const dashboardUrl = "https://app.test/dashboard";
   const planTitle = "Interview prep";
   const emails = [
-    React.createElement(TrialAndSubscriptionEmail, {
+    React.createElement(TrialAndMentorshipEmail, {
       kind: "SUBSCRIPTION_STARTED",
       planTitle,
       consultantName: "Ravi",
@@ -83,7 +83,7 @@ it("no mentorship or trial email says it", () => {
     }),
   ].map((e) => renderToStaticMarkup(e));
   emails.push(
-    trialAndSubscriptionSubject({ kind: "SUBSCRIPTION_STARTED", planTitle }),
+    trialAndMentorshipSubject({ kind: "SUBSCRIPTION_STARTED", planTitle }),
   );
 
   expect(emails.filter((t) => RETIRED_WORD.test(t))).toEqual([]);

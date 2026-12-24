@@ -44,7 +44,7 @@ const HOST = { profileId: "cp-1", userId: "u-host" };
  * buyer `buyer`: a 20% fee, no referral, no fee waiver, no host organisation, no credits
  * and no open order.
  */
-export function arrangeMarketplaceSubscription(listPaise: number): void {
+export function arrangeMarketplaceMentorship(listPaise: number): void {
   const unset = [
     pricingTx.referralProgramConfig.findUnique,
     pricingTx.referral.findFirst,

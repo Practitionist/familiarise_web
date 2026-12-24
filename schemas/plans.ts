@@ -243,7 +243,7 @@ export const ConsultantProfileSchema = z.object({
 });
 
 // Curriculum / roadmap entries. Declared ahead of the plan schemas because both
-// SubscriptionPlanSchema and ClassPlanSchema embed them.
+// MentorshipPlanSchema and ClassPlanSchema embed them.
 export const ClassContentSchema = z.object({
   id: z.string().optional(),
   title: z
@@ -302,7 +302,7 @@ export const ClassContentSchema = z.object({
 });
 
 // Mentorship roadmap entries carry the same shape; only the owning FK differs.
-export const SubscriptionContentSchema = ClassContentSchema.omit({
+export const MentorshipContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
   mentorshipPlanId: z.string().optional(),
@@ -366,7 +366,7 @@ export const PlanCadenceSchema = z.object({
   sessionDurationInHours: sessionDurationInHoursSchema,
 });
 
-export const SubscriptionPlanSchema = z.object({
+export const MentorshipPlanSchema = z.object({
   id: z.string().optional(),
   title: planTitleSchema,
   // Required at the validation edge even though the DB column stays nullable
@@ -410,8 +410,8 @@ export const SubscriptionPlanSchema = z.object({
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
   mentorshipContents: z
-    .array(SubscriptionContentSchema)
-    .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
+    .array(MentorshipContentSchema)
+    .refine((contents: z.infer<typeof MentorshipContentSchema>[]) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
     }, "Roadmap sessions must have unique titles")
@@ -492,7 +492,7 @@ export const WebinarPlanSchema = BaseEventPlanSchema.extend({
 
 export const ClassPlanSchema = BaseEventPlanSchema.extend({
   planType: z.literal("class"),
-  // Bounds mirror SubscriptionPlanSchema. They were absent here, so a class
+  // Bounds mirror MentorshipPlanSchema. They were absent here, so a class
   // could be authored at 999 months × 500 sessions/week — and `totalSessions`
   // / `totalHours` are derived from both, which fed the allocation engine.
   durationInMonths: z
@@ -547,7 +547,7 @@ export const ConsultationPlanBodySchema = ConsultationPlanSchema.omit({
   price: true,
 }).extend({ pricePaise: priceSchema });
 
-export const SubscriptionPlanBodySchema = SubscriptionPlanSchema.omit({
+export const MentorshipPlanBodySchema = MentorshipPlanSchema.omit({
   price: true,
   trialPrice: true,
 }).extend({ pricePaise: priceSchema, trialPricePaise: trialPriceSchema });
@@ -576,7 +576,7 @@ export const ClassPlanBodySchema = ClassPlanSchema.omit({
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  mentorshipPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(MentorshipPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });
@@ -586,7 +586,7 @@ export type SubDomain = z.infer<typeof SubDomainSchema>;
 export type Tag = z.infer<typeof TagSchema>;
 export type ConsultantProfile = z.infer<typeof ConsultantProfileSchema>;
 export type ConsultationPlan = z.infer<typeof ConsultationPlanSchema>;
-export type SubscriptionPlan = z.infer<typeof SubscriptionPlanSchema>;
+export type MentorshipPlan = z.infer<typeof MentorshipPlanSchema>;
 export type WebinarPlan = z.infer<typeof WebinarPlanSchema>;
 export type ClassPlan = z.infer<typeof ClassPlanSchema>;
 export type ClassContent = z.infer<typeof ClassContentSchema>;

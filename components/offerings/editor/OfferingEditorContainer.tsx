@@ -183,7 +183,7 @@ export function OfferingEditorContainer({
       ? applySponsorPricingHintToManifest(manifest, sponsorPricingHint)
       : manifest;
   const soldTermsNotice =
-    type === "subscription"
+    type === "mentorship"
       ? activeClientsNotice(activeClientsOf(initialEvent))
       : null;
   const effectiveManifest = soldTermsNotice
@@ -457,7 +457,7 @@ export function OfferingEditorContainer({
           sectionNotes={
             // An organisation's author is not the expert whose hours these are.
             !organizationId &&
-            (type === "consultation" || type === "subscription")
+            (type === "consultation" || type === "mentorship")
               ? {
                   pricing: (
                     <OpenHoursNote type={type} consultantId={consultantId} />

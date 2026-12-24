@@ -30,15 +30,13 @@ export async function GET(request: NextRequest) {
   const webinarId = searchParams.get("webinarId");
   const classId = searchParams.get("classId");
   const consultationId = searchParams.get("consultationId");
-  const subscriptionId = searchParams.get("mentorshipId");
+  const mentorshipId = searchParams.get("mentorshipId");
 
   // Get status for each appointment type
   const consultationStatus = searchParams
     .get("consultationStatus")
     ?.toUpperCase();
-  const subscriptionStatus = searchParams
-    .get("subscriptionStatus")
-    ?.toUpperCase();
+  const mentorshipStatus = searchParams.get("mentorshipStatus")?.toUpperCase();
   const webinarStatus = searchParams.get("webinarStatus")?.toUpperCase();
   const classStatus = searchParams.get("classStatus")?.toUpperCase();
 
@@ -61,7 +59,7 @@ export async function GET(request: NextRequest) {
           webinarId,
           classId,
           consultationId,
-          mentorshipId: subscriptionId,
+          mentorshipId,
         },
       }));
     if (!allowed) {
@@ -96,10 +94,7 @@ export async function GET(request: NextRequest) {
       { status: 400 },
     );
   }
-  if (
-    subscriptionStatus &&
-    !validRequestStatuses.includes(subscriptionStatus)
-  ) {
+  if (mentorshipStatus && !validRequestStatuses.includes(mentorshipStatus)) {
     return NextResponse.json(
       { error: "Invalid mentorship status" },
       { status: 400 },
@@ -156,7 +151,7 @@ export async function GET(request: NextRequest) {
       userId,
       statuses: {
         consultation: consultationStatus || undefined,
-        subscription: subscriptionStatus || undefined,
+        mentorship: mentorshipStatus || undefined,
         webinar: webinarStatus || undefined,
         class: classStatus || undefined,
       },
@@ -166,7 +161,7 @@ export async function GET(request: NextRequest) {
         webinarId,
         classId,
         consultationId,
-        mentorshipId: subscriptionId,
+        mentorshipId,
       },
       // #674 defect 13 / B2B gap 9 — the Scope goes down whole. The
       // hand-rolled projection this replaces tested only `kind === "org"`, so

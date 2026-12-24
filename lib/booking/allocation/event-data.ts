@@ -28,7 +28,7 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { formatDateLabel } from "@/lib/time/display";
 import { agreedConsultationPricePaise } from "@/lib/booking/sold-terms";
@@ -36,17 +36,17 @@ import {
   ALLOCATION_APPROVABLE_FROM,
   transitionClassEvent,
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
-import { subscriptionUnpaidError } from "@/lib/booking/booking-rule-error";
+import { mentorshipUnpaidError } from "@/lib/booking/booking-rule-error";
 import { assertUnpaidApprovalVerified } from "@/lib/booking/approval-verification";
 import {
   SETTLED_CONSULTATION,
-  SETTLED_SUBSCRIPTION,
+  SETTLED_MENTORSHIP,
   UNPAID_CONSULTATION,
-  UNPAID_SUBSCRIPTION,
+  UNPAID_MENTORSHIP,
   type ApprovalOutcome,
 } from "@/lib/booking/approve-request";
 import {
@@ -245,25 +245,25 @@ export async function updateEventStatus(
 
     // #1775 C-1 — a plan is paid at purchase: an unpaid one is refused,
     // never parked in APPROVED_PENDING_PAYMENT.
-    case "subscription":
-      await assertUnpaidApprovalVerified(tx, "subscription", eventId);
+    case "mentorship":
+      await assertUnpaidApprovalVerified(tx, "mentorship", eventId);
       return confirmHeldSeats(
         tx,
         { mentorshipId: eventId },
         await approveByMoney(
           eventId,
-          (args) => transitionSubscriptionRequest(tx, args),
-          SETTLED_SUBSCRIPTION,
+          (args) => transitionMentorshipRequest(tx, args),
+          SETTLED_MENTORSHIP,
           async () => {
             const unpaid = await tx.mentorship.count({
               where: {
                 id: eventId,
                 status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
-                ...UNPAID_SUBSCRIPTION,
+                ...UNPAID_MENTORSHIP,
               },
             });
             if (unpaid > 0) {
-              throw subscriptionUnpaidError();
+              throw mentorshipUnpaidError();
             }
           },
           undefined,
@@ -481,7 +481,7 @@ export async function fetchEventData(
       break;
     }
 
-    case "subscription": {
+    case "mentorship": {
       // join-loading: allow shared helper whose client can be a transaction
       const event = await db.mentorship.findUnique({
         where: { id: eventId },
@@ -537,7 +537,7 @@ export async function fetchEventData(
       );
       // #1766 — one counter: the frozen entitlement and the current cycle
       // decide how many sessions this run may place and in which window.
-      const entitlement = subscriptionEntitlement({
+      const entitlement = mentorshipEntitlement({
         ...soldTermsOf(event),
         occurrences: event.appointment?.occurrences ?? [],
         schedulingPeriodStartsAt: event.schedulingPeriodStartsAt,

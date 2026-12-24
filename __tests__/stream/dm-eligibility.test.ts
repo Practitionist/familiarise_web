@@ -7,13 +7,13 @@ import { DM_ELIGIBLE_STATUSES } from "../../lib/stream/dm-eligibility-statuses";
 
 const mockUserFindUnique = vi.hoisted(() => vi.fn());
 const mockConsultationFindFirst = vi.hoisted(() => vi.fn());
-const mockSubscriptionFindFirst = vi.hoisted(() => vi.fn());
+const mockMentorshipFindFirst = vi.hoisted(() => vi.fn());
 const mockWebinarFindFirst = vi.hoisted(() => vi.fn());
 const mockClassFindFirst = vi.hoisted(() => vi.fn());
 const mockCollaboratorFindFirst = vi.hoisted(() => vi.fn());
 
 const mockConsultationFindMany = vi.hoisted(() => vi.fn());
-const mockSubscriptionFindMany = vi.hoisted(() => vi.fn());
+const mockMentorshipFindMany = vi.hoisted(() => vi.fn());
 const mockWebinarFindMany = vi.hoisted(() => vi.fn());
 const mockClassFindMany = vi.hoisted(() => vi.fn());
 
@@ -28,8 +28,8 @@ vi.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
     mentorship: {
-      findFirst: (...args: unknown[]) => mockSubscriptionFindFirst(...args),
-      findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
+      findFirst: (...args: unknown[]) => mockMentorshipFindFirst(...args),
+      findMany: (...args: unknown[]) => mockMentorshipFindMany(...args),
     },
     webinar: {
       findFirst: (...args: unknown[]) => mockWebinarFindFirst(...args),
@@ -57,12 +57,12 @@ describe("DM eligibility rules", () => {
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);
-    mockSubscriptionFindFirst.mockResolvedValue(null);
+    mockMentorshipFindFirst.mockResolvedValue(null);
     mockWebinarFindFirst.mockResolvedValue(null);
     mockClassFindFirst.mockResolvedValue(null);
     mockCollaboratorFindFirst.mockResolvedValue(null);
     mockConsultationFindMany.mockResolvedValue([]);
-    mockSubscriptionFindMany.mockResolvedValue([]);
+    mockMentorshipFindMany.mockResolvedValue([]);
     mockWebinarFindMany.mockResolvedValue([]);
     mockClassFindMany.mockResolvedValue([]);
   });
@@ -164,7 +164,7 @@ describe("DM eligibility rules", () => {
             },
           ];
     mockConsultationFindMany.mockImplementation(refundedOnly);
-    mockSubscriptionFindMany.mockImplementation(refundedOnly);
+    mockMentorshipFindMany.mockImplementation(refundedOnly);
 
     await expect(
       pairBookingContexts("consultant-u1", "consultee-u2"),

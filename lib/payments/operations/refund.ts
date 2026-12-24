@@ -109,7 +109,7 @@ import {
   type SeatDecision,
 } from "./refund-seat";
 import { releaseHoldAnsweredByRefundTx } from "./seat-share-row";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { generateOrgCreditNoteNumber } from "@/lib/payments/billing/credit-note-numbering";
 import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-order-draw";

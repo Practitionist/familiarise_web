@@ -67,7 +67,7 @@ export async function seedBuyer(): Promise<SeededLearner> {
 /** A paid trial holding its time five days out, with its 200-rupee card order PENDING until `expiresAt`. */
 export async function seedPaidTrialHold(
   host: SeededHost,
-  subscriptionPlanId: string,
+  mentorshipPlanId: string,
   expiresAt: Date,
 ) {
   // Lazy: the trial booking graph loads only for suites that seed one.
@@ -78,7 +78,7 @@ export async function seedPaidTrialHold(
     bookTrialInTx(tx, {
       learnerProfileId: buyer.learnerProfileId,
       expertProfileId: host.expertProfileId,
-      mentorshipPlanId: subscriptionPlanId,
+      mentorshipPlanId,
       organizationId: null,
       learnerUserId: buyer.userId,
       consultantUserId: host.userId,

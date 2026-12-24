@@ -8,14 +8,9 @@
 import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import {
-  HOUR_MS,
-  seedLearner,
-  seedHost,
-  seedPaidSubscription,
-} from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedPaidMentorship } from "./harness";
 
-import { settleSubscriptionCycle } from "../../../lib/booking/subscription-cycle";
+import { settleMentorshipCycle } from "../../../lib/booking/mentorship-cycle";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -25,13 +20,17 @@ async function seedTwoCyclePlan() {
   const host = await seedHost();
   const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(host, buyer, periodStart, {
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    periodStart,
+    {
       sessionsPerWeek: 1,
       totalSessions: 2,
-    });
+    },
+  );
   await prisma.mentorship.update({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
     data: { status: "APPROVED" },
   });
   const payment = await prisma.payment.findFirstOrThrow({
@@ -105,7 +104,7 @@ const tranches = (paymentId: string) =>
 it("releases the delivered cycle's tranche on its own date while the next cycle is still scheduled", async () => {
   const plan = await seedTwoCyclePlan();
   await prisma.$transaction((tx) =>
-    settleSubscriptionCycle(tx, {
+    settleMentorshipCycle(tx, {
       appointmentId: plan.appointmentId,
       now: new Date(),
     }),

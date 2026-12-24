@@ -227,7 +227,7 @@ async function resolveMaterialRowAccess(
 
   const candidates: Array<[PlanType, MaterialPlan | null]> = [
     ["consultation", material.consultationPlan],
-    ["subscription", material.mentorshipPlan],
+    ["mentorship", material.mentorshipPlan],
     ["webinar", material.webinarPlan],
     ["class", material.classPlan],
   ];
@@ -405,7 +405,7 @@ const PLAN_MODEL: Record<
     planIdField: "consultationPlanId",
     planModel: "consultationPlan",
   },
-  subscription: {
+  mentorship: {
     planIdField: "mentorshipPlanId",
     planModel: "mentorshipPlan",
   },

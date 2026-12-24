@@ -9,7 +9,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { paidParticipant } from "@/lib/booking/participants";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import { bookingOrgId } from "@/lib/stream-utils";
 import {
@@ -297,7 +297,7 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
   }));
   for (const m of mentorships) {
     // A paid mentorship keeps the conversation open through its paid period.
-    const paidUntil = m.status === "APPROVED" ? subscriptionPlanEnd(m) : null;
+    const paidUntil = m.status === "APPROVED" ? mentorshipPlanEnd(m) : null;
     links.push({
       expertProfileId: m.mentorshipPlan.expertProfileId,
       learnerProfileId: m.requestedById,

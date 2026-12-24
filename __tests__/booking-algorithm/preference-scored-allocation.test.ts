@@ -205,7 +205,7 @@ describe("an unsatisfiable preference still allocates", () => {
       afternoonOnly,
       4,
       1,
-      "subscription",
+      "mentorship",
       recurringConfig(4),
       { preferredTimeOfDay: "MORNING", preferredDays: "WEEKENDS" },
     );
@@ -333,7 +333,7 @@ describe("among equally-valid candidates the preferred one wins", () => {
       weekendAndWeekday,
       4,
       1,
-      "subscription",
+      "mentorship",
       recurringConfig(4),
       { preferredDays: "WEEKDAYS" },
     );
@@ -360,7 +360,7 @@ describe("among equally-valid candidates the preferred one wins", () => {
       weekendAndWeekday,
       4,
       1,
-      "subscription",
+      "mentorship",
       recurringConfig(4),
       { preferredDays: "WEEKENDS" },
     );
@@ -502,14 +502,14 @@ describe("a null preference leaves selection where it was", () => {
       consultant,
       4,
       1,
-      "subscription",
+      "mentorship",
       config,
     );
     const nulled = await findAvailableSlots(
       consultant,
       4,
       1,
-      "subscription",
+      "mentorship",
       config,
       {},
     );

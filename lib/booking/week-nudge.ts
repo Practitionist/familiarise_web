@@ -13,12 +13,12 @@ import {
   planWeekNumber,
   planWeekStartsAt,
   soldTermsOf,
-  subscriptionEntitlement,
-  type SubscriptionEntitlementInput,
+  mentorshipEntitlement,
+  type MentorshipEntitlementInput,
 } from "@/lib/booking/entitlement";
 import {
   EMAIL_BUDGET_MS,
-  SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
+  MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
   sendUnplacedWeekNudgeEmail,
   unplacedWeekNudgeEntityRef,
 } from "@/lib/email";
@@ -66,11 +66,11 @@ export function inWakingHours(now: Date, zone: string): boolean {
  * ahead), and only on a ladder day from 09:00 local on the week's first day.
  */
 export function weekNudgeFor(
-  input: SubscriptionEntitlementInput,
+  input: MentorshipEntitlementInput,
   now: Date,
   consultantZone: string,
 ): WeekNudge | null {
-  const entitlement = subscriptionEntitlement({ ...input, now });
+  const entitlement = mentorshipEntitlement({ ...input, now });
   const { nextBatch, ordinal, count, windowEnd } = entitlement.cycle;
   if (nextBatch === 0) return null;
   if (ordinal !== planWeekNumber(input, now) - 1) return null;
@@ -502,7 +502,7 @@ async function runWeekNudges(
     prisma.emailOutbox
       .findMany({
         where: {
-          emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
+          emailType: MENTORSHIP_WEEK_NUDGE_EMAIL_TYPE,
           entityRef: { in: due.map((d) => d.entityRef) },
         },
         select: { entityRef: true },

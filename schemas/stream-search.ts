@@ -21,7 +21,7 @@ import { z } from "zod";
 /** The four bookable kinds, shared by both searches. */
 export const StreamSearchKindSchema = z.enum([
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
 ]);

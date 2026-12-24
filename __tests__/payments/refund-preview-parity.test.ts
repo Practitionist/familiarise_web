@@ -245,7 +245,7 @@ const OPERATOR_USER = "operator-1";
  * answers a superset: `requestedBy` carries both the preview's `userId` and the
  * cancel route's nested `user.id`, and likewise for the expert profile.
  */
-function appointmentRow(kind: "consultation" | "subscription") {
+function appointmentRow(kind: "consultation" | "mentorship") {
   const expertProfile = {
     userId: CONSULTANT_USER,
     user: { id: CONSULTANT_USER, name: "Dr Who" },
@@ -264,7 +264,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
   };
 
-  if (kind === "subscription") {
+  if (kind === "mentorship") {
     return {
       ...base,
       appointmentType: "MENTORSHIP",
@@ -331,7 +331,7 @@ function policyRow(policy: PolicyFixture) {
 
 type Case = {
   name: string;
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   policy: PolicyFixture | null;
   /** Defaults to a gateway intent; `free_` drives the #1500 credit rail. */
   paymentIntent?: string;
@@ -408,7 +408,7 @@ function bookingRows(c: Case) {
       // sessions it holds, so the unused-session quote and the old
       // allocated-slot proration agree on the base.
       mentorship:
-        c.kind === "subscription"
+        c.kind === "mentorship"
           ? {
               sessionsTotal:
                 done.length + live.length + (c.voidedHoursAgo ? 1 : 0),
@@ -577,7 +577,7 @@ const CASES: Case[] = [
   },
   {
     name: "a mentorship half consumed prorates the base",
-    kind: "subscription",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480],
     completedSlotHours: [-200, -100, -50],
@@ -586,7 +586,7 @@ const CASES: Case[] = [
   },
   {
     name: "a mentorship prorating to an indivisible base rounds down",
-    kind: "subscription",
+    kind: "mentorship",
     policy: STRICT_POLICY,
     liveSlotHours: [96, 200],
     completedSlotHours: [-10],
@@ -595,7 +595,7 @@ const CASES: Case[] = [
   },
   {
     name: "a prorated mentorship also clamped by a prior refund",
-    kind: "subscription",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
     completedSlotHours: [-40, -20],
@@ -605,7 +605,7 @@ const CASES: Case[] = [
   },
   {
     name: "a mentorship with every session still owed refunds the whole price",
-    kind: "subscription",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480, 600],
     grossPaise: 640_000,
@@ -778,7 +778,7 @@ describe("the quote's own numbers hold up", () => {
   it("reads a booking with no session ever scheduled as full notice", async () => {
     const c: Case = {
       name: "never scheduled",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       liveSlotHours: [],
       grossPaise: 500_000,
@@ -894,7 +894,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   // Four sessions for ₹4,000: one held, one cut short and unconfirmed, two ahead.
   const waiting = (actor: Case["actor"], over: Partial<Case> = {}): Case => ({
     name: "plan with an unconfirmed void",
-    kind: "subscription",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
     completedSlotHours: [-60],
@@ -1217,7 +1217,7 @@ describe("the cancel owns the refund it drives", () => {
     });
     const { cancelRes, cancelled } = await quoteThenCancel({
       name: "mentorship inside the zero tier",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       liveSlotHours: [1],
       grossPaise: 500_000,
@@ -1237,7 +1237,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
       };
     const { preview, cancelRes, cancelled } = await quoteThenCancel({
       name: "credit plan after delivery",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       paymentIntent: "free_1730000000_sub",
       liveSlotHours: [48],
@@ -1267,7 +1267,7 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
       };
     const { preview, cancelRes, cancelled } = await quoteThenCancel({
       name: "discount-only plan after delivery",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       paymentIntent: "free_1730000000_sub",
       liveSlotHours: [48],

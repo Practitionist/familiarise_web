@@ -23,7 +23,7 @@ import {
   hostFeasibilityWarnings,
 } from "@/lib/booking/feasibility";
 import { leadMsFor } from "@/lib/booking/lead-time";
-import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
+import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
 /** How far ahead the allocate page checks a mentorship's room. */
 const HOST_FEASIBILITY_WEEKS = 8;
@@ -52,7 +52,7 @@ type PageProps = {
 const loadRequest = cache(readAllocationRequest);
 
 /** The two products this page can place. Anything else is not a type. */
-type AllocationPageEventType = "subscription" | "consultation";
+type AllocationPageEventType = "mentorship" | "consultation";
 
 /**
  * Parses ?type without a ternary train and without assertions: the explicit
@@ -63,8 +63,8 @@ function parseEventTypeParam(
   type: string | undefined,
 ): AllocationPageEventType | null {
   switch (type) {
-    case "subscription":
-      return "subscription";
+    case "mentorship":
+      return "mentorship";
     case "consultation":
       return "consultation";
     default:
@@ -81,7 +81,7 @@ async function readNextRequestHref(
   current: { id: string; eventType: AllocationPageEventType },
 ): Promise<string | null> {
   const other: AllocationPageEventType =
-    current.eventType === "subscription" ? "consultation" : "subscription";
+    current.eventType === "mentorship" ? "consultation" : "mentorship";
   try {
     for (const type of [current.eventType, other]) {
       const inbox = await readRequestsInbox({
@@ -119,7 +119,7 @@ export async function generateMetadata({
   const { type } = await searchParams;
   const request = await loadRequest(
     requestId,
-    type === "subscription" ? "subscription" : "consultation",
+    type === "mentorship" ? "mentorship" : "consultation",
     consultantId,
   );
   // Metadata runs BEFORE the body's guards and is not covered by them, so the
@@ -161,7 +161,7 @@ export default async function AllocateSlotsPage({
     : null;
   if (!request) {
     const fallbackType =
-      requestedType === "subscription" ? "consultation" : "subscription";
+      requestedType === "mentorship" ? "consultation" : "mentorship";
     const fallback = await loadRequest(requestId, fallbackType, consultantId);
     if (!fallback) notFound();
     redirect(canonicalPath(fallbackType));
@@ -277,7 +277,7 @@ export default async function AllocateSlotsPage({
     ? Math.min(HOST_FEASIBILITY_WEEKS, cycle.count - cycle.ordinal)
     : HOST_FEASIBILITY_WEEKS;
   const warnings =
-    request.eventType === "subscription" && request.sessionsPerWeek
+    request.eventType === "mentorship" && request.sessionsPerWeek
       ? hostFeasibilityWarnings(
           await assessExpertFeasibility(prisma, {
             expertProfileId: consultantId,
@@ -286,7 +286,7 @@ export default async function AllocateSlotsPage({
               (request.sessionDurationInHours ?? 1) * 60,
             ),
             sessionsPerWeek: request.sessionsPerWeek,
-            perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+            perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
             notBeforeMs:
               Date.now() + leadMsFor("allocate", { settled: request.settled }),
             weeks: feasibilityWeeks,

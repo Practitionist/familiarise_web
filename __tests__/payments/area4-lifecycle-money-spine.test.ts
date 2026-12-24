@@ -9,7 +9,7 @@ import vm from "node:vm";
 import ts from "typescript";
 
 import { resolveBookingRefundContext } from "../../lib/booking/cancellation-scope";
-import { stampTranchesOnCancel } from "../../lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "../../lib/booking/mentorship-cycle";
 import {
   softCancelTrialAppointmentInTx,
   stampTrialEarningsOnCancel,

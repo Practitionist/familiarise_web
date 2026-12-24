@@ -345,7 +345,7 @@ export class ScheduleCalculationService {
         return Math.ceil(config.durationInHours! / 0.5); // 30-minute intervals
       }
 
-      case "subscription": {
+      case "mentorship": {
         if (
           !config.schedulingPeriodStartsAt ||
           !config.schedulingPeriodEndsAt
@@ -461,7 +461,7 @@ export class ScheduleCalculationService {
         required = 1;
         break;
 
-      case "subscription":
+      case "mentorship":
       case "class": {
         // Count complete calls/sessions (full consecutive slot groups)
         scheduled = this.countCompletedCalls(selectedSlots, slotsPerCall);

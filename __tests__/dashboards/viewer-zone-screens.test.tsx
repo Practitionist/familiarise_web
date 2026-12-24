@@ -60,7 +60,7 @@ it("the organisation's booking page names the viewer's zone and a voided session
       }}
       canCancel={false}
       canReschedule={false}
-      isSubscription={false}
+      isMentorship={false}
     />,
   );
   expect(

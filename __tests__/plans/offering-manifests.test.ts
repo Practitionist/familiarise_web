@@ -9,14 +9,14 @@ import {
   OFFERING_MANIFESTS,
   CLASS_MANIFEST,
   CONSULTATION_MANIFEST,
-  SUBSCRIPTION_MANIFEST,
+  MENTORSHIP_MANIFEST,
   WEBINAR_MANIFEST,
 } from "@/components/offerings/editor/manifests";
 import type {
   FieldSpec,
   OfferingManifest,
 } from "@/components/offerings/editor/manifest";
-import { SubscriptionPlanSchema } from "@/schemas/plans";
+import { MentorshipPlanSchema } from "@/schemas/plans";
 
 // schemas/plans loads the ESM-only bad-words checker; its validations are not under test here.
 vi.mock(
@@ -29,7 +29,7 @@ vi.mock(
 
 const ALL = [
   CONSULTATION_MANIFEST,
-  SUBSCRIPTION_MANIFEST,
+  MENTORSHIP_MANIFEST,
   WEBINAR_MANIFEST,
   CLASS_MANIFEST,
 ];
@@ -51,7 +51,7 @@ describe("offering manifests", () => {
     expect(Object.keys(OFFERING_MANIFESTS).sort()).toEqual([
       "class",
       "consultation",
-      "subscription",
+      "mentorship",
       "webinar",
     ]);
     for (const [key, manifest] of Object.entries(OFFERING_MANIFESTS)) {
@@ -81,7 +81,7 @@ describe("offering manifests", () => {
     expect(sectionIds(WEBINAR_MANIFEST)).toContain("collaborators");
     expect(sectionIds(CLASS_MANIFEST)).toContain("collaborators");
     expect(sectionIds(CONSULTATION_MANIFEST)).not.toContain("collaborators");
-    expect(sectionIds(SUBSCRIPTION_MANIFEST)).not.toContain("collaborators");
+    expect(sectionIds(MENTORSHIP_MANIFEST)).not.toContain("collaborators");
   });
 
   it("gives every type the same positioning fields", () => {
@@ -97,21 +97,21 @@ describe("offering manifests", () => {
   it("exposes session duration on both recurring types", () => {
     // The class dialog hardcoded this to 1 and never rendered it, so every
     // class was a one-hour-session class while mentorships could set it.
-    for (const manifest of [SUBSCRIPTION_MANIFEST, CLASS_MANIFEST]) {
+    for (const manifest of [MENTORSHIP_MANIFEST, CLASS_MANIFEST]) {
       expect(fieldNames(manifest)).toContain("sessionDurationInHours");
       expect(fieldNames(manifest)).toContain("sessionsPerWeek");
     }
   });
 
   it("offers a trial of 30 or 60 minutes as a two-choice control, refused otherwise on save", () => {
-    const field = fieldsOf(SUBSCRIPTION_MANIFEST).find(
+    const field = fieldsOf(MENTORSHIP_MANIFEST).find(
       (f) => f.name === "trialDurationMinutes",
     );
     expect(field).toMatchObject({
       kind: "minutesChoice",
       minuteChoices: [30, 60],
     });
-    const length = SubscriptionPlanSchema.shape.trialDurationMinutes;
+    const length = MentorshipPlanSchema.shape.trialDurationMinutes;
     expect(length.safeParse(30).success).toBe(true);
     expect(length.safeParse(60).success).toBe(true);
     expect(length.safeParse(45).success).toBe(false);
@@ -325,15 +325,15 @@ describe("the price hint names the lowest price the server takes", () => {
 
   it("a mentorship of up to four weeks, and none for a longer one", () => {
     const plan = { sessionDurationInHours: 1, sessionsPerWeek: 1 };
-    expect(lead(SUBSCRIPTION_MANIFEST, { ...plan, durationInWeeks: 4 })).toBe(
+    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: 4 })).toBe(
       "The lowest price at this length is ₹2,997.",
     );
-    expect(lead(SUBSCRIPTION_MANIFEST, { ...plan, durationInWeeks: 5 })).toBe(
+    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: 5 })).toBe(
       FREE,
     );
-    expect(
-      lead(SUBSCRIPTION_MANIFEST, { ...plan, durationInWeeks: null }),
-    ).toBe(FREE);
+    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: null })).toBe(
+      FREE,
+    );
   });
 
   it("says nothing while the length typed so far is not a plan's length", () => {
@@ -354,7 +354,7 @@ describe("the price hint names the lowest price the server takes", () => {
       { durationInWeeks: Number.NaN },
       { durationInWeeks: 0 },
     ]) {
-      expect(lead(SUBSCRIPTION_MANIFEST, { ...pack, ...typed })).toBe("");
+      expect(lead(MENTORSHIP_MANIFEST, { ...pack, ...typed })).toBe("");
     }
   });
 
@@ -367,7 +367,7 @@ describe("the price hint names the lowest price the server takes", () => {
 });
 
 it("the mentorship price hint is true for a new expert's longer hold", () => {
-  const price = SUBSCRIPTION_MANIFEST.sections
+  const price = MENTORSHIP_MANIFEST.sections
     .flatMap((section) => section.fields)
     .find((field) => field.name === "price");
   expect(price?.description).toBe(

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import UseCasePageLayout from "../UseCasePageLayout";
 import type { UseCasePageData } from "../UseCasePageLayout";
-import { SUBSCRIPTION_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-copy";
+import { MENTORSHIP_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-copy";
 
 export const metadata: Metadata = {
   title: "Long-Term 1:1 Mentorship in India | Familiarise",
@@ -260,7 +260,7 @@ const data: UseCasePageData = {
         // now lives in lib/support/session-outcome-copy.ts, shared with the
         // college-students FAQ, to avoid a Sonar CPD match against the
         // identically shaped FAQ item on the other use-cases pages (#1833).
-        answer: SUBSCRIPTION_HOST_NO_SHOW_ANSWER,
+        answer: MENTORSHIP_HOST_NO_SHOW_ANSWER,
       },
       {
         question: "Can I change mentors?",

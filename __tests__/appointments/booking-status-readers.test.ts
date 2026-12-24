@@ -41,7 +41,7 @@ vi.mock("@/lib/prisma", () => {
       findUnique: () => Promise.resolve({ userId: "u-l" }),
     },
     consultation: { findMany: (a: Row) => mockFind("consultation")(a) },
-    mentorship: { findMany: (a: Row) => mockFind("subscription")(a) },
+    mentorship: { findMany: (a: Row) => mockFind("mentorship")(a) },
     webinar: { findMany: (a: Row) => mockFind("webinar")(a) },
     class: { findMany: (a: Row) => mockFind("class")(a) },
     trial: { findMany: (a: Row) => mockFind("trial")(a) },
@@ -133,9 +133,8 @@ describe("a pay-first 1:1 reads the same word through each list's real reader", 
 
   it("a paid plan waiting for its times is Confirmed and waits on the expert, never a Pay task", async () => {
     const { vms } = await learnerVms(() => {
-      const { mentorship: subscription, appointment } =
-        storedPaidPlanAwaitingTimes();
-      mockRows.subscription = [{ ...subscription, appointment }];
+      const { mentorship, appointment } = storedPaidPlanAwaitingTimes();
+      mockRows.mentorship = [{ ...mentorship, appointment }];
     });
     expect(appointmentStatusChip(vms[0], "learner").label).toBe("Confirmed");
     expect(vms[0].needsActionReason).not.toBe("PAY_NOW");
@@ -213,11 +212,8 @@ describe("a learner's webinar seat follows its own payment, on the list and on H
 
 describe("the organisation list reads settled payments and open moves", () => {
   it("a paid plan waiting for its times reads Confirmed", async () => {
-    const { mentorship: subscription, appointment } =
-      storedPaidPlanAwaitingTimes();
-    expect(await orgRow({ ...appointment, mentorship: subscription })).toBe(
-      "Confirmed",
-    );
+    const { mentorship, appointment } = storedPaidPlanAwaitingTimes();
+    expect(await orgRow({ ...appointment, mentorship })).toBe("Confirmed");
   });
 
   it("a booking with an open move reads Being moved", async () => {

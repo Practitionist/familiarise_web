@@ -49,7 +49,7 @@ describe("capture recheck × freed host time", () => {
     const host = await seedHost();
     const startsAt = futureAt(5, 10);
     await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -71,7 +71,7 @@ describe("capture recheck × freed host time", () => {
     const host = await seedHost();
     const startsAt = futureAt(6, 10);
     const freed = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -90,7 +90,7 @@ describe("capture recheck × freed host time", () => {
     const host = await seedHost();
     const startsAt = futureAt(7, 10);
     await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       await seedLearner(),
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

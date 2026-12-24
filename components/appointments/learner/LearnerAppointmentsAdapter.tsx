@@ -300,10 +300,10 @@ function rowProposalTarget(
 
 const KIND_TO_TYPE: Record<
   AppointmentVM["kind"],
-  "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial"
+  "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial"
 > = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",

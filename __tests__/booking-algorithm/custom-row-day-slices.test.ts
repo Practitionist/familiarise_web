@@ -50,7 +50,7 @@ const place = (
   consultant: ConsultantAllocationData,
   config: EventConfig,
   sessions: number,
-  eventType: EventType = "subscription",
+  eventType: EventType = "mentorship",
   held: string[] = [],
 ) =>
   findAvailableSlots(
@@ -338,7 +338,7 @@ describe("auto search inside one multi-day custom row", () => {
         "2026-10-24T23:00:00.000Z",
         "2026-10-25T23:00:00.000Z",
       );
-      const slots = await place(londonRow, londonWeek, 3, "subscription", held);
+      const slots = await place(londonRow, londonWeek, 3, "mentorship", held);
       expect(sessionStarts(slots)).toEqual([
         "2026-10-24T17:00:00.000Z",
         "2026-10-25T23:00:00.000Z",

@@ -36,7 +36,7 @@ type EarningsCreate = {
 };
 
 let created: EarningsCreate[] = vi.hoisted(() => []);
-let subscriptionRow: unknown = vi.hoisted(() => null);
+let mentorshipRow: unknown = vi.hoisted(() => null);
 
 // What followed the capture has its own database suite; these sales have nothing after them.
 vi.mock("../../lib/payments/operations/late-accrual", () => ({
@@ -59,7 +59,7 @@ vi.mock("../../lib/prisma", () => {
     },
     appointment: {
       findUnique: vi.fn(async function () {
-        return { mentorship: subscriptionRow };
+        return { mentorship: mentorshipRow };
       }),
     },
     orgMembership: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -118,14 +118,14 @@ function payment(originalAmount: number) {
 
 beforeEach(() => {
   created = [];
-  subscriptionRow = null;
+  mentorshipRow = null;
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 it("10 sessions at 3 per week → 4 tranches summing exactly to the fee and the pool, residual on 0", async () => {
-  subscriptionRow = {
+  mentorshipRow = {
     sessionsTotal: 10,
     mentorshipPlan: {
       totalSessions: 10,

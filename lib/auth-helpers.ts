@@ -222,7 +222,7 @@ async function authorizeOneToOneEvent(
   userId: string,
   consultantProfileId: string | undefined,
   learnerProfileId: string | undefined,
-  eventType: "consultation" | "subscription",
+  eventType: "consultation" | "mentorship",
   eventId: string,
 ): Promise<boolean> {
   const row =
@@ -326,7 +326,7 @@ export async function authorizeEventAccess(
   if (isPrivileged(session.user.role)) return null;
 
   const isAuthorized =
-    eventType === "consultation" || eventType === "subscription"
+    eventType === "consultation" || eventType === "mentorship"
       ? await authorizeOneToOneEvent(
           session.user.id,
           session.user.expertProfileId,
@@ -597,7 +597,7 @@ async function findEventPlanOwner(
       });
       return row?.consultationPlan ?? null;
     }
-    case "subscription": {
+    case "mentorship": {
       const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: { mentorshipPlan: planSelect },

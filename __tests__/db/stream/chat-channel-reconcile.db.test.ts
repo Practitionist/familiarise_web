@@ -191,7 +191,7 @@ describe("a direct message's last session", () => {
 
     const subscriber = await seedLearner();
     const sub = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       subscriber,
       {

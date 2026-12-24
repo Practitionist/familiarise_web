@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import type { ResponsiveColumn } from "@/components/ui/responsive-table";
 import { bookingHref } from "@/lib/backoffice/booking-href";
 import type { MentorshipListItem } from "@/lib/backoffice/money-list-schemas";
-import { subscriptionDisplayStatus } from "@/lib/labels/backoffice-labels";
+import { mentorshipDisplayStatus } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
 
 export interface MentorshipColumnsInput {
@@ -62,7 +62,7 @@ export function mentorshipColumns({
       key: "status",
       header: "Status",
       cell: (mentorship) => (
-        <StatusBadge {...subscriptionDisplayStatus(mentorship.status)} />
+        <StatusBadge {...mentorshipDisplayStatus(mentorship.status)} />
       ),
     },
     {

@@ -43,7 +43,7 @@ function eventOf(appointment: SideAppointment) {
     return { type: "consultation" as const, id: appointment.consultationId };
   }
   if (appointment.mentorshipId) {
-    return { type: "subscription" as const, id: appointment.mentorshipId };
+    return { type: "mentorship" as const, id: appointment.mentorshipId };
   }
   return null;
 }

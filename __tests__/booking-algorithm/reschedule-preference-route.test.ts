@@ -81,7 +81,7 @@ const SESSION_ROWS = [
  * A two-session mentorship; both sessions are released together — both rows
  * live on the ONE wrapper.
  */
-function subscriptionAppointment() {
+function mentorshipAppointment() {
   return {
     id: APPOINTMENT_ID,
     appointmentType: "MENTORSHIP",
@@ -112,7 +112,7 @@ let createdData: Record<string, unknown> | null = null;
 function makeMockTx() {
   return {
     appointment: {
-      findUnique: vi.fn().mockResolvedValue(subscriptionAppointment()),
+      findUnique: vi.fn().mockResolvedValue(mentorshipAppointment()),
     },
     // Each transition helper reads the from-status before its CAS and appends
     // one BookingStatusHistory row after it.

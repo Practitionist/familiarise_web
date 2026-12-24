@@ -49,8 +49,8 @@ describe("Stream Chat Types", () => {
     });
 
     it("should support mentorship event type", () => {
-      const eventType: EventChannelType = "subscription";
-      expect(eventType).toBe("subscription");
+      const eventType: EventChannelType = "mentorship";
+      expect(eventType).toBe("mentorship");
     });
 
     it("should properly type array of event types", () => {
@@ -58,7 +58,7 @@ describe("Stream Chat Types", () => {
         "webinar",
         "class",
         "consultation",
-        "subscription",
+        "mentorship",
       ];
       expect(eventTypes).toHaveLength(4);
     });
@@ -101,8 +101,8 @@ describe("Stream Chat Types", () => {
       expect(generateEventChannelId("consultation", "xyz")).toBe(
         "consultation-xyz",
       );
-      expect(generateEventChannelId("subscription", "456")).toBe(
-        "subscription-456",
+      expect(generateEventChannelId("mentorship", "456")).toBe(
+        "mentorship-456",
       );
     });
   });

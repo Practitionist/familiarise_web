@@ -115,7 +115,7 @@ it("the learner's events name INR on each booking kind's payment", async () => {
   const events = await readLearnerEvents("cee-1", { kind: "personal" });
   for (const list of [
     events.consultations,
-    events.subscriptions,
+    events.mentorships,
     events.webinars,
   ]) {
     expect(currencies(list[0].appointment?.payments)).toEqual(["INR"]);
@@ -129,7 +129,7 @@ it.each([
     () => storedConsultation("APPROVED", "paid"),
   ],
   [
-    "subscriptions",
+    "mentorships",
     "mentorship",
     () => {
       const s = storedPaidPlanAwaitingTimes();

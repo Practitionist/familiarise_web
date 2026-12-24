@@ -46,7 +46,7 @@ vi.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as Mock;
 const mockedConsultations = prisma.consultation.findMany as Mock;
-const mockedSubscriptions = prisma.mentorship.findMany as Mock;
+const mockedMentorships = prisma.mentorship.findMany as Mock;
 const mockedGatewayPayments = prisma.payment.findMany as Mock;
 const mockedTrials = prisma.trial.findMany as Mock;
 
@@ -67,7 +67,7 @@ beforeEach(() => {
     },
   });
   mockedConsultations.mockResolvedValue([]);
-  mockedSubscriptions.mockResolvedValue([]);
+  mockedMentorships.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
   (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
@@ -137,7 +137,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
   });
 
   it("an approval-pending mentorship shows its appointment's frozen amount and currency", async () => {
-    mockedSubscriptions.mockResolvedValue([
+    mockedMentorships.mockResolvedValue([
       {
         id: "sub-1",
         updatedAt: approvedAt,
@@ -215,7 +215,7 @@ describe("pending-payments join-loads its four reads", () => {
 
     for (const mocked of [
       mockedConsultations,
-      mockedSubscriptions,
+      mockedMentorships,
       mockedGatewayPayments,
       mockedTrials,
     ]) {

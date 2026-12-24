@@ -290,7 +290,7 @@ function consultationAppointment() {
   };
 }
 
-function subscriptionAppointment() {
+function mentorshipAppointment() {
   return {
     ...consultationAppointment(),
     appointmentType: "MENTORSHIP",
@@ -700,10 +700,10 @@ describe("a platform cancellation is not the buyer's choice", () => {
   });
 });
 
-describe("subscriptions", () => {
+describe("mentorships", () => {
   it("refunds an untouched plan on the next session's tier", async () => {
     mockGetSession.mockResolvedValue(sessionAs("learner"));
-    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [72, 96, 120] }),
     );
@@ -719,7 +719,7 @@ describe("subscriptions", () => {
 
   it("refunds a paid but never-allocated plan in full", async () => {
     mockGetSession.mockResolvedValue(sessionAs("learner"));
-    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
     mockAppointmentFindMany.mockImplementation(async () => bookingRows({}));
 
     const res = await cancelHandler(
@@ -740,7 +740,7 @@ describe("subscriptions", () => {
     // escalation with the linear rule: the base is the undelivered share, and
     // the frozen policy tier applies to that base.
     mockGetSession.mockResolvedValue(sessionAs("learner"));
-    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ completedSlotHours: [-48], liveSlotHours: [72, 96] }),
     );
@@ -769,7 +769,7 @@ describe("subscriptions", () => {
     // Summing only completed + live drops it out of the denominator, and the
     // remaining share is then measured against a plan that has shrunk.
     mockGetSession.mockResolvedValue(sessionAs("learner"));
-    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
         completedSlotHours: [-48],
@@ -799,7 +799,7 @@ describe("subscriptions", () => {
     // likely happened. It is neither COMPLETED nor live, so a completed+live
     // denominator made a 30%-consumed plan score 7/7 and refund the whole price.
     mockGetSession.mockResolvedValue(sessionAs("learner"));
-    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
         unverifiedSlotHours: [-72, -48, -24],
@@ -822,7 +822,7 @@ describe("subscriptions", () => {
     // The quote counted it delivered; cancelling it would take it off the
     // review list before anyone decided whether it took place.
     mockGetSession.mockResolvedValue(sessionAs("learner"));
-    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
         unverifiedSlotHours: [-72],

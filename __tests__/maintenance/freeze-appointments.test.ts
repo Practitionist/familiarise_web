@@ -40,7 +40,7 @@ describe("freeze-appointments doctrine (#1162)", () => {
   it("uses CAS transitions for every event type", () => {
     for (const helper of [
       "transitionConsultationRequest",
-      "transitionSubscriptionRequest",
+      "transitionMentorshipRequest",
       "transitionWebinarEvent",
       "transitionClassEvent",
     ]) {

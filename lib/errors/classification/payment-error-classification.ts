@@ -69,7 +69,7 @@ export const ErrorTypes = {
   CONSULTANT_NOT_ON_PANEL: "CONSULTANT_NOT_ON_PANEL_ERROR",
   CONSULTANT_EXCLUSIVE_ENGAGEMENT: "CONSULTANT_EXCLUSIVE_ENGAGEMENT_ERROR",
   // #1766 — the buyer already holds this plan with entitlement left.
-  SUBSCRIPTION_ALREADY_ACTIVE: "SUBSCRIPTION_ALREADY_ACTIVE_ERROR",
+  MENTORSHIP_ALREADY_ACTIVE: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
   // The expert's hours can't hold even the first week of the plan.
   NOT_PLACEABLE: "NOT_PLACEABLE_ERROR",
   // The expert's limit on live plan clients is reached.
@@ -500,8 +500,8 @@ const BUSINESS_ERROR_ENTRIES = [
   },
   // #1766 — no userMessage: the thrown sentence names the sessions left.
   {
-    code: "SUBSCRIPTION_ALREADY_ACTIVE",
-    errorType: ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE,
+    code: "MENTORSHIP_ALREADY_ACTIVE",
+    errorType: ErrorTypes.MENTORSHIP_ALREADY_ACTIVE,
     httpStatus: 409,
   },
   // No userMessage: the thrown sentence says what to do instead.
@@ -579,7 +579,7 @@ const BUSINESS_ERROR_ENTRIES = [
   // #1775 / #1780 — BookingRuleError codes; the thrown sentence is the copy.
   ...(
     [
-      "SUBSCRIPTION_UNPAID",
+      "MENTORSHIP_UNPAID",
       "TRIAL_UNPAID",
       "PAYMENT_ALREADY_EXISTS",
       "ALREADY_PAID",

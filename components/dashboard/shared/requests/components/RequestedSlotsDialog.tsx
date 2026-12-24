@@ -260,7 +260,7 @@ export function RequestedSlotsDialog({
 
       const eventType =
         requestType === AppointmentsType.MENTORSHIP
-          ? "subscription"
+          ? "mentorship"
           : "consultation";
 
       // Convert requested slots to CalendarInterval objects

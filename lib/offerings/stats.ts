@@ -4,7 +4,7 @@
  */
 
 export type OfferingPlanType =
-  "consultation" | "subscription" | "webinar" | "class";
+  "consultation" | "mentorship" | "webinar" | "class";
 
 export interface OfferingStat {
   planType: OfferingPlanType;

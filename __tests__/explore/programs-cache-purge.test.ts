@@ -173,8 +173,8 @@ import { PATCH as classArchive } from "@/app/api/plans/classes/[classPlanId]/rou
 import { PATCH as webinarArchive } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import * as consultationRoute from "@/app/api/plans/consultations/[consultationPlanId]/route";
 import { POST as consultationPost } from "@/app/api/plans/consultations/route";
-import * as mentorshipRoute from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
-import { POST as mentorshipPost } from "@/app/api/plans/subscriptions/route";
+import * as mentorshipRoute from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
+import { POST as mentorshipPost } from "@/app/api/plans/mentorships/route";
 import { PUT as classInstancePut } from "@/app/api/bookings/classes/[classId]/route";
 import { DELETE as orgCatalogDelete } from "@/app/api/organizations/[orgId]/catalog/route";
 import {
@@ -439,7 +439,7 @@ const consultationParams = {
   params: Promise.resolve({ consultationPlanId: "plan-1" }),
 };
 const mentorshipParams = {
-  params: Promise.resolve({ subscriptionPlanId: "plan-1" }),
+  params: Promise.resolve({ mentorshipPlanId: "plan-1" }),
 };
 
 const ONE_ON_ONE_EDITS: [string, () => Promise<Response>][] = [

@@ -104,7 +104,7 @@ export async function GET(
     const personalOrgPin = scopeToWhereOrgId({ kind: "personal" });
     const [
       pendingConsultations,
-      pendingSubscriptions,
+      pendingMentorships,
       pendingGatewayPayments,
       pendingTrials,
       lapsedPayLinks,
@@ -307,35 +307,34 @@ export async function GET(
           source: "approval_pending" as const,
         };
       }),
-      ...pendingSubscriptions.map((subscription) => {
+      ...pendingMentorships.map((mentorship) => {
         // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = subscription.appointment?.payments[0];
+        const frozen = mentorship.appointment?.payments[0];
         const expiresAt =
           frozen?.expiresAt ??
           new Date(
-            subscription.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
+            mentorship.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
           );
         const isExpiringSoon =
           expiresAt.getTime() - Date.now() < APPROVAL_PAYMENT_REMINDER_MS;
 
         return {
-          id: subscription.id,
-          appointmentId: subscription.appointment?.id ?? null,
-          type: "subscription" as const,
-          title: subscription.mentorshipPlan?.title || "Subscription",
+          id: mentorship.id,
+          appointmentId: mentorship.appointment?.id ?? null,
+          type: "mentorship" as const,
+          title: mentorship.mentorshipPlan?.title || "Mentorship",
           consultantName:
-            subscription.mentorshipPlan?.expertProfile?.user?.name ||
+            mentorship.mentorshipPlan?.expertProfile?.user?.name ||
             "Consultant",
           amountPaise:
-            frozen?.amountPaise ??
-            (subscription.mentorshipPlan?.pricePaise || 0),
+            frozen?.amountPaise ?? (mentorship.mentorshipPlan?.pricePaise || 0),
           currency: SETTLEMENT_CURRENCY,
           paymentUrl:
             payLinkHref({
-              paymentId: payablePaymentId(subscription.appointment?.payments),
-              checkoutUrl: subscription.pendingPaymentUrl,
+              paymentId: payablePaymentId(mentorship.appointment?.payments),
+              checkoutUrl: mentorship.pendingPaymentUrl,
             }) ?? "",
-          approvedAt: subscription.updatedAt.toISOString(),
+          approvedAt: mentorship.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
           isExpiringSoon,
           source: "approval_pending" as const,
@@ -406,13 +405,10 @@ export async function GET(
         apt?.webinar?.webinarPlan?.expertProfile?.user?.name ??
         apt?.class?.classPlan?.expertProfile?.user?.name ??
         "Consultant";
-      // The wire label keeps "mentorship" for a MENTORSHIP booking.
       const type =
-        apt?.appointmentType === "MENTORSHIP"
-          ? ("subscription" as const)
-          : (apt?.appointmentType?.toLowerCase() as
-              "consultation" | "webinar" | "class" | undefined) ||
-            "consultation";
+        (apt?.appointmentType?.toLowerCase() as
+          "consultation" | "mentorship" | "webinar" | "class" | undefined) ||
+        "consultation";
 
       // Gateway-pending payments expire based on expiresAt or default to 30 min from creation
       const expiresAt =

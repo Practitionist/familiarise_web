@@ -13,7 +13,7 @@ import type { FieldValues } from "react-hook-form";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
@@ -24,7 +24,7 @@ import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
 import { defaultPriceForSession } from "@/lib/payments/pricing/price-bounds";
 import type { PlanImageType } from "@/lib/storage/image-upload-policy";
 import { ConsultationService } from "@/components/planner/services/plans/consultation-service";
-import { SubscriptionService } from "@/components/planner/services/plans/subscription-service";
+import { MentorshipService } from "@/components/planner/services/plans/mentorship-service";
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
 import { ClassService } from "@/components/planner/services/events/class-service";
 import type { OfferingType } from "./manifest";
@@ -225,9 +225,9 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       ),
   },
 
-  subscription: {
-    schema: SubscriptionPlanSchema,
-    imageType: "subscription-plans",
+  mentorship: {
+    schema: MentorshipPlanSchema,
+    imageType: "mentorship-plans",
     defaults: {
       ...sharedDefaults,
       // New plans are sold in weeks; months follow from them.
@@ -243,8 +243,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       trialPrice: 0,
     },
     planOf: (event) => {
-      const plan = (event as { subscriptionPlan?: Record<string, unknown> })
-        ?.subscriptionPlan;
+      const plan = (event as { mentorshipPlan?: Record<string, unknown> })
+        ?.mentorshipPlan;
       if (!plan) return undefined;
       // The trial price is edited in rupees like `price`; the service converts back.
       const trialPaise = plan.trialPricePaise;
@@ -268,8 +268,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       };
     },
     save: (values, consultantId) =>
-      SubscriptionService.saveSubscriptionPlan(
-        { subscriptionPlan: withPlanStatus(values) } as never,
+      MentorshipService.saveMentorshipPlan(
+        { mentorshipPlan: withPlanStatus(values) } as never,
         consultantId,
       ),
   },

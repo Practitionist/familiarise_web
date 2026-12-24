@@ -30,7 +30,7 @@ export function requestDoorProfile(): RequestDoorProfile {
 export function requestDoorDb(
   profileOf: () => RequestDoorProfile,
   counts: Record<
-    "consultation" | "subscription" | "trial",
+    "consultation" | "mentorship" | "trial",
     (...args: unknown[]) => Promise<number>
   >,
   extra: Record<string, unknown> = {},
@@ -74,7 +74,7 @@ export function requestDoorDb(
       create: vi.fn(async () => created()),
       findUnique: vi.fn(async () => null),
     },
-    mentorship: { count: (...a: unknown[]) => counts.subscription(...a) },
+    mentorship: { count: (...a: unknown[]) => counts.mentorship(...a) },
     trial: { count: (...a: unknown[]) => counts.trial(...a) },
     // The share-locked standing read answers with the profile's own facts.
     $queryRaw: vi.fn(async () => [

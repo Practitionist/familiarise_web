@@ -360,13 +360,13 @@ async function loadAppointmentDetail(appointmentId: string) {
           new Date(),
         )
       : null;
-  const { mentorship: subscription, webinar, trial } = appointment;
+  const { mentorship, webinar, trial } = appointment;
   const cls = appointment.class;
   // The expert the booking page names and links to, as `mapAppointmentDetail` picks them.
   const host =
     trial?.mentorshipPlan.expertProfile ??
     consultation?.consultationPlan.expertProfile ??
-    subscription?.mentorshipPlan.expertProfile ??
+    mentorship?.mentorshipPlan.expertProfile ??
     webinar?.webinarPlan.expertProfile ??
     cls?.classPlan.expertProfile ??
     null;
@@ -408,12 +408,12 @@ async function loadAppointmentDetail(appointmentId: string) {
           user: withoutEmail(consultation.requestedBy.user),
         },
       },
-      mentorship: subscription && {
-        ...subscription,
+      mentorship: mentorship && {
+        ...mentorship,
         mentorshipPlan: {
-          ...subscription.mentorshipPlan,
+          ...mentorship.mentorshipPlan,
           expertProfile: withoutProfileFacts(
-            subscription.mentorshipPlan.expertProfile,
+            mentorship.mentorshipPlan.expertProfile,
           ),
         },
       },

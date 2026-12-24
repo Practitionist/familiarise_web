@@ -1,6 +1,6 @@
 import type {
   TConsultationWithPlan,
-  TSubscriptionWithPlan,
+  TMentorshipWithPlan,
   TWebinarWithPlan,
   TClassWithPlan,
   TTrialWithPlan,
@@ -39,7 +39,7 @@ export type TLearnerClass = TClassWithPlan & {
 // Full API response type
 export interface TLearnerEventsResponse {
   consultations: TConsultationWithPlan[];
-  subscriptions: TSubscriptionWithPlan[];
+  mentorships: TMentorshipWithPlan[];
   webinars: TLearnerWebinar[];
   classes: TLearnerClass[];
   trials: TTrialWithPlan[];

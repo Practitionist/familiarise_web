@@ -356,7 +356,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
 
     const result = await autoCompleteAppointments();
 
-    expect(result.subscriptionsCompleted).toBe(0);
+    expect(result.mentorshipsCompleted).toBe(0);
     expect(db.mentorship.updateMany).not.toHaveBeenCalled();
   });
 

@@ -16,7 +16,7 @@ import {
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
-import { stampTranchesOnCancel } from "../../../lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "../../../lib/booking/mentorship-cycle";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "../../../lib/payments/payouts/constants";

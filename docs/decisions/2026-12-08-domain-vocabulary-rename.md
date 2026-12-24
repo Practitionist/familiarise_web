@@ -244,6 +244,12 @@ The database. Every sidecar, `$queryRaw` string and migration fixture that spell
 
 Every bell, email and notification setting says "mentorship". The Novu workflow family `subscription` is `mentorship`, and the email `appointmentType` and the buyer word of `planTypeWord` are `mentorship` too. The event ids (`subscription-started` and the rest), the email types (`SUBSCRIPTION_STARTED`), the stored entity references (`subscription:<id>`) and the `"subscription"` wire label are stored or compared values and keep their spelling until the sweep. Screen labels outside notices and settings, and help and policy copy, also wait for it.
 
+## The post-cutover sweep, word 3
+
+Code identifiers, file and folder names, URLs, route parameters, wire keys, the lowercase kind label (`mentorship`) and the plan storage folders now use the new word; `docs/api/wire-change-ledger.md` section 5.3 part 5 lists the wire rows. There is no alias and no redirect.
+
+What keeps the old word: organisation billing (`BillingSubscription`), newsletter and webhook subscriptions, the stored ids (Novu workflow and event ids, email types, entity refs, dedupe and lock keys, the audit target kind, permission keys, Stream channel id prefix) and the database constraint names, which move in a later pull request. Prose and comments follow in their own pull request.
+
 ## Roles
 
 `UserRole` is now `PlatformRole` and `MemberRole` is now `OrgRole`. Only the Prisma type names changed: each enum keeps its database type through `@@map("UserRole")` and `@@map("MemberRole")`, every value kept its spelling in that pull request (`CONSULTEE` became `LEARNER` in word 2, pull request 4), and the schema-to-schema `prisma migrate diff` against `dev` is empty. Every TypeScript reference moved with it: the `@prisma/client` imports, `z.nativeEnum(PlatformRole)`, the `Set<OrgRole>` permission tables and the type casts on the session role. Raw SQL casts such as `::"UserRole"` keep the database name.

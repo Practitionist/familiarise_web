@@ -43,8 +43,8 @@ vi.mock("../../../lib/novu/service", async () =>
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchConsultationList } from "../../../app/api/bookings/consultations/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
-import { PATCH as patchSubscriptionList } from "../../../app/api/bookings/subscriptions/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
+import { PATCH as patchMentorshipList } from "../../../app/api/bookings/mentorships/route";
 import {
   countOpenRequestsForCap,
   countRequestsToAnswer,
@@ -65,7 +65,7 @@ const json = (url: string, method: string, body?: unknown) =>
         }),
   });
 
-async function movingBooking(kind: "consultation" | "subscription") {
+async function movingBooking(kind: "consultation" | "mentorship") {
   const host = await seedHost();
   const buyer = await seedLearner();
   const startsAt = hoursAhead(24 * 5);
@@ -107,7 +107,7 @@ async function movingBooking(kind: "consultation" | "subscription") {
 }
 
 async function decline(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   door: "detail" | "list",
   id: string,
 ) {
@@ -116,23 +116,23 @@ async function decline(
     const req = json(base, "PATCH", { id, status: "REJECTED" });
     return kind === "consultation"
       ? patchConsultationList(req)
-      : patchSubscriptionList(req);
+      : patchMentorshipList(req);
   }
   const req = json(`${base}/${id}`, "PATCH", { status: "REJECTED" });
   return kind === "consultation"
     ? patchConsultation(req, {
         params: Promise.resolve({ consultationId: id }),
       })
-    : patchSubscription(req, {
-        params: Promise.resolve({ subscriptionId: id }),
+    : patchMentorship(req, {
+        params: Promise.resolve({ mentorshipId: id }),
       });
 }
 
 describe.each([
   ["consultation", "detail"],
   ["consultation", "list"],
-  ["subscription", "detail"],
-  ["subscription", "list"],
+  ["mentorship", "detail"],
+  ["mentorship", "list"],
 ] as const)("declining a %s being moved (%s door)", (kind, door) => {
   it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
     const booking = await movingBooking(kind);
@@ -178,7 +178,7 @@ describe.each([
   });
 });
 
-describe.each(["consultation", "subscription"] as const)(
+describe.each(["consultation", "mentorship"] as const)(
   "approving a %s being moved through the status PATCH",
   (kind) => {
     it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
@@ -191,8 +191,8 @@ describe.each(["consultation", "subscription"] as const)(
           ? await patchConsultation(req, {
               params: Promise.resolve({ consultationId: id }),
             })
-          : await patchSubscription(req, {
-              params: Promise.resolve({ subscriptionId: id }),
+          : await patchMentorship(req, {
+              params: Promise.resolve({ mentorshipId: id }),
             });
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("USE_RESCHEDULE_RESPOND");

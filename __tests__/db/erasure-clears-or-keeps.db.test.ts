@@ -194,7 +194,7 @@ describe("the referral code", () => {
 const MINE = "The person's own words";
 const THEIRS = "The other party's words";
 
-type Kind = "consultation" | "subscription";
+type Kind = "consultation" | "mentorship";
 type Side = "learner" | "host";
 
 /** A finished, paid booking on which both sides have written, and the person is on `side`. */
@@ -306,9 +306,9 @@ const OTHERS = {
 describe("the person's words on a booking", () => {
   it.each<[Kind, Side]>([
     ["consultation", "learner"],
-    ["subscription", "learner"],
+    ["mentorship", "learner"],
     ["consultation", "host"],
-    ["subscription", "host"],
+    ["mentorship", "host"],
   ])(
     "go from a %s, as its %s, and the other party's stay",
     async (kind, side) => {

@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { recordSubscriptionAllocationCap } from "@/lib/booking/allocation/commit/subscription-cap";
+import { recordMentorshipAllocationCap } from "@/lib/booking/allocation/commit/mentorship-cap";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
@@ -363,7 +363,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   /** One allocation batch; `replace` re-places the whole plan with these sessions. */
   const allocate = (ids: string[], replace = false) => {
     s.live = replace ? [...ids] : [...s.live, ...ids];
-    return recordSubscriptionAllocationCap(tx, "sub-1", "consultee-1", ids);
+    return recordMentorshipAllocationCap(tx, "sub-1", "consultee-1", ids);
   };
   return { s, tx, allocate, holds };
 }

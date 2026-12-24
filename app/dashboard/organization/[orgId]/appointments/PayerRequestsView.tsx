@@ -84,7 +84,7 @@ export function PayerRequestsView({
             header: "Type",
             cell: (row) => (
               <Badge variant="secondary">
-                {row.kind === "CONSULTATION" ? "Consultation" : "Subscription"}
+                {row.kind === "CONSULTATION" ? "Consultation" : "Mentorship"}
               </Badge>
             ),
           },

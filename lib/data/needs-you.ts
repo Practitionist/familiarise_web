@@ -7,7 +7,7 @@ import {
 } from "@/lib/api/scope/parse";
 import {
   ANSWERABLE_CONSULTATION,
-  ANSWERABLE_SUBSCRIPTION,
+  ANSWERABLE_MENTORSHIP,
 } from "@/lib/booking/request-cohort";
 import { runBounded } from "@/lib/db/bounded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
@@ -107,15 +107,15 @@ export function consultationRequestWhere(
 
 // made Mentorship.appointment singular; the return is typed so the
 // next relation rename fails tsc instead of the dashboard route (FAMILIARISE_WEB-3Y).
-export function pendingSubscriptionWhere(
+export function pendingMentorshipWhere(
   consultantProfileId: string,
   scope: Scope,
   now: Date = new Date(),
 ): Prisma.MentorshipWhereInput {
   return {
     AND: [
-      subscriptionRequestWhere(consultantProfileId, scope, "PENDING"),
-      ANSWERABLE_SUBSCRIPTION,
+      mentorshipRequestWhere(consultantProfileId, scope, "PENDING"),
+      ANSWERABLE_MENTORSHIP,
       { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
     deletedAt: null,
@@ -179,21 +179,21 @@ export async function countRequestsToAnswer(
   args: { expertProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
 ): Promise<number> {
-  const { consultation, subscription } = await countRequestsToAnswerByTab(
+  const { consultation, mentorship } = await countRequestsToAnswerByTab(
     args,
     db,
   );
-  return consultation + subscription;
+  return consultation + mentorship;
 }
 
 /** The same number split by the Requests tab its rows are listed on. */
 export async function countRequestsToAnswerByTab(
   args: { expertProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
-): Promise<{ consultation: number; subscription: number }> {
+): Promise<{ consultation: number; mentorship: number }> {
   const cp = args.expertProfileId;
   const scope = args.orgScope ?? { kind: "personal" };
-  const [consultations, subscriptions] = await runBounded([
+  const [consultations, mentorships] = await runBounded([
     () =>
       db.consultation.count({
         where: {
@@ -204,12 +204,12 @@ export async function countRequestsToAnswerByTab(
     () =>
       db.mentorship.count({
         where: {
-          ...pendingSubscriptionWhere(cp, scope),
+          ...pendingMentorshipWhere(cp, scope),
           NOT: AWAITING_CLIENT_ANSWER,
         },
       }),
   ] as const);
-  return { consultation: consultations, subscription: subscriptions };
+  return { consultation: consultations, mentorship: mentorships };
 }
 
 /** A PENDING request asked for at or after this instant still holds its slots. */
@@ -247,7 +247,7 @@ export async function countOpenRequestsForCap(
   db: RequestCounters = prisma,
   now: Date = new Date(),
 ): Promise<number> {
-  const [consultations, subscriptions] = await runBounded([
+  const [consultations, mentorships] = await runBounded([
     () =>
       db.consultation.count({
         where: openConsultationRequestWhere(consultantProfileId, now),
@@ -264,7 +264,7 @@ export async function countOpenRequestsForCap(
         },
       }),
   ] as const);
-  return consultations + subscriptions;
+  return consultations + mentorships;
 }
 
 // Structural, not Pick<PrismaClient>: the extended client (lib/prisma) and a
@@ -281,7 +281,7 @@ export type RequestCounters = {
   };
 };
 
-export function subscriptionRequestWhere(
+export function mentorshipRequestWhere(
   consultantProfileId: string,
   scope: Scope,
   status: AppointmentStatus,
@@ -339,12 +339,12 @@ export async function readPayoutSetupNeeded(
  * left (remaining > 0) is decided in JS through the entitlement helper — the
  * predicate cannot count, so the caller filters after the read.
  */
-export function nextCycleSubscriptionWhere(
+export function nextCycleMentorshipWhere(
   consultantProfileId: string,
   scope: Scope,
 ): Prisma.MentorshipWhereInput {
   return {
-    ...subscriptionRequestWhere(consultantProfileId, scope, "APPROVED"),
+    ...mentorshipRequestWhere(consultantProfileId, scope, "APPROVED"),
     deletedAt: null,
     appointment: {
       occurrences: {

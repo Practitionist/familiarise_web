@@ -60,7 +60,7 @@ export function extractOverlapTitleAndParticipant(
       };
     case "MENTORSHIP":
       return {
-        title: appt.mentorship?.mentorshipPlan?.title || "Subscription",
+        title: appt.mentorship?.mentorshipPlan?.title || "Mentorship",
         with: appt.mentorship?.requestedBy?.user?.name || undefined,
       };
     case "WEBINAR":

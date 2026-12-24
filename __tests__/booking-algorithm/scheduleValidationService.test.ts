@@ -1129,7 +1129,7 @@ describe("validate: mentorship slot count modulo", () => {
   it("should reject mentorship with incomplete session (3 slots for 1-hour sessions = 1.5 sessions)", async () => {
     // 1-hour sessions = 2 slots per session; 3 slots is not a multiple of 2
     const result = await service.validate(
-      "subscription",
+      "mentorship",
       "sub-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
       weeklyConsultant,
@@ -1153,7 +1153,7 @@ describe("validate: mentorship slot count modulo", () => {
     mockPrisma.appointment.findMany.mockResolvedValue([]);
 
     const result = await service.validate(
-      "subscription",
+      "mentorship",
       "sub-1",
       futureSlots(4, "2025-06-02T10:00:00Z"),
       weeklyConsultant,
@@ -1178,7 +1178,7 @@ describe("validate: mentorship slot count modulo", () => {
     mockPrisma.appointment.findMany.mockResolvedValue([]);
 
     const result = await service.validate(
-      "subscription",
+      "mentorship",
       "sub-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
       weeklyConsultant,

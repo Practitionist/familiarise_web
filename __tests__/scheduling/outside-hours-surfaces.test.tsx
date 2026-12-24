@@ -66,7 +66,7 @@ async function offered(
 }
 
 describe("where placing outside the published hours is offered", () => {
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "the allocate page offers it for a %s",
     async (eventType) => {
       expect(

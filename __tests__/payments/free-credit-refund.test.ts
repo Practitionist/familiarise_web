@@ -42,7 +42,7 @@ vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
   stageClawbackNotice: vi.fn(),
   stageRaisedClawback: vi.fn(),
 }));
-vi.mock("../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => mockStampTranches(...a),
 }));
 

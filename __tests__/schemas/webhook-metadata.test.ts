@@ -77,7 +77,7 @@ describe("validateWebhookMetadata — slot-key rename dual-read", () => {
  * with empty strings keep replaying and the validator has to absorb them.
  */
 describe("validateWebhookMetadata — empty-string notes are absent fields", () => {
-  const SUBSCRIPTION_BASE = {
+  const MENTORSHIP_BASE = {
     ...BASE,
     appointmentType: "MENTORSHIP",
     schedulingPeriodStartsAt: "2026-09-01T00:00:00.000Z",
@@ -86,7 +86,7 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
 
   it("validates an in-flight scheduling-period order carrying startsAt/endsAt as empty strings", () => {
     const parsed = validateWebhookMetadata({
-      ...SUBSCRIPTION_BASE,
+      ...MENTORSHIP_BASE,
       startsAt: "",
       endsAt: "",
       availabilityWindowWeeklyId: "",
@@ -100,7 +100,7 @@ describe("validateWebhookMetadata — empty-string notes are absent fields", () 
     expect(parsed.endsAt).toBeUndefined();
     expect(parsed.notes).toBeUndefined();
     expect(parsed.schedulingPeriodStartsAt).toBe(
-      SUBSCRIPTION_BASE.schedulingPeriodStartsAt,
+      MENTORSHIP_BASE.schedulingPeriodStartsAt,
     );
   });
 

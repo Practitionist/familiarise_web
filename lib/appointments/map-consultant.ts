@@ -29,7 +29,7 @@ import {
 } from "./occurrences";
 import { bookingEntitlement } from "./presentation-input";
 import { normalizeStatus } from "./status";
-import { planProgressOf } from "./subscription-progress";
+import { planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import { bookingStatus, type BookingStatus } from "./booking-status";
 import {
@@ -147,7 +147,7 @@ function eventFacts(
       };
     case "MENTORSHIP":
       return {
-        title: appointment.mentorship?.mentorshipPlan?.title ?? "Subscription",
+        title: appointment.mentorship?.mentorshipPlan?.title ?? "Mentorship",
         counterpart: person(appointment.mentorship?.requestedBy?.user),
         status: normalizeStatus(appointment.mentorship?.status?.toString()),
       };
@@ -399,7 +399,7 @@ function mapGroup(
   const group =
     first.appointmentType === "MENTORSHIP"
       ? planProgressOf({
-          subscription: first.mentorship,
+          mentorship: first.mentorship,
           status,
           appointments: children,
           live,
@@ -419,7 +419,7 @@ function mapGroup(
   });
   const groupId =
     first.appointmentType === "MENTORSHIP"
-      ? `subscription-${first.mentorshipId}`
+      ? `mentorship-${first.mentorshipId}`
       : `class-${first.classId}`;
   return {
     id: groupId,
@@ -591,7 +591,7 @@ function mapUnscheduledWebinar(
 /** The list row a stored appointment is drawn in: one per mentorship or class, else its own. */
 function listRowKeyOf(appointment: TAppointment): string {
   if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId)
-    return `subscription-${appointment.mentorshipId}`;
+    return `mentorship-${appointment.mentorshipId}`;
   if (appointment.appointmentType === "CLASS" && appointment.classId)
     return `class-${appointment.classId}`;
   return `single-${appointment.id}`;

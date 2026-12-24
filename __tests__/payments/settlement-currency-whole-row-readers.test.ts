@@ -318,7 +318,7 @@ it.each<Case>([
   ],
   [
     "mentorship plan list",
-    "@/app/api/plans/subscriptions/route",
+    "@/app/api/plans/mentorships/route",
     {},
     (b) => b.data as unknown[],
     1,
@@ -354,7 +354,7 @@ it.each<Case>([
   ...(
     [
       ["consultation", "consultations/[consultationId]", "consultationPlan"],
-      ["subscription", "subscriptions/[subscriptionId]", "mentorshipPlan"],
+      ["mentorship", "mentorships/[mentorshipId]", "mentorshipPlan"],
       ["webinar", "webinars/[webinarId]", "webinarPlan"],
       ["class", "classes/[classId]", "classPlan"],
     ] as const

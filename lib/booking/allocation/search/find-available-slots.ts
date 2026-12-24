@@ -32,7 +32,7 @@ import {
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   MAX_CLASS_SESSIONS_PER_DAY,
-  MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+  MAX_MENTORSHIP_SESSIONS_PER_DAY,
 } from "@/utils/scheduling-engine/sessionCaps";
 import {
   createSearchBudget,
@@ -468,7 +468,7 @@ export async function findAvailableSlots(
   const maxPerDay =
     eventType === "class"
       ? MAX_CLASS_SESSIONS_PER_DAY
-      : MAX_SUBSCRIPTION_SESSIONS_PER_DAY;
+      : MAX_MENTORSHIP_SESSIONS_PER_DAY;
 
   // Availability over the whole period, projected once and filed by the UTC day
   // each span starts on: weekly occurrences in `sortedWeekly` order, custom rows
@@ -734,7 +734,7 @@ export async function findAvailableSlots(
 
   // Skipped entirely when nothing was asked for, so the single sweep below is
   // the only one that runs and today's placements are reproduced exactly.
-  const recurring = eventType === "subscription" || eventType === "class";
+  const recurring = eventType === "mentorship" || eventType === "class";
   if (maxScore > 0) {
     if (recurring) sweepPeriod(true, "spaced");
     sweepPeriod(true);

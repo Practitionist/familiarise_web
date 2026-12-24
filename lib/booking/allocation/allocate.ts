@@ -31,7 +31,6 @@ import {
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
@@ -266,7 +265,7 @@ async function underAppointmentLock<T>(
   const underWrapper = async () => {
     const wrapper = await prisma.appointment.findFirst({
       where: {
-        [`${getEventRelationField(request.eventType)}Id`]: request.eventId,
+        [`${request.eventType}Id`]: request.eventId,
         deletedAt: null,
       } as Prisma.AppointmentWhereInput,
       select: { id: true },
@@ -298,7 +297,7 @@ async function underAppointmentLock<T>(
  * plan's first choice is durable), and released sessions awaiting a new time.
  */
 function releasedBefore(request: AllocationRequest): Promise<number> {
-  const relation = `${getEventRelationField(request.eventType)}Id`;
+  const relation = `${request.eventType}Id`;
   return prisma.appointmentOccurrence.count({
     where: {
       appointment: {

@@ -226,12 +226,12 @@ const planOwnerSelect = {
 };
 
 /** Raw function — importable by API routes (no React.cache). */
-export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
-  if (!isEventIdFormat(subscriptionPlanId)) return null;
+export async function fetchMentorshipPlanDetail(mentorshipPlanId: string) {
+  if (!isEventIdFormat(mentorshipPlanId)) return null;
   const plan = await prisma.mentorshipPlan.findUnique({
     relationLoadStrategy: "join",
     where: {
-      id: subscriptionPlanId,
+      id: mentorshipPlanId,
       // #781 §B — a soft-deleted owner takes the plan off public surfaces.
       expertProfile: { deletedAt: null },
     },
@@ -248,7 +248,7 @@ export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
 }
 
 /** Cached wrapper for Server Components. */
-export const getSubscriptionPlanDetail = cache(fetchSubscriptionPlanDetail);
+export const getMentorshipPlanDetail = cache(fetchMentorshipPlanDetail);
 
 /**
  * Whether this viewer is turned away by the expert's plan-client limit: the

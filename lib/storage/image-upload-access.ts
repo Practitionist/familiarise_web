@@ -62,7 +62,7 @@ export async function canManagePlanImage(
         (await prisma.consultationPlan.findUnique(ownerSelect))?.expertProfile
           ?.userId === userId
       );
-    case "subscription-plans":
+    case "mentorship-plans":
       return (
         (await prisma.mentorshipPlan.findUnique(ownerSelect))?.expertProfile
           ?.userId === userId

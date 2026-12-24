@@ -10,14 +10,14 @@ import { AllocationService } from "@/lib/scheduling/allocationService";
 import { autoScheduleOutcome } from "@/lib/scheduling/allocationMessages";
 import type { PartialAllocationOffer } from "@/hooks/scheduling/useScheduling";
 import {
-  subscriptionCycleHeading,
-  type SubscriptionEntitlement,
+  mentorshipCycleHeading,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { canonicalZone } from "@/lib/time/viewer-zone";
 import { PartialOfferDialog } from "./PartialOfferDialog";
 
 /** What the next run places: the released sessions, else the open plan week's. */
-function sessionsToPlace(entitlement: SubscriptionEntitlement): number {
+function sessionsToPlace(entitlement: MentorshipEntitlement): number {
   return entitlement.rescheduling || entitlement.cycle.nextBatch;
 }
 
@@ -38,13 +38,13 @@ export function MobileAutoSchedule({
   releasing = false,
   onDone,
 }: Readonly<{
-  eventType: "consultation" | "subscription";
+  eventType: "consultation" | "mentorship";
   eventId: string;
   consultantId: string;
   /** The zone the dates are written in, the same as the grid's. */
   zone: string;
   /** A mentorship's counter: which plan week is placed, and how many sessions. */
-  entitlement?: SubscriptionEntitlement;
+  entitlement?: MentorshipEntitlement;
   initialAllocation?: boolean;
   /** The plan already holds sessions: append the open week, never re-plan. */
   topUp?: boolean;
@@ -94,7 +94,7 @@ export function MobileAutoSchedule({
         const short = response.errorCode === "SLOT_SHORTAGE";
         if (
           short &&
-          eventType === "subscription" &&
+          eventType === "mentorship" &&
           !allowPartial &&
           !releasing &&
           placeableSessions > 0 &&
@@ -129,7 +129,7 @@ export function MobileAutoSchedule({
       {entitlement && (
         <div className="space-y-1 text-sm">
           <p className="font-medium text-foreground">
-            {subscriptionCycleHeading(entitlement, { zone })}
+            {mentorshipCycleHeading(entitlement, { zone })}
           </p>
           <p className="text-xs text-muted-foreground">
             Dates are in {canonicalZone(zone)}.

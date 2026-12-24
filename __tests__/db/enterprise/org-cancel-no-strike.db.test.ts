@@ -53,9 +53,7 @@ interface Booking {
 }
 
 /** A 1:1 two hours ahead, where the learner's own cancel would not be refunded in full. */
-async function oneToOne(
-  kind: "consultation" | "subscription",
-): Promise<Booking> {
+async function oneToOne(kind: "consultation" | "mentorship"): Promise<Booking> {
   const org = await seedOrgWithExpert();
   const { appointmentId, learner } = await seedBookedOneToOne(
     org.host,
@@ -77,7 +75,7 @@ async function oneToOne(
 
 const BOOKINGS: Record<string, () => Promise<Booking>> = {
   consultation: () => oneToOne("consultation"),
-  mentorship: () => oneToOne("subscription"),
+  mentorship: () => oneToOne("mentorship"),
   webinar: async () => {
     const webinar = await seedWebinar();
     const org = await seedOrgWithExpert(webinar.host);

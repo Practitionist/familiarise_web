@@ -51,7 +51,7 @@ const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 // a mentorship with held sessions appends its next cycle, so its
 // guard is decided AFTER the wrapper's rows are read (an empty wrapper here).
 // The fixture therefore carries enough for fetchEventData to run.
-const SUBSCRIPTION_ROW = {
+const MENTORSHIP_ROW = {
   mentorshipPlan: {
     expertProfileId: "cp-1",
     expertProfile: {
@@ -77,7 +77,7 @@ const SUBSCRIPTION_ROW = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockPrisma.mentorship.findUnique.mockResolvedValue(SUBSCRIPTION_ROW);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(MENTORSHIP_ROW);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
 });
@@ -87,7 +87,7 @@ describe("manual allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -107,7 +107,7 @@ describe("manual allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(0);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -128,7 +128,7 @@ describe("manual allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -213,7 +213,7 @@ describe("manual allocation: transaction race window", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -233,7 +233,7 @@ describe("auto allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(2);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       initialAllocation: true,
@@ -265,7 +265,7 @@ const REQUESTED_ROW = {
   ],
 };
 
-function wireRequestedSubscription() {
+function wireRequestedMentorship() {
   mockPrisma.mentorship.findUnique.mockResolvedValue({
     mentorshipPlan: {
       expertProfileId: "cp-1",
@@ -296,7 +296,7 @@ function wireRequestedSubscription() {
 
 describe("requested allocation with initialAllocation", () => {
   it("re-checks the guard INSIDE the transaction and 409s", async () => {
-    wireRequestedSubscription();
+    wireRequestedMentorship();
     const mockTx = {
       // Advisory xact lock taken before the guard count (ADR B10 atomicity)
       $executeRaw: vi.fn().mockResolvedValue(1),
@@ -308,7 +308,7 @@ describe("requested allocation with initialAllocation", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "requested",
       initialAllocation: true,
@@ -324,7 +324,7 @@ describe("advisory lock statement shape (#1518)", () => {
   it("takes the lock through $executeRaw with the per-event key, then continues", async () => {
     // pg_advisory_xact_lock returns void; $queryRaw made the Prisma 7 driver
     // adapter deserialise that column and throw before allocation began.
-    wireRequestedSubscription();
+    wireRequestedMentorship();
     const mockTx = {
       $executeRaw: vi.fn().mockResolvedValue(1),
       $queryRaw: vi.fn().mockResolvedValue([]),
@@ -336,7 +336,7 @@ describe("advisory lock statement shape (#1518)", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "requested",
       initialAllocation: true,
@@ -434,7 +434,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -466,7 +466,7 @@ describe("#1697 — pre-lock occupancy probe on manual allocation", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -520,7 +520,7 @@ describe("expected refusals report as expected", () => {
     });
 
     const odd = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [FUTURE_SLOTS[0]],
@@ -537,7 +537,7 @@ describe("expected refusals report as expected", () => {
       new Error("connect ETIMEDOUT"),
     );
     const fault = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,

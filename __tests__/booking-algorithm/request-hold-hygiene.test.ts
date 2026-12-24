@@ -91,7 +91,7 @@ vi.mock("../../lib/booking/expiry-notices", () => ({
 // #1703 — the nudge pass imports the Novu service and outbox directly; both
 // pull @novu/api, whose Request global the jsdom environment lacks.
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi.fn().mockResolvedValue({
+  notifyUnscheduledMentorshipNudge: vi.fn().mockResolvedValue({
     success: true,
   }),
 }));
@@ -100,7 +100,7 @@ vi.mock("../../lib/novu/outbox", () => ({
 }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: vi.fn().mockResolvedValue({
+  stageUnscheduledMentorshipNudgeEmail: vi.fn().mockResolvedValue({
     staged: [],
     renderFailures: 0,
   }),

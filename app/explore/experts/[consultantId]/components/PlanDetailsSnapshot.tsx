@@ -144,7 +144,7 @@ function mentorshipActive(plan: SnapshotMentorshipPlan): ActivePlan {
       ...sharedFacts(plan),
     ],
     priceUnit: `for ${planDurationText(plan)}`,
-    detailHref: `/explore/programs/plans/subscriptions/${plan.id}`,
+    detailHref: `/explore/programs/plans/mentorships/${plan.id}`,
     trialEnabled: plan.trialEnabled === true,
     contents: plan.mentorshipContents ?? [],
   };

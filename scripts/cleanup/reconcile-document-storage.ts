@@ -598,7 +598,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
         where: { imageUrl: notNull },
         select: { imageUrl: true },
       } as const;
-      const [classes, webinars, consultations, subscriptions, products] =
+      const [classes, webinars, consultations, mentorships, products] =
         await Promise.all([
           prisma.classPlan.findMany(covered),
           prisma.webinarPlan.findMany(covered),
@@ -610,7 +610,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
           }),
         ]);
       return [
-        ...[...classes, ...webinars, ...consultations, ...subscriptions].map(
+        ...[...classes, ...webinars, ...consultations, ...mentorships].map(
           (p) => p.imageUrl,
         ),
         ...products.map((p) => p.coverImagePath),

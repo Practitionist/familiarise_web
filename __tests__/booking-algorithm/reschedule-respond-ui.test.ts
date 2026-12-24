@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import { requestCountLine } from "@/components/dashboard/shared/requests/request-count-line";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 
 const read = (rel: string) =>
   fs.readFileSync(path.join(process.cwd(), rel), "utf8");
@@ -127,7 +127,7 @@ describe("#1163 — the expert inbox answers proposals", () => {
     expect(inbox).toContain(
       "declineRequest({ id: row.id, type: requestType(row) })",
     );
-    expect(requestDecision).toContain("/api/bookings/subscriptions/");
+    expect(requestDecision).toContain("/api/bookings/mentorships/");
     expect(requestDecision).toContain('JSON.stringify({ status: "REJECTED" })');
     expect(inbox).toContain("decline.isPending");
     expect(inbox).toContain("AlertDialog");
@@ -160,7 +160,7 @@ describe("#1766 — the Requests inbox sizes a mentorship's batch off the entitl
 
 describe("#1766 — the Requests list row reads entitlement words", () => {
   it("says booked-of-total and the pick, never a bare slot count, for a mentorship", () => {
-    const entitlement = subscriptionEntitlement({
+    const entitlement = mentorshipEntitlement({
       sessionsTotal: 12,
       sessionsRefunded: 0,
       sessionsPerWeek: 4,

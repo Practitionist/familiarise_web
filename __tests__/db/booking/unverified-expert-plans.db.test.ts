@@ -45,14 +45,14 @@ vi.mock("next/cache", () => ({
 }));
 
 import { GET as listConsultationPlans } from "../../../app/api/plans/consultations/route";
-import { GET as listSubscriptionPlans } from "../../../app/api/plans/subscriptions/route";
+import { GET as listMentorshipPlans } from "../../../app/api/plans/mentorships/route";
 import { GET as listWebinarPlans } from "../../../app/api/plans/webinars/route";
 import { GET as listClassPlans } from "../../../app/api/plans/classes/route";
 import { GET as getWebinarPlan } from "../../../app/api/plans/webinars/[webinarPlanId]/route";
 import { GET as getClassPlan } from "../../../app/api/plans/classes/[classPlanId]/route";
 import {
   fetchConsultationPlanDetail,
-  fetchSubscriptionPlanDetail,
+  fetchMentorshipPlanDetail,
   fetchWebinarPlanDetail,
 } from "../../../lib/data/plan-details";
 import { canViewPlanDetail } from "../../../lib/data/plan-viewable";
@@ -61,7 +61,7 @@ import {
   getProgramCounts,
 } from "../../../lib/data/explore-programs";
 import { GET as checkTrialEligibility } from "../../../app/api/trials/check-eligibility/route";
-import { GET as checkPlanFeasibility } from "../../../app/api/plans/subscriptions/[subscriptionPlanId]/feasibility/route";
+import { GET as checkPlanFeasibility } from "../../../app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route";
 import { listIndexableEventPlanIds } from "../../../lib/data/indexable-plans";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import { stageSeatOpenedNotices } from "../../../lib/booking/event-waitlist";
@@ -97,7 +97,7 @@ async function seedExpert(status: ExpertVerificationStatus) {
 
 async function seedPlans(host: SeededHost, organizationId: string | null) {
   const owner = { expertProfileId: host.expertProfileId };
-  const [consultation, subscription, webinar] = await Promise.all([
+  const [consultation, mentorship, webinar] = await Promise.all([
     prisma.consultationPlan.create({
       data: {
         title: "1:1",
@@ -124,7 +124,7 @@ async function seedPlans(host: SeededHost, organizationId: string | null) {
       },
     }),
   ]);
-  return { consultation, mentorship: subscription, webinar };
+  return { consultation, mentorship, webinar };
 }
 
 const viewAs = (host: SeededHost | null) => {
@@ -157,7 +157,7 @@ describe("an unverified expert's plans", () => {
       await listedIds(listConsultationPlans, "/api/plans/consultations", id),
     ).toEqual([]);
     expect(
-      await listedIds(listSubscriptionPlans, "/api/plans/subscriptions", id),
+      await listedIds(listMentorshipPlans, "/api/plans/mentorships", id),
     ).toEqual([]);
     expect(
       await listedIds(
@@ -172,7 +172,7 @@ describe("an unverified expert's plans", () => {
       await listedIds(listConsultationPlans, "/api/plans/consultations", id),
     ).toEqual([plans.consultation.id]);
     expect(
-      await listedIds(listSubscriptionPlans, "/api/plans/subscriptions", id),
+      await listedIds(listMentorshipPlans, "/api/plans/mentorships", id),
     ).toEqual([plans.mentorship.id]);
   }, 30_000);
 
@@ -181,7 +181,7 @@ describe("an unverified expert's plans", () => {
     const plans = await seedPlans(rejected, null);
     const details = await Promise.all([
       fetchConsultationPlanDetail(plans.consultation.id),
-      fetchSubscriptionPlanDetail(plans.mentorship.id),
+      fetchMentorshipPlanDetail(plans.mentorship.id),
       fetchWebinarPlanDetail(plans.webinar.id),
     ]);
 
@@ -402,14 +402,14 @@ describe("an unverified expert's plans", () => {
 
   it("are not assessed for feasibility for anyone but the expert", async () => {
     const hidden = await seedExpert("UNDER_REVIEW");
-    const { mentorship: subscription } = await seedPlans(hidden, null);
+    const { mentorship } = await seedPlans(hidden, null);
     const learner = await seedLearner();
     const feasibility = () =>
       checkPlanFeasibility(
         new NextRequest(
-          `https://x.test/api/plans/subscriptions/${subscription.id}/feasibility`,
+          `https://x.test/api/plans/mentorships/${mentorship.id}/feasibility`,
         ),
-        { params: Promise.resolve({ subscriptionPlanId: subscription.id }) },
+        { params: Promise.resolve({ mentorshipPlanId: mentorship.id }) },
       );
 
     mockSession.current = { id: learner.userId, expertProfileId: null };
@@ -479,7 +479,7 @@ describe("an unverified expert's plans", () => {
     viewAs(null);
     for (const [list, path] of [
       [listConsultationPlans, "/api/plans/consultations"],
-      [listSubscriptionPlans, "/api/plans/subscriptions"],
+      [listMentorshipPlans, "/api/plans/mentorships"],
     ] as const) {
       const res = await list(new NextRequest(`https://x.test${path}?page=2`));
       expect(res.headers.get("Cache-Control")).toMatch(/^public, s-maxage=/);

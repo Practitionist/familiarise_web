@@ -39,7 +39,7 @@ export interface VolumeConfig {
   // Phase 6: Appointments
   appointments: {
     consultation: number;
-    subscription: number;
+    mentorship: number;
     webinar: number;
     class: number;
   };
@@ -53,13 +53,13 @@ export interface VolumeConfig {
   rescheduleProposals: {
     openConsultation: number;
     /**
-     * Subscription-originated OPEN proposals. Was `counteredSubscription`, which
+     * Subscription-originated OPEN proposals. Was `counteredMentorship`, which
      * seeded `RescheduleRequestStatus.COUNTERED` rows — a state no production
      * path writes, so the seed was the only producer of a status the UI offered
      * an Accept for. The cohort is kept (a mentorship proposal is worth having
      * in a dev database) and re-pointed at the only open status.
      */
-    openSubscription: number;
+    openMentorship: number;
     resolved: number;
   };
   // Phase 7: Engagement
@@ -117,14 +117,14 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     customSlotsPerConsultant: { min: 1, max: 3 },
     appointments: {
       consultation: 75,
-      subscription: 150,
+      mentorship: 150,
       webinar: 75,
       class: 75,
     },
     draftSessions: { webinar: 3, class: 2 },
     rescheduleProposals: {
       openConsultation: 4,
-      openSubscription: 2,
+      openMentorship: 2,
       resolved: 3,
     },
     newsletterMailingListMembers: 50,
@@ -171,14 +171,14 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     customSlotsPerConsultant: { min: 2, max: 5 },
     appointments: {
       consultation: 200,
-      subscription: 400,
+      mentorship: 400,
       webinar: 200,
       class: 200,
     },
     draftSessions: { webinar: 6, class: 4 },
     rescheduleProposals: {
       openConsultation: 12,
-      openSubscription: 5,
+      openMentorship: 5,
       resolved: 8,
     },
     newsletterMailingListMembers: 150,
@@ -225,14 +225,14 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     customSlotsPerConsultant: { min: 3, max: 7 },
     appointments: {
       consultation: 500,
-      subscription: 1000,
+      mentorship: 1000,
       webinar: 500,
       class: 500,
     },
     draftSessions: { webinar: 12, class: 8 },
     rescheduleProposals: {
       openConsultation: 30,
-      openSubscription: 12,
+      openMentorship: 12,
       resolved: 20,
     },
     newsletterMailingListMembers: 400,
@@ -303,7 +303,7 @@ export function getTotalAppointments(): number {
   const { appointments } = getVolumeConfig();
   return (
     appointments.consultation +
-    appointments.subscription +
+    appointments.mentorship +
     appointments.webinar +
     appointments.class
   );
@@ -452,7 +452,7 @@ export function printConfigSummary(): void {
   );
   console.log(`  Appointments: ${totalAppointments} total`);
   console.log(`    - Consultation: ${volumes.appointments.consultation}`);
-  console.log(`    - Mentorship: ${volumes.appointments.subscription}`);
+  console.log(`    - Mentorship: ${volumes.appointments.mentorship}`);
   console.log(`    - Webinar: ${volumes.appointments.webinar}`);
   console.log(`    - Class: ${volumes.appointments.class}`);
   console.log(
@@ -460,7 +460,7 @@ export function printConfigSummary(): void {
   );
   const proposals = volumes.rescheduleProposals;
   console.log(
-    `  Reschedule proposals: ${proposals.openConsultation} consultation + ${proposals.openSubscription} mentorship open, ${proposals.resolved} resolved`,
+    `  Reschedule proposals: ${proposals.openConsultation} consultation + ${proposals.openMentorship} mentorship open, ${proposals.resolved} resolved`,
   );
   console.log(`  Payments: ${volumes.payments}`);
   console.log(`  Topics: ${volumes.topics}`);

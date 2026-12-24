@@ -74,7 +74,7 @@ import {
 } from "@/lib/booking/session-number-refunds";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -698,7 +698,7 @@ export async function restoreSessionCredits(input: {
       { paymentId: input.paymentId },
     );
   }
-  const isSubscription = !payment.appointment.classId;
+  const isMentorship = !payment.appointment.classId;
   await refuseIfOwedAlreadySent(payment.id, payment.refundOwedKey);
   if (!isFreeCreditIntent(payment.paymentIntent)) {
     throw new RefundValidationError(
@@ -743,8 +743,8 @@ export async function restoreSessionCredits(input: {
               "ALREADY_FULLY_REFUNDED",
             );
           }
-          const bounds = isSubscription
-            ? await subscriptionCreditBounds(tx, appointmentId, creditValue)
+          const bounds = isMentorship
+            ? await mentorshipCreditBounds(tx, appointmentId, creditValue)
             : await classSeatCreditBounds(
                 tx,
                 payment,
@@ -850,7 +850,7 @@ export async function restoreSessionCredits(input: {
           }
           // An ended plan's tranches waited unheld for this return; what the
           // reversal left of them starts its hold in the same commit.
-          if (isSubscription && !seatLive) {
+          if (isMentorship && !seatLive) {
             await stampTranchesOnCancel(tx, {
               paymentId: payment.id,
               now: new Date(),
@@ -940,7 +940,7 @@ async function classSeatCreditBounds(
  * A mentorship: the unit is the credit over the plan's sessions, and only a
  * plan that ended (cancelled or run out) gets its undelivered sessions back.
  */
-async function subscriptionCreditBounds(
+async function mentorshipCreditBounds(
   tx: Tx,
   appointmentId: string,
   creditValue: number,

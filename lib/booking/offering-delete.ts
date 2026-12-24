@@ -46,7 +46,7 @@ export class OfferingInUseError extends Error {
 export {
   UNTOUCHED_CONSULTATION_PLAN,
   UNTOUCHED_EVENT,
-  UNTOUCHED_SUBSCRIPTION_PLAN,
+  UNTOUCHED_MENTORSHIP_PLAN,
 } from "@/lib/offerings/delete-guard";
 
 /**

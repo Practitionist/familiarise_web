@@ -613,7 +613,7 @@ describe("an expert's proposal is checked when it is made", () => {
       errorCode: "VALIDATION_ERROR",
       error: "That time is outside the plan week.",
     });
-    const out = await checkProposalPlaceable(REQ, "subscription", "sub-1");
+    const out = await checkProposalPlaceable(REQ, "mentorship", "sub-1");
     expect(out).toMatchObject({
       placeable: false,
       reason: "VALIDATION_ERROR",
@@ -757,7 +757,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
  *
  * It used to be a status transition and nothing else, on the reasoning that the
  * initiator still wants to move so the booking belongs in the allocate queue.
- * That left a paid booking in exactly the shape `expireUnallocatedPaidSubscriptions`
+ * That left a paid booking in exactly the shape `expireUnallocatedPaidMentorships`
  * selects — PENDING, zero live sessions, no open proposal — and the decline is
  * what removed the proposal from that cohort, so an expert saying "no, not
  * that time" ended with the platform refunding the buyer in full 48 hours later.
@@ -1161,7 +1161,7 @@ describe("the respond route drives the loop for the counterparty", () => {
 
     expect(res.status).toBe(200);
     expect(mockAllocate).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: "subscription", eventId: "sub-1" }),
+      expect.objectContaining({ eventType: "mentorship", eventId: "sub-1" }),
     );
   });
 });

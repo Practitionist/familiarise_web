@@ -15,14 +15,14 @@ import { Refusal } from "@/lib/errors/refusal";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   UNPAID_CONSULTATION,
-  UNPAID_SUBSCRIPTION,
+  UNPAID_MENTORSHIP,
 } from "@/lib/booking/approve-request";
 import { SLOT_TRANSITION_TX_OPTIONS } from "@/lib/booking/slot-release";
 import { notifyLearnerRequestExpired } from "@/lib/booking/expiry-notices";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
@@ -86,7 +86,7 @@ const LAPSE_NOTE: Record<LapseReason, string> = {
 };
 
 export interface LapseApprovedRequestArgs {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   id: string;
   reason: LapseReason;
   actorUserId: string | null;
@@ -155,9 +155,9 @@ export async function lapseApprovedRequest(
         where: { id: args.id, ...age, ...lapsed, ...UNPAID_CONSULTATION },
       });
     } else {
-      await transitionSubscriptionRequest(tx, {
+      await transitionMentorshipRequest(tx, {
         ...meta,
-        where: { id: args.id, ...age, ...lapsed, ...UNPAID_SUBSCRIPTION },
+        where: { id: args.id, ...age, ...lapsed, ...UNPAID_MENTORSHIP },
       });
     }
   } catch (error) {
@@ -401,7 +401,7 @@ export const TOO_CLOSE_TO_PAY_REASON =
  * once, instead of sitting awaiting a payment nobody can make.
  */
 export async function lapseTooCloseApproval(args: {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   id: string;
   learnerUserId: string;
   learnerName: string | null;

@@ -75,7 +75,7 @@ async function fetchWindow(
   noStore: boolean,
   learnerUserId?: string,
   etagCacheRef?: MutableRefObject<EtagCacheEntry | null>,
-  subscriptionId?: string,
+  mentorshipId?: string,
   releasing?: string,
   eventQuery = "",
   leadQuery = "",
@@ -83,10 +83,10 @@ async function fetchWindow(
   const learnerParam = learnerUserId
     ? `&learnerUserId=${encodeURIComponent(learnerUserId)}`
     : "";
-  const subscriptionParam = subscriptionId
-    ? `&mentorshipId=${encodeURIComponent(subscriptionId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
+  const mentorshipParam = mentorshipId
+    ? `&mentorshipId=${encodeURIComponent(mentorshipId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
     : "";
-  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${learnerParam}${subscriptionParam}${eventQuery}${leadQuery}`;
+  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${learnerParam}${mentorshipParam}${eventQuery}${leadQuery}`;
 
   const cachedEntry =
     !noStore && etagCacheRef?.current?.key === url
@@ -119,7 +119,7 @@ async function fetchWindow(
       noStore,
       undefined,
       etagCacheRef,
-      subscriptionId,
+      mentorshipId,
       releasing,
       eventQuery,
       leadQuery,
@@ -215,7 +215,7 @@ export function availabilityQueryKey(
   endUtc: Date,
   timezone: string,
   learnerUserId?: string,
-  subscriptionId?: string,
+  mentorshipId?: string,
   releasing?: string,
   eventQuery?: string,
   leadQuery?: string,
@@ -237,12 +237,8 @@ export function availabilityQueryKey(
         timezone,
       ];
   // The plan-limit overlay and the event change the answer, so they key it too.
-  const keyed = subscriptionId
-    ? [
-        ...base,
-        `subscription:${subscriptionId}`,
-        `releasing:${releasing ?? ""}`,
-      ]
+  const keyed = mentorshipId
+    ? [...base, `subscription:${mentorshipId}`, `releasing:${releasing ?? ""}`]
     : base;
   const withEvent = eventQuery ? [...keyed, `event:${eventQuery}`] : keyed;
   return leadQuery ? [...withEvent, `lead:${leadQuery}`] : withEvent;
@@ -302,7 +298,7 @@ function useWindowQuery<T>(
     endUtc,
     timezone,
     learnerUserId,
-    mentorshipId: subscriptionId,
+    mentorshipId,
     releasingIds,
     event,
     lead,
@@ -330,7 +326,7 @@ function useWindowQuery<T>(
             endUtc,
             timezone,
             learnerUserId,
-            subscriptionId,
+            mentorshipId,
             releasing,
             eventQuery,
             leadQuery,
@@ -347,7 +343,7 @@ function useWindowQuery<T>(
         noStore,
         learnerUserId,
         etagCacheRef,
-        subscriptionId,
+        mentorshipId,
         releasing,
         eventQuery,
         leadQuery,

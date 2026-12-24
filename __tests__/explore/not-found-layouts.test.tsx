@@ -31,7 +31,7 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/data/plan-details", () => ({
   getClassPlanDetail: (id: string) => mockReader(id),
   getWebinarPlanDetail: (id: string) => mockReader(id),
-  getSubscriptionPlanDetail: (id: string) => mockReader(id),
+  getMentorshipPlanDetail: (id: string) => mockReader(id),
   getConsultationPlanDetail: (id: string) => mockReader(id),
 }));
 vi.mock("@/lib/data/consultant-detail", () => ({
@@ -75,8 +75,8 @@ const SEGMENTS = [
     found: PUBLIC_PLAN,
   },
   {
-    dir: "app/explore/programs/plans/subscriptions/[subscriptionPlanId]",
-    param: "subscriptionPlanId",
+    dir: "app/explore/programs/plans/mentorships/[mentorshipPlanId]",
+    param: "mentorshipPlanId",
     found: PUBLIC_PLAN,
   },
   {

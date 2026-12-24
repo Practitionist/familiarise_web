@@ -22,7 +22,7 @@ function events(
 ): TLearnerEventsResponse {
   return {
     consultations: [],
-    subscriptions: [],
+    mentorships: [],
     webinars: [],
     classes: [],
     trials: [],
@@ -70,14 +70,14 @@ describe("learner Home keeps slot-less requests", () => {
   });
 
   it("a paid mentorship with a wrapper and no occurrence awaits scheduling", () => {
-    const subscription = {
+    const mentorship = {
       id: "s-1",
       status: "APPROVED",
       pendingPaymentUrl: null,
       mentorshipPlan: plan,
       appointment: { id: "a-1", organizationId: null, occurrences: [] },
-    } as unknown as TLearnerEventsResponse["subscriptions"][number];
-    const [row] = processAllEvents(events({ subscriptions: [subscription] }));
+    } as unknown as TLearnerEventsResponse["mentorships"][number];
+    const [row] = processAllEvents(events({ mentorships: [mentorship] }));
     expect(row.needsActionReason).toBe("UNSCHEDULED");
     expect(row.appointmentId).toBe("a-1");
   });

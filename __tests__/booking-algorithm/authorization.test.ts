@@ -243,7 +243,7 @@ function makeConsultationAppointment() {
   };
 }
 
-function makeSubscriptionAppointment() {
+function makeMentorshipAppointment() {
   return {
     id: "apt-1",
     appointmentType: "MENTORSHIP",
@@ -336,7 +336,7 @@ function organisationBooking(
       };
     }
     case "mentorship": {
-      const booking = makeSubscriptionAppointment();
+      const booking = makeMentorshipAppointment();
       return {
         ...booking,
         mentorship: {
@@ -476,7 +476,7 @@ describe("authorizeEventAccess", () => {
 
   // ─── MENTORSHIP ─────────────────────────────────────────────────────
 
-  describe("subscription", () => {
+  describe("mentorship", () => {
     it("should allow expert who owns the plan", async () => {
       (prisma.mentorship.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
@@ -485,7 +485,7 @@ describe("authorizeEventAccess", () => {
 
       const result = await authorizeEventAccess(
         consultantSession(),
-        "subscription",
+        "mentorship",
         "sub-1",
         "GET",
       );
@@ -500,7 +500,7 @@ describe("authorizeEventAccess", () => {
 
       const result = await authorizeEventAccess(
         learnerSession(),
-        "subscription",
+        "mentorship",
         "sub-1",
         "GET",
       );
@@ -515,7 +515,7 @@ describe("authorizeEventAccess", () => {
 
       const result = await authorizeEventAccess(
         strangerSession(),
-        "subscription",
+        "mentorship",
         "sub-1",
         "GET",
       );
@@ -724,7 +724,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
   // Each event type's read, and the relation its plan hangs off.
   const PLAN_READS = {
     consultation: [prisma.consultation.findUnique, "consultationPlan"],
-    subscription: [prisma.mentorship.findUnique, "mentorshipPlan"],
+    mentorship: [prisma.mentorship.findUnique, "mentorshipPlan"],
     webinar: [prisma.webinar.findUnique, "webinarPlan"],
     class: [prisma.class.findUnique, "classPlan"],
   } as const;
@@ -735,7 +735,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
     membership.mockResolvedValue(null);
   });
 
-  describe.each(["consultation", "subscription", "webinar", "class"] as const)(
+  describe.each(["consultation", "mentorship", "webinar", "class"] as const)(
     "%s",
     (eventType) => {
       const planIs = (plan: typeof ORG_PLAN | { expertProfileId: string }) => {
@@ -818,7 +818,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
     },
   );
 
-  describe.each(["consultation", "subscription"] as const)(
+  describe.each(["consultation", "mentorship"] as const)(
     "the learner of an organisation's %s",
     (eventType) => {
       it("reads the booking with no membership read, and never hosts it", async () => {
@@ -908,7 +908,7 @@ describe("Reschedule Route — Authorization", () => {
 
   it("should return 403 when stranger reschedules mentorship", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
-    const mockTx = makeMockTx(makeSubscriptionAppointment());
+    const mockTx = makeMockTx(makeMentorshipAppointment());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
@@ -1029,7 +1029,7 @@ describe("Reschedule Route — Authorization", () => {
 
   it("should allow STAFF to reschedule any appointment through the platform door's grant", async () => {
     (getSession as Mock).mockResolvedValue(staffSession());
-    const mockTx = makeMockTx(makeSubscriptionAppointment());
+    const mockTx = makeMockTx(makeMentorshipAppointment());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
     );
@@ -1166,7 +1166,7 @@ describe("Cancel Route — Authorization", () => {
   it("should return 403 when stranger cancels mentorship", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
-      makeSubscriptionAppointment(),
+      makeMentorshipAppointment(),
     );
 
     const req = makeCancelRequest("apt-1");

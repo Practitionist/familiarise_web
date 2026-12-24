@@ -16,7 +16,7 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { buyerBookingsHref, notificationHref } from "@/lib/novu/resolve-href";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
-import { stageSubscriptionStartedTx } from "@/lib/booking/subscription-started";
+import { stageMentorshipStartedTx } from "@/lib/booking/mentorship-started";
 
 /** People waiting for a class's dates hear once its last missing session is placed. */
 export async function stageDatesSet(
@@ -135,7 +135,7 @@ export async function stageAllocationNotices(
       organizationId: row.appointment.organizationId,
       appointmentId: row.appointment.id,
     };
-  } else if (eventType === "subscription") {
+  } else if (eventType === "mentorship") {
     // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
     const row = await prisma.mentorship.findUnique({
       where: { id: eventId },
@@ -166,7 +166,7 @@ export async function stageAllocationNotices(
       },
     });
     if (!row) return {};
-    started = await stageSubscriptionStartedTx(tx, {
+    started = await stageMentorshipStartedTx(tx, {
       mentorshipId: eventId,
       learnerUserId: row.requestedBy.user.id,
       learnerName: row.requestedBy.user.name,
@@ -323,7 +323,7 @@ export async function stageAllocationNotices(
     ...notificationScope(context.organizationId),
     appointmentId: context.appointmentId,
     dateTime: context.firstStart?.toISOString(),
-    appointmentType: eventType === "subscription" ? "MENTORSHIP" : eventType,
+    appointmentType: eventType === "mentorship" ? "MENTORSHIP" : eventType,
     consultantName: context.consultantName,
     learnerName: context.learnerName,
     planTitle: context.planTitle,
@@ -390,7 +390,7 @@ async function firstPlacementConfirmation(
   placedIds: readonly string[],
 ): Promise<NonNullable<StagedNotificationBundle["emails"]>> {
   // A 1:1 or plan has one buyer; a webinar or class seat was confirmed at checkout.
-  const oneBuyer = eventType === "consultation" || eventType === "subscription";
+  const oneBuyer = eventType === "consultation" || eventType === "mentorship";
   const [buyer] = context.learnerUserIds;
   const { appointmentId, firstStart } = context;
   if (!oneBuyer || !buyer || !appointmentId || !firstStart) return [];
@@ -417,8 +417,7 @@ async function firstPlacementConfirmation(
     learnerName: context.learnerName,
     consultantName: context.consultantName,
     planTitle: context.planTitle,
-    appointmentType:
-      eventType === "subscription" ? "MENTORSHIP" : "CONSULTATION",
+    appointmentType: eventType === "mentorship" ? "MENTORSHIP" : "CONSULTATION",
     startsAt: firstStart,
     dashboardUrl: buyerBookingsHref(context.organizationId),
   });

@@ -86,7 +86,7 @@ export interface OrgActorDetailProps {
   canCancel: boolean;
   canReschedule: boolean;
   canAllocate?: boolean;
-  isSubscription: boolean;
+  isMentorship: boolean;
   /** A trial is quoted and cancelled at its own door, keyed by this id. */
   trialId?: string | null;
   /** Set for a platform operator, who reschedules and cancels from the back office instead. */
@@ -199,7 +199,7 @@ export function OrgActorDetail({
   canCancel,
   canReschedule,
   canAllocate = false,
-  isSubscription,
+  isMentorship,
   trialId = null,
   opsHref = null,
 }: Readonly<OrgActorDetailProps>) {
@@ -289,7 +289,7 @@ export function OrgActorDetail({
   };
 
   const reschedule = async ({ reason }: { reason?: string }) => {
-    const url = isSubscription
+    const url = isMentorship
       ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
       : `/api/appointments/${appointmentId}/reschedule`;
     const body = { reason };

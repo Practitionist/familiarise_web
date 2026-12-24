@@ -15,11 +15,8 @@ import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { isHostMove, type FreedWindow } from "@/lib/booking/class-series";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
-import {
-  getEventRelationField,
-  getAppointmentType,
-} from "@/lib/booking/allocation/identity";
-import { recordSubscriptionAllocationCap } from "@/lib/booking/allocation/commit/subscription-cap";
+import { getAppointmentType } from "@/lib/booking/allocation/identity";
+import { recordMentorshipAllocationCap } from "@/lib/booking/allocation/commit/mentorship-cap";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 
@@ -128,7 +125,7 @@ export async function createAppointments(
   // reused appointment already carries its own FK, so it is skipped.
   let inheritedPolicyId: string | null = null;
   if (!reuseAppointmentId) {
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     const originating = await tx.appointment.findFirst({
       where: {
         [`${relationField}Id`]: eventId,
@@ -149,7 +146,7 @@ export async function createAppointments(
   // returns the occurrences it already had (#1554).
   let newOccurrenceIds: string[] = [];
   try {
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     // the purchase wrapper already exists for every mentorship
     // (checkout minted it) and for a class the planner scheduled; attach to
     // it. The event FKs are @unique, so a second create would be a P2002.
@@ -288,8 +285,8 @@ export async function createAppointments(
   // booking wasn't org-sponsored (no organizationId on the original
   // Payment) we skip silently.
   const overageNotice =
-    eventType === "subscription" && learnerUserId && newOccurrenceIds.length > 0
-      ? await recordSubscriptionAllocationCap(
+    eventType === "mentorship" && learnerUserId && newOccurrenceIds.length > 0
+      ? await recordMentorshipAllocationCap(
           tx,
           eventId,
           learnerUserId,

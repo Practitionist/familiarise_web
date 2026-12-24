@@ -125,7 +125,7 @@ describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
     });
 
     const allocatePage = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=${
-      kind === "CONSULTATION" ? "consultation" : "subscription"
+      kind === "CONSULTATION" ? "consultation" : "mentorship"
     }`;
 
     it.each([

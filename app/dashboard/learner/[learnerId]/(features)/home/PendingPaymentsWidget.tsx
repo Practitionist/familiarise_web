@@ -42,7 +42,7 @@ import {
 interface PendingPayment {
   id: string;
   /** `trial` was missing here while the API had been emitting it since #1046. */
-  type: "consultation" | "subscription" | "webinar" | "class" | "trial";
+  type: "consultation" | "mentorship" | "webinar" | "class" | "trial";
   title: string;
   consultantName: string;
   amountPaise: number;
@@ -107,9 +107,7 @@ export function pendingPaymentsQuery(learnerId: string) {
  * an approved, unpaid request is AWAITING_PAYMENT and its action is "Pay ₹X".
  */
 function rowPresentation(payment: PendingPayment, viewerZone: string) {
-  // The wire label "mentorship" is the MENTORSHIP appointment type.
-  const appointmentType =
-    payment.type === "subscription" ? "MENTORSHIP" : payment.type.toUpperCase();
+  const appointmentType = payment.type.toUpperCase();
   return deriveBookingPresentation(
     {
       appointmentType,

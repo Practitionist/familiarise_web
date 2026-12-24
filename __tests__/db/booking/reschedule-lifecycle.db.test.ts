@@ -422,7 +422,7 @@ describe("a release spanning two plan weeks", () => {
     const buyer = await seedLearner();
     const first = hoursAhead(24 * 3);
     const booking = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       buyer,
       { startsAt: first, endsAt: new Date(first.getTime() + HOUR_MS) },

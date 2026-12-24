@@ -17,7 +17,7 @@ import { createTopics } from "./seedFiles/3a-create-topics";
 
 // Phase 4: Plans
 import { createConsultationPlans } from "./seedFiles/4a-create-consultation-plans";
-import { createSubscriptionPlans } from "./seedFiles/4b-create-subscription-plans";
+import { createMentorshipPlans } from "./seedFiles/4b-create-mentorship-plans";
 import { createWebinarPlans } from "./seedFiles/4c-create-webinar-plans";
 import { createClassPlans } from "./seedFiles/4d-create-class-plans";
 
@@ -131,7 +131,7 @@ async function seed() {
     await createConsultationPlans(consultants);
 
     console.log("Creating mentorship plans...");
-    await createSubscriptionPlans(consultants);
+    await createMentorshipPlans(consultants);
 
     console.log("Creating webinar plans...");
     await createWebinarPlans(consultants);

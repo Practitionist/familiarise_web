@@ -34,7 +34,7 @@ export function invalidateOfferingQueries(
     [
       ["consultant-planner", consultantId],
       ["consultationPlans", consultantId],
-      ["subscriptionPlans", consultantId],
+      ["mentorshipPlans", consultantId],
       offeringStatsQueryKey(consultantId),
       ["offering-edit"],
     ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
@@ -69,7 +69,7 @@ function useOfferingWrite<TInput>(
 
 const PLAN_PATH = {
   consultation: "/api/plans/consultations",
-  subscription: "/api/plans/subscriptions",
+  mentorship: "/api/plans/mentorships",
   webinar: "/api/plans/webinars",
   class: "/api/plans/classes",
 } as const;
@@ -100,7 +100,7 @@ export function useArchiveOffering(
  */
 const DELETE_PATH = {
   consultation: "/api/plans/consultations",
-  subscription: "/api/plans/subscriptions",
+  mentorship: "/api/plans/mentorships",
   webinar: "/api/bookings/webinars",
   class: "/api/bookings/classes",
 } as const;
@@ -121,7 +121,7 @@ export function useDeleteOffering(
 }
 
 function usePlanList(
-  key: "consultationPlans" | "subscriptionPlans",
+  key: "consultationPlans" | "mentorshipPlans",
   path: string,
   consultantId: string,
   enabled: boolean,
@@ -151,10 +151,5 @@ export const useConsultationPlans = (consultantId: string, enabled: boolean) =>
     enabled,
   );
 
-export const useSubscriptionPlans = (consultantId: string, enabled: boolean) =>
-  usePlanList(
-    "subscriptionPlans",
-    PLAN_PATH.subscription,
-    consultantId,
-    enabled,
-  );
+export const useMentorshipPlans = (consultantId: string, enabled: boolean) =>
+  usePlanList("mentorshipPlans", PLAN_PATH.mentorship, consultantId, enabled);

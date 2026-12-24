@@ -12,7 +12,7 @@ let mockSession: { user: { id: string } } | null = vi.hoisted(() => ({
   user: { id: "viewer" },
 }));
 const mockConsultations = vi.hoisted(() => vi.fn());
-const mockSubscriptions = vi.hoisted(() => vi.fn());
+const mockMentorships = vi.hoisted(() => vi.fn());
 const mockWebinars = vi.hoisted(() => vi.fn());
 const mockClasses = vi.hoisted(() => vi.fn());
 
@@ -23,7 +23,7 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => mockConsultations(...a) },
-    mentorship: { findMany: (...a: unknown[]) => mockSubscriptions(...a) },
+    mentorship: { findMany: (...a: unknown[]) => mockMentorships(...a) },
     webinar: { findMany: (...a: unknown[]) => mockWebinars(...a) },
     class: { findMany: (...a: unknown[]) => mockClasses(...a) },
   },
@@ -130,7 +130,7 @@ async function search(params: Record<string, string>) {
 beforeEach(() => {
   mockSession = { user: { id: "viewer" } };
   mockConsultations.mockResolvedValue([]);
-  mockSubscriptions.mockResolvedValue([]);
+  mockMentorships.mockResolvedValue([]);
   mockWebinars.mockResolvedValue([]);
   mockClasses.mockResolvedValue([]);
 });
@@ -193,7 +193,7 @@ describe("what the query asks of the database", () => {
     expect(mockConsultations.mock.calls[0][0].where.AND).toContainEqual(
       nonDmDirectBooking,
     );
-    expect(mockSubscriptions.mock.calls[0][0].where.AND).toContainEqual(
+    expect(mockMentorships.mock.calls[0][0].where.AND).toContainEqual(
       nonDmDirectBooking,
     );
   });

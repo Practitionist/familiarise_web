@@ -95,7 +95,7 @@ export const pendingConsultation = {
   }),
 };
 
-const subscriptionPlan = {
+const mentorshipPlan = {
   id: "plan-s",
   title: "Weekly coaching",
   sessionsPerWeek: 2,
@@ -106,7 +106,7 @@ const subscriptionPlan = {
   expertProfile: consultant,
 };
 
-const subscriptionBase = {
+const mentorshipBase = {
   bookingSource: "DIRECT_CHECKOUT",
   requestNotes: null,
   schedulingPeriodStartsAt: hoursAgo(24 * 30),
@@ -114,7 +114,7 @@ const subscriptionBase = {
   schedulingTimezone: "Asia/Kolkata",
   sessionsTotal: 24,
   sessionsRefunded: 0,
-  mentorshipPlan: subscriptionPlan,
+  mentorshipPlan,
   requestedBy: profile("ce-2", "Rahul Sen"),
 };
 
@@ -144,8 +144,8 @@ export const awaitingConsultation = {
   }),
 };
 
-const nextCycleSubscription = {
-  ...subscriptionBase,
+const nextCycleMentorship = {
+  ...mentorshipBase,
   id: "s-next",
   status: "APPROVED",
   requestedAt: hoursAgo(24 * 20),
@@ -177,8 +177,8 @@ const nextCycleSubscription = {
 };
 
 /** Paid at purchase, nothing placed yet: the 48 h allocate clock. */
-export const paidUnallocatedSubscription = {
-  ...subscriptionBase,
+export const paidUnallocatedMentorship = {
+  ...mentorshipBase,
   id: "s-paid",
   status: "PENDING",
   requestedAt: hoursAgo(2),
@@ -292,7 +292,7 @@ export function serveInboxFixture(prisma: {
   orgMembership: { findMany: Mock };
 }) {
   const c = serve([pendingConsultation, awaitingConsultation]);
-  const s = serve([nextCycleSubscription]);
+  const s = serve([nextCycleMentorship]);
   const t = serve([awaitingTrial]);
   prisma.consultation.findMany.mockImplementation(c.findMany);
   prisma.consultation.count.mockImplementation(c.count);

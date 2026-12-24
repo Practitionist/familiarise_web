@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Each Sell page's `?tab=`; an unknown or missing value opens the first. */
 export const SELL_TAB_SCHEMAS = {
-  sessions: z.enum(["consultations", "subscriptions"]).catch("consultations"),
+  sessions: z.enum(["consultations", "mentorships"]).catch("consultations"),
   programs: z.enum(["webinars", "classes"]).catch("webinars"),
 };
 
@@ -14,7 +14,7 @@ export type SellTab = SessionsTab | ProgramsTab;
 /** Every kind the "+ New" picker creates; its editor is `offerings/<kind>/…`. */
 export const SellableKindSchema = z.enum([
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
   "digital-product",
@@ -28,7 +28,7 @@ const SELL_HOME: Record<
   { page: SellPage; tab: SellTab }
 > = {
   consultation: { page: "sessions", tab: "consultations" },
-  subscription: { page: "sessions", tab: "subscriptions" },
+  mentorship: { page: "sessions", tab: "mentorships" },
   webinar: { page: "programs", tab: "webinars" },
   class: { page: "programs", tab: "classes" },
 };

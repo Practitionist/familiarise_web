@@ -106,7 +106,7 @@ function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
   };
 }
 
-function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
+function makeMentorshipAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
     appointmentType: "MENTORSHIP",
@@ -245,7 +245,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
   });
 
   it("should return 400 when query type CONSULTATION doesn't match mentorship", async () => {
-    const appointment = makeSubscriptionAppointment();
+    const appointment = makeMentorshipAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
@@ -310,7 +310,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
   });
 
   it("should succeed for mentorship without ?type param via derivedType", async () => {
-    const appointment = makeSubscriptionAppointment();
+    const appointment = makeMentorshipAppointment();
     const mockTx = makeMockTx(appointment);
     // For mentorship entire reschedule, the route calls findMany twice
     mockTx.appointment.findMany
@@ -382,7 +382,7 @@ describe("Reschedule — 24-hour policy", () => {
   });
 
   it("should fail if ANY slot is within 24h even if others are far out", async () => {
-    const appointment = makeSubscriptionAppointment([
+    const appointment = makeMentorshipAppointment([
       makeSlot("slot-1", FUTURE_DATE), // 48h out — OK
       makeSlot("slot-2", NEAR_DATE), // 12h out — too close
     ]);
@@ -457,7 +457,7 @@ describe("Reschedule — Response shape", () => {
   });
 
   it("should return individual_session for single slotId in mentorship", async () => {
-    const appointment = makeSubscriptionAppointment();
+    const appointment = makeMentorshipAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
@@ -477,7 +477,7 @@ describe("Reschedule — Response shape", () => {
   // it is ONE session (individual_session), not multiple_sessions.
   it("should return individual_session for a one-hour session — #448", async () => {
     const oneRow = [makeSlot("slot-1", FUTURE_DATE)];
-    const appointment = makeSubscriptionAppointment(oneRow);
+    const appointment = makeMentorshipAppointment(oneRow);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
@@ -501,7 +501,7 @@ describe("Reschedule — Response shape", () => {
       new Date(FUTURE_DATE.getTime() + 24 * 60 * 60 * 1000),
       "apt-1",
     );
-    const appointment = makeSubscriptionAppointment([slotA, slotB]);
+    const appointment = makeMentorshipAppointment([slotA, slotB]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),

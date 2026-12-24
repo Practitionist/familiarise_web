@@ -79,7 +79,7 @@ const groupOf = {
     mapLearnerEvents(
       {
         consultations: [],
-        subscriptions: [],
+        mentorships: [],
         webinars: [],
         trials: [],
         classes: [

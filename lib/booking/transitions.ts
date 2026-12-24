@@ -248,13 +248,13 @@ export async function transitionConsultationRequest(
 }
 
 /** The statuses under which a mentorship still holds its entitlement. */
-export const LIVE_SUBSCRIPTION_STATUSES: AppointmentStatus[] = [
+export const LIVE_MENTORSHIP_STATUSES: AppointmentStatus[] = [
   "PENDING",
   "APPROVED",
 ];
 
 // A plan is paid at checkout, so it never awaits payment, and goes from APPROVED to COMPLETED.
-export const SUBSCRIPTION_ALLOWED_FROM: Record<
+export const MENTORSHIP_ALLOWED_FROM: Record<
   AppointmentStatus,
   AppointmentStatus[]
 > = {
@@ -267,7 +267,7 @@ export const SUBSCRIPTION_ALLOWED_FROM: Record<
   EXPIRED: ["PENDING", "APPROVED"],
 };
 
-export async function transitionSubscriptionRequest(
+export async function transitionMentorshipRequest(
   tx: Pick<Tx, "mentorship" | "bookingStatusHistory">,
   args: HistoryMeta & {
     /** Same idiom as the consultation helper: extra predicates that must still
@@ -291,13 +291,13 @@ export async function transitionSubscriptionRequest(
   const res = await tx.mentorship.updateMany({
     where: {
       ...args.where,
-      status: { in: args.fromIn ?? SUBSCRIPTION_ALLOWED_FROM[args.to] },
+      status: { in: args.fromIn ?? MENTORSHIP_ALLOWED_FROM[args.to] },
     },
     data: { status: args.to, ...args.data },
   });
   if (res.count === 0) {
     casMiss();
-    throw new IllegalTransitionError("Subscription", args.to, {
+    throw new IllegalTransitionError("Mentorship", args.to, {
       entityId: args.where.id,
       from: before?.status ?? null,
     });

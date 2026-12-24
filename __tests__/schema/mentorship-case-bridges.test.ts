@@ -30,7 +30,7 @@ describe("the lowercase mentorship label and the MENTORSHIP enum value", () => {
         appointmentType.safeParse(appointmentTypeOf(option.value)),
       ).toEqual({ success: true, data: expect.any(String) });
     }
-    expect(appointmentTypeOf("subscription")).toBe("MENTORSHIP");
+    expect(appointmentTypeOf("mentorship")).toBe("MENTORSHIP");
   });
 
   it("the slot read sends a type the scheduling route accepts", async () => {
@@ -41,7 +41,7 @@ describe("the lowercase mentorship label and the MENTORSHIP enum value", () => {
       };
     });
     global.fetch = fetchMock as unknown as typeof fetch;
-    await AllocationService.fetchEventSlots("subscription", "evt", "profile");
+    await AllocationService.fetchEventSlots("mentorship", "evt", "profile");
     const url = new URL(String(fetchMock.mock.calls[0]?.[0]), "http://x");
     expect(appointmentType.parse(url.searchParams.get("type"))).toBe(
       AppointmentsType.MENTORSHIP,
@@ -61,7 +61,7 @@ describe("the lowercase mentorship label and the MENTORSHIP enum value", () => {
       { title: "Plan", kind: "MENTORSHIP" },
       null,
     );
-    expect(planTypeLabel(item.planType)).toBe("Subscription");
+    expect(planTypeLabel(item.planType)).toBe("Mentorship");
     expect(appointmentTypeLabel("MENTORSHIP")).toBe("mentorship session");
   });
 

@@ -62,7 +62,7 @@ import {
   coverWithGoodwill,
   owedWithoutGoodwillPaise,
 } from "@/lib/payments/operations/goodwill-cost";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { reportSentryError } from "@/lib/observability/report";
 import {
   recordSystemErrorSafe,
@@ -83,7 +83,7 @@ import {
   transitionClassEvent,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -132,7 +132,7 @@ interface BulkCancelOptions {
 }
 
 type WorkItem =
-  | { kind: "consultation" | "subscription"; id: string }
+  | { kind: "consultation" | "mentorship"; id: string }
   | { kind: "webinar-event" | "class-event"; id: string }
   | { kind: "webinar-attendance" | "class-attendance"; id: string }
   | { kind: "extra-session"; id: string; classAppointmentId: string };
@@ -254,7 +254,7 @@ async function collectLearnerWork(
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
-  const [consultations, subscriptions, attendedSlots] = await Promise.all([
+  const [consultations, mentorships, attendedSlots] = await Promise.all([
     prisma.consultation.findMany({
       where: {
         requestedById: learnerProfileId,
@@ -288,7 +288,7 @@ async function collectLearnerWork(
 
   const work: WorkItem[] = [
     ...consultations.map((c) => ({ kind: "consultation" as const, id: c.id })),
-    ...subscriptions.map((s) => ({ kind: "subscription" as const, id: s.id })),
+    ...mentorships.map((s) => ({ kind: "mentorship" as const, id: s.id })),
   ];
   const webinarIds = new Set<string>();
   const classIds = new Set<string>();
@@ -316,7 +316,7 @@ async function collectConsultantWork(
   consultantProfileId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
-  const [consultations, subscriptions, webinars, classes, extras] =
+  const [consultations, mentorships, webinars, classes, extras] =
     await Promise.all([
       prisma.consultation.findMany({
         where: {
@@ -366,7 +366,7 @@ async function collectConsultantWork(
     ]);
   return [
     ...consultations.map((c) => ({ kind: "consultation" as const, id: c.id })),
-    ...subscriptions.map((s) => ({ kind: "subscription" as const, id: s.id })),
+    ...mentorships.map((s) => ({ kind: "mentorship" as const, id: s.id })),
     ...webinars.map((w) => ({ kind: "webinar-event" as const, id: w.id })),
     ...classes.map((c) => ({ kind: "class-event" as const, id: c.id })),
     ...extras.flatMap(({ id, extraOfAppointmentId: classAppointmentId }) =>
@@ -393,7 +393,7 @@ async function runWorkItem(
   try {
     switch (item.kind) {
       case "consultation":
-      case "subscription":
+      case "mentorship":
         await cancelExclusiveEngagement(item.kind, item.id, {
           initiatedByUserId,
           notes,
@@ -458,7 +458,7 @@ interface NormalizedEngagement {
 }
 
 async function loadExclusiveEngagement(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
 ): Promise<NormalizedEngagement | null> {
   const planSelect = {
@@ -526,11 +526,11 @@ async function loadExclusiveEngagement(
  */
 async function quoteModerationRefund(
   tx: Tx,
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
   appointmentId: string,
 ) {
-  if (kind === "subscription") await lockBookingPayments(tx, appointmentId);
+  if (kind === "mentorship") await lockBookingPayments(tx, appointmentId);
   const bookingCtx = await resolveBookingRefundContext(
     kind === "consultation"
       ? { appointmentId, consultationId: engagementId }
@@ -558,7 +558,7 @@ async function quoteModerationRefund(
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
     outageVoids: bookingCtx.outageVoids,
-    isSubscription: kind === "subscription",
+    isMentorship: kind === "mentorship",
     isConsultantInitiated: true,
     isFreeCreditFunded:
       paid.amountPaise === 0 && paid.paymentIntent.startsWith("free_"),
@@ -608,7 +608,7 @@ type ExclusiveCancel = {
  * terminal, or every session was held and none is owed.
  */
 async function casCancelExclusiveEngagement(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
   appointmentId: string | null,
   ctx: { initiatedByUserId: string; notes?: string },
@@ -643,7 +643,7 @@ async function casCancelExclusiveEngagement(
             data: cancellationData,
           });
         } else {
-          await transitionSubscriptionRequest(tx, {
+          await transitionMentorshipRequest(tx, {
             ...audit,
             // Pinned to the removed-session count the quote read, so a support
             // refund committing meanwhile is never paid a second time.
@@ -660,7 +660,7 @@ async function casCancelExclusiveEngagement(
         }
       } catch (err) {
         if (!(err instanceof IllegalTransitionError)) throw err;
-        if (kind === "subscription" && refund) {
+        if (kind === "mentorship" && refund) {
           const plan = await tx.mentorship.findUnique({
             where: { id: engagementId },
             select: { status: true, sessionsRefunded: true },
@@ -677,7 +677,7 @@ async function casCancelExclusiveEngagement(
         }
         return null;
       }
-      if (kind === "subscription" && refund?.covers)
+      if (kind === "mentorship" && refund?.covers)
         await coverWithGoodwill(tx, refund.covers);
       // The refund the ban owes commits with the cancel; one another door
       // already owes is reported instead (first writer wins).
@@ -701,7 +701,7 @@ async function casCancelExclusiveEngagement(
       // With no refund to cascade, the plan's kept tranches start their hold in
       // this commit; a credit return awaiting review keeps them unheld.
       if (
-        kind === "subscription" &&
+        kind === "mentorship" &&
         paymentId &&
         !refund?.owed &&
         !refund?.creditReturnNeedsReview
@@ -724,7 +724,7 @@ async function casCancelExclusiveEngagement(
       return {
         owed: held ? null : (refund?.owed ?? null),
         held,
-        planPaymentId: kind === "subscription" ? paymentId : null,
+        planPaymentId: kind === "mentorship" ? paymentId : null,
         cancelledAt: now,
       };
     }, BAN_TX_OPTIONS);
@@ -782,7 +782,7 @@ function moderationRefundOwed(
 }
 
 async function notifyExclusiveCancellation(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagement: NormalizedEngagement,
 ): Promise<void> {
   const userIds = [
@@ -794,7 +794,7 @@ async function notifyExclusiveCancellation(
   const engagementOrgId = engagement.appointments[0]?.organizationId ?? null;
   const appointmentType =
     engagement.appointments[0]?.appointmentType ??
-    (kind === "subscription" ? "MENTORSHIP" : "CONSULTATION");
+    (kind === "mentorship" ? "MENTORSHIP" : "CONSULTATION");
   await notifyAppointmentCancelled(
     userIds,
     {
@@ -830,7 +830,7 @@ async function notifyExclusiveCancellation(
 }
 
 async function cancelExclusiveEngagement(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   engagementId: string,
   ctx: {
     initiatedByUserId: string;

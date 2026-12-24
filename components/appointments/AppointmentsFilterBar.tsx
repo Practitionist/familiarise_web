@@ -28,7 +28,7 @@ export function matchesTypeFilter(
 const TYPE_OPTIONS: Array<{ value: TypeFilter; label: string }> = [
   { value: "ALL", label: "All types" },
   { value: "CONSULTATION", label: "Consultations" },
-  { value: "MENTORSHIP", label: "Subscriptions" },
+  { value: "MENTORSHIP", label: "Mentorships" },
   { value: "TRIAL", label: "Trials" },
   { value: "WEBINAR", label: "Webinars" },
   { value: "CLASS", label: "Classes" },

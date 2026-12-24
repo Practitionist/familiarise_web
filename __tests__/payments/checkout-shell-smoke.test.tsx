@@ -115,7 +115,7 @@ vi.mock("@/lib/booking/batch-cards", () => ({
 import WebinarCheckoutPage from "@/app/checkout/plans/webinar/[planId]/page";
 import ClassCheckoutPage from "@/app/checkout/plans/class/[planId]/page";
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
-import SubscriptionCheckoutPage from "@/app/checkout/plans/subscription/[planId]/page";
+import MentorshipCheckoutPage from "@/app/checkout/plans/mentorship/[planId]/page";
 import { firstCycleLines } from "@/app/checkout/plans/adapters/first-cycle-lines";
 import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 
@@ -162,7 +162,7 @@ const PLANS: Record<string, unknown> = {
     data: { ...basePlan, classes: [{ id: "c1", appointment: null }] },
   },
   "/api/plans/consultations/plan1": { data: basePlan },
-  "/api/plans/subscriptions/plan1": {
+  "/api/plans/mentorships/plan1": {
     data: { ...basePlan, totalSessions: 8 },
   },
 };
@@ -321,7 +321,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -337,7 +337,7 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
         searchParams={search({ schedulingPeriodStartsAt: future(96) })}
       />,
@@ -354,7 +354,7 @@ describe("shared plan checkout", () => {
 
   it("renders the mentorship checkout with the pay-now line", async () => {
     renderPage(
-      <SubscriptionCheckoutPage params={params} searchParams={search({})} />,
+      <MentorshipCheckoutPage params={params} searchParams={search({})} />,
     );
     const { heading, total } = await findPricedCheckout("Mentorship Pricing");
     expect(heading).toBeTruthy();
@@ -375,7 +375,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? feasibility.then((zone) => ({
             ok: true,
             status: 200,
@@ -392,7 +392,7 @@ describe("shared plan checkout", () => {
     );
     try {
       renderPage(
-        <SubscriptionCheckoutPage
+        <MentorshipCheckoutPage
           params={params}
           searchParams={search({
             schedulingPeriodStartsAt: "2026-01-10T12:00:00.000Z",
@@ -415,12 +415,12 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? { ok: false, status: 500, json: async () => ({}) }
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
         searchParams={search({
           schedulingPeriodStartsAt: new Date(
@@ -446,7 +446,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -462,7 +462,7 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
         searchParams={search({ schedulingPeriodStartsAt: start })}
       />,
@@ -480,7 +480,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -497,9 +497,9 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
-        searchParams={search({ renewsSubscriptionId: "sub-1" })}
+        searchParams={search({ renewsMentorshipId: "sub-1" })}
       />,
     );
     expect(
@@ -515,7 +515,7 @@ describe("shared plan checkout", () => {
       urls.some(
         (url) =>
           url.includes("/feasibility?") &&
-          url.includes("renewsSubscriptionId=sub-1"),
+          url.includes("renewsMentorshipId=sub-1"),
       ),
     ).toBe(true);
   });
@@ -524,7 +524,7 @@ describe("shared plan checkout", () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -541,9 +541,9 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
-        searchParams={search({ renewsSubscriptionId: "sub-1" })}
+        searchParams={search({ renewsMentorshipId: "sub-1" })}
       />,
     );
     expect(

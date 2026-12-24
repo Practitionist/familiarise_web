@@ -93,7 +93,7 @@ it("links the host of an organisation's booking to the booking, and tells only t
 });
 
 it("tells only the expert when a mentorship is bought before any session", async () => {
-  const subscription = {
+  const mentorship = {
     ...orgConsultation,
     id: "appt-sub",
     occurrences: [],
@@ -103,7 +103,7 @@ it("tells only the expert when a mentorship is bought before any session", async
 
   await prepareBookedEmails(
     { userId: "buyer", user: { name: "Priya" } },
-    subscription,
+    mentorship,
     "MENTORSHIP",
   );
 

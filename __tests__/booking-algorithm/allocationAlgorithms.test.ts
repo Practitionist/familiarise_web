@@ -124,7 +124,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
   it("should require sessionsPerWeek for mentorship", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
     const result = await AllocationAlgorithms.manualAllocate(slots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "event-1",
       durationInHours: 1,
       startDate: new Date("2025-06-01"),
@@ -145,7 +145,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     ];
 
     const result = await AllocationAlgorithms.manualAllocate(slots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "event-1",
       durationInHours: 0.5,
       sessionsPerWeek: 1,
@@ -229,7 +229,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     // Expected: 4 future slots needed
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 4);
     const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       sessionDurationInHours: 1,
       sessionsPerWeek: 2,
@@ -247,7 +247,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     // Past: 4 slots → need 4 future, but providing 8
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 8);
     const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       sessionDurationInHours: 1,
       sessionsPerWeek: 2,

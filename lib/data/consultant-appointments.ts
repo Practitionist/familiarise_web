@@ -65,7 +65,7 @@ export interface GetConsultantAppointmentsArgs {
   userId?: string | null;
   statuses?: {
     consultation?: string;
-    subscription?: string;
+    mentorship?: string;
     webinar?: string;
     class?: string;
   };
@@ -367,9 +367,9 @@ export async function readConsultantAppointmentsPage(
       consultation: { status: statuses.consultation as AppointmentStatus },
     });
   }
-  if (statuses?.subscription) {
+  if (statuses?.mentorship) {
     statusFilters.push({
-      mentorship: { status: statuses.subscription as AppointmentStatus },
+      mentorship: { status: statuses.mentorship as AppointmentStatus },
     });
   }
   if (statuses?.webinar) {
