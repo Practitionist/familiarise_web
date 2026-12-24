@@ -73,12 +73,12 @@ The soft delete writes `ORG_SOFT_DELETED`, keeps name, slug, GSTIN and PAN becau
 
 ## 3. Offerings and profiles
 
-| Route                                               | What happens                                                                                                                                                 |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `DELETE` a consultation or mentorship plan          | Removed only if nothing was ever booked on it, checked inside the delete's own `WHERE`                                                                       |
-| `DELETE` a webinar or class plan                    | 405                                                                                                                                                          |
-| `DELETE /api/user/experts/[id]` (the expert only)   | With bookings or money on record, `deletedAt` is set and availability removed. Refused while in an organisation or with live appointments. Otherwise removed |
-| `DELETE /api/user/learners/[id]` (the learner only) | Removed. Refused with live bookings, any payment (delete the account instead) or any past request                                                            |
+| Route                                               | What happens                                                                                                                                                                                     |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `DELETE` a consultation or mentorship plan          | Removed only if nothing was ever booked on it, checked inside the delete's own `WHERE`                                                                                                           |
+| `DELETE` a webinar or class plan                    | 405                                                                                                                                                                                              |
+| `DELETE /api/user/experts/[id]` (the expert only)   | Refused with live appointments. With bookings or money on record, `deletedAt` is set and availability removed, organisation member or not. Otherwise removed, unless they are in an organisation |
+| `DELETE /api/user/learners/[id]` (the learner only) | Removed. Refused with live bookings, any payment (delete the account instead) or any past request                                                                                                |
 
 ## 4. Erasing a person
 
