@@ -43,7 +43,7 @@ vi.mock("@/app/explore/programs/plans/components/CoHostList", () => ({
   hasPublicExpertPage: () => false,
 }));
 vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
-  BuyerPrice: () => null,
+  BuyerPrice: () => <>₹500</>,
   useBuyerPrice: () => ({ formatBuyerPriceLabel: () => "₹500" }),
 }));
 vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
@@ -163,4 +163,37 @@ it("an anonymous viewer reads UTC on the server, then the browser's zone, in eve
   expect(html).toContain("Class starts on December 11, 2026 at 10:30 AM");
   expect(html).toContain("Times in IST");
   expect(html).not.toContain("5:00 AM");
+});
+
+it("puts the one way to register before the host and the course content", () => {
+  mockSessionUser = { id: "u-1", timezone: "Asia/Kolkata" };
+  const { getAllByRole, getByRole, getByText } = render(page("Asia/Kolkata"));
+  // One link: the page has a single decision, not a copy of it.
+  const [register, ...others] = getAllByRole("link", { name: /Register Now/ });
+  expect(others).toEqual([]);
+  expect(register).toHaveAttribute(
+    "href",
+    "/checkout/plans/class/plan-1?eventId=cls-1",
+  );
+  for (const later of [
+    getByText("Your Instructor"),
+    getByRole("heading", { name: "Class Schedule" }),
+  ]) {
+    expect(
+      register.compareDocumentPosition(later) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  expect(getByText(/^2 sessions · 9 seats left/)).toBeTruthy();
+  expect(getByRole("link", { name: "See all dates" })).toHaveAttribute(
+    "href",
+    "#dates",
+  );
+});
+
+it("names the price to a guest beside the date", () => {
+  const { getAllByText, getByText } = render(page(null));
+  // The title's, and the registration card's.
+  expect(getAllByText("₹500")).toHaveLength(2);
+  expect(getByText("Sign in to Register")).toBeTruthy();
 });
