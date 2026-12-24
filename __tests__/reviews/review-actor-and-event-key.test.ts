@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,42 +11,51 @@
  *      composer and the POST route both call it, so the form never shows a review
  *      the write would not update.
  *   2. A staff takedown of a reply stamps `replyRemovedBy = MODERATION` and
- *      writes exactly one `ModerationAction`; the consultant's own withdrawal
+ *      writes exactly one `ModerationAction`; the expert's own withdrawal
  *      stamps AUTHOR and writes none (it is not a staff act).
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockedFunction,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
+  captureException: vi.fn(),
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(),
+  requireApiAuth: vi.fn(),
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
 
-jest.mock("../../lib/data/public-cache", () => ({
+vi.mock("../../lib/data/public-cache", () => ({
   __esModule: true,
-  purgeReviewSurfaces: jest.fn(),
+  purgeReviewSurfaces: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   reviewWriteLimiter: {},
 }));
 
-jest.mock("../../lib/prisma", () => {
-  const expertReview = { findUnique: jest.fn(), updateMany: jest.fn() };
-  const moderationAction = { create: jest.fn() };
+vi.mock("../../lib/prisma", () => {
+  const expertReview = { findUnique: vi.fn(), updateMany: vi.fn() };
+  const moderationAction = { create: vi.fn() };
   return {
     __esModule: true,
     default: {
       expertReview,
       moderationAction,
       // The route runs the CAS and the audit insert in one transaction.
-      $transaction: jest.fn(async (fn: (tx: unknown) => unknown) =>
+      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
         fn({ expertReview, moderationAction }),
       ),
     },
@@ -59,12 +68,12 @@ import { requireApiAuth } from "../../lib/auth-helpers";
 import { pickExistingReview } from "../../lib/reviews";
 import { DELETE } from "../../app/api/user/reviews/[id]/reply/route";
 
-const mockedAuth = requireApiAuth as jest.MockedFunction<typeof requireApiAuth>;
-const mockedFindUnique = prisma.expertReview.findUnique as jest.MockedFunction<
+const mockedAuth = requireApiAuth as MockedFunction<typeof requireApiAuth>;
+const mockedFindUnique = prisma.expertReview.findUnique as MockedFunction<
   typeof prisma.expertReview.findUnique
 >;
-const updateMany = prisma.expertReview.updateMany as jest.Mock;
-const actionCreate = prisma.moderationAction.create as jest.Mock;
+const updateMany = prisma.expertReview.updateMany as Mock;
+const actionCreate = prisma.moderationAction.create as Mock;
 
 describe("pickExistingReview (#1549)", () => {
   const oneToOne = {
@@ -102,7 +111,7 @@ describe("reply takedown attribution (#1562)", () => {
     });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedFindUnique.mockResolvedValue(review as never);
     updateMany.mockResolvedValue({ count: 1 });
   });
@@ -135,9 +144,9 @@ describe("reply takedown attribution (#1562)", () => {
     expect(actionCreate).not.toHaveBeenCalled();
   });
 
-  it("the consultant: AUTHOR and no audit row", async () => {
+  it("the expert: AUTHOR and no audit row", async () => {
     mockedAuth.mockResolvedValue({
-      session: { user: { id: "consultant-user", role: "CONSULTANT" } },
+      session: { user: { id: "consultant-user", role: "EXPERT" } },
     } as never);
     const res = await call();
     expect(res.status).toBe(200);

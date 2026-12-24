@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,22 +9,25 @@
  * lost compare-and-set with 409.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockAfter = jest.fn();
-jest.mock("../../lib/api/after-safe", () => ({
+const mockAfter = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (...args: unknown[]) => mockAfter(...args),
 }));
 
-const mockRole: { current: "ADMIN" | "STAFF" } = { current: "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => {
+const mockRole: { current: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+  current: "ADMIN",
+}));
+vi.mock("../../lib/auth-helpers", async () => {
   const { NextResponse } =
-    jest.requireActual<typeof import("next/server")>("next/server");
-  const { hasBackofficePermission } = jest.requireActual<
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
     typeof import("../../lib/auth/backoffice-permissions")
   >("../../lib/auth/backoffice-permissions");
   return {
@@ -44,24 +47,28 @@ jest.mock("../../lib/auth-helpers", () => {
   };
 });
 
-const mockDb = {
-  opsActionLog: { create: jest.fn(async () => ({ id: "ops-row" })) },
+const mockDb = vi.hoisted(() => ({
+  opsActionLog: {
+    create: vi.fn(async function () {
+      return { id: "ops-row" };
+    }),
+  },
   expertProfileVerification: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
-  profileVerificationDocument: { updateMany: jest.fn() },
-  expertProfile: { update: jest.fn() },
+  profileVerificationDocument: { updateMany: vi.fn() },
+  expertProfile: { update: vi.fn() },
   moderationReport: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
-  moderationAction: { create: jest.fn() },
-  user: { findUnique: jest.fn(), updateMany: jest.fn() },
-  expertReview: { findUnique: jest.fn(), updateMany: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+  moderationAction: { create: vi.fn() },
+  user: { findUnique: vi.fn(), updateMany: vi.fn() },
+  expertReview: { findUnique: vi.fn(), updateMany: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return {
@@ -73,46 +80,48 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 // A ban or suspension reads the maintenance phase before it commits.
-jest.mock("../../lib/maintenance-cron", () => ({
+vi.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: async () => "OFF",
 }));
-jest.mock("../../lib/verification/submit-request", () => ({
+vi.mock("../../lib/verification/submit-request", () => ({
   countAnsweredRounds: async () => 0,
 }));
-jest.mock("../../lib/profiles/profile-completion", () => ({
+vi.mock("../../lib/profiles/profile-completion", () => ({
   recomputeProfileCompletion: async () => 50,
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   notifyVerificationStatusChanged: async () => null,
   notifyAccountSecurityNotice: async () => [],
-  attemptTrigger: jest.fn(),
+  attemptTrigger: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   stageVerificationDecidedEmail: async () => null,
-  attemptOnboardingEmail: jest.fn(),
+  attemptOnboardingEmail: vi.fn(),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
+vi.mock("../../lib/email/senders/people", () => ({
   stageAccountModerationEmail: (...args: unknown[]) => mockStageEmail(...args),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/reviews", () => ({
-  recomputeConsultantRating: jest.fn(),
+vi.mock("../../lib/reviews", () => ({
+  recomputeExpertRating: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: async () => null }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: async () => null }));
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-const mockRestore = jest.fn();
-const mockStageEmail = jest.fn(async (..._args: unknown[]) => [] as unknown[]);
-jest.mock("../../lib/moderation/side-effects", () => ({
+const mockRestore = vi.hoisted(() => vi.fn());
+const mockStageEmail = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+);
+vi.mock("../../lib/moderation/side-effects", () => ({
   moderationStatementOfReasons: () => "Statement of reasons",
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({}),
   applyBestEffortEffects: async () => ({}),
-  persistActionSideEffects: jest.fn(),
+  persistActionSideEffects: vi.fn(),
   restoreStreamAccess: (...args: unknown[]) => mockRestore(...args),
 }));
 
@@ -146,7 +155,7 @@ const auditRow = () => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole.current = "ADMIN";
   mockDb.expertProfileVerification.findUnique
     .mockReset()
@@ -215,7 +224,7 @@ const doors: DoorCase[] = [
     surface: "users.verify",
     action: "verification.review",
     target: {
-      kind: "ConsultantProfileVerification",
+      kind: "ExpertProfileVerification",
       id: "0193a8b2-0000-7000-8000-0000000000c1",
     },
     before: { status: "PENDING" },
@@ -274,7 +283,7 @@ const doors: DoorCase[] = [
     surface: "users.moderate",
     action: "moderation.review.remove",
     target: {
-      kind: "ConsultantReview",
+      kind: "ExpertReview",
       id: "0193a8b2-0000-7000-8000-0000000000c1",
     },
     before: { deletedAt: null, removedBy: null },
@@ -523,7 +532,7 @@ describe("review round 1", () => {
     const secret = new Error("db password=hunter2 at host");
     mockStageEmail.mockRejectedValueOnce(secret);
     mockRestore.mockResolvedValue(undefined);
-    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const res = await reportUnban(
       req("POST", { reason: REASON }),
       params("reportId"),

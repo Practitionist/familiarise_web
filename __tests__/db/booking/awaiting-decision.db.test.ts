@@ -6,76 +6,91 @@
  *    decision" through every list and detail reader, and a free one, whose
  *    no-join completes, still reads Completed.
  */
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import {
-  gate,
-  HOUR_MS,
-  seedConsultee,
-  seedHost,
-  seedOneToOne,
-} from "./harness";
+import { gate, HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 // Another suite's past SCHEDULED session is left undecided rather than asked of Stream.
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  decideSlotOutcome: jest.fn(async () => ({
-    kind: "deferred",
-    reason: "stream-budget",
-  })),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep")),
+  decideSlotOutcome: vi.fn(async function () {
+    return {
+      kind: "deferred",
+      reason: "stream-budget",
+    };
+  }),
+  alertStaleNeedsHuman: vi.fn(async () => undefined),
 }));
 
 /** The booking whose session a concurrent writer parks just before its completing CAS. */
-const mockPark: { entityId: string | null; occurrenceId: string | null } = {
-  entityId: null,
-  occurrenceId: null,
-};
+const mockPark: { entityId: string | null; occurrenceId: string | null } =
+  vi.hoisted(() => ({
+    entityId: null,
+    occurrenceId: null,
+  }));
 // The completion notices stage for real; the spy records which booking asked.
-jest.mock("../../../lib/email/senders/booking", () => {
-  const actual = jest.requireActual("../../../lib/email/senders/booking");
+vi.mock("../../../lib/email/senders/booking", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/email/senders/booking")
+  >("../../../lib/email/senders/booking");
   return {
     ...actual,
-    stageAppointmentCompletedEmails: jest.fn(
+    stageAppointmentCompletedEmails: vi.fn(
       actual.stageAppointmentCompletedEmails,
     ),
   };
 });
 
 /** Pauses the next ops session write inside its transaction, once. */
-const mockOpsPause: { pause: (() => Promise<void>) | null } = { pause: null };
+const mockOpsPause: { pause: (() => Promise<void>) | null } = vi.hoisted(
+  () => ({ pause: null }),
+);
 /** Called with each appointment a writer asks the appointment lock for; the lock waits for it. */
 const mockLockAsked: {
   seen: ((appointmentId: string) => void | Promise<void>) | null;
-} = {
+} = vi.hoisted(() => ({
   seen: null,
-};
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+}));
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   return {
     ...actual,
     withAppointmentLock: async (
-      appointmentId: string,
-      ...rest: [unknown, unknown]
+      ...args: Parameters<typeof actual.withAppointmentLock>
     ) => {
-      await mockLockAsked.seen?.(appointmentId);
-      return actual.withAppointmentLock(appointmentId, ...rest);
+      await mockLockAsked.seen?.(args[0]);
+      return actual.withAppointmentLock(...args);
     },
   };
 });
-jest.mock("../../../lib/booking/transitions", () => {
-  const actual = jest.requireActual("../../../lib/booking/transitions");
+vi.mock("../../../lib/booking/transitions", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/transitions")
+  >("../../../lib/booking/transitions");
   type Helper = (
     tx: Prisma.TransactionClient,
     args: { where: { id: string } },
@@ -92,7 +107,7 @@ jest.mock("../../../lib/booking/transitions", () => {
       return helper(tx, args);
     };
   // The ops door's session write, paused before its commit while it holds the appointment lock.
-  const opsWrite = actual.transitionOccurrenceCompletion as Helper;
+  const opsWrite = actual.transitionOccurrenceCompletion as unknown as Helper;
   return {
     ...actual,
     transitionOccurrenceCompletion: (async (tx, args) => {
@@ -102,24 +117,29 @@ jest.mock("../../../lib/booking/transitions", () => {
       if (pause) await pause();
       return result;
     }) satisfies Helper,
-    transitionWebinarEvent: parkedFirst(actual.transitionWebinarEvent),
-    transitionClassEvent: parkedFirst(actual.transitionClassEvent),
+    transitionWebinarEvent: parkedFirst(
+      actual.transitionWebinarEvent as unknown as Helper,
+    ),
+    transitionClassEvent: parkedFirst(
+      actual.transitionClassEvent as unknown as Helper,
+    ),
     transitionConsultationRequest: parkedFirst(
-      actual.transitionConsultationRequest,
+      actual.transitionConsultationRequest as unknown as Helper,
     ),
-    transitionSubscriptionRequest: parkedFirst(
-      actual.transitionSubscriptionRequest,
+    transitionMentorshipRequest: parkedFirst(
+      actual.transitionMentorshipRequest as unknown as Helper,
     ),
-    transitionTrial: parkedFirst(actual.transitionTrial),
+    transitionTrial: parkedFirst(actual.transitionTrial as unknown as Helper),
   };
 });
 
+import * as bookingEmails from "../../../lib/email/senders/booking";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import redis from "../../../lib/redis";
 import { readBookingOps } from "../../../lib/backoffice/booking-ops-read";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
-import { readConsultantAppointmentsPage } from "../../../lib/data/consultant-appointments";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
+import { readExpertAppointmentsPage } from "../../../lib/data/expert-appointments";
 import {
   readAppointmentDetail,
   scopeAppointmentDetail,
@@ -132,8 +152,8 @@ import { listAppointmentsScoped } from "../../../lib/api/scope/list-appointments
 import { getStaffAppointments } from "../../../lib/data/staff-appointments";
 import { readCaseBooking } from "../../../lib/support/case-workspace";
 import { caseBookingStatus } from "../../../lib/support/case-booking-status";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
-import { mapConsultantAppointments } from "../../../lib/appointments/map-consultant";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
+import { mapExpertAppointments } from "../../../lib/appointments/map-expert";
 import { mapAppointmentDetail } from "../../../lib/appointments/map-detail";
 import { toPresentationInput } from "../../../lib/appointments/presentation-input";
 import {
@@ -159,7 +179,7 @@ const pastWindow = () => {
 
 async function deliveredSession(
   appointmentId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
 ) {
   const { startsAt, endsAt } = pastWindow();
   return prisma.appointmentOccurrence.create({
@@ -169,7 +189,7 @@ async function deliveredSession(
       startsAt,
       endsAt,
       isTentative: false,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       completionStatus: "COMPLETED",
       completedAt: endsAt,
     },
@@ -242,7 +262,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const seeded = await seedOneToOne(
       "consultation",
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       pastWindow(),
       {
         status: "APPROVED",
@@ -259,9 +279,9 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
         (await prisma.consultation.findUniqueOrThrow({ where: { id } })).status,
     };
   },
-  async subscription() {
+  async mentorship() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const now = Date.now();
     const plan = await prisma.mentorshipPlan.create({
       data: {
@@ -273,7 +293,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
         expertProfileId: host.expertProfileId,
       },
     });
-    const subscription = await prisma.mentorship.create({
+    const mentorship = await prisma.mentorship.create({
       data: {
         mentorshipPlanId: plan.id,
         requestedById: buyer.learnerProfileId,
@@ -289,24 +309,24 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const appointment = await prisma.appointment.create({
       data: {
         appointmentType: "MENTORSHIP",
-        mentorshipId: subscription.id,
+        mentorshipId: mentorship.id,
       },
     });
     const occ = await deliveredSession(appointment.id, host.expertProfileId);
     return {
-      entityId: subscription.id,
+      entityId: mentorship.id,
       occurrenceId: occ.id,
       status: async () =>
         (
           await prisma.mentorship.findUniqueOrThrow({
-            where: { id: subscription.id },
+            where: { id: mentorship.id },
           })
         ).status,
     };
   },
   async trial() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Parked trial plan",
@@ -347,8 +367,8 @@ afterEach(() => {
 
 const completionNoticesFor = (appointmentId: string) =>
   (
-    jest.requireMock("../../../lib/email/senders/booking") as {
-      stageAppointmentCompletedEmails: jest.Mock;
+    bookingEmails as unknown as {
+      stageAppointmentCompletedEmails: Mock;
     }
   ).stageAppointmentCompletedEmails.mock.calls.filter((call: unknown[]) =>
     call.some(
@@ -372,7 +392,7 @@ describe("a stalled Redis call on one booking's lock", () => {
       ).appointmentId;
     const stalledKey = `appointment-lock:${await appointmentOf(stalled)}`;
     const set = redis.set.bind(redis);
-    const spy = jest
+    const spy = vi
       .spyOn(redis, "set")
       .mockImplementation((key: string, ...rest: unknown[]) =>
         key === stalledKey
@@ -418,7 +438,7 @@ describe("a stalled Redis health PING before one booking's lock", () => {
       if (armed) await new Promise((resolve) => setTimeout(resolve, 2_100));
     };
     const ping = redis.ping.bind(redis);
-    const spy = jest.spyOn(redis, "ping").mockImplementation(() => {
+    const spy = vi.spyOn(redis, "ping").mockImplementation(() => {
       if (!armed) return ping();
       armed = false;
       stalledPings += 1;
@@ -521,7 +541,7 @@ async function parkedConsultation(
   paid: boolean,
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const window = {
     startsAt: new Date(Date.now() - 3 * DAY_MS),
     endsAt: new Date(Date.now() - 3 * DAY_MS + HOUR_MS),
@@ -542,10 +562,10 @@ async function parkedConsultation(
 /** A paid plan with two parked past sessions; a live one still has a session ahead. */
 async function parkedPlan(planEnded: boolean) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const start = Date.now() - 4 * DAY_MS;
   const seeded = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt: new Date(start), endsAt: new Date(start + HOUR_MS) },
@@ -596,21 +616,21 @@ async function labelsEverywhere(
   b: Awaited<ReturnType<typeof parkedConsultation>>,
 ) {
   const now = new Date();
-  const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(b.learner.learnerProfileId, {
+  const learnerRow = mapLearnerEvents(
+    await readLearnerEvents(b.learner.learnerProfileId, {
       kind: "personal",
     }),
     now,
   ).find((vm) => vm.appointmentId === b.appointmentId);
-  const expertPage = await readConsultantAppointmentsPage({
+  const expertPage = await readExpertAppointmentsPage({
     expertProfileId: b.host.expertProfileId,
     scope: { kind: "personal" },
-  } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-  const expertRow = mapConsultantAppointments(
+  } as Parameters<typeof readExpertAppointmentsPage>[0]);
+  const expertRow = mapExpertAppointments(
     {
-      consultantId: b.host.expertProfileId,
+      expertId: b.host.expertProfileId,
       appointments: expertPage.rows,
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     now,
   ).find((vm) => vm.appointmentId === b.appointmentId);
   const detail = scopeAppointmentDetail(
@@ -620,13 +640,13 @@ async function labelsEverywhere(
   const page = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: b.learner.userId,
-      names: { payer: "you", consultant: "the expert" },
+      names: { payer: "you", expert: "the expert" },
       sponsorOrgName: null,
     }),
     "LEARNER",
     { viewerZone: "UTC" },
   );
-  const { vm: pageVm } = mapAppointmentDetail(detail, "consultee", now);
+  const { vm: pageVm } = mapAppointmentDetail(detail, "learner", now);
   const listed = await listAppointmentsScoped({
     scope: { kind: "personal" },
     userId: b.learner.userId,
@@ -661,18 +681,17 @@ async function labelsEverywhere(
   });
   return {
     learnerList:
-      learnerRow && appointmentStatusChip(learnerRow, "consultee").label,
-    expertList:
-      expertRow && appointmentStatusChip(expertRow, "consultant").label,
+      learnerRow && appointmentStatusChip(learnerRow, "learner").label,
+    expertList: expertRow && appointmentStatusChip(expertRow, "expert").label,
     page: page.bookingState.label,
-    pageChip: appointmentStatusChip(pageVm, "consultee").label,
+    pageChip: appointmentStatusChip(pageVm, "learner").label,
     orgList: orgRow && rowStatus(orgRow as unknown as AppointmentRow).label,
     orgDetail: orgDetail?.label,
     staffList: staff && staffStatus(staff).label,
     caseDrawer: caseRow && caseBookingStatus(caseRow)?.label,
     nextAction: page.nextAction.kind,
     lines: {
-      learnerList: learnerRow && appointmentStatusLine(learnerRow, "consultee"),
+      learnerList: learnerRow && appointmentStatusLine(learnerRow, "learner"),
       page: page.bookingState.why,
       staffDrawer: staff && staffStatusLine(staff),
       orgDetail: orgDetail?.line,

@@ -32,9 +32,9 @@ import { noLengthFreeInTwoWeeks } from "@/lib/scheduling/no-free-time";
 import { cn } from "@/utils/tailwind";
 
 export interface MobileDayListPickerProps {
-  consultantId: string;
-  consulteeUserId?: string;
-  /** The subscription being moved, so the plan's limits show. */
+  expertId: string;
+  learnerUserId?: string;
+  /** The mentorship being moved, so the plan's limits show. */
   mentorshipId?: string;
   /** Sessions being moved; the limit overlay counts them as free. */
   releasingIds?: readonly string[];
@@ -106,7 +106,7 @@ function NoTimesNote({
 }
 
 /**
- * The consultee's picker below `md`: a row of day chips over two weeks and
+ * The learner's picker below `md`: a row of day chips over two weeks and
  * the session starts each day offers, read from the same grid endpoint as the
  * desktop heat map. It opens on the latest of today, the allowed window's
  * start and the focused session, and pages two weeks at a time up to the
@@ -114,9 +114,9 @@ function NoTimesNote({
  * component only edits `value`, which survives paging.
  */
 export function MobileDayListPicker({
-  consultantId,
-  consulteeUserId,
-  mentorshipId: subscriptionId,
+  expertId,
+  learnerUserId,
+  mentorshipId,
   releasingIds,
   dayCap,
   zone,
@@ -163,12 +163,12 @@ export function MobileDayListPicker({
     [startIso, endIso],
   );
   const query = useAvailabilityAnswer({
-    consultantId,
+    expertId,
     startUtc: range.start,
     endUtc: range.end,
     timezone: zone,
-    consulteeUserId,
-    mentorshipId: subscriptionId,
+    learnerUserId,
+    mentorshipId,
     releasingIds,
     lead,
     // Midnight moves the window; keep the list instead of a skeleton.

@@ -1,6 +1,6 @@
 # Upstash Redis Distributed Locking
 
-> **Serverless-native distributed locking system** for preventing race conditions in approval workflows, subscription payments, and appointment booking
+> **Serverless-native distributed locking system** for preventing race conditions in approval workflows, mentorship payments, and appointment booking
 
 ---
 
@@ -15,7 +15,7 @@ A lightweight, REST API-based locking system that prevents concurrent operations
 ### When to use it?
 
 - **Payment Approval Workflows**: Ensure only one approval creates a payment link
-- **Subscription Processing**: Prevent duplicate subscription charges
+- **Mentorship Processing**: Prevent duplicate mentorship charges
 - **Appointment Booking**: Avoid double-booking time slots
 - **Circuit Breaking**: Protect against Redis failures with graceful degradation
 
@@ -137,11 +137,8 @@ import {
   extendLock,
 } from "@/utils/appointmentlock";
 
-export async function processLongOperation(
-  consultantId: string,
-  slotTime: string,
-) {
-  const lock = await lockSlotBooking(consultantId, slotTime, 60000); // 60s TTL
+export async function processLongOperation(expertId: string, slotTime: string) {
+  const lock = await lockSlotBooking(expertId, slotTime, 60000); // 60s TTL
 
   // Set up heartbeat to extend lock every 20 seconds
   const heartbeat = setInterval(async () => {
@@ -170,17 +167,17 @@ export async function processLongOperation(
 
 ### Lock Types
 
-| Lock Type                  | Default TTL                                                                                                | Use Case                                     |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| **Slot Booking**           | 60 seconds                                                                                                 | Prevent double-booking consultations         |
-| **Consultation Approval**  | 60 seconds                                                                                                 | Payment link generation                      |
-| **Subscription Approval**  | 60 seconds                                                                                                 | Subscription processing                      |
-| **Event Checkout**         | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | Webinar/class/subscription checkout          |
-| **Event Slot (Semaphore)** | 5 minutes                                                                                                  | Multi-participant events                     |
-| **Auto-Allocate**          | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; consultant-level)                      | Auto-allocation serialization per consultant |
-| **Payout Batch Creation**  | 2 minutes (`lock:payout_batch_creation`)                                                                   | Cron — create payout batches                 |
-| **Payout Processing**      | 5 minutes (`lock:payout_processing`)                                                                       | Cron — process approved payouts              |
-| **Org Payout Batch**       | 60 seconds (`org:{orgId}:payout-batch`)                                                                    | Per-org payout batch creation                |
+| Lock Type                  | Default TTL                                                                                                | Use Case                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| **Slot Booking**           | 60 seconds                                                                                                 | Prevent double-booking consultations     |
+| **Consultation Approval**  | 60 seconds                                                                                                 | Payment link generation                  |
+| **Mentorship Approval**    | 60 seconds                                                                                                 | Mentorship processing                    |
+| **Event Checkout**         | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s | Webinar/class/mentorship checkout        |
+| **Event Slot (Semaphore)** | 5 minutes                                                                                                  | Multi-participant events                 |
+| **Auto-Allocate**          | 30 seconds (`ALLOCATION_GRANT_TTL_MS`: the request budget plus 8 s; expert-level)                          | Auto-allocation serialization per expert |
+| **Payout Batch Creation**  | 2 minutes (`lock:payout_batch_creation`)                                                                   | Cron — create payout batches             |
+| **Payout Processing**      | 5 minutes (`lock:payout_processing`)                                                                       | Cron — process approved payouts          |
+| **Org Payout Batch**       | 60 seconds (`org:{orgId}:payout-batch`)                                                                    | Per-org payout batch creation            |
 
 ### Core Features
 
@@ -260,8 +257,8 @@ graph LR
 ┌─────────────────────────────────────────────────────┐
 │  Application Layer                                  │
 │  ├─ lockConsultationApproval(consultationId)       │
-│  ├─ lockSubscriptionApproval(subscriptionId)       │
-│  ├─ lockSlotBooking(consultantId, slotTime)        │
+│  ├─ lockMentorshipApproval(mentorshipId)       │
+│  ├─ lockSlotBooking(expertId, slotTime)        │
 │  ├─ lockEventCheckout(appointmentType, eventId)    │
 │  └─ acquireEventSlot(type, id, maxParticipants)    │
 └──────────────────────┬──────────────────────────────┘
@@ -294,10 +291,10 @@ graph LR
 utils/
 └── appointmentlock.ts          # Core lock implementation
     ├── lockConsultationApproval()     # Consultation approval locks
-    ├── lockSubscriptionApproval()     # Subscription approval locks
+    ├── lockMentorshipApproval()     # Mentorship approval locks
     ├── lockSlotBooking()              # Time slot booking locks
     ├── lockEventCheckout()            # Event checkout locks (per-type TTL via CHECKOUT_LOCK_TTL_MS #832)
-    ├── lockAutoAllocate()             # Auto-allocate consultant-level lock (NOT narrowed — #860 tracks that)
+    ├── lockAutoAllocate()             # Auto-allocate expert-level lock (NOT narrowed — #860 tracks that)
     ├── unlockAutoAllocate()           # Release auto-allocate lock
     ├── acquireEventSlot()             # Semaphore for multi-participant events
     ├── releaseEventSlot()             # Release semaphore slot

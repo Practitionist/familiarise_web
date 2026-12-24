@@ -29,7 +29,7 @@ import {
   BUYER_COOKIES,
   BUYER_EMAILS,
   BUYER_PASSWORD,
-  CONSULTANT_COOKIES,
+  EXPERT_COOKIES,
   ORG_ADMIN_COOKIES,
   ORG_ADMIN_EMAILS,
 } from "./config.js";
@@ -121,12 +121,12 @@ export function establishSessions() {
   }
   // Cookie-only: the sign-in allowance is already committed to the two pools
   // above, so there is no e-mail fallback to mint a consultant with.
-  if (CONSULTANT_COOKIES.length > 0) {
+  if (EXPERT_COOKIES.length > 0) {
     console.log(
-      `consultants: using ${CONSULTANT_COOKIES.length} pre-minted session cookie(s)`,
+      `consultants: using ${EXPERT_COOKIES.length} pre-minted session cookie(s)`,
     );
   }
-  return { buyers, orgAdmins, consultants: CONSULTANT_COOKIES };
+  return { buyers, orgAdmins, experts: EXPERT_COOKIES };
 }
 
 /**

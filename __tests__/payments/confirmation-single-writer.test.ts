@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -21,11 +21,13 @@
 // The route dispatches the pipeline from `after()` so Phase 2's outbound work
 // (email, Stream channel provisioning) does not sit inside a request under
 // Netlify's ~10s function ceiling — the same posture the webhook route has
-// always had. Jest has no Next request lifecycle, so capture the callbacks and
+// always had. A unit test has no Next request lifecycle, so capture the callbacks and
 // run them on demand.
-const afterCallbacks: Array<() => unknown> = [];
-jest.mock("next/server", () => {
-  const actual = jest.requireActual("next/server");
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const afterCallbacks: Array<() => unknown> = vi.hoisted(() => []);
+vi.mock("next/server", async () => {
+  const actual =
+    await vi.importActual<typeof import("next/server")>("next/server");
   return {
     ...actual,
     after: (cb: () => unknown) => {
@@ -38,18 +40,18 @@ async function flushAfter() {
   for (const cb of afterCallbacks.splice(0)) await cb();
 }
 
-const routeCapturedPayment = jest.fn();
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+const routeCapturedPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
   routeCapturedPayment: (...args: unknown[]) => routeCapturedPayment(...args),
 }));
 
-const paymentsFetch = jest.fn();
-const ordersFetch = jest.fn();
-const ordersFetchPayments = jest.fn();
-const withRazorpaySdkTimeout = jest.fn((_op: string, call: () => unknown) =>
-  call(),
+const paymentsFetch = vi.hoisted(() => vi.fn());
+const ordersFetch = vi.hoisted(() => vi.fn());
+const ordersFetchPayments = vi.hoisted(() => vi.fn());
+const withRazorpaySdkTimeout = vi.hoisted(() =>
+  vi.fn((_op: string, call: () => unknown) => call()),
 );
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   razorpayClient: {
     payments: { fetch: (...a: unknown[]) => paymentsFetch(...a) },
   },
@@ -66,8 +68,8 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 
 // #1584 P1-AZ01 — both doors read force-fresh through requireApiAuth now;
 // the lookup is mocked one level down so the ban check itself is exercised.
-const lookupSession = jest.fn();
-jest.mock("../../lib/auth-session-lookup", () => ({
+const lookupSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-session-lookup", () => ({
   lookupSession: () => lookupSession(),
 }));
 
@@ -75,18 +77,20 @@ jest.mock("../../lib/auth-session-lookup", () => ({
 // process the mock-redis store accumulates hits across suites, so these
 // success-path POSTs would start answering 429. Boundary-mock it: rate limiting
 // is infrastructure, not the single-writer contract under test here.
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn().mockResolvedValue(null),
-  checkoutLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn().mockResolvedValue(null),
+  checkoutLimiter: { limit: vi.fn() },
 }));
 
 // #1353 — the route records a client-confirmation audit event. It is
 // fire-and-forget and best-effort in production; here it would reach the real
 // prisma module, which this suite stubs to a handful of models.
-const recordSystemEvent = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+const recordSystemEvent = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     __esModule: true,
     recordSystemEvent: (...args: unknown[]) => recordSystemEvent(...args),
@@ -96,9 +100,9 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-const findUnique = jest.fn();
-const updateMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const findUnique = vi.hoisted(() => vi.fn());
+const updateMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -108,9 +112,9 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("@sentry/nextjs", () => ({
-  ...jest.requireActual("@sentry/nextjs"),
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs")),
+  captureException: vi.fn(),
 }));
 
 import * as Sentry from "@sentry/nextjs";
@@ -150,7 +154,7 @@ const pendingPayment = () => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   afterCallbacks.length = 0;
   process.env.RAZORPAY_SECRET = SECRET;
   lookupSession.mockResolvedValue({
@@ -423,7 +427,7 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
   });
 
   it("skips the gateway when the sync budget is spent and answers the poller's keep-waiting 400 with retryAfter", async () => {
-    (applyRateLimit as jest.Mock).mockResolvedValueOnce(
+    (applyRateLimit as Mock).mockResolvedValueOnce(
       NextResponse.json(
         { error: "Too many requests", code: "RATE_LIMITED" },
         { status: 429, headers: { "Retry-After": "42" } },
@@ -523,10 +527,10 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
 // #1775 C-2 — the 48 h allocate-or-refund clock is stamped by the single
 // writer's confirm CAS, and a replayed webhook (the SUCCEEDED short-circuit)
 // never restamps it.
-describe("capture clock", () => {
-  const handlers = jest
-    .requireActual<typeof import("fs")>("fs")
-    .readFileSync(`${process.cwd()}/lib/payments/webhooks/handlers.ts`, "utf8");
+describe("capture clock", async () => {
+  const handlers = (
+    await vi.importActual<typeof import("fs")>("fs")
+  ).readFileSync(`${process.cwd()}/lib/payments/webhooks/handlers.ts`, "utf8");
 
   it("the confirm CAS stamps capturedAt; the replay short-circuit does not", () => {
     const confirm = handlers
@@ -555,10 +559,10 @@ describe("capture clock", () => {
 });
 
 // A held paid trial is confirmed at capture; a trial the platform already closed is refunded instead.
-describe("paid trial capture", () => {
-  const handlers = jest
-    .requireActual<typeof import("fs")>("fs")
-    .readFileSync(`${process.cwd()}/lib/payments/webhooks/handlers.ts`, "utf8");
+describe("paid trial capture", async () => {
+  const handlers = (
+    await vi.importActual<typeof import("fs")>("fs")
+  ).readFileSync(`${process.cwd()}/lib/payments/webhooks/handlers.ts`, "utf8");
   const arm = handlers
     .split("if (metadata.trialId) {")[1]
     .split("const confirmResult = await confirmExistingAppointment(")[0];

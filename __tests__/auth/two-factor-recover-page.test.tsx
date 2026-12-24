@@ -1,14 +1,15 @@
 /** The page an emailed recovery link opens: only its button may change anything, because mail scanners open links. */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let searchParams = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+let searchParams = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams,
 }));
-jest.mock("next/link", () => ({
+vi.mock("next/link", () => ({
   __esModule: true,
   default: ({
     href,
@@ -18,8 +19,8 @@ jest.mock("next/link", () => ({
     children: React.ReactNode;
   }) => <a href={href}>{children}</a>,
 }));
-const authFetch = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const authFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   authClient: { $fetch: (...args: unknown[]) => authFetch(...args) },
 }));
 
@@ -52,7 +53,7 @@ async function press(label: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);

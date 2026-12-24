@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 /**
  * The final-submit refusal is routed to the step that owns the first failing
  * field and named in the customer's words; a typed server refusal carries
  * its code and field through `refusalResult`.
  */
+import { describe, expect, it } from "vitest";
 import {
   describeIssuePath,
   stepKeyForField,
@@ -47,7 +48,7 @@ describe("field-map", () => {
     ]);
   });
 
-  it("every consultant payload field the wizard collects has an owning step", () => {
+  it("every expert payload field the wizard collects has an owning step", () => {
     for (const field of [
       "name",
       "description",

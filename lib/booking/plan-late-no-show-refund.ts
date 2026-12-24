@@ -16,6 +16,7 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
+import { PARTIAL_CREDIT_PREFIX } from "@/lib/payments/operations/refund-purpose";
 import {
   stampOwedOrHeld,
   type RefundOwedMarker,
@@ -76,8 +77,6 @@ export function lateNoShowRefundPaise(
     ),
   );
 }
-
-const PARTIAL_CREDIT_PREFIX = "partial-credit:";
 
 /** Queues one session of a credit-paid plan for an operator's credit return, once per session. */
 export async function queuePartialCreditReturn(

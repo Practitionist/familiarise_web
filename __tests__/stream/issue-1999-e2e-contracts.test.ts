@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * Consultee-First Join, and Adjacent Defect Regression Suite.
  */
 
-const mockGuardMeetingRoute = jest.fn();
-const mockUpdateUserPermissions = jest.fn();
-const mockAppointmentParticipantFindFirst = jest.fn();
-const mockCollaboratorFindMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGuardMeetingRoute = vi.hoisted(() => vi.fn());
+const mockUpdateUserPermissions = vi.hoisted(() => vi.fn());
+const mockAppointmentParticipantFindFirst = vi.hoisted(() => vi.fn());
+const mockCollaboratorFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentParticipant: {
@@ -21,22 +22,24 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: {
       findMany: (...a: unknown[]) => mockCollaboratorFindMany(...a),
     },
+    // Nobody these cases target is an expert.
+    expertProfile: { findUnique: async () => null },
   },
 }));
 
-jest.mock("../../lib/meetings/route-guard", () => ({
+vi.mock("../../lib/meetings/route-guard", () => ({
   guardMeetingRoute: (...a: unknown[]) => mockGuardMeetingRoute(...a),
 }));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => true,
   StreamUnavailableError: class extends Error {},
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
   getStreamVideoClient: () => ({
     video: {
       call: () => ({
-        updateUserPermissions: (payload: unknown) => {
-          const contracts = jest.requireActual<
+        updateUserPermissions: async (payload: unknown) => {
+          const contracts = await vi.importActual<
             typeof import("../../lib/stream/video-contracts")
           >("../../lib/stream/video-contracts");
           contracts.assertValidUpdateUserPermissions(payload);
@@ -47,21 +50,21 @@ jest.mock("../../lib/stream-client", () => ({
   }),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   meetingStageLimiter: {},
   meetingQaLimiter: {},
@@ -259,7 +262,7 @@ async function callStageEndpoint(
 
 describe("Issue #1999 — POST /api/meetings/[meetingId]/stage (Host & Co-Presenter Stage Controls)", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockUpdateUserPermissions.mockResolvedValue({});
     mockAppointmentParticipantFindFirst.mockResolvedValue({ id: "part_1" });
   });

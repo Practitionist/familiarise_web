@@ -58,7 +58,7 @@ function NeedsNewTimeNote({
 }) {
   const requestId =
     vm.raw.appointment?.consultationId ?? vm.raw.appointment?.mentorshipId;
-  if (role === "consultant" && isApprovedStatus(vm.status) && requestId) {
+  if (role === "expert" && isApprovedStatus(vm.status) && requestId) {
     return (
       <>
         This booking has no session time any more. Use Place a new time to pick
@@ -67,7 +67,7 @@ function NeedsNewTimeNote({
     );
   }
   const lead =
-    role === "consultee"
+    role === "learner"
       ? `${vm.counterpart.name} will place a new time.`
       : "This booking has no session time any more.";
   return (

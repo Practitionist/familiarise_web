@@ -1,4 +1,4 @@
-# Consultee Specialized - Entrepreneurs & Founders
+# Learner Specialized - Entrepreneurs & Founders
 
 ## Target: Startup founders and early-stage entrepreneurs
 
@@ -45,7 +45,7 @@ We're building a platform where founders like you can access experts across ever
 
 **Need marketing help?**
 
-- Book a growth consultant to audit your funnel
+- Book a growth expert to audit your funnel
 - Join a webinar on "First 1000 customers for B2B SaaS"
 - Subscribe to ongoing marketing mentorship
 

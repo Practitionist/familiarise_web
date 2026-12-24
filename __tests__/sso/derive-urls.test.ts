@@ -6,6 +6,7 @@
  * rejected silently.
  */
 
+import { describe, expect, test } from "vitest";
 import { deriveCallbackUrl } from "@/lib/sso/derive-urls";
 
 const BASE = "http://localhost:3000";

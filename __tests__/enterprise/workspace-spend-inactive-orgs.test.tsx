@@ -3,13 +3,14 @@
  * only; a deactivated organisation sits in a collapsed group on both pages.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const ACTIVE = "org-wipro";
-const GONE = "org-qa-pool";
+const ACTIVE = vi.hoisted(() => "org-wipro");
+const GONE = vi.hoisted(() => "org-qa-pool");
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: {
@@ -82,14 +83,14 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 let mockRollup: unknown;
-jest.mock(
+vi.mock(
   "@/app/dashboard/org-workspace/[orgWorkspaceId]/hooks/useWorkspaceBilling",
   () => ({
     useWorkspaceBilling: () => ({
       data: mockRollup,
       isLoading: false,
       isError: false,
-      refetch: jest.fn(),
+      refetch: vi.fn(),
     }),
   }),
 );

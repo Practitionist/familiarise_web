@@ -20,9 +20,9 @@ import { CatalogClient } from "./CatalogClient";
  * Programs is sponsor-side — the entitlement that funds bookings of anybody's
  * plans. No toggle sensibly spans them.
  *
- * Only Webinar and Class appear here. `ConsultationPlan` and `SubscriptionPlan`
- * require a `consultantProfileId` in the schema, so an org can never solely own
- * one — those stay on the consultant's own Sell pages with the org as a tag.
+ * Only Webinar and Class appear here. `ConsultationPlan` and `MentorshipPlan`
+ * require an `expertProfileId` in the schema, so an org can never solely own
+ * one — those stay on the expert's own Sell pages with the org as a tag.
  */
 export default async function OrgCatalogPage({
   params,
@@ -100,7 +100,7 @@ export default async function OrgCatalogPage({
 }
 
 function readExperts(orgId: string) {
-  // The pickable deliverers. An org plan with no consultant behind it is not
+  // The pickable deliverers. An org plan with no expert behind it is not
   // bookable, so the form requires one and the API re-checks the membership —
   // this list is convenience, not authorization.
   return prisma.orgMembership.findMany({
@@ -123,7 +123,7 @@ function readExperts(orgId: string) {
 async function readOrgPlans(orgId: string) {
   const where = { organizationId: orgId };
   const select = { id: true, title: true } as const;
-  const [consultations, subscriptions, webinars, classes] = await Promise.all([
+  const [consultations, mentorships, webinars, classes] = await Promise.all([
     prisma.consultationPlan.findMany({ where, select, take: 100 }),
     prisma.mentorshipPlan.findMany({ where, select, take: 100 }),
     prisma.webinarPlan.findMany({ where, select, take: 100 }),
@@ -131,7 +131,7 @@ async function readOrgPlans(orgId: string) {
   ]);
   return [
     ...consultations.map((p) => ({ ...p, planType: "CONSULTATION" as const })),
-    ...subscriptions.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
+    ...mentorships.map((p) => ({ ...p, planType: "MENTORSHIP" as const })),
     ...webinars.map((p) => ({ ...p, planType: "WEBINAR" as const })),
     ...classes.map((p) => ({ ...p, planType: "CLASS" as const })),
   ];

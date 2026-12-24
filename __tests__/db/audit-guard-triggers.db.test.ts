@@ -4,6 +4,7 @@
  * so the transaction survives it. Writers and delete paths each trigger allows
  * are cited in prisma/sql/check-constraints.sql.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "../../lib/prisma";

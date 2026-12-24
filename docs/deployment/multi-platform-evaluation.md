@@ -88,7 +88,7 @@ Weights reflect our actual runtime bottlenecks (`India / Mumbai DB Latency 20%` 
 
 - Complete all **P0 Blockers in Issue #2095** _before_ cutting over traffic:
   1. Presigned direct browser uploads (`createSignedUploadUrl`) on all 8 upload routes (`5–50 MB`) + `302` signed URL redirects on the 2 buffered download proxy routes (`10 MB`) to clear Vercel's unconfigurable `4.5 MB` cap.
-  2. Platform-scoped client IP trust (`lib/request-ip.ts`), `Vary: Cookie` on `/api/user/consultants/[id]`, `VERCEL_BRANCH_URL` / `VERCEL_URL` preview auth & WebAuthn origin wiring, and `@vercel/functions` `attachDatabasePool(pool)` (`PG_POOL_MAX=5..10`).
+  2. Platform-scoped client IP trust (`lib/request-ip.ts`), `Vary: Cookie` on `/api/user/experts/[id]`, `VERCEL_BRANCH_URL` / `VERCEL_URL` preview auth & WebAuthn origin wiring, and `@vercel/functions` `attachDatabasePool(pool)` (`PG_POOL_MAX=5..10`).
   3. Override default **Turbo (`30 vCPU / 60 GB`, `$0.105/min`)** build containers to **Enhanced (`8 vCPU / 16 GB`, `$0.028/min`)** + set `$50/mo` Spend Management cap.
 
 ### 4.3 Hosted job runtimes are not hosting candidates (measured 2026-10-31)

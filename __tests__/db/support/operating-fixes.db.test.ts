@@ -1,4 +1,5 @@
 /** Support operating rules on real Postgres: the receipt acknowledges, resolve notes, follow-ups, retention, staff-recorded complaints. */
+import { describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -26,7 +27,7 @@ import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
 import {
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -44,34 +45,44 @@ import {
   waitForLockWaiters,
 } from "../seed";
 
-jest.mock("../../../lib/supabase-storage-core", () => ({
-  ...jest.requireActual("../../../lib/supabase-storage-core"),
-  removeObjects: jest.fn(async () => true),
+vi.mock("../../../lib/supabase-storage-core", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/supabase-storage-core")
+  >("../../../lib/supabase-storage-core")),
+  removeObjects: vi.fn(async () => true),
 }));
 // Nothing here sends: an after-commit attempt would reach the bell and mail vendors.
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(async () => undefined),
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/email/recipient-cap", () => ({
-  overRecipientCap: jest.fn(async () => false),
+vi.mock("../../../lib/email/recipient-cap", () => ({
+  overRecipientCap: vi.fn(async () => false),
 }));
-jest.mock("../../../lib/observability/report", () => ({
-  ...jest.requireActual("../../../lib/observability/report"),
-  reportSentryError: jest.fn(),
+vi.mock("../../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/observability/report")>(
+    "../../../lib/observability/report",
+  )),
+  reportSentryError: vi.fn(),
 }));
 /** The next email staged to `to` waits here until released, holding its transaction open. */
-const held = { to: "", reached: () => {}, release: Promise.resolve() };
-jest.mock("../../../lib/email/deliver", () => {
-  const actual = jest.requireActual("../../../lib/email/deliver");
+const held = vi.hoisted(() => ({
+  to: "",
+  reached: () => {},
+  release: Promise.resolve(),
+}));
+vi.mock("../../../lib/email/deliver", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/email/deliver")
+  >("../../../lib/email/deliver");
   return {
     ...actual,
-    stage: async (message: { to: string }, ...rest: unknown[]) => {
-      if (held.to && message.to === held.to) {
+    stage: async (...args: Parameters<typeof actual.stage>) => {
+      if (held.to && args[0].to === held.to) {
         held.to = "";
         held.reached();
         await held.release;
       }
-      return actual.stage(message, ...rest);
+      return actual.stage(...args);
     },
   };
 });
@@ -86,9 +97,11 @@ function holdNextEmailTo(to: string) {
   held.to = to;
   return { reached, release };
 }
-const operator = { id: "" };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const operator = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: operator.id, name: "Database tier staff", role: "STAFF" },
@@ -783,20 +796,9 @@ describe("staff record a complaint on someone's behalf", () => {
       body: { code: "INTAKE_KEY_REUSED" },
     });
 
-    jest.useFakeTimers({
+    vi.useFakeTimers({
       now: Date.now() + 2 * HOUR,
-      doNotFake: [
-        "hrtime",
-        "nextTick",
-        "performance",
-        "queueMicrotask",
-        "setImmediate",
-        "clearImmediate",
-        "setInterval",
-        "clearInterval",
-        "setTimeout",
-        "clearTimeout",
-      ],
+      toFake: ["Date"],
     });
     try {
       expect(await post(stated)).toMatchObject({
@@ -804,7 +806,7 @@ describe("staff record a complaint on someone's behalf", () => {
         body: { referenceNumber: recorded.body.referenceNumber },
       });
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -857,7 +859,7 @@ describe("staff record a complaint on someone's behalf", () => {
     async (_, extra, loserStatus) => {
       const staff = await seedUser("STAFF");
       operator.id = staff.userId;
-      jest.mocked(reportSentryError).mockClear();
+      vi.mocked(reportSentryError, { deep: true }).mockClear();
       const complainant = await seedUser();
       const payload = body(
         { userId: complainant.userId },
@@ -889,7 +891,7 @@ describe("staff record a complaint on someone's behalf", () => {
   );
 
   it("checks an outside complainant's receipt allowance once, not on a retry, and sends a confirmed outside complainant the resolution note", async () => {
-    jest.mocked(overRecipientCap).mockClear();
+    vi.mocked(overRecipientCap, { deep: true }).mockClear();
     const { staff, email, filed } = await recordOutsideComplaint();
     expect(overRecipientCap).toHaveBeenCalledTimes(1);
     await prisma.supportCaseEvent.create({
@@ -951,7 +953,7 @@ describe("the customer's case page shows the case's refund", () => {
     paymentIntent?: string;
   }) {
     const staff = await seedUser("STAFF");
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const { appointmentId, payment } = await seedOneToOne(
       "consultation",
       await seedHost(),

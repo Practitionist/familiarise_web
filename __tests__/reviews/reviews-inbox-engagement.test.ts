@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The expert's inbox row carries the same engagement tag the public card shows, read from the inbox's own select. */
-jest.mock("server-only", () => ({}));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { toOwnReviewRow } from "@/lib/reviews-inbox";
 import { engagementPayment } from "../fixtures/review-engagement";

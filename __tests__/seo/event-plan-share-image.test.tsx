@@ -1,17 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * `next/og` cannot render under Jest (it loads its WASM through a dynamic
+ * `next/og` cannot render in the unit tier (it loads its WASM through a dynamic
  * import), so the real render is checked outside the suite. This pins what the
  * card is told to draw: size, cache window, and the words on it.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
-const mockImageResponse = jest.fn();
-jest.mock("next/og", () => ({
+const mockImageResponse = vi.hoisted(() => vi.fn());
+vi.mock("next/og", () => ({
   ImageResponse: class {
     constructor(element: unknown, options: unknown) {
       mockImageResponse(element, options);
@@ -39,7 +40,9 @@ const drawn = () => {
   return { text: textOf(element as ReactNode), options };
 };
 
-beforeEach(() => mockImageResponse.mockClear());
+beforeEach(() => {
+  mockImageResponse.mockClear();
+});
 
 describe("renderEventPlanShareImage", () => {
   it("draws a 1200x630 card with a short cache window", () => {

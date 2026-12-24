@@ -3,32 +3,49 @@
  * it, on real Postgres. The cancel's CAS is pinned to the removed-session
  * count it read, so it re-quotes instead of paying those sessions again.
  */
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { removePlanSessions } from "../../../lib/booking/plan-refund";
-import { seedConsultee, seedHost, seedPaidSubscription } from "./harness";
+import { seedLearner, seedHost, seedPaidMentorship } from "./harness";
 import { refundDoor, sessionUser } from "./harness-edges";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).authHelpersMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
 
 /** Runs once, right after the cancel read its quote inputs. */
-const racer: { run: null | (() => Promise<void>) } = { run: null };
-jest.mock("../../../lib/booking/cancellation-scope", () => {
-  const actual = jest.requireActual("../../../lib/booking/cancellation-scope");
+const racer: { run: null | (() => Promise<void>) } = vi.hoisted(() => ({
+  run: null,
+}));
+vi.mock("../../../lib/booking/cancellation-scope", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/cancellation-scope")
+  >("../../../lib/booking/cancellation-scope");
   return {
     ...actual,
-    resolveBookingRefundContext: async (...args: unknown[]) => {
+    resolveBookingRefundContext: async (
+      ...args: Parameters<typeof actual.resolveBookingRefundContext>
+    ) => {
       const ctx = await actual.resolveBookingRefundContext(...args);
       const run = racer.run;
       racer.run = null;
@@ -55,13 +72,12 @@ const postCancel = (appointmentId: string, body: unknown) =>
 
 it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(
-      host,
-      buyer,
-      new Date(Date.now() + 2 * 86_400_000),
-    );
+  const buyer = await seedLearner();
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    new Date(Date.now() + 2 * 86_400_000),
+  );
   const payment = await prisma.payment.findFirstOrThrow({
     where: { appointmentId },
   });
@@ -73,13 +89,15 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
     name: "Buyer",
   };
   refundDoor.refundBookingPayment.mockReset();
-  refundDoor.refundBookingPayment.mockImplementation(
-    async (args: { amountPaise?: number }) => ({
+  refundDoor.refundBookingPayment.mockImplementation(async function (args: {
+    amountPaise?: number;
+  }) {
+    return {
       refundId: "rf_race",
       amountRefundedPaise: args.amountPaise ?? 0,
       status: "SUCCEEDED",
-    }),
-  );
+    };
+  });
 
   // 8 unheld sessions at ₹500: the dialog shows ₹4,000.
   racer.run = async () => {
@@ -96,7 +114,7 @@ it("re-quotes when a support refund removed sessions mid-cancel", async () => {
   expect(await raced.json()).toMatchObject({ code: "REFUND_QUOTE_CHANGED" });
   expect(refundDoor.refundBookingPayment).not.toHaveBeenCalled();
   const still = await prisma.mentorship.findUniqueOrThrow({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
   });
   expect(still.status).not.toBe("CANCELLED");
 

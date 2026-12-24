@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,107 +15,133 @@
  * it must never do is re-enforce a ban that has since been lifted.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-const mockReportStandingFinding = jest.fn(
-  async (_args: { key: string }, report?: () => void) => {
+const mockReportStandingFinding = vi.hoisted(() =>
+  vi.fn(async (_args: { key: string }, report?: () => void) => {
     report?.();
     return true;
-  },
+  }),
 );
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (args: { key: string }, report?: () => void) =>
     mockReportStandingFinding(args, report),
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     moderationAction: {
-      findMany: jest.fn(async () => []),
-      update: jest.fn(async () => ({})),
+      findMany: vi.fn(async () => []),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
     user: {
-      findUnique: jest.fn(async () => ({ banned: true, banExpires: null })),
+      findUnique: vi.fn(async function () {
+        return { banned: true, banExpires: null };
+      }),
     },
-    expertProfile: { findUnique: jest.fn(async () => null) },
+    expertProfile: { findUnique: vi.fn(async () => null) },
     // #1593 — the sweep also drains the erasure revocation outbox.
     streamRevocationOutbox: {
-      findMany: jest.fn(async () => []),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      count: vi.fn(async () => 0),
     },
     vendorErasureOutbox: {
-      findMany: jest.fn(async () => []),
-      findUnique: jest.fn(async () => null),
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async () => null),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      count: vi.fn(async () => 0),
     },
     // No completion notice is left to scrub.
     emailOutbox: {
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
     },
     erasureRequest: {
-      findMany: jest.fn(async () => []),
-      findUnique: jest.fn(async () => ({ noticeEmail: null })),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findMany: vi.fn(async () => []),
+      findUnique: vi.fn(async function () {
+        return { noticeEmail: null };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    $disconnect: jest.fn(async () => undefined),
+    $disconnect: vi.fn(async () => undefined),
   };
   // A completion is one transaction on the same double.
-  const $transaction = jest.fn(async (fn: (tx: typeof db) => unknown) =>
-    fn(db),
-  );
+  const $transaction = vi.fn(async (fn: (tx: typeof db) => unknown) => fn(db));
   return { __esModule: true, default: { ...db, $transaction } };
 });
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: jest.fn(
+  withCronLock: vi.fn(
     (_name: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
   ),
   CronLockHeldError: class extends Error {},
 }));
 
-jest.mock("../../lib/stream/collaborator-access", () => ({
-  driveCollaboratorRevocation: jest.fn(async () => null),
+vi.mock("../../lib/stream/collaborator-access", () => ({
+  driveCollaboratorRevocation: vi.fn(async () => null),
 }));
 
-let mockStreamConfigured = true;
-jest.mock("../../lib/stream-client", () => ({
+let mockStreamConfigured = vi.hoisted(() => true);
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => mockStreamConfigured,
 }));
 
-jest.mock("../../lib/stream/access-revocation", () => ({
-  redriveAccessRevocation: jest.fn(async () => null),
+vi.mock("../../lib/stream/access-revocation", () => ({
+  redriveAccessRevocation: vi.fn(async () => null),
 }));
 
-const mockOffboardNotificationVendor = jest.fn(async (_userId: string) => [
-  "novu down",
-]);
-const mockRedriveStoredFiles = jest.fn(
-  async (_db: unknown, _userId: string): Promise<VendorStepOutcome> => ({
-    kind: "sent",
+const mockOffboardNotificationVendor = vi.hoisted(() =>
+  vi.fn(async (_userId: string) => ["novu down"]),
+);
+const mockRedriveStoredFiles = vi.hoisted(() =>
+  vi.fn(async function (
+    _db: unknown,
+    _userId: string,
+  ): Promise<VendorStepOutcome> {
+    return {
+      kind: "sent",
+    };
   }),
 );
-jest.mock("../../lib/compliance/erasure/scrub-user", () => ({
-  ...jest.requireActual("../../lib/compliance/erasure/scrub-user"),
+vi.mock("../../lib/compliance/erasure/scrub-user", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/compliance/erasure/scrub-user")
+  >("../../lib/compliance/erasure/scrub-user")),
   offboardNotificationVendor: (userId: string) =>
     mockOffboardNotificationVendor(userId),
   redriveErasedUserStoredFiles: (db: unknown, userId: string) =>
     mockRedriveStoredFiles(db, userId),
 }));
 
-jest.mock("../../lib/moderation/side-effects", () => ({
+vi.mock("../../lib/moderation/side-effects", () => ({
   __esModule: true,
-  applyStreamEnforcement: jest.fn(async () => undefined),
-  restoreStreamAccess: jest.fn(async () => undefined),
+  applyStreamEnforcement: vi.fn(async () => undefined),
+  restoreStreamAccess: vi.fn(async () => undefined),
   streamErrorPrefix: (actionType: string) =>
     actionType === "CONTENT_REMOVED" ? "message-delete" : "stream",
 }));
@@ -133,22 +159,20 @@ import * as Sentry from "@sentry/nextjs";
 
 const DRAINABLE_WHERE = { in: ["PENDING", "RETRY", "IN_FLIGHT"] };
 
-const findMany = prisma.moderationAction.findMany as jest.Mock;
-const update = prisma.moderationAction.update as jest.Mock;
-const outboxFindMany = prisma.streamRevocationOutbox.findMany as jest.Mock;
-const outboxUpdateMany = prisma.streamRevocationOutbox.updateMany as jest.Mock;
-const outboxCount = prisma.streamRevocationOutbox.count as jest.Mock;
-const vendorOutboxFindMany = prisma.vendorErasureOutbox.findMany as jest.Mock;
-const vendorOutboxUpdate = prisma.vendorErasureOutbox.updateMany as jest.Mock;
-const vendorOutboxFindUnique = prisma.vendorErasureOutbox
-  .findUnique as jest.Mock;
-const vendorOutboxCount = prisma.vendorErasureOutbox.count as jest.Mock;
-const erasureRequestUpdateMany = prisma.erasureRequest.updateMany as jest.Mock;
-const findUser = prisma.user.findUnique as jest.Mock;
-const enforce = applyStreamEnforcement as jest.Mock;
-const driveCollaboratorRevocationMock =
-  driveCollaboratorRevocation as jest.Mock;
-const redrive = redriveAccessRevocation as jest.Mock;
+const findMany = prisma.moderationAction.findMany as Mock;
+const update = prisma.moderationAction.update as Mock;
+const outboxFindMany = prisma.streamRevocationOutbox.findMany as Mock;
+const outboxUpdateMany = prisma.streamRevocationOutbox.updateMany as Mock;
+const outboxCount = prisma.streamRevocationOutbox.count as Mock;
+const vendorOutboxFindMany = prisma.vendorErasureOutbox.findMany as Mock;
+const vendorOutboxUpdate = prisma.vendorErasureOutbox.updateMany as Mock;
+const vendorOutboxFindUnique = prisma.vendorErasureOutbox.findUnique as Mock;
+const vendorOutboxCount = prisma.vendorErasureOutbox.count as Mock;
+const erasureRequestUpdateMany = prisma.erasureRequest.updateMany as Mock;
+const findUser = prisma.user.findUnique as Mock;
+const enforce = applyStreamEnforcement as Mock;
+const driveCollaboratorRevocationMock = driveCollaboratorRevocation as Mock;
+const redrive = redriveAccessRevocation as Mock;
 
 const failedBan = (overrides: Record<string, unknown> = {}) => ({
   id: "action-1",
@@ -204,7 +228,7 @@ const completes = (id: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStreamConfigured = true;
   mockOffboardNotificationVendor.mockResolvedValue(["novu down"]);
   vendorOutboxUpdate.mockResolvedValue({ count: 1 });
@@ -257,7 +281,7 @@ describe("retryModerationEnforcement", () => {
 
   it("stops starting action rows once its share of the run is spent, so the Stream drain still starts", async () => {
     let now = 1_000_000;
-    const clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     findMany.mockResolvedValueOnce([
       failedBan(),
       failedBan({ id: "action-2" }),
@@ -300,7 +324,7 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("records a failed standing read for one ending and goes on to the next row", async () => {
-    (prisma.expertProfile.findUnique as jest.Mock).mockRejectedValueOnce(
+    (prisma.expertProfile.findUnique as Mock).mockRejectedValueOnce(
       new Error("pool timeout"),
     );
     findMany.mockResolvedValueOnce([
@@ -310,7 +334,7 @@ describe("retryModerationEnforcement", () => {
         sideEffects: {
           unpaidSales: "failed",
           unpaidSalesAttempts: 1,
-          unverifiedConsultantProfileId: "cp-1",
+          unverifiedExpertProfileId: "cp-1",
         },
       }),
       failedBan({ id: "action-2" }),
@@ -508,9 +532,10 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("re-drives a queued cancellation revocation by kind, capped by attempts", async () => {
-    const { redriveAccessRevocation } = jest.requireMock(
-      "../../lib/stream/access-revocation",
-    ) as { redriveAccessRevocation: jest.Mock };
+    const { redriveAccessRevocation } =
+      (await import("../../lib/stream/access-revocation")) as unknown as {
+        redriveAccessRevocation: Mock;
+      };
     findMany.mockResolvedValue([]);
     outboxFindMany.mockResolvedValueOnce([
       {
@@ -540,6 +565,8 @@ describe("retryModerationEnforcement", () => {
               "ERASURE_REVOKE",
               "CONDUCT_CALL_BLOCK",
               "COLLAB_REVOKE",
+              "RECORDING_STOP",
+              "RECORDING_START_CHECK",
             ],
           },
         },
@@ -563,11 +590,12 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("stops starting revocation rows once the run deadline passes, and bounds the row in flight by it", async () => {
-    const { redriveAccessRevocation } = jest.requireMock(
-      "../../lib/stream/access-revocation",
-    ) as { redriveAccessRevocation: jest.Mock };
+    const { redriveAccessRevocation } =
+      (await import("../../lib/stream/access-revocation")) as unknown as {
+        redriveAccessRevocation: Mock;
+      };
     let now = 5_000_000;
-    const clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     findMany.mockResolvedValue([]);
     const seatRow = (id: string) => ({
       id,
@@ -615,11 +643,12 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("does not start a seat or refund row with less than its minimum slice left", async () => {
-    const { redriveAccessRevocation } = jest.requireMock(
-      "../../lib/stream/access-revocation",
-    ) as { redriveAccessRevocation: jest.Mock };
+    const { redriveAccessRevocation } =
+      (await import("../../lib/stream/access-revocation")) as unknown as {
+        redriveAccessRevocation: Mock;
+      };
     let now = 5_000_000;
-    const clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     findMany.mockResolvedValue([]);
     const row = (id: string, kind: string) => ({
       id,
@@ -676,9 +705,7 @@ describe("retryModerationEnforcement", () => {
     ]);
     // The re-arm replaced the generation, so the outcome write matches nothing.
     outboxUpdateMany.mockResolvedValueOnce({ count: 0 });
-    const warn = jest
-      .spyOn(console, "warn")
-      .mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
 
     const result = await retryModerationEnforcement();
     warn.mockRestore();
@@ -737,6 +764,39 @@ describe("retryModerationEnforcement", () => {
     );
     expect(result.erasureRevocationsRecovered).toBe(1);
     expect(result.success).toBe(true);
+  });
+
+  it("tells staff once that a recording has not stopped, at the first missed try, and keeps trying", async () => {
+    findMany.mockResolvedValue([]);
+    for (const attempts of [0, 1, 5]) {
+      (redriveAccessRevocation as Mock).mockResolvedValueOnce(
+        "Stream has not confirmed that the recording stopped",
+      );
+      outboxFindMany.mockResolvedValueOnce([
+        {
+          id: "stop-1",
+          kind: "RECORDING_STOP",
+          erasureRequestId: null,
+          userId: "learner-1",
+          planType: null,
+          planId: "meeting-1",
+          attempts,
+          nextRetryAt: new Date(),
+          createdAt: new Date(),
+        },
+      ]);
+      const result = await retryModerationEnforcement();
+      expect(result).toMatchObject({ stillFailing: 1, gaveUp: 0 });
+      expect(outboxUpdateMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: "RETRY",
+            attempts: attempts + 1,
+          }),
+        }),
+      );
+      expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("dead-letters a capped vendor erasure row on its sixth failed attempt", async () => {
@@ -997,9 +1057,10 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("still gives up on a capped kind at the cap", async () => {
-    const { redriveAccessRevocation } = jest.requireMock(
-      "../../lib/stream/access-revocation",
-    ) as { redriveAccessRevocation: jest.Mock };
+    const { redriveAccessRevocation } =
+      (await import("../../lib/stream/access-revocation")) as unknown as {
+        redriveAccessRevocation: Mock;
+      };
     findMany.mockResolvedValue([]);
     outboxFindMany.mockResolvedValueOnce([
       {
@@ -1037,9 +1098,10 @@ describe("retryModerationEnforcement", () => {
   });
 
   it("re-drives a seat row capped before this change once it is due", async () => {
-    const { redriveAccessRevocation } = jest.requireMock(
-      "../../lib/stream/access-revocation",
-    ) as { redriveAccessRevocation: jest.Mock };
+    const { redriveAccessRevocation } =
+      (await import("../../lib/stream/access-revocation")) as unknown as {
+        redriveAccessRevocation: Mock;
+      };
     findMany.mockResolvedValue([]);
     outboxFindMany.mockResolvedValueOnce([
       {
@@ -1073,14 +1135,15 @@ describe("retryModerationEnforcement", () => {
 
   describe("without Stream's keys", () => {
     it("leaves every owed Stream row due, spends no attempt and reports through the daily finding", async () => {
-      const { redriveAccessRevocation } = jest.requireMock(
-        "../../lib/stream/access-revocation",
-      ) as { redriveAccessRevocation: jest.Mock };
+      const { redriveAccessRevocation } =
+        (await import("../../lib/stream/access-revocation")) as unknown as {
+          redriveAccessRevocation: Mock;
+        };
       mockStreamConfigured = false;
       findMany.mockResolvedValue([]);
       outboxCount.mockResolvedValue(3);
       vendorOutboxCount.mockResolvedValueOnce(1);
-      const warn = jest
+      const warn = vi
         .spyOn(console, "warn")
         .mockImplementation(() => undefined);
 
@@ -1117,9 +1180,10 @@ describe("retryModerationEnforcement", () => {
     });
 
     it("drains the same rows once the keys are back", async () => {
-      const { redriveAccessRevocation } = jest.requireMock(
-        "../../lib/stream/access-revocation",
-      ) as { redriveAccessRevocation: jest.Mock };
+      const { redriveAccessRevocation } =
+        (await import("../../lib/stream/access-revocation")) as unknown as {
+          redriveAccessRevocation: Mock;
+        };
       findMany.mockResolvedValue([]);
       const seat = {
         id: "retry-seat",
@@ -1136,7 +1200,7 @@ describe("retryModerationEnforcement", () => {
       outboxFindMany.mockResolvedValueOnce([seat]);
       outboxCount.mockResolvedValue(1);
       mockStreamConfigured = false;
-      const warn = jest
+      const warn = vi
         .spyOn(console, "warn")
         .mockImplementation(() => undefined);
       await retryModerationEnforcement();
@@ -1238,7 +1302,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
       storageStep("next"),
     ]);
   });
-  afterEach(() => jest.restoreAllMocks());
+  afterEach(() => vi.restoreAllMocks());
 
   it("has already moved its step behind the others when the pass starts", async () => {
     let claimedUntil: Date | undefined;
@@ -1262,7 +1326,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
   it("leaves the next step due, unclaimed, once the run's start budget is spent", async () => {
     const started = Date.now();
     mockRedriveStoredFiles.mockImplementationOnce(async () => {
-      jest.spyOn(Date, "now").mockReturnValue(started + 60_000);
+      vi.spyOn(Date, "now").mockReturnValue(started + 60_000);
       return { kind: "sent" };
     });
 
@@ -1277,7 +1341,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
     async (slow) => {
       const started = Date.now();
       const useUpTheBudget = async () => {
-        jest.spyOn(Date, "now").mockReturnValue(started + 60_000);
+        vi.spyOn(Date, "now").mockReturnValue(started + 60_000);
         return null;
       };
       if (slow === "an action row") {
@@ -1327,7 +1391,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
   it("does not hold up a due revocation, which goes first", async () => {
     const started = Date.now();
     mockRedriveStoredFiles.mockImplementationOnce(async () => {
-      jest.spyOn(Date, "now").mockReturnValue(started + 17_000);
+      vi.spyOn(Date, "now").mockReturnValue(started + 17_000);
       return { kind: "sent" };
     });
     outboxFindMany.mockResolvedValueOnce([dueRevocation]);
@@ -1340,7 +1404,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
 
   it("gets its turn once the Stream queue has had its slice, and the queue the rest of the run", async () => {
     let now = Date.now();
-    jest.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     const order: string[] = [];
     const row = (id: string) => ({
       ...dueRevocation,
@@ -1394,7 +1458,7 @@ describe("a vendor erasure pass that outlasts the run", () => {
         ]);
         update.mockRejectedValueOnce(down);
       }
-      (prisma.erasureRequest.findMany as jest.Mock).mockResolvedValueOnce([
+      (prisma.erasureRequest.findMany as Mock).mockResolvedValueOnce([
         { id: "er-settled" },
       ]);
 

@@ -7,7 +7,7 @@ export const ReviewableSessionsResponseSchema = z.object({
   data: z.array(
     z.object({
       appointmentId: z.string(),
-      consultantName: z.string().nullable(),
+      expertName: z.string().nullable(),
       title: z.string(),
       heldAt: z.string().nullable(),
       profileIsPublic: z.boolean(),

@@ -4,6 +4,7 @@
  * picked, and a decision can go straight on to the next open report of the
  * list the operator came from.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -13,15 +14,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/moderation/reports/x",
-  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-let mockAdmin = true;
-jest.mock(
+let mockAdmin = vi.hoisted(() => true);
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -30,11 +31,11 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -58,7 +59,7 @@ globalThis.ResizeObserver = class {
 };
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 
 /** Every write the page made: its method, path and parsed body. */
 const writes = () =>
@@ -443,14 +444,14 @@ it("a ban with an old sign-in asks to sign in once, then sends the same typed ba
 });
 
 describe("AccountActionDialog on its own", () => {
-  const renderDialog = (canBan: boolean, onConfirm = jest.fn()) => {
+  const renderDialog = (canBan: boolean, onConfirm = vi.fn()) => {
     mockFetch.mockResolvedValue(ok({ booked: 0, hosted: 0 }));
     global.fetch = mockFetch as unknown as typeof fetch;
     render(
       <QueryClientProvider client={new QueryClient()}>
         <AccountActionDialog
           open
-          onOpenChange={jest.fn()}
+          onOpenChange={vi.fn()}
           userId="u-1"
           accountName="Kiran Shah"
           canBan={canBan}

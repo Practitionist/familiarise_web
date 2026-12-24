@@ -1,4 +1,4 @@
-# Consultee Follow-Up - Version 1
+# Learner Follow-Up - Version 1
 
 ## 3-Day Follow-Up | Curiosity-Driven Tone
 
@@ -16,12 +16,12 @@
 
 Hi [Consultee Name],
 
-I reached out a few days ago about **Familiarise** — a platform where you can connect with consultants and experts for 1-on-1s, mentorship, webinars, and structured classes.
+I reached out a few days ago about **Familiarise** — a platform where you can connect with experts for 1-on-1s, mentorship, webinars, and structured classes.
 
 I'm following up because I'm curious: **What kind of expert would be most valuable to you right now?**
 
 - Career coach to help you navigate a transition?
-- Business consultant for your side project?
+- Business expert for your side project?
 - Technical mentor to level up your skills?
 - Creative expert to help you start that project?
 

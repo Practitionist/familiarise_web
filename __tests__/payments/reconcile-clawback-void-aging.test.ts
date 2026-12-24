@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it, vi } from "vitest";
 import { txDouble } from "../fixtures/tx-double";
 import {
   oldestUnrecoveredAt,
@@ -9,7 +10,7 @@ const NOW = new Date("2026-10-23T12:00:00Z");
 const OLD = new Date("2026-06-01T12:00:00Z");
 const RECENT = new Date("2026-10-20T12:00:00Z");
 
-it.each(["ORG", "CONSULTANT"] as const)(
+it.each(["ORG", "EXPERT"] as const)(
   "keeps a %s clawback void when its originating payout has reversed",
   async (rail) => {
     const owedDirection = rail === "ORG" ? "CREDIT" : "DEBIT";
@@ -41,11 +42,11 @@ it.each(["ORG", "CONSULTANT"] as const)(
       },
     ];
     const db = txDouble({
-      ledgerEntry: { findMany: jest.fn(async () => entries) },
+      ledgerEntry: { findMany: vi.fn(async () => entries) },
       organizationPayout: {
-        findMany: jest.fn(async () => [{ id: "payout-1" }]),
+        findMany: vi.fn(async () => [{ id: "payout-1" }]),
       },
-      expertPayout: { findMany: jest.fn(async () => [{ id: "payout-1" }]) },
+      expertPayout: { findMany: vi.fn(async () => [{ id: "payout-1" }]) },
     });
     expect(
       await staleClawbackFindings(
@@ -119,9 +120,9 @@ it("still ignores a lapsed collection while preserving the voided portion of its
     },
   ];
   const db = txDouble({
-    ledgerEntry: { findMany: jest.fn(async () => entries) },
+    ledgerEntry: { findMany: vi.fn(async () => entries) },
     organizationPayout: {
-      findMany: jest.fn(async () => [{ id: "origin" }, { id: "collection" }]),
+      findMany: vi.fn(async () => [{ id: "origin" }, { id: "collection" }]),
     },
   });
   expect(await staleClawbackFindings(NOW, "org-1", db)).toEqual([

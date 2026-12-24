@@ -5,29 +5,37 @@
  * an assembled upload lives by its own window, not its session TTL, and an
  * expired OPEN upload R2 already completed is promoted rather than reaped.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { audio, concat, ftyp, moov, video } from "../../fixtures/mp4";
 import { gate, seedHost } from "../booking/harness";
 import { seedConsultationRoom } from "./harness-rooms";
 
-const FILE = concat(ftyp(), moov(video(), audio()));
-const r2State = {
-  /** Both opens park in CreateMultipartUpload until the other arrives, after both reaped. */
-  opensToMeet: 0,
-  meet: null as (() => void) | null,
-  met: Promise.resolve(),
-  /** The sweep's HEAD of this key parks until the test opens the gate. */
-  parkKey: null as string | null,
-  park: null as ReturnType<typeof gate> | null,
-  /** Uploads R2 completed before the session's CAS ran: ListParts says no such upload. */
-  completedKeys: new Set<string>(),
-  /** Uploads aborted at R2: ListParts says no such upload and no object was written. */
-  abortedKeys: new Set<string>(),
-  deletedKeys: [] as string[],
-};
+const FILE = await vi.hoisted(async () => {
+  const { audio, concat, ftyp, moov, video } =
+    await import("../../fixtures/mp4");
+  return concat(ftyp(), moov(video(), audio()));
+});
+const r2State = vi.hoisted(() => {
+  return {
+    /** Both opens park in CreateMultipartUpload until the other arrives, after both reaped. */
+    opensToMeet: 0,
+    meet: null as (() => void) | null,
+    met: Promise.resolve(),
+    /** The sweep's HEAD of this key parks until the test opens the gate. */
+    parkKey: null as string | null,
+    park: null as ReturnType<typeof gate> | null,
+    /** Uploads R2 completed before the session's CAS ran: ListParts says no such upload. */
+    completedKeys: new Set<string>(),
+    /** Uploads aborted at R2: ListParts says no such upload and no object was written. */
+    abortedKeys: new Set<string>(),
+    deletedKeys: [] as string[],
+  };
+});
 
-jest.mock("../../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../../lib/storage/r2-client"),
+vi.mock("../../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/storage/r2-client")>(
+    "../../../lib/storage/r2-client",
+  )),
   isR2Configured: () => true,
   createR2MultipartUpload: async () => {
     if (r2State.opensToMeet > 0) {
@@ -49,7 +57,7 @@ jest.mock("../../../lib/storage/r2-client", () => ({
     if (!r2State.completedKeys.has(key) && !r2State.abortedKeys.has(key)) {
       return [];
     }
-    const { R2NoSuchUploadError } = jest.requireActual<
+    const { R2NoSuchUploadError } = await vi.importActual<
       typeof import("../../../lib/storage/r2-client")
     >("../../../lib/storage/r2-client");
     throw new R2NoSuchUploadError(key);
@@ -68,10 +76,10 @@ jest.mock("../../../lib/storage/r2-client", () => ({
   getR2ObjectRange: async (o: { start: number; endInclusive: number }) =>
     FILE.slice(o.start, o.endInclusive + 1),
 }));
-jest.mock("../../../lib/stream/recording-handlers", () => ({
+vi.mock("../../../lib/stream/recording-handlers", () => ({
   stageAndSendRecordingReadyNotifications: async () => undefined,
 }));
-jest.mock("../../../lib/stream/recording-service", () => ({
+vi.mock("../../../lib/stream/recording-service", () => ({
   RecordingService: {
     getCallRecordingsFromStream: async () => ({
       status: "unavailable",
@@ -79,7 +87,7 @@ jest.mock("../../../lib/stream/recording-service", () => ({
     }),
   },
 }));
-jest.mock("../../../lib/stream/recording-stream-delete", () => ({
+vi.mock("../../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: async () => ({ success: true }),
 }));
 
@@ -111,6 +119,7 @@ async function seedUploadableSession() {
       userId: room.learnerId,
       decision: "GRANTED",
       decidedAt: new Date(),
+      noticeVersion: 2,
     },
   });
   return room;

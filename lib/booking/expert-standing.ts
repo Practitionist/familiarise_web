@@ -29,11 +29,11 @@ export type ExpertStanding = z.infer<typeof StandingRowsSchema>[number];
  */
 export async function readExpertStandingForShare(
   tx: Pick<Tx, "$queryRaw">,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<ExpertStanding | null> {
   const [row] = StandingRowsSchema.parse(
     await tx.$queryRaw(
-      Prisma.sql`SELECT "verificationStatus", "deletedAt", "isAcceptingRequests", "bookingMode", "maxOpenRequests" FROM "ExpertProfile" WHERE "id" = ${consultantProfileId} FOR SHARE`,
+      Prisma.sql`SELECT "verificationStatus", "deletedAt", "isAcceptingRequests", "bookingMode", "maxOpenRequests" FROM "ExpertProfile" WHERE "id" = ${expertProfileId} FOR SHARE`,
     ),
   );
   return row ?? null;
@@ -47,10 +47,10 @@ export async function readExpertStandingForShare(
  */
 export async function assertExpertStandsInTx(
   tx: Pick<Tx, "$queryRaw">,
-  consultantProfileId: string,
+  expertProfileId: string,
   label: string,
 ): Promise<ExpertStanding | null> {
-  const row = await readExpertStandingForShare(tx, consultantProfileId);
+  const row = await readExpertStandingForShare(tx, expertProfileId);
   if (row && !isPublicExpertProfile(row)) throw expertNotVerifiedError(label);
   return row;
 }
@@ -75,7 +75,7 @@ export async function holdOrgPlanHostInTx(
 /** The refusal copy each checkout type answers with. */
 export const CHECKOUT_LABEL: Record<string, string> = {
   CONSULTATION: "This consultation",
-  MENTORSHIP: "This subscription",
+  MENTORSHIP: "This mentorship",
   WEBINAR: "This webinar",
   CLASS: "This class",
 };

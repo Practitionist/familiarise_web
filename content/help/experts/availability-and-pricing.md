@@ -2,7 +2,7 @@
 title: How do I set availability and prices?
 excerpt: Weekly vs custom slots, pricing, and what narrowing availability does.
 updated: September 2026
-contactCategory: consultant
+contactCategory: expert
 related:
   - experts/booking-requests
   - booking/picking-slots

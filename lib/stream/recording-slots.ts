@@ -165,6 +165,7 @@ const sessionSelect = {
   endsAt: true,
   completionStatus: true,
   voidedAt: true,
+  expertProfileId: true,
   meeting: {
     select: {
       recordingStartedAt: true,
@@ -175,10 +176,15 @@ const sessionSelect = {
         orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
       },
       recordingConsents: {
-        where: { decision: "DECLINED" },
+        // A decline explains a missing recording in a 1:1 only; a group's may number hundreds.
+        where: {
+          decision: "DECLINED",
+          meeting: {
+            occurrence: { appointment: { webinarId: null, classId: null } },
+          },
+        },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
-        take: 1,
       },
     },
   },
@@ -310,7 +316,7 @@ function titleOf(row: BookingRow): string {
   );
 }
 
-/** The booking's host-side consultant profiles: owner and accepted presenters. */
+/** The booking's host-side expert profiles: owner and accepted presenters. */
 function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
@@ -322,7 +328,7 @@ function hostProfileIds(row: BookingRow): string[] {
   ].filter((id): id is string => Boolean(id));
 }
 
-/** The plan owner's consultant profile. */
+/** The plan owner's expert profile. */
 function ownerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.consultationPlan.expertProfileId ??
@@ -391,11 +397,8 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { expertProfileId: consultantProfileId, learnerProfileId } = identity;
-  if (
-    consultantProfileId &&
-    hostProfileIds(booking).includes(consultantProfileId)
-  ) {
+  const { expertProfileId, learnerProfileId } = identity;
+  if (expertProfileId && hostProfileIds(booking).includes(expertProfileId)) {
     return { role: "host", booking, groupPlan };
   }
   const oneToOneLearner =
@@ -1092,7 +1095,7 @@ function withoutRelations<S extends object>(
 
 const KIND_RELATION = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription",
+  MENTORSHIP: "mentorship",
   TRIAL: "trial",
   WEBINAR: "webinar",
   CLASS: "class",
@@ -1260,12 +1263,21 @@ interface People {
   userByProfile: Map<string, string>;
 }
 
-/** One read for the names a page shows: plan owners, 1:1 learners and anyone who declined recording. */
+/** One read for the names a page shows: plan owners, assigned experts, 1:1 learners and anyone who declined recording. */
 async function readPeople(
   bookings: BookingRow[],
-  declinerIds: string[],
+  sessions: SessionRow[],
 ): Promise<People> {
-  const experts = bookings.flatMap((b) => ownerProfileId(b) ?? []);
+  const declinerIds = sessions.flatMap((s) =>
+    (s.meeting?.recordingConsents ?? []).map((c) => c.userId),
+  );
+  // A session's own expert matters only where someone declined it.
+  const experts = [
+    ...bookings.flatMap((b) => ownerProfileId(b) ?? []),
+    ...sessions.flatMap((s) =>
+      s.meeting?.recordingConsents.length ? (s.expertProfileId ?? []) : [],
+    ),
+  ];
   const learners = bookings.flatMap((b) => bookingLearnerProfileId(b) ?? []);
   const people: People = {
     names: new Map(),
@@ -1456,11 +1468,7 @@ export async function loadRecordingViews(
   );
   const people = await readPeople(
     withSources.map((d) => d.viewer.booking),
-    withSources.flatMap((d) =>
-      d.sessions.flatMap((s) =>
-        (s.meeting?.recordingConsents ?? []).map((c) => c.userId),
-      ),
-    ),
+    withSources.flatMap((d) => d.sessions),
   );
   const orgNames = await readOrgRemovers(withSources);
   const userOf = (profileId: string | null) =>
@@ -1471,11 +1479,21 @@ export async function loadRecordingViews(
       expert: userOf(ownerProfileId(d.viewer.booking)),
       learner: userOf(bookingLearnerProfileId(d.viewer.booking)),
     };
+    // A host's own no muted only that host, so it never explains a missing recording.
+    const sessions = d.sessions.map((s) => {
+      if (!s.meeting) return s;
+      const hosts = [parties.expert, userOf(s.expertProfileId)];
+      const recordingConsents = s.meeting.recordingConsents.filter(
+        (c) => !hosts.includes(c.userId),
+      );
+      return { ...s, meeting: { ...s.meeting, recordingConsents } };
+    });
     loaded.set(d.viewer.booking.id, {
       view: buildRecordingView(
         d.viewer,
         {
           ...d,
+          sessions,
           labels,
           names: people.names,
           parties,

@@ -2,6 +2,7 @@
  * A dropped socket inside its grace window keeps the chat layout mounted (draft,
  * scroll and active channel survive) and only adds a Reconnecting banner.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
@@ -12,17 +13,17 @@ type Connection = {
   retryConnection: () => void;
 };
 let connection: Connection;
-const layoutMounts = jest.fn();
+const layoutMounts = vi.hoisted(() => vi.fn());
 
-jest.mock("../../providers/StreamProvider", () => ({
+vi.mock("../../providers/StreamProvider", () => ({
   useStreamConnection: () => connection,
 }));
-jest.mock("../../components/stream/StreamChatScope", () => ({
+vi.mock("../../components/stream/StreamChatScope", () => ({
   StreamChatScope: ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   ),
 }));
-jest.mock("../../components/chat/ChatLayout", () => ({
+vi.mock("../../components/chat/ChatLayout", () => ({
   ChatLayout: () => {
     React.useEffect(() => {
       layoutMounts();
@@ -30,10 +31,10 @@ jest.mock("../../components/chat/ChatLayout", () => ({
     return <div data-testid="chat-layout" />;
   },
 }));
-jest.mock("../../components/chat/ChatUnavailable", () => ({
+vi.mock("../../components/chat/ChatUnavailable", () => ({
   ChatUnavailable: () => <div data-testid="chat-unavailable" />,
 }));
-jest.mock("../../components/dashboard/DashboardSkeletons", () => ({
+vi.mock("../../components/dashboard/DashboardSkeletons", () => ({
   ChatSkeletonPanes: () => <div data-testid="chat-skeleton" />,
 }));
 
@@ -43,7 +44,7 @@ const base: Connection = {
   chatConnected: true,
   chatReconnecting: false,
   failure: null,
-  retryConnection: jest.fn(),
+  retryConnection: vi.fn(),
 };
 
 describe("ChatSurface", () => {

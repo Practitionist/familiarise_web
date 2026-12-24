@@ -7,7 +7,7 @@
 // Run (local):   k6 run --env BASE_URL=http://localhost:3000 \
 //                       --env TEST_EMAIL=<seed-email> \
 //                       --env TEST_PASSWORD=<seed-password> \
-//                       --env CONSULTANT_ID=<consultantProfile id> \
+//                       --env EXPERT_ID=<expertProfile id> \
 //                       load-tests/smoke.js
 // Run (staging): point BASE_URL at the staging clone; never at production.
 
@@ -37,12 +37,12 @@ export const options = {
 const BASE_URL = __ENV.BASE_URL || "http://localhost:3000";
 const TEST_EMAIL = __ENV.TEST_EMAIL || "";
 const TEST_PASSWORD = __ENV.TEST_PASSWORD || "";
-const CONSULTANT_ID = __ENV.CONSULTANT_ID || "";
+const EXPERT_ID = __ENV.EXPERT_ID || "";
 
 export function setup() {
-  if (!TEST_EMAIL || !TEST_PASSWORD || !CONSULTANT_ID) {
+  if (!TEST_EMAIL || !TEST_PASSWORD || !EXPERT_ID) {
     throw new Error(
-      "Set TEST_EMAIL, TEST_PASSWORD and CONSULTANT_ID env vars (seed data).",
+      "Set TEST_EMAIL, TEST_PASSWORD and EXPERT_ID env vars (seed data).",
     );
   }
   const loginRes = http.post(
@@ -90,7 +90,7 @@ export default function (data) {
     const start = new Date();
     const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
     const res = http.get(
-      `${BASE_URL}/api/scheduling/availability-with-allocation/${CONSULTANT_ID}` +
+      `${BASE_URL}/api/scheduling/availability-with-allocation/${EXPERT_ID}` +
         `?startDateInUtc=${start.toISOString()}&endDateInUtc=${end.toISOString()}&timezone=Asia/Kolkata`,
       { headers },
     );
@@ -105,7 +105,7 @@ export default function (data) {
 
   // 3. Consultant search (browse hot path)
   group("consultant_search", function () {
-    const res = http.get(`${BASE_URL}/api/user/consultants?limit=20&page=1`, {
+    const res = http.get(`${BASE_URL}/api/user/experts?limit=20&page=1`, {
       headers,
     });
     const ok = check(res, { "search 200": (r) => r.status === 200 });

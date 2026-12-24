@@ -194,7 +194,7 @@ Every option keeps the domain code, the registry, the lease, CAS and the money i
 - **Database.** A pool of 5 to 10 through the session pooler or a direct (IPv6) connection, at about 1 to 2 ms per statement, in the same AWS region as Supabase.
 - **RazorpayX.** The VM's static IP is free on Lightsail and can go on the allowlist, but that alone does not remove the proxy. `apiRequest` in `lib/payments/payouts/razorpay-payouts.ts` throws `RAZORPAYX_EGRESS_NOT_CONFIGURED` for every live key when `RAZORPAYX_EGRESS_PROXY_URL` is unset, on every host, and keeping the variable still routes through the proxy.
   - Removing the proxy on the VM needs a separately reviewed direct-egress change, plus a check that the observed source IP of a live call matches the allowlisted address.
-  - Netlify failback has no static egress of its own. A DNS flip and the fleet key cannot restore live payouts if the proxy subscription or its allowlisted addresses have been retired, so a working static-egress route and its credentials must stay in place for failback.
+  - Netlify failback has no static egress of its own. A DNS flip and the fleet key cannot restore live payouts if the proxy mentorship or its allowlisted addresses have been retired, so a working static-egress route and its credentials must stay in place for failback.
 - **Netlify.** Keeps building every PR (previews, QA agents). That alone proves the dual-boot build. The production site stays deployable as cold failback through a DNS flip and the existing runbook.
 - **What it deletes from the active path.**
   - The ticker's fan-out and its cap, offsets, slot claim, retry and back-read: about 1,500 to 2,000 lines plus about 1,500 test lines, which become failback-only and frozen.

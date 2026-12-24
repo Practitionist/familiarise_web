@@ -1,13 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Rejecting a paid request has to give the money back (#1004).
  *
  * Direct checkout captures BEFORE the request row exists — `createConsultation`
- * / `createSubscription` land it `PENDING` with a `SUCCEEDED` payment already
- * attached. `REJECTED` is legally reachable from `PENDING`, so a consultant
+ * / `createMentorship` land it `PENDING` with a `SUCCEEDED` payment already
+ * attached. `REJECTED` is legally reachable from `PENDING`, so an expert
  * declining a direct-checkout booking left the buyer paid-up with nothing, and
  * with no way out: `REJECTED` is not in `CANCELLABLE_FROM`, so the cancel route
  * 409s and the money simply stayed captured.
@@ -18,35 +18,38 @@
  *  - the whole booking's payment is found, not just one appointment's
  *  - an unpaid request mints no refund at all
  *  - the refund never throws — the rejection has already committed
- *  - ONLY the consultant can trigger it (see the security case below)
+ *  - ONLY the expert can trigger it (see the security case below)
  */
 
-const mockResolveContext = jest.fn();
-const mockRefundBookingPayment = jest.fn();
-const mockIsFreeCreditIntent = jest.fn();
-const mockNotifyRefundProcessed = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockCaptureException = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockRecordSystemEvent = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockResolveContext = vi.hoisted(() => vi.fn());
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockIsFreeCreditIntent = vi.hoisted(() => vi.fn());
+const mockNotifyRefundProcessed = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/booking/cancellation-scope", () => ({
+vi.mock("../../lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: (...a: unknown[]) => mockResolveContext(...a),
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
-jest.mock("../../lib/payments/funding-rail", () => ({
-  ...jest.requireActual("../../lib/payments/funding-rail"),
+vi.mock("../../lib/payments/funding-rail", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/funding-rail")>(
+    "../../lib/payments/funding-rail",
+  )),
   isFreeCreditIntent: (...a: unknown[]) => mockIsFreeCreditIntent(...a),
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   notifyRefundProcessed: (...a: unknown[]) => mockNotifyRefundProcessed(...a),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // No dispute on these payments waits for its figure.
@@ -57,18 +60,18 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   findDedupedRefund: async () => null,
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
@@ -82,8 +85,10 @@ import {
   stampRejectionRefundOwed,
 } from "../../lib/booking/rejection-refund";
 
-const mockStamp = jest.fn(async () => ({ count: 1 }));
-const mockTxFindUnique = jest.fn();
+const mockStamp = vi.fn(async function () {
+  return { count: 1 };
+});
+const mockTxFindUnique = vi.fn();
 const tx = {
   payment: { updateMany: mockStamp, findUnique: mockTxFindUnique },
   systemEvent: { findFirst: async () => null },
@@ -95,7 +100,7 @@ const tx = {
 
 /** The route's two halves: stamp in the reject commit, drive after it. */
 async function rejectAndRefund(args: {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   requestId: string;
   initiatedByUserId: string;
   actor: "EXPERT" | "PLATFORM" | "LEARNER";
@@ -122,7 +127,7 @@ const PAID = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockResolveContext.mockResolvedValue(PAID);
   mockIsFreeCreditIntent.mockReturnValue(false);
   mockRefundBookingPayment.mockResolvedValue({
@@ -184,7 +189,7 @@ describe("refundRejectedRequest", () => {
       actor: "EXPERT",
     });
 
-    // Platform default consultantInitiatedPct — the buyer did nothing wrong.
+    // Platform default expertInitiatedPct — the buyer did nothing wrong.
     expect(result).toEqual({ refundPct: 100, amountRefundedPaise: 100_000 });
     expect(mockStamp).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -244,7 +249,7 @@ describe("refundRejectedRequest", () => {
 
   it("looks the payment up by the whole booking, not one appointment", async () => {
     await rejectAndRefund({
-      kind: "subscription",
+      kind: "mentorship",
       requestId: "sub-1",
       initiatedByUserId: "consultant-1",
       actor: "EXPERT",
@@ -272,7 +277,7 @@ describe("refundRejectedRequest", () => {
   });
 
   it("ignores the clock — a rejection is never time-tiered", async () => {
-    // The session is an hour out, where a consultee cancelling gets nothing.
+    // The session is an hour out, where a learner cancelling gets nothing.
     mockResolveContext.mockResolvedValue({
       ...PAID,
       hoursUntilNextSession: 1,
@@ -394,10 +399,11 @@ describe("refundRejectedRequest", () => {
 
 // #1780 R-3 — the rejection refund's amount is integer basis points in
 // BigInt, the same arithmetic as cancellation-policy, never float paise.
-it("computes the rejection amount in BigInt basis points", () => {
-  const src = jest
-    .requireActual<typeof import("fs")>("fs")
-    .readFileSync(`${process.cwd()}/lib/booking/rejection-refund.ts`, "utf8");
+it("computes the rejection amount in BigInt basis points", async () => {
+  const src = (await vi.importActual<typeof import("fs")>("fs")).readFileSync(
+    `${process.cwd()}/lib/booking/rejection-refund.ts`,
+    "utf8",
+  );
   expect(src).toContain("BigInt(Math.round(refundPct * 100))");
   expect(src).not.toContain(
     "Math.floor((ctx.paidPayment.amountPaise * refundPct) / 100)",

@@ -43,8 +43,8 @@ export async function claimPlanTerms(
   if ((await claim).count === 0) throw new StalePlanEditError();
 }
 
-/** Holds a subscription plan to the pack floor only when it is a short pack. */
-export function assertSubscriptionPlanFloor(plan: {
+/** Holds a mentorship plan to the pack floor only when it is a short pack. */
+export function assertMentorshipPlanFloor(plan: {
   pricePaise: number;
   sessionDurationInHours: number;
   totalSessions: number;

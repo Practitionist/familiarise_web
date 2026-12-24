@@ -7,6 +7,7 @@
  * with no figure, the marker waits whole until the figure nets it, and a
  * person is asked after seven days.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -321,12 +322,13 @@ describe("a dispute that closes with no figure: an 8,000-rupee seat, 2 of 8 deli
   });
 });
 
-describe("a figure-less close that commits while the owed refund is being driven: 8,000-rupee seat, 6,000 owed", () => {
+describe("a figure-less close that commits while the owed refund is being driven: 8,000-rupee seat, 6,000 owed", async () => {
   const OWNER = { price: 800_000, sessions: 8, delivered: 2 };
   const OWED = 600_000;
-  const door = jest.requireMock(
-    "../../../lib/payments/operations/booking-refund",
-  ) as { refundBookingPayment: jest.Mock };
+  const door =
+    (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+      refundBookingPayment: Mock;
+    };
 
   /**
    * The drive's refund door: the gateway's figure-less close commits first, so

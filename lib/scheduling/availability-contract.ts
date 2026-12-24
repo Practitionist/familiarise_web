@@ -138,7 +138,7 @@ const gridMessage = (index: number) =>
  * checkout and in request-for-approval — so the row is not "harder to book", it
  * is 100% unbookable, and the grid shows cells the checkout throws away.
  *
- * Refused rather than snapped: silently moving a consultant's published hours is
+ * Refused rather than snapped: silently moving an expert's published hours is
  * worse than telling them, and a snapped row is indistinguishable from one they
  * chose. Checked LAST, after RANGE / ORDER / DURATION, so the cheaper and more
  * specific complaints about the same row still speak first.
@@ -213,7 +213,7 @@ export function validateWeeklyWindow(
   );
 }
 
-/** Validate a consultant's whole weekly set; an empty set is refused. */
+/** Validate an expert's whole weekly set; an empty set is refused. */
 export function validateWeeklyWindows(
   rows: readonly WeeklyWindowWithLocal[],
 ): AvailabilityRefusal | null {
@@ -289,7 +289,7 @@ export function validateCustomWindow(
   );
 }
 
-/** Validate a consultant's whole custom set; same empty rule as weekly. */
+/** Validate an expert's whole custom set; same empty rule as weekly. */
 export function validateCustomWindows(
   rows: readonly CustomWindowInput[],
   opts: { now?: Date } = {},

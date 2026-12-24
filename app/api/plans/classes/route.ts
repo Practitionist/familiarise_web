@@ -2,10 +2,10 @@ import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { CollaboratorStatus, Prisma } from "@prisma/client";
 import {
-  planCollaboratorConsultantSelect,
+  planCollaboratorExpertSelect,
   planCollaboratorScalars,
-  planConsultantSelect,
-} from "@/lib/api/plans/consultant-projection";
+  planExpertSelect,
+} from "@/lib/api/plans/expert-projection";
 import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
 import {
   parsePlanFilters,
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
       Prisma.ClassPlanOrderByWithRelationInput | undefined;
 
     const includeOptions = {
-      expertProfile: { select: planConsultantSelect },
+      expertProfile: { select: planExpertSelect },
       topics: true,
       classContents: true,
       collaborators: {
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
         },
         select: {
           ...planCollaboratorScalars,
-          expertProfile: { select: planCollaboratorConsultantSelect },
+          expertProfile: { select: planCollaboratorExpertSelect },
         },
       },
       ...(includeClasses && { classes: true }),

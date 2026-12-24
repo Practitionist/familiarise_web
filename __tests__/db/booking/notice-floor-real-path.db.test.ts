@@ -1,15 +1,16 @@
 /**
- * The reschedule notice floor through the real doors: the consultee moves a
+ * The reschedule notice floor through the real doors: the learner moves a
  * session with short notice (the release writes its record, the auto-confirm
  * re-places the session and the released row is gone), then cancels the moved
  * session far ahead. The shorter notice they gave when moving it is the notice
  * that prices the cancel.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { sessionUser } from "./harness-session";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour } from "./harness-host";
 
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
@@ -58,7 +59,7 @@ const post = (
 describe("reschedule notice floor, end to end", () => {
   it("prices the cancel of a moved session at the notice the move gave", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await publishEveryHour(host);
     const startsAt = hoursAhead(30);
     const booking = await seedOneToOne(
@@ -115,7 +116,7 @@ describe("reschedule notice floor, end to end", () => {
     expect(request.releasedSessions).toEqual([
       { ordinal: 1, startsAt: startsAt.toISOString() },
     ]);
-    // Inside the host's published hours, a consultee proposal confirms
+    // Inside the host's published hours, a learner proposal confirms
     // itself: the released row is replaced by the new one.
     expect(request.status).toBe("AUTO_ACCEPTED");
     const live = await prisma.appointmentOccurrence.findMany({
@@ -136,9 +137,10 @@ describe("reschedule notice floor, end to end", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.refund.refundPct).toBe(25);
-    const refundDoor = jest.requireMock(
-      "../../../lib/payments/operations/booking-refund",
-    ) as { refundBookingPayment: jest.Mock };
+    const refundDoor =
+      (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+        refundBookingPayment: Mock;
+      };
     expect(refundDoor.refundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({
         paymentId: booking.payment!.id,

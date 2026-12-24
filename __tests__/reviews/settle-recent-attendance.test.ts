@@ -1,20 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The rating prompt settles at most one of the learner's ended rooms per page
 // load, only one already past its rejoin grace, and within one deadline.
-const findMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const findMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { meeting: { findMany: (...a: unknown[]) => findMany(...a) } },
 }));
-const settle = jest.fn(async () => ({
-  kind: "unavailable",
-  throttled: false,
-}));
-jest.mock("../../lib/meetings/settle-attendance", () => ({
-  ...jest.requireActual("../../lib/meetings/settle-attendance"),
+const settle = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      kind: "unavailable",
+      throttled: false,
+    };
+  }),
+);
+vi.mock("../../lib/meetings/settle-attendance", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/meetings/settle-attendance")
+  >("../../lib/meetings/settle-attendance")),
   settleOccurrenceAttendance: (...a: unknown[]) => settle(...(a as [])),
 }));
 
@@ -91,7 +98,7 @@ it("passes over an extended room not yet readable, and scopes to a named session
     now,
   );
 
-  expect(findMany.mock.calls.at(-1)[0].where.occurrence).toMatchObject({
+  expect(findMany.mock.calls.at(-1)?.[0].where.occurrence).toMatchObject({
     appointmentId: "apt-1",
     id: "occ-old",
   });

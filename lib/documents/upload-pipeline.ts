@@ -80,8 +80,8 @@ export function checkDeclaredFile(file: {
 export function documentFolder(party: DocumentParty): string {
   const { booking } = party;
   return party.role === "expert"
-    ? `appointments/${booking.id}/consultant-${booking.expert.profileId}`
-    : `appointments/${booking.id}/consultee-${booking.learner.profileId}`;
+    ? `appointments/${booking.id}/expert-${booking.expert.profileId}`
+    : `appointments/${booking.id}/learner-${booking.learner.profileId}`;
 }
 
 /** Commits take only a grant key minted for this party's folder, never a published key. */

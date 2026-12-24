@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * itself rather than a restatement of it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   BACKOFFICE_PERMISSIONS,
   hasBackofficePermission,

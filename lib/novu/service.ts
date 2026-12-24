@@ -43,7 +43,7 @@ import {
   type BookingRequestInput,
   type BookingRequestPayload,
   type ComplianceAlertPayload,
-  type ConsultantApplicationPayload,
+  type ExpertApplicationPayload,
   type DisputeInput,
   type DisputePayload,
   type DocumentReviewedPayload,
@@ -74,7 +74,7 @@ import {
   type RefundPayload,
   type ReviewPayload,
   type RescheduleOutcomeFields,
-  type SubscriptionPayload,
+  type MentorshipPayload,
   type SupportTicketPayload,
   type TrialInput,
   type TrialPayload,
@@ -431,9 +431,9 @@ const RESCHEDULE_AWAITING_TIME: Record<
   RescheduleOutcomeFields["outcome"],
   string
 > = {
-  MOVED: "a new time your consultant will confirm",
-  PROPOSED: "a new time your consultant will confirm",
-  RELEASED: "a new time your consultant will confirm",
+  MOVED: "a new time your expert will confirm",
+  PROPOSED: "a new time your expert will confirm",
+  RELEASED: "a new time your expert will confirm",
   DECLINED: "the time it was already booked for",
   WITHDRAWN: "the time it was already booked for",
   EXPIRED: "the time it was already booked for",
@@ -834,14 +834,16 @@ export const notifyTrialCancelled = defineZonedMultiNotifier(
   trialWire,
 );
 
-// Subscriptions
-export const notifySubscriptionStarted =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_STARTED);
-export const notifySubscriptionRenewed =
-  defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_RENEWED);
+// Mentorships
+export const notifyMentorshipStarted = defineSingleNotifier<MentorshipPayload>(
+  W.MENTORSHIP_STARTED,
+);
+export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
+  W.MENTORSHIP_RENEWED,
+);
 
 // Consultant-Specific
-export const notifyUnscheduledSubscriptionNudge = defineZonedSingleNotifier<
+export const notifyUnscheduledMentorshipNudge = defineZonedSingleNotifier<
   BookingRequestInput & { nudgeHours: number }
 >(W.NEW_BOOKING_REQUEST, bookingRequestWire);
 export const notifyRequestExpiringSoon = defineZonedSingleNotifier<
@@ -884,10 +886,8 @@ export const notifyOrgExpertRemoved =
   }));
 
 // Admin / System
-export const notifyNewConsultantApplication =
-  defineMultiNotifier<ConsultantApplicationPayload>(
-    W.NEW_CONSULTANT_APPLICATION,
-  );
+export const notifyNewExpertApplication =
+  defineMultiNotifier<ExpertApplicationPayload>(W.NEW_EXPERT_APPLICATION);
 
 // Disputes
 export const notifyDisputeCreated = defineMultiNotifier(

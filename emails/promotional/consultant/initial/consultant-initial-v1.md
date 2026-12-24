@@ -1,4 +1,4 @@
-# Consultant Initial Outreach - Version 1
+# Expert Initial Outreach - Version 1
 
 ## Professional Tone | Focus: Platform Features
 
@@ -7,7 +7,7 @@
 ### Subject Line Options:
 
 1. Launch Your Consulting Practice on Familiarise - Free Early Access
-2. Join Familiarise: The All-in-One Platform for Modern Consultants
+2. Join Familiarise: The All-in-One Platform for Modern Experts
 3. Manage Your Entire Consulting Practice in One Place
 
 ---
@@ -16,7 +16,7 @@
 
 Hi [Consultant Name],
 
-I'm reaching out because we're launching **Familiarise** — a comprehensive platform designed to help consultants like you manage your entire practice in one place.
+I'm reaching out because we're launching **Familiarise** — a comprehensive platform designed to help experts like you manage your entire practice in one place.
 
 **What makes Familiarise different?**
 
@@ -29,7 +29,7 @@ We're building an all-in-one solution for:
 
 **Why am I writing to you now?**
 
-We're offering **free early access** to consultants who want to help us build the best possible platform. Full transparency: we're in our launch phase, and while our core features work great, we're actively refining our booking algorithm based on real-world usage.
+We're offering **free early access** to experts who want to help us build the best possible platform. Full transparency: we're in our launch phase, and while our core features work great, we're actively refining our booking algorithm based on real-world usage.
 
 **What's in it for you?**
 
@@ -39,7 +39,7 @@ We're offering **free early access** to consultants who want to help us build th
 - Your own branded profile page with multiple service offerings
 - Built-in payment processing and calendar management
 
-**The ask:** We need your expertise and feedback to make Familiarise the platform consultants actually want to use. We'll iterate quickly on any issues you encounter, and you'll have a direct line to our team.
+**The ask:** We need your expertise and feedback to make Familiarise the platform experts actually want to use. We'll iterate quickly on any issues you encounter, and you'll have a direct line to our team.
 
 Interested in being part of something we're building together?
 
@@ -63,6 +63,6 @@ P.S. - We're committed to making this work for you. If you encounter any quirks 
 
 ### Best For:
 
-- Professional consultants with established practices
-- Consultants looking to diversify revenue streams
-- Multi-service consultants juggling different platforms
+- Professional experts with established practices
+- Experts looking to diversify revenue streams
+- Multi-service experts juggling different platforms

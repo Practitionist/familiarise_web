@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * in-memory ledger.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-service";
 import { applyRefundCascade } from "@/lib/payments/operations/refund";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
@@ -16,25 +17,29 @@ import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 import { memLedgerJournals } from "../fixtures/mem-ledger-journals";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  walletCredit: jest.fn(async () => ({
-    balanceAfter: 0,
-    ownerOrgId: "org-iitm",
-  })),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  walletCredit: vi.fn(async function () {
+    return {
+      balanceAfter: 0,
+      ownerOrgId: "org-iitm",
+    };
+  }),
 }));
-jest.mock("../../lib/collaborators/revenue-split", () => ({
-  calculateRevenueSplit: jest.fn(async () => []),
+vi.mock("../../lib/collaborators/revenue-split", () => ({
+  calculateRevenueSplit: vi.fn(async () => []),
 }));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
-  reverseBookingUtilization: jest.fn(async () => ({ reversed: true })),
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
+  reverseBookingUtilization: vi.fn(async function () {
+    return { reversed: true };
+  }),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerCreditNote: jest.fn(async () => null),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerCreditNote: vi.fn(async () => null),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 const ORG = "org-iitm";
@@ -92,19 +97,19 @@ function makeWorld(rail: "CARD" | "WALLET") {
     ...holds.db,
     expertEarnings: {
       ...holds.db.expertEarnings,
-      findFirst: jest.fn(async () => null),
-      create: jest.fn(async ({ data }: { data: object }) => {
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: object }) => {
         const row = {
-          id: `ce-${holds.consultant.length}`,
+          id: `ce-${holds.expert.length}`,
           refundedSharePaise: 0,
           payoutId: null,
           payout: null,
           ...data,
         };
-        holds.consultant.push({ ...row, paymentId: PAYMENT_ID } as never);
+        holds.expert.push({ ...row, paymentId: PAYMENT_ID } as never);
         return row;
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -112,16 +117,20 @@ function makeWorld(rail: "CARD" | "WALLET") {
           where: { id: string };
           data: { refundedSharePaise: number; status?: string };
         }) => {
-          const row = holds.consultant.find((e) => e.id === where.id);
+          const row = holds.expert.find((e) => e.id === where.id);
           Object.assign(row ?? {}, data);
           return { count: row ? 1 : 0 };
         },
       ),
     },
-    expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    expertEarningsReversal: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     ...memLedgerJournals(txns),
     ledgerEntry: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {
@@ -144,44 +153,66 @@ function makeWorld(rail: "CARD" | "WALLET") {
       ),
     },
     paymentLeg: {
-      findMany: jest.fn(async () => legs),
-      findUnique: jest.fn(async () => null),
-      upsert: jest.fn(async () => ({})),
+      findMany: vi.fn(async () => legs),
+      findUnique: vi.fn(async () => null),
+      upsert: vi.fn(async function () {
+        return {};
+      }),
     },
     payment: {
-      findUniqueOrThrow: jest.fn(async () => ({
-        ...payment,
-        legs,
-        earnings: holds.consultant,
-        organizationEarnings: [],
-        bookingUtilization: null,
-        appointment: null,
-        refunds,
-        disputes: [],
-      })),
-      findUnique: jest.fn(async () => payment),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          ...payment,
+          legs,
+          earnings: holds.expert,
+          organizationEarnings: [],
+          bookingUtilization: null,
+          appointment: null,
+          refunds,
+          disputes: [],
+        };
+      }),
+      findUnique: vi.fn(async () => payment),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    refund: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    billingAccount: { findUnique: jest.fn(async () => ({ ownerOrgId: ORG })) },
-    supportCase: { findMany: jest.fn(async () => []) },
-    platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
-    expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
-    orgMembership: { findFirst: jest.fn(async () => null) },
+    refund: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    billingAccount: {
+      findUnique: vi.fn(async function () {
+        return { ownerOrgId: ORG };
+      }),
+    },
+    supportCase: { findMany: vi.fn(async () => []) },
+    platformFeeSchedule: { findFirst: vi.fn(async () => null) },
+    expertFeeWaiver: { findFirst: vi.fn(async () => null) },
+    expertCustomerRelationship: { findUnique: vi.fn(async () => null) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
     organization: {
-      findUnique: jest.fn(async () => ({
-        status: "ACTIVE",
-        dataResidencyRegion: "IN",
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "ACTIVE",
+          dataResidencyRegion: "IN",
+        };
+      }),
     },
-    organizationInvoice: { findUnique: jest.fn(async () => null) },
-    creditNote: { findUnique: jest.fn(async () => null) },
+    organizationInvoice: { findUnique: vi.fn(async () => null) },
+    creditNote: { findUnique: vi.fn(async () => null) },
     overageEvent: {
-      findMany: jest.fn(async () => []),
-      updateMany: jest.fn(async () => ({ count: 0 })),
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   };
 
   const book = () =>

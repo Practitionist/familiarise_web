@@ -3,52 +3,61 @@
  * program, TDS, wallet, overage, referral, system-event, clawback-notice and
  * Sentry edges are doubles, and the exports are what a suite asserts on.
  */
-export const mockPostLedgerTxn = jest.fn();
-export const mockReverseBookingUtilization = jest.fn();
-export const mockRecordTdsReversal = jest.fn();
-export const mockWalletCredit = jest.fn();
+import { vi } from "vitest";
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+export { mockPostLedgerTxn };
+const mockReverseBookingUtilization = vi.hoisted(() => vi.fn());
+export { mockReverseBookingUtilization };
+const mockRecordTdsReversal = vi.hoisted(() => vi.fn());
+export { mockRecordTdsReversal };
+const mockWalletCredit = vi.hoisted(() => vi.fn());
+export { mockWalletCredit };
 
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
+vi.mock(
+  "../../lib/payments/ledger/refund-reversal-basis",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/no-refund-reversal-basis")
+    >("../fixtures/no-refund-reversal-basis"),
 );
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   reverseBookingUtilization: (...a: unknown[]) =>
     mockReverseBookingUtilization(...a),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: (...a: unknown[]) => mockRecordTdsReversal(...a),
-  recordOrgTdsReversal: jest.fn().mockResolvedValue(null),
+  recordOrgTdsReversal: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
+vi.mock("../../lib/api/organizations/wallet", () => ({
   walletCredit: (...a: unknown[]) => mockWalletCredit(...a),
 }));
-jest.mock("../../lib/payments/billing/overage-transitions", () => ({
-  transitionOverage: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/payments/billing/overage-transitions", () => ({
+  transitionOverage: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn().mockResolvedValue(0),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
-    recordSystemEventSafe: jest.fn().mockResolvedValue(undefined),
+    recordSystemEventSafe: vi.fn().mockResolvedValue(undefined),
   };
 });
 // The clawback notice has its own suite; the journal is what a cascade suite pins.
-jest.mock("../../lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+vi.mock("../../lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 /**
  * The transaction `applyRefundCascade` runs on, with every model it can touch
@@ -61,38 +70,38 @@ export function refundCascadeTx(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    refund: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    refund: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     payment: {
-      findUniqueOrThrow: jest.fn(async () => currentPayment()),
-      findUnique: jest.fn(async () => currentPayment()),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: vi.fn(async () => currentPayment()),
+      findUnique: vi.fn(async () => currentPayment()),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     expertEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    expertEarningsReversal: { create: jest.fn().mockResolvedValue({}) },
+    expertEarningsReversal: { create: vi.fn().mockResolvedValue({}) },
     organizationEarnings: {
-      findMany: jest.fn().mockResolvedValue([]),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
-    organizationPayout: { update: jest.fn().mockResolvedValue({}) },
-    expertPayout: { update: jest.fn().mockResolvedValue({}) },
-    organizationInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    creditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
-    overageEvent: { findMany: jest.fn().mockResolvedValue([]) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    paymentLeg: { upsert: jest.fn().mockResolvedValue({}) },
-    ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
-    organization: { findUnique: jest.fn().mockResolvedValue(null) },
+    organizationPayout: { update: vi.fn().mockResolvedValue({}) },
+    expertPayout: { update: vi.fn().mockResolvedValue({}) },
+    organizationInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
+    creditNote: { findUnique: vi.fn().mockResolvedValue(null) },
+    consumerCreditNote: { findUnique: vi.fn().mockResolvedValue(null) },
+    consumerInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
+    overageEvent: { findMany: vi.fn().mockResolvedValue([]) },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    paymentLeg: { upsert: vi.fn().mockResolvedValue({}) },
+    ledgerTransaction: { findUnique: vi.fn().mockResolvedValue(null) },
+    ledgerEntry: { findMany: vi.fn().mockResolvedValue([]) },
+    organization: { findUnique: vi.fn().mockResolvedValue(null) },
     digitalProductPurchase: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     ...overrides,
   };

@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
     const { session } = authResult;
 
     const { searchParams } = new URL(request.url);
-    const consultantProfileId = searchParams.get("expertProfileId");
+    const expertProfileId = searchParams.get("expertProfileId");
     const learnerProfileId = searchParams.get("learnerProfileId");
     // #1704 — validated, clamped paging; a bad value is a 400, not a 500.
     const listQuery = parseRequestListQueryOrRespond(searchParams);
@@ -79,12 +79,12 @@ export async function GET(request: NextRequest) {
     // AND so it composes with the orgScope OR below instead of clobbering it.
     if (!isPrivileged(session.user.role)) {
       const ownershipArms: Prisma.ConsultationWhereInput[] = [];
-      if (consultantProfileId) {
-        if (consultantProfileId !== session.user.expertProfileId) {
+      if (expertProfileId) {
+        if (expertProfileId !== session.user.expertProfileId) {
           return forbiddenResponse("Access denied");
         }
         ownershipArms.push({
-          consultationPlan: { expertProfileId: consultantProfileId },
+          consultationPlan: { expertProfileId },
         });
       }
       if (learnerProfileId) {
@@ -115,10 +115,10 @@ export async function GET(request: NextRequest) {
       whereClause.AND = [{ OR: ownershipArms }];
     } else {
       // Privileged users can filter by any profile
-      if (consultantProfileId) {
+      if (expertProfileId) {
         whereClause.consultationPlan = {
           expertProfile: {
-            id: consultantProfileId,
+            id: expertProfileId,
           },
         };
       }
@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
     Object.assign(whereClause, orgFilter.where);
 
     const [consultations, total] = await Promise.all([
-      // #997 Phase 0 — narrow SELECT (see subscriptions route for rationale).
+      // #997 Phase 0 — narrow SELECT (see mentorships route for rationale).
       prisma.consultation.findMany({
         relationLoadStrategy: "join",
         where: whereClause,
@@ -155,8 +155,8 @@ export async function GET(request: NextRequest) {
           status: true,
           requestedAt: true,
           bookingSource: true,
-          // What the consultee actually said. The Requests table had a wide
-          // empty column and no way to see it, so the consultant allocated
+          // What the learner actually said. The Requests table had a wide
+          // empty column and no way to see it, so the expert allocated
           // times without ever reading the one thing explaining the request.
           requestNotes: true,
           consultationPlan: {
@@ -221,15 +221,15 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant = await answersAsPlanExpert(
+    const isExpert = await answersAsPlanExpert(
       prisma,
       existingConsultation.consultationPlan,
       session.user.expertProfileId,
     );
-    const isConsultee =
+    const isLearner =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -239,7 +239,7 @@ export async function PATCH(request: NextRequest) {
 
     const patchError = validateListRequestStatusPatch(
       status,
-      isConsultant,
+      isExpert,
       isPrivileged(session.user.role),
     );
     if (patchError) return patchError;
@@ -251,7 +251,7 @@ export async function PATCH(request: NextRequest) {
     });
     if (doorRefusal) return doorRefusal;
 
-    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    const actor = isExpert ? "EXPERT" : "PLATFORM";
     // The decline notice commits with the decline, so its read and render run before it opens.
     const preparedDecline =
       status === AppointmentStatus.REJECTED
@@ -300,7 +300,7 @@ export async function PATCH(request: NextRequest) {
 
     // #1004 — a rejected request that was already paid has to give the money
     // back. Direct checkout captures BEFORE the request exists, so a
-    // consultant declining a paid booking is the buyer's only exit; the
+    // expert declining a paid booking is the buyer's only exit; the
     // transition's allowed-from guard makes this at-most-once. Never throws
     // (failures surface in Sentry + system events).
     const rejectionRefund =

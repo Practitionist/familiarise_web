@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,20 +14,21 @@
  * previously every moderator saw a Ban button that answered 403 on click.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     moderationReport: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
-      groupBy: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
+      groupBy: vi.fn(async () => []),
     },
   },
 }));
@@ -36,8 +37,8 @@ import { GET } from "../../app/api/staff/moderation/reports/route";
 import { requireBackofficeSurface } from "../../lib/auth-helpers";
 import prisma from "../../lib/prisma";
 
-const mockedAuth = requireBackofficeSurface as jest.Mock;
-const findMany = prisma.moderationReport.findMany as jest.Mock;
+const mockedAuth = requireBackofficeSurface as Mock;
+const findMany = prisma.moderationReport.findMany as Mock;
 
 const req = () =>
   new Request(
@@ -74,7 +75,7 @@ const reportRow = (latestAction: unknown) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   });

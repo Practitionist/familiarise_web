@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,14 +9,15 @@
  * publication has no row). The edit is conditional on the price it read, so two
  * concurrent edits cannot both record against one earlier price.
  */
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   }),
 }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
 interface PriceRow {
@@ -25,15 +26,17 @@ interface PriceRow {
   effectiveFrom: Date;
 }
 type Where = Record<string, unknown>;
-const state = {
+const state = vi.hoisted(() => ({
   status: "PUBLISHED",
   pricePaise: 550_000,
   publishedAt: new Date("2026-10-01T00:00:00Z") as Date | null,
   title: "Guide",
-};
-const rows: PriceRow[] = [];
-const publishWrites: { data: { publishedAt: Date } }[] = [];
-let readBarrier: { waiting: number; release: () => void } | null = null;
+}));
+const rows: PriceRow[] = vi.hoisted(() => []);
+const publishWrites: { data: { publishedAt: Date } }[] = vi.hoisted(() => []);
+let readBarrier: { waiting: number; release: () => void } | null = vi.hoisted(
+  () => null,
+);
 
 /** Whether the product matches a `where` the routes write with. */
 function matches(where: Where): boolean {
@@ -50,7 +53,7 @@ function matches(where: Where): boolean {
   });
 }
 
-const tx = {
+const tx = await vi.hoisted(async () => ({
   $executeRaw: async () => 1,
   digitalProduct: {
     findUniqueOrThrow: async ({ select }: { select: Where }) => {
@@ -92,8 +95,8 @@ const tx = {
       return { count: data.length };
     },
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),

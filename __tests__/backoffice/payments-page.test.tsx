@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,6 +7,15 @@
  * disputed markers, and the Mentorships tab for a viewer who may read them.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -17,15 +26,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-let mockSearch = new URLSearchParams();
-let mockSurfaces: "all" | string[] = "all";
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   usePathname: () => "/dashboard/admin/money/payments",
   useSearchParams: () => mockSearch,
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -36,8 +45,8 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { PaymentsPage } from "../../components/dashboard/shared/PaymentsPage";
@@ -76,12 +85,12 @@ let requests: string[] = [];
 
 function serve(payments: unknown[]) {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     requests.push(url);
-    const body = url.startsWith("/api/admin/subscriptions")
+    const body = url.startsWith("/api/admin/mentorships")
       ? {
-          subscriptions: [],
+          mentorships: [],
           stats: { activeCount: 0, expiringCount: 0, expiredCount: 0 },
           pagination: { total: 0, limit: 20, offset: 0, hasMore: false },
         }
@@ -235,8 +244,8 @@ it("has no gateway filter, no Stripe option and no subtitle", async () => {
 it("exports the filters it lists by, as CSV", async () => {
   mockSearch = new URLSearchParams("status=FAILED&from=2026-12-01");
   serve([payment({ paymentStatus: "FAILED" })]);
-  URL.createObjectURL = jest.fn(() => "blob:test");
-  URL.revokeObjectURL = jest.fn();
+  URL.createObjectURL = vi.fn(() => "blob:test");
+  URL.revokeObjectURL = vi.fn();
   renderPage();
   await screen.findAllByText("Priya Anderson");
   fireEvent.click(screen.getByRole("button", { name: /Export CSV/ }));
@@ -274,7 +283,7 @@ describe("the Mentorships tab", () => {
     );
     expect(screen.getByRole("tab", { name: "Payments" })).toBeInTheDocument();
     await waitFor(() => expect(requests.length).toBeGreaterThan(0));
-    expect(requests[0].startsWith("/api/admin/subscriptions?")).toBe(true);
+    expect(requests[0].startsWith("/api/admin/mentorships?")).toBe(true);
     expect(paramsOf(requests[0])).toEqual({
       status: "active",
       limit: "20",
@@ -294,7 +303,7 @@ describe("the Mentorships tab", () => {
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByText("Mentorships")).toBeNull();
     expect(
-      requests.some((url) => url.startsWith("/api/admin/subscriptions")),
+      requests.some((url) => url.startsWith("/api/admin/mentorships")),
     ).toBe(false);
   });
 });

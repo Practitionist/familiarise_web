@@ -16,7 +16,7 @@ import {
 
 /**
  * A half-hour another open transaction is writing: on an expert's calendar
- * (`consultantProfileId`), or a learner's own time in a 1:1 (`learnerUserId`).
+ * (`expertProfileId`), or a learner's own time in a 1:1 (`learnerUserId`).
  */
 export interface HeldHostTime {
   expertProfileId: string | null;

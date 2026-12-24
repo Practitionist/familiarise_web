@@ -1,4 +1,4 @@
-# Consultee Re-engagement Email
+# Learner Re-engagement Email
 
 ## 14-Day Non-Responder | Helpful Exit
 
@@ -16,7 +16,7 @@
 
 Hi [Consultee Name],
 
-I've emailed you a few times about **Familiarise**, a platform for connecting with consultants and experts. You haven't responded, which tells me it's probably not what you're looking for right now.
+I've emailed you a few times about **Familiarise**, a platform for connecting with experts. You haven't responded, which tells me it's probably not what you're looking for right now.
 
 **That's completely fine.**
 
@@ -31,7 +31,7 @@ If you need **career coaching:**
 
 If you need **business consulting:**
 
-- [Alternative Platform 2] has solid consultants
+- [Alternative Platform 2] has solid experts
 - Local business development centers often have free resources
 
 If you need **technical mentorship:**

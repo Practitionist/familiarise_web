@@ -12,12 +12,12 @@
  *
  *   OrgMembership[].status   → ERASED (every active row across every org)
  *   Collaborator.status   → REMOVED (every PENDING/ACCEPTED row, #1580)
- *   ConsultantProfile.headline / videoIntroUrl → NULL, deletedAt → now()
+ *   ExpertProfile.headline / videoIntroUrl → NULL, deletedAt → now()
  *   Profile files (avatar, display image, cover, intro video, certificate
  *   files, verification documents, departing plans' materials) → deleted;
  *   see ./profile-files.ts
  *   LearnerProfile.goals → NULL
- *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
+ *   Trial.notes and Consultation.requestNotes the learner wrote → NULL
  *
  *   BetterAuth Session + Account rows → hard-deleted (forces sign-out
  *   across every device immediately; SSO accounts are dropped too).
@@ -49,7 +49,7 @@
  *   Payment* (payerVpaHash and payerPhoneHash too, until their two-year
  *   window), OrganizationInvoice, OrganizationPayout,
  *   WalletEntry, FundingLedgerEntry, SettlementLedgerEntry, Refund,
- *   ConsultantPayout, TDSRecord, and the PayoutAccount rzp ids those rows
+ *   ExpertPayout, TDSRecord, and the PayoutAccount rzp ids those rows
  *   reference. Two retention clocks govern them: Income-tax Rule 6F(5)
  *   keeps books for six years from the end of the relevant assessment
  *   year, and CGST Act s.36 keeps GST records for seventy-two months from
@@ -194,9 +194,9 @@ export function derivePseudonym(userId: string): string {
 }
 
 export interface MoneyInFlight {
-  /** ConsultantPayout rows in PENDING/APPROVED/PROCESSING for the user's profile. */
-  consultantPayouts: number;
-  /** ConsultantEarnings not yet paid out — every non-terminal status matures into money owed. */
+  /** ExpertPayout rows in PENDING/APPROVED/PROCESSING for the user's profile. */
+  expertPayouts: number;
+  /** ExpertEarnings not yet paid out — every non-terminal status matures into money owed. */
   unsettledEarnings: number;
   /** ISSUED/OVERDUE OrganizationInvoice rows on orgs where the user is the only OWNER. */
   orgInvoicesAsSoleOwner: number;
@@ -214,7 +214,7 @@ export async function moneyInFlightForUser(
   db: Db,
   userId: string,
 ): Promise<MoneyInFlight> {
-  const [consultantPayouts, unsettledEarnings, liveDisputes, soleOwned] =
+  const [expertPayouts, unsettledEarnings, liveDisputes, soleOwned] =
     await Promise.all([
       db.expertPayout.count({
         where: {
@@ -250,7 +250,7 @@ export async function moneyInFlightForUser(
       : 0;
 
   return {
-    consultantPayouts,
+    expertPayouts,
     unsettledEarnings,
     orgInvoicesAsSoleOwner,
     liveDisputes,
@@ -261,7 +261,7 @@ export interface LiveBookings {
   /** Consultations still pending, approved or awaiting payment. */
   activeConsultations: number;
   /** Plans still pending, approved or awaiting payment. */
-  activeSubscriptions: number;
+  activeMentorships: number;
   /** Trials scheduled or awaiting payment. */
   activeTrials: number;
   /** Class or webinar seats on an event with a session ahead or under way. */
@@ -289,7 +289,7 @@ export async function liveBookingsForUser(
 ): Promise<LiveBookings> {
   const [
     activeConsultations,
-    activeSubscriptions,
+    activeMentorships,
     activeTrials,
     activeEventSeats,
     openSeatOrders,
@@ -347,7 +347,7 @@ export async function liveBookingsForUser(
   ]);
   return {
     activeConsultations,
-    activeSubscriptions,
+    activeMentorships,
     activeTrials,
     activeEventSeats,
     openSeatOrders,
@@ -529,7 +529,7 @@ export function describeLiveBookings(counts: LiveBookings): string {
     n > 0 ? [`${n} ${n === 1 ? one : many}`] : [];
   return [
     ...part(counts.activeConsultations, "consultation", "consultations"),
-    ...part(counts.activeSubscriptions, "plan", "plans"),
+    ...part(counts.activeMentorships, "plan", "plans"),
     ...part(counts.activeTrials, "trial", "trials"),
     ...part(
       counts.activeEventSeats,
@@ -1598,7 +1598,7 @@ export async function scrubUser(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
     );
 
-    // An erased consultant leaves every team, as a banned one does. Their
+    // An erased expert leaves every team, as a banned one does. Their
     // access is recorded in the outbox when the scrub has one; otherwise each
     // ending writes the collaborator intent.
     const endedCollaborations = await endCollaborationsForUser(tx, userId, {

@@ -25,8 +25,8 @@ Stream Chat supports multiple channel types, each optimized for different use ca
 **Use Cases**:
 
 - Direct messages between users
-- Consultations (consultant-consultee)
-- Subscriptions (consultant-consultee)
+- Consultations (expert-learner)
+- Mentorships (expert-learner)
 
 **Characteristics**:
 
@@ -119,7 +119,7 @@ sidebar's `{ members: { $in: [me] } }` filter on the next reload. Go through
 `POST /api/stream/channels/open`, which checks eligibility and creates the
 channel with both members.
 
-### Consultations and subscriptions — no channel of their own
+### Consultations and mentorships — no channel of their own
 
 **There is no `consultation-<id>` or `subscription-<id>` channel.** Both reuse
 the pair's DM above.
@@ -135,26 +135,24 @@ swept.
 ```typescript
 {
   channelType: "messaging",
-  channelId: getDmChannelId(consultantId, consulteeId, organizationId),
-  members: [consultantId, consulteeId],
-  createdById: consultantId,
+  channelId: getDmChannelId(expertId, learnerId, organizationId),
+  members: [expertId, learnerId],
+  createdById: expertId,
   additionalData: {
-    dm_consultant_user_id: consultantId,
-    dm_consultee_user_id: consulteeId,
+    dm_consultant_user_id: expertId,
+    dm_consultee_user_id: learnerId,
   },
   organizationId,
 }
 ```
 
-Ten consultations and three subscriptions between the same two people in the
+Ten consultations and three mentorships between the same two people in the
 same context are one conversation. A personal booking and an org-funded one are
 two, because ADR 19 splits dashboards by org-ness and a single thread cannot
 live in both.
 
-`dm_consultant_user_id` is what decides moderation: `createChannel` grants
-`channel_moderator` to that user. A DM created without it — the peer path — gets
-no moderator at all, deliberately, so a consultee cannot mute or remove the
-consultant.
+A DM has no moderator: both people are plain members, so neither can remove or
+rewrite the other's messages.
 
 ### Who may open one
 
@@ -163,7 +161,7 @@ A DM requires that the two people have transacted, in the channel's scope.
 it for the reconciler, and `canDirectMessage` (`lib/stream/dm-eligibility.ts`)
 for the open route, from the same rules:
 
-- a consultation or subscription in `APPROVED` or `COMPLETED`
+- a consultation or mentorship in `APPROVED` or `COMPLETED`
   (`DM_ELIGIBLE_STATUSES`), not a trial and not a refunded seat;
 - or a paid, confirmed free or sponsored seat (`paidParticipant()`) on a
   `SCHEDULED` or `COMPLETED` webinar or class, with its host or an accepted
@@ -172,7 +170,7 @@ for the open route, from the same rules:
 
 When every booking of the pair has ended, both people leave the DM; the history
 stays until the 180-day deletion and both return on a new booking. The DM goes
-read-only 30 days after the pair's last session (an active subscription keeps it
+read-only 30 days after the pair's last session (an active mentorship keeps it
 open until its paid period ends plus 30 days).
 
 ### Webinars and classes
@@ -285,9 +283,9 @@ The personal navigation badge (`hooks/useChatUnreadCount.ts`) starts from Stream
 
 **Paging after a pin, unpin or hide.** "Load more" asks Stream for the next page by offset, and the offset counts the raw rows Stream has returned (`fetchedCountRef`). A pin, unpin or hide moves rows across that offset. With 21 conversations, the first pinned, page one holds the pinned one and the 19 newest; unpinning it moves it to 21st place, so the conversation that was 21st becomes 20th and a next page at offset 20 would return only the row already on screen. Once the server accepts the change, `rebaseList` re-reads as many rows as are loaded (one 20-row page per page loaded, in parallel), replaces that list and resets its offset to match. The open and deep-linked conversations stay listed even when the new order puts them past the loaded rows. Each list has a generation counter (`listGenerationRef`) that a rebase or a full refresh bumps, so a "Load more" page requested before the list was replaced is dropped rather than appended. A full refresh (`fetchChannels`, which is also the silent refresh after a refused hide) bumps both counters when it starts, as a rebase does, so whichever started last wins for each list: a refresh that started before an unpin and lands after the unpin's rebase is dropped for that list, and a refresh that started after a rebase is kept even when the rebase lands first. A dropped read is not harmless: `client.queryChannels` writes each response's `membership` (including `pinned_at`) into the shared stream-chat `Channel` objects the rows render from before the sidebar sees it, so a dropped older read would bring back a pin the server no longer has. When a refresh, rebase or "Load more" page is dropped and the newest read of that list has already landed (`appliedGenerationRef` equals `listGenerationRef`), `rebaseList` reads the list once more; when a newer read is still in flight, its own response overwrites the membership and nothing more is needed. The scope check (`isScopeSuperseded`) is a separate condition, so a page cut for another organisation never lands either way. The server has already saved the change by the time a rebase runs, so a failed re-read must not leave the old offset in use. `rebaseList` reads once more straight away; if that read fails too, the list stays marked stale (`staleListRef`, set when a rebase starts and cleared when a rebase or refresh lands), and the next "Load more" re-reads the loaded rows plus one more page instead of paging from the old offset. Reopening a hidden conversation needs no rebase: an added row only pushes later rows down, so the next page repeats a row that `appendUniqueChannels` drops and nothing is skipped. `__tests__/chat/sidebar-pagination-rebase.test.tsx` runs these cases against a Stream mock that orders and slices pages.
 
-**Reopening.** The DM arm of `POST /api/stream/channels/open` re-adds both people to the pair's channel with an idempotent `addMembers`, since `create()` only seeds a channel that is new. Someone who left or lost membership keeps their eligibility, so searching for them and clicking restores the same thread with its history. Search and the picker offer only people the viewer shares a consultation or subscription with, so a DM that exists only through a webinar or class link (a host or presenter and a seat holder) is not offered after "Remove from list": it returns with its next message or through a deep link. A DM the caller only hid still holds both people, so `/open` shows it on that path too. A failed re-add fails the open rather than returning a channel the caller is not in.
+**Reopening.** The DM arm of `POST /api/stream/channels/open` re-adds both people to the pair's channel with an idempotent `addMembers`, since `create()` only seeds a channel that is new. Someone who left or lost membership keeps their eligibility, so searching for them and clicking restores the same thread with its history. Search and the picker offer only people the viewer shares a consultation or mentorship with, so a DM that exists only through a webinar or class link (a host or presenter and a seat holder) is not offered after "Remove from list": it returns with its next message or through a deep link. A DM the caller only hid still holds both people, so `/open` shows it on that path too. A failed re-add fails the open rather than returning a channel the caller is not in.
 
-**Search and New message.** The search box narrows the loaded list instantly (`filterChannelsByTerm`) and asks the server only for what the list cannot hold (`GET /api/stream/channels/search-appointments`: people, plan titles, an event host, a consultee's email for their consultant, and a session date in the viewer's zone). The `+` beside Conversations opens `NewMessageDialog`, which calls the same route with `mode=people`: with no text it lists the viewer's most recent connections (bookings only, never events), and with text it searches them. Search and the picker open a conversation through `useOpenConversation`, so the server's booking check is the only gate, and report the channel back so the sidebar lists it.
+**Search and New message.** The search box narrows the loaded list instantly (`filterChannelsByTerm`) and asks the server only for what the list cannot hold (`GET /api/stream/channels/search-appointments`: people, plan titles, an event host, a learner's email for their expert, and a session date in the viewer's zone). The `+` beside Conversations opens `NewMessageDialog`, which calls the same route with `mode=people`: with no text it lists the viewer's most recent connections (bookings only, never events), and with text it searches them. Search and the picker open a conversation through `useOpenConversation`, so the server's booking check is the only gate, and report the channel back so the sidebar lists it.
 
 **Frozen conversations.** When `channel.data.frozen` is set, `ChatContainer` replaces the composer with `FrozenChannelNotice`. Stream grants `use-frozen-channel` to no role, so a send would otherwise fail without saying why. A DM freezes after a long quiet spell and reopens with the pair's next booking, and freezes for good when either person is erased; an event channel closes after its session (see [17. Channel Lifecycle](./17-channel-lifecycle.md)).
 
@@ -299,10 +297,10 @@ The personal navigation badge (`hooks/useChatUnreadCount.ts`) starts from Stream
 
 ### The side sheet
 
-On an appointment's detail page (consultee, consultant and the organisation views, which all render `AppointmentDetailClient`) and in the appointments list's quick-view drawer (`AppointmentSheet`, mounted by `AppointmentsShell`), the chat actions open a right-side sheet instead of leaving the page. The sheet is full screen on a phone.
+On an appointment's detail page (learner, expert and the organisation views, which all render `AppointmentDetailClient`) and in the appointments list's quick-view drawer (`AppointmentSheet`, mounted by `AppointmentsShell`), the chat actions open a right-side sheet instead of leaving the page. The sheet is full screen on a phone.
 
-- `chatAffordancesForVm` (`components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx`) gives each chat action a `chat` target (`AppointmentChatTarget` in `lib/appointments/adapter.ts`) as well as its Messages `href`. The detail page and the quick view open the target through `LazyAppointmentChatSheet`; the quick view closes first, so only one sheet is open at a time. The row ⋯ menus still navigate to Messages.
-- The DM label names the other person ("Message Liam Anderson"), using the name carried on the same user record as the DM's counterparty id (`messageLabel`); it falls back to **Message Consultant** / **Message Consultee** only when no name exists. The group channel is **Class chat** / **Webinar chat**. For a class or webinar the DM is offered in `OPENABLE_EVENT_STATUSES` (`SCHEDULED` and `COMPLETED`), the same states the server's DM gate accepts for events; consultations and subscriptions use `DM_ELIGIBLE_STATUSES`.
+- `chatAffordancesForVm` (`components/appointments/learner/LearnerAppointmentsAdapter.tsx`) gives each chat action a `chat` target (`AppointmentChatTarget` in `lib/appointments/adapter.ts`) as well as its Messages `href`. The detail page and the quick view open the target through `LazyAppointmentChatSheet`; the quick view closes first, so only one sheet is open at a time. The row ⋯ menus still navigate to Messages.
+- The DM label names the other person ("Message Liam Anderson"), using the name carried on the same user record as the DM's counterparty id (`messageLabel`); it falls back to **Message Expert** / **Message Learner** only when no name exists. The group channel is **Class chat** / **Webinar chat**. For a class or webinar the DM is offered in `OPENABLE_EVENT_STATUSES` (`SCHEDULED` and `COMPLETED`), the same states the server's DM gate accepts for events; consultations and mentorships use `DM_ELIGIBLE_STATUSES`.
 - `AppointmentChatSheet` (`components/appointments/detail/AppointmentChatSheet.tsx`) is loaded with `next/dynamic` (`components/appointments/LazyAppointmentChatSheet.tsx`) on first open, so the chat SDK stays off the detail page bundle. It renders `ChatSurface` with the sheet's own children, so the app's one Stream client, `ChatUnavailable` and the "Reconnecting…" banner behave as they do on the Messages page.
 - Inside the surface the sheet calls `POST /api/stream/channels/open` with the same body the Messages deep link sends (including the org scope from `useOrgScope`), watches the returned channel (skipped when the client already watches it), sets it active, and mounts `ChatContainer`. As soon as the route answers, the booking-tag lookup is prefetched into react-query in parallel with `watch`, so the chip is ready with the composer. A refusal from the route is shown in the sheet.
 - The sheet keeps each resolved channel (per user and request body) for the page session, so reopening skips the route and, when the client already watches the channel, the network entirely. A failed watch drops the cached entry.
@@ -327,13 +325,31 @@ Message custom fields are written by the sender's browser, so a member could put
 
 - `GET /api/stream/booking-tag?appointmentId=…&cid=messaging:…` (`app/api/stream/booking-tag/route.ts`) parses its query with `bookingTagQuerySchema` and returns `{ title, kind, nextSessionAt, lastSessionAt }` or 404.
 - The appointment (one joined query) and the DM's members (one Stream `queryChannels`) are read in parallel.
-- It answers only when the DM's two human members (Familiarise Support and the retired booking-card user are ignored) are the caller and one other person, `resolveVerifiedBookingContextTitle` confirms both are parties to the appointment (consultee, consultant, or an accepted presenter collaborator on a webinar or class), and `isDmChannelIdEligible` confirms the DM is one the pair may open under the open route's org-scope rules.
+- It answers only when the DM's two human members (Familiarise Support and the retired booking-card user are ignored) are the caller and one other person, `resolveVerifiedBookingContextTitle` confirms both are parties to the appointment (learner, expert, or an accepted presenter collaborator on a webinar or class), and `isDmChannelIdEligible` confirms the DM is one the pair may open under the open route's org-scope rules.
 - The next session is the earliest live, non-tentative occurrence that has not ended (`pickSessionAnchor` in `lib/stream/booking-tag.ts`); with none left it is the latest one.
 - `MessageBookingTag` renders a message's tag only from that response, through react-query keyed on `(appointmentId, cid)`. It reads nothing else from the message and has no Get help link. Old server-posted cards are left out of the message list (`withoutLegacyBookingCards` in `lib/stream/system-users.ts`), so a DM holding only those shows the normal empty state.
+
+### Editing and deleting messages
+
+A person can change or remove their own message for 15 minutes after sending it, and never anyone else's words. The windows live on the Stream channel types (`message_edit_window` and `message_delete_window`, from `TARGET_CHAT_MESSAGE_WINDOWS`); Stream enforces them and `CustomMessage` mirrors them from the channel config, where 0 or absent means no limit. Stream holds these windows and the moderator's grants only once `scripts/stream/ensure.ts --apply` has run; until then nothing is limited.
+
+| Who                                                                                                  | Own messages                         | Others' messages                                         |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
+| Learner, or host in a DM; collaborators who are plain members                                        | Edit and delete for 15 minutes       | Report                                                   |
+| `channel_moderator` (host, co-host, co-instructor, moderator, or the plan owner in a plan team chat) | Edit for 15 minutes; delete any time | Stream allows delete (no button in the chat UI); no edit |
+| Organisation owner, maintainer or member                                                             | As their role in that chat           | As that role                                             |
+
+- The menu drops **Edit** and **Delete** when their window closes, even while open, and shows a disabled line naming the window if neither is left. A refused late edit or delete (Stream code 142) closes the editor on the sent text and says it is too late.
+- An edit replaces the message on Stream, so `CustomMessage` sends the whole message with the new text: attachments, the booking tag, mentions and the quoted reply stay. The fields the client adds to a message it holds (`status`, `member`, `reaction_groups`, `deleted_reply_count`) are left out, because Stream would store them as custom data. A link preview whose link was edited out is dropped.
+- The editor is a textarea that grows with the message: Enter saves, Shift+Enter adds a line, and it takes focus from the closing menu. Bubbles keep line breaks.
+- An edited message shows its send time followed by **Edited**, to both sides.
+- A delete is soft: others see "This message was deleted", and the support transcript can still read the text ([support chat access](../support/06-chat-access-and-intervention.md)). Stream keeps no earlier versions of an edit on our plan; the transcript marks the message **Edited**.
 
 ### Message actions, dates and previews
 
 - With a mouse, a bubble's react, reply and more actions float above it on hover, as before. On touch (`(hover: hover) and (pointer: fine)` does not match), they appear beside the bubble only after a tap on it and hide on a tap elsewhere (`CustomMessage`).
+- A virtualized list (team chats) pads its first row, because it cannot scroll above it and the hover toolbar opens there (`app/globals.css`).
+- On the sender's own dark bubble a link preview takes the bubble's text colour (`chat-own-attachments`).
 - Below 640 px the SDK's floating date pill is not rendered (`ChatDateSeparator` in `ChatContainer`), because it covered the top bubble; the in-list date separators remain.
 - A channel row in the Messages sidebar previews the latest message that is not a retired booking card (`lastVisibleMessage` in `components/chat/utils/channelUtils.ts`), or "No messages yet".
 - Stream keeps a soft-deleted message's text in channel state, so the list row and the quote on a reply read `isDeletedMessage` and print "This message was deleted" instead.
@@ -418,8 +434,8 @@ The window is the 30-minute slot that contains the event's `created_at`, so a re
 - **Channels Listed Above Conversations**: The sidebar used to show event channels first, so the only DM could sit below several empty ones. Conversations now lead and pinned chats lead within each list.
 - **Leaving a 1:1 to Tidy the List, and Relying on `create()` to Re-Add**: There is no leave or delete for a 1:1; "Remove from list" hides it per user. `create()` does not add members to an existing channel, so a person who had left was sent to a channel they were not in. `/open` now re-adds both people.
 - **A Pin Change Kept Only in the Browser's Order**: The sidebar used to reorder a pinned or unpinned row locally and leave the paging offset alone, so an unpin or hide shifted a row behind the offset and "Load more" never showed it. Superseded by `rebaseList`.
-- **Per-call channel creators and member writers** (`createChannel` and its webinar, class, consultation, subscription and collaborator variants, `addMemberToChannel` for staff on managed chats, the dashboard sync and the expiry job): each held its own reading of who belongs. Superseded by the `ChatChannel` table and its one reconciler.
-- **Unmoderated Consultant-Consultee Threads**: Superseded by explicit `channel_moderator` assignment to `dm_consultant_user_id` at channel creation.
+- **Per-call channel creators and member writers** (`createChannel` and its webinar, class, consultation, mentorship and collaborator variants, `addMemberToChannel` for staff on managed chats, the dashboard sync and the expiry job): each held its own reading of who belongs. Superseded by the `ChatChannel` table and its one reconciler.
+- **Unmoderated Expert-Learner Threads**: Superseded by explicit `channel_moderator` assignment to `dm_consultant_user_id` at channel creation.
 
 ---
 

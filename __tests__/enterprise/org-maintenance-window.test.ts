@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,19 +13,27 @@
  * without affecting the rest of the batch.
  */
 
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockedFunction,
+} from "vitest";
 import { getActiveOrgMaintenanceWindow } from "@/lib/maintenance";
 import prisma from "@/lib/prisma";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     maintenanceWindow: {
-      findFirst: jest.fn(),
+      findFirst: vi.fn(),
     },
   },
 }));
 
-const findFirst = prisma.maintenanceWindow.findFirst as jest.MockedFunction<
+const findFirst = prisma.maintenanceWindow.findFirst as MockedFunction<
   typeof prisma.maintenanceWindow.findFirst
 >;
 

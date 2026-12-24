@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * future slot writer that forgets the participant row fails here.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import fs from "fs";
 import path from "path";
 import {
@@ -20,8 +21,8 @@ import {
 type Tx = Parameters<typeof recordParticipants>[0];
 
 function tx() {
-  const createMany = jest.fn().mockResolvedValue({ count: 1 });
-  const updateMany = jest.fn().mockResolvedValue({ count: 2 });
+  const createMany = vi.fn().mockResolvedValue({ count: 1 });
+  const updateMany = vi.fn().mockResolvedValue({ count: 2 });
   return {
     tx: { appointmentParticipant: { createMany, updateMany } } as unknown as Tx,
     createMany,
@@ -117,7 +118,7 @@ describe("every creation path records the participant edge (#1544 / #1554)", () 
     ],
     ["lib/trials/book-trial.ts", /recordParticipants\(/],
     // #1554 — the planner mints the wrapper itself for a webinar or class and
-    // must seat the consultant, or the reconcile sweep reads it as drift.
+    // must seat the expert, or the reconcile sweep reads it as drift.
     [
       "app/api/bookings/webinars/crud-with-plan/route.ts",
       /recordParticipants\(/,

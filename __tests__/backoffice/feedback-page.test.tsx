@@ -4,6 +4,7 @@
  * Mark seen with each row's own outcome, and a support case that starts from a
  * feedback's author and title.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -14,9 +15,9 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/staff/feedback",
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => {
     const search = useSyncExternalStore(
       (notify) => {
@@ -28,14 +29,14 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-let mockCanOpenCases = true;
-jest.mock(
+let mockCanOpenCases = vi.hoisted(() => true);
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -45,11 +46,11 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -88,7 +89,7 @@ const ok = (body: unknown) =>
   ({ ok: true, status: 200, json: async () => body }) as unknown as Response;
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const listUrls = () =>
   mockFetch.mock.calls
     .filter(([, init]) => !init?.method)
@@ -321,13 +322,15 @@ describe("a row's actions", () => {
     const row = within(await table())
       .getByText("Calendar sync")
       .closest("tr") as HTMLElement;
-    mockFetch.mockImplementationOnce(async () => ({
-      ok: false,
-      status: 409,
-      json: async () => ({
-        error: "Feedback status was modified concurrently",
-      }),
-    }));
+    mockFetch.mockImplementationOnce(async function () {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          error: "Feedback status was modified concurrently",
+        }),
+      };
+    });
     fireEvent.click(within(row).getByRole("button", { name: "Mark seen" }));
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({

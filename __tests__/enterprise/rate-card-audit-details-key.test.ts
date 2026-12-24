@@ -1,33 +1,48 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A rate-card bump stores its audit details under the old key, so an audit
 // export that spans the rename reads one key for one field. The request and the
 // Prisma row use the new name.
 
-const auditCreate = jest.fn(async (_args: unknown) => ({}));
-const tx = { orgAuditLog: { create: (args: unknown) => auditCreate(args) } };
-const bumpRateCard = jest.fn(async (..._args: unknown[]) => ({
-  id: "rc-new",
-  effectiveFrom: new Date("2026-12-09T00:00:00Z"),
+import { expect, it, vi } from "vitest";
+const auditCreate = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return {};
+  }),
+);
+const tx = vi.hoisted(() => ({
+  orgAuditLog: { create: (args: unknown) => auditCreate(args) },
 }));
+const bumpRateCard = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      id: "rc-new",
+      effectiveFrom: new Date("2026-12-09T00:00:00Z"),
+    };
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
   },
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({ member: { id: "m1" } })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return { member: { id: "m1" } };
+  }),
 }));
-jest.mock("../../lib/api/organizations/rate-card", () => ({
-  ...jest.requireActual("../../lib/api/organizations/rate-card"),
+vi.mock("../../lib/api/organizations/rate-card", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/api/organizations/rate-card")
+  >("../../lib/api/organizations/rate-card")),
   bumpRateCard: (...args: unknown[]) => bumpRateCard(...args),
 }));
 
@@ -41,7 +56,7 @@ it("writes the audit details with the stored consultantBps key and keeps expertB
       body: JSON.stringify({
         platformBps: 1000,
         orgBps: 1000,
-        expertBps: 8000,
+        consultantBps: 8000,
       }),
     }),
     { params: Promise.resolve({ orgId: "org1" }) },
@@ -68,7 +83,7 @@ it("refuses the old body key: the request field is expertBps", async () => {
       body: JSON.stringify({
         platformBps: 1000,
         orgBps: 1000,
-        consultantBps: 8000,
+        expertBps: 8000,
       }),
     }),
     { params: Promise.resolve({ orgId: "org1" }) },

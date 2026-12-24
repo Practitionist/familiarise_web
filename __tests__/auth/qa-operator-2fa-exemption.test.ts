@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   isQaOperatorEmail,
   isQaOperatorExemptFrom2fa,
@@ -67,7 +68,7 @@ describe("needsOperatorTwoFactor", () => {
         env("production"),
       ),
     ).toBe(false);
-    expect(needsOperatorTwoFactor({ role: "CONSULTANT" }, env(undefined))).toBe(
+    expect(needsOperatorTwoFactor({ role: "EXPERT" }, env(undefined))).toBe(
       false,
     );
   });

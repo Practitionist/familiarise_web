@@ -2,18 +2,19 @@
  * What the hours editor's component tests share, in either mount: its props
  * with every handler a mock, and the ways a test types, reads and checks rows.
  */
+import { vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
 import type { AvailabilityEditorProps } from "@/components/schedule/AvailabilityEditor";
 
 export const editorHandlers = () => ({
-  onScheduleTypeChange: jest.fn(),
-  onPrevMonth: jest.fn(),
-  onNextMonth: jest.fn(),
-  onToggleCustomDate: jest.fn(),
-  onAddSlot: jest.fn(),
-  onUpdateSlot: jest.fn(),
-  onDeleteSlot: jest.fn(),
-  onCopyDay: jest.fn(),
+  onScheduleTypeChange: vi.fn(),
+  onPrevMonth: vi.fn(),
+  onNextMonth: vi.fn(),
+  onToggleCustomDate: vi.fn(),
+  onAddSlot: vi.fn(),
+  onUpdateSlot: vi.fn(),
+  onDeleteSlot: vi.fn(),
+  onCopyDay: vi.fn(),
 });
 
 export function editorProps(
@@ -120,9 +121,9 @@ function nameOf(control: HTMLElement): string {
 
 /** Fixes "now" without faking the timers React and the test library run on. */
 export function freezeNow(iso: string) {
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: new Date(iso),
-    doNotFake: [
+    toNotFake: [
       "setTimeout",
       "clearTimeout",
       "setInterval",

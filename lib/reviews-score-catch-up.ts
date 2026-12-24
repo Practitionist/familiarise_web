@@ -9,10 +9,7 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
-import {
-  recomputeConsultantRating,
-  SCORING_RULES_VERSION,
-} from "@/lib/reviews";
+import { recomputeExpertRating, SCORING_RULES_VERSION } from "@/lib/reviews";
 
 /** A refund's transaction can commit after a recompute that began later than the refund's stamp. */
 const SETTLE_MARGIN = "5 minutes";
@@ -104,7 +101,7 @@ async function recomputeOne(
             SELECT ${dueSql()} AS due FROM "ExpertProfile" ep WHERE ep.id = ${id}::uuid
           `);
           if (!row?.due) return "no-longer-due";
-          await recomputeConsultantRating(tx, id, now);
+          await recomputeExpertRating(tx, id, now);
           return "recomputed";
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

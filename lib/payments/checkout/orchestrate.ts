@@ -12,8 +12,8 @@ import {
 import { PaymentGateway } from "@prisma/client";
 import {
   requestLockBudget,
-  lockConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  unlockLearnerBooking,
   unlockRequestCap,
   extendLock,
   extendSlotInterval,
@@ -21,7 +21,7 @@ import {
   unlockSlotInterval,
   CHECKOUT_LOCK_TTL_MS,
   ApprovalLock,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   EventCheckoutBusyError,
   LockContentionError,
   type SlotBatchGrant,
@@ -112,7 +112,7 @@ function isLockTierBusy(error: unknown): boolean {
   return (
     error instanceof LockContentionError ||
     error instanceof EventCheckoutBusyError ||
-    error instanceof ConsulteeBookingBusyError ||
+    error instanceof LearnerBookingBusyError ||
     error instanceof SlotLockError
   );
 }
@@ -132,12 +132,12 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "ORG_CANNOT_SPONSOR",
     "ORG_MEMBERSHIP_REQUIRED",
     "ORG_CREDIT_LIMIT_REACHED",
-    "CONSULTANT_NOT_ON_PANEL",
-    "CONSULTANT_EXCLUSIVE_ENGAGEMENT",
+    "EXPERT_NOT_ON_PANEL",
+    "EXPERT_EXCLUSIVE_ENGAGEMENT",
     "CREDIT_SHORTFALL",
     "DISCOUNT_EXHAUSTED",
     "DISCOUNT_CODE_INVALID",
-    "SUBSCRIPTION_ALREADY_ACTIVE",
+    "MENTORSHIP_ALREADY_ACTIVE",
     "NOT_PLACEABLE",
     "PLAN_CLIENTS_FULL",
     "NOT_ACCEPTING_BOOKINGS",
@@ -177,12 +177,12 @@ export async function handleCheckout(
   }
   let lock: ApprovalLock | ApprovalLock[] | null = null;
   let lockType = "";
-  // #898 follow-up — tier-2 consultee lock (acquired alongside the checkout lock
+  // #898 follow-up — tier-2 learner lock (acquired alongside the checkout lock
   // below; see the ordering note at STEP 2).
-  let consulteeLock: ApprovalLock | null = null;
-  // A plan checkout's per-expert key (consultant tier: after event checkout, before the consultee).
+  let learnerLock: ApprovalLock | null = null;
+  // A plan checkout's per-expert key (expert tier: after event checkout, before the learner).
   let planSalesLock: ApprovalLock | null = null;
-  // A dual-role seat buyer's own slot atoms (event → consultee → slot batch).
+  // A dual-role seat buyer's own slot atoms (event → learner → slot batch).
   let buyerSeatGrant: SlotBatchGrant | null = null;
   // TYPE-1: Properly typed payment response instead of any
   let paymentResponse: { id: string; client_secret: string | null } | null =
@@ -232,7 +232,7 @@ export async function handleCheckout(
       taxAmount,
       currency,
       creditsApplied,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
     } = priced;
 
     // Before any lock, order or release: a refused price mints and frees nothing. The rail
@@ -271,7 +271,7 @@ export async function handleCheckout(
       assertWithinInvoiceCreditLimit(exposure, amount, creditEffectiveLimit);
     }
 
-    // Get plan data for consultant ID (needed for lock acquisition)
+    // Get plan data for expert ID (needed for lock acquisition)
     const planData = await getPlanDataForLock(validatedData);
 
     // Before the slot lock, so a slow Customer API holds nothing; a failure or a
@@ -291,13 +291,13 @@ export async function handleCheckout(
         : undefined;
 
     // STEP 2: ACQUIRE DISTRIBUTED LOCK (prevents race conditions)
-    // #898 follow-up — also serialize on the consultee so the SAME person can't
-    // book two DIFFERENT consultants at overlapping times via concurrent direct
+    // #898 follow-up — also serialize on the learner so the SAME person can't
+    // book two DIFFERENT experts at overlapping times via concurrent direct
     // checkout. The GiST overlap guard is consultant-keyed, so the consultee-slot
     // conflict in revalidateInsideLock below is otherwise a check-then-write
     // (TOCTOU) window. Global lock order (a total order ⇒ deadlock-free):
-    // event/consultant → consultee → slot. So for a slot-based checkout
-    // (consultation) the consultee lock is taken BEFORE the slot lock; for an
+    // event/consultant → learner → slot. So for a slot-based checkout
+    // (consultation) the learner lock is taken BEFORE the slot lock; for an
     // event-based checkout it is taken AFTER the event lock.
     const isSlotBasedCheckout = !!validatedData.startsAt;
     const planSalesProfileId =
@@ -317,7 +317,7 @@ export async function handleCheckout(
           lockBudget,
         ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(
+      learnerLock = await lockLearnerBooking(
         userId,
         undefined,
         lockBudget,
@@ -343,7 +343,7 @@ export async function handleCheckout(
           lockBudget,
         ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(
+      learnerLock = await lockLearnerBooking(
         userId,
         undefined,
         lockBudget,
@@ -461,7 +461,7 @@ export async function handleCheckout(
       validatedData,
       userId,
       organizationId,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
     );
     const { reusable: reusableOrder, supersede: supersededOrders } =
       openOrderTarget
@@ -571,9 +571,9 @@ export async function handleCheckout(
           "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
         );
       }
-      if (consulteeLock) {
-        const consulteeRenewed = await extendLock(consulteeLock, ttl);
-        if (consulteeRenewed === false) {
+      if (learnerLock) {
+        const learnerRenewed = await extendLock(learnerLock, ttl);
+        if (learnerRenewed === false) {
           throw new Error(
             "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
           );
@@ -797,8 +797,8 @@ export async function handleCheckout(
         // checkout before the gateway round trip, then fill in the order.
         if (lock) await releaseCheckoutLock(lock, lockType);
         lock = null;
-        if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
-        consulteeLock = null;
+        if (learnerLock) await unlockLearnerBooking(learnerLock);
+        learnerLock = null;
         if (buyerSeatGrant) await unlockSlotInterval(buyerSeatGrant);
         buyerSeatGrant = null;
         paymentResponse = await mintPreMintedSeatOrder({
@@ -968,7 +968,7 @@ export async function handleCheckout(
         "cancelled",
         "ended",
         "not been scheduled",
-        "already have a pending or active subscription",
+        "already have a pending or active mentorship",
         "already have a session booked", // consultee double-book (FAMILIARISE_WEB-P)
         "overlapping dates",
         "insufficient credits",
@@ -1116,7 +1116,7 @@ export async function handleCheckout(
           "cancelled",
           "ended",
           "not been scheduled",
-          "already have a pending or active subscription",
+          "already have a pending or active mentorship",
           "already have a session booked", // consultee double-book (FAMILIARISE_WEB-P)
           "overlapping dates",
           "insufficient credits",
@@ -1150,7 +1150,7 @@ export async function handleCheckout(
     // calculateAmountAndValidate/acquireCheckoutLock/revalidateInsideLock
     // (steps 1-3, above the STEP-5 try/catch that already reports) which
     // otherwise reach here uncaptured. Lock contention is a modelled,
-    // expected race between two concurrent checkouts; consultee double-book
+    // expected race between two concurrent checkouts; learner double-book
     // from revalidateInsideLock is the same class of rejection (FAMILIARISE_WEB-P).
     // Anything else here is unclassified and reported as a fault by default.
     const isLockContention =
@@ -1166,7 +1166,7 @@ export async function handleCheckout(
     const isModeledLockRace =
       isLockContention ||
       (error instanceof Error && error.message.includes("already in progress"));
-    const isConsulteeDoubleBook =
+    const isLearnerDoubleBook =
       error instanceof Error &&
       error.message.toLowerCase().includes("already have a session booked");
     // #1477 — the inner catch rethrows anything carrying a registered business
@@ -1189,7 +1189,7 @@ export async function handleCheckout(
         subsystem: "payments",
         expected:
           isModeledLockRace ||
-          isConsulteeDoubleBook ||
+          isLearnerDoubleBook ||
           isBusinessRefusal ||
           isKeyCollision ||
           error instanceof SlotTakenError,
@@ -1198,7 +1198,7 @@ export async function handleCheckout(
     // Typed busy errors keep their 409 and retryAfter for the route and the client's retry.
     const isTypedBusy =
       error instanceof EventCheckoutBusyError ||
-      error instanceof ConsulteeBookingBusyError;
+      error instanceof LearnerBookingBusyError;
     if (isLockContention && !isTypedBusy) {
       throw new Error(
         "Another user is currently booking this slot. Please wait a few seconds and try again.",
@@ -1211,8 +1211,8 @@ export async function handleCheckout(
     if (lock) {
       await releaseCheckoutLock(lock, lockType);
     }
-    if (consulteeLock) {
-      await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) {
+      await unlockLearnerBooking(learnerLock);
     }
     if (planSalesLock) {
       await unlockRequestCap(planSalesLock);

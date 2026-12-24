@@ -113,15 +113,14 @@ export async function GET(
     });
 
     // Check authorization: must be a participant or privileged
-    const consultantProfileId =
+    const expertProfileId =
       consultationData.consultationPlan?.expertProfile?.id;
     const learnerProfileId = consultationData.requestedBy?.id;
-    const isConsultant =
-      !!consultantProfileId &&
-      consultantProfileId === session.user.expertProfileId;
-    const isConsultee =
+    const isExpert =
+      !!expertProfileId && expertProfileId === session.user.expertProfileId;
+    const isLearner =
       !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -259,7 +258,7 @@ export async function PATCH(
 
     if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid consultation: missing consultant information" },
+        { error: "Invalid consultation: missing expert information" },
         { status: 400 },
       );
     }
@@ -272,15 +271,15 @@ export async function PATCH(
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant = await answersAsPlanExpert(
+    const isExpert = await answersAsPlanExpert(
       prisma,
       existingConsultation.consultationPlan,
       session.user.expertProfileId,
     );
-    const isConsultee =
+    const isLearner =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -309,14 +308,14 @@ export async function PATCH(
 
     const patchError = validateDetailRequestStatusPatch(
       status,
-      isConsultant,
+      isExpert,
       isPrivileged(session.user.role),
       false,
     );
     if (patchError) return patchError;
 
     // LAYER 1: Distributed lock (only for APPROVED status changes)
-    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    const actor = isExpert ? "EXPERT" : "PLATFORM";
     // Notices commit with the decision, so their reads and renders run before it opens.
     const preparedDecline =
       status === AppointmentStatus.REJECTED
@@ -452,7 +451,7 @@ export async function PATCH(
                   );
                   // Confirm existing tentative appointment. RESCHEDULED rows are
                   // excluded (#1169 PR 2): they keep their ORIGINAL startsAt, so
-                  // flipping them re-confirms exactly the time the consultee
+                  // flipping them re-confirms exactly the time the learner
                   // asked to move away from.
                   await tx.appointmentOccurrence.updateMany({
                     where: {
@@ -467,7 +466,7 @@ export async function PATCH(
                   // creates the appointment has not landed (or died mid-flight).
                   // The old fallback fabricated a confirmed slot at now+1h on
                   // the GLOBAL client — no availability check, no lock, no
-                  // consultantProfileId, and it survived this transaction's
+                  // expertProfileId, and it survived this transaction's
                   // rollback (#1169 PR 2 / CORE-3). Refuse instead: the
                   // reconcile-orphaned-confirmations sweep (#830) settles this
                   // exact state, after which approval succeeds normally.
@@ -648,7 +647,7 @@ export async function PATCH(
 
       // #1004 — a rejected request that was already paid for has to give the
       // money back. Direct checkout captures BEFORE the request exists, so the
-      // consultant is declining a booking the buyer has already paid; REJECTED
+      // expert is declining a booking the buyer has already paid; REJECTED
       // is terminal and the cancel route refuses it, so this is the only exit.
       // Runs after the transition commits — the allowed-from guard on that
       // transition is what makes it at-most-once.
@@ -850,7 +849,7 @@ class PaidWithoutAppointmentError extends Error {
  * A PENDING order is a hold, not a payment, so it now falls through to the
  * unpaid arm below: the request lands in APPROVED_PENDING_PAYMENT, the hold
  * stays tentative, and the pay-link mint runs. This is the same predicate
- * `SETTLED_CONSULTATION` gives the subscription twin, which reads it as a CAS
+ * `SETTLED_CONSULTATION` gives the mentorship twin, which reads it as a CAS
  * WHERE rather than a read.
  *
  * Uses transaction client to maintain serializable isolation
@@ -892,7 +891,7 @@ async function checkConsultationPayment(
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.
 // It fabricated a confirmed slot at now+1h with no availability check, no
-// lock, no consultantProfileId, using the GLOBAL client from inside the
+// lock, no expertProfileId, using the GLOBAL client from inside the
 // Serializable approval transaction (the row survived rollback). The paid-
 // without-appointment state it papered over is settled by
 // scripts/payments/reconcile-orphaned-confirmations.ts (#830); the approval

@@ -25,10 +25,10 @@ ORDER BY r."createdAt";
 | Whole webinar/class cancel (WE-42, 06) | `event-cancel:<eventId>:pay:<paymentId>` |
 | Class end, never-placed sessions (SW-24) | `class-end:<classId>:pay:<paymentId>` |
 | Host-cancelled class session not made up, or skip make-up (06, SW-26) | `occ:<occurrenceId>:pay:<paymentId>` |
-| Plan end (SU-78, SW-28) | `plan-end:<subscriptionId>:pay:<paymentId>` (record if the marker is `plan-end:<subscriptionId>`) |
+| Plan end (SU-78, SW-28) | `plan-end:<mentorshipId>:pay:<paymentId>` (record if the marker is `plan-end:<mentorshipId>`) |
 | Expert/learner trial cancel (TR-29, TR-32) | `trial-cancel:<trialId>:<paymentId>` |
 | Parked consultation (CO-89) | `parked-consultation:<consultationId>:<paymentId>` |
-| Consultant no-show (SW-21) | `consultant-no-show:<paymentId>` |
+| Expert no-show (SW-21) | `consultant-no-show:<paymentId>` |
 | Decline of a paid request (CO-38) | `rejection:<requestId>:<paymentId>` |
 | Admin refund door (MO-32) | `admin-refund:<adminUserId>:<paymentId>:<Idempotency-Key>` |
 
@@ -54,7 +54,7 @@ SELECT r.id, count(t.id) FROM "Refund" r LEFT JOIN "LedgerTransaction" t ON t."i
 WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HAVING count(t.id) <> 1;
 ```
 
-**Expect:** zero rows from each query. For each refunded payment, `ConsultantEarnings.refundedSharePaise / consultantSharePaise` ≈ refunded / amount: a partial refund (CO-72's 50 % cancel) reverses `floor(consultantSharePaise × refunded / amount)`; record the figures on an odd share, and whether a later refund that completes the payment ends the share at exactly zero; a settled refund has `cascadedAt` set.
+**Expect:** zero rows from each query. For each refunded payment, `ExpertEarnings.refundedSharePaise / expertSharePaise` ≈ refunded / amount: a partial refund (CO-72's 50 % cancel) reverses `floor(expertSharePaise × refunded / amount)`; record the figures on an odd share, and whether a later refund that completes the payment ends the share at exactly zero; a settled refund has `cascadedAt` set.
 
 **Probe further:** any `SUCCEEDED` payment with no live booking and no refund is a P0 (charged, nothing delivered).
 
@@ -66,7 +66,7 @@ WHERE r.status = 'SUCCEEDED' AND r."paymentId" IN (:qaPayments) GROUP BY r.id HA
 
 **Steps:** R-04 before; cancel through the UI; R-04 after; MQ-1.
 
-**Expect:** one `Refund` `SUCCEEDED`, `amountPaise = amount`, `cascadedAt` set; earnings `refundedSharePaise = consultantSharePaise` and `status = REFUNDED` (record if it stays `PENDING` with a zero net); one `refund:<refundId>` journal; `refundOwedKey` null; a `ConsumerCreditNote` (MO-35).
+**Expect:** one `Refund` `SUCCEEDED`, `amountPaise = amount`, `cascadedAt` set; earnings `refundedSharePaise = expertSharePaise` and `status = REFUNDED` (record if it stays `PENDING` with a zero net); one `refund:<refundId>` journal; `refundOwedKey` null; a `ConsumerCreditNote` (MO-35).
 
 **Cross-check:** H1 Earnings no longer counts the booking toward "Cleared, less refunds, waiting for a payout"; staff Money → Refunds lists the refund.
 
@@ -151,13 +151,13 @@ WHERE i."paymentId" IN (:p31, :p32);
 
 **Probe further:** is there any place OS can see "upcoming invoice" amounts? Does it update after the cancel?
 
-## MO-37 — Consultee Payments page agrees with the database
+## MO-37 — Learner Payments page agrees with the database
 
 **Why it matters:** this is where buyers check their money; any mismatch becomes a support ticket.
 
 **Setup:** B1, B2 and B3 each with at least one charge and one refund from earlier cases.
 
-**Steps:** for each buyer open `/dashboard/consultee/[consulteeId]/payments` (the segment is the consultee profile id; record if a user id also works). Read the Needs you band, History (default range, "Last 30 days", "Last 90 days") and Credits. Open each row's detail (`…/payments/[paymentId]`). Compare with:
+**Steps:** for each buyer open `/dashboard/learner/[learnerId]/payments` (the segment is the learner profile id; record if a user id also works). Read the Needs you band, History (default range, "Last 30 days", "Last 90 days") and Credits. Open each row's detail (`…/payments/[paymentId]`). Compare with:
 
 ```sql
 SELECT p.id, p."amountPaise", p."paymentStatus", p."createdAt", p."capturedAt", p.description,
@@ -181,13 +181,13 @@ FROM "Payment" p WHERE p."userId" = :uid AND p."deletedAt" IS NULL ORDER BY p."c
 
 **Probe further:** after AD re-issues it by hand (MO-32 door), does the failed note disappear for the buyer? Does the action item clear?
 
-## MO-39 — Consultant Earnings page agrees with the database
+## MO-39 — Expert Earnings page agrees with the database
 
 **Why it matters:** the expert decides whether to trust the platform from this page.
 
 **Setup:** H1 with at least: one live paid booking, one cancelled-and-refunded, one partially refunded (MO-32), one org-funded (CO-12), one free.
 
-**Steps:** open `/dashboard/consultant/[cid]/earnings` (Summary, Activity, Analytics). Compare with:
+**Steps:** open `/dashboard/expert/[cid]/earnings` (Summary, Activity, Analytics). Compare with:
 
 ```sql
 SELECT e.status, count(*), sum(e."grossAmountPaise") gross, sum(e."platformFeePaise") fee,

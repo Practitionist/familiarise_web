@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,10 +10,11 @@
  * mocked updateMany counts.
  *
  * The asymmetry under test: a WITHDRAWAL restores the booking, a DECLINE does
- * not. Both end the same request, and collapsing them would leave a consultee
+ * not. Both end the same request, and collapsing them would leave a learner
  * who was declined silently back where they started.
  */
 
+import { describe, expect, it, vi } from "vitest";
 interface SlotRow {
   id: string;
   isTentative: boolean;
@@ -68,15 +69,15 @@ function matchSlots(where: SlotCas["where"]): SlotRow[] {
 function makeTx() {
   return {
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // #1589 R-P1-01 — the origin read: the row the reschedule route wrote.
-      findFirst: jest.fn(async () =>
+      findFirst: vi.fn(async () =>
         state.origin === undefined ? null : { fromStatus: state.origin },
       ),
     },
     rescheduleRequest: {
-      findUnique: jest.fn(async () => state.request),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      findUnique: vi.fn(async () => state.request),
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.request;
         if (!row || row.id !== where.id) return { count: 0 };
         // The CAS: the from-set is the state machine.
@@ -88,27 +89,27 @@ function makeTx() {
       }),
     },
     // A restore re-anchors the payout hold; these bookings carry no earnings.
-    appointment: { findUnique: jest.fn(async () => null) },
+    appointment: { findUnique: vi.fn(async () => null) },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: SlotCas) =>
+      findMany: vi.fn(async ({ where }: SlotCas) =>
         matchSlots(where).map((s) => ({
           id: s.id,
           completionStatus: s.completionStatus,
         })),
       ),
-      updateManyAndReturn: jest.fn(async ({ where, data }: SlotCas) => {
+      updateManyAndReturn: vi.fn(async ({ where, data }: SlotCas) => {
         const targets = matchSlots(where);
         targets.forEach((s) => Object.assign(s, data));
         return targets.map((s) => ({ id: s.id }));
       }),
     },
     mentorship: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
         state.mentorship && state.mentorship.id === where.id
           ? { status: state.mentorship.status }
           : null,
       ),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.mentorship;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
@@ -119,8 +120,8 @@ function makeTx() {
       }),
     },
     consultation: {
-      findUnique: jest.fn(async () => state.consultation ?? null),
-      updateMany: jest.fn(async ({ where, data }: StatusCas) => {
+      findUnique: vi.fn(async () => state.consultation ?? null),
+      updateMany: vi.fn(async ({ where, data }: StatusCas) => {
         const row = state.consultation;
         if (!row || row.id !== where.id) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(row.status)) {
@@ -135,21 +136,21 @@ function makeTx() {
 
 let tx: ReturnType<typeof makeTx>;
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: {
-      findUnique: jest.fn(async () => state.request),
+      findUnique: vi.fn(async () => state.request),
     },
-    $transaction: jest.fn(
-      async (fn: (t: ReturnType<typeof makeTx>) => unknown) => fn(tx),
+    $transaction: vi.fn(async (fn: (t: ReturnType<typeof makeTx>) => unknown) =>
+      fn(tx),
     ),
   },
 }));
 
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
   reportSentryMessage: (...args: unknown[]) => reportSentryMessage(...args),
@@ -157,10 +158,10 @@ jest.mock("../../lib/observability/report", () => ({
 
 // #1583 A-P0-04 — the withdraw runs under the appointment atom; the lock is
 // Redis-backed, so it is a pass-through here and pinned by the call below.
-const withAppointmentLock = jest.fn(
-  (_appointmentId: string, fn: () => unknown) => fn(),
+const withAppointmentLock = vi.hoisted(() =>
+  vi.fn((_appointmentId: string, fn: () => unknown) => fn()),
 );
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   withAppointmentLock: (...args: [string, () => unknown]) =>
     withAppointmentLock(...args),
@@ -179,7 +180,7 @@ function seed(
     consultationId: string | null;
     mentorshipId: string | null;
     consultationStatus: string;
-    subscriptionStatus: string;
+    mentorshipStatus: string;
     origin: string;
   }> = {},
 ) {
@@ -218,7 +219,7 @@ function seed(
     mentorship: overrides.mentorshipId
       ? {
           id: overrides.mentorshipId,
-          status: overrides.subscriptionStatus ?? "PENDING",
+          status: overrides.mentorshipStatus ?? "PENDING",
         }
       : null,
   };
@@ -380,14 +381,14 @@ describe("withdrawRescheduleRequest", () => {
 
   it("restores a WHOLE-subscription reschedule to APPROVED", async () => {
     // E2E-audit P1 fix. A whole-booking reschedule (no slotIds) flips the
-    // subscription to PENDING via the reschedule route. Withdrawing used to
-    // leave it there, stranded in the consultant's request queue, where
-    // expirePendingSubscriptions could EXPIRE + fully refund a plan that
+    // mentorship to PENDING via the reschedule route. Withdrawing used to
+    // leave it there, stranded in the expert's request queue, where
+    // expirePendingMentorships could EXPIRE + fully refund a plan that
     // still owed — or had already delivered — sessions.
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "PENDING",
+      mentorshipStatus: "PENDING",
     });
 
     const result = await withdrawRescheduleRequest({
@@ -404,14 +405,14 @@ describe("withdrawRescheduleRequest", () => {
     );
   });
 
-  it("never promotes a PENDING subscription when no origin row exists", async () => {
-    // A partial proposal on a never-approved subscription leaves the parent
+  it("never promotes a PENDING mentorship when no origin row exists", async () => {
+    // A partial proposal on a never-approved mentorship leaves the parent
     // PENDING and writes no origin row; the request row cannot tell it from a
     // whole-booking flip, so the safe direction is no write (reported once).
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "PENDING",
+      mentorshipStatus: "PENDING",
       origin: undefined,
     });
     state.origin = undefined;
@@ -427,14 +428,14 @@ describe("withdrawRescheduleRequest", () => {
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves a PARTIAL subscription proposal's parent alone (#448)", async () => {
+  it("leaves a PARTIAL mentorship proposal's parent alone (#448)", async () => {
     // #448's guarantee survives: a partial (per-session) proposal never
     // flipped the parent, so it sits at APPROVED and the restore must not
     // touch it. The PENDING-only read is what distinguishes the two.
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "APPROVED",
+      mentorshipStatus: "APPROVED",
     });
 
     const result = await withdrawRescheduleRequest({

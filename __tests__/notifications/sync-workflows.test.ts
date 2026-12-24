@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,7 +8,8 @@
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type {
   UpdateWorkflowDto,
@@ -90,15 +91,19 @@ describe("sync-workflows", () => {
       preferences: { user: editable, default: editable },
       controls: { skip: { and: [] } },
     });
-    const update = jest.fn(async (_dto: UpdateWorkflowDto, _id: string) => ({
-      result: live,
-    }));
+    const update = vi.fn(async function (_dto: UpdateWorkflowDto, _id: string) {
+      return {
+        result: live,
+      };
+    });
     const novu = {
       workflows: {
-        get: jest.fn(async () => ({ result: live })),
+        get: vi.fn(async function () {
+          return { result: live };
+        }),
         update,
-        create: jest.fn(),
-        delete: jest.fn(),
+        create: vi.fn(),
+        delete: vi.fn(),
       },
     };
 

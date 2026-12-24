@@ -1,19 +1,27 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockStampSeat = jest.fn(async (..._a: unknown[]) => 1);
-jest.mock("@/lib/booking/participants", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockStampSeat = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
+vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   transitionParticipant: (...a: unknown[]) => mockStampSeat(...a),
 }));
-const mockIntentInTx = jest.fn(async (..._a: unknown[]) => new Date(0));
-jest.mock("@/lib/stream/revocation-intents", () => ({
+const mockIntentInTx = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => new Date(0)),
+);
+vi.mock("@/lib/stream/revocation-intents", () => ({
   persistRefundRevocationInTx: (...a: unknown[]) => mockIntentInTx(...a),
 }));
 
-const mockRestoreOwed = jest.fn(async (..._a: unknown[]) => undefined);
-const mockCountDriveFailure = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("@/lib/payments/operations/owed-refund-failure", () => ({
+const mockRestoreOwed = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+const mockCountDriveFailure = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("@/lib/payments/operations/owed-refund-failure", () => ({
   restoreOwedOnFailedRefund: (...a: unknown[]) => mockRestoreOwed(...a),
   countOwedDriveFailure: (...a: unknown[]) => mockCountDriveFailure(...a),
   reportFailedSessionRefund: async () => undefined,
@@ -25,14 +33,14 @@ import type { Tx } from "@/lib/prisma";
 function fakeTx(deleted: number, survivor: { id: string } | null) {
   return {
     refund: {
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ metadata: {} }),
-      deleteMany: jest.fn().mockResolvedValue({ count: deleted }),
-      findUnique: jest.fn().mockResolvedValue(survivor),
-      update: jest.fn().mockResolvedValue({}),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ metadata: {} }),
+      deleteMany: vi.fn().mockResolvedValue({ count: deleted }),
+      findUnique: vi.fn().mockResolvedValue(survivor),
+      update: vi.fn().mockResolvedValue({}),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     supportFinancialRecommendation: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
   };
 }
@@ -88,7 +96,7 @@ describe("retireSupersededPlaceholderTx", () => {
       refund: {
         ...fakeTx(1, null).refund,
         // The webhook settled the winner with no intent; the merge just gave it the placeholder's.
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           status: "SUCCEEDED",
           paymentId: "pay-1",
           metadata: { seatIntent: intent },
@@ -99,7 +107,7 @@ describe("retireSupersededPlaceholderTx", () => {
             disputes: [],
           },
         }),
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
     };
 

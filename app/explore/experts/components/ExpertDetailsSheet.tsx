@@ -30,11 +30,11 @@ import {
   BuyerPrice,
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import { publicScoreCaption } from "@/lib/reviews-display";
 
 interface ExpertDetailsSheetProps {
-  consultant: IConsultantCardData | null;
+  expert: IExpertCardData | null;
   onClose: () => void;
 }
 
@@ -48,19 +48,19 @@ interface ExpertDetailsSheetProps {
  * with a sticky footer for View Profile / Trial / Book deep-links.
  */
 export default function ExpertDetailsSheet({
-  consultant,
+  expert,
   onClose,
 }: Readonly<ExpertDetailsSheetProps>) {
   const { formatBuyerPriceLabel } = useBuyerPrice();
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
-  const profileHref = consultant ? `/explore/experts/${consultant.id}` : "#";
+  const profileHref = expert ? `/explore/experts/${expert.id}` : "#";
 
   // Copies the absolute profile URL — the drawer is a quick-view, so Share
   // (pass this expert along) earns its slot; Book session only duplicated
   // the card CTA and the profile page.
   const shareProfile = () => {
-    if (!consultant) return;
+    if (!expert) return;
     const url = `${window.location.origin}${profileHref}`;
     navigator.clipboard.writeText(url).then(
       () => {
@@ -77,7 +77,7 @@ export default function ExpertDetailsSheet({
       },
     );
   };
-  const plans = consultant?.mentorshipPlans ?? [];
+  const plans = expert?.mentorshipPlans ?? [];
   const cheapest =
     plans.length > 0
       ? [...plans].sort((a, b) => a.pricePaise - b.pricePaise)[0]
@@ -85,21 +85,21 @@ export default function ExpertDetailsSheet({
   // Cheapest 1:1 session — one headline line so the drawer answers "what does
   // a single session cost" where the Book button lives. Full 1:1 catalog
   // stays on the profile page.
-  const oneOnOne = consultant?.consultationPlans ?? [];
+  const oneOnOne = expert?.consultationPlans ?? [];
   const cheapestOneOnOne =
     oneOnOne.length > 0
       ? [...oneOnOne].sort((a, b) => a.pricePaise - b.pricePaise)[0]
       : null;
-  // Cheapest trial across plans (mirrors ConsultantCard's trialOffer) — first
+  // Cheapest trial across plans (mirrors ExpertCard's trialOffer) — first
   // in array order is not the headline offer when plans are unsorted.
   const trialPlan =
     [...plans]
       .filter((p) => p.trialEnabled)
       .sort((a, b) => a.trialPricePaise - b.trialPricePaise)[0] ?? null;
-  const experiences = consultant?.user.workExperiences ?? [];
+  const experiences = expert?.user.workExperiences ?? [];
   // Recent-review sample (card query takes up to 10 ratings, no text) — an
   // average + distribution, honestly labelled as a sample.
-  const sampledRatings = consultant?.reviews?.map((r) => r.rating) ?? [];
+  const sampledRatings = expert?.reviews?.map((r) => r.rating) ?? [];
   const reviewAvg =
     sampledRatings.length > 0
       ? sampledRatings.reduce((s, r) => s + r, 0) / sampledRatings.length
@@ -109,19 +109,19 @@ export default function ExpertDetailsSheet({
   );
 
   return (
-    <Sheet open={!!consultant} onOpenChange={(open) => !open && onClose()}>
+    <Sheet open={!!expert} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="right"
         className="flex w-full flex-col overflow-hidden p-0 sm:max-w-lg lg:max-w-xl"
       >
-        {consultant && (
+        {expert && (
           <>
             <SheetHeader className="border-b border-border p-6 pb-4 text-left">
               <div className="flex items-start gap-4 pr-8">
                 <div className="relative h-16 w-16 shrink-0">
                   <Image
-                    alt={`Portrait of ${consultant.user.name}`}
-                    src={consultant.user.image || "/placeholder-user.jpg"}
+                    alt={`Portrait of ${expert.user.name}`}
+                    src={expert.user.image || "/placeholder-user.jpg"}
                     fill
                     sizes="64px"
                     className="rounded-2xl object-cover ring-2 ring-muted"
@@ -129,8 +129,8 @@ export default function ExpertDetailsSheet({
                 </div>
                 <div className="min-w-0 flex-1">
                   <SheetTitle className="flex items-center gap-1.5 text-lg">
-                    <span className="truncate">{consultant.user.name}</span>
-                    {consultant.isVerified && (
+                    <span className="truncate">{expert.user.name}</span>
+                    {expert.isVerified && (
                       <BadgeCheck
                         className="h-5 w-5 shrink-0 text-foreground"
                         aria-label="Verified by Familiarise"
@@ -138,24 +138,24 @@ export default function ExpertDetailsSheet({
                     )}
                   </SheetTitle>
                   <SheetDescription className="mt-1 line-clamp-2">
-                    {consultant.headline || consultant.description || "Expert"}
+                    {expert.headline || expert.description || "Expert"}
                   </SheetDescription>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    {consultant.rating !== null && (
+                    {expert.rating !== null && (
                       <span className="inline-flex items-center gap-1 font-semibold text-foreground">
                         <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
-                        {consultant.rating.toFixed(1)}
+                        {expert.rating.toFixed(1)}
                       </span>
                     )}
                     <span className="text-muted-foreground">
                       {publicScoreCaption(
-                        consultant.rating,
-                        consultant.reviewCount ?? 0,
+                        expert.rating,
+                        expert.reviewCount ?? 0,
                       )}
                     </span>
-                    {consultant.organizationBadge && (
+                    {expert.organizationBadge && (
                       <Link
-                        href={`/explore/enterprise/organisations/${consultant.organizationBadge.slug}`}
+                        href={`/explore/enterprise/organisations/${expert.organizationBadge.slug}`}
                         className="min-w-0"
                       >
                         <Badge
@@ -164,7 +164,7 @@ export default function ExpertDetailsSheet({
                         >
                           <Building2 className="mr-0.5 h-3 w-3 shrink-0" />
                           <span className="truncate">
-                            {consultant.organizationBadge.name}
+                            {expert.organizationBadge.name}
                           </span>
                         </Badge>
                       </Link>
@@ -176,31 +176,31 @@ export default function ExpertDetailsSheet({
 
             <div className="min-h-0 flex-1 overflow-y-auto p-6 pt-4">
               <dl className="space-y-3 text-sm">
-                {consultant.experience !== null &&
-                  consultant.experience !== undefined && (
+                {expert.experience !== null &&
+                  expert.experience !== undefined && (
                     <div className="flex items-center gap-2">
                       <Clock className="h-4 w-4 text-muted-foreground/70" />
                       <dt className="text-muted-foreground">Experience:</dt>
                       <dd className="font-medium text-foreground">
-                        {consultant.experience} years
+                        {expert.experience} years
                       </dd>
                     </div>
                   )}
-                {consultant.languages && consultant.languages.length > 0 && (
+                {expert.languages && expert.languages.length > 0 && (
                   <div className="flex items-center gap-2">
                     <Globe className="h-4 w-4 text-muted-foreground/70" />
                     <dt className="text-muted-foreground">Languages:</dt>
                     <dd className="font-medium text-foreground">
-                      {consultant.languages.join(", ")}
+                      {expert.languages.join(", ")}
                     </dd>
                   </div>
                 )}
-                {consultant.headline && (
+                {expert.headline && (
                   <div className="flex items-center gap-2">
                     <Briefcase className="h-4 w-4 text-muted-foreground/70" />
                     <dt className="text-muted-foreground">Headline:</dt>
                     <dd className="font-medium text-foreground">
-                      {consultant.headline}
+                      {expert.headline}
                     </dd>
                   </div>
                 )}
@@ -208,7 +208,7 @@ export default function ExpertDetailsSheet({
                   <CalendarDays className="h-4 w-4 text-muted-foreground/70" />
                   <dt className="text-muted-foreground">Member since:</dt>
                   <dd className="font-medium text-foreground">
-                    {new Date(consultant.createdAt).getFullYear()}
+                    {new Date(expert.createdAt).getFullYear()}
                   </dd>
                 </div>
               </dl>
@@ -221,7 +221,7 @@ export default function ExpertDetailsSheet({
                   <ul className="space-y-2">
                     {experiences.map((exp, i) => (
                       <li
-                        key={`${consultant.id}-drawer-company-${i}`}
+                        key={`${expert.id}-drawer-company-${i}`}
                         className="flex items-center gap-3 rounded-xl border border-border bg-card p-2.5"
                       >
                         <CompanyLogo
@@ -247,19 +247,18 @@ export default function ExpertDetailsSheet({
                 </div>
               )}
 
-              {(consultant.domain?.name ||
-                consultant.subDomains.length > 0) && (
+              {(expert.domain?.name || expert.subDomains.length > 0) && (
                 <div className="mt-4">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Field
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {consultant.domain?.name && (
+                    {expert.domain?.name && (
                       <Badge className="bg-primary px-3 py-1 text-primary-foreground">
-                        {consultant.domain.name}
+                        {expert.domain.name}
                       </Badge>
                     )}
-                    {consultant.subDomains.slice(0, 4).map((sd) => (
+                    {expert.subDomains.slice(0, 4).map((sd) => (
                       <Badge
                         key={sd.id}
                         variant="outline"
@@ -272,13 +271,13 @@ export default function ExpertDetailsSheet({
                 </div>
               )}
 
-              {consultant.tags.length > 0 && (
+              {expert.tags.length > 0 && (
                 <div className="mt-4">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Skills
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    {consultant.tags.slice(0, 8).map((t) => (
+                    {expert.tags.slice(0, 8).map((t) => (
                       <Badge
                         key={t.id}
                         className="bg-muted px-3 py-1 text-muted-foreground"
@@ -335,13 +334,13 @@ export default function ExpertDetailsSheet({
                 </div>
               )}
 
-              {consultant.description && (
+              {expert.description && (
                 <div className="mt-6">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     About
                   </p>
                   <p className="text-sm leading-relaxed text-muted-foreground">
-                    {consultant.description}
+                    {expert.description}
                   </p>
                 </div>
               )}

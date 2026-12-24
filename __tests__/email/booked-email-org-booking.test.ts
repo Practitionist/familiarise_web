@@ -1,33 +1,41 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The booked email of an organisation's booking opens the booking for every party, names the
 // paying organisation to the learner alone, and a subscription bought before any session tells only its expert.
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-const mockRecipients = jest.fn(async (userIds: string[]) =>
-  userIds.map((userId) => ({
-    userId,
-    category: "APPOINTMENTS",
-    email: `${userId}@example.com`,
-    name: userId,
-    zone: "Asia/Kolkata",
-    allowed: true,
-    unsubscribeUrl: null,
-  })),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+const mockRecipients = vi.hoisted(() =>
+  vi.fn(async (userIds: string[]) =>
+    userIds.map((userId) => ({
+      userId,
+      category: "APPOINTMENTS",
+      email: `${userId}@example.com`,
+      name: userId,
+      zone: "Asia/Kolkata",
+      allowed: true,
+      unsubscribeUrl: null,
+    })),
+  ),
 );
-jest.mock("../../lib/email/preferences", () => ({
+vi.mock("../../lib/email/preferences", () => ({
+  EMAIL_PREFERENCE_SELECT: undefined,
   loadEmailRecipients: (userIds: string[]) => mockRecipients(userIds),
 }));
-const renderEmail = jest.fn(async (_element: unknown) => ({
-  html: "<p>hi</p>",
-  text: "hi",
-}));
-jest.mock("../../lib/email/render", () => ({
+const renderEmail = vi.hoisted(() =>
+  vi.fn(async function (_element: unknown) {
+    return {
+      html: "<p>hi</p>",
+      text: "hi",
+    };
+  }),
+);
+vi.mock("../../lib/email/render", () => ({
   renderEmail: (element: unknown) => renderEmail(element),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import {
   prepareBookedEmails,
@@ -65,7 +73,7 @@ const orgConsultation = {
   trial: null,
 } as unknown as AppointmentForEmails;
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("links the host of an organisation's booking to the booking, and tells only the learner who paid", async () => {
   await prepareBookedEmails(
@@ -80,12 +88,12 @@ it("links the host of an organisation's booking to the booking, and tells only t
       /\/dashboard\/go\/auto\/appointments\/appt-org$/,
     );
   }
-  expect(byRole.consultee.paidBy).toBe("Acme Corp");
-  expect(byRole.consultant.paidBy).toBeUndefined();
+  expect(byRole.learner.paidBy).toBe("Acme Corp");
+  expect(byRole.expert.paidBy).toBeUndefined();
 });
 
-it("tells only the expert when a subscription is bought before any session", async () => {
-  const subscription = {
+it("tells only the expert when a mentorship is bought before any session", async () => {
+  const mentorship = {
     ...orgConsultation,
     id: "appt-sub",
     occurrences: [],
@@ -95,12 +103,12 @@ it("tells only the expert when a subscription is bought before any session", asy
 
   await prepareBookedEmails(
     { userId: "buyer", user: { name: "Priya" } },
-    subscription,
+    mentorship,
     "MENTORSHIP",
   );
 
   expect(mockRecipients).toHaveBeenCalledWith(["host"]);
   expect(rendered()).toEqual([
-    expect.objectContaining({ role: "consultant", subscribed: true }),
+    expect.objectContaining({ role: "expert", subscribed: true }),
   ]);
 });

@@ -1,20 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetSession = jest.fn();
-const mockComputeSubscriberHash = jest.fn();
-const mockCaptureException = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockComputeSubscriberHash = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   computeSubscriberHash: (...args: unknown[]) =>
     mockComputeSubscriberHash(...args),
 }));
@@ -24,12 +25,12 @@ import { POST } from "@/app/api/novu/subscriber/route";
 const subscriberHash = "f".repeat(64);
 
 beforeEach(() => {
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   mockGetSession.mockResolvedValue({ user: { id: "user-1" } });
   mockComputeSubscriberHash.mockReturnValue(subscriberHash);
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("POST /api/novu/subscriber", () => {
   it("returns the session user's hash without any provider call", async () => {

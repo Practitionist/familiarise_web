@@ -12,7 +12,7 @@
  * value — would silently rewrite history on a row that has already
  * triggered a real bank transfer + a TDS deduction.
  *
- * Callers that mutate ConsultantEarnings.status or
+ * Callers that mutate ExpertEarnings.status or
  * OrganizationEarnings.status MUST call this guard first.
  */
 

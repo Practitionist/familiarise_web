@@ -1,4 +1,5 @@
 /** Every sidecar function resolves names in public, whatever the caller's search_path holds. */
+import { expect, it } from "vitest";
 import { Client } from "pg";
 import prisma from "../../lib/prisma";
 import { assertDisposableDatabase } from "./guard";

@@ -3,48 +3,63 @@
  * while any step is owed (a dead-lettered Razorpay leg, an unconfirmed file
  * deletion, a Stream revocation), and completes once every step is confirmed.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { seedUser } from "./seed";
 
-jest.mock("../../lib/stream-client", () =>
-  jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock(
+  "../../lib/stream-client",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/erasure-stream-client-stub")
+    >("../fixtures/erasure-stream-client-stub"),
 );
 // Profile files have their own suite; here they only confirm or refuse the delete.
-const mockProfileFiles = {
+const mockProfileFiles = vi.hoisted(() => ({
   failures: [] as string[],
   /** Replaces the answer for one call, as a slow attempt that others overtake. */
   once: null as null | (() => Promise<string[]>),
-};
-jest.mock("../../lib/compliance/erasure/profile-files", () => ({
-  ...jest.requireActual("../fixtures/profile-files-erasure-stub"),
+}));
+vi.mock("../../lib/compliance/erasure/profile-files", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/profile-files-erasure-stub")
+  >("../fixtures/profile-files-erasure-stub")),
   retryProfileFiles: async () => {
     const once = mockProfileFiles.once;
     mockProfileFiles.once = null;
     return once ? once() : mockProfileFiles.failures;
   },
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
 }));
-jest.mock("../../lib/novu/client", () => ({
-  ...jest.requireActual("../../lib/novu/client"),
+vi.mock("../../lib/novu/client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/client")>(
+    "../../lib/novu/client",
+  )),
   isNovuConfigured: () => true,
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay"),
+vi.mock("../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
+    "../../lib/payments/core/razorpay",
+  )),
   deleteRazorpayCustomerTokens: async () => 0,
   eraseRazorpayCustomerPii: async () => undefined,
 }));
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-const mockOperator = { id: "" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockOperator = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({
     session: { user: { id: mockOperator.id } },
   }),
@@ -235,7 +250,7 @@ it("leaves a scrubbed request in progress when a read after the scrub fails, so 
   });
   // The pass's last step fails here, so the route reads what is owed.
   mockProfileFiles.failures = ["profile_files: listing failed"];
-  const read = jest
+  const read = vi
     .spyOn(prisma.vendorErasureOutbox, "findMany")
     .mockRejectedValueOnce(new Error("connection lost"));
 

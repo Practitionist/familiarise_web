@@ -1,35 +1,36 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 
-const mockFindFirst = jest.fn();
-const mockConfirmTrial = jest.fn();
+const mockFindFirst = vi.hoisted(() => vi.fn());
+const mockConfirmTrial = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     rescheduleRequest: { findFirst: (...a: unknown[]) => mockFindFirst(...a) },
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "learner-user", role: "LEARNER" } },
   }),
 }));
-jest.mock("@/lib/booking/reschedule-side", () => ({
-  actsForRescheduleSide: jest.fn(async () => true),
-  isSuspendedLearnerOf: jest.fn(async () => false),
+vi.mock("@/lib/booking/reschedule-side", () => ({
+  actsForRescheduleSide: vi.fn(async () => true),
+  isSuspendedLearnerOf: vi.fn(async () => false),
   RESCHEDULE_SIDE_APPOINTMENT_SELECT: {},
 }));
-jest.mock("@/lib/booking/reschedule-respond", () => ({
-  declineProposal: jest.fn(),
-  acceptProposal: jest.fn(),
+vi.mock("@/lib/booking/reschedule-respond", () => ({
+  declineProposal: vi.fn(),
+  acceptProposal: vi.fn(),
 }));
-jest.mock("@/lib/booking/trial-reschedule", () => ({
+vi.mock("@/lib/booking/trial-reschedule", () => ({
   confirmTrialProposal: (...a: unknown[]) => mockConfirmTrial(...a),
 }));
-jest.mock("@/utils/appointmentlock", () => ({
+vi.mock("@/utils/appointmentlock", () => ({
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
   withAppointmentLock: async (
@@ -37,17 +38,17 @@ jest.mock("@/utils/appointmentlock", () => ({
     run: (lock: unknown) => unknown,
   ) => run({}),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   rescheduleAppointmentLimiter: {},
 }));
-jest.mock("@/lib/enterprise/suspended-member-sessions", () => ({
-  membershipSuspendedResponse: jest.fn(),
+vi.mock("@/lib/enterprise/suspended-member-sessions", () => ({
+  membershipSuspendedResponse: vi.fn(),
 }));
-jest.mock("@/lib/payments/dispute-guard", () => ({
-  hasActiveDisputeForAppointment: jest.fn(async () => false),
+vi.mock("@/lib/payments/dispute-guard", () => ({
+  hasActiveDisputeForAppointment: vi.fn(async () => false),
 }));
 
 import { NextRequest } from "next/server";
@@ -67,7 +68,7 @@ const accept = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindFirst.mockResolvedValue({
     id: "req-1",
     initiatedById: "expert-user",

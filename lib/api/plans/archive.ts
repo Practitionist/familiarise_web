@@ -1,9 +1,9 @@
 /**
  * Shared consultant-facing archive (withdraw) toggle for the four plan
- * families — ConsultationPlan, SubscriptionPlan, WebinarPlan, ClassPlan (#1494).
+ * families — ConsultationPlan, MentorshipPlan, WebinarPlan, ClassPlan.
  *
  * The org-catalog bulk archive (`app/api/organizations/[orgId]/catalog/route.ts`)
- * was the only existing `archivedAt` writer; a sole-owner consultant (a plan
+ * was the only existing `archivedAt` writer; a sole-owner expert (a plan
  * with `organizationId: null`) had no path to stop selling an offering. This
  * helper is the one place the archive/restore semantics live so the four
  * per-plan PATCH routes cannot drift from each other.
@@ -65,7 +65,7 @@ export async function parsePlanArchiveBody(
  * `organizationId` is governed by the org catalog
  * (`app/api/organizations/[orgId]/catalog/route.ts`), which checks org
  * membership and role through `requireOrgAccess` and scopes its write by
- * `organizationId`; letting the owning consultant through here would withdraw
+ * `organizationId`; letting the owning expert through here would withdraw
  * an org-governed offering with no org authorization at all.
  */
 export const PLAN_ORG_GOVERNED_RESPONSE = {

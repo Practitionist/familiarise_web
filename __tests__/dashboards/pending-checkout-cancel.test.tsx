@@ -3,13 +3,14 @@
  * is live, so the page says so and never navigates away as if it cancelled.
  */
 
+import { expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const push = jest.fn();
-const refresh = jest.fn();
-jest.mock("next/navigation", () => ({
+const push = vi.hoisted(() => vi.fn());
+const refresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh }),
 }));
 
@@ -39,11 +40,13 @@ const pending: PendingCheckout = {
 
 it("keeps the buyer on the page and says the payment went through on ALREADY_PAID", async () => {
   Object.assign(globalThis, {
-    fetch: jest.fn(async () => ({
-      ok: false,
-      status: 409,
-      json: async () => ({ error: "already paid", code: "ALREADY_PAID" }),
-    })),
+    fetch: vi.fn(async function () {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ error: "already paid", code: "ALREADY_PAID" }),
+      };
+    }),
   });
   const host = document.createElement("div");
   document.body.appendChild(host);

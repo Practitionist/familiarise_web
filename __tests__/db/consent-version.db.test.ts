@@ -2,6 +2,7 @@
  * Consent is checked by purpose: a grant stamped with an older notice version
  * still counts after TERMS_VERSION is bumped.
  */
+import { expect, it } from "vitest";
 import prisma from "../../lib/prisma";
 import { buildConsentArtifact, checkConsent } from "../../lib/compliance/dpdp";
 import { TERMS_VERSION } from "../../lib/compliance/purpose-codes";

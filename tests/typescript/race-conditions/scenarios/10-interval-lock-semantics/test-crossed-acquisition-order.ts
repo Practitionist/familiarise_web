@@ -9,8 +9,8 @@
  * releases, the loser can acquire.
  *
  * Atoms are acquired in ascending order (#1169), which is a total order over
- * one consultant's day, so no cycle can form: 10:30 is always taken before
- * 11:00, by everyone. The four rounds run on four separate consultants so the
+ * one expert's day, so no cycle can form: 10:30 is always taken before
+ * 11:00, by everyone. The four rounds run on four separate experts so the
  * suite pays one retry-backoff window (~7s) rather than four.
  */
 
@@ -29,7 +29,7 @@ import {
   utcInterval,
   type TestInterval,
 } from "../../utilities/interval-helpers.js";
-import { generateConsultantId } from "../../utilities/fixtures.js";
+import { generateExpertId } from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 const ROUNDS = 4;
@@ -47,7 +47,7 @@ interface RoundOutcome {
 }
 
 async function runRound(round: number): Promise<RoundOutcome> {
-  const consultantId = generateConsultantId(round);
+  const expertId = generateExpertId(round);
   const early = utcInterval("10:00", "11:30");
   const late = utcInterval("10:30", "12:00");
 
@@ -58,14 +58,14 @@ async function runRound(round: number): Promise<RoundOutcome> {
   const startEarly = () =>
     attemptIntervalLock({
       userId: `round-${round}-early`,
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: early,
       barrier,
     });
   const startLate = () =>
     attemptIntervalLock({
       userId: `round-${round}-late`,
-      expertProfileId: consultantId,
+      expertProfileId: expertId,
       interval: late,
       barrier,
     });
@@ -95,7 +95,7 @@ async function runRound(round: number): Promise<RoundOutcome> {
   const reacquire = loserInterval
     ? await attemptIntervalLock({
         userId: `round-${round}-loser-retry`,
-        expertProfileId: consultantId,
+        expertProfileId: expertId,
         interval: loserInterval,
       })
     : assertionResult(
@@ -122,7 +122,7 @@ async function runTest() {
     category: "10-interval-lock-semantics",
     concurrentUsers: ROUNDS * 2,
     slotTime: early.start.toISOString(),
-    consultantId: "test-consultant-001..004",
+    expertId: "test-consultant-001..004",
     // Per round: 1 winner + 1 loser-retry + 1 assertion; plus 1 global ceiling.
     expectedSuccesses: ROUNDS * 3 + 1,
     expectedConflicts: ROUNDS,
@@ -135,7 +135,7 @@ async function runTest() {
     "Interval A": early.label,
     "Interval B": late.label,
     "Shared Atoms": sharedAtoms(early, late).join(", "),
-    Consultants: "one per round (rounds run in parallel)",
+    Experts: "one per round (rounds run in parallel)",
     "Expected Outcome": `${ROUNDS} winners, ${ROUNDS} conflicts, every loser retry succeeds`,
   });
 

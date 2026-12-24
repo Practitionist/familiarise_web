@@ -23,7 +23,7 @@ import { personalPlanOf } from "./personal-plans";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
- * consultant cover and intro video, certificate files, verification documents, blog submissions,
+ * expert cover and intro video, certificate files, verification documents, blog submissions,
  * the covers of their own plans and products, the materials of plans that leave
  * with the user and the files of their 1:1 bookings, with any staged upload for
  * the same folders. Every key carries its
@@ -60,7 +60,7 @@ export type ErasedProfileFiles = Record<FileBucket, string[]>;
 
 const PLAN_TYPES: readonly PlanType[] = [
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
 ];
@@ -86,13 +86,13 @@ async function departingPlanIds(
 ): Promise<Record<PlanType, string[]>> {
   const personal = personalPlanOf(userId);
   const select = { id: true } as const;
-  const [consultation, subscription, webinar, klass] = await Promise.all([
+  const [consultation, mentorship, webinar, klass] = await Promise.all([
     db.consultationPlan.findMany({
       where: { ...personal, ...NO_LEARNER_ENTITLED.consultation },
       select,
     }),
     db.mentorshipPlan.findMany({
-      where: { ...personal, ...NO_LEARNER_ENTITLED.subscription },
+      where: { ...personal, ...NO_LEARNER_ENTITLED.mentorship },
       select,
     }),
     db.webinarPlan.findMany({
@@ -115,7 +115,7 @@ async function departingPlanIds(
   const ids = (rows: { id: string }[]) => rows.map((r) => r.id);
   return {
     consultation: ids(consultation),
-    subscription: ids(subscription),
+    mentorship: ids(mentorship),
     webinar: ids(webinar),
     class: ids(klass),
   };
@@ -128,7 +128,7 @@ function departingMaterialsWhere(
     organizationId: null,
     OR: [
       { consultationPlanId: { in: plans.consultation } },
-      { mentorshipPlanId: { in: plans.subscription } },
+      { mentorshipPlanId: { in: plans.mentorship } },
       { webinarPlanId: { in: plans.webinar } },
       { classPlanId: { in: plans.class } },
     ],
@@ -298,9 +298,7 @@ async function sessionDocumentFolders(
   const hosted = expertProfileId ? await booked(asExpert) : [];
   return [
     ...learned.map(({ id }) => `appointments/${id}`),
-    ...hosted.map(
-      ({ id }) => `appointments/${id}/consultant-${expertProfileId}`,
-    ),
+    ...hosted.map(({ id }) => `appointments/${id}/expert-${expertProfileId}`),
   ];
 }
 
@@ -332,7 +330,7 @@ async function takeDownCovers(db: Db, userId: string): Promise<string[]> {
     ...folders("webinar-plans", webinars),
     ...folders("class-plans", classes),
     ...folders("consultation-plans", consultations),
-    ...folders("subscription-plans", mentorships),
+    ...folders("mentorship-plans", mentorships),
     ...folders("digital-products", products),
   ];
 }

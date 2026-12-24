@@ -1,4 +1,5 @@
 /** A replayed ledger key with different lines rolls back the status move beside it; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import {

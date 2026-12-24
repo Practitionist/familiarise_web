@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,22 +8,23 @@
  * recipients, staged in the create transaction under stable per-page keys.
  */
 
-const mockFindMany = jest.fn();
-const mockCreate = jest.fn();
-const mockCreateManyAndReturn = jest.fn();
-const mockFlush = jest.fn();
-const mockTransaction = jest.fn();
-const mockGetSession = jest.fn();
-const tx = {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockCreateManyAndReturn = vi.hoisted(() => vi.fn());
+const mockFlush = vi.hoisted(() => vi.fn());
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
+const tx = vi.hoisted(() => ({
   user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
   announcement: { create: (...args: unknown[]) => mockCreate(...args) },
   notificationOutbox: {
     createManyAndReturn: (...args: unknown[]) =>
       mockCreateManyAndReturn(...args),
   },
-};
+}));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (t: typeof tx) => Promise<unknown>, opts: unknown) => {
@@ -33,17 +34,17 @@ jest.mock("@/lib/prisma", () => ({
     user: { findMany: (...args: unknown[]) => mockFindMany(...args) },
   },
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
   unstable_cache: (fn: unknown) => fn,
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) => mockFlush(...args),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/announcements/route";
@@ -72,14 +73,16 @@ function createRequest(body: Record<string, unknown>) {
 }
 
 function stagedRows(): OutboxRow[] {
-  return mockCreateManyAndReturn.mock.calls.flatMap(
-    ([args]: [{ data: OutboxRow[] }]) => args.data,
-  );
+  return (
+    mockCreateManyAndReturn.mock.calls as [{ data: OutboxRow[] }][]
+  ).flatMap(([args]) => args.data);
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  mockCreate.mockImplementation(async ({ data }) => ({ id: "ann1", ...data }));
+  vi.clearAllMocks();
+  mockCreate.mockImplementation(async function ({ data }) {
+    return { id: "ann1", ...data };
+  });
   mockCreateManyAndReturn.mockImplementation(
     async ({ data }: { data: OutboxRow[] }) =>
       data.map((row, i) => ({ id: `row${i}`, ...row })),

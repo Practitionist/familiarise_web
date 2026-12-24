@@ -3,6 +3,7 @@
  * centred muted row with no actions, support posts carry a badge keyed on the
  * author id, and neither offers edit/delete/report.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
@@ -13,23 +14,23 @@ import {
 
 let currentMessage: Record<string, unknown>;
 
-jest.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/abc/messages",
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/learner/abc/messages",
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   Attachment: () => null,
   useChatContext: () => ({
     client: { userID: "me" },
-    channel: { cid: "messaging:dm-me-them" },
+    channel: { cid: "messaging:dm-me-them", getConfig: () => undefined },
   }),
   useMessageContext: () => ({ message: currentMessage }),
-  useMessageComposerController: () => ({ setQuotedMessage: jest.fn() }),
+  useMessageComposerController: () => ({ setQuotedMessage: vi.fn() }),
 }));
 
 import { CustomMessage } from "@/components/chat/CustomMessage";

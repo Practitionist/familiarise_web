@@ -42,7 +42,7 @@ export type LibraryHolder =
       buyerId: string | null;
       /** The learner side whose attended sessions are listed. */
       learner: {
-        consulteeId: string;
+        learnerId: string;
         /** The session user, who reads as the profile's owner. */
         readerId: string;
         /** An inspecting operator's list is read by the route, not seeded. */
@@ -144,7 +144,7 @@ async function LibraryPanel({
   const [seed, zone] = await Promise.all([
     seedLibraryPage({
       name: `${tab}:learner`,
-      queryKey: libraryKeys.personal(tab, "consultee", learner.consulteeId),
+      queryKey: libraryKeys.personal(tab, "learner", learner.learnerId),
       searchParams,
       skip: learner.skipSeed,
       read: () =>
@@ -161,8 +161,8 @@ async function LibraryPanel({
       <HydrationBoundary state={seed}>
         <PersonalLibrary
           key={tab}
-          tree="consultee"
-          profileId={learner.consulteeId}
+          tree="learner"
+          profileId={learner.learnerId}
           artifact={tab}
         />
       </HydrationBoundary>
@@ -186,7 +186,7 @@ export function LibraryPage({
   searchParams,
 }: Readonly<{
   title: string;
-  /** The Library route, e.g. `/dashboard/consultee/<id>/library`. */
+  /** The Library route, e.g. `/dashboard/learner/<id>/library`. */
   basePath: string;
   tabs: readonly [LibraryTab, ...LibraryTab[]];
   owner: LibraryHolder;

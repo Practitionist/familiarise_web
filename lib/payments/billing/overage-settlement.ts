@@ -56,7 +56,7 @@ export interface RecordOverageInput {
   organizationId: string | null;
   paymentGateway: PaymentGateway;
   /**
-   * True when metering a lazily allocated subscription session after
+   * True when metering a lazily allocated mentorship session after
    * initial signup, where the parent orgPayment may already be invoiced or
    * have exhausted its un-carved INVOICE_ACCRUAL balance.
    */
@@ -828,7 +828,7 @@ async function recordOrgOverageCharge(
     });
   }
   // Upsert/increment OVERAGE_INVOICE_ACCRUAL when multiple overage
-  // sessions are lazily allocated on the same uninvoiced subscription payment.
+  // sessions are lazily allocated on the same uninvoiced mentorship payment.
   const existingOverageLeg = await tx.paymentLeg.findUnique({
     where: {
       paymentId_source: {

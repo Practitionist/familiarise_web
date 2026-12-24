@@ -88,16 +88,16 @@ export const ORG_ADMIN_COOKIES = optional("ORG_ADMIN_COOKIES", "")
  * the same run. Without these the respond leg is skipped rather than sent to a
  * credential the route will refuse.
  */
-export const CONSULTANT_COOKIES = optional("CONSULTANT_COOKIES", "")
+export const EXPERT_COOKIES = optional("EXPERT_COOKIES", "")
   .split("|")
   .map((entry) => entry.trim())
   .filter(Boolean);
 
-/** consultantProfile ids the browse + checkout mix spreads across. */
-export const CONSULTANT_IDS = list("CONSULTANT_IDS");
+/** expertProfile ids the browse + checkout mix spreads across. */
+export const EXPERT_IDS = list("EXPERT_IDS");
 
 /**
- * ConsultationPlan ids, positionally paired with CONSULTANT_IDS. Checkout takes
+ * ConsultationPlan ids, positionally paired with EXPERT_IDS. Checkout takes
  * a planId and derives the consultant from it, so index i of one list must
  * belong to index i of the other.
  */
@@ -118,7 +118,7 @@ export const CLASS_SESSIONS_SHOWN = list("CLASS_SESSIONS_SHOWN").map(Number);
  */
 export const HOT_SLOT_STARTS_AT = optional("HOT_SLOT_STARTS_AT", "");
 export const HOT_SLOT_ENDS_AT = optional("HOT_SLOT_ENDS_AT", "");
-export const HOT_CONSULTANT_ID = optional("HOT_CONSULTANT_ID", "");
+export const HOT_EXPERT_ID = optional("HOT_EXPERT_ID", "");
 export const HOT_PLAN_ID = optional("HOT_PLAN_ID", "");
 
 /**
@@ -180,8 +180,8 @@ export const ORG_ADMIN_RACERS = int("ORG_ADMIN_RACERS", 10);
  */
 export const VERIFY_COOKIE = optional("VERIFY_COOKIE", "");
 
-/** consultantProfile ids the integrity check sweeps for double-booked minutes. */
-export const CONSULTANT_PROFILE_IDS = list("CONSULTANT_PROFILE_IDS");
+/** expertProfile ids the integrity check sweeps for double-booked minutes. */
+export const EXPERT_PROFILE_IDS = list("EXPERT_PROFILE_IDS");
 
 /**
  * The event's effective seat count — `Webinar.maxParticipants` when the
@@ -229,7 +229,7 @@ export const EVENT_EXCLUDE_USER_IDS = list("EVENT_EXCLUDE_USER_IDS");
  * SUCCEEDED and that route answers 409 for it forever. Leaving it unset is
  * safe — the abandoned-payment sweep expires those holds after thirty minutes.
  */
-export const CONSULTEE_PROFILE_IDS = list("CONSULTEE_PROFILE_IDS");
+export const LEARNER_PROFILE_IDS = list("LEARNER_PROFILE_IDS");
 
 /** Ceiling on cancels per credential, so cleanup cannot run forever. */
 export const CLEANUP_MAX_PER_USER = int("CLEANUP_MAX_PER_USER", 40);

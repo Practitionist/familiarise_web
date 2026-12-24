@@ -1,4 +1,4 @@
-// REQUESTED mode: confirms the consultee's stored times under the same lock
+// REQUESTED mode: confirms the learner's stored times under the same lock
 // envelope as AUTO and MANUAL.
 
 import prisma from "@/lib/prisma";
@@ -14,9 +14,9 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  lockConsulteeBooking,
-  renewConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  renewLearnerBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   type SlotBatchGrant,
   type ApprovalLock,
@@ -40,9 +40,8 @@ import {
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
 import {
-  getConsulteeUserId,
-  getEventRelationField,
-  getConsultantProfileId,
+  getLearnerUserId,
+  getExpertProfileId,
 } from "@/lib/booking/allocation/identity";
 import {
   updateEventStatus,
@@ -72,21 +71,21 @@ import {
 } from "@/lib/booking/allocation/budget";
 
 /**
- * REQUESTED SLOTS: Use pre-selected slots from consultee
+ * REQUESTED SLOTS: Use pre-selected slots from learner
  *
  * WORKFLOW:
- * 1. Consultee submits consultation/subscription request with preferred time slots
+ * 1. Learner submits consultation/subscription request with preferred time slots
  * 2. System creates tentative appointments with those slots
- * 3. Consultant reviews and clicks "Use Requested Slots"
+ * 3. Expert reviews and clicks "Use Requested Slots"
  * 4. This method validates and approves those pre-created appointments
  *
  * CRITICAL VERIFICATION:
- * We must verify appointments were actually created by the consultee.
- * Without this check, a consultant could approve a request that has
+ * We must verify appointments were actually created by the learner.
+ * Without this check, an expert could approve a request that has
  * no appointments, resulting in an APPROVED status with no bookings.
  *
  * POSSIBLE FAILURE SCENARIOS:
- * - Consultee abandoned request before creating appointments
+ * - Learner abandoned request before creating appointments
  * - Appointments were deleted by another process
  * - Database transaction failed partially
  * - Frontend didn't submit appointments correctly
@@ -121,8 +120,8 @@ export async function useRequestedSlots(
   // This path used to enter the transaction with no Redis lock at all, so an
   // approval could run concurrently with an auto/manual allocation of the same
   // event and rely entirely on the GiST exclusion constraint to notice.
-  const consultantProfileId = await getConsultantProfileId(eventType, eventId);
-  if (!consultantProfileId) {
+  const expertProfileId = await getExpertProfileId(eventType, eventId);
+  if (!expertProfileId) {
     // Same shape the auto/manual paths report, so a missing event reads the
     // same however it was reached.
     throw new AllocationNotFoundError(`${eventType} not found`);
@@ -130,22 +129,22 @@ export async function useRequestedSlots(
   // One deadline for this run: every lock wait, the search and the write end by it.
   const deadline = allocationDeadline(txOptions.deadline);
   const lock = await lockAutoAllocate(
-    consultantProfileId,
+    expertProfileId,
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
 
-  // Serialize on the consultee too: the GiST overlap guard is consultant-keyed,
+  // Serialize on the learner too: the GiST overlap guard is consultant-keyed,
   // so it cannot see a cross-consultant double-booking. The key is held from
   // the batch to the commit, and the in-transaction recheck reads the
-  // consultee's calendar under it, so two allocations for one consultee under
-  // different consultants never both commit; the reads and validation before
-  // it do not hold the buyer's own checkout up. Order: consultant → consultee → batch.
-  let consulteeLock: ApprovalLock | null = null;
+  // learner's calendar under it, so two allocations for one learner under
+  // different experts never both commit; the reads and validation before
+  // it do not hold the buyer's own checkout up. Order: expert → learner → batch.
+  let learnerLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
 
   try {
-    const consulteeLockUserId = await getConsulteeUserId(eventType, eventId);
+    const learnerLockUserId = await getLearnerUserId(eventType, eventId);
 
     // #837 TOCTOU — same re-check the auto/manual paths do: the pre-lock
     // replay check can miss a concurrent first submit that stamped its key
@@ -168,14 +167,8 @@ export async function useRequestedSlots(
       throw new AllocationNotFoundError(`${eventType} not found`);
     }
 
-    const {
-      consultant,
-      config,
-      requestedSlots,
-      consulteeUserId,
-      planId,
-      settled,
-    } = eventData;
+    const { expert, config, requestedSlots, learnerUserId, planId, settled } =
+      eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
     const leadTimeMs = leadMsFor("allocate", { settled });
 
@@ -185,7 +178,7 @@ export async function useRequestedSlots(
 
     // CRITICAL FIX: Verify appointments actually exist before approving
     // This prevents approving requests with no actual bookings
-    const relationField = getEventRelationField(eventType);
+    const relationField = eventType;
     const existingAppointments: AppointmentWithSlots[] =
       await prisma.appointment.findMany({
         where: {
@@ -211,7 +204,7 @@ export async function useRequestedSlots(
     // reschedule route only flips isTentative/completionStatus, it never
     // writes a new one. fetchEventData derives requestedSlots from those
     // same rows, so "use the requested times" here would silently re-confirm
-    // exactly the times the consultee asked to move. Refuse; the consultant
+    // exactly the times the learner asked to move. Refuse; the expert
     // must allocate (auto or manual) instead.
     const rescheduledSlots = existingAppointments.flatMap((appointment) =>
       appointment.occurrences.filter(isReleasedForReschedule),
@@ -232,7 +225,7 @@ export async function useRequestedSlots(
     // (#1071). 76 of 87 production consultations are a single 60-minute
     // row, so a one-hour booking offered two atoms and answered "1", and
     // approving it was impossible: the message read "Found 1 slots but 2
-    // requested" and the consultant had no action that could fix it.
+    // requested" and the expert had no action that could fix it.
     //
     // Both sides are atom COVERAGE now: `fetchEventData` expands each
     // stored row into the atom starts it covers, so normalising only the
@@ -262,16 +255,16 @@ export async function useRequestedSlots(
       eventType,
       eventId,
       requestedSlots,
-      consultant,
+      expert,
       config,
       existingAppointmentIds,
       {
-        consulteeUserId,
+        learnerUserId,
         // Requested times are held times: checked against published hours
         // when requested, and kept for every approver.
         heldSlotStarts: requestedSlots,
-        // Co-host arm: the consultant's own ACCEPTED seats occupy too.
-        expertProfileId: consultantProfileId,
+        // Co-host arm: the expert's own ACCEPTED seats occupy too.
+        expertProfileId,
         leadTimeMs,
       },
     );
@@ -290,19 +283,19 @@ export async function useRequestedSlots(
       )
       .sort((a, b) => a.localeCompare(b));
 
-    if (consulteeLockUserId) {
-      consulteeLock = await lockConsulteeBooking(
-        consulteeLockUserId,
+    if (learnerLockUserId) {
+      learnerLock = await lockLearnerBooking(
+        learnerLockUserId,
         ALLOCATION_GRANT_TTL_MS,
         allocatorLockWait(deadline),
       );
     }
-    // Lock order: consultant → consultee → slot batch over every busy profile.
+    // Lock order: expert → learner → slot batch over every busy profile.
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
-      expertProfileId: consultantProfileId,
-      consulteeUserId,
+      expertProfileId,
+      learnerUserId,
     });
     slotGrant = await lockPickedSlots(requestedSlots, batchProfiles);
 
@@ -312,7 +305,7 @@ export async function useRequestedSlots(
           tx,
           requestedSlots,
           batchProfiles,
-          consulteeUserId,
+          learnerUserId,
         );
         // Multi-tab guard: another tab already confirmed slots for this
         // event → typed 409 instead of re-approving over it. Advisory-locked
@@ -407,17 +400,17 @@ export async function useRequestedSlots(
           tx,
         ).revalidateConflicts(
           requestedSlots,
-          consultant.userId,
+          expert.userId,
           existingAppointmentIds,
-          consulteeUserId,
+          learnerUserId,
           undefined,
-          consultantProfileId,
+          expertProfileId,
         );
         if (!recheck.isValid) {
           throw slotTakenRefusal(recheck.errors);
         }
 
-        // AE-2 (#784) — confirming the consultee's stored times is a time
+        // AE-2 (#784) — confirming the learner's stored times is a time
         // commit like any other, so the co-host guard applies here too. This
         // path has no createAppointments; the isTentative flip below is the
         // write it protects.
@@ -485,7 +478,7 @@ export async function useRequestedSlots(
           });
         }
         await txOptions.inTx?.(tx, {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           freedWindows: [],
           placed: [],
         });
@@ -510,14 +503,14 @@ export async function useRequestedSlots(
         budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
+          await renewLearnerBooking(learnerLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },
     );
   } finally {
     if (slotGrant) await unlockSlotInterval(slotGrant);
-    if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) await unlockLearnerBooking(learnerLock);
     await unlockAutoAllocate(lock);
   }
 }

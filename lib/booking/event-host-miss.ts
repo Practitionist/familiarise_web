@@ -130,7 +130,7 @@ export async function applyEventHostMissTx(
   }
   await recordExpertStrike(tx, {
     expertProfileId: event.expertProfileId,
-    cause: "CONSULTANT_NO_SHOW",
+    cause: "EXPERT_NO_SHOW",
     appointmentId: occ.appointmentId,
     occurrenceIds: [occ.id],
     organizationId,

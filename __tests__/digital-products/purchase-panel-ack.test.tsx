@@ -2,38 +2,43 @@
  * A paid product's Buy button waits for the refund-window acknowledgement and
  * sends it in the body the purchase route parses; a free claim asks nothing.
  */
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { purchaseDigitalProductSchema } from "@/schemas/digital-products";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "buyer_1" } } }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/app/checkout/plans/utils", () => ({
+vi.mock("@/app/checkout/plans/utils", () => ({
   // The payment window never opens here; the request body is what is pinned.
   loadScript: async () => false,
-  reportPaymentsError: jest.fn(),
+  reportPaymentsError: vi.fn(),
 }));
-const mockFetch = jest.fn(async (_url: string, _init?: RequestInit) => ({
-  ok: true,
-  status: 201,
-  json: async () => ({
-    data: {
-      purchaseId: "dpp_1",
-      orderId: "order_1",
-      amount: 59_000,
-      currency: "INR",
-    },
+const mockFetch = vi.hoisted(() =>
+  vi.fn(async function (_url: string, _init?: RequestInit) {
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({
+        data: {
+          purchaseId: "dpp_1",
+          orderId: "order_1",
+          amount: 59_000,
+          currency: "INR",
+        },
+      }),
+    };
   }),
-}));
-jest.mock("@/lib/auth/identity-header", () => ({
+);
+vi.mock("@/lib/auth/identity-header", () => ({
   fetchWithIdentity: (url: string, init?: RequestInit) => mockFetch(url, init),
 }));
 
