@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { timePageReads } from "@/lib/observability/page-timing";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getClassPlanDetail } from "@/lib/data/plan-details";
 
@@ -14,9 +13,8 @@ export default async function ClassPlanLayout({
   params: Promise<{ classPlanId: string }>;
 }>) {
   const { classPlanId } = await params;
-  const plan = await timePageReads(() => getClassPlanDetail(classPlanId));
-  if (!plan || !(await timePageReads(() => canViewPlanDetail(plan))))
-    notFound();
+  const plan = await getClassPlanDetail(classPlanId);
+  if (!plan || !(await canViewPlanDetail(plan))) notFound();
 
   return children;
 }

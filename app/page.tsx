@@ -1,3 +1,4 @@
+import { PageTiming } from "@/components/PageTiming";
 import { Suspense } from "react";
 
 import { HeroSection } from "@/components/home/HeroSection";
@@ -19,7 +20,6 @@ import {
   getHomeStats,
 } from "@/lib/data/home";
 import { buildExpertHeroStats } from "@/lib/data/public-stats";
-import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import {
   BenefitsSkeleton,
@@ -63,12 +63,12 @@ export const revalidate = 3600;
 // cached copy — i.e. straight after a revalidatePath purge from a write site.
 // (FAMILIARISE_WEB-A)
 async function BenefitsLoader() {
-  const images = await timePageReads(() => withBuildTimeRetry(getHomeImages));
+  const images = await withBuildTimeRetry(getHomeImages);
   return <BenefitsSection images={images} />;
 }
 
 async function FeaturedExpertsLoader() {
-  const experts = await timePageReads(() => withBuildTimeRetry(getHomeExperts));
+  const experts = await withBuildTimeRetry(getHomeExperts);
   // Hide the section rather than render an empty marquee under its headers when
   // there's nothing to show — whether a transient timeout degraded it or the
   // platform genuinely has no featured experts yet. (#934 review.)
@@ -77,7 +77,7 @@ async function FeaturedExpertsLoader() {
 }
 
 async function ReviewsLoader() {
-  const reviews = await timePageReads(() => withBuildTimeRetry(getHomeReviews));
+  const reviews = await withBuildTimeRetry(getHomeReviews);
   if (reviews.length === 0) return null;
   return <TestimonialsSection reviews={reviews} isLoading={false} />;
 }
@@ -90,7 +90,7 @@ async function ReviewsLoader() {
 // Suspense boundaries below; this one small read is not worth a skeleton in the
 // LCP element.
 export default async function Home() {
-  const stats = await timePageReads(() => withBuildTimeRetry(getHomeStats));
+  const stats = await withBuildTimeRetry(getHomeStats);
 
   return (
     <main className="flex-1 w-full overflow-hidden">

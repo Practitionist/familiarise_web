@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
-import { timePageReads } from "@/lib/observability/page-timing";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { getMentorshipPlanDetail } from "@/lib/data/plan-details";
 
@@ -14,11 +13,8 @@ export default async function MentorshipPlanLayout({
   params: Promise<{ mentorshipPlanId: string }>;
 }>) {
   const { mentorshipPlanId } = await params;
-  const plan = await timePageReads(() =>
-    getMentorshipPlanDetail(mentorshipPlanId),
-  );
-  if (!plan || !(await timePageReads(() => canViewPlanDetail(plan))))
-    notFound();
+  const plan = await getMentorshipPlanDetail(mentorshipPlanId);
+  if (!plan || !(await canViewPlanDetail(plan))) notFound();
 
   return children;
 }

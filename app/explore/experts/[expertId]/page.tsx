@@ -1,5 +1,5 @@
-import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
 import type { Metadata } from "next";
+import { PageTiming } from "@/components/PageTiming";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import {
@@ -52,9 +52,7 @@ export async function generateMetadata({
   params,
 }: Readonly<{ params: Params }>): Promise<Metadata> {
   const { expertId } = await params;
-  const expert = await timePageReads(() => getExpertDetail(expertId)).catch(
-    () => null,
-  );
+  const expert = await getExpertDetail(expertId).catch(() => null);
   if (!expert?.user) return { robots: { index: false } };
   return expertProfileMetadata(expert);
 }
@@ -74,15 +72,12 @@ export default async function ExpertProfile({
   // [], so a parameter being rendered for the first time has NO cached copy to
   // fall back on and its visitor gets the error boundary. Only a *revalidation*
   // of an already-cached profile keeps serving the last good copy.
-  const [expert, reviews, reviewSummary, digitalProducts] = await timePageReads(
-    () =>
-      runBounded([
-        () => getExpertDetail(expertId),
-        () => getExpertReviews(expertId),
-        () => getExpertReviewSummary(expertId),
-        () => getExpertDigitalProducts(expertId),
-      ] as const),
-  );
+  const [expert, reviews, reviewSummary, digitalProducts] = await runBounded([
+    () => getExpertDetail(expertId),
+    () => getExpertReviews(expertId),
+    () => getExpertReviewSummary(expertId),
+    () => getExpertDigitalProducts(expertId),
+  ] as const);
 
   if (!expert || !expert.user) {
     notFound();

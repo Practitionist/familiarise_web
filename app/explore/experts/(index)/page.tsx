@@ -11,7 +11,7 @@ import {
   getDefaultExpertsPage,
 } from "@/lib/data/explore-experts";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
-import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
+import { PageTiming } from "@/components/PageTiming";
 import {
   buildExpertHeroStats,
   type ExpertStatKey,
@@ -58,8 +58,8 @@ function HeroSection({
   return (
     <section className="relative pt-32 pb-20 bg-zinc-950 overflow-hidden">
       <div className="absolute inset-0">
-        <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-zinc-800/30 rounded-full blur-[120px] animate-blob" />
-        <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-zinc-700/20 rounded-full blur-[100px] animate-blob animation-delay-2000" />
+        <div className="absolute top-1/4 left-1/4 w-[600px] h-[600px] bg-[radial-gradient(circle,rgba(39,39,42,0.45)_0%,transparent_70%)]" />
+        <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-[radial-gradient(circle,rgba(63,63,70,0.35)_0%,transparent_70%)]" />
       </div>
       <div className="absolute inset-0 grid-pattern opacity-20" />
 
@@ -117,17 +117,15 @@ export default async function ExploreExperts() {
   // so that empty page would be cached and served to everyone until the window
   // expired; retry once and otherwise throw, which caches nothing (#1119).
   const [metadata, featuredExperts, trendingExperts, newestExperts, firstPage] =
-    await timePageReads(() =>
-      Promise.all([
-        withBuildTimeRetry(getExpertsMetadata),
-        withBuildTimeRetry(() => getCuratedExperts("rating", 5)),
-        withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
-        withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
-        withBuildTimeRetry(() =>
-          getDefaultExpertsPage(DEFAULT_EXPERT_FILTERS.sort, EXPERTS_PER_PAGE),
-        ),
-      ]),
-    );
+    await Promise.all([
+      withBuildTimeRetry(getExpertsMetadata),
+      withBuildTimeRetry(() => getCuratedExperts("rating", 5)),
+      withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
+      withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
+      withBuildTimeRetry(() =>
+        getDefaultExpertsPage(DEFAULT_EXPERT_FILTERS.sort, EXPERTS_PER_PAGE),
+      ),
+    ]);
 
   return (
     <main className="min-h-screen bg-background">

@@ -4,27 +4,11 @@ This document describes how the dashboard readers under `lib/data/` load related
 
 ## Why statement count dominates
 
-Every Netlify function instance holds exactly one Postgres connection, because `PG_POOL_MAX=1` is a deploy invariant (`lib/prisma.ts`). Concurrent Prisma calls therefore queue behind each other, and `Promise.all` over independent reads does not overlap them. The functions run in the `sin` region and the database runs in `ap-south-1`, so each statement costs about 95 ms of wall time on a deploy preview, while Postgres itself usually executes it in under 6 ms. Measured locally against the same database, a statement costs about 40 ms.
+Every Netlify function instance holds exactly one Postgres connection, because `PG_POOL_MAX=1` is a deploy invariant (`lib/prisma.ts`). Concurrent Prisma calls therefore queue behind each other, and `Promise.all` over independent reads does not overlap them. The functions run in the `sin` region and the database runs in `ap-south-1`, so each statement costs at least one round trip of about 63 ms, while Postgres itself usually executes it in under 6 ms. An earlier measurement through the app's Prisma client on a deploy preview gave about 95 ms per statement, which is the figure the estimates below use. Measured locally against the same database, a statement costs about 40 ms.
 
-The consequence is that a request's database time is roughly the number of statements multiplied by the round-trip cost. Row counts and column widths barely register until a payload grows past a few hundred kilobytes. A reader that touches twenty relation nodes costs about two seconds on Netlify even when every table holds ten rows.
+The consequence is that a request's database time is roughly the number of statements multiplied by the round-trip cost. Row counts and column widths matter much less. A reader that touches twenty relation nodes costs about two seconds on Netlify even when every table holds ten rows.
 
-## Reading a page's own timing
-
-The landing page, `/explore/experts`, `/explore/programs`, the expert profile and the plan detail pages carry `<meta name="server-timing">` in their HTML, and the class, webinar and expert lists and the availability grid send an `x-familiarise-timing` header. Both come from `lib/observability/server-timing.ts` and use `Server-Timing` syntax. A page uses a meta tag because a streamed page has sent its headers before its reads finish; a route uses its own header name because the middleware's `Server-Timing` replaces a route's. A route answers a refusal or an error without it, because the amount of work can tell a caller why they were refused.
-
-| Entry          | Meaning                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `app-instance` | `cold` on the first measured work of a function instance, when its route code was still loading                                                      |
-| `app-uptime`   | Milliseconds the process had been running when the work began. A few thousand means a recent boot, which this request may or may not have waited for |
-| `app-db`       | Wall time with at least one Prisma operation in flight, and how many operations; raw SQL is not counted                                              |
-| `app-total`    | Time from the first measured work to the point it was written                                                                                        |
-| `app-rendered` | Pages only: when this HTML was rendered. On a cached page every entry describes that render, not the current request                                 |
-
-The lists allow shared caching, so a cache hit replays the header of the request that filled the cache. Read `cache-status` first.
-
-A page adds itself by wrapping its reads in `timePageReads()`, in the layout as well when the layout reads first, and rendering `<PageTiming />` after them. Content that streams in later, such as plan reviews, is not counted.
-
-A read that returns a large row costs more than one round trip even as a single statement: the class detail read is one operation, about 5 ms of execution in Postgres and about 200 ms on the wire.
+A single statement can still cost more than one round trip. On 22 December 2026 the class detail read, one statement that returns a large row, took about 5 ms in Postgres and about 200 ms as the app saw it; the likely reason is that a large answer needs several trips, which has not been isolated. To see what one page or route spent, read [its own timing](./07-public-pages-and-timing.md#find-out-why-a-page-was-slow).
 
 ## How Prisma turns a nested read into statements
 

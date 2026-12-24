@@ -12,7 +12,7 @@ import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
-import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
+import { PageTiming } from "@/components/PageTiming";
 import { ProgramsHero } from "../components/ProgramsHero";
 import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 import { ProgramsListSkeleton } from "../ProgramsExploreSkeleton";
@@ -35,17 +35,15 @@ export const metadata: Metadata = {
  */
 export default async function ExplorePrograms() {
   const [trending, newest, topics, stats, levels, languages, firstPage] =
-    await timePageReads(() =>
-      Promise.all([
-        withBuildTimeRetry(() => getCuratedPrograms("all", "trending", 8)),
-        withBuildTimeRetry(() => getCuratedPrograms("all", "newest", 8)),
-        withBuildTimeRetry(() => getTopicsWithCount("all")),
-        withBuildTimeRetry(getProgramCounts),
-        withBuildTimeRetry(getCachedProgramLevels),
-        withBuildTimeRetry(getCachedProgramLanguages),
-        withBuildTimeRetry(getFirstProgramsPage),
-      ]),
-    );
+    await Promise.all([
+      withBuildTimeRetry(() => getCuratedPrograms("all", "trending", 8)),
+      withBuildTimeRetry(() => getCuratedPrograms("all", "newest", 8)),
+      withBuildTimeRetry(() => getTopicsWithCount("all")),
+      withBuildTimeRetry(getProgramCounts),
+      withBuildTimeRetry(getCachedProgramLevels),
+      withBuildTimeRetry(getCachedProgramLanguages),
+      withBuildTimeRetry(getFirstProgramsPage),
+    ]);
 
   return (
     <main className="min-h-screen bg-background">
