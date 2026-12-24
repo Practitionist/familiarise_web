@@ -360,7 +360,7 @@ Not renamed, because they are other vocabularies that share a spelling: the expe
 
 ## The post-cutover sweep, word 4
 
-Code, file names, page URLs, API paths, parameters, JSON keys and error codes now say `expert`. The wire rows are in section 6.33 of the [wire-change ledger](../api/wire-change-ledger.md). There are no redirects and no aliases.
+Code, file names, page URLs, API paths, parameters, JSON keys and error codes now say `expert`. The wire rows are in section 6.35 of the [wire-change ledger](../api/wire-change-ledger.md). There are no redirects and no aliases.
 
 What keeps the old spelling, because stored rows or a vendor already carry it:
 
