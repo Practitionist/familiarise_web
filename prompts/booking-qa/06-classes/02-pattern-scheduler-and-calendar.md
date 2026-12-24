@@ -227,9 +227,9 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 ## CL-24 — The pattern scheduler on a phone
 
-**Steps:** `resize_page` 390×844. Repeat CL-13 and CL-14 on a fresh unscheduled class.
+**Steps:** `resize_page` 390×844. Repeat CL-13 and CL-14 on a fresh unscheduled class. Then open **Set times** on an unsold class with some sessions scheduled, pick one time and press **Set 1 of N**. Come back and pick the rest.
 
-**Expect:** fully usable: no desktop-only notice, selects and buttons reachable, preview scrolls inside its box, no horizontal page scroll.
+**Expect:** fully usable: no desktop-only notice, selects and buttons reachable, preview scrolls inside its box, no horizontal page scroll. The part-scheduled class opens on the time picker, not on the pattern; "N left" is right; the scheduled sessions keep their ids and times after each save; a day that already has two sessions offers nothing; **Plan the whole class again** still opens the pattern and says it replaces them.
 
 **Probe further:** the preview list caps at `max-h-72` with its own scroll; is the Schedule button visible without scrolling the page?
 

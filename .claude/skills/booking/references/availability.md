@@ -738,7 +738,10 @@ The expert's allocate and availability grids stay desktop-only behind
 `DesktopOnlyNotice`. On a phone the allocate page shows "Auto-schedule in my open
 hours" under the notice (`components/scheduling/MobileAutoSchedule.tsx`): one
 auto-mode allocation of a consultation or mentorship, with `topUp` (and
-`allowPartial`) for a plan that already holds confirmed sessions.
+`allowPartial`) for a plan that already holds confirmed sessions. The timings
+page of a webinar or class shows `MobileSetTimes` instead of the grid: one time
+at a time through `SingleTimePicker`, and for a part-scheduled class only the
+missing sessions, which the allocator adds.
 
 ## 10. The hours editor
 

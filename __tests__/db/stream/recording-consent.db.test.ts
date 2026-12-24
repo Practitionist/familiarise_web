@@ -705,9 +705,12 @@ it("an extra session of a class is recorded by the class's setting, and only on 
     isRecording: true,
   });
 
-  await room.decide(learner, "DECLINED");
+  // A later no silences them, and the class goes on being recorded without them.
+  expect((await room.decide(learner, "DECLINED")).status).toBe(200);
+  expect(room.call.publishes(learner)).toBe(false);
+  expect(room.call.recording).toBe(true);
+  expect((await room.stage(learner, "grant")).status).toBe(409);
   expect((await room.stop()).status).toBe(200);
-  expect((await room.record()).code).toBe("RECORDING_CONSENT_MISSING");
   expect(room.call.recording).toBe(false);
 });
 

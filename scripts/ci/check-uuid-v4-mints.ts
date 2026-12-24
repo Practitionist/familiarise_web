@@ -90,6 +90,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
+  "components/scheduling/MobileSetTimes.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
   "components/support/EvidenceInbox.tsx": { count: 1, why: IDEMPOTENCY_KEY },
   "components/support/PlatformSupportSheet.tsx": {
     count: 2,
