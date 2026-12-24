@@ -140,7 +140,7 @@ The figure reversed is the smaller of the bank's figure and what succeeded refun
 | Book the whole bank figure      | It reverses more than was sold                 |
 | Charge the excess to the expert | The expert did nothing; the gateway paid twice |
 
-**Example.** A ₹6,000.00 plan has ₹3,000.00 refunded and the bank then takes all ₹6,000.00: ₹3,000.00 reverses the sale and one item lists the other ₹3,000.00. A refund confirmed after such a loss raises its own item (`dispute-figure-mismatch:<paymentId>:<refundId>`): ₹6,000.00 paid, ₹2,000.00 refunded, ₹6,000.00 lost (lists ₹2,000.00), then a pending ₹1,000.00 refund of ours succeeds and lists ₹1,000.00. A pending refund that instead fails raises nothing. A refund found at Razorpay that is only partly over books the part the sale can still bear and lists the rest; one found after a loss took everything is booked nowhere, so its delivery is not retried.
+**Example.** A ₹6,000.00 plan has ₹3,000.00 refunded and the bank then takes all ₹6,000.00: ₹3,000.00 reverses the sale and one item lists the other ₹3,000.00. A refund confirmed after such a loss raises its own item (`dispute-figure-mismatch:<paymentId>:<refundId>`): ₹6,000.00 paid, ₹2,000.00 refunded, ₹6,000.00 lost (lists ₹2,000.00), then a pending ₹1,000.00 refund of ours succeeds and lists ₹1,000.00. A pending refund that instead fails raises nothing. A refund found at Razorpay that is only partly over books the part the sale can still bear (the row keeps Razorpay's amount in `metadata.gatewayAmountPaise`) and lists the rest; one found after a loss took everything is booked nowhere, so its delivery is not retried.
 
 ### What a loss reverses
 

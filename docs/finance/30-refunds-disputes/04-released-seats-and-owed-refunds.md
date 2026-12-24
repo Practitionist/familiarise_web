@@ -41,7 +41,7 @@ A second door either **refuses with nothing committed** or **ends the booking an
 - **Refuse:** the booking cancel, a trial cancel, a seat leave, a whole class or webinar cancel (a replay of its own key is accepted), the plan end, stale-request expiry and an operator's outcome ruling. The interactive ones answer 409 `REFUND_IN_PROGRESS`, or `REFUND_NEEDS_SUPPORT` once the marker is stuck.
 - **Proceed:** a rejection, a ban or removal of one seat, an expert no-show, a lost dispute, the maintenance freeze and an overage credit-back. In the same transaction they record an `owed-already-held:<payment>:<its key>` event with the amount and put an operator hold on the payment's unpaid earnings. That is a **held top-up**. A hold that races refuses the whole door with 409 `PAYMENT_BUSY`.
 
-The Refunds needs-human list shows a top-up as "Another refund is still owed on this payment; refund the remaining ₹X by hand, then release the hold", and it stays open until later refunds cover ₹X, oldest top-up first. A top-up whose hold is active is listed at any age; others for 180 days, up to 500 open rows. **Release hold** (`POST /api/admin/earnings/top-up-hold`) refuses while the top-up or another one on the payment is unpaid, or while a refund or dispute is open; the Earnings tab leaves these holds alone. One top-up is automatic: a lost dispute's seat share held behind a platform incident's marker is stamped by `retry-auto-refunds` under its own key after the incident's refund is made (for 180 days, then it is offered for a hand refund).
+The Refunds needs-human list shows a top-up as "Another refund is still owed on this payment; refund the remaining ₹X by hand, then release the hold", and it stays open until later refunds cover ₹X, oldest top-up first. A top-up whose hold is active is listed at any age; others for 180 days, up to 500 open rows. **Release hold** (`POST /api/admin/earnings/top-up-hold`) refuses while the top-up is unpaid (`TOP_UP_UNPAID`), while another on the payment is (`OTHER_TOP_UP_UNPAID`), or while a refund or dispute is open. While a dispute's figure is awaited the row offers no hand refund and no release; the Earnings tab leaves these holds alone. One top-up is automatic: a lost dispute's seat share held behind a platform incident's marker is stamped by `retry-auto-refunds` under its own key after the incident's refund is made (for 180 days, then it is offered for a hand refund).
 
 ### A hand refund settles the owed refund
 
@@ -57,7 +57,7 @@ Any refund an operator sends on a payment settles the owed one as far as it goes
 
 Every drive carries the marker it read, so one cleared or reduced meanwhile moves nothing. The refund records what it settled (`metadata.settledOwed`) and the dialog shows it; if the marker's retries are already spent, it says the rest must be refunded by hand. If Charlotte Brown's cancel stamped ₹590.00 (59,000 paise) and an operator sends ₹200.00 by hand, the marker drops to ₹390.00 and the next drive sends ₹390.00.
 
-A hand refund that later **fails** gives back what it settled, in the transaction that moves it to `FAILED`, whoever writes it: a smaller marker grows back, a cleared one is stamped again under `<key>:restored:<refund id>`. The give-back is capped at the balance, and a re-stamped marker is due 15 minutes later. A late success takes it off again, once. If another door's marker holds the payment then, a system error asks a person to refund by hand.
+A hand refund that later **fails** gives back what it settled, in the transaction that moves it to `FAILED`, whoever writes it: a smaller marker grows back, a cleared one is stamped again under `<key>:restored:<refund id>`. The give-back is capped at the balance, and a re-stamped marker is due 15 minutes later. A late success takes it off again, once; if the marker has moved on by then, `OWED_REFUND_LATE_SUCCESS` tells an operator to check for a double refund. If another door's marker holds the payment then, a system error asks a person to refund by hand.
 
 A close and a hand refund read each other whichever starts first. The close locks the plan's payments, and writing a `Refund` row needs that lock too.
 
@@ -127,7 +127,7 @@ A lock that never clears, a gateway outage or a learner who telephones must not 
 
 ## 3. A released seat's share
 
-A seat is **released** when it stops being live: the learner leaves or takes the exit, a host or ban removes them, a conduct removal lapses, a lost dispute ends it, or the whole event is cancelled (by host, operator, ban or the admin whole-event refund). One function sizes all of them, `releasedSeatOwedTx` (`lib/payments/operations/event-refunds.ts`), after locking the payment row, so a racing hand refund is either read or retried on the committed stamp. Webinar seats on whole-event doors skip it and keep their refundable balance, and class end owes only unplaced sessions. A class seat whose ledger a ban could not read is refunded its whole balance and recorded as such. The cancel preview says how many seats a person decides.
+A seat is **released** when it stops being live: the learner leaves or takes the exit, a host or ban removes them, a conduct removal lapses, a lost dispute ends it, or the whole event is cancelled (by host, operator, ban or the admin whole-event refund). One function sizes all of them, `releasedSeatOwedTx` (`lib/payments/operations/event-refunds.ts`), after locking the payment row, so a racing hand refund is either read or retried on the committed stamp. A hand refund made after the release's automatic refund has gone out is treated as deliberate and raises no row. Webinar seats on whole-event doors skip it and keep their refundable balance, and class end owes only unplaced sessions. A class seat whose ledger a ban could not read is refunded its whole balance and recorded as such. The cancel preview says how many seats a person decides.
 
 ```mermaid
 flowchart TB
@@ -166,6 +166,8 @@ An operator answers the row with a re-confirmed session and a reason:
 - **Nothing owed** (`…/unrecorded-share/close`) sends nothing and records the decision.
 
 Either closes the row, and so does a refund under its key; a failed one reopens it. An open row is never pruned; an answered one is pruned after 400 days. A second door that parks the same payment replaces the row with its own figures and keeps the first cause and time. Class end uses the same row as `class-end-unrecorded:`.
+
+Do not answer a parked row with Issue refund: that refund records no purpose, so a later release can park the seat again.
 
 **A refund that failed, then went through.** A refund with no recorded purpose that a door read as failed was left out of the seat's figure. If it later goes through, and a release door has since refunded or stamped the payment (a session's, an incident's, a support or a hand refund is not a release), `holdReleaseForRevivedRefundTx` writes the row, clears any unsent release stamp and says what was already refunded, pending or held. A stamp whose refund is in flight stays with its drive.
 
