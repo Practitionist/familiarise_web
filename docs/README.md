@@ -65,29 +65,35 @@ Platform-wide orientation and end-to-end cross-subsystem explainers.
 Booking system, slot allocation, validation, and scheduling logic for all 5 event types.
 
 - [README.md](./booking/README.md) - System overview, source code map, recommended reading order
-- [01-architecture.md](./booking/01-architecture.md) - Services, data model, data flows, tentative lifecycle
-- [02-event-types-and-validation.md](./booking/02-event-types-and-validation.md) - 5 event types, rules, 3 validation layers
-- [03-interval-math-and-calculations.md](./booking/03-interval-math-and-calculations.md) - 30-min slots, week counting, consecutive validation
+- [00-architecture-decisions.md](./booking/00-architecture-decisions.md) - The parts of booking, the words, and the rules that always hold
+- [01-architecture.md](./booking/01-architecture.md) - What the code does when session times are picked and saved
+- [02-event-types-and-validation.md](./booking/02-event-types-and-validation.md) - What an expert can sell, and what must be true first
+- [03-interval-math-and-calculations.md](./booking/03-interval-math-and-calculations.md) - How published hours become bookable times
 - [04-api-reference.md](./booking/04-api-reference.md) - 8 endpoints, Zod schemas, error codes
-- [05-troubleshooting-and-changelog.md](./booking/05-troubleshooting-and-changelog.md) - Common errors, debugging, recent fixes
+- [05-troubleshooting-and-changelog.md](./booking/05-troubleshooting-and-changelog.md) - A booking looks wrong: what to check
 - [06-booking-lifecycle.md](./booking/06-booking-lifecycle.md) - End-to-end booking journey, per-event flows, status transitions
 - [07-rescheduling-flow.md](./booking/07-rescheduling-flow.md) - Reschedule API, slot lifecycle, known issues
 - [08-cancellation-flow.md](./booking/08-cancellation-flow.md) - Cancel API, cascading effects, refund triggers
-- [09-trials.md](./booking/09-trials.md) - Trial session system, status lifecycle, conversion
-- [10-checkout-payment-integration.md](./booking/10-checkout-payment-integration.md) - How bookings connect to payments
+- [09-trials.md](./booking/09-trials.md) - How a trial is booked, paid, moved and ended
+- [10-checkout-payment-integration.md](./booking/10-checkout-payment-integration.md) - What a purchase writes on the booking, and what releases it
+- [11-requests-and-approval.md](./booking/11-requests-and-approval.md) - How a request is made, answered, paid and expired
 - [12-concurrency-and-locking.md](./booking/12-concurrency-and-locking.md) - Distributed locks, Prisma transactions, race condition prevention
-- [13-cron-jobs-and-background-tasks.md](./booking/13-cron-jobs-and-background-tasks.md) - 6+ background jobs for lifecycle management
-- [14-local-development-and-testing.md](./booking/14-local-development-and-testing.md) - Dev setup, mock payments, test scenarios, debugging
-- [research/README.md](./booking/research/README.md) - The 2026-11-03 V2A booking review (with appendices A to D) and V2B retention review, as dated research snapshots
+- [13-cron-jobs-and-background-tasks.md](./booking/13-cron-jobs-and-background-tasks.md) - What each scheduled clean-up changes
+- [14-local-development-and-testing.md](./booking/14-local-development-and-testing.md) - How to run and test booking code
+- [15-checklist.md](./booking/15-checklist.md) - Each booking rule, what enforces it, and its test
+- [16-recurring-events-journey.md](./booking/16-recurring-events-journey.md) - How a plan or class runs from purchase to the last session
+- [19-dst-and-timezone-posture.md](./booking/19-dst-and-timezone-posture.md) - How a local clock time becomes an exact moment
+- [21-schema-reference.md](./booking/21-schema-reference.md) - The booking tables
+- [22-explore-booking-dialog.md](./booking/22-explore-booking-dialog.md) - What a buyer sees when choosing a time
+- [23-allocator-objective-earliest-fit.md](./booking/23-allocator-objective-earliest-fit.md) - Why scheduling takes the earliest free time
+- [25-rules-after-the-sale.md](./booking/25-rules-after-the-sale.md) - Which rules hold after the sale
 - [2026-11-03-booking-v2-direction.md](./decisions/2026-11-03-booking-v2-direction.md) - Booking v2 direction: the correctness fixes and multi-week Phase 0, fixed plan weeks plus Regular time, retention phase 1 and the attendance policy
-- [2026-11-04-booking-v2-train-b.md](./decisions/2026-11-04-booking-v2-train-b.md) - Booking v2 train B: Regular time, the rolling 4-week horizon, the plan-end choice, frozen plan terms, and earnings that wait for owed refunds
 - [2026-11-07-attendee-comms.md](./decisions/2026-11-07-attendee-comms.md) - Attendee comms: calendar links instead of attachments, a 15-minute reminder window, reminders to paid seats only, "host is live" after the host's call join, and event-lock contention kept a 409
 - [2026-11-07-event-seat-waitlist.md](./decisions/2026-11-07-event-seat-waitlist.md) - A notify-only list for sold-out webinars and classes: no reservation, a 12-hour re-notice cooldown, quiet hours not applied, the notice linking straight to checkout, the release paths that stage it, a best-effort email after commit, and erasure plus a 30-day purge
 - [2026-11-12-bug-hunt-booking.md](./decisions/2026-11-12-bug-hunt-booking.md) - The agreed price kept at request for 1:1s and trials, the booked session's length, published hours checked only at the request door, and a 1:1 that may cross midnight, with the options not chosen
 - [2026-11-13-access-rules-after-the-bug-hunt.md](./decisions/2026-11-13-access-rules-after-the-bug-hunt.md) - The ordinary booking routes refuse operators who are not a party (a paid request ends through the staff cancel door; no staff route ends a paid trial yet), organisation plans are edited only by an active expert member, staff read a learner's profile in the public shape and admin profile edits are step-up and audited, plus three plain fixes and two findings not built
 - [2026-12-22-a-host-can-move-one-session-of-a-sold-class.md](./decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md) - One session of a sold class moves in place with 24 hours' notice, once, and a learner may take that session's share back
 - [2026-12-23-how-often-a-host-may-move-an-event.md](./decisions/2026-12-23-how-often-a-host-may-move-an-event.md) - A sold webinar or class series moves at most twice, then its host cancels. The host's own published hours warn and never block a move; a co-host's still do.
-- [2026-12-23-a-class-is-created-without-a-calendar.md](./decisions/2026-12-23-a-class-is-created-without-a-calendar.md) - The class editor has no calendar; a class can be published with dates to be announced, waited on, and bought once every session has a time
 - [2026-12-23-free-extra-sessions.md](./decisions/2026-12-23-free-extra-sessions.md) - A host may add free extra sessions to a sold class or mentorship: a booking kind of their own linked to the sold one, one per four sold sessions, with no money, strike or make-up
 - [2026-12-22-a-session-taken-back-is-not-charged-again.md](./decisions/2026-12-22-a-session-taken-back-is-not-charged-again.md) - A class session whose share a learner already got back is never charged to them again when the seat ends, on every door
 - [2026-11-13-product-lifecycles.md](./decisions/2026-11-13-product-lifecycles.md) - One target lifecycle per booking product: the four state machines kept, dead stored values removed, "Requests reviewed first" enforced at checkout for 1:1s only, with the as-is product comparison, a ₹1,000 worked example and what Trains 1 and 2 still build
@@ -95,7 +101,6 @@ Booking system, slot allocation, validation, and scheduling logic for all 5 even
 - [2026-12-23-a-missed-webinar-or-trial-counts-once.md](./decisions/2026-12-23-a-missed-webinar-or-trial-counts-once.md) - An expert's confirmed absence from a webinar or trial is one strike, and a free trial they missed ends cancelled so the learner can book again.
 - [2026-12-12-hand-refunded-capture-ends-refunded.md](./decisions/2026-12-12-hand-refunded-capture-ends-refunded.md) - A capture refunded by hand in the Razorpay dashboard before any door confirmed it ends refunded, never confirmed: one shared function expires the order, records the capture and the hand refund and refunds the rest, the reconciler and a late capture webhook both reach it, and operations are alerted once
 - [2026-12-12-held-event-refund-pays-at-most-approved.md](./decisions/2026-12-12-held-event-refund-pays-at-most-approved.md) - A whole class or webinar refund is priced by the run's own seat plan and never pays more than was approved: a larger plan at run time is refused before any seat is stamped, and a smaller one is paid with one alert per run
-- [2026-11-21-unverified-experts-cannot-be-booked.md](./decisions/2026-11-21-unverified-experts-cannot-be-booked.md) - An expert who is not verified cannot be booked: every booking door and pay-link refuses them, their plans are shown to them only, a moderation reject stops new sales and honours paid bookings, and an organisation's invited experts are verified first
 - [2026-11-22-session-outcomes-from-settled-stream-record.md](./decisions/2026-11-22-session-outcomes-from-settled-stream-record.md) - Accepted (built): decide session outcomes from Stream's settled participant record read once after the call (stored in `MeetingPresence`, stamped by `Meeting.attendanceSettledAt`) instead of a live join and leave webhook mirror, with the classifier rules carried over, the reconnect grace confirmed at five minutes, the retention and rate limits, and the options not chosen
 - [2026-11-23-session-outcome-report-window.md](./decisions/2026-11-23-session-outcome-report-window.md) - Accepted, steps 1 to 5 built (the strong-or-weak evidence judgement, the confirmed stamp on a negative verdict, the earning gate for an unconfirmed learner absence, the 48-hour window-close pass, the ops Confirm door, participant no-show reports as a session-scoped case with a stored reason, the expert no-show proposed then claimed on confirmation, and the void refund and class series waiting for confirmation, and the notices and refund copy of the 2026-11-24 record): a forfeit, a host refund with a strike or a host-attributed void takes effect only with strong evidence, a participant report or an ops confirmation inside a 48-hour report window, with the as-is outcome table, the Preply model and an India-first search, a worked example, the four decided rules and a build plan
 - [2026-11-24-session-outcome-notices.md](./decisions/2026-11-24-session-outcome-notices.md) - Accepted (built): both sides of a proposed host-absent, cut-short or learner-absent verdict get one bell and email naming what was recorded, the 48-hour window close in their zone, what silence does and a link to report; no reminder; refund copy gives the exact date or says "after a 48-hour window from our record, or sooner if you confirm"; one short notice when ops change the verdict
@@ -129,11 +134,6 @@ The subsystem documentation for the newsletter, announcements, the appointment w
 ### Calendar
 
 Calendar display, synchronization, and UI components.
-
-- [display-analysis.md](./calendar/display-analysis.md) - Calendar display analysis
-- [synchronization-refactor.md](./calendar/synchronization-refactor.md) - Calendar sync refactoring
-- [responsive-appointments-system.md](./calendar/responsive-appointments-system.md) - Responsive design
-- [visual-changes-summary.md](./calendar/visual-changes-summary.md) - Visual changes overview
 
 ---
 

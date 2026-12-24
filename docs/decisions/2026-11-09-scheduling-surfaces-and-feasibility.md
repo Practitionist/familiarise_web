@@ -3,7 +3,7 @@
 - **Status**: Accepted on 2026-11-09 by the owner. Built in the scheduling surfaces pull request (branch `feat/booking-scheduling-surfaces`) and amended by the owner on 2026-11-12 (decisions 10 to 17). Items marked **(planned)** are not built yet. The decisions taken after the review of this pull request that are not built are in [the booking follow-up train](2026-11-12-booking-follow-up-train.md).
 - **Date**: 2026-11-09
 - **Author**: Platform engineering
-- **Related**: [Booking v2 direction](2026-11-03-booking-v2-direction.md), [Booking v2 train B](2026-11-04-booking-v2-train-b.md), [Allocate heat-map UX](../calendar/allocate-heatmap-ux.md), issues [#2586](https://github.com/Practitionist/familiarise_web/issues/2586) (colour scheme, next pass), [#2595](https://github.com/Practitionist/familiarise_web/pull/2595) (Regular time, separate)
+- **Related**: [Booking v2 direction](2026-11-03-booking-v2-direction.md), [plans and classes](../booking/16-recurring-events-journey.md), [Allocate heat-map UX](../calendar/allocate-heatmap-ux.md), issues [#2586](https://github.com/Practitionist/familiarise_web/issues/2586) (colour scheme, next pass), [#2595](https://github.com/Practitionist/familiarise_web/pull/2595) (Regular time, separate)
 
 ## Context
 
