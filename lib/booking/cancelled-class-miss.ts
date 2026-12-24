@@ -46,9 +46,7 @@ const SESSION_SELECT = {
   outcome: true,
   outcomeConfirmedAt: true,
   voidedAt: true,
-  meeting: { select: { attendanceSettledAt: true } },
-  presences: { select: { userId: true, joinedAt: true, leftAt: true } },
-  appointment: { select: { classId: true, ...SESSION_HOSTS_SELECT } },
+  appointment: { select: { classId: true } },
 } as const;
 
 /** Who cancelled the class, as the row names them. */
@@ -66,6 +64,27 @@ async function cancelledBy(
   return actor?.role === "ADMIN" || actor?.role === "STAFF"
     ? "staff"
     : "another user";
+}
+
+/** Minutes the expert's side was in the room inside the booked time; null when no attendance is recorded. */
+async function hostMinutesOf(
+  tx: Tx,
+  session: { id: string; startsAt: Date; endsAt: Date },
+  hostUserIds: string[],
+): Promise<number | null> {
+  const meeting = await tx.meeting.findUnique({
+    where: { appointmentOccurrenceId: session.id },
+    select: { attendanceSettledAt: true },
+  });
+  if (!meeting?.attendanceSettledAt) return null;
+  const stays = await tx.meetingPresence.findMany({
+    where: {
+      appointmentOccurrenceId: session.id,
+      userId: { in: hostUserIds },
+    },
+    select: { userId: true, joinedAt: true, leftAt: true },
+  });
+  return presentMinutes(stays, session.startsAt, session.endsAt);
 }
 
 /** The session's rows that no refund and no close answered yet. */
@@ -164,8 +183,7 @@ export async function settleCancelledClassMissTx(
 ): Promise<void> {
   const session = await tx.appointmentOccurrence.findUnique({
     where: { id: occurrenceId },
-    // "query", not a join: a join reads nested timestamps in the session zone.
-    relationLoadStrategy: "query",
+    relationLoadStrategy: "join",
     select: SESSION_SELECT,
   });
   if (!session?.appointment.classId) return;
@@ -189,20 +207,19 @@ export async function settleCancelledClassMissTx(
     (share) => !answered.has(share.paymentId),
   );
   if (owed.length === 0) return;
-  const hosts = sessionHostUserIds(session.appointment, session);
+  const booking = await tx.appointment.findUniqueOrThrow({
+    where: { id: session.appointmentId },
+    relationLoadStrategy: "join",
+    select: SESSION_HOSTS_SELECT,
+  });
+  const hosts = sessionHostUserIds(booking, session);
   const facts = {
     classId: session.appointment.classId,
     occurrenceId,
     outcome: miss.data,
     startsAt: session.startsAt.toISOString(),
     endsAt: session.endsAt.toISOString(),
-    hostMinutes: session.meeting?.attendanceSettledAt
-      ? presentMinutes(
-          session.presences.filter((p) => hosts.includes(p.userId)),
-          session.startsAt,
-          session.endsAt,
-        )
-      : null,
+    hostMinutes: await hostMinutesOf(tx, session, hosts),
     cancelledAt: cancelled.at?.toISOString() ?? null,
     cancelledBy: await cancelledBy(tx, cancelled.actorUserId, hosts[0]),
   };
