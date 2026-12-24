@@ -54,16 +54,16 @@ flowchart TD
 
 The checks run inside one Serializable transaction, so an invoice or seat created at the same moment cannot slip past them.
 
-| Change              | Refused while                                                                                                                                                                     | Code                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Turn sponsoring on  | An organisation in the `IN` region has no GST state on file and the request gives no state or GSTIN                                                                               | `GST_STATE_REQUIRED` (400)                                           |
-| Turn hosting on     | `ENABLE_HOST_ORGS` is off                                                                                                                                                         | `HOST_ORGS_GATED` (400)                                              |
-| Turn sponsoring off | The wallet holds money, an invoice is `ISSUED` or `OVERDUE`, or an `ACTIVE` seat has not reached its end date                                                                     | `CANSPONSOR_WINDDOWN_REQUIRED` (409, the wallet case without a code) |
-| Turn hosting off    | A member with the `EXPERT` persona is `ACTIVE` or `PENDING`, an organisation payout is `PENDING`, `APPROVED` or `PROCESSING`, or an earnings row is not in a payout or not `PAID` | `CANHOST_WINDDOWN_REQUIRED` (409)                                    |
+| Change              | Refused while                                                                                                                                                                                                             | Code                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Turn sponsoring on  | An organisation in the `IN` region has no GST state on file and the request gives no state or GSTIN                                                                                                                       | `GST_STATE_REQUIRED` (400)                                           |
+| Turn hosting on     | `ENABLE_HOST_ORGS` is off                                                                                                                                                                                                 | `HOST_ORGS_GATED` (400)                                              |
+| Turn sponsoring off | The wallet holds money, an invoice is `ISSUED` or `OVERDUE`, or an `ACTIVE` seat has not reached its end date                                                                                                             | `CANSPONSOR_WINDDOWN_REQUIRED` (409, the wallet case without a code) |
+| Turn hosting off    | A member with the `EXPERT` persona is `ACTIVE` or `PENDING`, an organisation payout is `PENDING`, `APPROVED` or `PROCESSING`, or an earnings row is still owed (`PENDING_TRUST`, `PENDING`, `HELD`, `READY` or `BATCHED`) | `CANHOST_WINDDOWN_REQUIRED` (409)                                    |
 
 Three consequences are not obvious:
 
-- A refunded earnings row is not `PAID`, so it counts as unsettled. An organisation with a refunded host sale cannot switch hosting off through this route.
+- A `PAID` or `REFUNDED` earnings row is settled and does not block turning hosting off.
 - Draft invoices and accruals not yet invoiced do not block turning sponsoring off. The monthly rollup does not read `canSponsor`, so the accruals are still invoiced.
 - Turning sponsoring on does not create a billing account. Only organisation creation does. Without one, checkout treats the organisation as `PERSONAL` and it cannot hold a contract.
 

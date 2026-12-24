@@ -14,7 +14,12 @@
 import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
+import {
+  Prisma,
+  MeetingEndReason,
+  type EarningStatus,
+  type OrgRole,
+} from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -299,6 +304,15 @@ async function verifyCanDisableSponsor(
   }
 }
 
+/** Earnings still owed to the organisation: BATCHED has not left the bank; PAID and REFUNDED are settled. */
+const UNSETTLED_EARNING_STATUSES: EarningStatus[] = [
+  "PENDING_TRUST",
+  "PENDING",
+  "HELD",
+  "READY",
+  "BATCHED",
+];
+
 async function verifyCanDisableHost(
   tx: TxClient,
   orgId: string,
@@ -322,7 +336,7 @@ async function verifyCanDisableHost(
     tx.organizationEarnings.count({
       where: {
         organizationId: orgId,
-        OR: [{ orgPayoutId: null }, { status: { not: "PAID" } }],
+        status: { in: UNSETTLED_EARNING_STATUSES },
       },
     }),
   ]);
@@ -757,12 +771,7 @@ async function assertNoLiveOrgObligations(
             where: { remainingAmountPaise: { gt: 0 } },
           },
           earnings: {
-            where: {
-              // #837 — BATCHED is unsettled (payout in flight, cash not moved yet).
-              status: {
-                in: ["PENDING_TRUST", "PENDING", "HELD", "READY", "BATCHED"],
-              },
-            },
+            where: { status: { in: UNSETTLED_EARNING_STATUSES } },
           },
           payouts: {
             where: {
