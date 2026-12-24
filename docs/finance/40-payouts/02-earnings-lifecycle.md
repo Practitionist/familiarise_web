@@ -8,7 +8,7 @@ last-reviewed: 2026-11-25
 
 # Earnings lifecycle
 
-An earning is the platform's record of what one party is owed from one payment. A confirmed booking mints one `ExpertEarnings` row for the expert and, when the expert settles to a host organisation, an `OrganizationEarnings` row for the organisation as well. Both row types share one status enum, `EarningStatus`, and one set of transition rules. This page is the reference for how a row is minted, every status it can occupy, how it is held and released, how a refund reverses it, and where it appears in the ledger. The batching that consumes a READY row lives in [expert payouts](03-consultant-payouts.md) and [organisation payouts](05-org-payouts-and-clawbacks.md).
+An earning is the platform's record of what one party is owed from one payment. A confirmed booking mints one `ExpertEarnings` row for the expert and, when the expert settles to a host organisation, an `OrganizationEarnings` row for the organisation as well. Both row types share one status enum, `EarningStatus`, and one set of transition rules. This page is the reference for how a row is minted, every status it can occupy, how it is held and released, how a refund reverses it, and where it appears in the ledger. The batching that consumes a READY row lives in [expert payouts](03-expert-payouts.md) and [organisation payouts](05-org-payouts-and-clawbacks.md).
 
 An earning is a reconciled cache, not the source of truth. The `BOOKING` journal posted in the same transaction is authoritative (see [postings](../20-ledger/04-postings.md)), and the ledger auditor checks the cached amounts against it (`EARNINGS_LEDGER_DRIFT`).
 

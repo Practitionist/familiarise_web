@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 12 December 2026 (decisions D1 to D8) and on 15 December 2026 (D9, the order of tax, the ₹250 and the debt); the ending of the "what you owe" sentence is confirmed separately.
 - **Date**: 2026-12-15
 - **Author**: Platform engineering
-- **Related**: `docs/finance/40-payouts/03-consultant-payouts.md` ("A failed payout: its class and its retry"), `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md` ("Repayment and write-off"), `docs/finance/20-ledger/04-postings.md`, `docs/api/wire-change-ledger.md` section 6.26
+- **Related**: `docs/finance/40-payouts/03-expert-payouts.md` ("A failed payout: its class and its retry"), `docs/finance/40-payouts/05-org-payouts-and-clawbacks.md` ("Repayment and write-off"), `docs/finance/20-ledger/04-postings.md`, `docs/api/wire-change-ledger.md` section 6.26
 
 ## Context
 

@@ -310,7 +310,7 @@ engagement in the same transaction. A captured, already-expired or second-lapsed
 order returns nothing, and no gateway cancel runs. An approval re-mint returns
 the old order's credit and, for a still-PENDING order, its code use at once, and
 drops the code and the welcome discount from the row (`claimRowForRemint`), because the new order charges
-the full price (`docs/decisions/2026-11-20-unpaid-approval-orders-return-what-checkout-consumed.md`; no
+the full price (`docs/finance/10-money-in/06-holds-retries-and-deadlines.md`; no
 backfill). The sweep that does refund is a
 different cohort — `expireApprovedUnallocatedMentorships` in
 `scripts/appointments/expire-stale-requests.ts` expires an `APPROVED` plan that
@@ -381,7 +381,7 @@ commit each closed order is re-read once, and a capture found goes through
 `handlePaymentSuccess` and is refunded; a later capture on the EXPIRED order is
 refunded by its webhook or, if that is lost, by `reconcile-payment-status`,
 which re-reads every order closed in the last 72 hours
-(`docs/decisions/2026-11-20-request-again-closes-the-old-order.md`,
+(`docs/finance/10-money-in/06-holds-retries-and-deadlines.md`,
 `docs/decisions/2026-11-21-reconciler-rereads-closed-orders.md`).
 
 A manual Remind on an approved-but-unpaid request is offered and accepted
