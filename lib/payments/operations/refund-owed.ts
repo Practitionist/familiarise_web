@@ -24,7 +24,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
-import { namesKnownObligation } from "./refund-purpose";
+import { namesKnownObligation, paysOnlyItsKey } from "./refund-purpose";
 import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
   cancelOpenPayoutsForPayment,
@@ -37,9 +37,11 @@ import {
   isSessionRefundKey,
 } from "@/lib/booking/class-series";
 import {
+  namesSameObligation,
   SESSION_ALREADY_REFUNDED_MESSAGE,
   sessionKeyAlreadyReturned,
   sessionKeyOccurrence,
+  sessionNamedBy,
 } from "@/lib/booking/session-number-refunds";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -428,6 +430,8 @@ async function endEmptyDrive(
 
 /** What a refund rail does with the payment's owed-refund marker inside its refund transaction. */
 export type OwedMarkerInput = {
+  /** The refund's own key; one that names an obligation pays that one alone. */
+  dedupeKey?: string;
   /** An operator's refund: it settles the payment's owed refund by hand, unless it is goodwill. */
   settlesOwedByHand?: boolean;
   /** What a person said a money refund on a plan is for; stored on the refund. Goodwill settles nothing owed. */
@@ -446,18 +450,56 @@ export type OwedMarkerInput = {
 export const settlesOwed = (input: OwedMarkerInput): boolean =>
   input.settlesOwedByHand === true && input.purpose !== "GOODWILL";
 
-/** The marker side of a refund's own transaction; what a hand refund settled, if anything. */
+/**
+ * Whether the marker owes something other than what the refund's own key names, so the refund leaves it owed. A
+ * plan's or a consultation's close owes its undelivered sessions together, so a refund of one of them settles that
+ * part; a class seat's release counted a session refunded on its own apart.
+ */
+async function owesAnother(
+  tx: Pick<Tx, "payment" | "appointmentOccurrence">,
+  paymentId: string,
+  dedupeKey: string | undefined,
+): Promise<boolean> {
+  if (!dedupeKey || !paysOnlyItsKey(dedupeKey)) return false;
+  const row = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: {
+      refundOwedKey: true,
+      appointment: { select: { classId: true } },
+    },
+  });
+  const owedKey = row?.refundOwedKey;
+  if (!owedKey) return false;
+  if (
+    !row.appointment?.classId &&
+    sessionNamedBy(dedupeKey, paymentId) &&
+    !sessionNamedBy(owedKey, paymentId)
+  ) {
+    return false;
+  }
+  return !(await namesSameObligation(tx, paymentId, dedupeKey, owedKey));
+}
+
+/**
+ * The marker side of a refund's own transaction; what a hand refund settled, if anything. A refund whose key names
+ * an obligation settles only that one's marker; the credits rail's whole restoration pays every one.
+ */
 export async function claimOwedMarker(
-  tx: Pick<Tx, "payment" | "refund" | "dispute">,
+  tx: Pick<Tx, "payment" | "refund" | "dispute" | "appointmentOccurrence">,
   paymentId: string,
   input: OwedMarkerInput,
   cover: HandRefundCover,
 ): Promise<HandSettledOwed | null> {
   if (input.owedMarker)
     await assertOwedMarkerHeld(tx, paymentId, input.owedMarker);
-  return settlesOwed(input)
-    ? settleOwedByHand(tx, paymentId, cover, input.sentBefore)
-    : null;
+  if (
+    !settlesOwed(input) ||
+    (cover.kind !== "whole" &&
+      (await owesAnother(tx, paymentId, input.dedupeKey)))
+  ) {
+    return null;
+  }
+  return settleOwedByHand(tx, paymentId, cover, input.sentBefore);
 }
 
 /**

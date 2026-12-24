@@ -45,7 +45,7 @@ The Refunds needs-human list shows a top-up as "Another refund is still owed on 
 
 ### A hand refund settles the owed refund
 
-Any refund an operator sends on a payment settles the owed one as far as it goes, unless it is marked goodwill. The doors are Issue refund, the override, the admin single-payment refund, an approved support remedy and Return credits. The amount is compared inside the operator refund's own transaction, by compare-and-set on the marker's key and amount.
+Any refund an operator sends on a payment settles the owed one as far as it goes, unless it is marked goodwill or its key names [another obligation](05-one-refund-per-obligation.md). The doors are Issue refund, the override, the admin single-payment refund, an approved support remedy and Return credits. The amount is compared inside the operator refund's own transaction, by compare-and-set on the marker's key and amount.
 
 | The hand refund                          | What happens                                                            |
 | ---------------------------------------- | ----------------------------------------------------------------------- |
@@ -58,6 +58,8 @@ Any refund an operator sends on a payment settles the owed one as far as it goes
 Every drive carries the marker it read, so one cleared or reduced meanwhile moves nothing. The refund records what it settled (`metadata.settledOwed`) and the dialog shows it; if the marker's retries are already spent, it says the rest must be refunded by hand. If Charlotte Brown's cancel stamped ₹590.00 (59,000 paise) and an operator sends ₹200.00 by hand, the marker drops to ₹390.00 and the next drive sends ₹390.00.
 
 A hand refund that later **fails** gives back what it settled, in the transaction that moves it to `FAILED`, whoever writes it: a smaller marker grows back, a cleared one is stamped again under `<key>:restored:<refund id>`. The give-back is capped at the balance, and a re-stamped marker is due 15 minutes later. A late success takes it off again, once; if the marker has moved on by then, `OWED_REFUND_LATE_SUCCESS` tells an operator to check for a double refund. If another door's marker holds the payment then, a system error asks a person to refund by hand.
+
+### A close against a hand refund
 
 A close and a hand refund read each other whichever starts first. The close locks the plan's payments, and writing a `Refund` row needs that lock too.
 
@@ -178,10 +180,6 @@ A plan that reaches its end date is completed by `settle-cancelled-sessions`, wh
 ### What the money is for
 
 A refund of an **amount** on a plan must say what it is, with nothing preselected: Issue refund, the override, the admin single-payment refund and a support remedy by amount refuse without it (400 `REFUND_PURPOSE_REQUIRED`). `PART_OF_OWED` is an advance: it settles the owed marker and comes off a later cancel, the plan's end and an outage found afterwards. `GOODWILL` is on top and none of those take it off. An older refund with no choice, or one no person sized, is an advance. It is the column `Refund.purpose`, and only `planAdvancesPaise` and `goodwillPaise` read it. All refunds together still stop at what was paid. A full refund, a named session, a recorded top-up and other bookings are not asked.
-
-### A part of one class session
-
-Issue refund on a named class session returns that session's share. A figure that settles all the session still owes goes under the session's key; a smaller one goes under `ops:<uuid>` and records `paysSession`, so the key stays free for whoever returns the rest. `sessionOutstandingPaise` is the one answer to what a sold session still owes (its price less the parts returned, nothing once a refund under its key, an incident's or an owed refund has it), and a refund past it is refused inside the refund's transaction (422 `AMOUNT_OVER_SESSION`), so two people never pass the price. On an ₹8,000.00 seat of eight, after ₹250.00 of session 3 was returned the learner is offered ₹750.00 and ₹751.00 is refused. A part refunded while that session is already owed settles the debt first.
 
 ### Goodwill is the platform's own cost
 

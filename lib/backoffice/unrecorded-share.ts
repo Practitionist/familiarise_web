@@ -174,14 +174,15 @@ export async function answeredUnrecordedShares(
   );
 }
 
-/** The holds a payment's rows still keep on its earnings, for earnings written after the rows: a refund under a row's key ends its hold only once settled. */
+/** The holds these payments' rows still keep on their earnings, for earnings written after the rows and for a payout's send: a refund under a row's key ends its hold only once settled. */
 export async function holdsOfUnansweredShares(
   db: PrismaLike,
-  paymentId: string,
+  paymentIds: readonly string[],
 ): Promise<PaymentHold[]> {
+  if (paymentIds.length === 0) return [];
   const events = await db.systemEvent.findMany({
     where: {
-      OR: [
+      OR: paymentIds.flatMap((paymentId) => [
         { correlationId: seatShareRowKey(paymentId) },
         {
           correlationId: {
@@ -195,7 +196,7 @@ export async function holdsOfUnansweredShares(
             endsWith: `:pay:${paymentId}`,
           },
         },
-      ],
+      ]),
     },
     select: { id: true, correlationId: true, context: true },
   });
@@ -203,7 +204,7 @@ export async function holdsOfUnansweredShares(
   const answered = await answeredUnrecordedShares(db, rows, ["SUCCEEDED"]);
   return rows
     .filter((row) => !answered.has(row.id))
-    .map(({ holdRef }) => ({
+    .map(({ paymentId, holdRef }) => ({
       paymentId,
       sourceRef: holdRef,
       note: PERSON_SIZES_NOTE,

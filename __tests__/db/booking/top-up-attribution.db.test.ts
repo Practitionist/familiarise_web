@@ -85,6 +85,7 @@ vi.mock("../../../lib/stream/event-channel-service", async () => ({
 
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
+import { refundPaidForPaise } from "../../../lib/booking/class-series";
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { SEAT_SHARE_UNRECORDED_PREFIX } from "../../../lib/payments/operations/refund-purpose";
@@ -175,6 +176,7 @@ const offered = async (paymentId: string) =>
 const issuePreset = (
   paymentId: string,
   row: { ref: string; amountPaise: number | null },
+  idempotencyKey: string = randomUUID(),
 ) =>
   issueRefund(
     new NextRequest("https://x.test/api/admin/refunds/issue", {
@@ -183,7 +185,7 @@ const issuePreset = (
         paymentId,
         amountPaise: row.amountPaise,
         paysTopUp: row.ref,
-        idempotencyKey: randomUUID(),
+        idempotencyKey,
         reason: "the held session's top-up",
         confirm: "REFUND",
       }),
@@ -206,6 +208,48 @@ const plainRefund = (paymentId: string, amountPaise: number) =>
     }),
     { params: Promise.resolve({}) },
   );
+
+/** The operator refunds one session of the seat through the issue door, whole unless `extra` says otherwise. */
+const refundSession = (
+  paymentId: string,
+  occurrenceId: string,
+  amountPaise: number,
+  extra: { paysTopUp?: string } = {},
+) =>
+  issueRefund(
+    new NextRequest("https://x.test/api/admin/refunds/issue", {
+      method: "POST",
+      body: JSON.stringify({
+        paymentId,
+        occurrenceId,
+        amountPaise,
+        ...extra,
+        idempotencyKey: randomUUID(),
+        reason: "the session's refund",
+        confirm: "REFUND",
+      }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+
+/** What the payment's live refunds paid of each obligation in `keys`, by the attribution every reader uses. */
+const paidByObligation = async (paymentId: string, keys: readonly string[]) => {
+  const refunds = await refundsOf(paymentId);
+  return keys.map((key) =>
+    refunds.reduce(
+      (sum, r) => sum + refundPaidForPaise(r, paymentId, (k) => k === key),
+      0,
+    ),
+  );
+};
+
+const owedMarker = async (paymentId: string) => {
+  const row = await prisma.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  return [row.refundOwedKey, Number(row.refundOwedPaise ?? 0)];
+};
 
 /** The ops items left for a person to size the released seat's refund. */
 const unrecordedShareItems = (paymentId: string) =>
@@ -298,7 +342,7 @@ describe("a released seat whose payment carries a refund that records no purpose
     return bought;
   }
 
-  it("sessions 3 to 5 voided, B's ₹2,000 preset and then B's stale row again for ₹1,000, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
+  it("sessions 3 to 5 voided, B's ₹2,000 preset and then ₹1,000 that names nothing, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
     const { cls, userId, paymentId } = await seat();
     await voidOwed(cls.occurrenceIds[2], paymentId, 16);
     await voidOwed(cls.occurrenceIds[3], paymentId, 15);
@@ -312,8 +356,7 @@ describe("a released seat whose payment carries a refund that records no purpose
     expect((await offered(paymentId)).map((row) => row.ref)).toEqual([
       expect.stringContaining(cls.occurrenceIds[3]),
     ]);
-    const stale = { ref: b!.ref, amountPaise: 100_000 };
-    expect((await issuePreset(paymentId, stale)).status).toBe(200);
+    expect((await plainRefund(paymentId, 100_000)).status).toBe(200);
     expect(await refundedPaise(paymentId)).toBe(300_000);
 
     expect((await banLearner(userId)).failures).toEqual([]);
@@ -425,5 +468,134 @@ describe("a released seat whose payment carries a refund that records no purpose
       100_000, 500_000,
     ]);
     expect(await unrecordedShareItems(paymentId)).toEqual([]);
+  });
+});
+
+describe("one refund closes one obligation", () => {
+  it("session 3's ₹1,000 is owed and session 4 is refunded under its own key: session 3 stays owed and is sent, ₹1,000 each", async () => {
+    const { cls, paymentId } = await seat();
+    const [, , session3, session4] = cls.occurrenceIds;
+    const keys = [session3, session4].map((id) =>
+      occurrenceRefundKey(id, paymentId),
+    );
+    await voidOwed(session3, paymentId, 16);
+
+    expect((await refundSession(paymentId, session4, 100_000)).status).toBe(
+      200,
+    );
+    expect(await owedMarker(paymentId)).toEqual([keys[0], 100_000]);
+    await sweepOwed(paymentId);
+
+    expect(await owedMarker(paymentId)).toEqual([null, 0]);
+    expect(await paidByObligation(paymentId, keys)).toEqual([100_000, 100_000]);
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+  });
+
+  it("a session refunded under its own key settles that session's owed refund, once", async () => {
+    const { cls, paymentId } = await seat();
+    const session3 = cls.occurrenceIds[2];
+    const key = occurrenceRefundKey(session3, paymentId);
+    await voidOwed(session3, paymentId, 16);
+
+    expect((await refundSession(paymentId, session3, 100_000)).status).toBe(
+      200,
+    );
+    await sweepOwed(paymentId);
+
+    expect(await owedMarker(paymentId)).toEqual([null, 0]);
+    expect(await paidByObligation(paymentId, [key])).toEqual([100_000]);
+    expect(await refundedPaise(paymentId)).toBe(100_000);
+  });
+
+  it("session 4's top-up is held behind session 3's owed refund and paid under session 4's own key: session 3 stays owed, the top-up is closed", async () => {
+    const { cls, paymentId } = await seat();
+    const [, , session3, session4] = cls.occurrenceIds;
+    await voidOwed(session3, paymentId, 16);
+    await voidOwed(session4, paymentId, 15);
+
+    expect((await refundSession(paymentId, session4, 100_000)).status).toBe(
+      200,
+    );
+
+    expect(await offered(paymentId)).toEqual([]);
+    expect(await owedMarker(paymentId)).toEqual([
+      occurrenceRefundKey(session3, paymentId),
+      100_000,
+    ]);
+    await sweepOwed(paymentId);
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+  });
+
+  it.each([
+    ["whole", 100_000],
+    ["a part", 60_000],
+  ])(
+    "a refund that names a session (%s) and a held top-up is refused and sends nothing",
+    async (_, amountPaise) => {
+      const { cls, paymentId } = await seat();
+      const [, , session3, session4, session5] = cls.occurrenceIds;
+      await voidOwed(session3, paymentId, 16);
+      await voidOwed(session4, paymentId, 15);
+      await sweepOwed(paymentId);
+      const [row] = await offered(paymentId);
+
+      const res = await refundSession(paymentId, session5, amountPaise, {
+        paysTopUp: row.ref,
+      });
+
+      expect(res.status).toBe(400);
+      expect(await refundedPaise(paymentId)).toBe(100_000);
+    },
+  );
+});
+
+describe("a held top-up is paid once", () => {
+  /** Session 3's refund sent, so session 4's ₹1,000 top-up is all that is offered. */
+  async function heldAlone() {
+    const { cls, paymentId } = await seat();
+    await voidOwed(cls.occurrenceIds[2], paymentId, 16);
+    await voidOwed(cls.occurrenceIds[3], paymentId, 15);
+    await sweepOwed(paymentId);
+    const [row] = await offered(paymentId);
+    expect(row.amountPaise).toBe(100_000);
+    return { paymentId, row };
+  }
+
+  it("two operators open the row, one after the other: the second is told it changed and nothing more is sent", async () => {
+    const { paymentId, row } = await heldAlone();
+    expect((await issuePreset(paymentId, row)).status).toBe(200);
+    const second = await issuePreset(paymentId, row);
+
+    expect(second.status).toBe(409);
+    expect(await second.json()).toMatchObject({
+      error: "What this top-up still owes has changed. Open the refund again.",
+    });
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+  });
+
+  it("two operators send it at once: exactly one refund is sent", async () => {
+    const { paymentId, row } = await heldAlone();
+    const statuses = (
+      await Promise.all([
+        issuePreset(paymentId, row),
+        issuePreset(paymentId, row),
+      ])
+    ).map((r) => r.status);
+
+    expect(statuses.sort()).toEqual([200, 409]);
+    expect(await refundedPaise(paymentId)).toBe(200_000);
+  });
+
+  it("the same click again answers its own refund", async () => {
+    const { paymentId, row } = await heldAlone();
+    const idempotencyKey = randomUUID();
+    const first = await issuePreset(paymentId, row, idempotencyKey);
+    const again = await issuePreset(paymentId, row, idempotencyKey);
+
+    expect([first.status, again.status]).toEqual([200, 200]);
+    expect((await again.json()).result.refundId).toBe(
+      (await first.json()).result.refundId,
+    );
+    expect(await refundedPaise(paymentId)).toBe(200_000);
   });
 });

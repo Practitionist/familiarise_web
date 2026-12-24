@@ -30,7 +30,10 @@ import { requestLockTiers } from "@/utils/appointmentlock";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { BookingRuleError } from "./booking-rule-error";
 import { readCancelWindowState } from "./cancellation-scope";
-import { endEarlyState } from "./class-end-early-rules";
+import {
+  CLASS_ENDED_EARLY_REASON,
+  endEarlyState,
+} from "./class-end-early-rules";
 import type { HostedClass } from "./class-sessions";
 import { recordExpertStrike } from "./expert-reliability";
 import { SOLD_LEARNER_SEAT, hasExtrasAhead } from "./extra-session-seats";
@@ -45,9 +48,6 @@ import {
   transitionClassEvent,
   transitionOccurrenceCompletion,
 } from "./transitions";
-
-/** The history reason of a class its host ended early. */
-export const CLASS_ENDED_EARLY_REASON = "host-ended-class-early";
 
 const notAllowed = (message: string) =>
   new BookingRuleError("CLASS_END_NOT_ALLOWED", message);

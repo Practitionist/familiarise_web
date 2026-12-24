@@ -332,6 +332,7 @@ export interface PayoutSendChecks {
   platformHeld: () => Promise<boolean>;
   destination: () => Promise<PayoutDestinationCheck>;
   activeDispute: () => Promise<boolean>;
+  /** A refund in flight, owed by a marker, or left to a person who has not answered. */
   refundInFlightOrOwed: () => Promise<boolean>;
   memberOverageUnpaid: () => Promise<boolean>;
   /** What the batched earnings still owe, when that is less than the payout was built for. */
@@ -394,7 +395,7 @@ export async function decidePayoutSend(
   if (await checks.refundInFlightOrOwed()) {
     return hold(
       "REFUND",
-      "an earning's payment has a refund in flight or owed",
+      "an earning's payment has a refund in flight, owed or left to a person",
     );
   }
   if (await checks.memberOverageUnpaid()) {
