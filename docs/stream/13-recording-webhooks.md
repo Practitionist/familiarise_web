@@ -837,7 +837,7 @@ Every read granted through the operator branch writes an audit record before any
 
 ### Playback URLs never leave the handler raw
 
-`Recording.recordingUrl` holds Stream's 14-day pre-signed S3 URL. Compliance exports (`GET /api/organizations/[orgId]/stream/calls?withRecordings=1` and `lib/api/scope/list-recordings.ts`) use an explicit field allowlist that strips `recordingUrl`, `storagePath` and `thumbnailUrl`, returning only retention status metadata ([ADR 20](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md)).
+`Recording.recordingUrl` holds Stream's 14-day pre-signed S3 URL. Compliance exports (`GET /api/organizations/[orgId]/stream/calls?withRecordings=1` and `lib/api/scope/list-recordings.ts`) use an explicit field allowlist that strips `recordingUrl`, `storagePath` and `thumbnailUrl`, returning only retention status metadata ([what an organisation sees](../enterprise/20-iam-and-security/05-what-organisations-see.md)).
 
 ### Access Verification Logic
 

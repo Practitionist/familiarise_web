@@ -21,6 +21,9 @@ import {
   remintTrialPayLink,
 } from "@/lib/trials/pay-link";
 
+import { BuyerBusyNotice } from "../../components/BuyerBusyNotice";
+import { clashesOver } from "@/lib/payments/checkout/buyer-clashes";
+import { reportSentryError } from "@/lib/observability/report";
 import { TrialPayButton } from "./TrialPayButton";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { trialBookingHref } from "@/lib/explore/plan-selection";
@@ -222,6 +225,22 @@ export default async function TrialCheckoutPage({
     Boolean(trial.pendingPaymentUrl) &&
     payHref !== null &&
     (!trial.paymentDueAt || trial.paymentDueAt > new Date());
+  // Their other bookings over the held time. The page is shown without them if the read fails.
+  const held = trial.appointment?.occurrences[0];
+  const clashes =
+    isPayable && trial.appointment && held
+      ? await clashesOver(
+          session.user.id,
+          [held],
+          [trial.appointment.id],
+        ).catch((error: unknown) => {
+          reportSentryError(error, {
+            subsystem: "checkout",
+            op: "buyer-clashes",
+          });
+          return [];
+        })
+      : [];
   const ended = isPayable
     ? null
     : await endedViewOf(trial, session.user.expertProfileId ?? null);
@@ -274,6 +293,7 @@ export default async function TrialCheckoutPage({
               </div>
             )}
           </div>
+          <BuyerBusyNotice clashes={clashes} zone={zone} />
 
           {!ended ? (
             <>

@@ -27,6 +27,8 @@ export interface ClassSessionEmailProps {
   amountText?: string;
   missedCount?: number;
   voided?: boolean;
+  /** COMPLETED by its host before the last session: how many ran and what comes back. */
+  endedEarlyText?: string;
   recordingUrl?: string | null;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
@@ -35,7 +37,7 @@ export interface ClassSessionEmailProps {
 export function classSessionSubject(
   args: Pick<
     ClassSessionEmailProps,
-    "kind" | "planTitle" | "voided" | "appointmentType"
+    "kind" | "planTitle" | "voided" | "appointmentType" | "endedEarlyText"
   >,
 ): string {
   switch (args.kind) {
@@ -52,7 +54,9 @@ export function classSessionSubject(
     case "MISSED_RECORDING":
       return `You missed your session: ${args.planTitle}`;
     case "COMPLETED":
-      return `Session completed: ${args.planTitle}`;
+      return args.endedEarlyText
+        ? `Your class ended early: ${args.planTitle}`
+        : `Session completed: ${args.planTitle}`;
   }
 }
 
@@ -84,6 +88,7 @@ function renderClassSessionBody(args: {
   amountText?: string;
   missedCount: number;
   voided: boolean;
+  endedEarlyText?: string;
 }): React.ReactNode {
   const {
     kind,
@@ -161,7 +166,12 @@ function renderClassSessionBody(args: {
         </Text>
       );
     case "COMPLETED":
-      return (
+      return args.endedEarlyText ? (
+        <Text style={paragraph}>
+          Your host ended <strong>{planTitle}</strong> early.{" "}
+          {args.endedEarlyText} It stays on your bookings with its recordings.
+        </Text>
+      ) : (
         <Text style={paragraph}>
           Your {appointmentType} for <strong>{planTitle}</strong> has ended.
           Open your dashboard to leave feedback or review shared materials.
@@ -181,6 +191,7 @@ export function ClassSessionEmail({
   amountText,
   missedCount = 1,
   voided = false,
+  endedEarlyText,
   recordingUrl,
   dashboardUrl,
   unsubscribeUrl,
@@ -190,6 +201,7 @@ export function ClassSessionEmail({
     planTitle,
     voided,
     appointmentType,
+    endedEarlyText,
   });
 
   const actionHref = resolveClassSessionActionHref(
@@ -197,7 +209,9 @@ export function ClassSessionEmail({
     dashboardUrl,
     recordingUrl,
   );
-  const actionLabel = ACTION_LABEL_BY_KIND[kind];
+  const actionLabel = endedEarlyText
+    ? "Open your class"
+    : ACTION_LABEL_BY_KIND[kind];
 
   return (
     <EmailLayout preview={subject} unsubscribeUrl={unsubscribeUrl}>
@@ -214,6 +228,7 @@ export function ClassSessionEmail({
         amountText,
         missedCount,
         voided,
+        endedEarlyText,
       })}
 
       <Section style={buttonContainer}>

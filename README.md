@@ -223,7 +223,6 @@ Production has its own database; deploy previews, the `dev` branch deploy, local
 
 - **`R2_BUCKET`, `R2_S3_ENDPOINT`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`:** from the Cloudflare R2 dashboard. Create an S3 API token scoped to the one bucket and copy its endpoint URL. The bucket holds the platform's copy of every recording. The access key id and secret are secrets.
 - **`R2_DIGITAL_PRODUCTS_BUCKET`:** a second, private R2 bucket on the same credentials for digital product files. Its CORS policy must allow `PUT` and `GET` from the app origins; the exact headers are in the [digital products architecture](docs/digital-products/01-architecture.md).
-- **`SUPABASE_DATA_EXPORT_BUCKET`:** optional name of the Supabase Storage bucket for organisation data exports. The default is `org-exports`. Other Supabase buckets are provisioned by the app; see the [storage map and buckets](docs/storage/01-storage-map-and-buckets.md).
 
 ### Observability (Sentry and Better Stack)
 
@@ -246,7 +245,7 @@ The feature flags (`ENABLE_*`, `TDS_ENGINE`, `RATE_CARD_SCOPED_RESOLUTION`), the
 
 ### Payment rails
 
-Razorpay is the only live rail (INR settlement); Stripe was removed from the code on 2026-10-04. `STRIPE` remains a `PaymentGateway` enum value only as a historical label. There is no client, checkout path, webhook handler, payout submitter or timeline behind it, and it throws `UnsupportedGatewayError` if it ever reaches gateway routing, a refund or a payout. The other options were evaluated and are either rejected or deferred with a revisit trigger; none has code. See [the gateway decision](docs/decisions/2026-11-09-payment-gateways-one-rail.md) and [the gateway page](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md).
+Razorpay is the only live rail (INR settlement); Stripe was removed from the code on 2026-10-04. `STRIPE` remains a `PaymentGateway` enum value only as a historical label. There is no client, checkout path, webhook handler, payout submitter or timeline behind it, and it throws `UnsupportedGatewayError` if it ever reaches gateway routing, a refund or a payout. The other options were evaluated and are either rejected or deferred with a revisit trigger; none has code. See [the gateway decision](docs/finance/10-money-in/04-razorpay-gateway-and-currency.md#why-razorpay-and-razorpayx-only).
 
 ### Production vs local checklist
 

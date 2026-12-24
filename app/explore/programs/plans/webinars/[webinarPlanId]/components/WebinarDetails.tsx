@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DecisionColumn } from "@/app/explore/programs/plans/components/DecisionColumn";
 import { PlanDetailBody } from "../../../components/PlanDetailBody";
 import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { Badge } from "@/components/ui/badge";
@@ -165,9 +166,75 @@ export function WebinarDetails({
       {/* Content */}
       <div className="w-full max-w-[92%] xl:max-w-[88%] 2xl:max-w-[1600px] mx-auto py-8 md:py-12">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
+          <DecisionColumn
+            decision={
+              <ClientWebinarRegistration
+                webinarPlanId={plan.id}
+                webinarId={webinarId}
+                pricePaise={plan.pricePaise}
+                currency={SETTLEMENT_CURRENCY}
+                nextSessionDate={
+                  nextSession ? new Date(nextSession) : undefined
+                }
+                sessionStatus={sessionStatus}
+                isRegistered={isRegistered}
+                isWaiting={isWaiting}
+                viewerUserId={viewerUserId}
+                waitlistEnabled={plan.waitlistEnabled}
+                seatsTaken={seatsTaken}
+                maxParticipants={plan.maxParticipants ?? 100}
+                instanceMaxParticipants={instanceMaxParticipants}
+                refundWindowHours={plan.refundWindowHours}
+              />
+            }
+          >
+            {/* Instructor Card */}
+            <Card className="border-border shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-lg">Your Host</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="flex items-center gap-4 mb-4">
+                  <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
+                    <Image
+                      src={
+                        plan.expertProfile?.user?.image ??
+                        "/placeholder-user.jpg"
+                      }
+                      alt={plan.expertProfile?.user?.name ?? "Instructor"}
+                      fill
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-semibold text-foreground">
+                      {plan.expertProfile?.user?.name}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">Expert Host</p>
+                  </div>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  An experienced professional dedicated to sharing knowledge and
+                  expertise.
+                </p>
+                {hasPublicExpertPage(plan.expertProfile) && (
+                  <Link
+                    href={`/explore/experts/${plan.expertProfile?.id}`}
+                    className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
+                  >
+                    View Full Profile
+                    <ArrowLeft className="w-4 h-4 rotate-180" />
+                  </Link>
+                )}
+              </CardContent>
+            </Card>
+
+            <CoHostList collaborators={plan.collaborators} />
+          </DecisionColumn>
+
           {/* Main Content */}
           <motion.div
-            className="lg:col-span-2 space-y-8"
+            className="order-2 space-y-8 lg:col-span-2 lg:col-start-1 lg:row-start-1"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
@@ -226,81 +293,6 @@ export function WebinarDetails({
             />
 
             {reviews}
-          </motion.div>
-
-          {/* Sidebar */}
-          <motion.div
-            className="lg:col-span-1"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
-          >
-            <div className="sticky top-24 space-y-6">
-              {/* Instructor Card */}
-              <Card className="border-border shadow-sm">
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg">Your Host</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
-                      <Image
-                        src={
-                          plan.expertProfile?.user?.image ??
-                          "/placeholder-user.jpg"
-                        }
-                        alt={plan.expertProfile?.user?.name ?? "Instructor"}
-                        fill
-                        className="object-cover"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-semibold text-foreground">
-                        {plan.expertProfile?.user?.name}
-                      </h3>
-                      <p className="text-sm text-muted-foreground">
-                        Expert Host
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    An experienced professional dedicated to sharing knowledge
-                    and expertise.
-                  </p>
-                  {hasPublicExpertPage(plan.expertProfile) && (
-                    <Link
-                      href={`/explore/experts/${plan.expertProfile?.id}`}
-                      className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
-                    >
-                      View Full Profile
-                      <ArrowLeft className="w-4 h-4 rotate-180" />
-                    </Link>
-                  )}
-                </CardContent>
-              </Card>
-
-              <CoHostList collaborators={plan.collaborators} />
-
-              {/* Registration Card */}
-              <ClientWebinarRegistration
-                webinarPlanId={plan.id}
-                webinarId={webinarId}
-                pricePaise={plan.pricePaise}
-                currency={SETTLEMENT_CURRENCY}
-                nextSessionDate={
-                  nextSession ? new Date(nextSession) : undefined
-                }
-                sessionStatus={sessionStatus}
-                isRegistered={isRegistered}
-                isWaiting={isWaiting}
-                viewerUserId={viewerUserId}
-                waitlistEnabled={plan.waitlistEnabled}
-                seatsTaken={seatsTaken}
-                maxParticipants={plan.maxParticipants ?? 100}
-                instanceMaxParticipants={instanceMaxParticipants}
-                refundWindowHours={plan.refundWindowHours}
-              />
-            </div>
           </motion.div>
         </div>
       </div>

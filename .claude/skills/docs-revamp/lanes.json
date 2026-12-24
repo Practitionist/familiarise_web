@@ -21,7 +21,6 @@
         "docs/enterprise/70-design-decisions/21-single-writer-for-payment-confirmation.md",
         "docs/decisions/2026-09-13-appointment-money-is-per-seat.md",
         "docs/decisions/2026-09-19-pay-link-gst-parity.md",
-        "docs/decisions/2026-11-09-payment-gateways-one-rail.md",
         "docs/decisions/2026-11-20-money-line-says-only-what-is-provable.md",
         "docs/decisions/2026-11-20-request-again-closes-the-old-order.md",
         "docs/decisions/2026-11-20-unpaid-approval-orders-return-what-checkout-consumed.md",
@@ -45,30 +44,16 @@
         "docs/pricing/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/04-batch-payouts-over-streaming.md",
-        "docs/enterprise/70-design-decisions/08-gapless-invoice-counters.md",
-        "docs/enterprise/70-design-decisions/11-live-payout-submission-freeze.md",
         "docs/enterprise/70-design-decisions/12-pending-trust-earnings-parking.md",
-        "docs/enterprise/70-design-decisions/26-gst-principal-model.md",
         "docs/decisions/2026-09-25-class-series-money-rules.md",
         "docs/decisions/2026-10-26-launch-sweep-observability-and-money-holds.md",
-        "docs/decisions/2026-11-01-dunning-atomic-notices.md",
         "docs/decisions/2026-11-09-tax-compliance-and-pricing-levers.md",
         "docs/decisions/2026-11-11-cfo-csmo-levers.md",
         "docs/decisions/2026-11-12-bug-hunt-money-doors.md",
-        "docs/decisions/2026-11-20-invoice-dates-in-india-time.md",
-        "docs/decisions/2026-11-21-refund-idempotency-key-binding.md",
-        "docs/decisions/2026-12-05-discount-codes-seller-and-platform-funded.md",
         "docs/decisions/2026-12-11-launch-in-india-in-rupees.md",
         "docs/decisions/2026-12-11-payout-bank-details-wait-48-hours.md",
         "docs/decisions/2026-12-12-hand-refunded-capture-ends-refunded.md",
-        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md",
-        "docs/decisions/2026-12-12-mismatched-topup-capture-never-credited.md",
-        "docs/decisions/2026-12-12-payout-account-name-matches-pan.md",
-        "docs/decisions/2026-12-12-payout-approval-gates-and-controls.md",
-        "docs/decisions/2026-12-12-refunded-mismatched-topup-closes.md",
-        "docs/decisions/2026-12-15-payout-failures-and-expert-debts.md",
-        "docs/decisions/2026-12-22-outage-session-refunded-when-the-plan-closes.md"
+        "docs/decisions/2026-12-12-held-event-refund-pays-at-most-approved.md"
       ]
     },
     {
@@ -186,10 +171,7 @@
         "docs/enterprise/README.md"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/06-typed-membership-over-betterauth-member.md",
-        "docs/enterprise/70-design-decisions/18-open-b2b-b2c-boundary.md",
-        "docs/decisions/2026-12-11-individuals-first-organisations-after-gst.md",
-        "docs/decisions/2026-12-12-org-membership-rename.md"
+        "docs/decisions/2026-12-11-individuals-first-organisations-after-gst.md"
       ]
     },
     {
@@ -203,10 +185,7 @@
         "docs/enterprise/30-programs-and-lifecycle/"
       ],
       "decisions": [
-        "docs/enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md",
-        "docs/decisions/2026-09-27-org-role-matrix.md",
-        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md",
-        "docs/decisions/2026-12-22-sending-an-invitation-again.md"
+        "docs/decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md"
       ]
     },
     {

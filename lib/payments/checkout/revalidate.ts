@@ -63,7 +63,7 @@ export interface OrgFundingRead {
 export async function revalidateInsideLock(
   data: CheckoutInput,
   userId: string,
-  // ADR 18 — Program funding this org-sponsored booking; null for
+  // Program funding this org-sponsored booking; null for
   // PERSONAL/marketplace checkouts. Drives the curated-panel check.
   programId: string | null = null,
   orgContext: OrgFundingContext | null = null,
@@ -83,8 +83,8 @@ export async function revalidateInsideLock(
         learnerProfile: true,
         // For the self-booking guard below. A user may hold both profiles —
         // ExpertProfile and LearnerProfile are independent 1:1s and
-        // deliberately not mutually exclusive (ADR 18, and the roles doc says
-        // so outright), which is exactly what makes the guard necessary.
+        // deliberately not mutually exclusive (see the organisation
+        // overview page), which is exactly what makes the guard necessary.
         expertProfile: { select: { id: true } },
       },
     });
@@ -277,7 +277,7 @@ export async function revalidateInsideLock(
       }
     }
 
-    // ADR 18 — curated-panel enforcement (#971 shipped the stub). Rows on
+    // Curated-panel enforcement. Rows on
     // the funding Program restrict org-sponsored bookings to listed
     // experts; zero rows keep the sponsor network open. Checked under
     // the distributed lock to close the check-then-book race.
@@ -299,7 +299,7 @@ export async function revalidateInsideLock(
       }
     }
 
-    // ADR 18 — isExclusive blocks the expert's independent
+    // isExclusive blocks the expert's independent
     // plans (no org ownership) while an ACTIVE membership declares
     // exclusivity. Org-owned plans stay bookable. The "hide" half
     // (marketplace visibility filtering) remains future work per the ADR.

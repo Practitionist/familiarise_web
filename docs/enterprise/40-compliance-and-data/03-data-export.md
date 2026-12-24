@@ -3,7 +3,7 @@ title: Organization data exports
 band: 40-compliance-and-data
 audience: sde2
 status: live
-last-reviewed: 2026-10-26
+last-reviewed: 2026-12-24
 ---
 
 # Organization data exports
@@ -136,8 +136,14 @@ no parent foreign key, so deleting the organization or job cannot delete the
 remote cleanup responsibility. The path is
 `{organizationId}/{exportId}/{attemptStartedAtMilliseconds}.json`; upload uses
 `upsert:false`. Separate paths prevent a late worker from replacing a newer
-attempt's bytes. The bucket uses `SUPABASE_DATA_EXPORT_BUCKET`, default
-`org-exports`; the deployment must provide private storage and service access.
+attempt's bytes.
+
+The bucket is `org-exports`, listed in `lib/storage/bucket-policies.ts` as
+private, JSON only, 50 MB. Before each upload the worker calls
+`ensureBucketExists`, which creates a missing bucket from that policy and makes
+an existing public one private. When it can do neither, nothing is uploaded and
+the job is FAILED. A process remembers a bucket it has confirmed. A FAILED job
+is not retried; the member requests a new export once the 24-hour limit allows.
 
 ```mermaid
 sequenceDiagram
@@ -166,8 +172,8 @@ transaction. Provider attempts occur after commit and can fail independently;
 the existing relays retain delivery responsibility. A notice failure never
 rewrites READY as FAILED. Safe job/list error text stays organization-visible;
 engineering diagnostics go to the system-event surface keyed by export ID.
-Missing storage configuration fails the job rather than publishing a local
-`file://` artifact.
+Missing storage configuration or an unusable bucket fails the job rather than
+publishing a local `file://` artifact.
 
 ## Artifact expiry
 
@@ -223,6 +229,9 @@ Transactional outbox staging and safe read responses replace that coupling.
 A local `/tmp` export fallback and the old per-job Actions schedule are no longer
 the runtime contract. The bundle remains JSON-only; no CSV/ZIP generation is
 implemented.
+
+The bucket name was once taken from `SUPABASE_DATA_EXPORT_BUCKET` and the app
+expected the deployment to create the bucket by hand.
 
 Historical `DATA_EXPORT_DOWNLOADED` audit rows are retained as recorded; the new
 request action makes the observed attempt explicit without claiming delivery.

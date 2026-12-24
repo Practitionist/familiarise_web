@@ -195,6 +195,43 @@ describe("the host", () => {
     );
   });
 
+  it("moves one still a day away, shown the old and the new time, and keeps its length", async () => {
+    mock.answer = answer([
+      extra(1, new Date(Date.now() + 23 * HOUR).toISOString()),
+      extra(2, AHEAD),
+    ]);
+    show("expert");
+    const moves = await screen.findAllByRole("button", { name: /^Move Extra/ });
+    expect(moves.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Move Extra 2",
+    ]);
+    fireEvent.click(moves[0]);
+    expect(screen.queryByRole("radio")).toBeNull();
+    fireEvent.click(await screen.findByText("pick"));
+    expect(mock.picker).toMatchObject({
+      sessionMinutes: 60,
+      ownHoursOnly: true,
+      latestStart: new Date("2099-04-01T07:00:00.000Z"),
+    });
+    const summary = screen.getByRole("status").textContent;
+    expect(summary).toMatch(/10 Mar.*→.*11 Mar/);
+    expect(summary).toMatch(/told the old and the new time/);
+    fireEvent.click(screen.getByRole("button", { name: "Move it" }));
+    await waitFor(() =>
+      expect(posted()).toEqual([
+        [
+          "/api/appointments/apt-1/extra-sessions/extra-2/move",
+          { startsAt: "2099-03-11T06:00:00.000Z" },
+        ],
+      ]),
+    );
+    await waitFor(() =>
+      expect(mock.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Extra session moved" }),
+      ),
+    );
+  });
+
   it("sees the list but no controls on a class they don't manage", async () => {
     show("expert", false);
     expect(await screen.findByText("Extra 1")).toBeTruthy();

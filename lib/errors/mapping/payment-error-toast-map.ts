@@ -401,7 +401,7 @@ const TYPED_CODE_TOAST_MAP: Record<string, ToastMessage> = {
     description: null,
   },
   MAKEUP_WINDOW_LAPSED: {
-    title: "This makeup can't be booked",
+    title: "This make-up can't be booked",
     description: null,
   },
   USE_RETIME: {

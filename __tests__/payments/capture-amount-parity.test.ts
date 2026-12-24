@@ -85,7 +85,12 @@ const txStub = vi.hoisted(() => ({
     update: txPaymentUpdate,
   },
   appointment: { findUnique: appointmentFindUnique },
-  trial: { updateMany: trialUpdateMany, findUnique: trialFindUnique },
+  trial: {
+    updateMany: trialUpdateMany,
+    findUnique: trialFindUnique,
+    // No unpaid trial past its deadline sits on these bookings.
+    findFirst: vi.fn(async () => null),
+  },
   appointmentOccurrence: {
     findMany: occurrenceFindMany,
     findFirst: occurrenceFindFirst,
@@ -263,7 +268,7 @@ describe("#677 / #990 — handlePaymentSuccess capture-amount parity", () => {
     );
 
     // Booking was never confirmed and no Phase-2 confirm work ran.
-    expect(appointmentFindUnique).not.toHaveBeenCalled();
+    expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
   });
 
@@ -289,7 +294,7 @@ describe("#677 / #990 — handlePaymentSuccess capture-amount parity", () => {
     expect(prismaPaymentUpdate).not.toHaveBeenCalled();
 
     // Still no booking confirmation.
-    expect(appointmentFindUnique).not.toHaveBeenCalled();
+    expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
   });
 
@@ -398,10 +403,8 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
       10000,
     );
 
-    // #1846 SM-B13 — the CAS now rides transitionTrial's from-set.
-    expect(trialUpdateMany.mock.calls[0][0]).toMatchObject({
-      where: { id: "trial1", status: { in: ["AWAITING_PAYMENT"] } },
-    });
+    // A trial that no longer awaits payment is left as it ended.
+    expect(trialUpdateMany).not.toHaveBeenCalled();
     expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(refundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -532,6 +535,12 @@ describe("a capture rejected for its amount opens no group room", () => {
       Object.assign(payment, data);
       return { count: 1 };
     });
+    appointmentFindUnique.mockResolvedValue({
+      id: "appt1",
+      appointmentType: "WEBINAR",
+      trial: null,
+      payments: [],
+    });
     if (refunded) refundPayment.mockResolvedValue({ status: "SUCCEEDED" });
     else refundPayment.mockRejectedValue(new Error("gateway unavailable"));
 
@@ -545,7 +554,7 @@ describe("a capture rejected for its amount opens no group room", () => {
     expect(payment.description).toMatch(
       refunded ? /^Auto-refunded:/ : /^Auto-refund pending:/,
     );
-    expect(appointmentFindUnique).not.toHaveBeenCalled();
+    expect(occurrenceFindMany).not.toHaveBeenCalled();
 
     const now = Date.now();
     meetingFindUnique.mockResolvedValue({

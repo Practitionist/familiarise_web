@@ -41,8 +41,9 @@ export interface ExtraParent {
 /** The class or mentorship behind an appointment, or null when it is neither; who may act on it is the caller's door. */
 export async function readExtraParent(
   appointmentId: string,
+  db: Pick<Tx, "appointment"> = prisma,
 ): Promise<ExtraParent | null> {
-  const booking = await prisma.appointment.findUnique({
+  const booking = await db.appointment.findUnique({
     where: { id: appointmentId },
     relationLoadStrategy: "join",
     select: PARENT_SELECT,

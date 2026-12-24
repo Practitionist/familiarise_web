@@ -4,125 +4,151 @@ type: explanation
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-24
 ---
 
 # Funding rails and permutations
 
-A consumer booking and an organisation-sponsored booking go through the same checkout, the same confirmation writer and the same ledger. They differ in one thing: which rail pays. This page explains the four rails, the fields on a `Payment` that record whose money moved, the gates checkout applies before an organisation may sponsor a booking, and how the engine treats every combination of rail, programme type and overage behaviour. The wallet, the overage engine, and the invoice machinery each have their own page; this one is the map between them. The booking-side view of the same rail is [org-funded checkout](../../booking/17-org-funded-checkout.md).
+Who pays for a sponsored booking? A personal purchase and an organisation-sponsored one use the same checkout, the same confirmation and the same ledger. They differ in the funding source, also called the rail: the `fundingSource` field on the sponsor's `BillingAccount`. This page maps the four rails, the gates before an organisation may pay, what a `Payment` records, and the refund path. The booking side is in [org-funded checkout](../../booking/17-org-funded-checkout.md), and the programme side in [funding and programmes](../../enterprise/00-foundations/03-funding-and-programs.md).
+
+While `PLATFORM_GSTIN` is unset, `WALLET`, `INVOICE` and `LICENSE` bookings are refused with `GST_REGISTRATION_REQUIRED` (403). A member can still pay with their own card.
 
 ## The four rails
 
-An organisation's rail is `BillingAccount.fundingSource` (enum `FundingSource`). Checkout reads it in `resolveOrgFunding` (`lib/payments/checkout/org-funding.ts`), defaulting to `PERSONAL` when the organisation has no billing account.
+Checkout reads the rail in `resolveOrgFunding` (`lib/payments/checkout/org-funding.ts`). An organisation with no billing account reads as `PERSONAL`.
 
-| Rail       | Who pays, and when                                                                      | Gateway call                     | `Payment.paymentMethod` | Synthetic intent              | Funding leg          |
-| ---------- | --------------------------------------------------------------------------------------- | -------------------------------- | ----------------------- | ----------------------------- | -------------------- |
-| `PERSONAL` | The learner's own card at checkout; the organisation is a reporting tag only.           | Yes, the ordinary two-phase flow | `CARD`                  | `order_...` from Razorpay     | `CARD`               |
-| `WALLET`   | The organisation's prepaid wallet, debited in the checkout transaction.                 | No                               | `NONE`                  | `org_wallet_<time>_<random>`  | `WALLET`             |
-| `INVOICE`  | Nobody at checkout; the price accrues to the organisation's monthly invoice.            | No                               | `NONE`                  | `org_invoice_<time>_<random>` | `INVOICE_ACCRUAL`    |
-| `LICENSE`  | A flat-fee licensed-seat contract already pays for the seat; the booking bills nothing. | No                               | `NONE`                  | `org_license_<time>_<random>` | `LICENSE` of 0 paise |
+| Rail       | Who pays, and when                                  | Gateway call | `paymentMethod` | `paymentIntent`               | Funding leg       |
+| ---------- | --------------------------------------------------- | ------------ | --------------- | ----------------------------- | ----------------- |
+| `PERSONAL` | The learner's card; the organisation is a tag only  | Yes          | `CARD`          | the Razorpay order id         | `CARD`            |
+| `WALLET`   | The prepaid wallet, debited inside checkout         | No           | `NONE`          | `org_wallet_<time>_<random>`  | `WALLET`          |
+| `INVOICE`  | Nobody at checkout; it goes on a monthly invoice    | No           | `NONE`          | `org_invoice_<time>_<random>` | `INVOICE_ACCRUAL` |
+| `LICENSE`  | A flat licence fee billed apart; nothing is charged | No           | `NONE`          | `org_license_<time>_<random>` | `LICENSE` of 0    |
 
-For the three sponsored rails the gateway is skipped entirely. The orchestrator (`lib/payments/checkout/orchestrate.ts`) mints the synthetic intent locally, and `commitCheckout` (`lib/payments/checkout/commit/index.ts`) sets `skipPayment`, which writes the appointment confirmed rather than tentative, writes the `Payment` row already `SUCCEEDED` with no expiry, and creates the earnings and the `booking:<paymentId>` journal in the same transaction (`recordSynchronousEarnings`). No webhook is needed to complete the booking. The `org_` prefix is also how refunds know the money is internal: `isInternalFundedIntent` (`lib/payments/funding-rail.ts`) sends such a payment through a purely in-ledger reversal instead of a gateway refund.
+On the three sponsored rails there is no order and no webhook. `commitCheckout` (`lib/payments/checkout/commit/index.ts`) writes the booking confirmed, writes the `Payment` already `SUCCEEDED` with no expiry, and posts the earnings and the `booking:<paymentId>` journal in the same Serializable transaction (`recordSynchronousEarnings`). Either all of it commits or none of it does. The `org_` prefix is also how refunds know the money is internal (`isInternalFundedIntent`, `lib/payments/funding-rail.ts`).
 
-```mermaid
-flowchart TD
-    A["POST /api/checkout with organizationId"] --> B{"Org ACTIVE or PENDING_VERIFICATION,<br/>canSponsor, caller an ACTIVE member,<br/>SESSION_BOOKING consent?"}
-    B -- no --> X["Refused: 403 typed code"]
-    B -- yes --> C{"BillingAccount.fundingSource"}
-    C -- PERSONAL --> P["Learner pays by card.<br/>Organisation is a tag."]
-    C -- WALLET --> W["Active ProgramAssignment covers this plan?<br/>Wallet not frozen, balance enough?"]
-    C -- INVOICE --> I["Verified domain?<br/>Exposure plus booking within credit limit?<br/>Active ProgramAssignment?"]
-    C -- LICENSE --> L["Active LICENSED_SEAT assignment?"]
-    W -- no --> X2["Refused: 402 or 409"]
-    I -- no --> X2
-    L -- no --> X2
-    W -- yes --> S["skipPayment: synthetic intent,<br/>Payment SUCCEEDED, journal in the same transaction"]
-    I -- yes --> S
-    L -- yes --> S
-```
-
-## What a `Payment` records about the organisation
-
-Four nullable columns on `Payment` answer four different questions. They are set when the payment row is written (`writeCheckoutPayment`, `lib/payments/checkout/commit/payment-row.ts`).
-
-| Column                   | Question it answers                      | Notes                                                                                                                                                                                                |
-| ------------------------ | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `organizationId`         | Which organisation's member booked this? | A reporting tag, used by analytics, the audit feeds and ledger attribution. On `SetNull`. It can be empty even when organisation money moved (see below).                                            |
-| `billingAccountId`       | Whose `BillingAccount` is charged?       | Set for `WALLET`, `INVOICE` and `LICENSE`. `BillingAccount.ownerOrgId` is the definitive owner.                                                                                                      |
-| `hostOrganizationId`     | Which organisation earns the host share? | Resolved from the expert's `ACTIVE` `EXPERT` membership at a `canHost` organisation, preferring the organisation that owns the plan, else the oldest membership. Only when `ENABLE_HOST_ORGS` is on. |
-| `billableToOrgInvoiceId` | Which invoice billed this accrual?       | Stamped by the monthly rollup. Empty means still unbilled; the credit-limit check and the rollup both read it.                                                                                       |
-
-Buyer organisation and host organisation can differ: a Wipro learner booking an expert hosted at LearnPro Academy debits Wipro's rail and credits LearnPro's `ORG_PAYABLE`. They are two postings in the same balanced `booking:<paymentId>` journal and never net inside one account.
-
-**The invisible path.** `Payment.organizationId` can be empty on a wallet-funded booking if the client did not pass its organisation context. The wallet is still debited through `billingAccountId`. To keep refunds and the ledger attributed, `walletCredit` returns the `BillingAccount.ownerOrgId`, and the refund cascade uses `payment.organizationId ?? ownerOrgId` for both the audit row and the wallet ledger line. The owner of the wallet, not the tag on the payment, is the ground truth.
+Organisation money never pays for a trial, and it never stacks with referral credit: `useReferralCredits` is switched off on any sponsored rail.
 
 ## The gates checkout applies
 
-`resolveOrgFunding` runs before pricing or locking and fails closed at each gate, in this order:
+Each gate fails closed, and a sponsored rail never falls back to charging the learner's card. Look for where a request can stop.
 
-1. The organisation exists and is `ACTIVE`, or `PENDING_VERIFICATION` (allowed only under the INVOICE credit limit below). Anything else answers 403 `ORG_NOT_OPERATIONAL`.
-2. `canSponsor` is true, else 403 `ORG_CANNOT_SPONSOR`.
-3. Overdue-invoice suspension, only when `ENABLE_DUNNING_SUSPEND` is on: any `OVERDUE` invoice with `dunningSuspendedAt` set blocks new sponsored bookings with 402 `BILLING_SUSPENDED_DUNNING` until it is paid.
-4. The caller holds an `ACTIVE` `OrgMembership` at the organisation, else 403 `ORG_MEMBERSHIP_REQUIRED`.
-5. The member has a live `SESSION_BOOKING` consent artifact (`checkConsent`, DPDP), else 403 `CONSENT_REQUIRED`.
-6. Personal referral credits are stripped from the request on any non-`PERSONAL` rail, so organisation money and personal credits never stack.
-7. For `INVOICE` only: the organisation has a verified domain (`assertVerifiedDomainOrThrow`), and open exposure plus this booking stays within the effective credit limit. Exposure is unbilled accruals netted of their reversal legs plus issued and overdue invoices (`readInvoiceExposurePaise`). The effective limit is the explicit `BillingAccount.creditLimitPaise`, and for an organisation not yet `ACTIVE` also the governance starter limit `getInvoiceCreditLimitPaise` (the constant `MAX_INVOICE_BOOKING_PAISE`, 5,000,000 paise or ₹50,000, in `lib/enterprise/governance.ts`), whichever is lower. The same check is repeated inside the Serializable booking transaction so two concurrent bookings cannot both pass it: the loser is aborted and retried, then refused with 402 `ORG_CREDIT_LIMIT_REACHED`.
-8. For every non-`PERSONAL` rail: an `ACTIVE` `ProgramAssignment` for the member, on an `ACTIVE` programme that covers this appointment type, under an `ACTIVE` contract inside its effective window. A missing assignment answers 409 `PROGRAM_ASSIGNMENT_INACTIVE`. Checkout refuses; it never falls back to charging the learner's card.
-9. Inside the lock, the curated-panel allowlist and exclusive-engagement checks (`revalidateInsideLock`, `lib/payments/checkout/revalidate.ts`).
+```mermaid
+flowchart TD
+  accTitle: Gates before an organisation pays
+  accDescr: The organisation, member and consent are checked for every organisation booking. A sponsored rail then needs a learner with a covering seat and a GST registration, and an invoice booking also needs a verified domain and room under the credit limit.
+  A["Checkout with<br/>organizationId"] --> B{"Organisation, member,<br/>consent, dunning ok?"}
+  B -->|no| X1["Refused"]
+  B -->|yes| C{"Rail"}
+  C -->|PERSONAL| P["Learner pays<br/>by card"]
+  C -->|"other three"| D{"Learner persona and<br/>covering seat?"}
+  D -->|no| X2["409 refused"]
+  D -->|yes| E{"GST registered; for INVOICE<br/>domain and credit?"}
+  E -->|no| X3["402 or 403 refused"]
+  E -->|yes| F{"Cap, wallet and panel ok<br/>in the transaction?"}
+  F -->|no| X4["Rolled back"]
+  F -->|yes| S["Booked, paid by<br/>the organisation"]
+```
 
-After these gates, `handleCheckout` refuses any non-`PERSONAL` rail with 403 `GST_REGISTRATION_REQUIRED` while the platform is not GST-registered (`assertOrgBillingAvailable`, `lib/payments/tax/gst-regime.ts`): "Booking on your organisation's account isn't available yet. You can still pay yourself."
+| Gate, in order                                                                                                          | Refusal                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The organisation is `ACTIVE` or `PENDING_VERIFICATION`, on every rail                                                   | 403 `ORG_NOT_OPERATIONAL`                                                              |
+| `canSponsor` is true                                                                                                    | 403 `ORG_CANNOT_SPONSOR`                                                               |
+| With `ENABLE_DUNNING_SUSPEND` on, no `OVERDUE` invoice carries `dunningSuspendedAt`                                     | 402 `BILLING_SUSPENDED_DUNNING`                                                        |
+| The caller holds an `ACTIVE` `OrgMembership` there                                                                      | 403 `ORG_MEMBERSHIP_REQUIRED`                                                          |
+| The caller has a live `SESSION_BOOKING` consent (DPDP)                                                                  | 403 `CONSENT_REQUIRED`                                                                 |
+| Sponsored rails: the membership's persona is `LEARNER`                                                                  | 409 `SPONSOR_SEAT_ROLE`                                                                |
+| `INVOICE`: the organisation has a verified domain                                                                       | 403 `DOMAIN_VERIFICATION_REQUIRED`                                                     |
+| Sponsored rails: an `ACTIVE` seat on an `ACTIVE` programme that covers this kind of booking, under an in-term contract  | 409 `PROGRAM_ASSIGNMENT_INACTIVE`                                                      |
+| Sponsored rails: the platform is GST-registered (`assertOrgBillingAvailable`)                                           | 403 `GST_REGISTRATION_REQUIRED`                                                        |
+| `INVOICE`: exposure plus this booking stays within the credit limit                                                     | 402 `ORG_CREDIT_LIMIT_REACHED`                                                         |
+| Under the lock, again: organisation, rail, membership, consent, seat; also the expert panel and exclusivity             | as above, or 409 `EXPERT_NOT_ON_PANEL`, `EXPERT_EXCLUSIVE_ENGAGEMENT`                  |
+| In the transaction: the credit limit again, the wallet not frozen and large enough, the programme cap and overage rules | 402 `ORG_CREDIT_LIMIT_REACHED`, `WALLET_INSUFFICIENT_FUNDS` or `PROGRAM_*`; 409 frozen |
 
-The checkout payer picker (`OrgPayerSelector`) asks the same two questions before it offers an organisation. `orgFundingRefusal` (`lib/payments/checkout/org-funding.ts`) runs gate 8 through the shared `findCoveringAssignment` and then the GST gate, and the preview route `GET /api/organizations/[orgId]/checkout/overage-preview` returns the result as `fundingRefusal`. An organisation with a refusal is shown disabled with that refusal's sentence, so a learner whose only programme covers consultations cannot pick the organisation for a webinar. The other gates are still answered only at Pay.
+A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` instead of billing the wrong party. The cap refusals are on [rate cards and overage](03-rate-cards-and-overage.md), and the wallet ones on [wallet and top-ups](02-wallet-and-top-ups.md).
 
-Inside the transaction, for a wallet-funded booking, a frozen wallet refuses with `WalletFrozenError` and a short balance with `WALLET_INSUFFICIENT_FUNDS` (402), both described in [the wallet page](02-wallet-and-top-ups.md).
+**The invoice credit limit.** Exposure is unbilled accruals, net of their reversal legs, plus `ISSUED` and `OVERDUE` invoices (`readInvoiceExposurePaise`). The limit is `BillingAccount.creditLimitPaise`, and an empty value means none. An organisation that is not yet `ACTIVE` is also held to the starter limit of ₹50,000.00 (5,000,000 paise, `MAX_INVOICE_BOOKING_PAISE` in `lib/enterprise/governance.ts`), whichever is lower. The check runs again inside the Serializable transaction, so two concurrent bookings cannot both pass it.
+
+**The payer picker** asks two of these questions before Pay. `orgFundingRefusal` runs the seat lookup and the GST check, and `GET /api/organizations/[orgId]/checkout/overage-preview` returns its answer as `fundingRefusal`, so an organisation that cannot fund this booking type is shown disabled. The other gates answer only at Pay.
+
+## What a `Payment` records about the organisation
+
+Look for the two ways an organisation can touch a payment: as the sponsor that paid and as the host that earns.
+
+```mermaid
+erDiagram
+  accTitle: Tables behind a sponsored payment
+  accDescr: A billing account funds payments. A payment has funding legs and, when metered, one utilisation row on a programme seat. An invoice bills accrued payments.
+  BillingAccount ||--o{ Payment : "funds"
+  Payment ||--o{ PaymentLeg : "paid by"
+  Payment ||--o| BookingUtilization : "metered as"
+  ProgramAssignment ||--o{ BookingUtilization : "counts"
+  OrganizationInvoice |o--o{ Payment : "bills"
+  Organization |o--o{ Payment : "sponsors or hosts"
+```
+
+| Column                   | Question it answers                 | Notes                                                                                                                                       |
+| ------------------------ | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `organizationId`         | Which organisation's member booked? | A reporting tag used by analytics, audit feeds and ledger attribution.                                                                      |
+| `billingAccountId`       | Which billing account goes with it? | Set for any booking that names an organisation with an account, `PERSONAL` included. `ownerOrgId` is the definitive owner.                  |
+| `hostOrganizationId`     | Which organisation hosts the sale?  | Only with `ENABLE_HOST_ORGS`. The plan's owning organisation if the expert has an `ACTIVE` `EXPERT` membership there, else the oldest host. |
+| `billableToOrgInvoiceId` | Which invoice billed this accrual?  | Stamped when billed, empty before. The credit check and the rollup read it. Cancelling a draft or a re-billing void clears it.              |
+
+Sponsor and host can differ. A Wipro learner booking an expert hosted at LearnPro Academy debits Wipro's rail and credits LearnPro's `ORG_PAYABLE`, as two lines of one balanced journal that are never netted. The earnings split chooses its host separately, and for a consultation or mentorship it can differ from the column above ([which organisation is the host](03-rate-cards-and-overage.md#which-organisation-is-the-host)).
+
+**Who owns the wallet money.** The wallet is debited through `billingAccountId`, and checkout writes it together with `organizationId`. The refund cascade still uses `payment.organizationId ?? ownerOrgId`, the owner that `walletCredit` returns, so a row without the tag is attributed to the wallet's owner.
 
 ## Legs per rail
 
-`recordCheckoutUtilization` (`lib/payments/checkout/commit/org-utilization.ts`) writes one funding leg for a sponsored booking: `WALLET` for the amount, `LICENSE` for 0, or `INVOICE_ACCRUAL` for the amount, each with the programme assignment as `sourceRef`. Legs are append-only and unique per source (`@@unique([paymentId, source])`); a refund appends a negative `*_REVERSAL` sibling rather than editing the original. The database enforces that the non-reversal legs, excluding `REFERRAL_CREDIT` and `LICENSE`, sum to `Payment.amountPaise` (`payment_legs_sum_to_amount`, a constraint trigger checked at commit; see [payment legs](../20-ledger/03-payment-legs.md)). Overage adds the `OVERAGE_INVOICE_ACCRUAL` leg and changes `Payment.amountPaise` by exactly what it adds, which is how the sum stays true; see [rate cards and overage](03-rate-cards-and-overage.md).
+A leg (`PaymentLeg`) records what funded the payment. `recordCheckoutUtilization` writes one for a sponsored booking: `WALLET` or `INVOICE_ACCRUAL` for the amount, or `LICENSE` for 0, with the seat as `sourceRef`. A payment has at most one leg of each source (`@@unique([paymentId, source])`), and a refund adds a negative `*_REVERSAL` leg. The overage engine does rewrite the booking's own legs when it moves the over-cap part.
+
+The deferred trigger `payment_legs_sum_to_amount` checks at commit that the funding legs, leaving out reversal, `REFERRAL_CREDIT` and `LICENSE` legs, add up to `Payment.amountPaise`. A booking whose only legs are 0-value `LICENSE` legs is exempt. Overage adds an `OVERAGE_INVOICE_ACCRUAL` leg and changes `amountPaise` by exactly what it adds. See [payment legs](../20-ledger/03-payment-legs.md).
+
+A licensed booking still records the price as `amountPaise`, with `taxAmountPaise` 0 because the licence invoice carries the tax, and its journal debits `DISCOUNT` so that the expert's share is still posted.
 
 ## Every combination is accepted
 
-The engine accepts every pairing of rail, programme type and overage behaviour for sponsor and hybrid organisations. `overageConfigRefusals` (`lib/enterprise/reachable-paths.ts`) returns no refusals, so nothing is rejected at configuration time except a programme whose settings are internally inconsistent (`assertMergedOverageConfigValid` answers 400 `INVALID_OVERAGE_CONFIG`: overage settings on an unlimited seat cap, a surcharge under `BLOCK`, or a charging behaviour with no positive `maxOveragePerCyclePaise` ceiling). Acceptance at configuration time does not guarantee every booking: checkout can still refuse a member charge whose parent rail cannot carry it (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, see [rate cards and overage](03-rate-cards-and-overage.md)). Instead of refusing configurations, `getPermutationGuidance` classifies the combination into a tier that the admin UI turns into a banner or a confirmation:
+Sponsor and hybrid organisations may pair any rail with either programme type and any overage behaviour (`REACHABLE_ORG_FUNDING_PATHS` in `lib/enterprise/reachable-paths.ts`). A host-only organisation has no billing account, and a hybrid runs the sponsor and host flows on the same payment. `overageConfigRefusals` returns no refusals. A programme is refused only for settings that contradict themselves: overage settings on an unlimited seat cap, a surcharge under `BLOCK`, or a charging behaviour without a positive `maxOveragePerCyclePaise` (400, `INVALID_OVERAGE_CONFIG` on edit and supersede, `OVERAGE_BREAKER_REQUIRED` on create). Acceptance does not promise every booking: checkout can still refuse, and one wallet case fails ([overage](03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap)).
 
-| Tier          | Meaning                                                               | Examples (guidance code)                                                                                                                                                                                                                 |
-| ------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RECOMMENDED` | The standard path, no confirmation.                                   | `STANDARD_ENTERPRISE_PATH` is the default for everything not named below, for example `WALLET` with a credit pool, `INVOICE` with licensed seats, or `LICENSE` with licensed seats, each under `BLOCK` or an un-surcharged `CHARGE_ORG`. |
-| `ADVANCED`    | Works, with a trade-off the admin should read.                        | `SPLIT_TENDER_CHARGE_MEMBER` (the member pays the over-cap part by card, and earnings are held until it lands), `CHARGE_ORG_WITH_SURCHARGE`, `WALLET_LICENSED_SEAT`, `INVOICE_CREDIT_POOL`, `PERSONAL_PROGRAM_ALLOWANCE`.                |
-| `DISCOURAGED` | Supported but operationally awkward, so the UI asks for confirmation. | `WALLET_CHARGE_ORG_SURCHARGE` (a surcharge debited straight from a prepaid wallet), `LICENSE_CHARGE_ORG`, `PERSONAL_CHARGE_ORG`, `LICENSE_CREDIT_POOL`.                                                                                  |
+`getPermutationGuidance` labels each combination for the admin screens:
 
-A new programme's default overage behaviour is `CHARGE_ORG` on an `INVOICE` rail, so over-cap bookings ride the invoice the organisation already pays, and `BLOCK` on every other rail (`defaultOverageBehaviorForFunding`). The capability matrix is `REACHABLE_ORG_FUNDING_PATHS` in the same file: a `SPONSOR` or `HYBRID` organisation can pair any rail with any programme type, a `HOST` organisation has no billing account, and a `HYBRID` organisation runs the sponsor and host flows independently on the same payment.
+| Tier          | Meaning                                       | Guidance codes                                                                                                                                                                   |
+| ------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RECOMMENDED` | Standard path, no confirmation                | `STANDARD_ENTERPRISE_PATH`, everything not listed below                                                                                                                          |
+| `ADVANCED`    | Works, with a trade-off the admin should read | `SPLIT_TENDER_CHARGE_MEMBER` (member pays past the cap, earnings held), `CHARGE_ORG_WITH_SURCHARGE`, `WALLET_LICENSED_SEAT`, `INVOICE_CREDIT_POOL`, `PERSONAL_PROGRAM_ALLOWANCE` |
+| `DISCOURAGED` | Awkward to operate, so the screen asks again  | `WALLET_CHARGE_ORG_SURCHARGE`, `LICENSE_CHARGE_ORG`, `PERSONAL_CHARGE_ORG`, `LICENSE_CREDIT_POOL`                                                                                |
+
+A new programme defaults to `CHARGE_ORG` on an `INVOICE` sponsor and to `BLOCK` elsewhere (`defaultOverageBehaviorForFunding`).
 
 ## Refunds across the seam
 
-A refund on an organisation-funded booking reverses the funding leg internally and leaves up to three audit rows on the organisation, written by the refund cascade (`applyRefundCascade`, `lib/payments/operations/refund.ts`):
+The sponsor's payment for a booking is refunded inside the ledger, never through the gateway. When the member paid an over-cap part (`CHARGE_MEMBER`), that is a separate card payment, and a full refund of the booking also stamps an owed refund on it, which goes back to the card. The cascade (`applyRefundCascade`, `lib/payments/operations/refund.ts`) reverses the funding leg and writes audit rows on the organisation.
 
-| Rail or situation                                                             | Money effect                                                                                          | Org audit row      |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------ |
-| `WALLET` leg reversed                                                         | `walletCredit` raises the cache and the journal credits `WALLET`                                      | `WALLET_REFUND`    |
-| Organisation earnings already paid out                                        | The payout is clawed back and netted against the host organisation's future payouts                   | `PAYOUT_CLAWBACK`  |
-| Invoice-funded or licence-funded refund with no wallet credit and no clawback | An `INVOICE_ACCRUAL` reversal leg nets the unbilled amount, or engagements are restored for a licence | `INVOICE_REFUNDED` |
+| Leg or situation            | Money effect                                                                                                 | Audit row          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------ |
+| `WALLET`                    | `walletCredit` raises the cache; the journal credits `WALLET`                                                | `WALLET_REFUND`    |
+| Invoice or overage accrual  | A negative reversal leg nets the amount; once the invoice is `PAID` the leg stays as it is                   | `INVOICE_REFUNDED` |
+| `LICENSE`                   | The seat's engagements are returned                                                                          | `INVOICE_REFUNDED` |
+| Host share already paid out | It is clawed back from the host's later payouts ([clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md)) | `PAYOUT_CLAWBACK`  |
 
-The cascade steps, the credit note and the cancellation policy that governs the refund amount are in [refunds](../30-refunds-disputes/01-refunds.md). An organisation may publish its own cancellation ladder, and that ladder governs bookings the organisation funds; a booking a member pays personally keeps the platform ladder.
+`INVOICE_REFUNDED` is written for every refund on a payment tagged with an organisation, unless a `PAYOUT_CLAWBACK` row already covered it, so a wallet refund usually writes both rows. A reversed booking also voids the organisation's un-invoiced child overage charges (`voidReversedOverageAccruals`). Refund amounts and credit notes are in [refunds](../30-refunds-disputes/01-refunds.md). An organisation may publish its own cancellation ladder, which governs the bookings it funds. A booking a member pays personally keeps the platform ladder.
 
 ## Where in code
 
-| Concern                                 | File                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------ |
-| Gates and funding resolution            | `lib/payments/checkout/org-funding.ts`                                               |
-| Skip-gateway decision, synthetic intent | `lib/payments/checkout/orchestrate.ts`, `lib/payments/checkout/commit/index.ts`      |
-| Payment row, legs, utilisation          | `lib/payments/checkout/commit/payment-row.ts`, `.../org-utilization.ts`              |
-| Settlement and journal                  | `lib/payments/checkout/commit/ledger.ts`, `lib/payments/payouts/earnings-service.ts` |
-| Rail and permutation guidance           | `lib/enterprise/reachable-paths.ts`                                                  |
-| Rail detection for refunds              | `lib/payments/funding-rail.ts`                                                       |
+| Concern                                | File                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------- |
+| Gates before the lock, picker refusal  | `lib/payments/checkout/org-funding.ts`                                                  |
+| Re-check under the lock                | `lib/payments/checkout/revalidate.ts`                                                   |
+| Skip-gateway decision, GST gate        | `lib/payments/checkout/orchestrate.ts`, `lib/payments/tax/gst-regime.ts`                |
+| Transaction, payment row, leg, meter   | `lib/payments/checkout/commit/index.ts`, `.../payment-row.ts`, `.../org-utilization.ts` |
+| Earnings and journal                   | `lib/payments/checkout/commit/ledger.ts`, `lib/payments/payouts/earnings-service.ts`    |
+| Pairs, defaults, guidance              | `lib/enterprise/reachable-paths.ts`                                                     |
+| Rail detection and reversal on refunds | `lib/payments/funding-rail.ts`, `lib/payments/operations/refund.ts`                     |
 
-## Related
-
-- [Wallet and top-ups](02-wallet-and-top-ups.md), [rate cards and overage](03-rate-cards-and-overage.md), [invoices and purchase orders](04-invoices-purchase-orders-and-dunning.md), and the [worked examples](05-worked-examples.md).
-- [Org-funded checkout](../../booking/17-org-funded-checkout.md) for allocation and the cancellation policy resolver.
+Next: [wallet and top-ups](02-wallet-and-top-ups.md), [rate cards and overage](03-rate-cards-and-overage.md), [invoices and purchase orders](04-invoices-purchase-orders-and-dunning.md) and the [worked examples](05-worked-examples.md).
 
 ## Deprecated & Superseded Approaches
 
-1. **Refusing combinations at the API.** Earlier designs hard-refused `CHARGE_MEMBER` on a wallet rail, wallet `CHARGE_ORG`, and licence overage. All are supported now, with guidance tiers instead of refusals; delete any code or document that treats them as unreachable.
-2. **A flat 20 % platform fee in the funding docs.** The platform take is read from the approved `PlatformFeeSchedule` (20 % only as the fallback when none exists), and a rate card sets the split for a host organisation; see rate cards and overage.
-3. **A gateway call for sponsored bookings, or a webhook to confirm them.** Sponsored rails confirm in the checkout transaction.
-4. **Posting `Dr CASH` for a card capture or top-up.** Card money is debited to `GATEWAY_CLEARING` until a settlement moves it.
+- Hard refusals at the API for `CHARGE_MEMBER` or `CHARGE_ORG` on a wallet and for licence overage were replaced by the guidance tiers. Delete code that treats them as unreachable.
+- A flat 20 % platform fee as the rule. The rate comes from the approved `PlatformFeeSchedule`, and a rate card sets a host organisation's split.
+- A gateway call or a webhook for a sponsored booking.
+- `Dr CASH` for a card capture or top-up. Card money is debited to `GATEWAY_CLEARING` until settlement.

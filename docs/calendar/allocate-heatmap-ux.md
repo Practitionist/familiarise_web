@@ -74,6 +74,25 @@ The partial-offer dialog ("Only 2 of 3 sessions fit") stays a modal outside the 
 
 `components/scheduling/SchedulingContextBar.tsx` puts the facts about what is being scheduled on one row of chips above the grid, in place of stacked banners. `UnifiedCalendar` builds the chips it knows: the plan cadence and session length, the booking's dates, the plan end from the quota, and the earliest start, which is now plus the grid's lead time. The booking's dates are the one emphasised chip (`ContextChip.emphasis`: a 2 px `foreground` border and semibold text): a mentorship's plan week ("Plan week 3 of 12" with its dates), a class's "Scheduling period", a 1:1's "Requested window". The same dates are the boundary line on the grid (§1). `TimePicker` adds the chips only it knows through `contextChips`: a reschedule's notice rule ("Moves not within 24 h of the start · not refunded"), and on Manage timings the class plan and its length in months. The zone line and its switch (`ZoneSwitch`) end the row. The refresh-failed and own-sessions-failed alerts stay as compact inline alerts under it, because each has a retry button. On a phone the day list shows the same row with the zone line beneath.
 
+### The plan-week rail
+
+A mentorship longer than one plan week has a row of cards above the grid, one per week (`PlanWeekRail`), each with its dates in the plan's own zone and its state in words:
+
+| State           | Says                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------ |
+| Open now        | "1 of 2 placed": the one week the grid places                                              |
+| Filled          | "2 placed"                                                                                 |
+| Needs attention | "1 needs a new time" (released for a move), or "1 not placed" (a past week's session)      |
+| (none)          | "Opens later", "After the new time" (a move goes first), "Nothing to place", or "1 placed" |
+
+**Example:** in a 4-week plan of 2 a week, week 1 ended with one session placed. Three weeks are left and hold six, and seven are still owed, so week 1 reads "Needs attention: 1 not placed". Had that session been refunded, six would be owed and week 1 would read "1 placed".
+
+`planWeeks` (`lib/booking/plan-weeks.ts`) works the states out on the server from the same `mentorshipEntitlement` the allocator uses, so the rail adds no database read and no rule. A long plan opens with its open week in view; only the row scrolls.
+
+#### Why the rail shows and does not pick
+
+Only one plan week can be placed at a time. A card that moved the grid to week 5 would lead to cells that cannot be picked, so the cards are not buttons.
+
 ## 7. Month view and "N fit"
 
 The week header and the month view both say how many whole sessions each day's free time holds: "3 fit", "1 fits" or "None fit" (`fitLabel`). The count is session-length aware: each unbroken run of free atoms holds `floor(run / session length)` sessions (`sessionsThatFit`), so two free half-hours on either side of a booking hold no one-hour session. The count is not capped by the plan's per-day limit, which the tray states separately. The week header counts the visible column's `available` cells (`weekDayFits`); the month view resolves every fetched cell through `describeAtom` and buckets it by its calendar day in the grid zone, so a late-evening slot in New York is counted on its New York day. A session that runs past local midnight counts once, on the day it starts (`week-grid-model.ts`, `calendarUtils.ts`). The month view starts its weeks on the grid's `weekStartFor` day (a mentorship's cycle weekday, otherwise Sunday) and computes the leading blanks from the calendar date itself, never from a device-local midnight.

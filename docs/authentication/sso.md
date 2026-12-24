@@ -22,8 +22,8 @@ Five facts carry the security of the design:
    covers one or more of the org's verified domains (`OrgDomainClaim.verifiedAt`).
    This is checked at create, at PATCH, at approval, and again on every account
    link.
-3. **The IdP must vouch for the email.** `provisionUser` runs on every login
-   and reads the verified id_token. `email_verified` must be true. Google must
+3. **The IdP must vouch for the email.** The account hooks check the verified
+   id_token on every login, before any session exists. `email_verified` must be true. Google must
    send an `hd` that is a covered domain. Entra must send `xms_edov` true.
 4. **Enforcement is per domain and needs proof.** A domain is enforced only when
    its org enforces SSO and an approved provider covers that domain, and only
@@ -103,9 +103,10 @@ sequenceDiagram
   IdP-->>BA: GET /sso/callback/:providerId?code
   BA->>BA: token exchange, id_token verify (iss, aud, JWKS)
   BA->>BA: user.create.before: domain check, emailVerified = true
-  BA->>BA: account.create.before: domain check, one identity per provider
+  BA->>BA: account.create.before: domain check, one identity per provider, claim checks
+  BA->>BA: account.update.before: claim checks for a returning login
   BA->>BA: session.create.before: per-domain enforcement gate
-  BA->>BA: provisionUser: claim checks, JIT membership, proof stamp
+  BA->>BA: provisionUser: JIT membership, proof stamp
   BA-->>B: session cookie, 302 callbackURL
 ```
 
@@ -123,8 +124,10 @@ sequenceDiagram
 3. **Verified users.** `user.create.before` on `/sso/*` returns
    `emailVerified: true`. The approved provider and the covered domain are the
    trust basis. This lets BetterAuth link the account on a later login.
-4. **Claim checks** (`lib/sso/idp-claims.ts`). These run in `provisionUser` on
-   every login, against the plugin-verified id_token:
+4. **Claim checks** (`lib/sso/idp-claims.ts`). These run in
+   `account.create.before` and `account.update.before`
+   (`lib/sso/account-claims.ts`), so on every login and before a session
+   exists, against the plugin-verified id_token:
 
    | Issuer                                                 | Requirement                                                               | Refusal                      |
    | ------------------------------------------------------ | ------------------------------------------------------------------------- | ---------------------------- |
@@ -134,9 +137,10 @@ sequenceDiagram
    | every other issuer                                     | `email_verified` is true                                                  | `SSO_EMAIL_NOT_VERIFIED`     |
 
    Entra tenants must add the `xms_edov` optional claim to the ID token in the
-   app registration. A refusal deletes the `Account` the login just linked, so
-   a refused identity cannot block the real one. The session row written
-   before `provisionUser` gets no cookie.
+   app registration. A refusal stores no new link and leaves an existing one
+   as it was, so a refused identity cannot block the real one. If the same
+   login had just created the user, that empty user row is removed. No session
+   is written, and the browser goes to the error URL with the code.
 
 5. **JIT** (`lib/sso/jit-membership.ts`). This runs after the claim checks.
    It writes the typed `OrgMembership`, after the org-status and seat-cap gates,

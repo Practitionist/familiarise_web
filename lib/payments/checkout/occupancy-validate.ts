@@ -404,8 +404,18 @@ export async function learnerHasOverlappingSession(
 /** The windows that overlap a live session the buyer already holds, in two reads however many are asked. */
 export async function findLearnerOverlaps<W extends SessionWindow>(
   tx: Tx,
-  { userId, windows, selfHoldAppointmentIds }: LearnerWindows<W>,
+  args: LearnerWindows<W>,
 ): Promise<W[]> {
+  return (await findLearnerClashes(tx, args)).map(({ window }) => window);
+}
+
+/** The same overlaps, each with the first of the buyer's own sessions it meets. */
+export async function findLearnerClashes<W extends SessionWindow>(
+  tx: Tx,
+  { userId, windows, selfHoldAppointmentIds }: LearnerWindows<W>,
+): Promise<
+  { window: W; own: { appointmentId: string; startsAt: Date; endsAt: Date } }[]
+> {
   if (windows.length === 0) return [];
   // An expert buying from another expert is busy on their own calendar too:
   // their hosted sessions and ACCEPTED co-host seats, not only their seats.
@@ -459,16 +469,18 @@ export async function findLearnerOverlaps<W extends SessionWindow>(
     select: {
       occurrences: {
         where: overlapping,
-        select: { startsAt: true, endsAt: true },
+        orderBy: { startsAt: "asc" },
+        select: { appointmentId: true, startsAt: true, endsAt: true },
       },
     },
   });
   const busy = conflicts.flatMap((appointment) => appointment.occurrences);
-  return windows.filter((window) =>
-    busy.some(
+  return windows.flatMap((window) => {
+    const own = busy.find(
       (session) =>
         session.startsAt < new Date(window.endsAt) &&
         session.endsAt > new Date(window.startsAt),
-    ),
-  );
+    );
+    return own ? [{ window, own }] : [];
+  });
 }

@@ -14,7 +14,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle } from "lucide-react";
-import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import {
+  BuyerPrice,
+  useBuyerPrice,
+} from "@/components/pricing/BuyerPriceProvider";
 import { formatInViewerZone, UTC_ZONE } from "@/lib/time/viewer-zone";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
@@ -219,6 +222,11 @@ export function ClientWebinarRegistration({
             >
               Sold out — all {capacity.max} seats taken
             </Badge>
+          )}
+          {!signInButtonDisabled && (
+            <p className="mb-4 text-lg font-semibold text-foreground">
+              <BuyerPrice paise={pricePaise} />
+            </p>
           )}
           {!signInButtonDisabled && (
             <p className="text-muted-foreground mb-4">
