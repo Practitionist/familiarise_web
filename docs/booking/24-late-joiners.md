@@ -138,7 +138,9 @@ flowchart TD
 
 A **rejoin** needs a price-free payment, a latest seat-history reason of `self_leave` or `block_lifted`, and an event that is still price-free. It revives the same participant row on the same payment, writes a `rejoined` history row, re-counts capacity, restores chat and call access, and sends the booked notice again. Every free registration sends that notice, once per join.
 
-Seat changes are kept as a trail that staff, the organiser and the learner can read.
+Seat changes are kept as a trail that staff, the organiser and the learner can read. The organiser's and learner's line names each step after registration with its day in the reader's zone ("Left 12 Nov · rejoined 13 Nov (IST)"), shows the last three and counts the earlier ones, with every step on hover (`seatTrailText`).
+
+A second conduct removal joins an unclosed case that has no decision (the 72 hours restart and one verdict covers both), but a decided case is closed and a fresh one opens with its own verdict, appeal window and refund (`openOrJoinConductRemovalCaseTx`).
 
 **Lifting a removal.** The organiser's [allow back](./27-leaving-removal-and-freezes.md#3-organiser-removal) covers their own. Staff may lift any through `POST /api/staff/appointments/[appointmentId]/seats/lift` (`appointments.liftSeatRemoval`, step-up and a reason). A lift clears the mark, records `block_lifted` and tells the learner. It never seats anyone and overrides no conduct verdict, and a paid seat lifted this way still needs support. A seat released before seat history existed has no reason on record, so it also waits for a staff lift.
 

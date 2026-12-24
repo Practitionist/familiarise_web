@@ -51,11 +51,11 @@ A declared incident needs no read, and no room means no call to read. Sessions p
 
 ### Attendance
 
-Attendance is **Stream's settled participant record**, stored once as `MeetingPresence` rows with `Meeting.attendanceSettledAt` by `settleOccurrenceAttendance` (`lib/meetings/settle-attendance.ts`). No webhook writes it; webhooks only keep the room's open or closed state.
+Attendance is **Stream's settled participant record**, stored once as `MeetingPresence` rows with `Meeting.attendanceSettledAt` by `settleOccurrenceAttendance` (`lib/meetings/settle-attendance.ts`). No webhook writes it: the end webhooks record when and why the room closed, and the join webhook reopens a room that had timed out or ended early and remembers the latest join ([webhooks and jobs](../stream/40-platform/03-webhooks-and-jobs.md)).
 
 - The six hours run from the latest of the room end with extensions, the recorded end and the last join, so an overrun counts. A session Stream ended more recently gets its own six hours.
 - Every call id the session used is read. A read is accepted only when every Stream session has ended, each is announced ready or corroborated by what our webhooks saw, every session known to us is listed, and the row counts match Stream's totals.
-- The record is immutable. The write is a compare-and-set on the room exactly as read, and the outcome write re-checks the room's end under a lock.
+- The record is immutable, and `prune-system-job-executions` deletes it three years after the session ([retention windows](../compliance/02-dpdp-and-privacy.md#retention-windows)). The write is a compare-and-set on the room exactly as read, and the outcome write re-checks the room's end under a lock.
 - The no-show detector, the rating prompt and the operator's **Read from Stream again** use the same step. The re-read is offered until day 80; it stores and reports a verdict, and applies nothing.
 
 ## 2. What a session is recorded as
