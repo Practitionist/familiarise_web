@@ -301,3 +301,25 @@ describe("deriveLearnerActionItems", () => {
     ).toEqual([]);
   });
 });
+
+it("asks the expert for a missed webinar's new date, with the time it must be set by", () => {
+  const items = deriveExpertActionItems({
+    pendingApprovals: 0,
+    upcomingSessions: [],
+    basePath: EXPERT_BASE,
+    missedWebinars: [
+      {
+        appointmentId: "apt-w",
+        title: "Pitch clinic",
+        deadline: "2026-12-23T12:00:00.000Z",
+      },
+    ],
+  });
+  expect(items).toEqual([
+    expect.objectContaining({
+      title: "Set a new date for Pitch clinic",
+      body: expect.stringMatching(/23 Dec.*5:30.*refunded in full/),
+      ctaHref: `${EXPERT_BASE}/appointments/apt-w`,
+    }),
+  ]);
+});

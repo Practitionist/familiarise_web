@@ -40,6 +40,8 @@ import {
   getNeedsYouSummary,
 } from "@/lib/data/needs-you";
 
+import { matchesWhere } from "../fixtures/mem-db";
+
 const m = prisma as unknown as Record<string, Record<string, Mock>>;
 
 beforeEach(() => {
@@ -174,6 +176,42 @@ it("Home's owed make-ups count a confirmed void's 14 days from its confirmation 
       deadline: "2026-12-04T12:00:00.000Z",
     },
   ]);
+});
+
+it("Home lists a missed webinar with the end of its 3 days, for this expert's own plans", async () => {
+  const now = new Date("2026-12-22T12:00:00Z");
+  m.appointmentOccurrence.findMany
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      {
+        appointmentId: "apt-w",
+        outcomeConfirmedAt: new Date("2026-12-20T12:00:00Z"),
+        appointment: { webinar: { webinarPlan: { title: "Pitch clinic" } } },
+      },
+    ]);
+  const home = await readExpertNeedsYou("cp-1", now);
+  expect(home.missedWebinars).toEqual([
+    {
+      appointmentId: "apt-w",
+      title: "Pitch clinic",
+      deadline: "2026-12-23T12:00:00.000Z",
+    },
+  ]);
+  const { where } = m.appointmentOccurrence.findMany.mock.calls[1][0];
+  const webinarPlan = { expertProfileId: "cp-1", organizationId: null };
+  const row = (daysAgo: number, webinar = {}) => ({
+    completionStatus: "VOIDED",
+    outcome: "HOST_ABSENT",
+    outcomeConfirmedAt: new Date(now.getTime() - daysAgo * 86_400_000),
+    appointment: {
+      webinarId: "w",
+      occurrences: [],
+      webinar: { status: "SCHEDULED", webinarPlan, ...webinar },
+    },
+  });
+  expect(matchesWhere(row(2), where)).toBe(true);
+  expect(matchesWhere(row(3), where)).toBe(false);
+  expect(matchesWhere(row(2, { status: "CANCELLED" }), where)).toBe(false);
 });
 
 describe("countOpenRequestsForCap", () => {
