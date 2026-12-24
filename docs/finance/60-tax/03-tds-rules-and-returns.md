@@ -48,6 +48,7 @@ The seeded rows (`prisma/seedFiles/15a-create-tds-rates.ts`) are 194-O at 10 bas
 - **Form 15CA and 15CB, and cross-border remittance filing.**
 - **Return filing.** No code builds the FVU file, a Form 131 (old 16A) certificate or a TRACES submission. The draft below is an input to a person's filing.
 - **Challans and deposits.** Depositing withheld tax is not automated.
+- **Excess found after the year closes.** TDS withheld in excess and found after the financial year ends goes to a Form 26B refund claim, made by a person (check with the accountant). Code does not detect this: it dates the reversal of a filed record to the current quarter.
 
 ## Quarterly return draft
 
