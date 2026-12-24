@@ -1,0 +1,171 @@
+/**
+ * A stand-in for Stream's calls that keeps what Stream keeps: each call's creator, its
+ * members' roles and the per-user permission overrides. `publishes` answers from the
+ * contract's role grants with the override on top, as Stream does.
+ */
+import { CALL_ROLE_GRANTS } from "../../../lib/stream/control-plane-contract";
+import {
+  assertValidGetOrCreateCall,
+  assertValidUpdateCallMembers,
+  assertValidUpdateUserPermissions,
+} from "../../../lib/stream/video-contracts";
+
+interface Member {
+  user_id: string;
+  role: string;
+}
+
+class FakeCall {
+  readonly roles = new Map<string, string>();
+  readonly overrides = new Map<string, Map<string, boolean>>();
+  readonly permissionWrites: { user_id: string }[] = [];
+  readonly events: unknown[] = [];
+  /** Makes Stream fail every permission write. */
+  permissionsDown = false;
+  constructor(readonly createdBy: string) {}
+
+  publishes(userId: string): boolean {
+    const role = this.roles.get(userId);
+    if (!role) return false;
+    return (
+      this.overrides.get(userId)?.get("send-audio") ??
+      (CALL_ROLE_GRANTS[role] ?? []).includes("send-audio")
+    );
+  }
+}
+
+const notFound = () =>
+  Object.assign(new Error("Can't find call"), { status: 404, code: 16 });
+
+type VendorOp = "create" | "query" | "members" | "permissions";
+
+export const fakeRooms = {
+  calls: new Map<string, FakeCall>(),
+  users: new Set<string>(),
+  upserts: 0,
+  inFlight: null as { op: VendorOp; run: () => Promise<unknown> } | null,
+  reset() {
+    this.calls.clear();
+    this.users.clear();
+    this.upserts = 0;
+    this.inFlight = null;
+  },
+  /** Runs `run` once, while the next `op` request is on its way to Stream and has not landed. */
+  during(op: VendorOp, run: () => Promise<unknown>) {
+    this.inFlight = { op, run };
+  },
+  async arrive(op: VendorOp) {
+    if (this.inFlight?.op !== op) return;
+    const { run } = this.inFlight;
+    this.inFlight = null;
+    await run();
+  },
+  /** A call Stream already holds although no Meeting names it. */
+  seedCall(id: string, members: Member[]) {
+    const call = new FakeCall("system-video");
+    for (const m of members) call.roles.set(m.user_id, m.role);
+    this.calls.set(id, call);
+  },
+  call(id: string): FakeCall {
+    const call = this.calls.get(id);
+    if (!call) throw notFound();
+    return call;
+  },
+};
+
+const videoCall = (id: string) => ({
+  getOrCreate: async (payload: {
+    data: { created_by_id: string; members?: Member[] };
+  }) => {
+    assertValidGetOrCreateCall(payload);
+    const { created_by_id: createdBy, members = [] } = payload.data;
+    await fakeRooms.arrive("create");
+    if (!fakeRooms.users.has(createdBy)) {
+      throw Object.assign(new Error("unknown creator"), { status: 400 });
+    }
+    let call = fakeRooms.calls.get(id);
+    if (!call) {
+      call = new FakeCall(createdBy);
+      for (const m of members) call.roles.set(m.user_id, m.role);
+      fakeRooms.calls.set(id, call);
+    }
+    return {
+      members: [...call.roles].map(([user_id, role]) => ({ user_id, role })),
+    };
+  },
+  updateCallMembers: async (payload: {
+    update_members?: Member[];
+    remove_members?: string[];
+  }) => {
+    assertValidUpdateCallMembers(payload);
+    await fakeRooms.arrive("members");
+    const call = fakeRooms.call(id);
+    for (const m of payload.update_members ?? []) {
+      call.roles.set(m.user_id, m.role);
+    }
+    for (const userId of payload.remove_members ?? []) {
+      call.roles.delete(userId);
+    }
+    return {};
+  },
+  queryMembers: async (req: {
+    filter_conditions: { user_id: string | { $in: string[] } };
+  }) => {
+    const asked = req.filter_conditions.user_id;
+    const { roles } = fakeRooms.call(id);
+    const members = (typeof asked === "string" ? [asked] : asked.$in).flatMap(
+      (user_id) => {
+        const role = roles.get(user_id);
+        return role ? [{ user_id, role }] : [];
+      },
+    );
+    // Read first, so what runs meanwhile is newer than the answer.
+    await fakeRooms.arrive("query");
+    return { members };
+  },
+  updateUserPermissions: async (payload: {
+    user_id: string;
+    grant_permissions?: string[];
+    revoke_permissions?: string[];
+  }) => {
+    assertValidUpdateUserPermissions(payload);
+    await fakeRooms.arrive("permissions");
+    const call = fakeRooms.call(id);
+    if (call.permissionsDown) {
+      throw Object.assign(new Error("gateway timeout"), { status: 504 });
+    }
+    call.permissionWrites.push(payload);
+    const held = call.overrides.get(payload.user_id) ?? new Map();
+    for (const p of payload.grant_permissions ?? []) held.set(p, true);
+    for (const p of payload.revoke_permissions ?? []) held.set(p, false);
+    call.overrides.set(payload.user_id, held);
+    return {};
+  },
+  kickUser: async () => ({}),
+  sendCallEvent: async ({ custom }: { custom: unknown }) => {
+    fakeRooms.call(id).events.push(custom);
+    return {};
+  },
+  get: async () => ({ call: { ended_at: null, session: null } }),
+});
+
+export const fakeRoomsClient = {
+  isStreamConfigured: () => true,
+  withStreamCircuitBreaker: <T>(op: () => Promise<T>) => op(),
+  streamHttpStatus: (e: { status?: number }) => e?.status ?? null,
+  streamErrorCode: (e: { code?: number }) => e?.code ?? null,
+  isExpectedStreamError: (e: { code?: number }) => e?.code === 16,
+  StreamUnavailableError: class StreamUnavailableError extends Error {},
+  getStreamVideoClient: () => ({
+    video: { call: (_type: string, id: string) => videoCall(id) },
+  }),
+  getStreamChatClient: () => ({
+    upsertUser: async (user: { id: string }) => {
+      fakeRooms.upserts++;
+      fakeRooms.users.add(user.id);
+      return {};
+    },
+    channel: () => ({ removeMembers: async () => ({}) }),
+    queryChannels: async () => [],
+  }),
+};

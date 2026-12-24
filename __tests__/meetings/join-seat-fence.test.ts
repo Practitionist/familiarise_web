@@ -69,6 +69,7 @@ const mockPrisma = {
   appointment: { findUnique: jest.fn() },
   appointmentParticipant: { findMany: jest.fn(async () => []) },
   user: { findMany: jest.fn(async () => []) },
+  collaborator: { findMany: jest.fn(async () => []) },
   meeting: {
     findMany: jest.fn(async () => [{ id: "m1", streamCallId: "occurrence-1" }]),
     findFirst: jest.fn(async () => null),
@@ -98,6 +99,7 @@ const webinarContext = {
     id: "w1",
     status: "SCHEDULED",
     webinarPlan: {
+      id: "plan-1",
       organizationId: null,
       expertProfile: { userId: "host-1" },
       collaborators: [],
@@ -109,7 +111,11 @@ const webinarContext = {
   trial: null,
 };
 
-function admit(userId: string, role: "host" | "participant") {
+function admit(
+  userId: string,
+  role: "host" | "participant",
+  crew: { speakingCrew?: boolean } = {},
+) {
   mockGuard.mockResolvedValue({
     ok: true,
     userId,
@@ -117,6 +123,7 @@ function admit(userId: string, role: "host" | "participant") {
     access: {
       hasAccess: true,
       role,
+      ...crew,
       streamCallId: "occurrence-1",
       appointment: { id: "appt-1", appointmentType: "WEBINAR" },
       occurrence: { id: "occ-1" },
@@ -216,7 +223,7 @@ describe("join when the post-grant seat check fails", () => {
     ]);
   });
   it("fences the landed membership when a later Stream write in the join throws", async () => {
-    admit("attendee-1", "participant");
+    admit("attendee-1", "participant", { speakingCrew: true });
     mockUpdateUserPermissions.mockRejectedValueOnce(new Error("timeout"));
 
     const res = await join();

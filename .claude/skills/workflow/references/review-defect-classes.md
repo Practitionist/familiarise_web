@@ -191,3 +191,11 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** A class cancel leaves the sessions `isDelivered` counts but no verdict has judged (`deliveredUnjudgedWhere` in `lib/booking/class-series.ts`), in the cancel route and in a ban of the host.
 
 **How to look for it.** For each cancel or release in the diff, compare the set the quote counts as delivered with the `where` of the sweep, at the same instant, and ask which later job still reads the rows in the difference.
+
+## x. A vendor write decided on a database read that is not read again after the write lands
+
+**Pattern.** A writer reads who may hold access, then sends the vendor a grant or a removal, and another request can commit and finish its own vendor work between the two. Rule: after the write, read the same fact again; if it changed, repair in the new direction and check once more; if the read or the repair fails, leave it owed to the existing sweep. It holds in both directions, for a grant and for a removal.
+
+**Where it bites now.** `driveCollaboratorRevocation` in `lib/stream/collaborator-access.ts` compares the room roles it wrote with a fresh read and re-arms the intent when it cannot settle them. Room creates and reopens call `fenceRoomGrant`; writes that lower someone for their seat's sake call `restoreTeamPlaces` (both in `lib/stream/access-revocation.ts`); `driveConductCallBlock` re-arms through its `rearm` callback; the stage route reads its target again.
+
+**How to look for it.** List the vendor writes (`git grep -nE 'updateCallMembers|updateUserPermissions|getOrCreateSystemCall|blockUser|kickUser' -- lib app actions`). For each one name the fact that decided it, and find the read of that same fact after the write, on the error path too. Prove it with a vendor stand-in that runs the other request while the write is in flight (`fakeRooms.during` in `__tests__/db/stream/harness-call-roles.ts`).
