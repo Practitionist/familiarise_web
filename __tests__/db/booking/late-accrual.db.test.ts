@@ -16,6 +16,7 @@ import {
   seedOneToOne,
   seedPaidSubscription,
 } from "./harness";
+import { banLearner } from "./harness-ban";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 import { refundDoor } from "./harness-edges";
 import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
@@ -49,7 +50,12 @@ import {
   createEarningsFromPayment,
   resolvePaymentForEarnings,
 } from "../../../lib/payments/payouts/earnings-service";
+import { stampClassEndRefundsOwed } from "../../../lib/payments/operations/event-refunds";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
+import {
+  seatShareRefundKey,
+  seatShareRowKey,
+} from "../../../lib/payments/operations/seat-share-row";
 import { stampOwedOrHeld } from "../../../lib/payments/operations/refund-owed";
 import { syncPaymentEarnings } from "../../../scripts/earnings/sync-payment-earnings";
 
@@ -229,7 +235,7 @@ async function settleRefund(
 }
 
 /** Everything the two orders must agree on: shares with their reversals and holds, and each ledger account's balance. */
-async function endState({ paymentId }: Sale) {
+async function endState({ paymentId }: Sale, classId = "no class") {
   const earnings = await prisma.expertEarnings.findMany({
     where: { paymentId },
     select: {
@@ -239,6 +245,11 @@ async function endState({ paymentId }: Sale) {
       expertSharePaise: true,
       refundedSharePaise: true,
       holdUntilAt: true,
+      holds: {
+        where: { releasedAt: null },
+        select: { reason: true, sourceRef: true },
+        orderBy: { sourceRef: "asc" },
+      },
       reversals: {
         select: { amountPaise: true, cause: true, refundedTotalPaise: true },
         orderBy: { refundedTotalPaise: "asc" },
@@ -288,6 +299,13 @@ async function endState({ paymentId }: Sale) {
     earnings: earnings.map((e) => ({
       ...e,
       holdUntilAt: e.holdUntilAt !== null,
+      holds: e.holds.map((h) => ({
+        ...h,
+        // The two sales differ in their ids alone.
+        sourceRef: h.sourceRef
+          .replaceAll(paymentId, "<payment>")
+          .replaceAll(classId, "<class>"),
+      })),
     })),
     organisations,
     accounts: Object.fromEntries(
@@ -441,6 +459,77 @@ it("a share another refund still owes to a person holds the late earnings, as it
   expect(state).toEqual(await endState(normal));
   expect(state.earnings.map((e) => e.status)).toEqual(["HELD", "HELD"]);
 });
+
+/** What leaves a class seat's refund to a person, after a refund that records no purpose. */
+const LEFT_TO_A_PERSON: [
+  string,
+  (seat: {
+    paymentId: string;
+    userId: string;
+    classId: string;
+    appointmentId: string;
+  }) => Promise<unknown>,
+][] = [
+  ["a released seat", ({ userId }) => banLearner(userId)],
+  [
+    "a released seat whose answer the gateway has not settled",
+    async ({ userId, paymentId }) => {
+      await banLearner(userId);
+      const row = await prisma.systemEvent.findFirstOrThrow({
+        where: { correlationId: seatShareRowKey(paymentId) },
+        select: { id: true },
+      });
+      await prisma.refund.create({
+        data: {
+          paymentId,
+          amountPaise: BigInt(10_000),
+          status: "PENDING",
+          refundId: `pending_${randomUUID()}`,
+          dedupeKey: seatShareRefundKey(row.id, paymentId),
+          paymentGateway: "RAZORPAY",
+        },
+      });
+    },
+  ],
+  [
+    "a class end",
+    async ({ classId, appointmentId }) => {
+      await prisma.appointmentOccurrence.deleteMany({
+        where: { appointmentId, completionStatus: "SCHEDULED" },
+      });
+      await prisma.$transaction(
+        (tx) => stampClassEndRefundsOwed(tx, classId),
+        SERIALIZABLE,
+      );
+    },
+  ],
+];
+
+it.each(LEFT_TO_A_PERSON)(
+  "%s left to a person holds the late earnings, as it holds earnings written at capture",
+  async (_name, leave) => {
+    const states: Awaited<ReturnType<typeof endState>>[] = [];
+    for (const atCapture of [true, false]) {
+      const cls = await seedClassUnderWay(await seedHost(), {
+        ...CLASS,
+        delivered: 2,
+      });
+      const seat = await seatClassBuyer(cls, CLASS);
+      const sale = await sold(seat.paymentId, "CLASS");
+      if (atCapture) await accrueAtCapture(sale);
+      await settleRefund(sale, 5_003);
+      await leave({ ...cls, ...seat });
+      await syncPaymentEarnings();
+      states.push(await endState(sale, cls.classId));
+    }
+
+    const [normal, late] = states;
+    expect(normal.earnings.map((e) => [e.status, e.holds.length])).toEqual([
+      ["HELD", 1],
+    ]);
+    expect(late).toEqual(normal);
+  },
+);
 
 it("a late class capture whose earnings writes both failed keeps the expert's part of the sessions still ahead", async () => {
   refundDoor.refundBookingPayment.mockReset();

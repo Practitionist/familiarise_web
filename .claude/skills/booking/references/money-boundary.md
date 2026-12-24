@@ -278,8 +278,9 @@ was delivered: then the credit restores in full. Once a session was delivered,
 restoring the whole credit would also reverse that session's earnings, so the
 quote shows 0 % with `creditReturnNeedsReview` and the undelivered share goes to
 ops by hand (`lib/payments/operations/credit-plan-return.ts`; the admin closes a
-queued return that owes nothing through
-`app/api/admin/refunds/credits/close/route.ts`).
+queued return that owes nothing, a plan's or a seat's, through
+`app/api/admin/refunds/credits/close/route.ts`). A seat's item holds the expert's
+earnings until it is answered (`lib/payments/operations/partial-credit.ts`).
 
 As of wave 5 (#1325) the rail is also computed **ahead of the refund** by
 `fundingRailForIntent` (`lib/payments/operations/booking-refund.ts`), so the
@@ -601,6 +602,14 @@ STAFF) read a held-marker refusal through `opsHeldMarkerMessage`: the payment,
 the holding key and their own door's next step. The miss ledger's class lock
 is `FOR NO KEY UPDATE`, compatible with the key-share lock history-row foreign
 keys take.
+
+**A door that leaves a refund to a person holds the earnings with the row.** No
+marker is stamped, so `holdForPersonsAnswer` (`lib/payments/payouts/payment-hold.ts`)
+places an `OPERATOR` hold keyed on the row in the same commit, and only the
+row's answer ends it. A new kind of row a person sizes needs both: the hold when
+it is written, and its release in every way it closes. A held top-up counts in a
+released seat's figure as if it had been sent: `settleTopUpsIntoSeatSharesTx`
+settles that part and leaves the rest owed.
 
 **An operator's refund settles the owed refund by hand.** Every operator door
 passes `settlesOwedByHand` to `refundBookingPayment`: the issue and ladder

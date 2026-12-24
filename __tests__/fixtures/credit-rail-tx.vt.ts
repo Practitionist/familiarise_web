@@ -40,6 +40,8 @@ export function creditRailTxBase() {
     appointment: { findUnique: vi.fn() },
     appointmentOccurrence: { findMany: vi.fn(), count: vi.fn() },
     refund,
+    // No credit return of the payment waits for a person.
+    systemEvent: { findMany: vi.fn().mockResolvedValue([]) },
     // The reversal writer's row for each earning it reverses.
     expertEarningsReversal: {
       create: vi.fn(async function (..._a: unknown[]) {

@@ -1,8 +1,6 @@
 /** A person's answer to a refund left to them: a refund under the row's own key, or "nothing owed"; either closes the row, which is kept. */
-import {
-  CLASS_END_REFUND_KEY_PREFIX,
-  SEAT_SHARE_REFUND_KEY_PREFIX,
-} from "@/lib/booking/class-series";
+import type { RefundStatus } from "@prisma/client";
+
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
@@ -11,22 +9,36 @@ import {
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
 import {
+  lockPaymentsTx,
+  releasePaymentHolds,
+  type PaymentHold,
+} from "@/lib/payments/payouts/payment-hold";
+import {
+  classEndHandRefundKey,
   classEndRowMessage,
   classEndRowSchema,
   PAYMENT_MONEY_SELECT,
   paymentMoney,
+  PERSON_SIZES_NOTE,
+  seatShareRefundKey,
+  seatShareRowKey,
   seatShareRowMessage,
   seatShareRowSchema,
 } from "@/lib/payments/operations/seat-share-row";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { OpsRefusal } from "./ops-refusal-error";
 
-const LIVE_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
+const LIVE_REFUND_STATUSES = [
+  "PENDING",
+  "SUCCEEDED",
+] as const satisfies readonly RefundStatus[];
 
 /** A row as its answer reads it: the payment, the most a hand refund may send for it, and the refund key that names it. */
 export type UnrecordedShareRow = {
   id: string;
   paymentId: string;
+  /** The key of the row's hold on the payment's earnings. */
+  holdRef: string;
   /** The row's own figure: the undelivered share, what a late refund's row held, or the class end's unplaced sessions. */
   sharePaise: number;
   refundKey: string;
@@ -61,8 +73,9 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
     return {
       id: e.id,
       paymentId: row.data.paymentId,
+      holdRef: e.correlationId,
       sharePaise: row.data.undeliveredPaise ?? row.data.late?.heldPaise ?? 0,
-      refundKey: `${SEAT_SHARE_REFUND_KEY_PREFIX}${e.id}:pay:${row.data.paymentId}`,
+      refundKey: seatShareRefundKey(e.id, row.data.paymentId),
       knownRefundIds: row.data.refundIds,
       messageOf: (money) => seatShareRowMessage(row.data, money),
     };
@@ -73,9 +86,9 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
     return {
       id: e.id,
       paymentId: row.data.paymentId,
+      holdRef: e.correlationId,
       sharePaise: row.data.unplacedPaise,
-      // A class-end key the class's own door and every later reader count; never the automatic marker's `class-end:<class>:pay:<payment>`.
-      refundKey: `${CLASS_END_REFUND_KEY_PREFIX}${row.data.classId}:hand:pay:${row.data.paymentId}`,
+      refundKey: classEndHandRefundKey(row.data.classId, row.data.paymentId),
       knownRefundIds: row.data.refundIds,
       messageOf: (money) => classEndRowMessage(row.data, money),
     };
@@ -87,12 +100,13 @@ export function unrecordedShareRowOf(e: ShareEvent): UnrecordedShareRow | null {
 export async function answeredUnrecordedShares(
   db: PrismaLike,
   rows: readonly UnrecordedShareRow[],
+  answeredBy: readonly RefundStatus[] = LIVE_REFUND_STATUSES,
 ): Promise<Set<string>> {
   if (rows.length === 0) return new Set();
   const refunds = await db.refund.findMany({
     where: {
       dedupeKey: { in: rows.map((r) => r.refundKey) },
-      status: { in: [...LIVE_REFUND_STATUSES] },
+      status: { in: [...answeredBy] },
     },
     select: { dedupeKey: true },
   });
@@ -113,6 +127,36 @@ export async function answeredUnrecordedShares(
       )
       .map((r) => r.id),
   );
+}
+
+/** The holds a payment's rows still keep on its earnings, for earnings written after the rows: a refund under a row's key ends its hold only once settled. */
+export async function holdsOfUnansweredShares(
+  db: PrismaLike,
+  paymentId: string,
+): Promise<PaymentHold[]> {
+  const events = await db.systemEvent.findMany({
+    where: {
+      OR: [
+        { correlationId: seatShareRowKey(paymentId) },
+        {
+          correlationId: {
+            startsWith: CLASS_END_UNRECORDED_PREFIX,
+            endsWith: `:pay:${paymentId}`,
+          },
+        },
+      ],
+    },
+    select: { id: true, correlationId: true, context: true },
+  });
+  const rows = events.flatMap((e) => unrecordedShareRowOf(e) ?? []);
+  const answered = await answeredUnrecordedShares(db, rows, ["SUCCEEDED"]);
+  return rows
+    .filter((row) => !answered.has(row.id))
+    .map(({ holdRef }) => ({
+      paymentId,
+      sourceRef: holdRef,
+      note: PERSON_SIZES_NOTE,
+    }));
 }
 
 /** The row an operator answers, read by its event id; refused when it is not such a row or names another payment. */
@@ -259,7 +303,7 @@ export async function liveUnrecordedShares(
   );
 }
 
-/** "Nothing owed": closes the row with the operator's reason and sends nothing; refused once a refund under the row's key is reserved. */
+/** "Nothing owed": closes the row with the operator's reason, ends its hold on the earnings and sends nothing; refused once a refund under the row's key is reserved. */
 export async function closeUnrecordedShareNothingOwed(
   tx: Tx,
   input: {
@@ -269,9 +313,10 @@ export async function closeUnrecordedShareNothingOwed(
     reason: string;
   },
 ): Promise<{ paymentId: string; alreadyClosed: boolean }> {
+  await readUnrecordedShareRow(tx, input);
+  // A refund reservation or a new row under way on the payment commits first; the row is then read again.
+  await lockPaymentsTx(tx, [input.paymentId]);
   const row = await readUnrecordedShareRow(tx, input);
-  // A refund reservation under way on the payment commits first, and is then seen below.
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${row.paymentId}::uuid FOR UPDATE`;
   const answered = await answeredUnrecordedShares(tx, [row]);
   if (answered.has(row.id)) {
     const closed = await tx.systemEvent.findFirst({
@@ -300,6 +345,12 @@ export async function closeUnrecordedShareNothingOwed(
     },
     correlationId: unrecordedShareClosedKey(row.id),
   });
+  await releasePaymentHolds(
+    tx,
+    [row.paymentId],
+    [row.holdRef],
+    input.initiatedByUserId,
+  );
   return { paymentId: row.paymentId, alreadyClosed: false };
 }
 
