@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions, 2026-11-16). Built on the branch that carries this record.
 - **Date**: 2026-11-16
 - **Author**: Platform engineering
-- **Related**: [Collaborator overview](../collaborators/00-overview.md), [channels and membership](../stream/10-chat/01-channels-and-membership.md), [acting on someone else's record](../authorization/02-acting-on-someone-elses-record.md), [Conduct removal](2026-11-15-conduct-removal.md), [channel lifecycle](../stream/10-chat/02-channel-lifecycle.md)
+- **Related**: [Collaborator overview](../collaborators/00-overview.md), [channels and membership](../stream/10-chat/01-channels-and-membership.md), [acting on someone else's record](../authorization/02-acting-on-someone-elses-record.md), [leaving and removal](../booking/27-leaving-removal-and-freezes.md), [channel lifecycle](../stream/10-chat/02-channel-lifecycle.md)
 
 ## Context
 

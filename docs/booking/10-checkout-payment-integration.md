@@ -12,7 +12,7 @@ What does a checkout write on the booking, and what releases it? A card checkout
 
 ## 1. What each product writes
 
-`commitCheckout` (`lib/payments/checkout/commit/index.ts`) is one Serializable transaction. It takes the database's time locks, re-reads the expert's standing, and then calls the handler for the product.
+`commitCheckout` (`lib/payments/checkout/commit/index.ts`) is one Serializable transaction. It takes the database's time locks, re-reads the expert's standing, and then calls the handler for the product. A write conflict that outlasts its retries answers 409 `SERIALIZATION_CONFLICT`, saying the buyer was not charged.
 
 | Product      | Request row                                                                                        | Appointment and time                                   | Seats                                                  |
 | ------------ | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------ |

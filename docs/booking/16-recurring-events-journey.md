@@ -27,13 +27,13 @@ No certificate is issued for either. A plan's columns for one stay unused.
 
 `purchaseTermsOf()` stamps the sessions sold (`sessionsTotal`, weeks times sessions a week, a month counting as four weeks), the weekly cap, the session length and the fixed plan end (`planEndsAt`) on the mentorship. A later plan edit applies to new buyers only. A weeks plan ends at the midnight closing its last week, so a 26-week plan of 3 sessions sells 78.
 
-The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`), an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`) and a first week that the expert's hours, minus other sold plans' unplaced sessions, cannot hold at all (409 `NOT_PLACEABLE`). A thin week still sells, after the buyer is told how many sessions fit. Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends.
+The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`), an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`) and a first week that the expert's hours, minus other sold plans' unplaced sessions, cannot hold at all (409 `NOT_PLACEABLE`). A thin week still sells, after the buyer is told how many sessions fit. Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends. Its first week is judged from its own start, with the renewed plan left out; the page blocks Pay only when that read judged the renewal's start, and the server refuses either way.
 
 **Example.** Priya buys Hannah's plan of 12 weeks, 2 sessions of an hour a week, for ₹12,000.00 (1,200,000 paise), starting Monday 11 January 2027 IST. The mentorship records 24 sessions and ends at midnight after 4 April.
 
 ### Placing sessions, one plan week at a time
 
-Plan weeks are fixed seven-day blocks from the start day in the plan's zone. The open week is the current one, or the next once the current one is full. The allocator accepts at most `sessionsPerWeek` minus what that week already holds (`mentorshipEntitlement()`), and nothing is placed unless a person clicks.
+Plan weeks are fixed seven-day blocks from the start day in the plan's zone. The open week is the current one, or the next once the current one is full. The allocator accepts at most `sessionsPerWeek` minus what that week already holds (`mentorshipEntitlement()`), and nothing is placed unless a person clicks. Each batch placed sends its own booked notice.
 
 ```mermaid
 sequenceDiagram
@@ -142,7 +142,7 @@ By default enrolment closes when the first session starts. "Let learners join un
 
 A host-cancelled or voided session is a miss. The host owes a make-up within 14 days, or that session is refunded. A learner may leave with a refund of the sessions not yet held after 3 host misses in any 30 days, or total misses of at least 3 or 15 % of the class, whichever is larger (`exitRightFor`; [leaving and removal](25-rules-after-the-sale.md)).
 
-A class completes when every sold session is placed, counted by session number so a session and its make-up count once, or when its scheduling period ends (`classIsFinished`). A class between batches stays `SCHEDULED` and nothing is refunded. At completion, seats sold sessions that no row ever placed are marked for a refund of those sessions' own prices.
+A class completes when every sold session is placed, counted by session number so a session and its make-up count once, or when its scheduling period ends (`classIsFinished`). A class between batches stays `SCHEDULED` and nothing is refunded. At completion, seats sold sessions that no row ever placed are marked for a refund of those sessions' own prices. That period follows the sessions: after a re-plan or a series move it starts at the first live one and reaches at least the last (`followClassSessions()`).
 
 **Example.** Hannah's 12-session class runs to 28 February 2027 with sessions 1 to 4 placed. Priya paid ₹1,200.00. Session 4 ends on 3 December 2026 and the class stays open. If the other 8 are never placed, it completes on the first run after 28 February and Priya gets ₹800.00.
 
