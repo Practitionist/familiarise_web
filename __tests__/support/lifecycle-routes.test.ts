@@ -87,6 +87,10 @@ vi.mock("../../lib/email/senders/people", () => ({
   __esModule: true,
   stageSupportTicketUpdateEmail: vi.fn(async () => []),
 }));
+vi.mock("../../lib/email/deliver", () => ({
+  __esModule: true,
+  stage: vi.fn(async () => null),
+}));
 vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
@@ -519,5 +523,9 @@ describe("POST /api/support/appeals", () => {
       recipients: ["admin"],
       payload: { status: "Appeal review needed" },
     });
+    // The appellant's receipt is addressed to the appellant alone.
+    expect(db.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ["presenter"] } } }),
+    );
   });
 });

@@ -1,4 +1,8 @@
-import { COMPANY_INFO } from "@/lib/company";
+import {
+  COMPANY_INFO,
+  GRIEVANCE_OFFICER_CONTACT,
+  type ContactPoint,
+} from "@/lib/company";
 import {
   STATUTORY_ACK_HOURS,
   STATUTORY_RESOLUTION_DAYS,
@@ -7,10 +11,7 @@ import {
 export const ACK_PROMISE_COPY = `within ${STATUTORY_ACK_HOURS} hours` as const;
 
 export const GRIEVANCE_OFFICER = {
-  name: COMPANY_INFO.grievanceOfficerName,
-  designation: "Grievance & Nodal Compliance Officer",
-  email: COMPANY_INFO.email,
-  phone: COMPANY_INFO.phone,
+  ...GRIEVANCE_OFFICER_CONTACT,
   ackPromise: ACK_PROMISE_COPY,
   resolutionPromise: `within ${STATUTORY_RESOLUTION_DAYS} days`,
 } as const;
@@ -26,7 +27,7 @@ export const POLICY_DATES = {
   privacyLastUpdated: "December 24, 2026",
   termsLastUpdated: "December 24, 2026",
   refundLastUpdated: "December 24, 2026",
-  grievanceLastUpdated: "October 21, 2026",
+  grievanceLastUpdated: "December 24, 2026",
   reviewsPolicyLastUpdated: "December 2026",
   howWeRankLastUpdated: "December 18, 2026",
 } as const;
@@ -266,5 +267,12 @@ export const getMailtoLink = (email: string = COMPANY_INFO.email) =>
   `mailto:${email}`;
 
 // Helper function to get tel link
-export const getTelLink = (phone: string = COMPANY_INFO.phone) =>
-  `tel:${phone}`;
+export const getTelLink = (phone: string) =>
+  `tel:${phone.replace(/[\s()-]/g, "")}`;
+
+/** The landline and mobile rows a page prints for a contact point; an empty number is omitted. */
+export const contactNumberRows = (contact: ContactPoint) =>
+  [
+    { label: "Landline", value: contact.landline },
+    { label: "Mobile", value: contact.mobile },
+  ].filter((row) => row.value.trim() !== "");

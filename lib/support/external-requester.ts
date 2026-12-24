@@ -11,6 +11,10 @@ import { canSignLinks, safeEquals, signToken } from "@/lib/auth/link-signing";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { isPresenterAuthoredMessage } from "@/lib/support/case-message-actor";
 import { newId } from "@/lib/ids/new-id";
+import {
+  STATUTORY_ACK_HOURS,
+  STATUTORY_RESOLUTION_DAYS,
+} from "@/lib/support/sla";
 
 /**
  * Anonymous public grievances are held by this non-staff system account, so no
@@ -158,7 +162,11 @@ export function unverifiedNoticeText(
 /** Its own type, so the per-address daily cap counts only this public-form receipt. */
 export const INTAKE_RECEIPT_EMAIL_TYPE = "GRIEVANCE_RECEIPT";
 
-/** The intake receipt: the reference and the confirmation link, nothing else. */
+/**
+ * The one intake email to an unconfirmed address: the reference, an
+ * acknowledgement, the timelines and the confirmation link. It carries no
+ * complaint text and nothing the filer typed beyond the address it goes to.
+ */
 export function stageExternalIntakeReceiptTx(
   tx: Tx,
   input: { caseId: string; reference: string; to: string },
@@ -171,7 +179,11 @@ export function stageExternalIntakeReceiptTx(
         input.caseId,
         input.to,
         input.reference,
-        "We received your grievance. We email our responses, and a copy of your complaint as we recorded it, only after this address is confirmed.",
+        [
+          "We have recorded your grievance, and this email is our acknowledgement of it.",
+          `We acknowledge a grievance within ${STATUTORY_ACK_HOURS} hours and resolve it within ${STATUTORY_RESOLUTION_DAYS} days. The legal limits are 48 hours to acknowledge and one month to resolve; ours are shorter.`,
+          "We email a copy of your complaint as we recorded it, and our responses, only after this address is confirmed.",
+        ].join("\n\n"),
       ),
     ),
     INTAKE_RECEIPT_EMAIL_TYPE,

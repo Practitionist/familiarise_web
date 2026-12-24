@@ -17,6 +17,7 @@ import prisma, {
 } from "@/lib/prisma";
 import { caseKeyOf } from "./case-key";
 import { stage as stageEmail } from "@/lib/email/deliver";
+import { getAppUrl } from "@/lib/url";
 import { DEFAULT_FROM_ADDRESS } from "@/lib/email/config";
 import {
   canCorrespondOnCase,
@@ -755,46 +756,87 @@ export async function stageSupportCaseIntakeTx(
           ...notificationScope(created.organizationId),
         },
       });
-      const recipients = await tx.user.findMany({
-        where: { id: { in: threadPartyIds } },
-        select: { id: true, email: true },
-      });
-      // The receipt names the case and links to it; what was written stays behind sign-in.
-      const summary =
-        created.ownershipScope === "PERSONAL"
-          ? "Your support case is open. Sign in to read it and our replies."
-          : "An organization support case was received.";
-      const text = `Reference: ${created.referenceNumber}\n\n${summary}\n\n${href}`;
-      const html = text
-        .replace(
-          /[&<>"']/g,
-          (character) =>
-            ({
-              "&": "&amp;",
-              "<": "&lt;",
-              ">": "&gt;",
-              '"': "&quot;",
-              "'": "&#39;",
-            })[character] ?? character,
-        )
-        .replace(/\n/g, "<br>");
-      // Keep outbox writes sequential on the transaction’s single connection.
-      for (const recipient of recipients) {
-        await stageEmail(
-          {
-            from: DEFAULT_FROM_ADDRESS,
-            to: recipient.email,
-            subject: `Support case — ${created.referenceNumber}`,
-            html,
-            text,
-            // Bound to the account, so a send after an address change is refused.
-            deliveryPolicy: { userId: recipient.id, category: null },
-          },
-          "SUPPORT_TICKET_RECEIVED",
-          { tx, entityRef: `case-created:${created.id}` },
-        );
-      }
+      await stageComplaintReceiptEmailsTx(
+        tx,
+        created,
+        threadPartyIds,
+        initialSender,
+      );
     }
+  }
+}
+
+/** The recorded copy of a complaint, served to anyone who may correspond on its case. */
+export function caseReceiptUrl(caseId: string): string {
+  return `${getAppUrl()}/api/support/cases/${caseId}/receipt`;
+}
+
+/**
+ * Stages the receipt email: the reference, the case link and a link to the
+ * recorded copy. What was written stays behind sign-in. Written in the case's
+ * own transaction.
+ */
+export async function stageComplaintReceiptEmailsTx(
+  tx: Tx,
+  created: Pick<
+    SupportCase,
+    "id" | "referenceNumber" | "organizationId" | "ownershipScope"
+  >,
+  recipientIds: readonly string[],
+  initialSender?: "USER" | "AGENT" | "SYSTEM",
+) {
+  if (recipientIds.length === 0) return;
+  const href = supportRequestHref(
+    caseKeyOf({ kind: "case", id: created.id }),
+    created.organizationId,
+  );
+  const recipients = await tx.user.findMany({
+    where: { id: { in: [...recipientIds] } },
+    select: { id: true, email: true },
+  });
+  const summary =
+    created.ownershipScope === "PERSONAL"
+      ? "Your support case is open. Sign in to read it and our replies."
+      : "An organization support case was received.";
+  const text = [
+    `Reference: ${created.referenceNumber}`,
+    summary,
+    // A staff-opened case has no complaint of the recipient's to copy.
+    ...(initialSender === "AGENT"
+      ? []
+      : [
+          `A copy of your complaint as we recorded it (sign in to download): ${caseReceiptUrl(created.id)}`,
+        ]),
+    href,
+  ].join("\n\n");
+  const html = text
+    .replace(
+      /[&<>"']/g,
+      (character) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[character] ?? character,
+    )
+    .replace(/\n/g, "<br>");
+  // Keep outbox writes sequential on the transaction’s single connection.
+  for (const recipient of recipients) {
+    await stageEmail(
+      {
+        from: DEFAULT_FROM_ADDRESS,
+        to: recipient.email,
+        subject: `Support case — ${created.referenceNumber}`,
+        html,
+        text,
+        // Bound to the account, so a send after an address change is refused.
+        deliveryPolicy: { userId: recipient.id, category: null },
+      },
+      "SUPPORT_TICKET_RECEIVED",
+      { tx, entityRef: `case-created:${created.id}` },
+    );
   }
 }
 

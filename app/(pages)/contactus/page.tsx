@@ -12,6 +12,7 @@ import { Building2, Mail, Phone, Clock, MessageSquare } from "lucide-react";
 import { ContactForm } from "./ContactForm";
 import {
   COMPANY_INFO,
+  CUSTOMER_CARE,
   DARK_PATTERN_AUDIT,
   isDarkPatternAuditSigned,
 } from "@/lib/company";
@@ -21,6 +22,7 @@ import {
   PAGE_META,
   BUSINESS_HOURS,
   SUPPORT_LINKS,
+  contactNumberRows,
   getMailtoLink,
   getTelLink,
 } from "../constants";
@@ -110,7 +112,7 @@ export default function ContactUsPage() {
                   </div>
                 </div>
 
-                {COMPANY_INFO.phone ? (
+                {contactNumberRows(CUSTOMER_CARE).length > 0 ? (
                   <>
                     <Separator />
 
@@ -121,14 +123,20 @@ export default function ContactUsPage() {
                       </div>
                       <div>
                         <h3 className="font-semibold mb-1">Phone</h3>
-                        <p className="text-sm text-muted-foreground">
-                          <a
-                            href={getTelLink()}
-                            className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+                        {contactNumberRows(CUSTOMER_CARE).map((row) => (
+                          <p
+                            key={row.label}
+                            className="text-sm text-muted-foreground"
                           >
-                            {COMPANY_INFO.phone}
-                          </a>
-                        </p>
+                            {row.label}:{" "}
+                            <a
+                              href={getTelLink(row.value)}
+                              className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+                            >
+                              {row.value}
+                            </a>
+                          </p>
+                        ))}
                         <p className="text-xs text-muted-foreground mt-1">
                           (Available during business hours)
                         </p>
