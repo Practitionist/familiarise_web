@@ -107,6 +107,7 @@ The member or the organisation pays for going over a programme cap. In the examp
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Member pays the side payment (`overage:`)                | Dr `GATEWAY_CLEARING` 89,440 / Cr `DISCOUNT` 80,000, `PLATFORM_FEE` 8,000, `GST_PAYABLE` 1,440 |
 | Organisation's child accrual (`overage-accrual:`)        | Dr `ORG_RECEIVABLE` 89,440 / Cr `PLATFORM_FEE` 88,000, `GST_PAYABLE` 1,440                     |
+| The same child on a licensed booking                     | Dr `ORG_RECEIVABLE` 89,440 / Cr `PLATFORM_FEE` 75,797, `GST_PAYABLE` 13,643                    |
 | Surcharge taken from a wallet (`overage-accrual:`)       | Dr `WALLET` 9,440 / Cr `PLATFORM_FEE` 8,000, `GST_PAYABLE` 1,440                               |
 | Child accrual voided with its booking                    | the mirror of the accrual                                                                      |
 | Base carved back to the wallet (`overage-carve-credit:`) | Dr `DISCOUNT` / Cr `WALLET`                                                                    |
