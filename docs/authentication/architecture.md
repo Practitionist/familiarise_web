@@ -420,7 +420,7 @@ sequenceDiagram
       BA-->>B: ACCOUNT_TEMPORARILY_LOCKED (15 min), lockout email
     else no authenticator or backup code (ADMIN)
       B->>BA: POST /two-factor-recovery/request
-      BA-->>B: one answer for every account; an ADMIN gets a 15 min emailed link
+      BA-->>B: one answer for every account, and an ADMIN gets a 15 min emailed link
       Note right of BA: staff-onboarding.md §6
     else ok
       BA->>DB: session.create.before: path allowed, expiresAt = createdAt + 12 h
