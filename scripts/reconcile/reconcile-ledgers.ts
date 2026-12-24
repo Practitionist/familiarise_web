@@ -725,23 +725,46 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
       ...pageWhere(ctx),
       kind: "BOOKING",
       paymentId: { not: null },
-      ...(ctx.opts.organizationId
-        ? { payment: { organizationId: ctx.opts.organizationId } }
-        : {}),
     },
     select: { id: true, paymentId: true },
   });
   recordPage(ctx, bookingTxns);
-  if (bookingTxns.length === 0) return;
 
-  const txnIds = bookingTxns.map((t) => t.id);
-  const paymentIds = Array.from(
+  let paymentIds = Array.from(
     new Set(
       bookingTxns.map((t) => t.paymentId).filter((p): p is string => !!p),
     ),
   );
+  if (ctx.opts.organizationId) {
+    // A journal holds only the payment's id, so the organisation is read from the payment.
+    const ofOrganization = await ctx.db.payment.findMany({
+      where: {
+        id: { in: paymentIds },
+        organizationId: ctx.opts.organizationId,
+      },
+      select: { id: true },
+    });
+    paymentIds = ofOrganization.map((payment) => payment.id);
+  }
+  if (paymentIds.length === 0) return;
 
-  const journalByTxnId = new Map<string, number>();
+  // A wallet overage charged later posts its own BOOKING journal, which can sit on another page.
+  const paymentIdByTxnId = new Map<string, string>();
+  for (let i = 0; i < paymentIds.length; i += CHUNK) {
+    const txns = await ctx.db.ledgerTransaction.findMany({
+      where: {
+        kind: "BOOKING",
+        paymentId: { in: paymentIds.slice(i, i + CHUNK) },
+      },
+      select: { id: true, paymentId: true },
+    });
+    for (const txn of txns) {
+      if (txn.paymentId) paymentIdByTxnId.set(txn.id, txn.paymentId);
+    }
+  }
+  const txnIds = [...paymentIdByTxnId.keys()];
+
+  const journalByPaymentId = new Map<string, number>();
   for (let i = 0; i < txnIds.length; i += CHUNK) {
     const creditSums = await ctx.db.ledgerEntry.groupBy({
       by: ["transactionId"],
@@ -755,7 +778,12 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
       _sum: { amountPaise: true },
     });
     for (const row of creditSums) {
-      journalByTxnId.set(row.transactionId, sumPaise(row._sum.amountPaise));
+      const pid = paymentIdByTxnId.get(row.transactionId);
+      if (!pid) continue;
+      journalByPaymentId.set(
+        pid,
+        (journalByPaymentId.get(pid) ?? 0) + sumPaise(row._sum.amountPaise),
+      );
     }
   }
 
@@ -777,11 +805,13 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
         where: {
           overageBehavior: "CHARGE_ORG",
           surchargePaise: { gt: 0 },
-          chargeStatus: { notIn: ["REVERSED", "FAILED"] },
+          // A refund reverses the event but leaves the booking journal as posted.
+          chargeStatus: { not: "FAILED" },
           bookingUtilization: { paymentId: { in: slice } },
         },
         select: {
           surchargePaise: true,
+          paymentId: true,
           bookingUtilization: { select: { paymentId: true } },
         },
       }),
@@ -805,6 +835,8 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
     }
     for (const ov of overageRows) {
       const pid = ov.bookingUtilization.paymentId;
+      // An overage accrued on a child payment has its own journal, outside the booking's.
+      if (ov.paymentId && ov.paymentId !== pid) continue;
       cacheByPaymentId.set(
         pid,
         (cacheByPaymentId.get(pid) ?? 0) + sumPaise(ov.surchargePaise),
@@ -812,20 +844,19 @@ async function stepEarningsLedger(ctx: StepCtx): Promise<void> {
     }
   }
 
-  for (const txn of bookingTxns) {
-    if (!txn.paymentId) continue;
-    const journalEarnings = journalByTxnId.get(txn.id) ?? 0;
-    const cacheEarnings = cacheByPaymentId.get(txn.paymentId) ?? 0;
+  for (const paymentId of paymentIds) {
+    const journalEarnings = journalByPaymentId.get(paymentId) ?? 0;
+    const cacheEarnings = cacheByPaymentId.get(paymentId) ?? 0;
     if (journalEarnings !== cacheEarnings) {
       ctx.findings.push({
         kind: "EARNINGS_LEDGER_DRIFT",
-        paymentId: txn.paymentId,
+        paymentId,
         expectedPaise: journalEarnings,
         actualPaise: cacheEarnings,
         deltaPaise: cacheEarnings - journalEarnings,
         details: {
           unit: "paise",
-          note: "Cached Earnings amounts (ConsultantEarnings.platformFee+consultantShare + OrganizationEarnings.orgShare) do not match the booking journal's PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
+          note: "Cached Earnings amounts (ExpertEarnings.platformFee+expertShare + OrganizationEarnings.orgShare) do not match the booking journals' PLATFORM_FEE+EXPERT_PAYABLE+ORG_PAYABLE credits.",
         },
       });
     }
@@ -925,8 +956,8 @@ async function stepReversedEarnings(ctx: StepCtx): Promise<void> {
         actualPaise: 0,
         deltaPaise: rev.refundedSharePaise,
         details: {
-          consultantEarningsId: rev.id,
-          note: "ConsultantEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
+          expertEarningsId: rev.id,
+          note: "ExpertEarnings.refundedSharePaise > 0 but no REFUND ledger transaction for this payment.",
         },
       });
     }
@@ -1029,9 +1060,9 @@ async function stepClawbackGap(ctx: StepCtx): Promise<void> {
   );
 }
 
-// --- #813 — COMPLETED ConsultantPayout without PAYOUT ledger transaction ---
-async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
-  const completedConsultantPayouts = await ctx.db.expertPayout.findMany({
+// --- #813 — COMPLETED ExpertPayout without PAYOUT ledger transaction ---
+async function stepExpertPayouts(ctx: StepCtx): Promise<void> {
+  const completedExpertPayouts = await ctx.db.expertPayout.findMany({
     ...pageOptions(),
     where: {
       ...pageWhere(ctx),
@@ -1040,20 +1071,20 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
     },
     select: { id: true, amountPaise: true },
   });
-  recordPage(ctx, completedConsultantPayouts);
-  const consultantPayoutTxns = await ctx.db.ledgerTransaction.findMany({
+  recordPage(ctx, completedExpertPayouts);
+  const expertPayoutTxns = await ctx.db.ledgerTransaction.findMany({
     where: {
       idempotencyKey: {
-        in: completedConsultantPayouts.map((p) => `payout:${p.id}`),
+        in: completedExpertPayouts.map((p) => `payout:${p.id}`),
       },
     },
     select: { idempotencyKey: true },
   });
-  const consultantPayoutTxnKeys = new Set(
-    consultantPayoutTxns.map((t) => t.idempotencyKey),
+  const expertPayoutTxnKeys = new Set(
+    expertPayoutTxns.map((t) => t.idempotencyKey),
   );
-  for (const p of completedConsultantPayouts) {
-    if (!consultantPayoutTxnKeys.has(`payout:${p.id}`)) {
+  for (const p of completedExpertPayouts) {
+    if (!expertPayoutTxnKeys.has(`payout:${p.id}`)) {
       ctx.findings.push({
         kind: "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
         payoutId: p.id,
@@ -1061,8 +1092,8 @@ async function stepConsultantPayouts(ctx: StepCtx): Promise<void> {
         actualPaise: 0,
         deltaPaise: p.amountPaise,
         details: {
-          scope: "consultant",
-          note: "ConsultantPayout.status=COMPLETED but no PAYOUT ledger transaction.",
+          scope: "expert",
+          note: "ExpertPayout.status=COMPLETED but no PAYOUT ledger transaction.",
         },
       });
     }
@@ -1126,7 +1157,7 @@ async function stepSplitSums(ctx: StepCtx): Promise<void> {
         deltaPaise: splitSum - p.originalAmountPaise,
         details: {
           unit: "paise",
-          note: "Σ(platform fee + consultant shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
+          note: "Σ(platform fee + expert shares + org shares) diverges from Payment.originalAmountPaise — a split leaked or minted paise (#778 §C).",
         },
       });
     }
@@ -1538,7 +1569,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
   const organizationIds = organizations.map((organization) => organization.id);
   ctx.counts.orgsChecked += organizations.length;
   const cutoff = new Date(ctx.now.getTime() - PENDING_TRUST_PARK_STALE_MS);
-  const [consultantParks, orgParks] = await Promise.all([
+  const [expertParks, orgParks] = await Promise.all([
     ctx.db.expertEarnings.findMany({
       where: {
         status: "PENDING_TRUST",
@@ -1575,7 +1606,7 @@ async function stepPendingTrustParks(ctx: StepCtx): Promise<void> {
   ]);
 
   const rows: PendingTrustParkRow[] = [];
-  for (const ce of consultantParks) {
+  for (const ce of expertParks) {
     // No sponsor org means the gate never parked it.
     if (!ce.payment.organizationId) continue;
     rows.push({
@@ -1681,9 +1712,9 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
   ["completedOrgPayouts", stepCompletedOrgPayouts],
   ["clawbackGap", stepClawbackGap],
   [
-    "consultantPayouts",
+    "expertPayouts",
     async (ctx) => {
-      if (!ctx.opts.organizationId) await stepConsultantPayouts(ctx);
+      if (!ctx.opts.organizationId) await stepExpertPayouts(ctx);
     },
   ],
   ["splitSums", stepSplitSums],

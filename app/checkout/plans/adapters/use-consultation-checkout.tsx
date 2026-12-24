@@ -1,13 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { isSlotStillOffered } from "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import {
   chooseAnotherTimeHref,
   useChooseAnotherTime,
-} from "@/app/explore/experts/[consultantId]/hooks/useChooseAnotherTime";
+} from "@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
@@ -26,10 +27,12 @@ import {
   MINIMUM_BOOKING_LEAD_TIME_MINUTES,
   MINIMUM_BOOKING_LEAD_TIME_MS,
 } from "@/lib/payments/constants";
+import { payPagePath } from "@/lib/payments/pay-link-href";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
   consultationSearchParamsSchema,
+  createCheckoutData,
   type ConsultationSearchParams,
 } from "@/schemas/checkout";
 
@@ -41,6 +44,7 @@ import {
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
+import { readOwnOpenOrder } from "../useOwnOpenOrderCredits";
 import { reportPaymentsError, type CheckoutApiError } from "../utils";
 import {
   loadErrorMessage,
@@ -51,7 +55,7 @@ import {
 import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
-type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
+type ConsultationPlanWithExpert = Omit<ConsultationPlan, "pricePaise"> & {
   pricePaise: number;
   expertProfile: ExpertProfile & {
     user: {
@@ -69,7 +73,7 @@ type ConsultationPlanWithConsultant = Omit<ConsultationPlan, "pricePaise"> & {
 };
 
 type ConsultationResponse = {
-  data: ConsultationPlanWithConsultant;
+  data: ConsultationPlanWithExpert;
 };
 
 const SLOT_TOO_SOON_ON_LOAD =
@@ -200,7 +204,7 @@ export function useConsultationCheckout(
       }
       const data = await planRes.json();
       if (!data.data.expertProfile?.user) {
-        throw new Error("Consultant details not found");
+        throw new Error("Expert details not found");
       }
 
       let slot: Record<string, unknown> | null = null;
@@ -221,9 +225,9 @@ export function useConsultationCheckout(
     },
   });
   const eventData = checkoutPlanQuery.data?.plan ?? null;
-  const consultantDetails = eventData?.data.expertProfile;
-  const userDetails = consultantDetails?.user;
-  const consultantProfileId = eventData?.data?.expertProfile?.id;
+  const expertDetails = eventData?.data.expertProfile;
+  const userDetails = expertDetails?.user;
+  const expertProfileId = eventData?.data?.expertProfile?.id;
   // Undefined until the plan loads; the live checks below run only for a bookable time.
   const slotTooSoon = checkoutPlanQuery.data?.slotTooSoon;
 
@@ -249,7 +253,25 @@ export function useConsultationCheckout(
     }
   }, [checkoutPlanQuery.data?.slotFailed, toast]);
 
-  const chooseAnotherTime = useChooseAnotherTime(consultantProfileId, planId);
+  const checkoutPlanFields = useMemo(
+    () =>
+      validatedSearchParams
+        ? {
+            appointmentType: "CONSULTATION" as const,
+            planId,
+            startsAt: validatedSearchParams.startsAt,
+            endsAt: validatedSearchParams.endsAt,
+            availabilityWindowWeeklyId:
+              validatedSearchParams.availabilityWindowWeeklyId,
+            availabilityWindowCustomId:
+              validatedSearchParams.availabilityWindowCustomId,
+            notes: validatedSearchParams.notes,
+          }
+        : null,
+    [validatedSearchParams, planId],
+  );
+
+  const chooseAnotherTime = useChooseAnotherTime(expertProfileId, planId);
   // A time that can never be bought as picked (taken, too soon, off the grid) sends the
   // buyer back to the plan's refreshed grid; contention and payment failures toast in place.
   const onCheckoutRefusal = useCallback(
@@ -269,39 +291,66 @@ export function useConsultationCheckout(
 
   // The checkout page can be reached from a stale grid, so it re-asks the grid once before Pay.
   // The buyer's own open hold on this window reads as taken there, so any tab of a browser that
-  // already started payment skips it until that hold lapses, leaving it to checkout's resume path.
+  // already started payment skips it until that hold lapses, leaving it to checkout's resume path;
+  // any other browser asks whose hold it is and goes to the buyer's own open payment.
   const holdMarkerKey = `checkout-hold:${planId}:${validatedSearchParams?.startsAt ?? ""}`;
   const slotOfferedQuery = useQuery({
     queryKey: [
       "checkout-slot-offered",
-      consultantProfileId,
+      expertProfileId,
       validatedSearchParams?.startsAt,
       validatedSearchParams?.endsAt,
     ],
     enabled:
-      !!consultantProfileId && !!validatedSearchParams && slotTooSoon === false,
+      !!expertProfileId && !!validatedSearchParams && slotTooSoon === false,
     // Re-asked on every mount, never answered from an earlier visit's cache.
     gcTime: 0,
     refetchOnMount: "always",
     retry: false,
     refetchOnWindowFocus: false,
-    queryFn: () =>
-      holdMarkerLive(holdMarkerKey) ||
-      !consultantProfileId ||
-      !validatedSearchParams
-        ? Promise.resolve(true)
-        : isSlotStillOffered(
-            consultantProfileId,
-            new Date(validatedSearchParams.startsAt),
-            new Date(validatedSearchParams.endsAt),
-          ),
+    queryFn: async () => {
+      const free = { offered: true, ownPaymentId: null };
+      if (
+        holdMarkerLive(holdMarkerKey) ||
+        !expertProfileId ||
+        !checkoutPlanFields
+      ) {
+        return free;
+      }
+      const { startsAt, endsAt } = checkoutPlanFields;
+      if (
+        await isSlotStillOffered(
+          expertProfileId,
+          new Date(startsAt),
+          new Date(endsAt),
+        )
+      ) {
+        return free;
+      }
+      const own = await readOwnOpenOrder(
+        createCheckoutData({
+          ...checkoutPlanFields,
+          paymentGateway: "RAZORPAY",
+        }),
+      ).catch(() => null);
+      return { offered: false, ownPaymentId: own?.paymentId ?? null };
+    },
   });
-  const slotNoLongerOffered = slotOfferedQuery.data === false;
+  const slotNoLongerOffered = slotOfferedQuery.data?.offered === false;
+  const ownPaymentId = slotOfferedQuery.data?.ownPaymentId;
+  const router = useRouter();
   useEffect(() => {
-    if (slotNoLongerOffered) {
-      chooseAnotherTime({ title: SLOT_NO_LONGER_OFFERED_MESSAGE });
+    if (!slotNoLongerOffered) return;
+    if (ownPaymentId) {
+      toast({
+        title: "You're already holding this time",
+        description: "Finish this payment to keep it.",
+      });
+      router.replace(payPagePath(ownPaymentId));
+      return;
     }
-  }, [slotNoLongerOffered, chooseAnotherTime]);
+    chooseAnotherTime({ title: SLOT_NO_LONGER_OFFERED_MESSAGE });
+  }, [slotNoLongerOffered, ownPaymentId, chooseAnotherTime, router, toast]);
 
   // Periodic staleness check: warn the buyer if their slot is about to expire.
   useEffect(() => {
@@ -341,24 +390,6 @@ export function useConsultationCheckout(
     return true;
   }, [holdMarkerKey]);
 
-  const checkoutPlanFields = useMemo(
-    () =>
-      validatedSearchParams
-        ? {
-            appointmentType: "CONSULTATION" as const,
-            planId,
-            startsAt: validatedSearchParams.startsAt,
-            endsAt: validatedSearchParams.endsAt,
-            availabilityWindowWeeklyId:
-              validatedSearchParams.availabilityWindowWeeklyId,
-            availabilityWindowCustomId:
-              validatedSearchParams.availabilityWindowCustomId,
-            notes: validatedSearchParams.notes,
-          }
-        : null,
-    [validatedSearchParams, planId],
-  );
-
   const slotGoneMessage =
     slotPassedError ?? (slotTooSoon ? SLOT_TOO_SOON_ON_LOAD : null);
 
@@ -367,18 +398,18 @@ export function useConsultationCheckout(
     isLoading: checkoutPlanQuery.isPending,
     error: slotGoneMessage ?? loadErrorMessage(checkoutPlanQuery.error),
     errorRecovery:
-      slotGoneMessage && consultantProfileId
+      slotGoneMessage && expertProfileId
         ? {
             title: "This time can't be booked",
             label: "Choose another time",
-            href: chooseAnotherTimeHref(consultantProfileId, planId),
+            href: chooseAnotherTimeHref(expertProfileId, planId),
           }
         : null,
     missingMessage: null,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     header: {
       user: userDetails,
-      headline: consultantDetails?.headline || "Consultant",
+      headline: expertDetails?.headline || "Expert",
       typeLabel: "Consultation",
       title: eventData?.data?.title || "One-on-One Session",
     },

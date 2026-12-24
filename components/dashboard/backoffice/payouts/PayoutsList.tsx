@@ -117,7 +117,9 @@ function decisionActions(onDecide: (deciding: DecidingPayout) => void) {
  * waiting for approval, the set the Payouts badge counts; a viewer who may
  * manage payouts approves or rejects each from its row.
  */
-export function PayoutsList() {
+export function PayoutsList({
+  livePayoutsEnabled,
+}: Readonly<{ livePayoutsEnabled: boolean }>) {
   const { basePath, can } = useBackofficeCapability();
   const canOpenUsers = can("users.read");
   const canManage = can("payouts.manage");
@@ -222,6 +224,7 @@ export function PayoutsList() {
         <PayoutDecisionDialog
           key={`${deciding.decision}-${deciding.payout.id}`}
           deciding={deciding}
+          livePayoutsEnabled={livePayoutsEnabled}
           invalidate={[QUERY_KEY]}
           onClose={() => setDeciding(null)}
         />

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,69 +7,88 @@
  * time must leave room for campaign sends, and settlement runs on every tick.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EmailBatchOutbox, EmailOutbox } from "@prisma/client";
 
-const mockDb = {
-  due: [] as EmailOutbox[],
-  batches: [] as EmailBatchOutbox[],
-  campaigns: new Map<string, "SENDING" | "FINISHED">(),
-  recipients: new Map<string, { campaignId: string; status: string }>(),
-};
+const mockDb = await vi.hoisted(async () => {
+  return {
+    due: [] as EmailOutbox[],
+    batches: [] as EmailBatchOutbox[],
+    campaigns: new Map<string, "SENDING" | "FINISHED">(),
+    recipients: new Map<string, { campaignId: string; status: string }>(),
+  };
+});
 /** How long one relay provider call takes, on the fake clock. */
-let mockRelaySendMs = 1_000;
-const mockRelaySend = jest.fn(
-  () =>
-    new Promise((resolve) =>
-      setTimeout(
-        () => resolve({ data: { id: "re_1" }, error: null }),
-        mockRelaySendMs,
+let mockRelaySendMs = vi.hoisted(() => 1_000);
+const mockRelaySend = vi.hoisted(() =>
+  vi.fn(
+    () =>
+      new Promise((resolve) =>
+        setTimeout(
+          () => resolve({ data: { id: "re_1" }, error: null }),
+          mockRelaySendMs,
+        ),
       ),
-    ),
+  ),
 );
-const mockBatchSend = jest.fn(async () => ({ data: {}, error: null }));
-const mockCampaignAttempt = jest.fn(
-  (_staged: { id: string }) =>
-    new Promise((resolve) => setTimeout(() => resolve({ success: true }), 200)),
+const mockBatchSend = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { data: {}, error: null };
+  }),
 );
-let mockLease = new AbortController();
+const mockCampaignAttempt = vi.hoisted(() =>
+  vi.fn(
+    (_staged: { id: string }) =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve({ success: true }), 200),
+      ),
+  ),
+);
+let mockLease = vi.hoisted(() => new AbortController());
 
-jest.mock("resend", () => ({
-  Resend: jest.fn(() => ({
-    emails: { send: mockRelaySend },
-    batch: { send: mockBatchSend },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn(function () {
+    return {
+      emails: { send: mockRelaySend },
+      batch: { send: mockBatchSend },
+    };
+  }),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   withCronLock: (
     _job: string,
     _opts: unknown,
     run: (ctx: { signal: AbortSignal }) => unknown,
   ) => run({ signal: mockLease.signal }),
 }));
-jest.mock("@/lib/observability/ops-chat", () => ({ postOpsChat: jest.fn() }));
-jest.mock("@/lib/notifications/reminder-due", () => ({
+vi.mock("@/lib/observability/ops-chat", () => ({ postOpsChat: vi.fn() }));
+vi.mock("@/lib/notifications/reminder-due", () => ({
   REMINDER_SUPERSEDED: "superseded",
   reminderSuperseded: async () => false,
 }));
-jest.mock("@/lib/email/delivery-policy", () => ({
+vi.mock("@/lib/email/delivery-policy", () => ({
   deliveryPolicyOf: () => null,
   emailPolicyRefusal: async () => null,
 }));
-jest.mock("@/lib/email/suppression", () => ({
+vi.mock("@/lib/email/suppression", () => ({
   normaliseEmail: (email: string) => email,
   findSuppressed: async () => new Map(),
 }));
-jest.mock("@/lib/newsletter/service", () => ({
+vi.mock("@/lib/newsletter/service", () => ({
   withLiveMarketingConsent: async (rows: unknown[]) => rows,
 }));
-jest.mock("@/lib/email/deliver", () => ({
+vi.mock("@/lib/email/deliver", () => ({
   getResendClient: () => ({}),
   stage: async (_m: unknown, _t: string, opts: { id: string }) => ({
     id: opts.id,
   }),
   attempt: (staged: { id: string }) => mockCampaignAttempt(staged),
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", async () => {
+  const { fakeStopStore } = await vi.importActual<
+    typeof import("../fixtures/sending-stop-store")
+  >("../fixtures/sending-stop-store");
+  const stop = fakeStopStore();
   const openRows = (where: {
     campaignId: string;
     status: string | { in: string[] };
@@ -82,7 +101,10 @@ jest.mock("@/lib/prisma", () => {
   };
   const db = {
     emailOutbox: {
-      findMany: async ({ take }: { take: number }) => mockDb.due.slice(0, take),
+      // The due read; the read of rows settled without a send (it names a status) finds none.
+      findMany: async ({ where, take }: { where: object; take: number }) =>
+        "status" in where ? [] : mockDb.due.slice(0, take),
+      findFirst: async () => mockDb.due[0] ?? null,
       updateMany: async (args: {
         where: { id: string; status?: unknown };
         data: { status?: string };
@@ -95,7 +117,8 @@ jest.mock("@/lib/prisma", () => {
     },
     emailSuppression: { findUnique: async () => null },
     emailBatchOutbox: {
-      findMany: async () => mockDb.batches,
+      findMany: async ({ where }: { where: object }) =>
+        "status" in where ? [] : mockDb.batches,
       updateMany: async (args: { data: { status?: string } }) => {
         if (args.data.status === "SENT") mockDb.batches = [];
         return { count: 1 };
@@ -140,7 +163,11 @@ jest.mock("@/lib/prisma", () => {
         return { count: 1 };
       },
     },
-    $queryRaw: async () => [{ status: "SUBSCRIBED" }],
+    emailSendingStop: stop.emailSendingStop,
+    $queryRaw: async (sql: TemplateStringsArray, ...values: unknown[]) =>
+      sql.join("?").includes("NewsletterMailingListMember")
+        ? [{ status: "SUBSCRIBED" }]
+        : stop.$queryRaw(sql, ...values),
     /** The outcome copy: every staged recipient of the campaign has been sent. */
     $executeRaw: async (_sql: unknown, ...values: unknown[]) => {
       for (const row of mockDb.recipients.values()) {
@@ -163,8 +190,10 @@ function dueRow(id: string): EmailOutbox {
   return {
     id,
     recipient: "user@example.com",
-    fromAddress: null,
+    fromAddress: "Familiarise <payments@mail.test>",
     replyTo: null,
+    headers: null,
+    tags: null,
     subject: "Payment Confirmed",
     htmlBody: "<p>Thanks</p>",
     textBody: null,
@@ -195,13 +224,13 @@ const statuses = (campaignId: string, status: string) =>
 
 async function tick() {
   const run = retryFailedEmails({ limit: 20 });
-  await jest.advanceTimersByTimeAsync(60_000);
+  await vi.advanceTimersByTimeAsync(60_000);
   return run;
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.clearAllMocks();
+  vi.useFakeTimers();
+  vi.clearAllMocks();
   process.env.RESEND_API_KEY = "re_fake";
   mockRelaySendMs = 1_000;
   mockLease = new AbortController();
@@ -218,7 +247,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
 });

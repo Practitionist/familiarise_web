@@ -1,14 +1,15 @@
-const findDomains = jest.fn();
-const findTags = jest.fn();
-const findSubDomains = jest.fn();
-const revalidateTag = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const findDomains = vi.hoisted(() => vi.fn());
+const findTags = vi.hoisted(() => vi.fn());
+const findSubDomains = vi.hoisted(() => vi.fn());
+const revalidateTag = vi.hoisted(() => vi.fn());
 
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   // Pass-through: the cache layer itself is Next's; we test our reader and purge.
   unstable_cache: <T extends (...a: never[]) => unknown>(fn: T) => fn,
   revalidateTag: (...args: unknown[]) => revalidateTag(...args),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertiseDomain: { findMany: (...a: unknown[]) => findDomains(...a) },
@@ -27,7 +28,7 @@ import {
 const d = (id: string) => ({ id, name: `d-${id}` });
 
 describe("taxonomy cache reader", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("reads domains in one join query with no Date columns", async () => {
     findDomains.mockResolvedValue([]);

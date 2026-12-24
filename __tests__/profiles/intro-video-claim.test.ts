@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * An intro video commit probes a private claim copy of the staged object and
  * publishes from it, and deletes its published copy only when its write is
  * known not to have happened: a lost commit acknowledgement keeps the video
  * the column names.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EXE_BYTES,
   claimCopies,
@@ -16,39 +17,46 @@ import { audio, box, concat, ftyp, mdat, mvhd, video } from "../fixtures/mp4";
 const SUPABASE = "https://proj.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
-const mockRow = {
+const mockRow = vi.hoisted(() => ({
   id: "cp1",
   userId: "u1",
   videoIntroPath: null as string | null,
   videoIntroDurationSeconds: null as number | null,
   videoIntroUrl: null as string | null,
-};
-const mockHooks = {
+}));
+const mockHooks = vi.hoisted(() => ({
   /** The write lands and then throws, as a lost commit acknowledgement does. */
   failAfterWrite: false,
   /** Another write moves the column first, so this compare-and-swap matches nothing. */
   moveBeforeWrite: null as string | null,
-};
+}));
 
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("@/lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+vi.mock("@/lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     expertProfile: {
-      findFirst: jest.fn(async () => ({
-        videoIntroPath: mockRow.videoIntroPath,
-        videoIntroDurationSeconds: mockRow.videoIntroDurationSeconds,
-      })),
-      updateMany: jest.fn(
+      findFirst: vi.fn(async function () {
+        return {
+          videoIntroPath: mockRow.videoIntroPath,
+          videoIntroDurationSeconds: mockRow.videoIntroDurationSeconds,
+        };
+      }),
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -72,10 +80,14 @@ jest.mock("@/lib/prisma", () => {
         },
       ),
     },
-    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { erasedAt: null };
+      }),
+    },
     // The owner is not erased: the share lock finds the user's row.
-    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $queryRaw: vi.fn(async () => [{ id: "u1" }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
 });
@@ -116,9 +128,9 @@ beforeEach(() => {
   });
   mockHooks.failAfterWrite = false;
   mockHooks.moveBeforeWrite = null;
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("the private claim", () => {
   it("publishes the probed bytes when the staged object is replaced between the probe and the publish", async () => {
@@ -136,7 +148,7 @@ describe("the private claim", () => {
 
   it("probes the claim, never the staged key", async () => {
     const grant = await upload();
-    const read = jest.mocked(globalThis.fetch);
+    const read = vi.mocked(globalThis.fetch, { deep: true });
     expect(await commitIntroVideo(owner, grant)).toMatchObject({ ok: true });
     const urls = read.mock.calls.map(([input]) =>
       decodeURIComponent(String(input)),

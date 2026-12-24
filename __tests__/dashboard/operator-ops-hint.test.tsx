@@ -1,72 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, renderHook, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // The reschedule page memoizes its reads with React.cache, a server-only export.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T,>(fn: T) => fn,
 }));
 
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
-  useParams: () => ({ consulteeId: "ce-learner" }),
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
+  useParams: () => ({ learnerId: "ce-learner" }),
   notFound: () => {
     throw new Error("notFound");
   },
 }));
-let mockSession: Record<string, unknown> | null = null;
-jest.mock("../../lib/auth-client", () => ({
+let mockSession: Record<string, unknown> | null = vi.hoisted(() => null);
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: mockSession ? { user: mockSession } : null }),
 }));
-jest.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
-  useLazyJoinMeeting: () => jest.fn(),
+vi.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
+  useLazyJoinMeeting: () => vi.fn(),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/appointments/consultee/useEventActions", () => ({
-  useEventActions: () => ({ handleCancelConfirm: jest.fn(), isLoading: false }),
+vi.mock("../../components/appointments/learner/useEventActions", () => ({
+  useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
-jest.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+vi.mock(
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
-      handleCancelConfirm: jest.fn(),
-      handleRetime: jest.fn(),
+    useExpertEventActions: () => ({
+      handleCancelConfirm: vi.fn(),
+      handleRetime: vi.fn(),
       isLoading: false,
     }),
   }),
 );
-jest.mock(
-  "../../components/appointments/consultee/CancelConfirmationDialog",
+vi.mock(
+  "../../components/appointments/learner/CancelConfirmationDialog",
   () => ({ CancelConfirmationDialog: () => null }),
 );
-jest.mock("../../components/appointments/RetimeDialog", () => ({
+vi.mock("../../components/appointments/RetimeDialog", () => ({
   RetimeDialog: () => null,
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/appointments/AllocateOrgBookingDialog",
   () => ({ AllocateOrgBookingDialog: () => null }),
 );
 
-const mockAccess = jest.fn();
-const mockOwns = jest.fn();
-jest.mock("../../lib/auth/personal-dashboard-access", () => ({
+const mockAccess = vi.hoisted(() => vi.fn());
+const mockOwns = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: (...a: unknown[]) => mockAccess(...a),
   viewerOwnsPersonalProfile: (...a: unknown[]) => mockOwns(...a),
 }));
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-const mockReadDetail = jest.fn();
-jest.mock("../../lib/data/appointment-detail", () => ({
-  ...jest.requireActual("../../lib/data/appointment-detail"),
+const mockReadDetail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/data/appointment-detail", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>(
+    "../../lib/data/appointment-detail",
+  )),
   readAppointmentDetail: (...a: unknown[]) => mockReadDetail(...a),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     learnerProfile: {
@@ -74,27 +77,27 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/scheduling/time-picker-subject", () => ({
+vi.mock("../../lib/scheduling/time-picker-subject", () => ({
   buildRescheduleSubject: () => ({
     title: "Career chat",
     typeLabel: "Consultation",
     subject: {},
-    consultantName: "Expert",
+    expertName: "Expert",
   }),
 }));
-jest.mock(
-  "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
+vi.mock(
+  "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/RescheduleClient",
   () => ({ RescheduleClient: () => <p>time picker</p> }),
 );
 
 import type { AppointmentVM } from "../../lib/appointments/view-model";
 import { OPS_HINT_LABEL } from "../../components/appointments/OperatorOpsHint";
-import { useConsulteeAppointmentsAdapter } from "../../components/appointments/consultee/ConsulteeAppointmentsAdapter";
-import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "../../components/appointments/learner/LearnerAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "../../app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
-import ConsulteeReschedulePage, {
-  generateMetadata as consulteeRescheduleMetadata,
-} from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page";
+import LearnerReschedulePage, {
+  generateMetadata as learnerRescheduleMetadata,
+} from "../../app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/reschedule/page";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
 const OPS = `/dashboard/staff/appointments/${APPT}`;
@@ -151,18 +154,18 @@ function wrapper({ children }: Readonly<{ children: React.ReactNode }>) {
 const keys = (items: { key: string }[]) => items.map((item) => item.key);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSession = null;
-  window.matchMedia = jest.fn().mockReturnValue({
+  window.matchMedia = vi.fn().mockReturnValue({
     matches: true,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
   });
 });
 
-describe("consultee appointments overflow", () => {
+describe("learner appointments overflow", () => {
   const overflow = () =>
-    renderHook(() => useConsulteeAppointmentsAdapter(), {
+    renderHook(() => useLearnerAppointmentsAdapter(), {
       wrapper,
     }).result.current.overflowItems(vm());
 
@@ -189,7 +192,7 @@ describe("consultee appointments overflow", () => {
     expect(mockPush).toHaveBeenCalledWith(OPS);
   });
 
-  it("keeps them for an ADMIN who is the booking's consultant", () => {
+  it("keeps them for an ADMIN who is the booking's expert", () => {
     mockSession = {
       id: "u-expert",
       role: "ADMIN",
@@ -210,13 +213,13 @@ describe("consultee appointments overflow", () => {
   });
 });
 
-describe("consultant appointments overflow", () => {
+describe("expert appointments overflow", () => {
   const overflow = () =>
-    renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), {
+    renderHook(() => useExpertAppointmentsAdapter("ca-expert"), {
       wrapper,
     }).result.current.overflowItems(vm());
 
-  it("keeps Reschedule and Cancel for the consultant", () => {
+  it("keeps Reschedule and Cancel for the expert", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
@@ -228,7 +231,7 @@ describe("consultant appointments overflow", () => {
     expect(keys(overflow())).not.toContain("ops-hint");
   });
 
-  it("swaps them for the Ops panel hint for an ADMIN inspecting the consultant", () => {
+  it("swaps them for the Ops panel hint for an ADMIN inspecting the expert", () => {
     mockSession = { id: "u-admin", role: "ADMIN" };
     const items = overflow();
     expect(keys(items)).not.toContain("reschedule");
@@ -264,8 +267,11 @@ describe("OrgActorDetail", () => {
       sessions: [],
     },
     canCancel: true,
-    canReschedule: true,
-    isSubscription: false,
+    reschedule: {
+      sessions: [{ id: "s-1", startsAt: new Date("2030-01-07T10:00:00.000Z") }],
+      blockedBecause: null,
+    },
+    isMentorship: false,
   };
 
   it("offers the org's Reschedule and Cancel to an org operator", () => {
@@ -291,7 +297,7 @@ describe("OrgActorDetail", () => {
   });
 });
 
-describe("consultee reschedule page", () => {
+describe("learner reschedule page", () => {
   const detail = {
     appointment: {
       appointmentType: "CONSULTATION",
@@ -306,9 +312,9 @@ describe("consultee reschedule page", () => {
   async function renderPage() {
     mockReadDetail.mockResolvedValue(detail);
     render(
-      await ConsulteeReschedulePage({
+      await LearnerReschedulePage({
         params: Promise.resolve({
-          consulteeId: "ce-learner",
+          learnerId: "ce-learner",
           appointmentId: APPT,
         }),
         searchParams: Promise.resolve({}),
@@ -335,7 +341,7 @@ describe("consultee reschedule page", () => {
     );
   });
 
-  it("draws the picker for an ADMIN who is the consultant", async () => {
+  it("draws the picker for an ADMIN who is the expert", async () => {
     mockAccess.mockResolvedValue({ userId: "u-expert", isInspecting: true });
     mockGetSession.mockResolvedValue({
       user: { id: "u-expert", role: "ADMIN" },
@@ -349,8 +355,8 @@ describe("reschedule page metadata", () => {
   it("names nothing to a viewer who does not own the profile in the URL", async () => {
     mockOwns.mockResolvedValue(false);
     mockReadDetail.mockClear();
-    const meta = await consulteeRescheduleMetadata({
-      params: Promise.resolve({ consulteeId: "ce-1", appointmentId: "a-1" }),
+    const meta = await learnerRescheduleMetadata({
+      params: Promise.resolve({ learnerId: "ce-1", appointmentId: "a-1" }),
       searchParams: Promise.resolve({}),
     });
     expect(meta).toEqual({ title: "Reschedule — Familiarise" });

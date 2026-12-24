@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,14 +12,15 @@
  * runs (ADR 20 — org roles get no per-session drill-in).
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getBookingTimeline } from "../../lib/data/booking-history";
 import { bookingTraceStep } from "../../lib/backoffice/entity-trace";
 import { timelineStepLabel } from "../../components/dashboard/shared/AppointmentTimeline";
 
-const appointmentFindUnique = jest.fn();
-const historyFindMany = jest.fn();
+const appointmentFindUnique = vi.hoisted(() => vi.fn());
+const historyFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -119,7 +120,7 @@ function historyRows() {
       entityId: "consult-1",
       fromStatus: "PENDING",
       toStatus: "APPROVED",
-      reason: "approved by the consultant",
+      reason: "approved by the expert",
       createdAt: new Date("2026-09-02T10:00:00.000Z"),
       actorUser: { id: "user-2", name: "Ravi" },
     },
@@ -347,11 +348,19 @@ describe("getBookingTimeline", () => {
         id: "h-ops",
         reason: "ops:session.set-outcome:HELD",
       },
+      {
+        ...historyRows()[1],
+        id: "h-moved",
+        reason: "Host moved this session from 2026-12-23T12:30:00.000Z",
+      },
     ]);
     const { entries } = (await getBookingTimeline("appt-1", PRIVILEGED))!;
     const reasons = Object.fromEntries(entries.map((e) => [e.id, e.reason]));
     expect(reasons["h-sweep"]).toBe("Outcome sweep: Nobody joined");
     expect(reasons["h-ops"]).toBe("Set by ops: Held");
+    expect(reasons["h-moved"]).toBe(
+      "Host moved this session from 23 Dec 2026, 12:30 PM UTC",
+    );
   });
 
   it("flags truncation when the merge overflows the limit", async () => {

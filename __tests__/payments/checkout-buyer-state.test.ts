@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A domestic buyer-paid checkout carries the buyer's GST state; org-funded, export and free checkouts need none.
 // A free 1:1 also closes the booker's own backup-interest waits in its commit.
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 import "../booking-algorithm/setup";
 import {
@@ -18,9 +19,9 @@ import {
 } from "../booking/repro/checkout-harness/mocks/setup";
 
 // The org rail settles earnings inside the checkout tx; that ledger is out of scope here.
-jest.mock("../../lib/payments/checkout/commit/ledger", () => ({
+vi.mock("../../lib/payments/checkout/commit/ledger", () => ({
   __esModule: true,
-  recordSynchronousEarnings: jest.fn(async () => undefined),
+  recordSynchronousEarnings: vi.fn(async () => undefined),
 }));
 
 import { ZodError } from "zod";
@@ -61,7 +62,7 @@ beforeEach(() => {
   resetDouble(buyerPaidWebinar);
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("the buyer's GST state at checkout", () => {
   it("a buyer-paid checkout without one is refused on the field, before any write", async () => {

@@ -4,11 +4,12 @@
  * carries learner seats only: a staff row never comes back as a learner.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(async () => undefined),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(async () => undefined),
 }));
 
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";

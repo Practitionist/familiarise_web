@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,9 @@
  * injected, so these cover the decision logic without a database.
  */
 
-jest.mock("../../lib/sso/refusal-audit", () => ({
-  recordSsoRefusal: jest.fn(),
+import { describe, expect, test, vi, type Mock } from "vitest";
+vi.mock("../../lib/sso/refusal-audit", () => ({
+  recordSsoRefusal: vi.fn(),
 }));
 
 import type { PrismaLike } from "@/lib/prisma";
@@ -116,10 +117,10 @@ function lookupPrisma(
   }>,
   org: { status?: string; enforceSSO?: boolean } = {},
 ) {
-  const findMany = jest.fn().mockResolvedValue(providers);
+  const findMany = vi.fn().mockResolvedValue(providers);
   const prisma = {
     orgDomainClaim: {
-      findFirst: jest.fn().mockResolvedValue({
+      findFirst: vi.fn().mockResolvedValue({
         organizationId: "org-1",
         organization: {
           status: org.status ?? "ACTIVE",
@@ -236,9 +237,10 @@ describe("lookupDomainSso / lookupEnforcedOrg (per-domain)", () => {
 
 describe("assertSsoSessionAllowed", () => {
   test("refuses with SSO_REQUIRED and records the refusal for the org", async () => {
-    const { recordSsoRefusal } = jest.requireMock(
-      "../../lib/sso/refusal-audit",
-    ) as { recordSsoRefusal: jest.Mock };
+    const { recordSsoRefusal } =
+      (await import("../../lib/sso/refusal-audit")) as unknown as {
+        recordSsoRefusal: Mock;
+      };
     const { prisma } = lookupPrisma([
       { providerId: "oidc-1", domain: "acme.com", provenAt: PROVEN },
     ]);

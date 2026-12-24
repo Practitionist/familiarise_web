@@ -6,17 +6,19 @@ import {
   type EnrolmentSession,
 } from "@/lib/booking/class-enrolment";
 
-/** The sessions checkout checks against the buyer's calendar: those the seat is sold at `now`, and those the capture reads. */
+/** The sessions checkout checks against the buyer's calendar: those the seat is sold at `now`, as the capture reads them. */
 export function seatSessionsToClear<
   T extends EnrolmentSession & { endsAt: Date },
 >(sessions: readonly T[], now: Date): T[] {
   const sold = new Set(classSessionsSold(sessions, now).sold);
+  const numbers = new Set([...sold].map((session) => session.ordinal));
   return sessions.filter(
     (session) =>
       session.endsAt > now &&
       // A cancelled session holds no time; its make-up is a row of its own.
       session.completionStatus !== "CANCELLED" &&
-      // A session under way is not sold, but the capture would refuse and refund a buyer busy during it.
-      (sold.has(session) || !isDeadOccurrence(session)),
+      // The capture reads every live row of a sold number, a voided session's first time included.
+      (sold.has(session) ||
+        (!isDeadOccurrence(session) && numbers.has(session.ordinal))),
   );
 }

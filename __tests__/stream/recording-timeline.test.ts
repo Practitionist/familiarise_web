@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import type { LibraryRecording } from "@/lib/library/library-query";
 import {
   retentionText,
@@ -28,6 +29,7 @@ function slot(
     state === "recorded" || state === "catch_up" || state === "shared";
   return {
     ordinal,
+    number: ordinal,
     title: `Session ${ordinal}`,
     startsAt: `2026-10-0${ordinal}T10:00:00.000Z`,
     state,
@@ -67,6 +69,7 @@ function view(kind: string, slots: RecordingSlot[]): RecordingBookingView {
     audience: kind === "CLASS" ? "batch" : "one_to_one",
     sharedAcrossRuns: null,
     instanceId: null,
+    pageAppointmentId: "a1",
     expertName: "Ananya Anderson",
     learnerName: null,
     organizationName: "LearnPro",
@@ -158,7 +161,7 @@ describe("recordings timeline", () => {
     });
     expect(
       header("MENTORSHIP", [slot(1, "recorded"), slot(2, "upcoming")]),
-    ).toEqual({ kind: "SUBSCRIPTION_ACTIVE" });
+    ).toEqual({ kind: "MENTORSHIP_ACTIVE" });
     expect(
       retentionText(
         header("CLASS", [slot(1, "recorded"), slot(2, "upcoming")])!,

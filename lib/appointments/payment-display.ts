@@ -76,6 +76,24 @@ export function paymentFunding(p: PaymentFundingLike): PaymentFunding {
 export const isSponsoredPayment = (p: PaymentFundingLike): boolean =>
   paymentFunding(p) === "ORG";
 
+/**
+ * What a door recorded as owed to the payer and has not settled yet; nothing on an
+ * organisation's payment. `returnedPaise` is what already went back.
+ */
+export function refundStillOwedPaise(
+  p: PaymentFundingLike & {
+    amountPaise: PaiseLike;
+    refundOwedPaise?: PaiseLike | null;
+  },
+  returnedPaise: number,
+): number {
+  if (isSponsoredPayment(p)) return 0;
+  return Math.min(
+    Number(p.refundOwedPaise ?? 0),
+    Number(p.amountPaise) - returnedPaise,
+  );
+}
+
 /** The money states in which the viewer's money was actually taken. */
 const MONEY_TAKEN_STATES: ReadonlySet<string> = new Set([
   "PAID",
@@ -248,6 +266,8 @@ export interface RefundRailAmounts {
   currency: string;
   refundPct: number;
   prorated: boolean;
+  /** Earlier refunds or disputes on the payment lowered the estimate, so no percentage of the price describes it. */
+  lessEarlierRefunds?: boolean;
   /** Nothing was paid, in money or in referral credit: a free booking. */
   freeBooking?: boolean;
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
@@ -269,6 +289,19 @@ export function outageRefundLine(
     quote.currency,
   );
   return ` ${amount} of it is for ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
+}
+
+/** Not "returned": an earlier refund may still be on its way, and a dispute only holds the money. */
+const LESS_EARLIER_REFUNDS =
+  "after taking off earlier refunds and disputes on this payment";
+
+/** A quote's terms for whoever sends the refund: its percentage, or that earlier refunds are off it. */
+export function refundTermsNote(
+  quote: Pick<RefundRailAmounts, "refundPct" | "lessEarlierRefunds">,
+): string {
+  return quote.lessEarlierRefunds
+    ? `, ${LESS_EARLIER_REFUNDS}.`
+    : ` (${quote.refundPct}%).`;
 }
 
 /** The sentence for a booking that cost nothing; shared by the dialog, the toast and the preview. */
@@ -307,11 +340,19 @@ export function refundRailLine(
       ? "You paid with referral credits — they'll be restored to your balance."
       : "You paid with referral credits, and this cancellation falls in a partial-refund window — restoration is reviewed manually rather than returned automatically.";
   }
+  if (amounts.estimatedRefundPaise <= 0 && amounts.lessEarlierRefunds) {
+    return "Nothing more can be refunded: earlier refunds and disputes on this payment take up all that this cancellation would return.";
+  }
   if (amounts.estimatedRefundPaise <= 0) {
     return "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
   }
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
-  const terms = `(${amounts.refundPct}%${amounts.prorated ? " of the price of the sessions not held yet" : ""})`;
+  const base = amounts.prorated
+    ? " of the price of the sessions not held yet"
+    : "";
+  const terms = amounts.lessEarlierRefunds
+    ? LESS_EARLIER_REFUNDS
+    : `(${amounts.refundPct}%${base})`;
   return fundingRail === "INTERNAL"
     ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
     : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;

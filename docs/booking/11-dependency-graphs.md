@@ -126,14 +126,14 @@ flowchart TD
     SEARCH["search/\nfindAvailableSlots"]
     EVD["event-data.ts\nfetchEventData, updateEventStatus"]
     GRD["guards.ts, idempotency.ts"]
-    COMMIT["commit/\nrelease-tentative, create-appointments,\nreconnect-enrolled, subscription-cap"]
+    COMMIT["commit/\nrelease-tentative, create-appointments,\nreconnect-enrolled, mentorship-cap"]
   end
 
   subgraph checkout ["lib/payments/checkout/"]
     ORCH["orchestrate.ts\nhandleCheckout"]
     PRICE["pricing.ts, revalidate.ts,\nlocks.ts, order-reuse.ts"]
     CCOMMIT["commit/index.ts\ncommitCheckout (only withSerializableRetry)"]
-    HAND["handlers/\nconsultation, subscription, webinar, class"]
+    HAND["handlers/\nconsultation, mentorship, webinar, class"]
     CSTEPS["commit/\npayment-row, org-utilization,\npayment-legs, ledger"]
   end
 
@@ -159,7 +159,7 @@ flowchart TD
   CCOMMIT --> CSTEPS
 ```
 
-The transaction boundaries are explicit. In allocation, each mode file opens its own write transaction after taking its locks (`lockAutoAllocate`, then `lockConsulteeBooking`). In checkout, `orchestrate.ts` takes the locks and `commit/index.ts` opens the one booking transaction, renewing the lock grant at the top of every retry.
+The transaction boundaries are explicit. In allocation, each mode file opens its own write transaction after taking its locks (`lockAutoAllocate`, then `lockLearnerBooking`). In checkout, `orchestrate.ts` takes the locks and `commit/index.ts` opens the one booking transaction, renewing the lock grant at the top of every retry.
 
 ---
 
@@ -209,7 +209,7 @@ flowchart BT
 
 ## 4. Request Flow: Slot Allocation (The Main Path)
 
-What happens when the consultant clicks "Allocate Slots":
+What happens when the expert clicks "Allocate Slots":
 
 ```mermaid
 sequenceDiagram
@@ -229,7 +229,7 @@ sequenceDiagram
   UC->>USA: User selects slots (manual/requested)
   USA->>UC: Update UI (selected slots, progress)
 
-  Note over UC: User clicks "Allocate"
+  Note over UC: User clicks "Set times"
 
   UC->>USA: autoAllocate / manualAllocate / allocateRequestedSlots
 
@@ -256,10 +256,10 @@ sequenceDiagram
     API->>SAS: useRequestedSlots(type, id)
   end
 
-  SAS->>LOCK: lockAutoAllocate, then lockConsulteeBooking
+  SAS->>LOCK: lockAutoAllocate, then lockLearnerBooking
   LOCK-->>SAS: Lock acquired
 
-  SAS->>SVS: validate(type, id, slots, consultant, config)
+  SAS->>SVS: validate(type, id, slots, expert, config)
   SVS->>SCS: validateDuration()
   SVS->>DB: validateNoConflicts() - check existing appointments
   SVS-->>SAS: ValidationResult
@@ -267,7 +267,7 @@ sequenceDiagram
   SAS->>DB: BEGIN TRANSACTION
   SAS->>DB: Clear stale tentative slots (payment-guarded, never a payment-bearing appointment)
   SAS->>DB: Create/reuse Appointment, create AppointmentOccurrence rows
-  SAS->>TRANS: transitionConsultationRequest / transitionSubscriptionRequest
+  SAS->>TRANS: transitionConsultationRequest / transitionMentorshipRequest
   SAS->>DB: COMMIT
 
   SAS->>LOCK: Release lock
@@ -292,7 +292,7 @@ flowchart LR
   O --> V["Provider confirmation or retry"]
 ```
 
-The catalog runs appointment completion and consultant no-show detection every 30 minutes; request expiry, tentative cleanup, reschedule expiry and unpaid-trial expiry have their own configured slots. Exact offsets and request bounds belong to the [generated job inventory](../jobs/01-cron-jobs-reference.md), not a duplicate list of former Actions workflows. `reconcile-occurrence-availability` is a ticker target like the rest; no Actions workflow schedules it. Legacy cleanup functions are not automatically scheduled just because their files remain.
+The catalog runs appointment completion and expert no-show detection every 30 minutes; request expiry, tentative cleanup, reschedule expiry and unpaid-trial expiry have their own configured slots. Exact offsets and request bounds belong to the [generated job inventory](../jobs/01-cron-jobs-reference.md), not a duplicate list of former Actions workflows. `reconcile-occurrence-availability` is a ticker target like the rest; no Actions workflow schedules it. Legacy cleanup functions are not automatically scheduled just because their files remain.
 
 The completion worker shares the session-outcome verdict with no-show handling. Retention and expiry writers recheck current eligibility; a timeout does not establish process cancellation or completed business effects. Use the [SRE orientation](../start-here/09-infra-and-maintenance-sre-orientation.md) for cross-job races and recovery evidence.
 
@@ -302,16 +302,16 @@ The completion worker shares the session-outcome verdict with no-show handling. 
 
 ```mermaid
 erDiagram
-  ConsultantProfile ||--o{ AvailabilityWindowWeekly : "sets availability"
-  ConsultantProfile ||--o{ AvailabilityWindowCustom : "sets availability"
+  ExpertProfile ||--o{ AvailabilityWindowWeekly : "sets availability"
+  ExpertProfile ||--o{ AvailabilityWindowCustom : "sets availability"
 
   ConsultationPlan ||--o{ Consultation : creates
-  SubscriptionPlan ||--o{ Subscription : creates
+  MentorshipPlan ||--o{ Mentorship : creates
   WebinarPlan ||--o{ Webinar : creates
   ClassPlan ||--o{ ClassEvent : creates
 
   Consultation ||--o| Appointment : "1 appointment"
-  Subscription ||--o{ Appointment : "M appointments"
+  Mentorship ||--o{ Appointment : "M appointments"
   Webinar ||--o| Appointment : "1 appointment"
   ClassEvent ||--o{ Appointment : "M appointments"
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,8 +9,13 @@
  * dialog-free row gets a batch checkbox.
  */
 
-jest.mock("../../lib/prisma", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).inboxPrismaModule(),
 );
 
 import * as React from "react";
@@ -32,7 +37,7 @@ type MockPrisma = Parameters<typeof serveInboxFixture>[0];
 const viewer = { zone: "Asia/Kolkata", own: true };
 
 async function fixtureRows(): Promise<InboxRowInput[]> {
-  const read = (type: "consultation" | "subscription" | "trial") =>
+  const read = (type: "consultation" | "mentorship" | "trial") =>
     readRequestsInbox({
       expertProfileId: CP,
       type,
@@ -42,7 +47,7 @@ async function fixtureRows(): Promise<InboxRowInput[]> {
     });
   const [c, s, t] = await Promise.all([
     read("consultation"),
-    read("subscription"),
+    read("mentorship"),
     read("trial"),
   ]);
   return [...c.rows, ...s.rows, ...t.rows];
@@ -71,7 +76,7 @@ function render(rows: InboxRowInput[]) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serveInboxFixture(prisma as unknown as MockPrisma);
 });
 
@@ -89,7 +94,7 @@ describe("Requests inbox anatomy (A-4)", () => {
     );
     expect(html).toContain("Requested");
     expect(html).toContain("Awaiting payment");
-    expect(html).toContain("Schedule the next 1 · 4 of 24 booked");
+    expect(html).toContain("Set times for the next 1 · 4 of 24 booked");
     expect(html).not.toMatch(/\d+ slots/);
     // QA #1783 case 2 — every row carries a money line with an amount.
     const moneyLines = [
@@ -128,7 +133,7 @@ describe("Requests inbox anatomy (A-4)", () => {
     expect(actionsOf("t-awaiting")).toEqual({ primary: null, secondary: [] });
     const html = render(rows);
     expect(html).toContain(">Remind<");
-    expect(html).toContain(">Allocate<");
+    expect(html).toContain(">Set times<");
     expect(html).toContain(">Approve<");
   });
 

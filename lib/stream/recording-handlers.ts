@@ -4,6 +4,7 @@
  */
 
 import type { z } from "zod";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   type Prisma,
@@ -33,7 +34,12 @@ import {
   discardRecording,
   recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
+import { meetingHostIds } from "@/lib/stream/recording-consent";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
+import {
+  orderRecordingStop,
+  recordRecordingStopped,
+} from "@/lib/stream/recording-stop";
 import type {
   streamRecordingFailedSchema,
   streamRecordingReadySchema,
@@ -41,66 +47,25 @@ import type {
 
 export { parseSlotIdFromCallId };
 
+const namedPlan = {
+  include: { expertProfile: { select: { user: { select: { name: true } } } } },
+} as const;
+
+const NAMED_SOLD_PLANS = {
+  mentorship: { include: { mentorshipPlan: namedPlan } },
+  class: { include: { classPlan: namedPlan } },
+} as const;
+
 const RECORDING_READY_INCLUDE = {
   occurrence: {
     include: {
       appointment: {
         include: {
-          consultation: {
-            include: {
-              consultationPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          trial: {
-            include: {
-              mentorshipPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          webinar: {
-            include: {
-              webinarPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
-          class: {
-            include: {
-              classPlan: {
-                include: {
-                  expertProfile: {
-                    select: { user: { select: { name: true } } },
-                  },
-                },
-              },
-            },
-          },
+          ...NAMED_SOLD_PLANS,
+          consultation: { include: { consultationPlan: namedPlan } },
+          trial: { include: { mentorshipPlan: namedPlan } },
+          webinar: { include: { webinarPlan: namedPlan } },
+          extraOf: { include: NAMED_SOLD_PLANS },
         },
       },
     },
@@ -114,6 +79,14 @@ const RECORDING_FAILED_INCLUDE = {
         include: {
           webinar: { select: { id: true } },
           class: { select: { id: true } },
+          mentorship: { select: { id: true } },
+          extraOf: {
+            select: {
+              id: true,
+              class: { select: { id: true } },
+              mentorship: { select: { id: true } },
+            },
+          },
         },
       },
     },
@@ -162,26 +135,6 @@ async function findMeetingForRecordingStarted(streamCallId: string) {
 function eventTime(value: string): Date {
   const at = new Date(value);
   return Number.isNaN(at.getTime()) ? new Date() : at;
-}
-
-/**
- * Clear the REC flag only for the meeting's current call and a segment that
- * began no later than `at`, so a late event for an earlier segment or a
- * rotated call never clears a live one.
- */
-function clearRecordingFlag(
-  meetingId: string,
-  streamCallId: string,
-  at: Date,
-): Promise<{ count: number }> {
-  return prisma.meeting.updateMany({
-    where: {
-      id: meetingId,
-      streamCallId,
-      OR: [{ recordingStartedAt: null }, { recordingStartedAt: { lte: at } }],
-    },
-    data: { isRecording: false },
-  });
 }
 
 /** Statuses a ready notice may describe; a removed or expired row is never announced. */
@@ -265,20 +218,34 @@ export async function handleRecordingStarted(
         : {}),
     };
 
-    // Guard isRecording=true via CAS on endedAt=null so out-of-order starts never re-arm ended meetings.
-    const activated = await prisma.meeting.updateMany({
-      where: { id: meeting.id, streamCallId, endedAt: null },
-      data: {
-        isRecording: true,
-        ...metadataUpdate,
-      },
-    });
-
-    if (activated.count === 0 && Object.keys(metadataUpdate).length > 0) {
+    if (Object.keys(metadataUpdate).length > 0) {
       await prisma.meeting.updateMany({
         where: { id: meeting.id },
         data: metadataUpdate,
       });
+    }
+
+    // Only our start route records, and it claims the room first: a recording nobody claimed was started by a
+    // request that gave up on it, so nobody's answer covers it. An old event finds nothing running and clears itself.
+    const unclaimed = await prisma.meeting.count({
+      where: {
+        id: meeting.id,
+        streamCallId,
+        endedAt: null,
+        isRecording: false,
+      },
+    });
+    if (unclaimed > 0) {
+      const [host] = await meetingHostIds(meeting.id);
+      const owedBy = meeting.recordingStartedBy ?? host;
+      if (!owedBy) throw new Error("An unclaimed recording has nobody to owe");
+      const stopped = await orderRecordingStop(meeting.id, owedBy);
+      streamLogger.warn("An unclaimed recording was ordered to stop", {
+        sessionId: meeting.id,
+        streamCallId,
+        stopped,
+      });
+      return;
     }
 
     streamLogger.info("Meeting session updated - recording started", {
@@ -321,12 +288,12 @@ export async function handleRecordingStopped(
       return;
     }
 
-    const cleared = await clearRecordingFlag(
+    const cleared = await recordRecordingStopped(
       meeting.id,
       streamCallId,
       eventTime(event.created_at),
     );
-    if (cleared.count === 0) {
+    if (!cleared) {
       streamLogger.info(
         "Stale recording stop ignored; a later segment is live",
         {
@@ -386,50 +353,50 @@ type RecordingNotificationAppointment = Parameters<
 
 function resolveRecordingNotificationMeta(
   appointment: RecordingNotificationAppointment | null | undefined,
-): { appointmentType: string; consultantName: string } {
+): { appointmentType: string; expertName: string } {
   if (appointment?.consultation) {
     return {
       appointmentType: "consultation",
-      consultantName:
+      expertName:
         appointment.consultation.consultationPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.mentorship) {
     return {
       appointmentType: "MENTORSHIP",
-      consultantName:
+      expertName:
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.trial) {
     return {
       appointmentType: "trial",
-      consultantName:
+      expertName:
         appointment.trial.mentorshipPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.webinar) {
     return {
       appointmentType: "webinar",
-      consultantName:
+      expertName:
         appointment.webinar.webinarPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.class) {
     return {
       appointmentType: "class",
-      consultantName:
+      expertName:
         appointment.class.classPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   return {
     appointmentType: "consultation",
-    consultantName: "Unknown Consultant",
+    expertName: "Unknown Expert",
   };
 }
 
@@ -484,7 +451,7 @@ export async function stageAndSendRecordingReadyNotifications(
   );
   if (userIds.length === 0) return;
 
-  const { appointmentType, consultantName } =
+  const { appointmentType, expertName } =
     resolveRecordingNotificationMeta(appointment);
   const dashboardUrl = appointmentRecordingsHref(appointment.id);
 
@@ -499,7 +466,7 @@ export async function stageAndSendRecordingReadyNotifications(
           ...notificationScope(appointment.organizationId),
           appointmentId: appointment.id,
           appointmentType,
-          consultantName,
+          expertName,
           dashboardUrl,
         },
         `recording.ready:${recordingId}`,
@@ -782,7 +749,7 @@ export async function handleRecordingReady(
       ? Math.max(0, Math.round(rawDurationMs / (1000 * 60)))
       : 0;
 
-    const appointment = meeting.occurrence.appointment;
+    const appointment = withParentPlan(meeting.occurrence.appointment);
 
     const discard = await recordingDiscardReason(
       meeting.id,
@@ -796,7 +763,7 @@ export async function handleRecordingReady(
         filename,
         reason: discard,
       });
-      await clearRecordingFlag(meeting.id, streamCallId, endDate);
+      await recordRecordingStopped(meeting.id, streamCallId, endDate);
       return;
     }
 
@@ -814,7 +781,7 @@ export async function handleRecordingReady(
     });
 
     if (meeting.isRecording) {
-      await clearRecordingFlag(meeting.id, streamCallId, endDate);
+      await recordRecordingStopped(meeting.id, streamCallId, endDate);
     }
 
     const recordingId = recording.id;
@@ -932,7 +899,7 @@ async function notifyRecordingFailedChunked(
 
 /**
  * Handle call.recording_failed event
- * Logs the error and optionally notifies the consultant
+ * Logs the error and optionally notifies the expert
  */
 export async function handleRecordingFailed(
   event: StreamRecordingFailedEvent,
@@ -962,7 +929,7 @@ export async function handleRecordingFailed(
       return;
     }
 
-    await clearRecordingFlag(
+    await recordRecordingStopped(
       meeting.id,
       streamCallId,
       eventTime(event.created_at),
@@ -992,19 +959,17 @@ export async function handleRecordingFailed(
         },
       }));
 
-    const appointment = meeting.occurrence.appointment;
-    const userIds = appointment
-      ? await getEventAttendeeIds(appointment, meeting.occurrence.ordinal)
-      : [];
-
-    if (appointment) {
-      await notifyRecordingFailedChunked(
-        userIds,
-        streamCallId,
-        failedRow.id,
-        appointment,
-      );
-    }
+    const appointment = withParentPlan(meeting.occurrence.appointment);
+    const userIds = await getEventAttendeeIds(
+      appointment,
+      meeting.occurrence.ordinal,
+    );
+    await notifyRecordingFailedChunked(
+      userIds,
+      streamCallId,
+      failedRow.id,
+      appointment,
+    );
 
     streamLogger.info("Meeting session updated - recording failed", {
       sessionId: meeting.id,

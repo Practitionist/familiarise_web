@@ -6,6 +6,15 @@
  * time" link opens the refused plan's dialog with nothing picked, even over a
  * saved purchase intent.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -16,42 +25,46 @@ import {
   within,
 } from "@testing-library/react";
 
-let mockMonth: Record<string, unknown[]> = {};
-let mockReadAt = 0;
-jest.mock("@/lib/scheduling/use-availability-window", () => ({
-  ...jest.requireActual("@/lib/scheduling/use-availability-window"),
+let mockMonth: Record<string, unknown[]> = vi.hoisted(() => ({}));
+let mockReadAt = vi.hoisted(() => 0);
+vi.mock("@/lib/scheduling/use-availability-window", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/scheduling/use-availability-window")
+  >("@/lib/scheduling/use-availability-window")),
   useAvailabilityMonth: ({ timezone }: { timezone: string | null }) => ({
     data: timezone ? mockMonth : undefined,
     dataUpdatedAt: mockReadAt,
     isPending: !timezone,
     isError: false,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-let mockSession: { user: { id: string; role: string } } | null = {
-  user: { id: "buyer-1", role: "consultee" },
-};
-jest.mock("@/lib/auth-client", () => ({
+let mockSession: { user: { id: string; role: string } } | null = vi.hoisted(
+  () => ({
+    user: { id: "buyer-1", role: "learner" },
+  }),
+);
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: mockSession }),
 }));
-let mockSearch = new URLSearchParams();
-const mockPush = jest.fn();
-jest.mock("next/navigation", () => ({
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+const mockPush = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => mockSearch,
 }));
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({
     gstRegistered: false,
     formatBuyerPrice: (value: number) => `₹${value}`,
     noteFor: () => null,
   }),
 }));
-jest.mock("@/components/booking/NotifyWhenFreeButton", () => ({
+vi.mock("@/components/booking/NotifyWhenFreeButton", () => ({
   HELD_BY_SOMEONE_ELSE: new Set(["SLOT_TAKEN", "LOCK_CONTENTION"]),
   NotifyWhenFreeButton: ({ onSignIn }: { onSignIn?: () => void }) => (
     <button type="button" onClick={onSignIn}>
@@ -60,8 +73,8 @@ jest.mock("@/components/booking/NotifyWhenFreeButton", () => ({
   ),
 }));
 // One session-storage slot: a stash overwrites it, a consume reads and clears it.
-let mockStoredIntent: unknown = null;
-jest.mock("@/utils/purchase-intent", () => ({
+let mockStoredIntent: unknown = vi.hoisted(() => null);
+vi.mock("@/utils/purchase-intent", () => ({
   consumePurchaseIntent: () => {
     const intent = mockStoredIntent;
     mockStoredIntent = null;
@@ -71,11 +84,11 @@ jest.mock("@/utils/purchase-intent", () => ({
     mockStoredIntent = intent;
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { backupBookHref } from "@/lib/booking/interest/backup-interest-list";
-import { chooseAnotherTimeHref } from "@/app/explore/experts/[consultantId]/hooks/useChooseAnotherTime";
-import ConsultationPricingToggle from "@/app/explore/experts/[consultantId]/components/ConsultationPricingToggle";
+import { chooseAnotherTimeHref } from "@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
+import ConsultationPricingToggle from "@/app/explore/experts/[expertId]/components/ConsultationPricingToggle";
 import type { BookingMode } from "@prisma/client";
 
 const DAY = Date.parse("2026-11-04T00:00:00.000Z");
@@ -98,8 +111,8 @@ const plan = (id: string, title: string) => ({
   durationInHours: 0.5,
 });
 
-const mockBook = jest.fn();
-const mockRefreshSlots = jest.fn();
+const mockBook = vi.fn();
+const mockRefreshSlots = vi.fn();
 
 function Dialog({
   mode = "INSTANT",
@@ -120,7 +133,7 @@ function Dialog({
       consultationOptions={[plan("plan-a", "A"), plan("plan-b", "B")]}
       selectedPlanId={selectedPlanId}
       onSelectPlanId={setSelectedPlanId}
-      consultantDetails={{
+      expertDetails={{
         id: "cp-1",
         bookingMode: mode,
         isAcceptingRequests: true,
@@ -141,7 +154,7 @@ function Dialog({
   );
 }
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeAll(() => {
   globalThis.fetch = fetchMock as unknown as typeof fetch;
   globalThis.crypto.randomUUID ??= () => "00000000-0000-4000-8000-000000000000";
@@ -149,19 +162,19 @@ beforeAll(() => {
 beforeEach(() => {
   mockReadAt = 0;
   mockSearch = new URLSearchParams();
-  mockSession = { user: { id: "buyer-1", role: "consultee" } };
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
   mockStoredIntent = null;
   mockPush.mockReset();
   window.history.replaceState(null, "", "/");
   mockBook.mockReset();
   mockRefreshSlots.mockReset();
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-11-02T09:00:00.000Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-02T09:00:00.000Z"));
   mockMonth = { "2026-11-04": atoms() };
   mockToast.mockReset();
   fetchMock.mockReset();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const time = (name: RegExp) => screen.getByRole("button", { name });
 const bookNow = (index: number) =>
@@ -274,7 +287,7 @@ it("checkout's choose-another-time link opens that plan's dialog with nothing pi
 });
 
 const savedIntentForPlanA = () => ({
-  consultantId: "cp-1",
+  expertId: "cp-1",
   consultationPlanId: "plan-a",
   slot: {
     startsAt: new Date(DAY + 11 * HOUR).toISOString(),
@@ -296,7 +309,7 @@ it.each([
     if (sessionArrivesLate) mockSession = null;
     const { rerender } = render(<Dialog />);
     if (sessionArrivesLate) {
-      mockSession = { user: { id: "buyer-1", role: "consultee" } };
+      mockSession = { user: { id: "buyer-1", role: "learner" } };
       act(() => rerender(<Dialog />));
     }
     expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
@@ -318,7 +331,7 @@ function returnFromSignIn(unmount: () => void, mode: BookingMode) {
   unmount();
   window.history.replaceState(null, "", callback.pathname + callback.search);
   mockSearch = callback.searchParams;
-  mockSession = { user: { id: "buyer-1", role: "consultee" } };
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
   render(<Dialog mode={mode} />);
 }
 
@@ -360,6 +373,68 @@ it("a Notify me pressed on the recovery link survives the sign-in round trip", (
   expect(
     screen.getByRole("button", { name: "Hide taken times" }),
   ).toHaveAttribute("aria-expanded", "true");
+});
+
+/** A guest picks 10:00 on plan B, goes to sign-in, then presses the browser's Back. */
+function backOutOfSignIn(mode: BookingMode, confirm: string) {
+  mockSession = null;
+  window.history.replaceState(
+    null,
+    "",
+    "/explore/experts/cp-1?tab=consultation",
+  );
+  const { unmount } = render(<Dialog mode={mode} />);
+  bookNow(1);
+  fireEvent.click(time(/^10:00 am to 10:30 am, free/));
+  fireEvent.click(continueToReview());
+  fireEvent.click(screen.getByRole("button", { name: confirm }));
+  unmount();
+  mockSearch = new URLSearchParams(window.location.search);
+}
+
+it.each([
+  ["INSTANT", "Continue to Checkout"],
+  ["REQUEST", "Request this time"],
+] as const)(
+  "browser Back from sign-in reopens the review with the time picked (%s)",
+  (mode, confirm) => {
+    backOutOfSignIn(mode, confirm);
+    render(<Dialog mode={mode} />);
+    expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: confirm })).toBeEnabled();
+    expect(screen.getByText(/4 Nov, 10:00 am – 10:30 am/)).toBeVisible();
+  },
+);
+
+it("browser Back to a time that has gone since says so on the same day", () => {
+  backOutOfSignIn("INSTANT", "Continue to Checkout");
+  mockMonth = { "2026-11-04": atoms([10]) };
+  render(<Dialog />);
+  expect(screen.getByRole("status")).toHaveTextContent(/just taken/);
+  expect(time(/^11:00 am to 11:30 am, free/)).toBeVisible();
+  expect(continueToReview()).toBeDisabled();
+});
+
+it("a guest's request sends the picked time along to sign-in as the way back", () => {
+  backOutOfSignIn("REQUEST", "Request this time");
+  const signIn = new URL(String(mockPush.mock.calls[0][0]), "https://x.test");
+  expect(signIn.searchParams.get("returnTo")).toBe(
+    backupBookHref({
+      expertProfileId: "cp-1",
+      planKind: "CONSULTATION",
+      planId: "plan-b",
+      windowStart: new Date(DAY + 10 * HOUR).toISOString(),
+      windowEnd: new Date(DAY + 10.5 * HOUR).toISOString(),
+    }),
+  );
+});
+
+it("closing the restored dialog takes the time out of the address", () => {
+  backOutOfSignIn("INSTANT", "Continue to Checkout");
+  render(<Dialog />);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(window.location.search).toBe("?plan=plan-b");
 });
 
 it("a link naming another expert's plan opens no dialog", () => {
@@ -417,7 +492,7 @@ describe("the booking dialog's steps", () => {
 
   it("the zone line names the picked time's offset, not today's", () => {
     // New York leaves daylight saving between today and the picked Wednesday.
-    jest.setSystemTime(new Date("2026-11-01T05:00:00.000Z"));
+    vi.setSystemTime(new Date("2026-11-01T05:00:00.000Z"));
     render(<Dialog zone="America/New_York" />);
     bookNow(0);
     const line = screen.getByTestId("zone-switch");
@@ -490,7 +565,7 @@ it("a waitlist link keeps its time when the page applies the plan a render later
   });
   mockSearch = new URL(href, "https://x.test").searchParams;
   render(<Dialog deferSelection />);
-  act(() => jest.runOnlyPendingTimers());
+  act(() => vi.runOnlyPendingTimers());
   expect(
     screen.getByRole("region", { name: "Booking summary" }),
   ).toHaveTextContent(/11:00 am – 11:30 am/);

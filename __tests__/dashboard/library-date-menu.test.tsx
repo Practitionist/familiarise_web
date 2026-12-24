@@ -1,22 +1,23 @@
 // Invariant: the Library date menu writes `from` and `to` as local YYYY-MM-DD
 // days in one URL update.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 // The session-backed zone hook loads the auth client, which jsdom cannot import.
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/c1/library",
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/learner/c1/library",
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
-const replaceUrl = jest.fn();
-jest.mock("@/lib/navigation/history", () => ({
+const replaceUrl = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (url: string) => replaceUrl(url),
 }));
 
@@ -34,7 +35,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     () => new Promise(() => {}),
   ) as unknown as typeof fetch;
 });
@@ -50,11 +51,7 @@ it("writes both days of a preset in one update", () => {
   act(() =>
     root.render(
       <QueryClientProvider client={client}>
-        <PersonalLibrary
-          tree="consultee"
-          profileId="c1"
-          artifact="recordings"
-        />
+        <PersonalLibrary tree="learner" profileId="c1" artifact="recordings" />
       </QueryClientProvider>,
     ),
   );

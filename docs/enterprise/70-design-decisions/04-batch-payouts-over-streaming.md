@@ -11,8 +11,8 @@ last-reviewed: 2026-06-05
 ## Context
 
 When a sponsored booking settles, the host organization accrues an
-`OrganizationEarnings` row (and a consultant accrues a
-`ConsultantEarnings` row). The platform owes that money out, net of
+`OrganizationEarnings` row (and an expert accrues a
+`ExpertEarnings` row). The platform owes that money out, net of
 commission and TDS, through RazorpayX. The naive design is to fire a
 gateway transfer the moment each earning becomes payable — a stream of one
 transfer per earning. The alternative is to let earnings accumulate and
@@ -84,7 +84,7 @@ outright.
 
 ## Consequences
 
-The real cost is latency: a consultant or host org does not get paid the
+The real cost is latency: an expert or host org does not get paid the
 instant an earning clears; they get paid on the period cadence (the org
 batch cron runs weekly). Money sits as a `READY` earning, then as a `PAID`
 earning attached to a `PROCESSING` payout, before it reaches a bank
@@ -101,7 +101,7 @@ while live submission is gated off, which the reconciler has to tolerate
 (see [ADR 11](11-live-payout-submission-freeze.md)).
 
 Revisit this decision if real-time payout becomes a product requirement
-(instant consultant payout as a selling point) and the TDS regime can be
+(instant expert payout as a selling point) and the TDS regime can be
 satisfied with per-transaction deduction plus a separate periodic true-up
 — at which point streaming's latency advantage might outweigh its
 reconciliation and tax cost. Until then the period boundary is forced by
@@ -109,14 +109,14 @@ how TDS is reckoned, and batching is the natural shape.
 
 ## Amendment (2026-09-25): a free instant payout beside the batch
 
-The batch stays the default, and a consultant can now also be paid once per IST day on demand (#1771 row 6). The instant payout does not reintroduce streaming: it is a single-consultant batch, minted under the Monday batch's own lock through the same per-consultant internals, with TDS computed once on its sum through the per-payout path and serialised by the processing lock. The period boundary this ADR relies on for TDS therefore still holds, because the withholding is reckoned per payout against the financial-year running total in both cases.
+The batch stays the default, and an expert can now also be paid once per IST day on demand (#1771 row 6). The instant payout does not reintroduce streaming: it is a single-consultant batch, minted under the Monday batch's own lock through the same per-expert internals, with TDS computed once on its sum through the per-payout path and serialised by the processing lock. The period boundary this ADR relies on for TDS therefore still holds, because the withholding is reckoned per payout against the financial-year running total in both cases.
 
-On 2026-09-20 the owner decided that the RazorpayX transfer fee for an instant payout would be passed through to the consultant, with the fee and its GST shown as lines on the payout. On 2026-09-25 that was reversed: the instant payout is free, and the platform absorbs the fee. The pricing evidence behind the reversal is that RazorpayX charges roughly ₹1.5 to ₹7 per payout by mode and amount after the first 250 payouts each month (the figures the decision cites; the public pricing page now defers exact per-payout fees to the dashboard), so a once-a-day cap bounds the cost at about thirty payouts per consultant per month, which is small beside the platform fee on the earnings being paid out. Dropping the passthrough also removes the fee and GST columns, the fee-invoice line and the refund edge cases they would have needed. Revisit this if instant payouts become a material share of the monthly RazorpayX bill.
+On 2026-09-20 the owner decided that the RazorpayX transfer fee for an instant payout would be passed through to the expert, with the fee and its GST shown as lines on the payout. On 2026-09-25 that was reversed: the instant payout is free, and the platform absorbs the fee. The pricing evidence behind the reversal is that RazorpayX charges roughly ₹1.5 to ₹7 per payout by mode and amount after the first 250 payouts each month (the figures the decision cites; the public pricing page now defers exact per-payout fees to the dashboard), so a once-a-day cap bounds the cost at about thirty payouts per expert per month, which is small beside the platform fee on the earnings being paid out. Dropping the passthrough also removes the fee and GST columns, the fee-invoice line and the refund edge cases they would have needed. Revisit this if instant payouts become a material share of the monthly RazorpayX bill.
 
 ## Amendment (2026-09-28): an unanswered submit is not a failure, and an org batch needs approval
 
 Two follow-ups to the dashboard overhaul (#1527) changed how a batch is settled and when it may be paid, and neither reintroduces streaming.
 
-The first is #1853 (bucket B of #1846). A batch payout's idempotency key names its batch, so a payout that was wrongly marked FAILED released its earnings into next week's batch under a new key, and a RazorpayX submit that had only timed out could therefore pay the consultant twice. Since #1853, once the gateway request has left, only a definitive rejection (a 4xx other than 408, 409 or 429) may fail the payout. Any other error keeps the payout PROCESSING with its earnings BATCHED, and the webhook or the two-hourly `handle-stuck-payouts` sweep settles it by looking the payout up at RazorpayX by its reference id, which is our row id, before anything is resubmitted or failed. [Payout processing](../../finance/40-payouts/03-consultant-payouts.md) describes the mechanics.
+The first is #1853 (bucket B of #1846). A batch payout's idempotency key names its batch, so a payout that was wrongly marked FAILED released its earnings into next week's batch under a new key, and a RazorpayX submit that had only timed out could therefore pay the expert twice. Since #1853, once the gateway request has left, only a definitive rejection (a 4xx other than 408, 409 or 429) may fail the payout. Any other error keeps the payout PROCESSING with its earnings BATCHED, and the webhook or the two-hourly `handle-stuck-payouts` sweep settles it by looking the payout up at RazorpayX by its reference id, which is our row id, before anything is resubmitted or failed. [Payout processing](../../finance/40-payouts/03-expert-payouts.md) describes the mechanics.
 
-The second is #1860 (#1851 owner decision 4). #1853 had made an org batch payable from PENDING or APPROVED, so sign-off was optional. The owner then decided that an org batch is paid only after approval: `PAYOUT_ALLOWED_FROM.PROCESSING` holds APPROVED alone, the approver must hold `payouts.approve`, the member who created a batch cannot approve it while the org has a second approver, and a one-person org approves its own batch by typing its slug. Cancel is allowed only before approval, and a FAILED org payout is final. Consultant payouts keep their own model, an automatic approval under ₹5,000 and a platform-admin approval above it. The [payout pipeline](../../finance/40-payouts/05-org-payouts-and-clawbacks.md) holds the org state machine, and [how payouts work](../../finance/40-payouts/01-how-payouts-work.md) explains both rails in plain language.
+The second is #1860 (#1851 owner decision 4). #1853 had made an org batch payable from PENDING or APPROVED, so sign-off was optional. The owner then decided that an org batch is paid only after approval: `PAYOUT_ALLOWED_FROM.PROCESSING` holds APPROVED alone, the approver must hold `payouts.approve`, the member who created a batch cannot approve it while the org has a second approver, and a one-person org approves its own batch by typing its slug. Cancel is allowed only before approval, and a FAILED org payout is final. Expert payouts keep their own model, an automatic approval under ₹5,000 and a platform-admin approval above it. The [payout pipeline](../../finance/40-payouts/05-org-payouts-and-clawbacks.md) holds the org state machine, and [how payouts work](../../finance/40-payouts/01-how-payouts-work.md) explains both rails in plain language.

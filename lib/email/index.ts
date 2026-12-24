@@ -6,6 +6,7 @@ import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { PaymentSuccessEmail } from "@/emails/payments/PaymentSuccessEmail";
 import { PaymentFailedEmail } from "@/emails/payments/PaymentFailedEmail";
@@ -18,7 +19,6 @@ import { getAppUrl } from "@/lib/url";
 import { payLinkHref } from "@/lib/payments/pay-link-href";
 import { EMAIL_BUDGET_MS, SENDERS, contactInboxAddress } from "./config";
 import {
-  attempt,
   deliver,
   stage,
   type DeliverOptions,
@@ -27,7 +27,10 @@ import {
   type StagedEmail,
   type StageOptions,
 } from "./deliver";
+import { REDACTED_CREDENTIAL_BODY } from "./classify";
 import { renderEmail } from "./render";
+import { attemptEach } from "./send-to-recipients";
+import { listUnsubscribeHeaders } from "./unsubscribe";
 import { absolute } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
@@ -56,7 +59,7 @@ export * from "./senders/sso";
 export { absolute, stageSpecGuarded, type StagingTx } from "./senders/shared";
 
 type AppointmentType =
-  "consultation" | "subscription" | "webinar" | "class" | "trial";
+  "consultation" | "mentorship" | "webinar" | "class" | "trial";
 
 export type SendOptions = Partial<DeliverOptions>;
 
@@ -107,18 +110,24 @@ async function stageSend(
   return { emailType, staged, message };
 }
 
+/** Attempts staged sends in order and reports once for the whole list; it stops at a quota refusal. */
+export async function attemptStagedEmails(
+  list: readonly StagedSend[],
+  budgetMs: number,
+): Promise<void> {
+  if (list.length === 0) return;
+  try {
+    await attemptEach(list, list[0].emailType, budgetMs);
+  } catch (error) {
+    console.error(`[email] ${list[0].emailType} attempt failed:`, error);
+  }
+}
+
 export async function attemptStagedEmail(
   staged: StagedSend | null,
   budgetMs: number,
 ): Promise<void> {
-  if (!staged) return;
-  try {
-    await attempt(staged.staged, staged.message, staged.emailType, {
-      budgetMs,
-    });
-  } catch (error) {
-    console.error(`[email] ${staged.emailType} attempt failed:`, error);
-  }
+  await attemptStagedEmails(staged ? [staged] : [], budgetMs);
 }
 
 function defineDirectEmailSender<TArgs>(
@@ -182,6 +191,26 @@ export const sendPasswordResetEmail = defineDirectEmailSender<{
     subject: invite
       ? "Set your Familiarise staff password"
       : "Reset your Familiarise password",
+  },
+  defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
+}));
+
+/** A credential type: stored redacted, retried once in process, never replayed. */
+export const sendTwoFactorRecoveryEmail = defineDirectEmailSender<{
+  email: string;
+  name: string;
+  token: string;
+  userId: string;
+}>(({ email, name, token, userId }) => ({
+  emailType: "TWO_FACTOR_RECOVERY",
+  element: TwoFactorRecoveryEmail({
+    name,
+    recoveryLink: `${getAppUrl()}/auth/two-factor/recover?token=${encodeURIComponent(token)}`,
+  }),
+  envelope: {
+    from: SENDERS.security,
+    to: email,
+    subject: "Reset your Familiarise two-factor sign-in",
   },
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));
@@ -278,7 +307,7 @@ export function emailPayUrl(
 export const sendPaymentLinkEmail = defineDirectEmailSender<{
   email: string;
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: AppointmentType;
   amount: number;
   currency: string;
@@ -290,7 +319,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
   ({
     email,
     name,
-    consultantName,
+    expertName,
     appointmentType,
     amount,
     currency,
@@ -302,7 +331,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
     emailType: reminder ? PAYMENT_LINK_REMINDER_EMAIL_TYPE : "PAYMENT_LINK",
     element: PaymentLinkEmail({
       name,
-      consultantName,
+      expertName,
       appointmentType,
       amount,
       currency,
@@ -314,8 +343,8 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
       from: SENDERS.payments,
       to: email,
       subject: reminder
-        ? `Reminder: payment due - ${capitalize(appointmentType)} with ${consultantName}`
-        : `Payment Required - ${capitalize(appointmentType)} with ${consultantName}`,
+        ? `Reminder: payment due - ${capitalize(appointmentType)} with ${expertName}`
+        : `Payment Required - ${capitalize(appointmentType)} with ${expertName}`,
     },
     defaults: {
       entityRef: paymentRef(paymentId),
@@ -327,7 +356,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
 export interface PaymentSuccessEmailArgs {
   email: string;
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: AppointmentType;
   amount: number;
   currency: string;
@@ -339,7 +368,7 @@ export interface PaymentSuccessEmailArgs {
 export async function renderPaymentSuccessEmail({
   email,
   name,
-  consultantName,
+  expertName,
   appointmentType,
   amount,
   currency,
@@ -350,7 +379,7 @@ export async function renderPaymentSuccessEmail({
   const rendered = await renderEmail(
     PaymentSuccessEmail({
       name,
-      consultantName,
+      expertName,
       appointmentType,
       amount,
       currency,
@@ -362,7 +391,7 @@ export async function renderPaymentSuccessEmail({
   return {
     from: SENDERS.payments,
     to: email,
-    subject: `Payment Confirmed - ${capitalize(appointmentType)} with ${consultantName}`,
+    subject: `Payment Confirmed - ${capitalize(appointmentType)} with ${expertName}`,
     ...rendered,
   };
 }
@@ -370,7 +399,7 @@ export async function renderPaymentSuccessEmail({
 export interface PaymentFailedEmailArgs {
   email: string;
   name: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: AppointmentType;
   amount: number;
   currency: string;
@@ -383,7 +412,7 @@ export interface PaymentFailedEmailArgs {
 export async function renderPaymentFailedEmail({
   email,
   name,
-  consultantName,
+  expertName,
   appointmentType,
   amount,
   currency,
@@ -394,7 +423,7 @@ export async function renderPaymentFailedEmail({
   const rendered = await renderEmail(
     PaymentFailedEmail({
       name,
-      consultantName,
+      expertName,
       appointmentType,
       amount,
       currency,
@@ -406,7 +435,7 @@ export async function renderPaymentFailedEmail({
   return {
     from: SENDERS.payments,
     to: email,
-    subject: `Payment Failed - ${capitalize(appointmentType)} with ${consultantName}`,
+    subject: `Payment Failed - ${capitalize(appointmentType)} with ${expertName}`,
     ...rendered,
   };
 }
@@ -441,10 +470,38 @@ export async function stageOrgInvitationEmail(
     {
       from: SENDERS.notifications,
       to: email,
-      subject: `You're invited to join ${orgName} on Familiarise`,
+      subject: orgInvitationSubject(orgName),
     },
     opts,
   );
+}
+
+const orgInvitationSubject = (orgName: string) =>
+  `You're invited to join ${orgName} on Familiarise`;
+
+/** Records, inside `tx`, an invitation email that is not sent: a body-less row born dead, never attempted. */
+export async function stageOrgInvitationNotSent(
+  { email, orgName }: { email: string; orgName: string },
+  opts: {
+    tx: NonNullable<StageOptions["tx"]>;
+    entityRef: string;
+    lastError: string;
+  },
+): Promise<void> {
+  await opts.tx.emailOutbox.create({
+    data: {
+      recipient: email,
+      fromAddress: SENDERS.notifications,
+      subject: orgInvitationSubject(orgName),
+      htmlBody: REDACTED_CREDENTIAL_BODY,
+      textBody: null,
+      emailType: "ORG_INVITATION",
+      status: "DEAD_LETTER",
+      lastError: opts.lastError,
+      entityRef: opts.entityRef,
+    },
+    select: { id: true },
+  });
 }
 
 // ── Newsletter & Contact Senders ────────────────────────────────────────────
@@ -511,6 +568,7 @@ export async function prepareNewsletterWelcomeEmail({
       from: SENDERS.newsletter,
       to: email,
       subject: "Welcome to the Familiarise newsletter",
+      headers: listUnsubscribeHeaders(unsubscribeLink),
     },
   );
   return "error" in message ? null : message;

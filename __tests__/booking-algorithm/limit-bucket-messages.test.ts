@@ -7,6 +7,7 @@
  * silence when both zones agree.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import {

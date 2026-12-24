@@ -20,7 +20,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import { Separator } from "@/components/ui/separator";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
-import type { PurchaseFunding } from "@/components/booking/CancellationPolicyNote";
+import {
+  purchaseFundingOf,
+  type PurchaseFunding,
+} from "@/components/booking/CancellationPolicyNote";
 import { CheckoutPlanSkeleton } from "@/app/checkout/CheckoutSkeletons";
 import { OrgPayerSelector } from "@/app/checkout/components/OrgPayerSelector";
 import RazorpayCheckout from "@/app/checkout/components/RazorpayCheckout";
@@ -261,7 +264,7 @@ function CheckoutHeader({
         <Avatar className="w-12 h-12 border shrink-0">
           <AvatarImage
             src={user?.image || "/placeholder-user.jpg"}
-            alt={user?.name || "Consultant"}
+            alt={user?.name || "Expert"}
           />
           <AvatarFallback>
             {user?.name ? user.name.charAt(0) : "C"}
@@ -269,7 +272,7 @@ function CheckoutHeader({
         </Avatar>
         <div className="min-w-0">
           <div className="font-semibold truncate">
-            {user?.name || "Consultant Name"}
+            {user?.name || "Expert Name"}
           </div>
           <div className="text-sm text-muted-foreground truncate">
             {header.headline}
@@ -445,14 +448,6 @@ export function PlanCheckoutShell({
     selectedOrganizationId,
   );
   const { validate: validateBillingState } = billingState;
-
-  // Derived from the buyer's own funding choices, so the refund-rail promise
-  // under the price moves the moment they change how they pay.
-  const purchaseFunding: PurchaseFunding = selectedOrganizationId
-    ? { kind: "organization", name: null }
-    : useReferralCredits
-      ? { kind: "credits" }
-      : { kind: "gateway" };
 
   const { toast } = useToast();
   const {
@@ -829,7 +824,11 @@ export function PlanCheckoutShell({
     pricing,
     taxContext: checkoutTaxContext,
     formatPrice: formatInr,
-    purchaseFunding,
+    purchaseFunding: purchaseFundingOf({
+      organizationId: selectedOrganizationId,
+      toPayPaise: awaitingConfirm?.newTotalPaise ?? pricing.total,
+      creditsAppliedPaise: pricing.creditsApplied,
+    }),
     selectedOrganizationId,
   };
 
@@ -885,7 +884,11 @@ export function PlanCheckoutShell({
         )}
       </div>
       <div className="flex min-w-0 flex-col gap-8 p-6 sm:p-8 bg-card">
-        <Card className="border-border shadow-sm">
+        <Card
+          role="region"
+          aria-label={adapter.pricingTitle}
+          className="border-border shadow-sm"
+        >
           <CardHeader>
             <CardTitle className="text-foreground">
               {adapter.pricingTitle}

@@ -7,20 +7,20 @@ import {
 } from "@/lib/api/scope/parse";
 import {
   ANSWERABLE_CONSULTATION,
-  ANSWERABLE_SUBSCRIPTION,
+  ANSWERABLE_MENTORSHIP,
 } from "@/lib/booking/request-cohort";
 import { runBounded } from "@/lib/db/bounded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { RESTORABLE_ORIGINS } from "@/lib/appointments/lapsed-move";
 import { requestHoldDeadline } from "@/lib/dashboard/money-state";
-import { readPayoutRequirements } from "@/lib/data/consultant-payout-setup";
+import { readPayoutRequirements } from "@/lib/data/expert-payout-setup";
 import type { PayoutRequirements } from "@/lib/payments/payouts/payout-requirements";
 
 /**
- * Cross-context "needs you" roll-up for a consultant.
+ * Cross-context "needs you" roll-up for an expert.
  *
  * ADR 19 splits the dashboards by the org-ness of the underlying work, and
- * accepts as a known cost that "a consultant who works through an organization
+ * accepts as a known cost that "an expert who works through an organization
  * now visits two dashboards". It also states the only sanctioned remedy: a
  * cross-context summary "would have to be built as a derived read rather than
  * by re-merging the views". This is that derived read.
@@ -35,7 +35,7 @@ export interface NeedsYouContext {
   /** Null for the personal B2C context. */
   organizationId: string | null;
   label: string;
-  /** Booking requests waiting for this consultant to allocate slots. */
+  /** Booking requests waiting for this expert to allocate slots. */
   pendingRequests: number;
   /** Where to send someone who clicks through. */
   href: string;
@@ -53,13 +53,13 @@ export interface NeedsYouSummary {
  * the Home badge, NeedsYou and the inbox count the same cohort.
  */
 export function pendingConsultationWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
   scope: Scope,
   now: Date = new Date(),
 ): Prisma.ConsultationWhereInput {
   return {
     AND: [
-      consultationRequestWhere(consultantProfileId, scope, "PENDING"),
+      consultationRequestWhere(expertProfileId, scope, "PENDING"),
       ANSWERABLE_CONSULTATION,
       { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
@@ -92,45 +92,45 @@ export function answerableBy(now: Date) {
 /** The pending predicate at any status; Home's "Awaiting payment" row reads
  * it at APPROVED_PENDING_PAYMENT so the two cohorts share one scope. #1703 */
 export function consultationRequestWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
   scope: Scope,
   status: AppointmentStatus,
 ): Prisma.ConsultationWhereInput {
   return {
     status,
     consultationPlan: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...scopeToPlanHostWhere(scope),
     },
   };
 }
 
-// #1638 made Subscription.appointment singular; the return is typed so the
+// made Mentorship.appointment singular; the return is typed so the
 // next relation rename fails tsc instead of the dashboard route (FAMILIARISE_WEB-3Y).
-export function pendingSubscriptionWhere(
-  consultantProfileId: string,
+export function pendingMentorshipWhere(
+  expertProfileId: string,
   scope: Scope,
   now: Date = new Date(),
 ): Prisma.MentorshipWhereInput {
   return {
     AND: [
-      subscriptionRequestWhere(consultantProfileId, scope, "PENDING"),
-      ANSWERABLE_SUBSCRIPTION,
+      mentorshipRequestWhere(expertProfileId, scope, "PENDING"),
+      ANSWERABLE_MENTORSHIP,
       { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
     deletedAt: null,
   };
 }
 
-/** Trials split on their subscription plan's host org, like every request. */
+/** Trials split on their mentorship plan's host org, like every request. */
 export function trialRequestWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
   scope: Scope,
   statuses: TrialStatus[],
 ): Prisma.TrialWhereInput {
   return {
     mentorshipPlan: { ...scopeToPlanHostWhere(scope) },
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     // No `deletedAt`: every terminal trial outcome is a TrialStatus value, so
     // the status filter below is already the liveness test. See the Trial model.
     status: { in: statuses },
@@ -156,7 +156,7 @@ export const BEING_MOVED = {
   ],
 } satisfies Prisma.AppointmentWhereInput;
 
-/** The consultant's own open proposal waits on the client, never on them. */
+/** The expert's own open proposal waits on the client, never on them. */
 const AWAITING_CLIENT_ANSWER = {
   appointment: {
     rescheduleRequests: {
@@ -171,7 +171,7 @@ const AWAITING_CLIENT_ANSWER = {
 
 /**
  * The one "requests to answer" number: PENDING consultations and live
- * subscriptions that are real requests (never an unpaid checkout in flight);
+ * mentorships that are real requests (never an unpaid checkout in flight);
  * a trial never waits on the expert. The nav badge, Home, NeedsYou and the request cap all
  * read it, so they cannot disagree. `db` lets a caller count inside its lock.
  */
@@ -179,21 +179,21 @@ export async function countRequestsToAnswer(
   args: { expertProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
 ): Promise<number> {
-  const { consultation, subscription } = await countRequestsToAnswerByTab(
+  const { consultation, mentorship } = await countRequestsToAnswerByTab(
     args,
     db,
   );
-  return consultation + subscription;
+  return consultation + mentorship;
 }
 
 /** The same number split by the Requests tab its rows are listed on. */
 export async function countRequestsToAnswerByTab(
   args: { expertProfileId: string; orgScope?: Scope },
   db: RequestCounters = prisma,
-): Promise<{ consultation: number; subscription: number }> {
+): Promise<{ consultation: number; mentorship: number }> {
   const cp = args.expertProfileId;
   const scope = args.orgScope ?? { kind: "personal" };
-  const [consultations, subscriptions] = await runBounded([
+  const [consultations, mentorships] = await runBounded([
     () =>
       db.consultation.count({
         where: {
@@ -204,12 +204,12 @@ export async function countRequestsToAnswerByTab(
     () =>
       db.mentorship.count({
         where: {
-          ...pendingSubscriptionWhere(cp, scope),
+          ...pendingMentorshipWhere(cp, scope),
           NOT: AWAITING_CLIENT_ANSWER,
         },
       }),
   ] as const);
-  return { consultation: consultations, subscription: subscriptions };
+  return { consultation: consultations, mentorship: mentorships };
 }
 
 /** A PENDING request asked for at or after this instant still holds its slots. */
@@ -223,13 +223,13 @@ export function holdingSince(
 
 /** A submitted 1:1 request still waiting on the expert inside its hold. */
 export function openConsultationRequestWhere(
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date,
 ): Prisma.ConsultationWhereInput {
   return {
     status: "PENDING",
     bookingSource: "REQUEST_SUBMITTED",
-    consultationPlan: { expertProfileId: consultantProfileId },
+    consultationPlan: { expertProfileId },
     requestedAt: { gte: holdingSince("CONSULTATION", now) },
     NOT: { appointment: BEING_MOVED },
   };
@@ -243,14 +243,14 @@ export function openConsultationRequestWhere(
  * lock with `tx`.
  */
 export async function countOpenRequestsForCap(
-  consultantProfileId: string,
+  expertProfileId: string,
   db: RequestCounters = prisma,
   now: Date = new Date(),
 ): Promise<number> {
-  const [consultations, subscriptions] = await runBounded([
+  const [consultations, mentorships] = await runBounded([
     () =>
       db.consultation.count({
-        where: openConsultationRequestWhere(consultantProfileId, now),
+        where: openConsultationRequestWhere(expertProfileId, now),
       }),
     () =>
       db.mentorship.count({
@@ -258,13 +258,13 @@ export async function countOpenRequestsForCap(
           status: "PENDING",
           bookingSource: "REQUEST_SUBMITTED",
           deletedAt: null,
-          mentorshipPlan: { expertProfileId: consultantProfileId },
+          mentorshipPlan: { expertProfileId },
           requestedAt: { gte: holdingSince("MENTORSHIP", now) },
           NOT: { appointment: BEING_MOVED },
         },
       }),
   ] as const);
-  return consultations + subscriptions;
+  return consultations + mentorships;
 }
 
 // Structural, not Pick<PrismaClient>: the extended client (lib/prisma) and a
@@ -281,15 +281,15 @@ export type RequestCounters = {
   };
 };
 
-export function subscriptionRequestWhere(
-  consultantProfileId: string,
+export function mentorshipRequestWhere(
+  expertProfileId: string,
   scope: Scope,
   status: AppointmentStatus,
 ): Prisma.MentorshipWhereInput {
   return {
     status,
     mentorshipPlan: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...scopeToPlanHostWhere(scope),
     },
   };
@@ -319,32 +319,32 @@ export function payoutSetupNeeded(input: {
 }
 
 /** Sequential reads (PG_POOL_MAX=1), the earnings count first so a
- * consultant with nothing to pay costs one query. */
+ * expert with nothing to pay costs one query. */
 export async function readPayoutSetupNeeded(
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<boolean> {
   const earningsCount = await prisma.expertEarnings.count({
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
   });
   if (earningsCount === 0) return false;
-  const requirements = await readPayoutRequirements(consultantProfileId, {
+  const requirements = await readPayoutRequirements(expertProfileId, {
     earningsCount,
   });
   return payoutSetupNeeded({ requirements, earningsCount });
 }
 
 /**
- * #1766 — an APPROVED subscription whose live cycle has finished: at least
+ * an APPROVED mentorship whose live cycle has finished: at least
  * one delivered session and no live SCHEDULED one. Whether entitlement is
  * left (remaining > 0) is decided in JS through the entitlement helper — the
  * predicate cannot count, so the caller filters after the read.
  */
-export function nextCycleSubscriptionWhere(
-  consultantProfileId: string,
+export function nextCycleMentorshipWhere(
+  expertProfileId: string,
   scope: Scope,
 ): Prisma.MentorshipWhereInput {
   return {
-    ...subscriptionRequestWhere(consultantProfileId, scope, "APPROVED"),
+    ...mentorshipRequestWhere(expertProfileId, scope, "APPROVED"),
     deletedAt: null,
     appointment: {
       occurrences: {
@@ -364,17 +364,17 @@ export function nextCycleSubscriptionWhere(
 
 /**
  * @param userId              the signed-in user
- * @param consultantProfileId their delivering profile
+ * @param expertProfileId their delivering profile
  */
 export async function getNeedsYouSummary(
   userId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<NeedsYouSummary> {
   const deliveringMemberships = await prisma.orgMembership.findMany({
     where: {
       userId,
       status: "ACTIVE",
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       organization: {
         canHost: true,
         status: { in: ORG_SCOPE_READABLE_STATUSES },
@@ -387,7 +387,7 @@ export async function getNeedsYouSummary(
     relationLoadStrategy: "join",
   });
   const personalRequests = await countRequestsToAnswer({
-    expertProfileId: consultantProfileId,
+    expertProfileId,
   });
 
   const orgScopes = deliveringMemberships.map((m) => ({
@@ -402,7 +402,7 @@ export async function getNeedsYouSummary(
     orgCounts.push({
       ...scope,
       pendingRequests: await countRequestsToAnswer({
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         orgScope: { kind: "org", orgId: scope.organizationId },
       }),
     });
@@ -412,7 +412,7 @@ export async function getNeedsYouSummary(
     {
       organizationId: null,
       label: "Personal",
-      href: `/dashboard/consultant/${consultantProfileId}/requests`,
+      href: `/dashboard/expert/${expertProfileId}/requests`,
       pendingRequests: personalRequests,
     },
     ...orgCounts,

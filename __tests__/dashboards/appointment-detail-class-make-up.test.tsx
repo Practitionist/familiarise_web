@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * sessions are ahead, and a cancelled class offers neither.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "../fixtures/detail-page-mocks";
 import { detailWorld } from "../fixtures/detail-page-modules";
 import {
@@ -21,16 +22,20 @@ import {
 } from "../fixtures/stored-bookings";
 
 type Row = Record<string, unknown>;
-jest.mock("@/lib/prisma", () =>
-  jest.requireActual("../fixtures/detail-page-modules").detailPrismaModule(),
+vi.mock("@/lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/detail-page-modules")>(
+      "../fixtures/detail-page-modules",
+    )
+  ).detailPrismaModule(),
 );
-jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: () => null,
 }));
 // The list keeps row actions in a closed menu and past rows folded; print each
 // row's actions and the number the page gives it, so the page's own gating
 // and numbering are what the test reads.
-jest.mock("../../components/appointments/detail/SessionSchedule", () => ({
+vi.mock("../../components/appointments/detail/SessionSchedule", () => ({
   SessionSchedule: (props: {
     occurrences: { occurrenceId: string }[];
     rowActions: (session: { occurrenceId: string }) => { label: string }[];
@@ -62,26 +67,28 @@ import { AppointmentDetailClient } from "@/components/appointments/detail/Appoin
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 
-const DAY = 86_400_000;
-const HOUR = 3_600_000;
+const DAY = vi.hoisted(() => 86_400_000);
+const HOUR = vi.hoisted(() => 3_600_000);
 
-const session = (id: string, ordinal: number, startsAt: Date, over: Row) => ({
-  id,
-  appointmentId: "appt-1",
-  ordinal,
-  startsAt,
-  endsAt: new Date(startsAt.getTime() + HOUR),
-  isTentative: false,
-  completionStatus: "SCHEDULED",
-  outcome: null,
-  outcomeConfirmedAt: null,
-  hostCancelledAt: null,
-  voidedAt: null,
-  seatsSettledAt: null,
-  deletedAt: null,
-  meeting: null,
-  ...over,
-});
+const session = vi.hoisted(
+  () => (id: string, ordinal: number, startsAt: Date, over: Row) => ({
+    id,
+    appointmentId: "appt-1",
+    ordinal,
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + HOUR),
+    isTentative: false,
+    completionStatus: "SCHEDULED",
+    outcome: null,
+    outcomeConfirmedAt: null,
+    hostCancelledAt: null,
+    voidedAt: null,
+    seatsSettledAt: null,
+    deletedAt: null,
+    meeting: null,
+    ...over,
+  }),
+);
 
 const delivered = session("occ-held", 1, later(-7 * DAY), {
   completionStatus: "COMPLETED",
@@ -92,7 +99,10 @@ const owed = session("occ-owed", 2, later(2 * DAY), {
   hostCancelledAt: later(-DAY),
 });
 const ahead = session("occ-ahead", 3, later(9 * DAY), {});
-const makeUp = session("occ-make-up", 2, later(5 * DAY), {});
+const makeUp = await vi.hoisted(async () => {
+  const { later } = await import("../fixtures/stored-bookings");
+  return session("occ-make-up", 2, later(5 * DAY), {});
+});
 
 function stored(
   occurrences: Row[],
@@ -151,12 +161,12 @@ function stored(
 
 async function page(
   row: Row,
-  role: "consultant" | "consultee",
-  consultantId = expert.id,
+  role: "expert" | "learner",
+  expertId = expert.id,
 ) {
   detailWorld.stored = row;
   detailWorld.detail = await readAppointmentDetail("appt-1");
-  detailWorld.viewerId = role === "consultant" ? expert.userId : learner.userId;
+  detailWorld.viewerId = role === "expert" ? expert.userId : learner.userId;
   return renderToStaticMarkup(
     <DisplayZoneProvider zone="Asia/Kolkata">
       <AppointmentDetailClient
@@ -173,19 +183,19 @@ async function page(
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
         operatorView={false}
-        consultantId={role === "consultant" ? consultantId : undefined}
+        expertId={role === "expert" ? expertId : undefined}
       />
     </DisplayZoneProvider>,
   ).replace(/<!-- -->/g, "");
 }
 
 const MAKE_UP = "occ-owed: Schedule make-up";
-const SERIES_MOVE = "Move upcoming sessions";
+const SERIES_MOVE = "Move";
 const LEARNER_REFUND = "Can&#x27;t make it — refund this session";
 
 describe("a class with a session ahead, seen by its host", () => {
   it("offers the make-up, the session cancel and the series move", async () => {
-    const html = await page(stored([delivered, owed, ahead]), "consultant");
+    const html = await page(stored([delivered, owed, ahead]), "expert");
     expect(html).toContain(MAKE_UP);
     expect(html).toContain("occ-ahead: Cancel this session");
     expect(html).toContain(SERIES_MOVE);
@@ -196,7 +206,7 @@ describe("a class with no learner seat, seen by its host", () => {
   it("offers no session cancel, and keeps the make-up of a session already cancelled", async () => {
     const html = await page(
       stored([delivered, owed, ahead], "SCHEDULED", false),
-      "consultant",
+      "expert",
     );
     expect(html).not.toContain("Cancel this session");
     expect(html).toContain(MAKE_UP);
@@ -205,7 +215,7 @@ describe("a class with no learner seat, seen by its host", () => {
 
 describe("a class whose live sessions are all over, with a make-up owed", () => {
   it("keeps the host's make-up and offers no series move", async () => {
-    const html = await page(stored([delivered, owed]), "consultant");
+    const html = await page(stored([delivered, owed]), "expert");
     // Filed under Past: the only live session is over.
     expect(html).toContain("Last session");
     expect(html).toContain(MAKE_UP);
@@ -214,17 +224,13 @@ describe("a class whose live sessions are all over, with a make-up owed", () => 
   });
 
   it("offers a co-host nothing", async () => {
-    const html = await page(
-      stored([delivered, owed]),
-      "consultant",
-      "cp-cohost",
-    );
+    const html = await page(stored([delivered, owed]), "expert", "cp-cohost");
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
   });
 
   it("offers the learner no host action", async () => {
-    const html = await page(stored([delivered, owed]), "consultee");
+    const html = await page(stored([delivered, owed]), "learner");
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
   });
@@ -234,7 +240,7 @@ describe("a cancelled class", () => {
   it("offers its host neither the make-up nor the series move", async () => {
     const html = await page(
       stored([delivered, owed, ahead], "CANCELLED"),
-      "consultant",
+      "expert",
     );
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
@@ -244,7 +250,7 @@ describe("a cancelled class", () => {
 
 describe("a learner whose cancelled session has a make-up ahead", () => {
   it("is offered the refund in place of the make-up", async () => {
-    const html = await page(stored([delivered, owed, makeUp]), "consultee");
+    const html = await page(stored([delivered, owed, makeUp]), "learner");
     expect(html).toContain(LEARNER_REFUND);
   });
 });
@@ -253,7 +259,7 @@ describe("a learner whose seat has nothing to refund for a session", () => {
   const seat = (order: Row) =>
     page(
       stored([delivered, owed, makeUp], "SCHEDULED", true, order),
-      "consultee",
+      "learner",
     );
 
   it("a free seat of a zero-priced class is told of the make-up and offered no refund", async () => {
@@ -277,7 +283,7 @@ describe("a learner whose seat has nothing to refund for a session", () => {
 });
 
 describe("a class's session numbers on the booking page", () => {
-  it.each(["consultant", "consultee"] as const)(
+  it.each(["expert", "learner"] as const)(
     "gives the %s's schedule each session's stored number and marks the make-up",
     async (role) => {
       // By date the make-up is third and the last session fourth.

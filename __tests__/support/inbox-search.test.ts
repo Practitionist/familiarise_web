@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * Inbox search by phone and by payment id: the phone is matched in its stored
@@ -6,21 +6,24 @@
  * through the case's payment subject.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "op-1", role: "STAFF" } },
-  })),
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "op-1", role: "STAFF" } },
+    };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
       fields: { statutoryDueAt: "statutoryDueAt" },
     },
-    payment: { findUnique: jest.fn() },
+    payment: { findUnique: vi.fn() },
   },
 }));
 
@@ -34,7 +37,7 @@ import {
   parseInboxFilters,
 } from "../../lib/support/inbox-query";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = vi.mocked(prisma, { deep: true });
 
 const search = (q: string) =>
   GET(
@@ -55,7 +58,7 @@ function searchArms(): Record<string, unknown>[] {
   return clause?.OR as Record<string, unknown>[];
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("search by phone", () => {
   it("matches the requester's phone and the callback phone in stored form", async () => {

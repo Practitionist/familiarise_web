@@ -3,51 +3,56 @@
  * Tests channel creation and management for v9 SDK compatibility
  */
 
-import {
-  createMockPrisma,
-  createMockChannelClient,
-  createMockChannel,
-  createMockLogger,
-} from "../fixtures/stream-mocks";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { createMockChannel } from "../fixtures/stream-mocks";
 
 // Create mock instances
-const mockPrisma = createMockPrisma();
-const mockStreamClient = createMockChannelClient();
+const mockPrisma = await vi.hoisted(async () => {
+  const { createMockPrisma } = await import("../fixtures/stream-mocks");
+  return createMockPrisma();
+});
+const mockStreamClient = await vi.hoisted(async () => {
+  const { createMockChannelClient } = await import("../fixtures/stream-mocks");
+  return createMockChannelClient();
+});
 const mockChannel = createMockChannel();
-const mockLogger = createMockLogger();
+const mockLogger = await vi.hoisted(async () => {
+  const { createMockLogger } = await import("../fixtures/stream-mocks");
+  return createMockLogger();
+});
 
 // Mock dependencies using relative paths
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrisma,
 }));
 
-jest.mock("../../lib/stream-client", () => ({
-  getStreamChatClient: jest.fn(() => mockStreamClient),
+vi.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: vi.fn(() => mockStreamClient),
   withStreamCircuitBreaker: <T>(fn: () => Promise<T>) => fn(),
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   isExpectedStreamError: () => false,
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: mockLogger,
 }));
 
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUserToStream: jest.fn().mockResolvedValue({}),
-  upsertUsersToStream: jest.fn().mockResolvedValue({ users: {} }),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUserToStream: vi.fn().mockResolvedValue({}),
+  upsertUsersToStream: vi.fn().mockResolvedValue({ users: {} }),
 }));
 
 // #899 — addMemberToChannel is session-gated; mocking auth-server also keeps
-// jest away from lib/auth's better-auth ESM imports. Default: privileged.
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+// the test away from lib/auth's better-auth imports. Default: privileged.
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
 
 // auth-helpers imports next/server (NextResponse), which needs the fetch
-// globals jest's node env lacks — mirror the real one-liner instead.
-jest.mock("../../lib/auth-helpers", () => ({
+// globals — mirror the real one-liner instead.
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
 
@@ -55,20 +60,20 @@ jest.mock("../../lib/auth-helpers", () => ({
 // __tests__/security/dm-eligibility.test.ts. Here it is stubbed so these tests
 // keep asserting what they are about — id derivation and Stream call shape —
 // rather than turning into relationship fixtures. Default: permitted.
-const mockAssertCanDirectMessage = jest.fn();
-jest.mock("../../lib/stream/dm-eligibility", () => ({
+const mockAssertCanDirectMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/dm-eligibility", () => ({
   assertCanDirectMessage: (...args: unknown[]) =>
     mockAssertCanDirectMessage(...args),
 }));
 
-const mockRecordOpsAction = jest.fn();
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+const mockRecordOpsAction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   recordOpsAction: (...args: unknown[]) => mockRecordOpsAction(...args),
 }));
 
 describe("Channel Actions", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockAssertCanDirectMessage.mockResolvedValue(undefined);
     mockStreamClient.channel.mockReturnValue(mockChannel);
     mockStreamClient.queryChannels.mockResolvedValue([]);
@@ -135,7 +140,7 @@ describe("Channel Actions", () => {
       expect(createData.members[0]).toBe("host");
 
       const followUps = mockChannel.addMembers.mock.calls.map(
-        ([batch]: [string[]]) => batch,
+        ([batch]) => batch as string[],
       );
       expect(followUps.map((b: string[]) => b.length)).toEqual([100, 50]);
 
@@ -371,7 +376,7 @@ describe("Channel Actions", () => {
       );
     });
 
-    it("should infer messaging type for subscription channels", async () => {
+    it("should infer messaging type for mentorship channels", async () => {
       const { addMemberToChannel } =
         await import("../../actions/stream/chat/member.action");
 
@@ -385,7 +390,7 @@ describe("Channel Actions", () => {
 
     it("refuses a non-staff manual add to a Postgres-derived channel", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "host-user", role: "CONSULTANT" },
+        user: { id: "host-user", role: "EXPERT" },
       });
       const { addMemberToChannel } =
         await import("../../actions/stream/chat/member.action");
@@ -472,7 +477,7 @@ describe("Channel Actions", () => {
 
     it("should allow the channel creator without lazy channel creation", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "creator-user", role: "CONSULTANT" },
+        user: { id: "creator-user", role: "EXPERT" },
       });
       mockChannel.query.mockReset();
       mockChannel.query.mockResolvedValue({
@@ -496,7 +501,7 @@ describe("Channel Actions", () => {
 
 describe("addMemberToChannel error handling", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockStreamClient.channel.mockReturnValue(mockChannel);
     mockGetSession.mockResolvedValue({
       user: { id: "staff-user", role: "ADMIN" },
@@ -526,7 +531,7 @@ describe("addMemberToChannel error handling", () => {
 
 describe("droppedIds filtering and collaborator channel sync", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockStreamClient.channel.mockReturnValue(mockChannel);
     mockStreamClient.queryChannels.mockResolvedValue([]);
     mockGetSession.mockResolvedValue({
@@ -537,7 +542,7 @@ describe("droppedIds filtering and collaborator channel sync", () => {
   it("excludes soft-deleted users (droppedIds) from createChannel roster", async () => {
     const { upsertUsersToStream } =
       await import("../../actions/stream/chat/user.action");
-    (upsertUsersToStream as jest.Mock).mockResolvedValueOnce({
+    (upsertUsersToStream as Mock).mockResolvedValueOnce({
       users: { host: {}, active1: {} },
       droppedIds: ["ghost-user"],
     });

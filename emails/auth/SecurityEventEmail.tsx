@@ -15,6 +15,13 @@ export type SecurityEvent =
   | { kind: "backup-codes-regenerated" }
   | { kind: "backup-code-used"; remaining: number }
   | { kind: "two-factor-reset-by-admin" }
+  | { kind: "two-factor-reset-by-email-link"; ip: string | null }
+  | { kind: "two-factor-recovery-unavailable"; availableAt: Date }
+  | {
+      kind: "admin-two-factor-reset-by-email-link";
+      adminEmail: string;
+      ip: string | null;
+    }
   | { kind: "two-factor-locked"; lockedUntil: Date }
   | { kind: "payout-account-changed"; freezeUrl: string };
 
@@ -23,8 +30,8 @@ export interface SecurityEventEmailProps {
   event: SecurityEvent;
   /** Pre-formatted in the recipient's zone. */
   occurredAtText: string;
-  /** Pre-formatted in the recipient's zone; read only for `two-factor-locked`. */
-  lockedUntilText?: string;
+  /** Pre-formatted in the recipient's zone: the lock's end, or when email recovery opens. */
+  untilText?: string;
   supportEmail: string;
 }
 
@@ -43,7 +50,12 @@ export function securityEventSubject(event: SecurityEvent): string {
     case "backup-code-used":
       return "A backup code was used on your Familiarise account";
     case "two-factor-reset-by-admin":
+    case "two-factor-reset-by-email-link":
       return "Your Familiarise two-factor authentication was reset";
+    case "two-factor-recovery-unavailable":
+      return "Email recovery of your Familiarise two-factor sign-in is not available yet";
+    case "admin-two-factor-reset-by-email-link":
+      return "An administrator's two-factor sign-in was reset by email link";
     case "two-factor-locked":
       return "Two-factor sign-in is locked on your Familiarise account";
     case "payout-account-changed":
@@ -55,10 +67,12 @@ function codesLeft(count: number): string {
   return count === 1 ? "1 backup code" : `${count} backup codes`;
 }
 
+const fromIp = (ip: string | null) => (ip ? ` from ${ip}` : "");
+
 function eventLines(
   event: SecurityEvent,
   when: string,
-  lockedUntilText: string | undefined,
+  untilText: string | undefined,
 ): string[] {
   switch (event.kind) {
     case "authenticator-added":
@@ -95,10 +109,24 @@ function eventLines(
         `An administrator reset two-factor authentication on your account on ${when}.`,
         "Use the setup link in the separate email we sent you to set a new password, then set up two-factor authentication again.",
       ];
+    case "two-factor-reset-by-email-link":
+      return [
+        `Your authenticator, backup codes and passkeys were removed using an emailed recovery link${fromIp(event.ip)} on ${when}, and every session was signed out.`,
+        "Sign in with your password to set up a new authenticator. If this was not you, someone knows both your password and your email: tell the team now.",
+      ];
+    case "two-factor-recovery-unavailable":
+      return [
+        `A recovery link for your two-factor sign-in was asked for on ${when}. It is not available until ${untilText ?? "48 hours after your last password change"}, because your password changed recently.`,
+        "If you did not change your password, someone else knows your email: tell the team now.",
+      ];
+    case "admin-two-factor-reset-by-email-link":
+      return [
+        `The two-factor sign-in of ${event.adminEmail} was reset with an emailed recovery link${fromIp(event.ip)} on ${when}. They must set up a new authenticator at their next sign-in.`,
+      ];
     case "two-factor-locked":
       return [
         `Too many incorrect two-factor codes were entered for your account, most recently on ${when}.`,
-        `Two-factor sign-in is locked until ${lockedUntilText ?? "the lock expires"}. Someone who tried may already know your password, so change it once you are back in.`,
+        `Two-factor sign-in is locked until ${untilText ?? "the lock expires"}. Someone who tried may already know your password, so change it once you are back in.`,
       ];
     case "payout-account-changed":
       return [
@@ -107,12 +135,35 @@ function eventLines(
   }
 }
 
+function NotYouLine({
+  event,
+  supportEmail,
+}: {
+  event: SecurityEvent;
+  supportEmail: string;
+}) {
+  if (event.kind === "admin-two-factor-reset-by-email-link") {
+    return (
+      <Text style={paragraph}>
+        <strong>If {event.adminEmail} did not ask for this</strong>, contact
+        support at {supportEmail} immediately.
+      </Text>
+    );
+  }
+  return (
+    <Text style={paragraph}>
+      <strong>If this wasn&apos;t you</strong>, contact support at{" "}
+      {supportEmail} or your administrator immediately.
+    </Text>
+  );
+}
+
 // A required notice: no unsubscribe or preferences links.
 export default function SecurityEventEmail({
   recipientName,
   event,
   occurredAtText,
-  lockedUntilText,
+  untilText,
   supportEmail,
 }: SecurityEventEmailProps) {
   const subject = securityEventSubject(event);
@@ -120,7 +171,7 @@ export default function SecurityEventEmail({
     <EmailLayout preview={subject} requiredNotice>
       <Text style={heading}>{subject}</Text>
       <Text style={paragraph}>Hi {recipientName},</Text>
-      {eventLines(event, occurredAtText, lockedUntilText).map((line) => (
+      {eventLines(event, occurredAtText, untilText).map((line) => (
         <Text key={line} style={paragraph}>
           {line}
         </Text>
@@ -132,10 +183,7 @@ export default function SecurityEventEmail({
           </Button>
         </Section>
       )}
-      <Text style={paragraph}>
-        <strong>If this wasn&apos;t you</strong>, contact support at{" "}
-        {supportEmail} or your administrator immediately.
-      </Text>
+      <NotYouLine event={event} supportEmail={supportEmail} />
       <Section style={buttonContainer}>
         <Button style={button} href={`mailto:${supportEmail}`}>
           Contact support

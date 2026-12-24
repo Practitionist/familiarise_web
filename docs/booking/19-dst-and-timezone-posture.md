@@ -13,7 +13,7 @@ projects from them alone:
 | Column                                  | Meaning                                                                                |
 | --------------------------------------- | -------------------------------------------------------------------------------------- |
 | `timezone`                              | The IANA zone the hours are kept in, for example `America/New_York`.                   |
-| `localStartDay`                         | The consultant's local weekday the window starts on.                                   |
+| `localStartDay`                         | The expert's local weekday the window starts on.                                       |
 | `localStartMinutes` / `localEndMinutes` | Minutes after local midnight (0–1439).                                                 |
 | `localEndDay`                           | The local weekday the window ends on; differs from the start day for an overnight row. |
 
@@ -56,7 +56,7 @@ The editor converts each typed slot on the probe date `WEEKLY_SAVE_PROBE_DATE`
 (1970-01-01), so the stored `startTimeUtc`/`endTimeUtc` are the typed wall clock
 minus the zone's offset on that date. `weeklyLocalColumnsForSave`
 (`lib/scheduling/weeklyUtcOffset.ts`) adds the same offset back, which recovers
-exactly what the consultant typed in every zone, including zones whose offset has
+exactly what the expert typed in every zone, including zones whose offset has
 changed since 1970. Every writer derives the five columns this way before it
 validates, merges and stores the row: the settings PUT (the Availability page's
 save), onboarding, the zone conversion route and the seed. No route writes a
@@ -72,7 +72,7 @@ for the overlap SQL and the reset batch, but no reader projects through them. A
 guard test (`__tests__/scheduling/weekly-dst-projection.test.ts`) fails if any
 file other than the writers mentions `utcOffsetMinutes`.
 
-## Zones and the consultant's choices
+## Zones and the expert's choices
 
 - The hours editor (one component on the Availability page and in onboarding)
   edits weekly hours in the zone the rows carry, falling back to the profile
@@ -80,7 +80,7 @@ file other than the writers mentions `utcOffsetMinutes`.
   saving automatically") and shows a banner when the browser's zone differs
   from it. Custom dates are instants shown and typed in that same zone, and
   that arm labels it too; see `docs/onboarding/03-availability-contract.md`.
-- When a consultant changes their profile timezone, the account page asks once:
+- When an expert changes their profile timezone, the account page asks once:
   "Convert my weekly hours to <new zone>?". Converting calls
   `POST /api/scheduling/availability/weekly/zone`, which rewrites each row's
   `timezone` and keeps its local clock times. Keeping them leaves the rows in their
@@ -101,7 +101,7 @@ file other than the writers mentions `utcOffsetMinutes`.
   grid is 30 minutes in UTC, so a zone whose offset is not a whole number of
   30-minute atoms (Asia/Kathmandu, Australia/Eucla, Pacific/Chatham) puts every
   local :00/:30 start off the grid checkout enforces. `weeklyZoneRefusal`
-  answers every weekly write with the `ZONE` refusal and points the consultant at
+  answers every weekly write with the `ZONE` refusal and points the expert at
   date-specific availability, which snaps to the grid.
 - **A :45-offset host still schedules events on the UTC grid.** The platform keeps
   one UTC half-hour grid (owner decision, 2026-11-12). A host in Asia/Kathmandu
@@ -200,7 +200,7 @@ repeated time both take the first occurrence.
   instant of the day after its seventh.** `dayStartInstant` gives that instant:
   the transition itself where midnight is skipped, the first midnight where it
   repeats. Checkout's first window (`firstCycleWindow`), the allocator's week
-  (`subscriptionEntitlement`), the week reminder (`planWeekStartsAt`), a weeks
+  (`mentorshipEntitlement`), the week reminder (`planWeekStartsAt`), a weeks
   plan's end (`weeksPlanEndOf`) and the calendar's day bounds (`dayRangeBounds`)
   all use it, as do the day and week spans the cap messages print
   (`schedulingDayBucket`, `schedulingWeekBucket`), Home's "today" and "this
@@ -227,11 +227,13 @@ A time on screen is one instant read in one zone, so the words have to stay
 unambiguous on the two nights a year the clocks move.
 
 - **A range goes through `lib/time/time-range.ts`.** `timeRange` prints one
-  string and `timeRangeParts` its two halves, for the pages ("1:30 – 2:30 PM")
-  and for the grids and pickers ("1:30 pm – 2:30 pm"). Every screen that shows a
-  start and an end uses it: the appointments row and drawer, the booking page,
-  the proposal card, checkout, the class page, the collaboration card and the
-  scheduling grid's blocks and tray.
+  string and `timeRangeParts` its two halves, for the pages ("1:30 – 2:30 PM"),
+  for the grids and pickers ("1:30 pm – 2:30 pm") and for the hours editor
+  ("13:30 to 14:30"). Every screen that shows a start and an end uses it: the
+  appointments row and drawer, the Next up card, the booking page, the proposal
+  card, checkout, the class page, the collaboration card, the scheduling grid's
+  blocks and tray, a refused custom date in Settings and the onboarding Review
+  step's custom dates.
 - **Around a clock change both ends name their zone.** New York's 05:30Z–06:30Z
   on 2027-11-07 is one hour long and reads "1:30 AM EDT – 1:30 AM EST"; across
   the skipped hour, 06:30Z–07:30Z on 2027-03-14 reads "1:30 AM EST – 3:30 AM
@@ -252,7 +254,9 @@ unambiguous on the two nights a year the clocks move.
   zone", so the headline, "Opens at", the rows and the page's own pickers move
   together. `useViewerZone` answers the switched zone there, named.
 
-`__tests__/time/time-range.test.ts` pins every example above, and
+`__tests__/time/time-range.test.ts` pins every example above,
+`__tests__/time/time-range-surfaces.test.tsx` the Next up card and the two
+availability sentences, and
 `__tests__/dashboards/appointment-detail-one-zone.test.tsx` the switch.
 
 ## Rules for new code
@@ -268,7 +272,8 @@ unambiguous on the two nights a year the clocks move.
    or `dayStartInstant`, never through `fromZonedTime` or a host-local `Date`,
    whose answer on a transition night depends on the machine's own zone.
 5. Print a start and an end only through `timeRange` or `timeRangeParts`, never
-   as two formatted times joined by a dash.
+   as two formatted times joined by a dash. Compare the instants, never the
+   printed times, to tell whether a window has a length.
 
 ## Deprecated & Superseded Approaches
 
@@ -277,6 +282,9 @@ unambiguous on the two nights a year the clocks move.
   "1:30–1:30 AM" and an overnight end had no date. The booking page's switch
   wrapped only its session list, so the headline above it stayed in the profile
   zone.
+- **A window's length read from its printed times.** The onboarding Review step
+  left out a custom window whose two ends print the same clock time, so a whole
+  day, and the repeated hour, were saved but not shown.
 - **Frozen-offset projection.** Until #872 each row was projected with the
   `utcOffsetMinutes` captured at save time (`utcStartDayIndex`,
   `weeklyRowOccurrencesInRange`, `isMinuteWithinWeeklySlot`), so an expert in a

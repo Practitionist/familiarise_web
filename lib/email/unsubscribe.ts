@@ -13,14 +13,11 @@ import { NotificationCategory, Prisma } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
-import { canSignLinks, safeEquals, signToken } from "@/lib/auth/link-signing";
-import { buildUnsubscribeUrl } from "@/lib/newsletter/tokens";
+import { safeEquals, signToken } from "@/lib/auth/link-signing";
 import type { PreferenceCategory } from "@/lib/novu/templates/types";
 import type { EmailCategoryColumn } from "./preferences";
 
 const PURPOSE = "email-unsubscribe";
-const NOTIFICATION_UNSUBSCRIBE_RE =
-  /(https?:\/\/[^\s"'<>]*\/api\/notifications\/unsubscribe\?u=([^&"'\s<>]+)&c=([^&"'\s<>]+)&t=([^&"'\s<>]+))/;
 
 export function generateEmailUnsubscribeToken(
   userId: string,
@@ -141,45 +138,4 @@ export function listUnsubscribeHeaders(url: string): Record<string, string> {
     "List-Unsubscribe": `<${url}>`,
     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
   };
-}
-
-/**
- * Reconstructs RFC 8058 one-click headers from a persisted `EmailOutbox` row's
- * body links when HMAC signing is available; returns `undefined` for mandatory
- * notices (`category === null`) that carry no unsubscribe link.
- */
-export function reconstructUnsubscribeHeaders(row: {
-  htmlBody: string;
-  textBody: string | null;
-  recipient: string;
-}): Record<string, string> | undefined {
-  if (!canSignLinks()) return undefined;
-  const src = row.textBody ?? row.htmlBody;
-  const notifMatch =
-    NOTIFICATION_UNSUBSCRIBE_RE.exec(src) ??
-    NOTIFICATION_UNSUBSCRIBE_RE.exec(row.htmlBody);
-  if (notifMatch?.[1] && notifMatch[2] && notifMatch[3] && notifMatch[4]) {
-    try {
-      const link = signedLink(
-        new URLSearchParams({
-          u: decodeURIComponent(notifMatch[2]),
-          c: decodeURIComponent(notifMatch[3]),
-          t: decodeURIComponent(notifMatch[4]),
-        }),
-      );
-      if (link) {
-        return listUnsubscribeHeaders(notifMatch[1]);
-      }
-    } catch {
-      return undefined;
-    }
-    return undefined;
-  }
-  if (
-    src.includes("/api/newsletter/unsubscribe") ||
-    row.htmlBody.includes("/api/newsletter/unsubscribe")
-  ) {
-    return listUnsubscribeHeaders(buildUnsubscribeUrl(row.recipient));
-  }
-  return undefined;
 }

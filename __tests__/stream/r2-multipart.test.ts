@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   abortR2MultipartUpload,
   completeR2MultipartUpload,
@@ -78,7 +79,7 @@ describe("createR2PresignedUploadPartUrl", () => {
 
 describe("multipart calls", () => {
   it("creates an upload on the named bucket and returns its id", async () => {
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValue(
         xml(
@@ -102,7 +103,7 @@ describe("multipart calls", () => {
   it("pages ListParts until R2 says the listing is complete", async () => {
     const part = (n: number) =>
       `<Part><PartNumber>${n}</PartNumber><ETag>&quot;e${n}&quot;</ETag><Size>${n * 10}</Size></Part>`;
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         xml(
@@ -135,7 +136,7 @@ describe("multipart calls", () => {
       200,
       "<ListPartsResult><IsTruncated>true</IsTruncated><NextPartNumberMarker>1</NextPartNumberMarker></ListPartsResult>",
     );
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValueOnce(page)
       .mockResolvedValueOnce(page) as unknown as typeof fetch;
@@ -145,7 +146,7 @@ describe("multipart calls", () => {
   });
 
   it("propagates a body read that fails after a 200 instead of answering no parts", async () => {
-    global.fetch = jest.fn().mockResolvedValue({
+    global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
       statusText: "",
@@ -159,7 +160,7 @@ describe("multipart calls", () => {
   });
 
   it("answers a complete, empty listing with no parts", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValue(
         xml(
@@ -180,7 +181,7 @@ describe("multipart calls", () => {
         completeR2MultipartUpload({ key: "k.mp4", uploadId: "u", parts: [] }),
     ],
   ])("%s answers NoSuchUpload with its own error", async (_name, run) => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValue(
         xml(404, "<Error><Code>NoSuchUpload</Code></Error>"),
@@ -189,7 +190,7 @@ describe("multipart calls", () => {
   });
 
   it("abort reports a missing upload as done and a refusal as a failure", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValueOnce(
         xml(404, "<Error><Code>NoSuchUpload</Code></Error>"),
@@ -211,7 +212,7 @@ describe("multipart calls", () => {
   });
 
   it("abort sends the caller's signal, and its own deadline when given none", async () => {
-    const fetchMock = jest.fn().mockResolvedValue(xml(204, ""));
+    const fetchMock = vi.fn().mockResolvedValue(xml(204, ""));
     global.fetch = fetchMock as unknown as typeof fetch;
     const caller = new AbortController();
 
@@ -231,7 +232,7 @@ describe("multipart calls", () => {
   });
 
   it("abort answers an aborted signal as a failure, not a throw", async () => {
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise((_resolve, reject) => {
           init.signal?.addEventListener("abort", () =>

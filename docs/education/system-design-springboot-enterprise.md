@@ -419,16 +419,16 @@ public class AppointmentEventConsumer {
     private void handleApproved(AppointmentEvent event) {
         notificationService.createNotification(
             NotificationRequest.builder()
-                .userId(event.getConsulteeId())
+                .userId(event.getLearnerId())
                 .type(NotificationType.APPOINTMENT_APPROVED)
                 .category("appointment")
                 .title("Appointment Approved!")
                 .body(String.format(
                     "Your appointment with %s has been approved",
-                    event.getConsultantName()))
+                    event.getExpertName()))
                 .data(Map.of(
                     "appointmentId", event.getAppointmentId(),
-                    "consultantName", event.getConsultantName(),
+                    "expertName", event.getExpertName(),
                     "route", "/appointments/" + event.getAppointmentId()
                 ))
                 .channels(List.of(Channel.IN_APP, Channel.PUSH, Channel.EMAIL))
@@ -446,7 +446,7 @@ public class AppointmentEventConsumer {
 
 ```mermaid
 sequenceDiagram
-    participant Consultant
+    participant Expert
     participant AppointmentService
     participant Kafka
     participant NotificationService
@@ -457,7 +457,7 @@ sequenceDiagram
     participant FCM
     participant Email
 
-    Consultant->>AppointmentService: Approve Appointment
+    Expert->>AppointmentService: Approve Appointment
     AppointmentService->>AppointmentService: Update status
     AppointmentService->>Kafka: Publish AppointmentApprovedEvent
 
@@ -500,7 +500,7 @@ sequenceDiagram
         NotificationService->>Browser: Send directly via WebSocket
     else Remote session
         NotificationService->>Redis: PUBLISH ws:msg:instanceB message
-        Redis->>InstanceB: Receive via subscription
+        Redis->>InstanceB: Receive via mentorship
         InstanceB->>Browser: Send to user's session
     end
 ```
@@ -724,7 +724,7 @@ graph LR
 1. Lookup User1's sessions → [Instance A, Instance B]
 2. Send to local session (Instance A)
 3. Publish to `ws:msg:B` for remote session
-4. Instance B receives via subscription, delivers to User1
+4. Instance B receives via mentorship, delivers to User1
 
 ### 8.2 Spring WebSocket Configuration
 

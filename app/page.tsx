@@ -105,7 +105,7 @@ export default async function Home() {
 
       {/* Browse by Category - Light gradient */}
       <div className="cv-auto">
-        <CategoriesSection consultantsByDomain={stats.consultantsByDomain} />
+        <CategoriesSection expertsByDomain={stats.expertsByDomain} />
       </div>
 
       {/* Why Familiarise / Benefits - Light silver gradient */}

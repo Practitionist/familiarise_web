@@ -14,7 +14,7 @@ import {
  * The content column shared by all four plan detail pages.
  *
  * Class and webinar detail were already near-duplicates of each other; adding
- * subscription and consultation as two more copies would have quadrupled the
+ * mentorship and consultation as two more copies would have quadrupled the
  * drift surface and pushed the duplication gate further out. Each page keeps
  * its own hero, facts grid and booking sidebar — the parts that genuinely
  * differ per type — and composes this for everything in between.

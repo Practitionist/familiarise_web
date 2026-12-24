@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * System health shows each schedule window in IST, with the catalog's UTC window
@@ -7,6 +7,7 @@
  * the next IST day.
  */
 
+import { expect, it } from "vitest";
 import { systemJobRows } from "@/lib/cron/job-catalog";
 
 const card = (id: string) => {

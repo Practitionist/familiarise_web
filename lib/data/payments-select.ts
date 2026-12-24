@@ -1,7 +1,7 @@
 /**
  * Shared Prisma select shapes for the payment-reading surfaces.
  *
- * The admin payment routes and the consultee's own payment history ask for
+ * The admin payment routes and the learner's own payment history ask for
  * overlapping slices of the same row, and they had drifted into copies of each
  * other. Copies matter here for a specific reason: these selects are the
  * privacy boundary. `Dispute` carries `internalNotes` and `evidence` and
@@ -101,6 +101,8 @@ export const BUYER_PAYMENT_DISPLAY_SELECT = {
   receiptUrl: true,
   expiresAt: true,
   createdAt: true,
+  // A refund recorded with the cancel and not sent yet.
+  refundOwedPaise: true,
   consumerInvoice: { select: CONSUMER_INVOICE_SUMMARY_SELECT },
   legs: { select: FUNDING_LEG_SUMMARY_SELECT },
   // Buyer-side only: a withdrawn refund row is an operator's concern.

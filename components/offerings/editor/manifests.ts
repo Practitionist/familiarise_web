@@ -63,7 +63,7 @@ const basicsSection = (noun: string): SectionSpec => ({
     },
     {
       // All four Prisma models carry imageUrl; only webinar and class ever
-      // rendered an uploader, so consultation and subscription could never
+      // rendered an uploader, so consultation and mentorship could never
       // have a cover image at all.
       name: "imageUrl",
       kind: "image",
@@ -187,7 +187,7 @@ const supportLevelField = {
 };
 
 /**
- * Shared pricing fields. Subscription and class pricing were line-identical
+ * Shared pricing fields. Mentorship and class pricing were line-identical
  * blocks (Sonar flags the copy past 30 lines), so the common fields live
  * here once: span varies, so these are factories, not consts.
  */
@@ -205,8 +205,8 @@ const priceField = (
   span,
 });
 
-/** When a subscription's expert is paid: the subscription hold, and the new-expert days on top. */
-const SUBSCRIPTION_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
+/** When a mentorship's expert is paid: the mentorship hold, and the new-expert days on top. */
+const MENTORSHIP_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
@@ -287,7 +287,7 @@ const waitlistFields: FieldSpec[] = [
 ];
 
 /**
- * Subscription has no 30-minute-step refine on this column (ClassPlan does,
+ * Mentorship has no 30-minute-step refine on this column (ClassPlan does,
  * #1071), so the copy differs and stays a parameter rather than a shared
  * string that would lie on one of the two types.
  */
@@ -322,7 +322,7 @@ const extrasSection = (recordingFields: FieldSpec[] = []): SectionSpec => ({
 });
 
 /**
- * #1527 §7.2 — the subscription trial the API has always accepted
+ * The mentorship trial the API has always accepted
  * (schemas/plans.ts) but no form could set. The price is edited in whole
  * rupees like `price`; the service converts it to paise.
  */
@@ -359,11 +359,6 @@ const trialSection: SectionSpec = {
   ],
 };
 
-/** Field names only the personal (sole-owner) plan routes persist. */
-export const TRIAL_FIELD_NAMES: readonly string[] = trialSection.fields.map(
-  (f) => f.name,
-);
-
 export const CONSULTATION_MANIFEST: OfferingManifest = {
   type: "consultation",
   noun: "consultation",
@@ -385,18 +380,18 @@ export const CONSULTATION_MANIFEST: OfferingManifest = {
   ],
 };
 
-export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
-  type: "subscription",
-  noun: "subscription",
+export const MENTORSHIP_MANIFEST: OfferingManifest = {
+  type: "mentorship",
+  noun: "mentorship",
   sections: [
-    basicsSection("subscription"),
+    basicsSection("mentorship"),
     {
       id: "pricing",
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
         priceField(2, {
-          description: SUBSCRIPTION_PAY_NOTE,
+          description: MENTORSHIP_PAY_NOTE,
           leadFor: mentorshipPriceLead,
         }),
         sessionsPerWeekField,
@@ -406,7 +401,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       ],
     },
     trialSection,
-    contentSection("subscription"),
+    contentSection("mentorship"),
     extrasSection(),
     {
       id: "roadmap",
@@ -464,7 +459,7 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
           durationName: "durationInHours",
           label: "Scheduled for",
           description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
+            "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
           required: true,
           span: 6,
         },
@@ -502,19 +497,10 @@ export const CLASS_MANIFEST: OfferingManifest = {
     {
       id: "sessions",
       title: "Sessions",
-      description: "Pick the first session; the rest follow the cadence above.",
+      description:
+        "You set the session times after saving, on the next screen. Learners can enrol once every session has a time.",
       icon: CalendarRange,
       fields: [
-        {
-          name: "schedulingStartDate",
-          kind: "sessionTime",
-          durationName: "sessionDurationInHours",
-          label: "First session",
-          description:
-            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
-          required: true,
-          span: 6,
-        },
         {
           // #1819 — empty keeps enrolment closing when session 1 starts.
           name: "lateJoinUntilSession",
@@ -635,7 +621,39 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
 
 export const OFFERING_MANIFESTS = {
   consultation: CONSULTATION_MANIFEST,
-  subscription: SUBSCRIPTION_MANIFEST,
+  mentorship: MENTORSHIP_MANIFEST,
   webinar: WEBINAR_MANIFEST,
   class: CLASS_MANIFEST,
 } as const;
+
+/**
+ * An organisation's class form. Organisations have no page to set the times on,
+ * so it asks for the first session and the class is dated when it is created.
+ */
+export function withFirstSession(manifest: OfferingManifest): OfferingManifest {
+  return {
+    ...manifest,
+    sections: manifest.sections.map((section) =>
+      section.id === "sessions"
+        ? {
+            ...section,
+            description:
+              "Pick the first session; the rest follow the cadence above.",
+            fields: [
+              {
+                name: "schedulingStartDate",
+                kind: "sessionTime",
+                durationName: "sessionDurationInHours",
+                label: "First session",
+                description:
+                  "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away.",
+                required: true,
+                span: 6,
+              },
+              ...section.fields,
+            ],
+          }
+        : section,
+    ),
+  };
+}

@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The commit builds column values and the sweep parses them with one helper pair, matching supabase-js. */
 
+import { describe, expect, it } from "vitest";
 import { createClient } from "@supabase/supabase-js";
 
 import {

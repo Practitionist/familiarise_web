@@ -4,9 +4,9 @@
 **Personas:** H2 (IST) host; B2 (Europe/London), B3 (America/Los_Angeles), B1 (IST) buyers; H3 (America/New_York) co-host; ST.
 **Docs under test:** decisions 1 and 5 of the scheduling ADR; `lib/booking/allocation/guards.ts` (`assertGroupEventUnsoldInTx`); `lib/booking/class-retime.ts` (`retimeClassSeries`, `movableClassSessions`); `app/api/appointments/[appointmentId]/retime-series/route.ts`; `components/appointments/detail/ClassSeriesRetimeButton.tsx`; `lib/booking/retime-leave.ts`.
 
-**Rule:** once a class has a live buyer seat, the allocator refuses a re-plan with 409 `USE_RETIME` (a top-up that only appends sessions is allowed). The host moves future sessions with **Move upcoming sessions** on the class detail page: every session at least 24 h away moves **in place** (same ids and ordinals) to a new pattern; nearer sessions keep their time; `movedAt` set, `isTentative = false`; **no** `hostCancelledAt` (a move is not a miss); `Class.retimeBy` = min(now + 7 days, the first new start); every seat bought before the move may leave with a full refund until `retimeBy`.
+**Rule:** once a class has a live buyer seat, the allocator refuses a re-plan with 409 `USE_RETIME` (a top-up that only appends sessions is allowed). The host moves future sessions with **Move** on the class detail page: every session at least 24 h away moves **in place** (same ids and ordinals) to a new pattern; nearer sessions keep their time; `movedAt` set, `isTentative = false`; **no** `hostCancelledAt` (a move is not a miss); `Class.retimeBy` = min(now + 7 days, the first new start); every seat bought before the move may leave with a full refund until `retimeBy`.
 
-Dialog text: title "Move upcoming sessions", "Pick a new weekly pattern. Every session at least 24 hours away moves to it; anything sooner keeps its time. Learners are told, keep their seats, and anyone who can't make the new times can leave with a full refund." The pattern scheduler inside runs in re-time mode (Too soon = inside 24 h) and its button reads **Move <k> sessions**. With nothing movable: "No session is at least 24 hours away. Cancel a session and schedule a make-up instead."
+Dialog text: title "Move", "Pick a new weekly pattern. Every session at least 24 hours away moves to it; anything sooner keeps its time. Learners are told, keep their seats, and anyone who can't make the new times can leave with a full refund." The pattern scheduler inside runs in re-time mode (Too soon = inside 24 h) and its button reads **Move <k> sessions**. With nothing movable: "No session is at least 24 hours away. Cancel a session and schedule a make-up instead."
 
 After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
@@ -19,11 +19,11 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Expect:**
 
-- Menu: no **Timings** (record what is there).
-- Detail page: no **Timings** either; **Move upcoming sessions** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Timings** and no **Move upcoming sessions**; either page showing both is a **BUG** (P2).
+- Menu: no **Set times** (record what is there). While a session is at least 24 hours away it has **Move**, above **Cancel booking**, and it opens the class's detail page.
+- Detail page: no **Set times** either; **Move** in the Sessions card header. On an unsold class (`qa-CL-01`) the header has **Set times** and no **Move**; either page showing both is a **BUG** (P2).
 - API: 409 `errorCode: "USE_RETIME"`, "This class already has 2 booked seats, so its times can't be re-planned. Use \"Move upcoming sessions\" to move it: attendees are told and may leave with a full refund." No change (R-03).
 
-**Probe further:** the refusal now names the button, "Move upcoming sessions". A refusal that still says "Use Re-time" is **COPY** (P2), as CL-26; the toast title is the known remaining one.
+**Probe further:** the refusal now names the button, "Move". A refusal that still says "Use Re-time" is **COPY** (P2), as CL-26; the toast title is the known remaining one.
 
 ## CL-39 — A top-up is still allowed on a sold class
 
@@ -41,7 +41,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:**
 
-1. As H2, open `qa-CL-38`'s detail page → **Move upcoming sessions**. Read the dialog.
+1. As H2, open `qa-CL-38`'s detail page → **Move**. Read the dialog.
 2. Check `GET /api/appointments/[aid]/retime-series` in the network panel.
 
 **Expect:** GET → 200 `{ count: 8, sessionMinutes: 60, firstStartsAt }` with `Cache-Control: private, no-store`. The scheduler asks for 8 times (header "<k> of 8 sessions"), First possible day = today + 24 h in IST, rows defaulting to the plan cadence.
@@ -90,7 +90,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 3. Send one start 10 h from now.
 4. Send one start at :15 UTC.
 5. Move a DRAFT class.
-6. Move a class whose sessions are all inside 24 h (its detail page shows no **Move upcoming sessions**, so send the POST).
+6. Move a class whose sessions are all inside 24 h (its detail page shows no **Move**, so send the POST).
 7. Send a start where H2 is busy (an H2 1:1 or webinar).
 8. As ST, as B2.
 9. Send `{ "starts": ["monday"] }`.
@@ -104,19 +104,39 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - 5 → 409 `RETIME_NOT_ALLOWED`, "Only a published class with upcoming sessions can be moved."
 - 6 → 409 `RETIME_NOT_ALLOWED`, "No session is at least 24 hours away, so there is nothing to move. Cancel a session and schedule a make-up instead." (the dialog shows its own variant).
 - 7 → 409 `SCHEDULE_CONFLICT`, "One of the new times conflicts with another confirmed session on your calendar."
-- 8 → 403 "Only the class host can move its sessions".
+- 8 → 403 "Only the class host can change its sessions".
 - 9 → 400 "Send the new start times as ISO 8601 strings."
 - No DB change in any case.
 
 **Probe further:** the server re-checks the class per-day cap here (`assertClassDailyCap`, shared with the make-up). Send 8 starts with 3 on one day: expect 400 `EVENT_TIME_INVALID`, "A class can meet at most 2 times a day. Spread the sessions across more days." Report **BUG** (P2) if 3 land on one day.
 
+## CL-43b — A sold series moves twice
+
+**Docs under test:** `docs/decisions/2026-12-23-how-often-a-host-may-move-an-event.md`.
+
+**Setup:** a sold copy with B2 seated and never moved. For the webinar half, `qa-WE-05`'s copy with B1 seated.
+
+**Steps:**
+
+1. As H2, move the series. Open the dialog again and read it. Move a second time. Open it a third time.
+2. POST a third move by hand. Then POST the second move's starts again with a new `Idempotency-Key`.
+3. Use **Move this session** on one session.
+4. Do steps 1 and 2 on the webinar with **Move to a new date**.
+
+**Expect:**
+
+- After the first move the dialog says this is the last time. After the second it says to cancel and shows no pattern or picker.
+- Step 2: 409 `MOVE_LIMIT_REACHED`, then 409 `RETIME_NOT_ALLOWED` ("already at these times"). No history row, notice or new leave window.
+- Step 3 still works.
+- A class nobody has bought moves as often as the host likes.
+
 ## CL-44 — The editor can't move a sold class's dates
 
-**Steps:** as H2, change `qa-CL-38`'s First session in the editor. Save. Then change only the title.
+**Steps:** as H2, open `qa-CL-38` in the editor and look for a date. Then PATCH `crud-with-plan` with another `startDate` via `evaluate_script`. Then change only the title in the editor.
 
-**Expect:** the date change → 409 "Cannot modify class schedule with enrolled participants. Use the reschedule workflow instead."; title → 200.
+**Expect:** the editor has no date. The hand-made date change → 400 "People have booked this class, so its dates can't change here. Use Move on the booking page: everyone is told and may leave with a full refund."; title → 200.
 
-**Probe further:** the copy points to "the reschedule workflow"; for a class the reschedule route answers 400 `USE_SESSION_CANCEL` ("Move a class session by cancelling it and scheduling a make-up."). Neither names **Move upcoming sessions**. **COPY** (P2).
+**Probe further:** `POST …/reschedule` on the class answers 400 `USE_SESSION_CANCEL`, "A class session is moved, not rescheduled. Use Move this session beside it, or cancel it and schedule a make-up." With every session left inside 24 hours, **Move** stays in the row menu, greyed, with "Every session left starts in less than 24 hours. Cancel one and schedule a make-up instead."
 
 ## CL-45 — Swap-style move: session 2 takes session 3's old time
 
@@ -154,7 +174,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Expect:** 409 `SCHEDULE_CONFLICT` with the co-host's clash (record the copy). No change.
 
-**Probe further:** the move's scheduler folds H3's busy time into its preview, so the clash should be labelled before saving; a clean preview that the server then refuses is a **BUG** (P2). If the refusal copy says "your calendar", it misleads H2 (see WE-51). Also sign in as H3 and open the class's detail page: H3 must not see "Move upcoming sessions", Timings, per-session Cancel or the make-up scheduler (the routes refuse a co-instructor); H2 and anyone acting on H2's dashboard do.
+**Probe further:** the move's scheduler folds H3's busy time into its preview, so the clash should be labelled before saving; a clean preview that the server then refuses is a **BUG** (P2). If the refusal copy says "your calendar", it misleads H2 (see WE-51). Also sign in as H3 and open the class's detail page: H3 must not see "Move", "Set times", per-session Cancel or the make-up scheduler (the routes refuse a co-instructor); H2 and anyone acting on H2's dashboard do.
 
 ## CL-48b — A co-host's published hours block a series move
 
@@ -162,7 +182,7 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 
 **Steps:**
 
-1. As H2, open **Move upcoming sessions** and pick the pattern. Read the row for the date H3 has not published.
+1. As H2, open **Move** and pick the pattern. Read the row for the date H3 has not published.
 2. Pick a pattern whose sessions end exactly when H3's window ends. Move.
 3. Pick a pattern that fits, leave the form open, remove one of those hours as H3, then move.
 4. Send the POST by hand with a start at the instant H3's window ends.
@@ -186,3 +206,84 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 **Steps:** `[two-browser]` as H2 start a series move while B1 checks out a seat; let both finish.
 
 **Expect:** both succeed; B1's seat lists the new times; B1 has no free leave if their seat was created after `movedAt`. Depth in 09 (`CC-`).
+
+## CL-50b — The host moves one session of a sold class
+
+**Docs under test:** `docs/decisions/2026-12-22-a-host-can-move-one-session-of-a-sold-class.md`; `lib/booking/class-session-move.ts`.
+
+**Setup:** `qa-CL-38` with B1 and B2 seated and one free seat (B3, 100 % code); H3 an accepted co-host. Note session 3's id, room and time.
+
+**Steps:**
+
+1. As H2, open the class. On session 3's row choose **Move this session**. Pick a time and read the box before saving. Save.
+2. Open session 3's menu again. Then the menu of a session under 24 hours away, and of a make-up.
+3. Open the picker for session 4 and turn on **Show times outside my hours** and pick a time outside H2's hours, then look for a time H3 has not published, the time of session 5, and a day that already holds two sessions.
+4. Send the first POST again by hand, once with the same `Idempotency-Key` and once without. Then POST two sessions of which one is outside H3's hours.
+5. As ST and as H3, POST the same body.
+6. As H2, choose **Move this session** on session 5, pick a time, then **Move another session too** and add session 6. Save.
+
+**Expect:**
+
+- Step 1: the picker offers only times at least 24 hours away. The box shows old → new, that the other sessions stay, and that learners may take this session's share back. After saving, only session 3 changed: same id, number and room, `movedAt` still null, `hostCancelledAt` null, no change to `retimeDeadlineAt`. One history row reads "Host moved this session from …".
+- B1, B2 and B3 each get one bell and one email with the old and new time and a link. B1 and B2 read that the share may be taken back until the session starts; B3 does not. A buyer whose payment is already refunded in full, or under an open bank dispute, gets the notice without that sentence. Nobody reads "Leave with a full refund".
+- Block `GET …/move-sessions` in the browser and reload, as H2 and as B1: a message with **Try again** shows, H2's **Move this session** is greyed, and both come back after the retry.
+- Step 2: the action is greyed with its reason: already moved once, starts in less than 24 hours, a make-up can't be moved. **Cancel this session** still works.
+- Step 3: the first can be picked and reads "This time is outside your published hours. You can still use it." The second reads "Outside a co-host's hours", the third "Booked", and the full day lists nothing. None can be picked.
+- Step 4: both repeats answer 200 with the first answer and send nothing. The pair answers 409 `COHOST_OUTSIDE_HOURS` and moves neither.
+- Step 5: 403.
+- Step 6: the list offers only sessions that may move. The box shows both old and new times, and the button reads **Move 2 sessions**. Both move together, and each learner gets one bell and one email naming both.
+
+**Probe further:** on a class nobody has bought there is no such action, and the POST answers 409 `USE_TIMINGS`.
+
+## CL-50c — A learner gives a moved session up
+
+**Setup:** after CL-50b. B1 paid ₹8,000 for eight sessions.
+
+**Steps:**
+
+1. As B1, open the class and read session 3's row. Choose **Can't make it? Get ₹1,000 back**, read the dialog, confirm.
+2. Reload. POST the same body to `…/occurrences/[session 3]/give-up` again, then with `amountPaise: 90000` as B2.
+3. As H2, cancel session 3. Owner-approved: set its `hostCancelledAt` 15 days back and run `settle-cancelled-sessions`.
+4. On a copy of the class, skip step 3: let session 3 be held without B1, then cancel the series as H2.
+5. As a learner who bought after the move, and as B3 (free seat), open the class.
+
+**Expect:**
+
+- Step 1: the row shows "Moved from" with the old time. One `Refund` of ₹1,000 keyed `occ:<session 3>:pay:<B1 payment>`; B1 keeps the seat. **Leave class** still quotes the normal ladder.
+- Step 2: the row reads that ₹1,000 was returned and offers nothing. The repeat answers the same refund. B2's answers 409 `MOVED_SHARE_CHANGED`.
+- Step 3: B1 gets nothing more for session 3; B2 gets one unit.
+- Step 4: B1's total is the ₹1,000 plus ₹1,000 for each session not held. A second ₹1,000 for session 3, or the first taken off the others, is a **BUG** (P1).
+- Step 5: the late buyer sees no old time and no offer. B3 sees the old time and no offer.
+
+**A credit seat:** the button names the session's credit. One `partial-credit:<payment>` item for a person, still one after a repeat and after step 3.
+
+## CL-50d — The host adds and cancels a free extra session
+
+**Docs under test:** `docs/decisions/2026-12-23-free-extra-sessions.md`; `lib/booking/extra-session-doors.ts`.
+
+**Setup:** a published class of eight one-hour sessions with B1 (paid) and B3 (free) seated; H3 an accepted co-host.
+
+**Steps:**
+
+1. As H2, open the class and find **Extra sessions**. Choose **Add an extra session**, look for a time outside H2's hours, a time H3 has not published and the time of session 5. Pick a free time, read the box, add it.
+2. As B1 and B3, open the class. Then as someone with no seat, open `GET …/extra-sessions` by hand.
+3. POST the same time and length again, with and without the `Idempotency-Key`. Then POST `minutes: 90`.
+4. As H2, add a second extra, then try a third. Cancel **Extra 1** and add another.
+5. Fifteen minutes before an extra, join as H2 and B1. After its start, look for its **Cancel**.
+6. As B1, leave the class, then open the extra's room link again. As B2, buy a seat, then look at the section.
+7. As H2, turn on recording for the class, run an extra and press Record. Say no as someone on stage, then yes. When the file is ready, open the class as H2, B3 and B2 (who joined after it ran), and the Library as B3. Switch "late joiners get past recordings" off and on for B2.
+8. As H2, cancel the whole class while an extra is ahead.
+
+**Expect:**
+
+- Step 1: the section reads "0 of 2 used", then "1 of 2 used". The first time is not listed, the second reads "Outside a co-host's hours", the third "Booked". The box says it is free and that every learner is told.
+- B1 and B3 each get one bell with the time, linked to the class. No email, no payment, no refund and no change to the class's sessions or price.
+- Step 2: both see **Extra 1** with its time and no host control. The outsider gets 404.
+- Step 3: both repeats answer the first extra and send nothing. 90 minutes answers 400 `EVENT_TIME_INVALID`.
+- Step 4: the third is greyed ("You've used all 2"). The cancel sends B1 and B3 a bell and an email saying the class itself goes ahead. The new one is **Extra 3**.
+- Step 5: both enter the same room. A started extra has no **Cancel**.
+- Step 6: B1 can't enter. B2 sees the extra.
+- Step 7: Record is refused while the setting is off or someone who can be heard has not said yes. H2 and B3 see **Recording** beside the extra and a card "Extra N" under the class's name in the Library; its page goes back to the class. B2 sees it only while the setting is on. Extra 1 never appears as Session 1 of this or another batch.
+- Step 8: the extra is cancelled with the class, and the class's cancel notice says so. Refunds count the sold sessions only. A strike, a make-up or money for an extra is a **BUG** (P1).
+
+**Probe further:** complete a class, add an extra inside 14 days of its last session, then ban H2 as an admin: the extra is cancelled and B1 is told. Banning H3 instead leaves it.

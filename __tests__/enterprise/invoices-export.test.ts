@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,29 +7,30 @@
  * INVOICE_EXPORTED self-audit before streaming, org scoping.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    organizationInvoice: { findMany: jest.fn() },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
+    organizationInvoice: { findMany: vi.fn() },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
 import { requireOrgAccess } from "../../lib/auth-helpers";
 import { GET } from "../../app/api/organizations/[orgId]/billing-account/invoices/export/route";
 
-const m = jest.mocked(prisma) as unknown as {
-  organizationInvoice: { findMany: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
+const m = vi.mocked(prisma, { deep: true }) as unknown as {
+  organizationInvoice: { findMany: Mock };
+  orgAuditLog: { create: Mock };
 };
-const mockedAccess = requireOrgAccess as jest.Mock;
+const mockedAccess = requireOrgAccess as Mock;
 
 const ROW = {
   id: "inv_1",
@@ -50,7 +51,7 @@ const ROW = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAccess.mockResolvedValue({
     error: null,
     member: { id: "m-owner", role: "OWNER" },
@@ -70,7 +71,8 @@ describe("GET /billing-account/invoices/export", () => {
     expect(res.headers.get("content-type")).toContain("text/csv");
 
     const auditOrder = m.orgAuditLog.create.mock.invocationCallOrder[0];
-    const readOrder = m.organizationInvoice.findMany.mock.invocationCallOrder[0];
+    const readOrder =
+      m.organizationInvoice.findMany.mock.invocationCallOrder[0];
     expect(auditOrder).toBeLessThan(readOrder);
 
     const body = await res.text();

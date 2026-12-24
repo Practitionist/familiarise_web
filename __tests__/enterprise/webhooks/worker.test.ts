@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  *     FAILED with an explicit reason (operator pause wins).
  */
 
+import { describe, expect, it, vi } from "vitest";
 import type { PrismaLike } from "@/lib/prisma";
 import { runDispatchTick } from "@/lib/enterprise/outbound-webhooks/worker";
 
@@ -64,9 +65,9 @@ function makePrismaStub(
   return {
     prisma: {
       webhookOutbox: {
-        findMany: jest.fn().mockResolvedValue([initialRow]),
+        findMany: vi.fn().mockResolvedValue([initialRow]),
         // #812 — the IN_FLIGHT soft lock is now a guarded atomic claim.
-        updateMany: jest.fn().mockImplementation((args) => {
+        updateMany: vi.fn().mockImplementation((args) => {
           if (args.data?.status === "IN_FLIGHT") {
             claims.push(args);
             return Promise.resolve({ count: claimCount });
@@ -74,20 +75,20 @@ function makePrismaStub(
           updates.push(args);
           return Promise.resolve({ count: 1 });
         }),
-        update: jest.fn().mockImplementation((args) => {
+        update: vi.fn().mockImplementation((args) => {
           updates.push(args);
           return Promise.resolve({ id: initialRow.id });
         }),
       },
       webhookEndpoint: {
-        update: jest.fn().mockImplementation((args) => {
+        update: vi.fn().mockImplementation((args) => {
           endpointUpdates.push(args);
           return Promise.resolve({ id: initialRow.endpoint.id });
         }),
         // Wave-3 auto-disable path — CAS on status+failureCount. Default to
         // "nothing flipped" so existing assertions are unaffected; tests that
         // exercise the threshold override this mock.
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
     },
     updates,
@@ -101,7 +102,7 @@ function mockFetch(
 ) {
   // Cast through `unknown` because the global `fetch` signature carries
   // request-input overloads we don't need here.
-  return jest.fn(impl) as unknown as typeof fetch;
+  return vi.fn(impl) as unknown as typeof fetch;
 }
 
 const FROZEN_NOW_MS = new Date("2026-05-15T12:00:00Z").getTime();

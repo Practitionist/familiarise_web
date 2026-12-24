@@ -3,6 +3,7 @@
  * a shrink that committed after the search refuses with AVAILABILITY_CHANGED
  * instead of booking into the removed hours.
  */
+import { expect, it } from "vitest";
 import "./setup";
 
 import { assertSlotsStillPublished } from "@/lib/booking/allocation/coverage";

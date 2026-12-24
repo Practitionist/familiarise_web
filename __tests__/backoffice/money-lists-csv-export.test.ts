@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * a header that says when the row cap cut the file short.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
@@ -16,19 +17,19 @@ import {
 } from "@/lib/backoffice/csv-export";
 import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-const mockRequireSurface = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+const mockRequireSurface = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockRequireSurface(...a),
 }));
 
-const mockPaymentFindMany = jest.fn();
-const mockPaymentCount = jest.fn();
-const mockRefundFindMany = jest.fn();
-const mockRefundCount = jest.fn();
-const mockDisputeFindMany = jest.fn();
-const mockDisputeCount = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentCount = vi.hoisted(() => vi.fn());
+const mockRefundFindMany = vi.hoisted(() => vi.fn());
+const mockRefundCount = vi.hoisted(() => vi.fn());
+const mockDisputeFindMany = vi.hoisted(() => vi.fn());
+const mockDisputeCount = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {

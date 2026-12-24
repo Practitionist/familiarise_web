@@ -3,9 +3,10 @@
  * first read of a mount has no ETag of its own yet, so it must ask the server
  * to revalidate rather than paint a stored body.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AllocationService } from "@/lib/scheduling/allocationService";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const START = new Date("2026-11-22T18:30:00.000Z");
 const END = new Date("2026-11-29T18:30:00.000Z");
 
@@ -29,7 +30,7 @@ beforeEach(() => {
 
 const read = (bypass?: boolean, etag?: string | null) =>
   AllocationService.fetchAvailabilitySlots(
-    "consultant-1",
+    "expert-1",
     START,
     END,
     "Asia/Kolkata",

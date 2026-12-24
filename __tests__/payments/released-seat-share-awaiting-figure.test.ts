@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * and comes off by the bank's figure once, so the learner ends with 7,000.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Event = {
   id: string;
   message: string;
@@ -24,7 +25,7 @@ type Refund = {
   status: string;
   metadata?: unknown;
 };
-const world = {
+const world = vi.hoisted(() => ({
   now: new Date("2026-11-04T10:00:00Z"),
   events: [] as Event[],
   holds: [] as { sourceRef: string; releasedAt: Date | null }[],
@@ -37,9 +38,9 @@ const world = {
     status: "LOST",
     deductedAmountPaise: null as number | null,
   },
-};
+}));
 
-jest.mock("@/lib/enterprise/system-events", () => ({
+vi.mock("@/lib/enterprise/system-events", () => ({
   recordSystemEvent: async (e: {
     message: string;
     context: unknown;
@@ -67,24 +68,25 @@ jest.mock("@/lib/enterprise/system-events", () => ({
       });
     }
   },
-  recordSystemError: jest.fn(async () => undefined),
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+  recordSystemError: vi.fn(async () => undefined),
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/payments/payouts/earnings-holds", () => ({
-  ...jest.requireActual("@/lib/payments/payouts/earnings-holds"),
-  placeEarningsHolds: async (
+vi.mock("@/lib/payments/payouts/earnings-holds", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/lib/payments/payouts/earnings-holds")
+  >("@/lib/payments/payouts/earnings-holds")),
+  placeHoldPerEarning: async (
     _tx: unknown,
     _side: string,
-    ids: string[],
-    hold: { sourceRef: string },
+    holds: ReadonlyMap<string, { sourceRef: string }>,
   ) => {
-    const standing = world.holds.some(
-      (h) => h.sourceRef === hold.sourceRef && h.releasedAt === null,
-    );
-    if (ids.length > 0 && !standing) {
-      world.holds.push({ sourceRef: hold.sourceRef, releasedAt: null });
+    for (const { sourceRef } of holds.values()) {
+      const standing = world.holds.some(
+        (h) => h.sourceRef === sourceRef && h.releasedAt === null,
+      );
+      if (!standing) world.holds.push({ sourceRef, releasedAt: null });
     }
-    return ids;
+    return [...holds.keys()];
   },
   releaseEarningsHolds: async (
     _tx: unknown,
@@ -105,52 +107,55 @@ jest.mock("@/lib/payments/payouts/earnings-holds", () => ({
     return { released: ids, restored: new Map() };
   },
 }));
-jest.mock("@/lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("@/lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("@/lib/payments/operations/refund", () => ({
-  findDedupedRefund: jest.fn(async () => null),
+vi.mock("@/lib/payments/operations/refund", () => ({
+  findDedupedRefund: vi.fn(async () => null),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
-jest.mock("@/lib/payments/operations/event-refunds", () => ({
-  releasedSeatOwedTx: jest.fn(async () => null),
+vi.mock("@/lib/payments/operations/event-refunds", () => ({
+  releasedSeatOwedTx: vi.fn(async () => null),
 }));
-jest.mock("@/lib/booking/transitions", () => ({
-  ...jest.requireActual("@/lib/booking/transitions"),
-  transitionOccurrenceCompletion: jest.fn(),
-  transitionRescheduleRequest: jest.fn(),
+vi.mock("@/lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/booking/transitions")>(
+    "@/lib/booking/transitions",
+  )),
+  transitionOccurrenceCompletion: vi.fn(),
+  transitionRescheduleRequest: vi.fn(),
 }));
-jest.mock("@/lib/booking/reschedule-restore", () => ({
-  settleParentAfterReschedule: jest.fn(),
+vi.mock("@/lib/booking/reschedule-restore", () => ({
+  settleParentAfterReschedule: vi.fn(),
 }));
-jest.mock("@/lib/booking/backup-interest", () => ({
-  stageNoticesForFreedWindows: jest.fn(),
-  flushBackupInterestNotices: jest.fn(),
+vi.mock("@/lib/booking/backup-interest", () => ({
+  stageNoticesForFreedWindows: vi.fn(),
+  flushBackupInterestNotices: vi.fn(),
 }));
-jest.mock("@/lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
-jest.mock("@/lib/booking/participants", () => ({
-  releaseParticipant: jest.fn(async () => 0),
+vi.mock("@/lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
+vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
+  releaseParticipant: vi.fn(async () => 0),
 }));
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(),
 }));
-jest.mock("@/lib/stream/access-revocation", () => ({
-  persistSeatRevocationInTx: jest.fn(),
+vi.mock("@/lib/stream/access-revocation", () => ({
+  persistSeatRevocationInTx: vi.fn(),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("@/lib/novu/humanize", () => ({
+vi.mock("@/lib/novu/humanize", () => ({
   DEFAULT_NOTIFICATION_TIMEZONE: "Asia/Kolkata",
   formatNotificationDateTime: (at: Date) => at.toISOString(),
   resolveRecipientTimezones: async () => new Map(),
 }));
-jest.mock("@/lib/novu/resolve-href", () => ({
+vi.mock("@/lib/novu/resolve-href", () => ({
   notificationHref: () => "/appointments",
   appointmentItemHref: (id: string) => `/appointments/${id}`,
 }));
-jest.mock("@/lib/email/senders/booking", () => ({}));
+vi.mock("@/lib/email/senders/booking", () => ({}));
 
 type EventQuery = {
   where: {
@@ -224,7 +229,7 @@ function paymentRow(args: PaymentSelect = {}) {
 }
 
 /** One store behind the global client and the transaction client. */
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   systemEvent: {
     findMany: async (args: EventQuery) => queryEvents(args),
     findFirst: async (args: EventQuery) => queryEvents(args)[0] ?? null,
@@ -271,10 +276,12 @@ const mockDb = {
   // The session-number check reads the session a key names; none is stored here.
   appointmentOccurrence: { findUnique: async () => null },
   $queryRaw: async () => [],
-  expertEarnings: { findMany: async () => [{ id: "ce-1" }] },
+  expertEarnings: {
+    findMany: async () => [{ id: "ce-1", paymentId: "pay-1" }],
+  },
   organizationEarnings: { findMany: async () => [] },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
@@ -296,7 +303,9 @@ import { returnsUndeliveredSessionsOf } from "@/lib/booking/class-series";
 import { applyDisputeVerdictToBooking } from "@/lib/booking/dispute-freeze";
 
 const tx = mockDb as unknown as Tx;
-const at = (hhmm: string) => new Date(`2026-11-04T${hhmm}:00Z`);
+const at = vi.hoisted(
+  () => (hhmm: string) => new Date(`2026-11-04T${hhmm}:00Z`),
+);
 
 const TAKEN = 300_000;
 const INCIDENT_KEY = "incident:inc-1:occ-1:u-seat";
@@ -320,11 +329,16 @@ async function seatRemovedDuringTheWait() {
     reason: "the session was voided",
   });
   world.now = at("10:02");
-  await settleTopUpsIntoSeatSharesTx(
-    tx,
-    [{ paymentId: "pay-1", cause: "moderation" }],
-    (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-  );
+  await settleTopUpsIntoSeatSharesTx(tx, [
+    {
+      paymentId: "pay-1",
+      cause: "moderation",
+      includes: (held) =>
+        held.map((t) =>
+          returnsUndeliveredSessionsOf(t.doorKey, "pay-1") ? t.unpaidPaise : 0,
+        ),
+    },
+  ]);
   await stampOwedOrHeld(tx, {
     paymentId: "pay-1",
     amountPaise: 600_000,

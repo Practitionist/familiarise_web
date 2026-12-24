@@ -8,7 +8,7 @@ import type { OrgRole } from "@prisma/client";
  * could not express the operations/finance track split: BILLING_ADMIN (70)
  * outranks MANAGER yet must see less, and MAINTAINER (80) outranks
  * BILLING_ADMIN yet holds no money write. #1851 moved every org gate onto
- * the matrix; a jest pin refuses a rank check under app/api/organizations.
+ * the matrix; a unit pin refuses a rank check under app/api/organizations.
  *
  * What still reads the numbers: picking the "most operator-like" org to land
  * on (`lib/labels/org-labels.ts`). That is an ordering question, not a

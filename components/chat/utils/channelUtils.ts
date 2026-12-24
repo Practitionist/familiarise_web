@@ -277,7 +277,7 @@ export function filterChannelsByTerm(
 /**
  * The `?orgScope=` selection as a Stream channel filter. Stream channels
  * created by the enterprise wiring carry a `custom.organization_id`, and
- * without this a consultant in Acme + Zeta sees every chat cross-tenanted in
+ * without this an expert in Acme + Zeta sees every chat cross-tenanted in
  * one inbox (#674). Lives here rather than inline in ChatSidebar so the
  * initial fetch and the load-more page share one definition and can never
  * disagree about which tenant is on screen.
@@ -312,6 +312,16 @@ export function eventChannelSubtitle({
     hostName ? `${hostName} (host) + ${people}` : people,
     `Everyone in this ${eventType} can read this`,
   ].join(" · ");
+}
+
+export const DELETED_MESSAGE_TEXT = "This message was deleted";
+
+/** A soft-deleted message keeps its text in channel state, so no preview may print it. */
+export function isDeletedMessage(message: {
+  type?: string;
+  deleted_at?: Date | string | null;
+}): boolean {
+  return message.type === "deleted" || Boolean(message.deleted_at);
 }
 
 /** The latest message a channel row previews; retired booking cards never count. */

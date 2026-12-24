@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,22 +8,23 @@
  * where an operator used to type an id.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockEarnings = jest.fn();
-const mockEarningCount = jest.fn();
-const mockProfile = jest.fn();
-const mockOrgPayouts = jest.fn();
-const mockOrgPayoutCount = jest.fn();
-const mockOrganization = jest.fn();
+const mockEarnings = vi.hoisted(() => vi.fn());
+const mockEarningCount = vi.hoisted(() => vi.fn());
+const mockProfile = vi.hoisted(() => vi.fn());
+const mockOrgPayouts = vi.hoisted(() => vi.fn());
+const mockOrgPayoutCount = vi.hoisted(() => vi.fn());
+const mockOrganization = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertEarnings: {
@@ -58,7 +59,7 @@ const earnings = async (query: string) => {
 const earningsWhere = () => mockEarnings.mock.calls.at(-1)?.[0].where;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockEarnings.mockResolvedValue([]);
   mockEarningCount.mockResolvedValue(0);
   mockProfile.mockResolvedValue({

@@ -8,6 +8,7 @@ import {
   AllocationConflictError,
   AllocationValidationError,
   PickedTimesBookedError,
+  SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
 import type { ConflictDetail } from "@/utils/scheduling-engine/types";
 
@@ -26,7 +27,7 @@ const COPY_BY_TAG: Record<string, string> = {
     "One of these times has passed or starts too soon to confirm. Pick a later time.",
   TOO_FAR: SLOT_TOO_FAR_MESSAGE,
   OUTSIDE_PLAN_WEEK:
-    "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar.",
+    "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar.",
   PLAN_WEEK_FULL:
     "That's more sessions than this plan week has room for. Remove a time, or place it next week.",
   PLAN_TOTAL_REACHED:
@@ -58,6 +59,11 @@ function reportedTag(findings: readonly string[]): string | null {
   );
 }
 
+/** Whether a co-host's published hours are what the refusal is reported under. */
+export function isCohostHoursRefusal(findings: readonly string[]): boolean {
+  return reportedTag(findings) === "COLLABORATOR_SCHEDULE";
+}
+
 /** Plain copy for a list of validator findings. */
 export function refusalCopyFor(findings: readonly string[]): string {
   const tag = reportedTag(findings);
@@ -87,6 +93,18 @@ export function validationRefusal(
   return booked.length > 0
     ? new PickedTimesBookedError(message, booked, { findings })
     : new AllocationValidationError(message, "VALIDATION_ERROR", { findings });
+}
+
+/** The search's shortage for an event with a co-host: the same counts, saying whose time was searched. */
+export function sharedTimeShortage(
+  shortage: SlotShortageError,
+): SlotShortageError {
+  const { placeableSessions, requiredSessions } = shortage;
+  return new SlotShortageError(
+    `Only ${placeableSessions} of ${requiredSessions} sessions fit in the time the host and every co-host have open and free. Open up more shared time, or pick other times yourself.`,
+    placeableSessions,
+    requiredSessions,
+  );
 }
 
 /** A time taken between the validation and the write, as a typed 409. */

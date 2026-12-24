@@ -5,7 +5,7 @@
  * four offering types.
  *
  * There is one of these, not four. The bespoke sections each type needs — the
- * FAQ editor, the class curriculum, the subscription roadmap — arrive as slots,
+ * FAQ editor, the class curriculum, the mentorship roadmap — arrive as slots,
  * so adding a type means a manifest and an adapter, never another dialog.
  */
 
@@ -31,18 +31,17 @@ import {
 } from "@/lib/offerings/stats";
 import {
   OFFERING_ADAPTERS,
-  classStartEdited,
   duplicateFormValues,
   type OfferingSaveContext,
 } from "./adapters";
-import { OFFERING_MANIFESTS, TRIAL_FIELD_NAMES } from "./manifests";
+import { OFFERING_MANIFESTS, withFirstSession } from "./manifests";
 import { OfferingMaterials } from "./OfferingMaterials";
 import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
 import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
-import type { OfferingManifest, OfferingType } from "./manifest";
+import type { OfferingType } from "./manifest";
 import {
   applySponsorPricingHintToManifest,
   resolveSponsorPricingHint,
@@ -51,6 +50,8 @@ import { useSession } from "@/lib/auth-client";
 import { activeClientsNotice } from "@/lib/booking/entitlement";
 import { activeClientsOf, withPricingNotice } from "./sold-terms-notice";
 import { sellHomeHref } from "@/lib/dashboard/sell-pages";
+import { nextStepAfterSave } from "./next-step";
+import { OpenHoursNote } from "./OpenHoursNote";
 import type { AvailabilityEvent } from "@/lib/scheduling/use-availability-window";
 import { SessionHostProvider } from "./session-time-field";
 import {
@@ -63,7 +64,7 @@ import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 
 interface OfferingEditorContainerProps {
   type: OfferingType;
-  consultantId: string;
+  expertId: string;
   /** The planner event being edited, or undefined when creating. */
   initialEvent?: unknown;
   /** #1527 Duplicate — a loaded offering to copy into a new, unsaved one. */
@@ -72,20 +73,13 @@ interface OfferingEditorContainerProps {
   extraSlots?: Record<string, React.ReactNode>;
   /** Where to go once saved. Defaults to the Sell page listing this type. */
   returnHref?: string;
-  /**
-   * Overrides the adapter's save. The org catalog posts to its own endpoint
-   * (which also stamps the organization and writes an audit log), so it supplies
-   * its own writer rather than the whole editor being duplicated for org use.
-   */
-  onSave?: (
-    values: Record<string, unknown>,
-    opts: { publish: boolean },
-  ) => Promise<void>;
+  /** The organisation that will own the new webinar or class; absent for the expert's own. */
+  organizationId?: string;
 }
 
 /**
  * #1527 Q4 — the badge reads the real status: the plan's own column for 1:1
- * and subscription, the loaded instance's for webinar and class.
+ * and mentorship, the loaded instance's for webinar and class.
  */
 function editorStatus(
   plan: Record<string, unknown> | undefined,
@@ -99,33 +93,29 @@ function editorStatus(
   return planId ? "PUBLISHED" : null;
 }
 
-/** The org catalog's writer does not persist a trial; don't offer one there. */
-function withoutTrial(manifest: OfferingManifest): OfferingManifest {
-  return {
-    ...manifest,
-    sections: manifest.sections.filter((section) =>
-      section.fields.every((f) => !TRIAL_FIELD_NAMES.includes(f.name)),
-    ),
-  };
-}
-
 /** #1527 Q4 — say only what the save actually did for this type. */
 function savedToast({
   publish,
-  hasRealDraft,
   wasPublished,
+  needsTimes,
 }: {
   publish: boolean;
-  hasRealDraft: boolean;
   wasPublished: boolean;
+  needsTimes: boolean;
 }): { title: string; description?: string } {
+  if (publish && needsTimes) {
+    return {
+      title: "Class published",
+      description:
+        "Learners see it with dates to be announced. They can enrol once every session has a time.",
+    };
+  }
   if (publish) {
     return {
       title: "Offering published",
       description: "It's now visible to buyers.",
     };
   }
-  if (!hasRealDraft) return { title: "Offering saved" };
   if (wasPublished) {
     return {
       title: "Offering unpublished",
@@ -141,17 +131,20 @@ function savedToast({
 
 export function OfferingEditorContainer({
   type,
-  consultantId,
+  expertId,
   initialEvent,
   duplicateOf,
   extraSlots,
   returnHref,
-  onSave,
+  organizationId,
 }: Readonly<OfferingEditorContainerProps>) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const adapter = OFFERING_ADAPTERS[type];
-  const manifest = OFFERING_MANIFESTS[type];
+  const asksFirstSession = type === "class" && organizationId !== undefined;
+  const manifest = asksFirstSession
+    ? withFirstSession(OFFERING_MANIFESTS.class)
+    : OFFERING_MANIFESTS[type];
   // Per-action, so only the pressed button spins.
   const [savingAction, setSavingAction] = React.useState<
     "draft" | "publish" | null
@@ -190,15 +183,12 @@ export function OfferingEditorContainer({
       ? applySponsorPricingHintToManifest(manifest, sponsorPricingHint)
       : manifest;
   const soldTermsNotice =
-    type === "subscription"
+    type === "mentorship"
       ? activeClientsNotice(activeClientsOf(initialEvent))
       : null;
-  const noticedManifest = soldTermsNotice
+  const effectiveManifest = soldTermsNotice
     ? withPricingNotice(hintedManifest, soldTermsNotice)
     : hintedManifest;
-  const effectiveManifest = onSave
-    ? withoutTrial(noticedManifest)
-    : noticedManifest;
 
   const form = useForm({
     resolver: zodResolver(adapter.schema),
@@ -240,18 +230,16 @@ export function OfferingEditorContainer({
     }
   }, [adapter.defaults, copySource, copySourceId, existingPlan, form, planId]);
   const status = persistedStatus ?? editorStatus(existingPlan, planId, saveCtx);
-  // The org catalog's writer keeps its own reading of webinar/class status.
-  const hasRealDraft = !isEvent || !onSave;
-  // Publishing a webinar/class is one-way (EVENT_PUBLISHABLE_FROM).
-  const canSaveDraft = !(isEvent && !onSave && status === "PUBLISHED");
+  // Publishing a webinar/class is one-way (EVENT_PUBLISHABLE_FROM), and no
+  // organisation page opens a saved draft again, so neither offers one.
+  const canSaveDraft = !organizationId && !(isEvent && status === "PUBLISHED");
 
   // #1527 §7.2 — unpublishing a plan people booked asks first. Existing
   // bookings stay; only new sales stop.
-  const unpublishCanStrand =
-    !onSave && !isEvent && status === "PUBLISHED" && !!planId;
-  const tracksWaiting = isEvent && !onSave && !!planId;
+  const unpublishCanStrand = !isEvent && status === "PUBLISHED" && !!planId;
+  const tracksWaiting = isEvent && !!planId;
   const stats = useQuery({
-    queryKey: offeringStatsQueryKey(consultantId),
+    queryKey: offeringStatsQueryKey(expertId),
     queryFn: fetchOfferingStats,
     enabled: unpublishCanStrand || tracksWaiting,
     staleTime: 60_000,
@@ -303,7 +291,7 @@ export function OfferingEditorContainer({
     if (!watchedScheduledAt) {
       publishBlockedReason = "Add a session time before publishing.";
     }
-  } else if (type === "class") {
+  } else if (asksFirstSession) {
     publishOnlyFields = ["schedulingStartDate"];
     if (!watchedStartDate) {
       publishBlockedReason = "Add the first session before publishing.";
@@ -348,28 +336,29 @@ export function OfferingEditorContainer({
         status: publish ? "SCHEDULED" : "DRAFT",
       };
 
-      let saved: unknown;
-      if (onSave) {
-        await onSave(payload, { publish });
-      } else {
-        saved = await adapter.save(payload, consultantId, {
-          ...saveCtx,
-          capacityEdited:
-            existingPlan?.maxParticipants === undefined ||
-            Number(values.maxParticipants) !==
-              Number(existingPlan.maxParticipants),
-          startEdited: classStartEdited(values, existingPlan),
-        });
-      }
+      const saved = await adapter.save(payload, expertId, {
+        ...saveCtx,
+        capacityEdited:
+          existingPlan?.maxParticipants === undefined ||
+          Number(values.maxParticipants) !==
+            Number(existingPlan.maxParticipants),
+        organizationId,
+      });
       setPersistedStatus(publish ? "PUBLISHED" : "DRAFT");
       // Re-read before the image commit so a failed image still shows the saved status.
-      void invalidateOfferingQueries(queryClient, consultantId);
+      void invalidateOfferingQueries(queryClient, expertId);
       if (!(await commitStagedImage())) return;
 
+      const timesHref = nextStepAfterSave({
+        type,
+        expertId,
+        saved,
+        organizationId,
+      });
       const savedNotice = savedToast({
         publish,
-        hasRealDraft,
         wasPublished: wasPublishedBeforeSave,
+        needsTimes: timesHref !== null,
       });
       const hoursWarnings = feasibilityWarningsOf(saved);
       toast({
@@ -380,7 +369,7 @@ export function OfferingEditorContainer({
             .join(" ") || undefined,
       });
 
-      router.push(returnHref ?? sellHomeHref(consultantId, type));
+      router.push(timesHref ?? returnHref ?? sellHomeHref(expertId, type));
       router.refresh();
     } catch (error) {
       // A 4xx is the server's answer, not a fault.
@@ -411,7 +400,20 @@ export function OfferingEditorContainer({
     <WaitingCountProvider
       value={{ plan: planWaiting, instance: instanceWaiting }}
     >
-      <SessionHostProvider expertProfileId={consultantId} event={ownEvent}>
+      <SessionHostProvider
+        expertProfileId={expertId}
+        event={ownEvent}
+        movesAt={
+          saveCtx.soldAppointmentId
+            ? `/dashboard/expert/${expertId}/appointments/${saveCtx.soldAppointmentId}`
+            : undefined
+        }
+        // Only the expert may go outside their own hours, as the server decides.
+        ownHoursOnly={
+          organizationId !== undefined &&
+          session?.user?.expertProfileId !== expertId
+        }
+      >
         {publishRefusal && (
           <Alert variant="destructive" className="mb-4">
             <AlertTitle>
@@ -450,17 +452,22 @@ export function OfferingEditorContainer({
           }
           status={status}
           draftLabel={
-            hasRealDraft && status === "PUBLISHED"
-              ? "Unpublish (save as draft)"
-              : undefined
+            status === "PUBLISHED" ? "Unpublish (save as draft)" : undefined
           }
           canSaveDraft={canSaveDraft}
-          previewHref={
-            planId && !onSave ? publicOfferingHref(type, planId) : undefined
-          }
+          previewHref={planId ? publicOfferingHref(type, planId) : undefined}
           savingAction={savingAction}
           publishBlockedReason={publishBlockedReason}
           publishOnlyFields={publishOnlyFields}
+          sectionNotes={
+            // An organisation's author is not the expert whose hours these are.
+            !organizationId &&
+            (type === "consultation" || type === "mentorship")
+              ? {
+                  pricing: <OpenHoursNote type={type} expertId={expertId} />,
+                }
+              : undefined
+          }
           slots={{
             // Shared by all four, so it is wired here rather than four times.
             faq: <FaqEditor control={form.control} name="faqs" />,

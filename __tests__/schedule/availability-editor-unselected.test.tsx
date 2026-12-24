@@ -3,6 +3,7 @@
  * editor: only the selected type is saved, and hours typed under the other
  * are kept while the expert edits and discarded once the hours are saved.
  */
+import { describe, expect, it } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 

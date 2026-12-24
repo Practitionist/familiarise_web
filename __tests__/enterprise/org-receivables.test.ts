@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,19 +19,20 @@
  * no bigint and no Date left in it.
  */
 
-const mockLedgerAccountFindUnique = jest.fn();
-const mockLedgerEntryGroupBy = jest.fn();
-const mockLedgerEntryCount = jest.fn();
-const mockLedgerEntryFindMany = jest.fn();
-const mockPaymentFindMany = jest.fn();
-const mockInvoiceFindMany = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockLedgerAccountFindUnique = vi.hoisted(() => vi.fn());
+const mockLedgerEntryGroupBy = vi.hoisted(() => vi.fn());
+const mockLedgerEntryCount = vi.hoisted(() => vi.fn());
+const mockLedgerEntryFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockInvoiceFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // Array-form $transaction: the read model takes its three account reads
     // from one snapshot; the mock just runs the already-built promises.
-    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
     ledgerAccount: {
       findUnique: (...a: unknown[]) => mockLedgerAccountFindUnique(...a),
     },
@@ -77,7 +78,7 @@ function entry(over: Partial<Record<string, unknown>> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLedgerAccountFindUnique.mockResolvedValue({ id: ACCOUNT_ID });
   mockLedgerEntryGroupBy.mockResolvedValue([]);
   mockLedgerEntryCount.mockResolvedValue(0);

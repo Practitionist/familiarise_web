@@ -3,20 +3,21 @@
  * and only promises what the server does.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { PendingPaymentsWidget } from "@/app/dashboard/consultee/[consulteeId]/(features)/home/PendingPaymentsWidget";
+import { PendingPaymentsWidget } from "@/app/dashboard/learner/[learnerId]/(features)/home/PendingPaymentsWidget";
 import { ReferralsPage } from "@/components/dashboard/shared/ReferralsPage";
-import { UnpaidRequestedBookingControls } from "@/app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/DetailPageClient";
+import { UnpaidRequestedBookingControls } from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 
 function withClient(node: React.ReactNode) {
   const client = new QueryClient({
@@ -45,7 +46,7 @@ describe("Billing: Needs you rows", () => {
     id: "pay-1",
     type: "consultation",
     title: "Career chat",
-    consultantName: "Asha Rao",
+    expertName: "Asha Rao",
     amountPaise: 279_050,
     currency: "INR",
     paymentUrl: "",
@@ -65,7 +66,7 @@ describe("Billing: Needs you rows", () => {
     });
     return render(
       <QueryClientProvider client={client}>
-        <PendingPaymentsWidget consulteeId="c-1" />
+        <PendingPaymentsWidget learnerId="c-1" />
       </QueryClientProvider>,
     );
   };
@@ -91,7 +92,7 @@ describe("Billing: Needs you rows", () => {
 
   /** The route as the dialog re-reads it when it opens. */
   const serveRows = (pendingPayments: unknown[]) => {
-    const fetchMock = jest.fn().mockResolvedValue({
+    const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ pendingPayments, lapsedPayLinks: [] }),
     });

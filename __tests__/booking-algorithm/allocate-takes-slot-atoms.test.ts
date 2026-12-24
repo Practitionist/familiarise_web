@@ -2,84 +2,102 @@
  * The allocator takes the slot atoms of every time it places, after its search
  * and never waiting: a held time is excluded and searched around (at most
  * twice, inside one shared search budget), then the answer is a retryable
- * ALLOCATION_RACE. The consultee lock is held only from the batch to the
+ * ALLOCATION_RACE. The learner lock is held only from the batch to the
  * write, never across a search, and the batch is released after the write.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
 
 // The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/allocation/coverage", () => ({
+  assertSlotsStillPublished: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    appointment: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({})),
+    expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
+    collaborator: { findMany: vi.fn().mockResolvedValue([]) },
+    appointment: { findMany: vi.fn().mockResolvedValue([]) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn({})),
   },
   ALLOCATION_TX_MAX_WAIT_MS: 8000,
   ALLOCATION_TX_TIMEOUT_MS: 30000,
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  lockAutoAllocate: jest.fn().mockResolvedValue({ key: "auto" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest.fn().mockResolvedValue({ key: "consultee" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn(),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  byCodeUnit: undefined,
+  slotBatchKeys: undefined,
+  lockAutoAllocate: vi.fn().mockResolvedValue({ key: "auto" }),
+  unlockAutoAllocate: vi.fn().mockResolvedValue(undefined),
+  lockLearnerBooking: vi.fn().mockResolvedValue({ key: "learner" }),
+  unlockLearnerBooking: vi.fn().mockResolvedValue(undefined),
+  tryLockSlotBatch: vi.fn(),
+  extendSlotInterval: vi.fn().mockResolvedValue(true),
+  unlockSlotInterval: vi.fn().mockResolvedValue(undefined),
   // `slot-booking:<cp>:<atomISO>`, the key shape a refused batch reports.
   parseSlotKey: (key: string) => {
-    const [, consultantProfileId, ...iso] = key.split(":");
+    const [, expertProfileId, ...iso] = key.split(":");
     const startsAt = new Date(iso.join(":"));
-    return { expertProfileId: consultantProfileId, startsAt, endsAt: startsAt };
+    return { expertProfileId, startsAt, endsAt: startsAt };
   },
 }));
 
-jest.mock("../../lib/booking/allocation/identity", () => ({
-  getConsultantProfileId: jest.fn().mockResolvedValue("cp-host"),
-  getConsulteeUserId: jest.fn().mockResolvedValue("u-buyer"),
-  getEventRelationField: () => "consultation",
+vi.mock("../../lib/booking/allocation/identity", () => ({
+  getExpertProfileId: vi.fn().mockResolvedValue("cp-host"),
+  getLearnerUserId: vi.fn().mockResolvedValue("u-buyer"),
 }));
-jest.mock("../../lib/booking/allocation/event-data", () => ({
-  fetchEventData: jest.fn().mockResolvedValue({
-    consultant: { userId: "u-host", scheduleType: "WEEKLY" },
+vi.mock("../../lib/booking/allocation/event-data", () => ({
+  fetchEventData: vi.fn().mockResolvedValue({
+    expert: { userId: "u-host", scheduleType: "WEEKLY" },
     config: { durationInHours: 1 },
-    consulteeUserId: "u-buyer",
+    learnerUserId: "u-buyer",
     organizationId: null,
     planId: "plan-1",
   }),
-  updateEventStatus: jest.fn().mockResolvedValue("approved"),
-  holdUntilPaid: jest.fn().mockResolvedValue(undefined),
+  updateEventStatus: vi.fn().mockResolvedValue("approved"),
+  holdUntilPaid: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/booking/allocation/search/find-available-slots", () => ({
-  findAvailableSlots: jest.fn(),
+vi.mock("../../lib/booking/allocation/search/find-available-slots", () => ({
+  findAvailableSlots: vi.fn(),
 }));
-jest.mock("../../lib/booking/allocation/idempotency", () => ({
-  findIdempotentAllocation: jest.fn().mockResolvedValue(null),
+vi.mock("../../lib/booking/allocation/idempotency", () => ({
+  findIdempotentAllocation: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("../../lib/booking/allocation/preference", () => ({
-  findAllocationPreference: jest.fn().mockResolvedValue(undefined),
-  resolveConsumedPreferenceRequests: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/booking/allocation/preference", () => ({
+  findAllocationPreference: vi.fn().mockResolvedValue(undefined),
+  resolveConsumedPreferenceRequests: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/booking/allocation/guards", () => ({
-  ...jest.requireActual("../../lib/booking/allocation/guards"),
-  guardAllocationInTx: jest.fn().mockResolvedValue(null),
-  assertExpectedTentativeSlotCountInTx: jest.fn().mockResolvedValue(undefined),
-  assertNoConfirmedSlots: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/booking/allocation/guards", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/allocation/guards")
+  >("../../lib/booking/allocation/guards")),
+  guardAllocationInTx: vi.fn().mockResolvedValue(null),
+  assertExpectedTentativeSlotCountInTx: vi.fn().mockResolvedValue(undefined),
+  assertNoConfirmedSlots: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/booking/allocation/collaborators", () => ({
-  assertCollaboratorsFree: jest.fn().mockResolvedValue(undefined),
-  lockPlanForAllocation: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/booking/allocation/collaborators", () => ({
+  assertCollaboratorsFree: vi.fn().mockResolvedValue(undefined),
+  lockPlanForAllocation: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/booking/allocation/commit/release-tentative", () => ({
-  deleteExistingAppointments: jest.fn().mockResolvedValue({
+vi.mock("../../lib/booking/allocation/commit/release-tentative", () => ({
+  deleteExistingAppointments: vi.fn().mockResolvedValue({
     enrolledUserIds: [],
     deletedAppointmentIds: [],
     freedOrdinals: [],
@@ -87,32 +105,35 @@ jest.mock("../../lib/booking/allocation/commit/release-tentative", () => ({
     reusableAppointmentId: undefined,
   }),
 }));
-jest.mock("../../lib/booking/allocation/commit/create-appointments", () => ({
-  createAppointments: jest
+vi.mock("../../lib/booking/allocation/commit/create-appointments", () => ({
+  createAppointments: vi
     .fn()
     .mockResolvedValue({ appointments: [], overageNotice: null }),
 }));
-jest.mock("../../lib/booking/allocation/notify", () => ({
-  stageAllocationNotices: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/booking/allocation/notify", () => ({
+  stageAllocationNotices: vi.fn().mockResolvedValue([]),
+  stageDatesSet: async () => undefined,
 }));
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: async () => ({ isValid: true, errors: [], warnings: [] }),
-    revalidateConflicts: async () => ({
-      isValid: true,
-      errors: [],
-      warnings: [],
-    }),
-  })),
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: vi.fn().mockImplementation(function () {
+    return {
+      validate: async () => ({ isValid: true, errors: [], warnings: [] }),
+      revalidateConflicts: async () => ({
+        isValid: true,
+        errors: [],
+        warnings: [],
+      }),
+    };
+  }),
 }));
 
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import {
   lockAutoAllocate,
-  lockConsulteeBooking,
+  lockLearnerBooking,
   tryLockSlotBatch,
   unlockAutoAllocate,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
 } from "@/utils/appointmentlock";
 import prisma from "@/lib/prisma";
@@ -124,8 +145,8 @@ import {
 import { ALLOCATION_GRANT_TTL_MS } from "@/lib/booking/allocation/budget";
 import { findAvailableSlots } from "@/lib/booking/allocation/search/find-available-slots";
 
-const tryLock = tryLockSlotBatch as jest.Mock;
-const search = findAvailableSlots as jest.Mock;
+const tryLock = tryLockSlotBatch as Mock;
+const search = findAvailableSlots as Mock;
 const T1 = new Date("2031-03-03T10:00:00.000Z");
 const T2 = new Date("2031-03-03T14:00:00.000Z");
 const halfHour = (d: Date) => new Date(d.getTime() + 30 * 60_000);
@@ -135,7 +156,7 @@ const heldAt = (d: Date) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tryLock.mockReset();
   search
     .mockReset()
@@ -144,7 +165,7 @@ beforeEach(() => {
     .mockResolvedValue([T2, halfHour(T2)]);
 });
 
-it("takes the atoms of the chosen times after the search and the consultee lock", async () => {
+it("takes the atoms of the chosen times after the search and the learner lock", async () => {
   tryLock.mockResolvedValueOnce({ ok: true, grant: [{ key: "k" }] });
 
   const result = await autoAllocate("consultation", "cons-1");
@@ -159,10 +180,9 @@ it("takes the atoms of the chosen times after the search and the consultee lock"
     }),
   ]);
   const searchedAt = search.mock.invocationCallOrder[0];
-  const consulteeAt = (lockConsulteeBooking as jest.Mock).mock
-    .invocationCallOrder[0];
-  expect(consulteeAt).toBeGreaterThan(searchedAt);
-  expect(tryLock.mock.invocationCallOrder[0]).toBeGreaterThan(consulteeAt);
+  const learnerAt = (lockLearnerBooking as Mock).mock.invocationCallOrder[0];
+  expect(learnerAt).toBeGreaterThan(searchedAt);
+  expect(tryLock.mock.invocationCallOrder[0]).toBeGreaterThan(learnerAt);
   expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
 });
 
@@ -195,18 +215,17 @@ it("answers a retryable ALLOCATION_RACE after two re-searches, never a partial",
   expect(unlockSlotInterval).not.toHaveBeenCalled();
 });
 
-it("gives the consultee lock back before it re-searches", async () => {
+it("gives the learner lock back before it re-searches", async () => {
   tryLock
     .mockResolvedValueOnce(heldAt(T1))
     .mockResolvedValueOnce({ ok: true, grant: [{ key: "k2" }] });
 
   await autoAllocate("consultation", "cons-1");
 
-  const released = (unlockConsulteeBooking as jest.Mock).mock
-    .invocationCallOrder[0];
+  const released = (unlockLearnerBooking as Mock).mock.invocationCallOrder[0];
   expect(released).toBeLessThan(search.mock.invocationCallOrder[1]);
-  expect(lockConsulteeBooking).toHaveBeenCalledTimes(2);
-  expect(unlockConsulteeBooking).toHaveBeenCalledTimes(2);
+  expect(lockLearnerBooking).toHaveBeenCalledTimes(2);
+  expect(unlockLearnerBooking).toHaveBeenCalledTimes(2);
 });
 
 it("shares one search budget across the first search and every re-search", async () => {
@@ -223,7 +242,7 @@ it("shares one search budget across the first search and every re-search", async
 
 it("answers ALLOCATION_RACE without re-searching once the shared budget is spent", async () => {
   let clock = 1_000_000;
-  const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+  const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
   search.mockReset().mockImplementationOnce(async () => {
     clock += 11_000;
     return [T1, halfHour(T1)];
@@ -243,8 +262,8 @@ it("answers ALLOCATION_RACE without re-searching once the shared budget is spent
 describe("under the request budget", () => {
   const T0 = 1_000_000;
   const clock = { now: T0 };
-  let now: jest.SpyInstance;
-  const transaction = prisma.$transaction as jest.Mock;
+  let now: MockInstance;
+  const transaction = prisma.$transaction as Mock;
   /** Auto mode for a request that started at T0, with the clock wherever the case put it. */
   const allocateUnderBudget = () =>
     autoAllocate(
@@ -267,7 +286,7 @@ describe("under the request budget", () => {
 
   beforeEach(() => {
     clock.now = T0;
-    now = jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+    now = vi.spyOn(Date, "now").mockImplementation(() => clock.now);
     tryLock.mockResolvedValue({ ok: true, grant: [{ key: "k" }] });
   });
   afterEach(() => now.mockRestore());
@@ -282,7 +301,7 @@ describe("under the request budget", () => {
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: T0 + 20_000 }),
     );
-    expect(lockConsulteeBooking).toHaveBeenCalledWith(
+    expect(lockLearnerBooking).toHaveBeenCalledWith(
       "u-buyer",
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: T0 + 20_000 }),
@@ -316,7 +335,7 @@ describe("under the request budget", () => {
     await expect(allocateUnderBudget()).rejects.toBeInstanceOf(
       RequestBudgetSpentError,
     );
-    expect(lockConsulteeBooking).not.toHaveBeenCalled();
+    expect(lockLearnerBooking).not.toHaveBeenCalled();
     expect(tryLock).not.toHaveBeenCalled();
     expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
   });
@@ -345,7 +364,7 @@ describe("under the request budget", () => {
     );
     expect(transaction).not.toHaveBeenCalled();
     expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
-    expect(unlockConsulteeBooking).toHaveBeenCalledTimes(1);
+    expect(unlockLearnerBooking).toHaveBeenCalledTimes(1);
     expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
   });
 });

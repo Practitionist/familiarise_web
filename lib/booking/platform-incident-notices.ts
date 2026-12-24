@@ -9,9 +9,9 @@ import { SUPPORT_EMAIL } from "@/lib/company";
 import type { IncidentRemedyKind, Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
-import { attempt, stage, type RenderedEmail } from "@/lib/email/deliver";
+import { stage, type RenderedEmail } from "@/lib/email/deliver";
 import { attemptStaged } from "@/lib/email/send-to-recipients";
 import {
   PLATFORM_INCIDENT_DIGEST,
@@ -85,7 +85,7 @@ type DigestRow = Prisma.IncidentRemedyGetPayload<{
 function digestItem(row: DigestRow): IncidentDigestItem {
   const appt = row.occurrence.appointment;
   const sub = appt.mentorship;
-  const planEnd = sub ? subscriptionPlanEnd(sub) : null;
+  const planEnd = sub ? mentorshipPlanEnd(sub) : null;
   return {
     kind: row.kind,
     appointmentId: row.occurrence.appointmentId,
@@ -252,9 +252,11 @@ export async function stageAndSendIncidentReport(
     return { staged, message, report };
   });
   if (!committed) return 0;
-  await attempt(committed.staged, committed.message, PLATFORM_INCIDENT_REPORT, {
-    budgetMs: EMAIL_BUDGET_MS.JOB,
-  });
+  await attemptStaged(
+    [{ staged: committed.staged, message: committed.message }],
+    PLATFORM_INCIDENT_REPORT,
+    EMAIL_BUDGET_MS.JOB,
+  );
   await postOpsChat(`${committed.report.subject}. ${committed.report.text}`);
   return 1;
 }

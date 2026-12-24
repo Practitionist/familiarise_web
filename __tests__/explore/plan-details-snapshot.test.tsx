@@ -4,9 +4,10 @@
  * page, and renders nothing for an expert with no 1:1 plan.
  */
 
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
 }));
 
@@ -15,7 +16,7 @@ import {
   type PlanDetailsSnapshotProps,
   type SnapshotConsultationPlan,
   type SnapshotMentorshipPlan,
-} from "@/app/explore/experts/[consultantId]/components/PlanDetailsSnapshot";
+} from "@/app/explore/experts/[expertId]/components/PlanDetailsSnapshot";
 
 const consultation = (
   id: string,
@@ -43,9 +44,9 @@ const mentorship = (
 });
 
 const handlers = () => ({
-  onServiceTabChange: jest.fn(),
-  onSelectConsultationPlanId: jest.fn(),
-  onSelectMentorshipPlanId: jest.fn(),
+  onServiceTabChange: vi.fn(),
+  onSelectConsultationPlanId: vi.fn(),
+  onSelectMentorshipPlanId: vi.fn(),
 });
 
 function renderSnapshot(over: Partial<PlanDetailsSnapshotProps> = {}) {
@@ -118,11 +119,11 @@ it("links View full details to the selected plan's page", () => {
   );
 });
 
-it("links a mentorship plan to the subscriptions page", () => {
+it("links a mentorship plan to the mentorships page", () => {
   renderSnapshot({ activeServiceTab: "mentorship" });
   expect(detailsLink()).toHaveAttribute(
     "href",
-    "/explore/programs/plans/subscriptions/m1",
+    "/explore/programs/plans/mentorships/m1",
   );
 });
 
@@ -166,5 +167,5 @@ it("lists the plan's own inclusions and its roadmap", () => {
   expect(screen.queryByText("Module 5")).toBeNull();
   expect(
     screen.getByRole("link", { name: "+1 more on the plan page" }),
-  ).toHaveAttribute("href", "/explore/programs/plans/subscriptions/m1");
+  ).toHaveAttribute("href", "/explore/programs/plans/mentorships/m1");
 });

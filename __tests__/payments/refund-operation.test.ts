@@ -1,9 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * C1 — Canonical refund operation tests.
+ * Canonical refund operation tests.
  *
  * Covers `refundPayment()` (app-initiated) and `applyRefundCascade()`
  * (gateway-cron-initiated) in `lib/payments/operations/refund.ts`.
@@ -22,6 +22,7 @@
  * modified.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { RefundError } from "@/lib/payments/core/types";
 
 // ---------------------------------------------------------------------------
@@ -80,16 +81,22 @@ function txStub() {
     // These are no-ops; the ledger journal itself is covered by ledger-specific
     // tests, not this cascade test.
     ledgerTransaction: {
-      findUnique: jest.fn(async () => null),
-      create: jest.fn(async () => ({ id: stableUuid() })),
+      findUnique: vi.fn(async () => null),
+      create: vi.fn(async function () {
+        return { id: stableUuid() };
+      }),
     },
     ledgerAccount: {
-      createMany: jest.fn(async () => ({ count: 0 })),
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
     systemEvent: {
-      create: jest.fn(async () => ({})),
+      create: vi.fn(async function () {
+        return {};
+      }),
       // No dispute's taken-twice item is raised yet.
-      findFirst: jest.fn(async () => null),
+      findFirst: vi.fn(async () => null),
     },
     // Referral-credit restoration now runs inside Phase 3b (it closes the #B20
     // gap where app-initiated refunds restored nothing). None of the fixtures
@@ -97,23 +104,23 @@ function txStub() {
     // shape: reverseCreditsForPayment returns 0 immediately. Credit restoration
     // itself is covered by __tests__/referrals/service.test.ts.
     referralCreditUsage: {
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
     },
     // The refund-raised notice goes to ops.
     user: {
-      findMany: jest.fn(async () => [{ id: "admin-1", role: "ADMIN" }]),
+      findMany: vi.fn(async () => [{ id: "admin-1", role: "ADMIN" }]),
     },
     // No session a key names is a class session here, so the session-number check passes.
-    appointmentOccurrence: { findUnique: jest.fn(async () => null) },
+    appointmentOccurrence: { findUnique: vi.fn(async () => null) },
     payment: {
-      findUnique: jest.fn(async ({ where, select, include }: any) => {
+      findUnique: vi.fn(async ({ where, select, include }: any) => {
         const p = state.payments.get(where.id);
         if (!p) return null;
         if (include) return hydratePayment(p);
         if (select) return projectSelect(hydratePayment(p), select);
         return p;
       }),
-      findUniqueOrThrow: jest.fn(async ({ where, include }: any) => {
+      findUniqueOrThrow: vi.fn(async ({ where, include }: any) => {
         const p = state.payments.get(where.id);
         if (!p) throw new Error(`Payment ${where.id} not found`);
         if (include) return hydratePayment(p);
@@ -122,11 +129,11 @@ function txStub() {
     },
     refund: {
       // #1780 — the dedupe lookup reads Refund by its unique key.
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { dedupeKey?: string } }) =>
           state.refunds.find((r) => r.dedupeKey === where.dedupeKey) ?? null,
       ),
-      findMany: jest.fn(async ({ where, select }: any) => {
+      findMany: vi.fn(async ({ where, select }: any) => {
         const rows = state.refunds.filter((r) => {
           if (where.paymentId && r.paymentId !== where.paymentId) return false;
           if (where.status?.in && !where.status.in.includes(r.status))
@@ -136,7 +143,7 @@ function txStub() {
         if (select) return rows.map((r) => projectSelect(r, select));
         return rows;
       }),
-      create: jest.fn(async ({ data }: any) => {
+      create: vi.fn(async ({ data }: any) => {
         const created = {
           id: stableUuid(),
           createdAt: new Date(),
@@ -146,14 +153,14 @@ function txStub() {
         state.refunds.push(created);
         return created;
       }),
-      update: jest.fn(async ({ where, data }: any) => {
+      update: vi.fn(async ({ where, data }: any) => {
         const r = state.refunds.find((x) => x.id === where.id);
         if (!r) throw new Error(`Refund ${where.id} not found`);
         Object.assign(r, data);
         return r;
       }),
       // #776 — applyRefundCascade's atomic idempotency claim (cascadedAt null→now).
-      updateMany: jest.fn(async ({ where, data }: any) => {
+      updateMany: vi.fn(async ({ where, data }: any) => {
         let count = 0;
         for (const r of state.refunds) {
           if (where.id && r.id !== where.id) continue;
@@ -172,7 +179,7 @@ function txStub() {
     },
     // #785 — refundPayment now nets refundable against prior lost chargebacks.
     dispute: {
-      aggregate: jest.fn(async ({ where }: any) => {
+      aggregate: vi.fn(async ({ where }: any) => {
         const sum = state.disputes
           .filter(
             (d) =>
@@ -183,7 +190,7 @@ function txStub() {
         return { _sum: { amountPaise: sum } };
       }),
       // #1008 — live-dispute guard reads (outer + in-tx). notIn = terminal set.
-      findFirst: jest.fn(async ({ where }: any) => {
+      findFirst: vi.fn(async ({ where }: any) => {
         const notIn: string[] = where.status?.notIn ?? [];
         const d = state.disputes.find(
           (d) =>
@@ -194,14 +201,14 @@ function txStub() {
       }),
     },
     paymentLeg: {
-      create: jest.fn(async ({ data }: any) => {
+      create: vi.fn(async ({ data }: any) => {
         const created = { id: stableUuid(), createdAt: new Date(), ...data };
         state.paymentLegs.push(created);
         return created;
       }),
       // #786 — mirrors @@unique([paymentId, source]): one reversal leg per
       // source; partials net via decrement.
-      upsert: jest.fn(async ({ where, create, update }: any) => {
+      upsert: vi.fn(async ({ where, create, update }: any) => {
         const key = where.paymentId_source;
         const existing = state.paymentLegs.find(
           (l) => l.paymentId === key.paymentId && l.source === key.source,
@@ -221,19 +228,19 @@ function txStub() {
       }),
     },
     expertEarnings: {
-      update: jest.fn(async ({ where, data }: any) => {
+      update: vi.fn(async ({ where, data }: any) => {
         const e = state.expertEarnings.get(where.id);
-        if (!e) throw new Error(`ConsultantEarnings ${where.id} not found`);
+        if (!e) throw new Error(`ExpertEarnings ${where.id} not found`);
         Object.assign(e, data);
         return e;
       }),
-      // W1c — the REFUNDED writers became CAS-in-WHERE: the guard repeats the
+      // The REFUNDED writers became CAS-in-WHERE: the guard repeats the
       // source status AND pins `refundedSharePaise` to the pre-read, so two
       // concurrent reversals cannot both win. This stub EVALUATES that
       // predicate rather than always succeeding, so a lost race returns
       // `{ count: 0 }` exactly as Postgres would. A permissive stub would let
       // a double-reversal regression pass this suite silently.
-      updateMany: jest.fn(async ({ where, data }: any) => {
+      updateMany: vi.fn(async ({ where, data }: any) => {
         const e = state.expertEarnings.get(where.id);
         if (!e) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(e.status)) {
@@ -252,25 +259,31 @@ function txStub() {
         return { count: 1 };
       }),
     },
-    expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    expertEarningsReversal: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     // #813 — recordTdsReversal reads/writes TDSRecord through the tx. Fixtures
     // here carry no payoutId so the helper is never invoked, but the surface
     // must exist for the gate to be callable without a TypeError.
     tDSRecord: {
-      findFirst: jest.fn(async () => null),
-      findMany: jest.fn(async () => []),
-      create: jest.fn(async ({ data }: any) => ({ id: stableUuid(), ...data })),
+      findFirst: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      create: vi.fn(async function ({ data }: any) {
+        return { id: stableUuid(), ...data };
+      }),
     },
     organizationEarnings: {
-      update: jest.fn(async ({ where, data }: any) => {
+      update: vi.fn(async ({ where, data }: any) => {
         const e = state.organizationEarnings.get(where.id);
         if (!e) throw new Error(`OrganizationEarnings ${where.id} not found`);
         Object.assign(e, data);
         return e;
       }),
-      // W1c — same CAS evaluation as the consultant twin above, so the org
+      // Same CAS evaluation as the expert twin above, so the org
       // rail cannot double-reverse either if it adopts the pattern.
-      updateMany: jest.fn(async ({ where, data }: any) => {
+      updateMany: vi.fn(async ({ where, data }: any) => {
         const e = state.organizationEarnings.get(where.id);
         if (!e) return { count: 0 };
         if (where.status?.in && !where.status.in.includes(e.status)) {
@@ -287,7 +300,7 @@ function txStub() {
       }),
     },
     organizationPayout: {
-      update: jest.fn(async ({ where, data }: any) => {
+      update: vi.fn(async ({ where, data }: any) => {
         const p = state.organizationPayouts.get(where.id);
         if (!p) throw new Error(`OrganizationPayout ${where.id} not found`);
         if (data.clawbackAmountPaise?.increment !== undefined) {
@@ -302,7 +315,7 @@ function txStub() {
       }),
     },
     organizationInvoice: {
-      findUnique: jest.fn(async ({ where, select }: any) => {
+      findUnique: vi.fn(async ({ where, select }: any) => {
         const inv = state.organizationInvoices.get(where.id);
         if (!inv) return null;
         if (select) return projectSelect(inv, select);
@@ -311,23 +324,23 @@ function txStub() {
     },
     // #1365 — the B2C credit-note mint probes both and no-ops when the payment
     // has no consumer invoice, which is true of every fixture in this suite.
-    consumerCreditNote: { findUnique: jest.fn().mockResolvedValue(null) },
-    consumerInvoice: { findUnique: jest.fn().mockResolvedValue(null) },
+    consumerCreditNote: { findUnique: vi.fn().mockResolvedValue(null) },
+    consumerInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
     orgAuditLog: {
-      create: jest.fn(async ({ data }: any) => {
+      create: vi.fn(async ({ data }: any) => {
         const created = { id: stableUuid(), createdAt: new Date(), ...data };
         state.orgAuditLogs.push(created);
         return created;
       }),
     },
     bookingUtilization: {
-      findUnique: jest.fn(async ({ where, select }: any) => {
+      findUnique: vi.fn(async ({ where, select }: any) => {
         const u = state.bookingUtilizations.get(where.paymentId);
         if (!u) return null;
         if (select) return projectSelect(u, select);
         return u;
       }),
-      update: jest.fn(async ({ where, data }: any) => {
+      update: vi.fn(async ({ where, data }: any) => {
         const u = state.bookingUtilizations.get(where.paymentId);
         if (!u) throw new Error("util not found");
         Object.assign(u, data);
@@ -337,11 +350,13 @@ function txStub() {
     // #715/#716 — the cascade's overage credit-back step. These base tests
     // register no overage events, so findFirst→null / updateMany→0 rows.
     overageEvent: {
-      findFirst: jest.fn(async () => null),
-      updateMany: jest.fn(async () => ({ count: 0 })),
+      findFirst: vi.fn(async () => null),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
     programAssignment: {
-      update: jest.fn(async ({ where, data }: any) => {
+      update: vi.fn(async ({ where, data }: any) => {
         const a = state.programAssignments.get(where.id);
         if (!a) throw new Error("assignment not found");
         if (data.engagementsUsed?.decrement !== undefined) {
@@ -356,7 +371,7 @@ function txStub() {
       }),
     },
     usageLedgerEntry: {
-      aggregate: jest.fn(async ({ where, _sum }: any) => {
+      aggregate: vi.fn(async ({ where, _sum }: any) => {
         const rows = state.usageLedgerEntries.filter((r) => {
           if (where.paymentId && r.paymentId !== where.paymentId) return false;
           if (
@@ -372,35 +387,35 @@ function txStub() {
         );
         return { _sum: { engagementsConsumed: sum } };
       }),
-      create: jest.fn(async ({ data }: any) => {
+      create: vi.fn(async ({ data }: any) => {
         const created = { id: stableUuid(), createdAt: new Date(), ...data };
         state.usageLedgerEntries.push(created);
         return created;
       }),
     },
     walletEntry: {
-      create: jest.fn(async ({ data }: any) => {
+      create: vi.fn(async ({ data }: any) => {
         const created = { id: stableUuid(), createdAt: new Date(), ...data };
         state.walletEntries.push(created);
         return created;
       }),
     },
     fundingLedgerEntry: {
-      create: jest.fn(async ({ data }: any) => {
+      create: vi.fn(async ({ data }: any) => {
         const created = { id: stableUuid(), createdAt: new Date(), ...data };
         state.fundingLedgerEntries.push(created);
         return created;
       }),
     },
     billingAccount: {
-      findUniqueOrThrow: jest.fn(async ({ where, select }: any) => {
+      findUniqueOrThrow: vi.fn(async ({ where, select }: any) => {
         const a = state.billingAccounts.get(where.id);
         if (!a) throw new Error("billingAccount not found");
         if (select) return projectSelect(a, select);
         return a;
       }),
       // #776 — walletCredit now uses the ORM (atomic increment) instead of raw SQL.
-      update: jest.fn(async ({ where, data, select }: any) => {
+      update: vi.fn(async ({ where, data, select }: any) => {
         const a = state.billingAccounts.get(where.id);
         if (!a) throw new Error("billingAccount not found");
         if (data.walletBalancePaise?.increment !== undefined) {
@@ -416,7 +431,7 @@ function txStub() {
         return select ? projectSelect(a, select) : a;
       }),
       // #776 — walletDebit now uses the ORM (atomic conditional decrement).
-      updateMany: jest.fn(async ({ where, data }: any) => {
+      updateMany: vi.fn(async ({ where, data }: any) => {
         const a = state.billingAccounts.get(where.id);
         if (!a) return { count: 0 };
         if (
@@ -439,7 +454,7 @@ function txStub() {
         return { count: 1 };
       }),
     },
-    $executeRaw: jest.fn(async (..._parts: any[]) => {
+    $executeRaw: vi.fn(async (..._parts: any[]) => {
       // walletCredit: increments BillingAccount.walletBalancePaise.
       // We parse the template-literal to know which account by reading
       // the parameter list — Prisma passes interpolated values as
@@ -500,10 +515,14 @@ function projectSelect(row: Row, select: Record<string, unknown>): Row {
 // Mock the prisma module — same client returned for both top-level + tx.
 // ---------------------------------------------------------------------------
 
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
+vi.mock(
+  "../../lib/payments/ledger/refund-reversal-basis",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/no-refund-reversal-basis")
+    >("../fixtures/no-refund-reversal-basis"),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const stub = txStub();
   return {
     __esModule: true,
@@ -560,14 +579,16 @@ function restoreState(snapshot: Store): void {
 // tests override per-case (pending / declined / thrown).
 // ---------------------------------------------------------------------------
 
-const mockCreateGatewayRefund = jest.fn();
-const mockNotifyRefundRequested = jest.fn(async () => []);
-jest.mock("../../lib/novu/service", () => ({
-  ...jest.requireActual("../../lib/novu/service"),
+const mockCreateGatewayRefund = vi.hoisted(() => vi.fn());
+const mockNotifyRefundRequested = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("../../lib/novu/service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/service")>(
+    "../../lib/novu/service",
+  )),
   notifyRefundRequested: (...a: unknown[]) =>
     mockNotifyRefundRequested(...(a as [])),
 }));
-jest.mock("../../lib/payments", () => ({
+vi.mock("../../lib/payments", () => ({
   __esModule: true,
   createRefund: (...args: unknown[]) => mockCreateGatewayRefund(...args),
 }));
@@ -594,7 +615,7 @@ const tx: any = prisma; // the stub IS the tx in our setup
 function seedSinglePartyWalletPayment({
   paymentId = "pay-1",
   amount = 10000,
-  expertSharePaise: consultantSharePaise = 8000,
+  expertSharePaise: expertSharePaise = 8000,
   orgShare = 1000,
   platformFeePaise = 1000,
   billingAccountId = "ba-1",
@@ -645,7 +666,7 @@ function seedSinglePartyWalletPayment({
     id: "ce-1",
     paymentId,
     expertProfileId: "cp-1",
-    expertSharePaise: consultantSharePaise,
+    expertSharePaise,
     grossAmountPaise: amount,
     platformFeePaise,
     refundedSharePaise: 0,
@@ -659,7 +680,7 @@ function seedSinglePartyWalletPayment({
       grossAmountPaise: amount,
       platformFeePaise: platformFeePaise,
       orgSharePaise: orgShare,
-      expertSharePaise: consultantSharePaise,
+      expertSharePaise,
       refundedAmountPaise: 0,
       status: orgEarningsStatus,
       orgPayoutId: null,
@@ -676,7 +697,7 @@ function seedSinglePartyWalletPayment({
 beforeEach(() => {
   state = newStore();
   uuidCounter = 0;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCreateGatewayRefund.mockResolvedValue({
     refundId: "rfnd_gw_1",
     amount: 0,
@@ -690,7 +711,7 @@ beforeEach(() => {
 // ===========================================================================
 
 describe("refundPayment — full single-leg WALLET refund", () => {
-  it("reverses leg, credits wallet, marks ConsultantEarnings + OrganizationEarnings REFUNDED", async () => {
+  it("reverses leg, credits wallet, marks ExpertEarnings + OrganizationEarnings REFUNDED", async () => {
     seedSinglePartyWalletPayment({});
 
     const result = await refundPayment({
@@ -701,20 +722,20 @@ describe("refundPayment — full single-leg WALLET refund", () => {
 
     expect(result.amountRefundedPaise).toBe(10000);
     expect(result.legsReversed).toBe(1);
-    expect(result.consultantEarningsReversed).toBe(1);
+    expect(result.expertEarningsReversed).toBe(1);
     expect(result.organizationEarningsReversed).toBe(1);
     expect(result.clawbackInitiated).toBe(false);
 
     // Wallet credited.
     expect(state.billingAccounts.get("ba-1")?.walletBalancePaise).toBe(60000);
-    // ConsultantEarnings fully refunded.
+    // ExpertEarnings fully refunded.
     const ce = state.expertEarnings.get("ce-1");
     expect(ce?.refundedSharePaise).toBe(8000);
     expect(ce?.status).toBe("REFUNDED");
     // OrganizationEarnings fully refunded.
     const oe = state.organizationEarnings.get("oe-1");
     // #776 — refundedAmountPaise tracks the ORG share only (org-payout nets it
-    // against orgSharePaise; the consultant slice lives on ConsultantEarnings).
+    // against orgSharePaise; the expert slice lives on ExpertEarnings).
     expect(oe?.refundedAmountPaise).toBe(1000); // org share only
     expect(oe?.status).toBe("REFUNDED");
     // Refund row flipped to SUCCEEDED.
@@ -812,7 +833,7 @@ describe("refundPayment — #835 org-wallet-funded B2C payment with NO org tag",
 
 describe("refundPayment — multi-collaborator refund balances the ledger (#813 comment)", () => {
   // Proves the Gemini "rounding imbalance" comment is a false alarm: consRev IS
-  // Σ proportion(consultantSharePaise) (Math.floor), and the per-collaborator
+  // Σ proportion(expertSharePaise) (Math.floor), and the per-collaborator
   // debits are exactly those same floored proportions, so they sum to consRev
   // and the posting balances — even for awkward shares + an odd partial refund.
   // The real postLedgerTxn runs here; an imbalance would throw and the cascade
@@ -877,7 +898,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     // If the posting imbalanced, postLedgerTxn would have thrown and rolled the
     // cascade back; reaching here with all three reversed proves it balanced.
     expect(result.amountRefundedPaise).toBe(3334);
-    expect(result.consultantEarningsReversed).toBe(3);
+    expect(result.expertEarningsReversed).toBe(3);
     expect(
       state.expertEarnings.get("ce-mc-1")?.refundedSharePaise,
     ).toBeGreaterThan(0);
@@ -896,7 +917,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
       reason: "multi-collab full",
     });
     expect(result.amountRefundedPaise).toBe(10000);
-    expect(result.consultantEarningsReversed).toBe(3);
+    expect(result.expertEarningsReversed).toBe(3);
   });
 
   // #812 — the invariant test: if the ledger posting fails, the WHOLE cascade
@@ -907,7 +928,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     seedMultiCollaborator();
     // postLedgerTxn: findUnique (miss) → ledgerAccount.createMany → ledgerTransaction.create.
     // Fail the create exactly once → the cascade's catch re-throws → tx rolls back.
-    (tx.ledgerTransaction.create as jest.Mock).mockRejectedValueOnce(
+    (tx.ledgerTransaction.create as Mock).mockRejectedValueOnce(
       new Error("simulated ledger write failure"),
     );
 
@@ -917,7 +938,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
 
     // Every cascade write must be undone (TDS path omitted — owned by a
     // concurrent change; this asserts the ledger/legs/earnings/wallet rollback).
-    // ConsultantEarnings.refundedSharePaise back to 0 for all collaborators.
+    // ExpertEarnings.refundedSharePaise back to 0 for all collaborators.
     for (const id of ["ce-mc-1", "ce-mc-2", "ce-mc-3"]) {
       expect(state.expertEarnings.get(id)?.refundedSharePaise).toBe(0);
       expect(state.expertEarnings.get(id)?.status).toBe("PENDING");
@@ -1462,7 +1483,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
 
     // The journal was POSTED (not skipped) and balances including the plug:
     // Cr WALLET 8000 + Cr PLATFORM_FEE 500 vs Dr EXPERT_PAYABLE 8500.
-    const txnCreates = (tx.ledgerTransaction.create as jest.Mock).mock.calls;
+    const txnCreates = (tx.ledgerTransaction.create as Mock).mock.calls;
     expect(txnCreates.length).toBeGreaterThan(0);
     const refundTxn = txnCreates
       .map((c: any[]) => c[0]?.data)
@@ -1636,7 +1657,7 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
     });
 
     expect(state.refunds).toHaveLength(refundsBefore); // no new Refund row
-    expect(result.consultantEarningsReversed).toBe(1);
+    expect(result.expertEarningsReversed).toBe(1);
     expect(result.organizationEarningsReversed).toBe(1);
     expect(state.expertEarnings.get("ce-1")?.status).toBe("REFUNDED");
   });
@@ -1716,11 +1737,11 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
 });
 
 // ===========================================================================
-// #1766 — subscription tranches: the clawback consumes the newest cycle first
+// mentorship tranches: the clawback consumes the newest cycle first
 // ===========================================================================
 
 describe("applyRefundCascade — #1766 one clawback over the tranches, newest first", () => {
-  /** A 3-cycle subscription: pool 9 000 split 3 000 per tranche, tranche 0 matured. */
+  /** A 3-cycle mentorship: pool 9 000 split 3 000 per tranche, tranche 0 matured. */
   function seedTranchePayment(amount = 10_000) {
     seedSinglePartyWalletPayment({
       amount,
@@ -1866,21 +1887,25 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
           ? { id: "lt-void" }
           : null,
     );
-    tx.$executeRaw = jest.fn(async () => 1);
+    tx.$executeRaw = vi.fn(async () => 1);
     tx.organization = {
-      findUnique: jest.fn(async () => ({
-        id: "org-1",
-        slug: "acme",
-        invoiceNumberPrefix: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "org-1",
+          slug: "acme",
+          invoiceNumberPrefix: null,
+        };
+      }),
     };
     // The invoice's one rate covers this booking's line.
-    tx.invoiceLineItem = { findFirst: jest.fn(async () => null) };
+    tx.invoiceLineItem = { findFirst: vi.fn(async () => null) };
     tx.creditNote = {
-      findUnique: jest.fn(async () => null),
-      aggregate: jest.fn(async () => ({
-        _sum: { totalPaise: BigInt(11800), subtotalPaise: BigInt(0) },
-      })),
+      findUnique: vi.fn(async () => null),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { totalPaise: BigInt(11800), subtotalPaise: BigInt(0) },
+        };
+      }),
     };
 
     try {
@@ -1900,8 +1925,9 @@ describe("applyRefundCascade — booking on a forgiven (VOID) invoice", () => {
       amountPaise: number | bigint;
     };
     type TxnData = { idempotencyKey: string; entries: { create: Entry[] } };
-    const calls = (tx.ledgerTransaction.create as jest.Mock).mock
-      .calls as Array<[{ data: TxnData }]>;
+    const calls = (tx.ledgerTransaction.create as Mock).mock.calls as Array<
+      [{ data: TxnData }]
+    >;
     const entries = calls.find(
       ([arg]) => arg.data.idempotencyKey === "refund:r-fv",
     )![0].data.entries.create;

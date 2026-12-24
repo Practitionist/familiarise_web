@@ -1,28 +1,29 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * A session file whose ordinal is past its plan's session count is hidden from
  * learners in the booking list and refused on direct open; hosts still see and
  * open it, and it returns to learners once the plan has that session again.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { authorizePlanMaterial } from "../../lib/documents/file-access";
 import { readBookingMaterials } from "../../lib/plans/booking-materials";
 import { sessionNoLongerScheduled } from "../../lib/plans/material-scope";
 import prisma from "../../lib/prisma";
 
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/documents/storage-verify", () => ({
-  createSignedStorageUrl: jest.fn(),
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/documents/storage-verify", () => ({
+  createSignedStorageUrl: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findFirst: jest.fn() },
-    orgMembership: { findFirst: jest.fn(async () => null) },
+    appointment: { findFirst: vi.fn() },
+    orgMembership: { findFirst: vi.fn(async () => null) },
     planMaterial: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(async () => null),
-      findMany: jest.fn(),
-      count: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(),
+      count: vi.fn(),
     },
   },
 }));
@@ -58,31 +59,33 @@ const userOf = (where: unknown): string | null =>
   JSON.stringify(where).match(/"userId":"([^"]+)"/)?.[1] ?? null;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTotalSessions = 2;
   // Both readers may read the plan's file; only hosts match the host arm.
-  jest
-    .mocked(prisma.planMaterial.findFirst)
-    .mockImplementation((async () => material()) as never);
-  jest
-    .mocked(prisma.planMaterial.findMany)
-    .mockImplementation((async () => [material()]) as never);
-  jest
-    .mocked(prisma.planMaterial.count)
-    .mockImplementation((async (args: { where: unknown }) =>
-      HOSTS.has(userOf(args.where) ?? "") ? 1 : 0) as never);
-  jest.mocked(prisma.appointment.findFirst).mockImplementation((async () => ({
-    consultation: null,
-    mentorship: null,
-    trial: null,
-    webinar: null,
-    class: {
-      id: "batch-a",
-      classPlanId: "plan-1",
-      classPlan: { totalSessions: mockTotalSessions, classContents: [] },
-    },
-    occurrences: [],
-  })) as never);
+  vi.mocked(prisma.planMaterial.findFirst, { deep: true }).mockImplementation(
+    (async () => material()) as never,
+  );
+  vi.mocked(prisma.planMaterial.findMany, { deep: true }).mockImplementation(
+    (async () => [material()]) as never,
+  );
+  vi.mocked(prisma.planMaterial.count, { deep: true }).mockImplementation(
+    (async (args: { where: unknown }) =>
+      HOSTS.has(userOf(args.where) ?? "") ? 1 : 0) as never,
+  );
+  vi.mocked(prisma.appointment.findFirst, { deep: true }).mockImplementation(
+    (async () => ({
+      consultation: null,
+      mentorship: null,
+      trial: null,
+      webinar: null,
+      class: {
+        id: "batch-a",
+        classPlanId: "plan-1",
+        classPlan: { totalSessions: mockTotalSessions, classContents: [] },
+      },
+      occurrences: [],
+    })) as never,
+  );
 });
 
 const listed = async (userId: string) =>

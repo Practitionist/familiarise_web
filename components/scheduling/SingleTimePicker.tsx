@@ -57,7 +57,7 @@ export interface SingleTimeValue {
 
 export interface SingleTimePickerProps {
   /** The host whose published hours and bookings decide the times. */
-  consultantId: string;
+  expertId: string;
   sessionMinutes: number;
   /** The viewer's zone: every day and label is drawn in it. */
   zone: string;
@@ -74,8 +74,12 @@ export interface SingleTimePickerProps {
   latestStart?: Date;
   /** Days on which the event being placed takes no more sessions; their times are not offered. */
   fullDays?: FullDays;
-  /** The viewer as a consultee, so their own busy times read taken. */
-  consulteeUserId?: string;
+  /** The writer refuses a time outside the host's published hours, so none is offered. */
+  ownHoursOnly?: boolean;
+  /** Times the moving event's other sessions keep. */
+  staying?: readonly { startMs: number; endMs: number }[];
+  /** The viewer as a learner, so their own busy times read taken. */
+  learnerUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
   event?: AvailabilityEvent;
   /**
@@ -208,7 +212,7 @@ const VISIBLE_TAG: Partial<
  * shows gone is cleared and the pane says so.
  */
 export function SingleTimePicker({
-  consultantId,
+  expertId,
   sessionMinutes,
   zone,
   theme,
@@ -219,7 +223,9 @@ export function SingleTimePicker({
   allowedEnd,
   latestStart,
   fullDays,
-  consulteeUserId,
+  ownHoursOnly,
+  staying,
+  learnerUserId,
   event,
   heldStarts,
   notifyPlan,
@@ -322,10 +328,10 @@ export function SingleTimePicker({
   // A move is not bound by the booking horizon; every other pick reads the route's default.
   const lead = purpose === "reschedule" ? MOVE_LEAD : undefined;
   const query = useAvailabilityMonth({
-    consultantId,
+    expertId,
     monthStart: month,
     timezone: mounted ? zone : null,
-    consulteeUserId,
+    learnerUserId,
     event,
     lead,
     bypassRef,
@@ -351,6 +357,8 @@ export function SingleTimePicker({
       allowedEndMs,
       latestStartMs,
       fullDays,
+      ownHoursOnly,
+      staying,
     }),
     [
       audience,
@@ -364,6 +372,8 @@ export function SingleTimePicker({
       allowedEndMs,
       latestStartMs,
       fullDays,
+      ownHoursOnly,
+      staying,
     ],
   );
   const monthDays = useMemo(() => daysOfMonth(month), [month]);
@@ -456,10 +466,10 @@ export function SingleTimePicker({
   const nextMonthStart = useMemo(() => keyToDay(nextMonthKey), [nextMonthKey]);
   const canGoForward = lastOpenKey === null || nextMonthKey <= lastOpenKey;
   const nextQuery = useAvailabilityMonth({
-    consultantId,
+    expertId,
     monthStart: nextMonthStart,
     timezone: mounted && needNextMonth && canGoForward ? zone : null,
-    consulteeUserId,
+    learnerUserId,
     event,
     lead,
   });
@@ -611,7 +621,7 @@ export function SingleTimePicker({
             ? ""
             : `${freeCount} free ${freeCount === 1 ? "time" : "times"} on ${dayHeading}`}
         </p>
-        {audience === "host" && (
+        {audience === "host" && !ownHoursOnly && (
           <label
             className={cn(
               "mb-4 flex min-h-10 items-center justify-between gap-4 text-sm",
@@ -621,6 +631,16 @@ export function SingleTimePicker({
             <span>Show times outside my hours</span>
             <Switch checked={showOutside} onCheckedChange={setShowOutside} />
           </label>
+        )}
+        {audience === "host" && valueOption?.state === "outside-hours" && (
+          <p
+            className={cn(
+              "mb-4 rounded-lg border px-3 py-2 text-sm",
+              tokens.notice,
+            )}
+          >
+            This time is outside your published hours. You can still use it.
+          </p>
         )}
         {notice && (
           <p
@@ -819,7 +839,7 @@ export function SingleTimePicker({
                             {notifyPlan && (
                               <NotifyWhenFreeButton
                                 window={{
-                                  expertProfileId: consultantId,
+                                  expertProfileId: expertId,
                                   windowStart: takenSlot.startsAt,
                                   windowEnd: takenSlot.endsAt,
                                   planKind: notifyPlan.planKind,

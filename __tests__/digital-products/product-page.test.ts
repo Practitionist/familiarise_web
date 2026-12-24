@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,23 +7,26 @@
  * lookup: an entitled buyer of an archived product gets its real title, and
  * anyone else hits notFound() before the page reads anything further.
  */
-const mockViewer = {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockViewer = vi.hoisted(() => ({
   id: null as string | null,
   expertProfileId: null as string | null,
-};
-const mockOnSale = jest.fn(async (): Promise<unknown> => null);
-const mockReadReview = jest.fn(async (): Promise<unknown> => null);
-const mockLookup = jest.fn();
-const mockQuote = jest.fn();
-const mockEntitlement = jest.fn();
+}));
+const mockOnSale = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+const mockReadReview = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown> => null),
+);
+const mockLookup = vi.hoisted(() => vi.fn());
+const mockQuote = vi.hoisted(() => vi.fn());
+const mockEntitlement = vi.hoisted(() => vi.fn());
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/auth-server", () => {
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/auth-server", () => {
   const viewerSession = async () =>
     mockViewer.id
       ? {
@@ -35,21 +38,21 @@ jest.mock("../../lib/auth-server", () => {
       : null;
   return { getSession: viewerSession, getOptionalSession: viewerSession };
 });
-jest.mock("../../lib/data/digital-products-public", () => ({
+vi.mock("../../lib/data/digital-products-public", () => ({
   getDigitalProductForViewer: (...a: unknown[]) => mockLookup(...a),
   getPublicDigitalProductBySlug: () => mockOnSale(),
 }));
-jest.mock("../../lib/payments/pricing/digital-product-price", () => ({
+vi.mock("../../lib/payments/pricing/digital-product-price", () => ({
   quoteDigitalProduct: (...a: unknown[]) => mockQuote(...a),
 }));
-jest.mock("../../lib/payments/digital-product-entitlement", () => ({
+vi.mock("../../lib/payments/digital-product-entitlement", () => ({
   findDigitalProductEntitlement: (...a: unknown[]) => mockEntitlement(...a),
   findDigitalProductRefund: async (_db: unknown, _p: string, buyer: string) =>
     buyer === "refunded_1"
       ? { refundedAt: new Date("2026-11-02T09:00:00Z") }
       : null,
 }));
-jest.mock("../../lib/data/digital-product-reviews", () => ({
+vi.mock("../../lib/data/digital-product-reviews", () => ({
   readProductReviews: async () => ({
     rating: null,
     reviews: [
@@ -60,20 +63,20 @@ jest.mock("../../lib/data/digital-product-reviews", () => ({
   readProductReview: (...a: unknown[]) => mockReadReview(...(a as [])),
   countSellerProductSales: async () => 0,
 }));
-jest.mock("../../lib/digital-products/reviews", () => ({
+vi.mock("../../lib/digital-products/reviews", () => ({
   readOwnReviewState: async () => ({ review: null, canReview: false }),
 }));
-jest.mock("../../app/explore/products/[slug]/ProductPurchasePanel", () => ({
+vi.mock("../../app/explore/products/[slug]/ProductPurchasePanel", () => ({
   ProductPurchasePanel: function ProductPurchasePanel() {
     return null;
   },
 }));
-jest.mock("../../components/digital-products/reviews/ProductReviews", () => ({
+vi.mock("../../components/digital-products/reviews/ProductReviews", () => ({
   ProductReviews: function ProductReviews() {
     return null;
   },
 }));
-jest.mock("../../components/digital-products/ReportProductButton", () => ({
+vi.mock("../../components/digital-products/ReportProductButton", () => ({
   ReportProductButton: () => null,
 }));
 
@@ -169,11 +172,13 @@ it("quotes the struck earlier price for a buyer as the current one is quoted, an
     struckPricePaise: 80_000,
     struckUntil: "2026-12-05T00:00:00.000Z",
   });
-  mockQuote.mockImplementation(async (pricePaise: number) => ({
-    basePaise: pricePaise,
-    taxPaise: (pricePaise * 18) / 100,
-    totalPaise: (pricePaise * 118) / 100,
-  }));
+  mockQuote.mockImplementation(async function (pricePaise: number) {
+    return {
+      basePaise: pricePaise,
+      taxPaise: (pricePaise * 18) / 100,
+      totalPaise: (pricePaise * 118) / 100,
+    };
+  });
   mockEntitlement.mockResolvedValue(null);
   mockViewer.id = "buyer_2";
   const page = await DigitalProductPage({ params });
@@ -228,7 +233,9 @@ describe("?review= pins a review the first page does not hold", () => {
     return view.reviews.map((r) => r.id);
   };
 
-  beforeEach(() => mockReadReview.mockReset());
+  beforeEach(() => {
+    mockReadReview.mockReset();
+  });
 
   it("puts a live older review of this product first", async () => {
     mockReadReview.mockResolvedValue(pinned);

@@ -11,7 +11,7 @@ import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { getVerificationQueue } from "@/lib/api/operators";
 import { readPageParams } from "@/lib/backoffice/list-paging";
-import { PENDING_CONSULTANT_VERIFICATION_WHERE } from "@/lib/backoffice/queue-predicates";
+import { PENDING_EXPERT_VERIFICATION_WHERE } from "@/lib/backoffice/queue-predicates";
 
 const statusSchema = z.nativeEnum(ProfileVerificationStatus).optional();
 const MAX_SEARCH_LENGTH = 200;
@@ -35,7 +35,7 @@ export async function GET(req: NextRequest) {
     const result = await getVerificationQueue({
       where: status.data
         ? { status: status.data }
-        : PENDING_CONSULTANT_VERIFICATION_WHERE,
+        : PENDING_EXPERT_VERIFICATION_WHERE,
       search:
         (searchParams.get("search") ?? "").trim().slice(0, MAX_SEARCH_LENGTH) ||
         undefined,

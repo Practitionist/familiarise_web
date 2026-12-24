@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,31 +8,34 @@
  * in __tests__/db/booking/event-release-doors.db.test.ts.
  */
 
-const KEY = "event-cancel:web-1:pay:pay-a";
-const mockRefundBookingPayment = jest.fn(
-  async (input: { amountPaise?: number }) => ({
-    refundId: "rf",
-    amountRefundedPaise: input.amountPaise ?? 80_000,
-    rail: "GATEWAY",
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const KEY = vi.hoisted(() => "event-cancel:web-1:pay:pay-a");
+const mockRefundBookingPayment = vi.hoisted(() =>
+  vi.fn(async function (input: { amountPaise?: number }) {
+    return {
+      refundId: "rf",
+      amountRefundedPaise: input.amountPaise ?? 80_000,
+      rail: "GATEWAY",
+    };
   }),
 );
-const mockExecuteRaw = jest.fn(async () => 1);
+const mockExecuteRaw = vi.hoisted(() => vi.fn(async () => 1));
 /** The marker the seat's payment carries when the stamp's ownership check reads it. */
-const held = { key: null as string | null, attempts: 0 };
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const held = vi.hoisted(() => ({ key: null as string | null, attempts: 0 }));
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) =>
     mockRefundBookingPayment(...(a as [never])),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  findDedupedRefund: jest.fn(async () => null),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  findDedupedRefund: vi.fn(async () => null),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     payment: {
       // The plan read, then the marker read once the seat is stamped.
-      findMany: jest.fn(async (args: { where: { refundOwedKey?: unknown } }) =>
+      findMany: vi.fn(async (args: { where: { refundOwedKey?: unknown } }) =>
         args.where.refundOwedKey
           ? [
               {
@@ -54,23 +57,27 @@ jest.mock("../../lib/prisma", () => {
               },
             ],
       ),
-      findUnique: jest.fn(async () => ({
-        refundOwedKey: held.key,
-        refundOwedAttempts: held.attempts,
-        disputes: [],
-      })),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async function () {
+        return {
+          refundOwedKey: held.key,
+          refundOwedAttempts: held.attempts,
+          disputes: [],
+        };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     // No dispute on these payments is live or waits for its figure.
     dispute: {
-      findMany: jest.fn(async () => []),
-      findFirst: jest.fn(async () => null),
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
     },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    expertEarnings: { findMany: jest.fn(async () => []) },
-    organizationEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: vi.fn(async () => []) },
+    organizationEarnings: { findMany: vi.fn(async () => []) },
     appointmentParticipant: {
-      findMany: jest.fn(async () => [{ userId: "u-a", paymentId: "pay-a" }]),
+      findMany: vi.fn(async () => [{ userId: "u-a", paymentId: "pay-a" }]),
     },
     $executeRaw: (...a: unknown[]) => mockExecuteRaw(...(a as [])),
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
@@ -158,8 +165,8 @@ describe("a whole-event cancel owns every seat's refund marker or commits nothin
     await refundWholeEventPayments("webinar", "web-1", "host cancelled", null, {
       releasedAt: new Date(),
     });
-    const db = jest.requireMock("../../lib/prisma").default as {
-      payment: { findMany: jest.Mock };
+    const db = (await import("../../lib/prisma")).default as unknown as {
+      payment: { findMany: Mock };
     };
     const markerRead = db.payment.findMany.mock.calls.find(
       ([args]) => args.where.refundOwedKey,

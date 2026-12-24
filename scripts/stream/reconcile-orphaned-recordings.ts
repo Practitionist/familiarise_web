@@ -11,6 +11,7 @@ import {
 } from "@/lib/stream/recording-service";
 import { isStreamConfigured } from "@/lib/stream-client";
 import type { RecordingRow } from "@/lib/stream/recording-types";
+import { SYNC_MEETING_INCLUDE } from "@/lib/stream/recording-plans";
 import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 
 export interface OrphanedRecordingResult {
@@ -49,27 +50,6 @@ const START_BUDGET_MS = 5 * 60 * 1000;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-
-/**
- * The appointment shape `syncSessionRecordings` needs to title a recording and
- * to mirror the parent's org tag. Identical to the consultant sync path's
- * include, and it has to be: the two produce the same rows.
- */
-const orphanedSessionInclude = {
-  occurrence: {
-    include: {
-      appointment: {
-        include: {
-          consultation: { include: { consultationPlan: true } },
-          mentorship: { include: { mentorshipPlan: true } },
-          trial: { include: { mentorshipPlan: true } },
-          webinar: { include: { webinarPlan: true } },
-          class: { include: { classPlan: true } },
-        },
-      },
-    },
-  },
-} as const;
 
 export async function reconcileOrphanedRecordings(): Promise<OrphanedRecordingResult> {
   // A failed lease acquisition must never admit a concurrent vendor sweep.
@@ -147,7 +127,7 @@ async function reconcileOrphanedRecordingsUnlocked(
       orderBy: { id: "asc" },
       take: MAX_SESSIONS_PER_RUN,
       include: {
-        ...orphanedSessionInclude,
+        ...SYNC_MEETING_INCLUDE,
         recordings: { select: { id: true }, take: 1 },
       },
     });

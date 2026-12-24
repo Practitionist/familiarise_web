@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,25 +7,28 @@
  * under the product lock with the replaced row's section, so once it verifies
  * the buyer still finds it under that heading.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductUploadLimiter: {},
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedPutUrl: () => "https://r2/put",
   R2_CREATE_ONLY_HEADER: { "If-None-Match": "*" },
-  createR2MultipartUpload: jest.fn(),
-  abortR2MultipartUpload: jest.fn(),
+  createR2MultipartUpload: vi.fn(),
+  abortR2MultipartUpload: vi.fn(),
 }));
 
-const mockCreate = jest.fn(async ({ data }: { data: object }) => data);
-jest.mock("../../lib/prisma", () => {
+const mockCreate = vi.hoisted(() =>
+  vi.fn(async ({ data }: { data: object }) => data),
+);
+vi.mock("../../lib/prisma", () => {
   const assets = {
     findMany: async () => [],
     // The replaced file, as the reservation's select reads it.

@@ -2,6 +2,7 @@
  * "Next request": the first booking in the Requests list's own order that the
  * expert must still answer, other than the one on screen.
  */
+import { describe, expect, it } from "vitest";
 import { nextRequestHref } from "@/lib/dashboard/requests-inbox-state";
 
 const row = (

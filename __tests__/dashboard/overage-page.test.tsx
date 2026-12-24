@@ -1,9 +1,10 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /** The overage page: a failed read is never the all-clear, and a submitted payment hides Pay until the server decides. */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -15,12 +16,12 @@ import {
 
 import OveragePage from "../../app/dashboard/overage/page";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-let sessionUserId = "user_1";
-jest.mock("@/lib/auth-client", () => ({
+let sessionUserId = vi.hoisted(() => "user_1");
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: sessionUserId } } }),
 }));
 
@@ -52,7 +53,7 @@ function reply(status: number, body: unknown) {
 type Route = (url: string) => ReturnType<typeof reply>;
 let listRoute: Route;
 let verifyRoute: Route;
-const fetchMock = jest.fn((url: string) =>
+const fetchMock = vi.fn((url: string) =>
   url.startsWith("/api/checkout/verify") ? verifyRoute(url) : listRoute(url),
 );
 
@@ -83,7 +84,7 @@ beforeEach(() => {
     reply(400, { error: "Payment not completed", status: "PENDING" });
 });
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("reading the list", () => {
   it("shows an error with Retry on a failed first read, and the all-clear only after a successful empty read", async () => {
@@ -240,7 +241,7 @@ describe("a submitted payment", () => {
   });
 
   it("turns to still-confirming after the auto-recheck and adds the refund copy at 15 minutes, never offering Pay", async () => {
-    jest.useFakeTimers({ now: new Date("2026-12-15T10:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-12-15T10:00:00.000Z") });
     seedMarker(Date.now());
     listRoute = () => reply(200, { charges: [charge()] });
     renderPage();
@@ -250,7 +251,7 @@ describe("a submitted payment", () => {
     ).toBeInTheDocument();
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(3 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
     });
     expect(screen.getByText("Still confirming…")).toBeInTheDocument();
     expect(screen.queryByText(/refunded automatically/)).toBeNull();
@@ -261,7 +262,7 @@ describe("a submitted payment", () => {
     ).toHaveLength(8);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(12 * 60 * 1000);
+      await vi.advanceTimersByTimeAsync(12 * 60 * 1000);
     });
     expect(
       screen.getByText(

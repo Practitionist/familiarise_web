@@ -1,9 +1,10 @@
 /**
  * Module stand-ins for rendering the appointment detail page from a stored
- * row, each used as a `jest.mock` factory through `jest.requireActual`. The
+ * row, each used as a `vi.mock` factory through `vi.importActual`. The
  * test sets {@link detailWorld} before it reads and renders.
  */
 
+import { vi } from "vitest";
 type Row = Record<string, unknown>;
 
 /** What the stand-ins answer: the stored row, the page's query data, the viewer. */
@@ -14,8 +15,10 @@ export const detailWorld: { stored: Row; detail: unknown; viewerId: string } = {
 };
 
 /** `lib/prisma`: the detail query's one read, projected through its select. */
-export function detailPrismaModule(): object {
-  const { projectRow } = jest.requireActual("./prisma-projection") as {
+export async function detailPrismaModule(): Promise<object> {
+  const { projectRow } = (await vi.importActual<
+    typeof import("./prisma-projection")
+  >("./prisma-projection")) as {
     projectRow: (row: Row, args: Row) => unknown;
   };
   const findUnique = (args: Row) =>
@@ -23,18 +26,23 @@ export function detailPrismaModule(): object {
   return { __esModule: true, default: { appointment: { findUnique } } };
 }
 
-/** `@tanstack/react-query`: the page's query already answered, no mutation running. */
+/** `@tanstack/react-query`: the page's query already answered, every other read empty, no mutation running. */
 export function detailQueryModule(): object {
-  const answered = () => ({
-    data: detailWorld.detail,
+  const answers: Record<string, () => unknown> = {
+    "appointment-detail": () => detailWorld.detail,
+    // Not read yet, so the page shows no extra sessions.
+    "extra-sessions": () => undefined,
+  };
+  const answered = ({ queryKey }: { queryKey: readonly unknown[] }) => ({
+    data: (answers[String(queryKey[0])] ?? (() => []))(),
     isLoading: false,
     error: null,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   });
   return {
     useQuery: answered,
-    useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-    useMutation: () => ({ mutate: jest.fn(), isPending: false }),
+    useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+    useMutation: () => ({ mutate: vi.fn(), isPending: false }),
   };
 }
 
@@ -51,5 +59,5 @@ export function detailSessionModule(): object {
 /** `hooks/useSessionFeedback`: no ratings, nothing rateable. */
 export function noSessionFeedbackModule(): object {
   const none = { ratings: {}, rateable: new Set<string>(), isError: false };
-  return { useSessionFeedback: () => ({ ...none, retry: jest.fn() }) };
+  return { useSessionFeedback: () => ({ ...none, retry: vi.fn() }) };
 }

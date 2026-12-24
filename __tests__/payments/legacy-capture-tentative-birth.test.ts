@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,82 +14,116 @@
  *     exactly like the NEW flow.
  *
  * #1319 changed how the seat itself is taken. `createClass` no longer births a
- * row at all: it connects the payer to the sessions the consultant already
+ * row at all: it connects the payer to the sessions the expert already
  * allocated, which is what `handleClassCheckout` has always done. So the
  * tentative-birth assertion below became an assertion that nothing is born.
  */
 
-const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@/lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: vi.fn(async () => undefined),
+}));
+const withSerializableRetry = vi.hoisted(() =>
+  vi.fn(async (fn: () => unknown) => fn()),
+);
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("@/lib/referrals/referral-notify", () => ({
-  readCreditsApplied: jest.fn(async () => null),
-  prepareCreditsAppliedEmail: jest.fn(),
-  stageCreditsApplied: jest.fn(async () => ({})),
-  stageReferralReward: jest.fn(async () => ({})),
+vi.mock("@/lib/referrals/referral-notify", () => ({
+  readCreditsApplied: vi.fn(async () => null),
+  prepareCreditsAppliedEmail: vi.fn(),
+  stageCreditsApplied: vi.fn(async function () {
+    return {};
+  }),
+  stageReferralReward: vi.fn(async function () {
+    return {};
+  }),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
 }));
 
-const captureException = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: (...a: unknown[]) => captureException(...a),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
 }));
 
 // Phase-1 tx stub — every model the legacy CLASS flow touches.
-const slotCreate = jest.fn();
-const slotUpdate = jest.fn().mockResolvedValue({});
-const slotUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
-const appointmentCreate = jest.fn();
-let appointmentFindUniqueResult: unknown = null;
-const appointmentFindUnique = jest.fn(() =>
-  Promise.resolve(appointmentFindUniqueResult),
+const slotCreate = vi.hoisted(() => vi.fn());
+const slotUpdate = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const slotUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 0 }),
 );
-const classFindUnique = jest.fn();
-const classUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-const occurrenceFindMany = jest.fn().mockResolvedValue([]);
-const participantCreateMany = jest.fn().mockResolvedValue({ count: 1 });
-const participantUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-const paymentFindUnique = jest.fn();
+const appointmentCreate = vi.hoisted(() => vi.fn());
+let appointmentFindUniqueResult: unknown = vi.hoisted(() => null);
+const appointmentFindUnique = vi.hoisted(() =>
+  vi.fn(() => Promise.resolve(appointmentFindUniqueResult)),
+);
+const classFindUnique = vi.hoisted(() => vi.fn());
+const classUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 1 }),
+);
+const occurrenceFindMany = vi.hoisted(() => vi.fn().mockResolvedValue([]));
+const participantCreateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 1 }),
+);
+const participantUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 1 }),
+);
+const paymentFindUnique = vi.hoisted(() => vi.fn());
 // #1439 — the confirmation stamp is a CAS, so the tx writer is updateMany
 // and a count of 1 means this capture won the PENDING row.
-const paymentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-const subscriptionFindUnique = jest.fn();
-const subscriptionUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
-const historyCreate = jest.fn().mockResolvedValue({});
-const txStub = {
-  $executeRaw: jest.fn(async () => 0),
+const paymentUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 1 }),
+);
+const mentorshipFindUnique = vi.hoisted(() => vi.fn());
+const mentorshipUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 0 }),
+);
+const historyCreate = vi.hoisted(() => vi.fn().mockResolvedValue({}));
+const txStub = await vi.hoisted(async () => ({
+  $executeRaw: vi.fn(async () => 0),
   // The capture lock's setting read and the seat confirmation's locked read of the buyer's row: not erased.
-  $queryRaw: jest.fn(async () => [{ prior: "0", erasedAt: null }]),
+  $queryRaw: vi.fn(async () => [{ prior: "0", erasedAt: null }]),
   payment: {
     findUnique: paymentFindUnique,
     // The appointmentId link is still a plain update — only STATUS rides a CAS.
-    update: jest.fn().mockResolvedValue({}),
+    update: vi.fn().mockResolvedValue({}),
     updateMany: paymentUpdateMany,
-    count: jest.fn().mockResolvedValue(1),
+    count: vi.fn().mockResolvedValue(1),
   },
   appointmentOccurrence: {
     create: slotCreate,
     update: slotUpdate,
     updateMany: slotUpdateMany,
-    // A subscription placeholder holds no occurrence, so the #827 recheck
+    // A mentorship placeholder holds no occurrence, so the #827 recheck
     // reads an empty run.
     findMany: occurrenceFindMany,
   },
+  consultationPlan: {
+    findUnique: vi.fn().mockResolvedValue({
+      expertProfileId: "expert-1",
+      expertProfile: { userId: "expert-10" },
+    }),
+  },
   // The capture recheck reads whether the payer is an expert too.
-  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
   // A gateway capture's own card leg: the seat is the buyer's, not an org's.
-  paymentLeg: { findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]) },
+  paymentLeg: { findMany: vi.fn().mockResolvedValue([{ source: "CARD" }]) },
   // #1319 A9 — the creators shadow-write participant rows in the same tx.
   appointmentParticipant: {
     createMany: participantCreateMany,
@@ -105,109 +139,125 @@ const txStub = {
         role: "LEARNER",
       }));
     },
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: vi.fn().mockResolvedValue([]),
     // The capture's read of the seat's sold sessions: no seat row here.
-    findFirst: jest.fn().mockResolvedValue(null),
+    findFirst: vi.fn().mockResolvedValue(null),
   },
   appointment: {
     create: appointmentCreate,
     findUnique: appointmentFindUnique,
     // The seat capture reads the buyer's calendar: free.
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
-  // #1583 A-P0-01 — the subscription confirm arm and its history row.
+  // A-P0-01 — the mentorship confirm arm and its history row.
   mentorship: {
-    findUnique: subscriptionFindUnique,
-    updateMany: subscriptionUpdateMany,
+    findUnique: mentorshipFindUnique,
+    updateMany: mentorshipUpdateMany,
   },
-  chatChannelDirtyMark: { createMany: jest.fn() },
-  bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
-};
-
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
-  postUnappliedReceipt: jest.fn(),
-  releaseUnappliedReceipt: jest.fn(),
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  bookingStatusHistory: { createMany: vi.fn(), create: historyCreate },
 }));
-jest.mock("../../lib/prisma", () => ({
+
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  postUnappliedReceipt: vi.fn(),
+  releaseUnappliedReceipt: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(txStub),
-    payment: { update: jest.fn().mockResolvedValue({}) },
-    appointment: { findUnique: jest.fn().mockResolvedValue(null) },
+    payment: {
+      update: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(undefined),
+    },
+    appointment: { findUnique: vi.fn().mockResolvedValue(null) },
     // B4 pre-check reads these on the BASE client before the mutex.
     class: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     webinar: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   },
 }));
 
-const refundPayment = jest.fn().mockResolvedValue({ id: "rfnd" });
-jest.mock("../../lib/payments/operations/refund", () => ({
+const refundPayment = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ id: "rfnd" }),
+);
+vi.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
   refundPayment: (...a: unknown[]) => refundPayment(...a),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
-  planEarningsForPayment: jest.fn(async () => null),
-  resolvePaymentForEarnings: jest.fn(async () => null),
+  createEarningsFromPayment: vi.fn(),
+  planEarningsForPayment: vi.fn(async () => null),
+  resolvePaymentForEarnings: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
+  renderPaymentSuccessEmail: undefined,
   __esModule: true,
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
-  stageRenderFailure: jest.fn(),
+  sendPaymentSuccessEmail: vi.fn(),
+  sendPaymentFailedEmail: vi.fn(),
+  stageRenderFailure: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
+  notifyPaymentSuccess: vi.fn(),
+  notifyPaymentFailed: vi.fn(),
+  notifyAppointmentBooked: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   __esModule: true,
 }));
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   __esModule: true,
-  streamLogger: { info: jest.fn(), error: jest.fn() },
+  streamLogger: { info: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     __esModule: true,
     recordSystemError: () => Promise.resolve(),
     recordSystemErrorSafe: () => Promise.resolve(),
   };
 });
-jest.mock("../../schemas/webhooks/metadata", () => ({
+vi.mock("../../schemas/webhooks/metadata", () => ({
   __esModule: true,
   normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: jest.fn(),
+  validateWebhookMetadata: vi.fn(),
 }));
 // #1846 — the legacy event creators now replay the checkout capacity gate, and
-// the gate requires a real reading. A bare `jest.fn()` here reads as "no
+// the gate requires a real reading. A bare `vi.fn()` here reads as "no
 // reading", which the production code must NOT treat as "room available" — so
 // these answer with a room that has space, the way a live roster does.
-jest.mock("../../lib/events/capacity", () => ({
+vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
-  getWebinarCapacity: jest.fn(() => ({
-    isFull: false,
-    registered: 1,
-    max: 10,
-  })),
-  getClassCapacity: jest.fn(() => ({ isFull: false, registered: 1, max: 10 })),
+  getWebinarCapacity: vi.fn(function () {
+    return {
+      isFull: false,
+      registered: 1,
+      max: 10,
+    };
+  }),
+  getClassCapacity: vi.fn(function () {
+    return { isFull: false, registered: 1, max: 10 };
+  }),
 }));
 
 import {
   handlePaymentSuccess,
   RecoveryAlreadyDoneError,
 } from "../../lib/payments/webhooks/handlers";
+import { LegacyHostTimeHeldError } from "../../lib/payments/webhooks/legacy-appointment-creation";
+import { lockHostTimeInTx } from "../../lib/booking/allocation/host-time-locks";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
+
+import prisma from "../../lib/prisma";
+
+const timeLock = lockHostTimeInTx as Mock;
 
 const VALID_METADATA = {
   appointmentType: "CLASS",
@@ -227,7 +277,7 @@ function makeCancelledClass() {
       pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      expertProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "expert-10" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -252,7 +302,7 @@ function sessionsAhead() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   occurrenceFindMany.mockResolvedValue([]);
   slotUpdate.mockResolvedValue({});
   slotUpdateMany.mockResolvedValue({ count: 0 });
@@ -271,10 +321,10 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
-  (validateWebhookMetadata as jest.Mock).mockReturnValue(VALID_METADATA);
+  (validateWebhookMetadata as Mock).mockReturnValue(VALID_METADATA);
 });
 
 describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", () => {
@@ -378,7 +428,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
     );
 
     // The confirm machinery flipped the payer's seat (#1554: the shared class
-    // occurrences are the consultant's allocation and are never flipped here).
+    // occurrences are the expert's allocation and are never flipped here).
     // #1846 SM-B9 — the capture's HELD scope is the first AND arm.
     expect(participantUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -397,12 +447,12 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
   });
 });
 
-// #1583 A-P0-01 — a capture that lands on a subscription the sweep has already
+// A-P0-01 — a capture that lands on a mentorship the sweep has already
 // REJECTED or EXPIRED is money for a booking nobody will deliver. The old arm
 // flagged only CANCELLED, so those two captures confirmed a dead request and
 // nobody refunded. PENDING stays the normal pre-allocation state and moves
 // nothing.
-describe("#1583 A-P0-01 — capture after a terminal subscription state", () => {
+describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
   const SUB_METADATA = {
     appointmentType: "MENTORSHIP",
     userId: "user-1",
@@ -425,7 +475,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        learnerProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "learner-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
@@ -436,13 +486,13 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
       class: null,
       occurrences: [],
     };
-    (validateWebhookMetadata as jest.Mock).mockReturnValue(SUB_METADATA);
+    (validateWebhookMetadata as Mock).mockReturnValue(SUB_METADATA);
   });
 
   it.each(["REJECTED", "EXPIRED"])(
-    "a fresh %s subscription is flagged and Phase 2 refunds it",
+    "a fresh %s mentorship is flagged and Phase 2 refunds it",
     async (status) => {
-      subscriptionFindUnique.mockResolvedValue({ status });
+      mentorshipFindUnique.mockResolvedValue({ status });
 
       await handlePaymentSuccess(
         "order1",
@@ -450,7 +500,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         10000,
       );
 
-      expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+      expect(mentorshipUpdateMany).not.toHaveBeenCalled();
       expect(refundPayment).toHaveBeenCalledWith(
         expect.objectContaining({
           paymentId: "pay1",
@@ -460,8 +510,8 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     },
   );
 
-  it("a fresh PENDING subscription writes nothing and is not refunded", async () => {
-    subscriptionFindUnique.mockResolvedValue({ status: "PENDING" });
+  it("a fresh PENDING mentorship writes nothing and is not refunded", async () => {
+    mentorshipFindUnique.mockResolvedValue({ status: "PENDING" });
 
     await handlePaymentSuccess(
       "order1",
@@ -469,7 +519,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
       10000,
     );
 
-    expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+    expect(mentorshipUpdateMany).not.toHaveBeenCalled();
     expect(historyCreate).not.toHaveBeenCalled();
     expect(refundPayment).not.toHaveBeenCalled();
   });
@@ -514,7 +564,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        learnerProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "learner-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first
@@ -546,7 +596,9 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     });
     // One confirm flip: the loser threw before its seat could be confirmed,
     // and its transaction rolls back with it.
-    const confirmFlips = participantUpdateMany.mock.calls.filter(
+    const confirmFlips = (
+      participantUpdateMany.mock.calls as [{ data?: { status?: string } }][]
+    ).filter(
       ([arg]: [{ data?: { status?: string } }]) =>
         arg.data?.status === "CONFIRMED",
     );
@@ -577,5 +629,43 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     expect(outcome).toBeNull();
     expect(paymentUpdateMany).not.toHaveBeenCalled();
     expect(participantCreateMany).not.toHaveBeenCalled();
+  });
+});
+
+// A 1:1 created from the notes takes checkout's time locks; a time another booking is writing is a clash.
+describe("a legacy 1:1 capture at a time another booking is writing", () => {
+  it("keeps the captured payment, books nothing and refunds it", async () => {
+    const CONSULTATION = {
+      appointmentType: "CONSULTATION",
+      userId: "user-1",
+      planId: "plan-1",
+      startsAt: "2026-12-24T10:00:00.000Z",
+      endsAt: "2026-12-24T11:00:00.000Z",
+    };
+    (validateWebhookMetadata as Mock).mockReturnValue(CONSULTATION);
+    (prisma.payment.findUnique as Mock).mockResolvedValue({
+      id: "pay1",
+      paymentStatus: "PENDING",
+      amountPaise: 10000,
+    });
+    timeLock.mockRejectedValueOnce(
+      new LegacyHostTimeHeldError(new Date(CONSULTATION.startsAt)),
+    );
+
+    expect(
+      await handlePaymentSuccess("order1", CONSULTATION, 10000),
+    ).toBeNull();
+
+    expect(appointmentCreate).not.toHaveBeenCalled();
+    expect(paymentUpdateMany).toHaveBeenLastCalledWith({
+      where: { id: "pay1", paymentStatus: "PENDING" },
+      data: expect.objectContaining({
+        paymentStatus: "SUCCEEDED",
+        description: expect.stringMatching(/^Auto-refund pending: /),
+      }),
+    });
+    expect(refundPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ paymentId: "pay1", initiatedByUserId: null }),
+    );
   });
 });

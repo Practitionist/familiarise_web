@@ -14,6 +14,9 @@
  * Schedule: Every 15 minutes
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
+import type { Prisma } from "@prisma/client";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
@@ -121,9 +124,9 @@ interface PreparedSlotReminder {
   organizationId: string | null;
   appointmentType: string;
   planTitle: string;
-  consultantName: string;
-  consulteeName: string;
-  consultantUserId?: string;
+  expertName: string;
+  learnerName: string;
+  expertUserId?: string;
   collabIds: string[];
   uniqueUserIds: string[];
 }
@@ -179,17 +182,49 @@ function reminderWindowWhere(windowStart: Date, windowEnd: Date) {
     startsAt: { gte: windowStart, lte: windowEnd },
     isTentative: false,
     completionStatus: "SCHEDULED" as const,
+    appointment: NOT_DRAFT_EVENT,
   };
 }
 
-function queryUpcomingOccurrences(
+/** The plan and people of the two kinds of booking that may have extra sessions. */
+const SOLD_PLAN_INCLUDE = {
+  mentorship: {
+    include: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { userId: true, user: { select: { name: true } } },
+          },
+        },
+      },
+      requestedBy: {
+        select: { userId: true, user: { select: { name: true } } },
+      },
+    },
+  },
+  class: {
+    include: {
+      classPlan: {
+        select: {
+          title: true,
+          expertProfile: {
+            select: { userId: true, user: { select: { name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
+async function queryUpcomingOccurrences(
   windowStart: Date,
   windowEnd: Date,
   pageSize: number,
   staged: Array<{ id: string; startsAtSeconds: number }>,
   seenSlotIds: string[],
 ) {
-  return prisma.appointmentOccurrence.findMany({
+  const sessions = await prisma.appointmentOccurrence.findMany({
     where: {
       ...(seenSlotIds.length > 0 ? { id: { notIn: seenSlotIds } } : {}),
       // A staged session that has since moved is not skipped: its new time is owed.
@@ -230,21 +265,6 @@ function queryUpcomingOccurrences(
               },
             },
           },
-          mentorship: {
-            include: {
-              mentorshipPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { userId: true, user: { select: { name: true } } },
-                  },
-                },
-              },
-              requestedBy: {
-                select: { userId: true, user: { select: { name: true } } },
-              },
-            },
-          },
           webinar: {
             include: {
               webinarPlan: {
@@ -257,16 +277,15 @@ function queryUpcomingOccurrences(
               },
             },
           },
-          class: {
+          ...SOLD_PLAN_INCLUDE,
+          // An extra session reminds the paid seats of its class or mentorship.
+          extraOf: {
             include: {
-              classPlan: {
-                select: {
-                  title: true,
-                  expertProfile: {
-                    select: { userId: true, user: { select: { name: true } } },
-                  },
-                },
+              participants: {
+                where: paidParticipant(),
+                select: { userId: true },
               },
+              ...SOLD_PLAN_INCLUDE,
             },
           },
           trial: {
@@ -289,6 +308,16 @@ function queryUpcomingOccurrences(
       },
     },
   });
+  // An extra session reads as a session of its parent, with the parent's plan and paid seats.
+  return sessions.map((session) => ({
+    ...session,
+    appointment: session.appointment.extraOf
+      ? {
+          ...withParentPlan(session.appointment),
+          participants: session.appointment.extraOf.participants,
+        }
+      : session.appointment,
+  }));
 }
 
 function appendUnique(map: Map<string, string[]>, key: string, value: string) {
@@ -374,45 +403,43 @@ function prepareSlotReminder(
 
   let appointmentType = "consultation";
   let planTitle = "";
-  let consultantName = "Consultant";
-  let consulteeName = "Consultee";
-  let consultantUserId: string | undefined;
+  let expertName = "Expert";
+  let learnerName = "Learner";
+  let expertUserId: string | undefined;
   let collabIds: string[] = [];
   const userIds: string[] = [];
 
   if (apt.consultation) {
     appointmentType = "consultation";
     planTitle = apt.consultation.consultationPlan?.title ?? "Consultation";
-    consultantName =
-      apt.consultation.consultationPlan?.expertProfile?.user?.name ??
-      "Consultant";
-    consulteeName = apt.consultation.requestedBy?.user?.name ?? "Consultee";
+    expertName =
+      apt.consultation.consultationPlan?.expertProfile?.user?.name ?? "Expert";
+    learnerName = apt.consultation.requestedBy?.user?.name ?? "Learner";
     const cId = apt.consultation.consultationPlan?.expertProfile?.userId;
     const eId = apt.consultation.requestedBy?.userId;
-    consultantUserId = cId;
+    expertUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
   } else if (apt.mentorship) {
-    appointmentType = "subscription";
-    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Subscription";
-    consultantName =
-      apt.mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.mentorship.requestedBy?.user?.name ?? "Consultee";
+    appointmentType = "mentorship";
+    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Mentorship";
+    expertName =
+      apt.mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Expert";
+    learnerName = apt.mentorship.requestedBy?.user?.name ?? "Learner";
     const cId = apt.mentorship.mentorshipPlan?.expertProfile?.userId;
     const eId = apt.mentorship.requestedBy?.userId;
-    consultantUserId = cId;
+    expertUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
   } else if (apt.webinar) {
     appointmentType = "webinar";
     planTitle = apt.webinar.webinarPlan?.title ?? "Webinar";
-    consultantName =
-      apt.webinar.webinarPlan?.expertProfile?.user?.name ?? "Consultant";
+    expertName = apt.webinar.webinarPlan?.expertProfile?.user?.name ?? "Expert";
     for (const seat of apt.participants) {
       userIds.push(seat.userId);
     }
     const hostId = apt.webinar.webinarPlan?.expertProfile?.userId;
-    consultantUserId = hostId;
+    expertUserId = hostId;
     if (hostId) userIds.push(hostId);
     collabIds =
       collaboratorsByPlan.get(`webinar:${apt.webinar.webinarPlanId}`) ?? [];
@@ -420,13 +447,12 @@ function prepareSlotReminder(
   } else if (apt.class) {
     appointmentType = "class";
     planTitle = apt.class.classPlan?.title ?? "Class";
-    consultantName =
-      apt.class.classPlan?.expertProfile?.user?.name ?? "Consultant";
+    expertName = apt.class.classPlan?.expertProfile?.user?.name ?? "Expert";
     for (const seat of apt.participants) {
       userIds.push(seat.userId);
     }
     const hostId = apt.class.classPlan?.expertProfile?.userId;
-    consultantUserId = hostId;
+    expertUserId = hostId;
     if (hostId) userIds.push(hostId);
     collabIds = collaboratorsByPlan.get(`class:${apt.class.classPlanId}`) ?? [];
     userIds.push(...collabIds);
@@ -434,12 +460,12 @@ function prepareSlotReminder(
     if (apt.trial.status !== "SCHEDULED") return null;
     appointmentType = "trial";
     planTitle = apt.trial.mentorshipPlan?.title ?? "Trial";
-    consultantName =
-      apt.trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.trial.learnerProfile?.user?.name ?? "Consultee";
+    expertName =
+      apt.trial.mentorshipPlan?.expertProfile?.user?.name ?? "Expert";
+    learnerName = apt.trial.learnerProfile?.user?.name ?? "Learner";
     const cId = apt.trial.mentorshipPlan?.expertProfile?.userId;
     const eId = apt.trial.learnerProfile?.userId;
-    consultantUserId = cId;
+    expertUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
   }
@@ -454,9 +480,9 @@ function prepareSlotReminder(
     organizationId: apt.organizationId,
     appointmentType,
     planTitle,
-    consultantName,
-    consulteeName,
-    consultantUserId,
+    expertName,
+    learnerName,
+    expertUserId,
     collabIds,
     uniqueUserIds,
   };
@@ -670,8 +696,8 @@ async function remindPage(
         ...notificationScope(item.organizationId),
         appointmentId: item.appointmentId,
         appointmentType: item.appointmentType,
-        consultantName: item.consultantName,
-        consulteeName: item.consulteeName,
+        expertName: item.expertName,
+        learnerName: item.learnerName,
         planTitle: formattedPlanTitle,
         dateTime: item.startsAt.toISOString(),
         dashboardUrl,
@@ -683,9 +709,9 @@ async function remindPage(
         userIds: item.uniqueUserIds,
         collaboratorUserIds: item.collabIds,
         windowLabel,
-        consultantUserId: item.consultantUserId,
-        consultantName: item.consultantName,
-        consulteeName: item.consulteeName,
+        expertUserId: item.expertUserId,
+        expertName: item.expertName,
+        learnerName: item.learnerName,
         planTitle: formattedPlanTitle,
         appointmentType: item.appointmentType,
         startsAt: item.startsAt,

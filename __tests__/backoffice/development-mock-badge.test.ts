@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The back office labels a payment "Mock" only for a development mock order. A wallet,
 // invoice, licence or ₹0 sale is real, whether stored before or after the flag meant only that.
 
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "staff-1", role: "STAFF" } },
   }),
@@ -37,7 +38,7 @@ function project(row: Row, select: Row): Row {
   return out;
 }
 
-const sale = (id: string, over: Row): Row => ({
+const sale = vi.hoisted(() => (id: string, over: Row): Row => ({
   id,
   amountPaise: 50_000,
   originalAmountPaise: 50_000,
@@ -62,15 +63,15 @@ const sale = (id: string, over: Row): Row => ({
   earnings: [],
   digitalProductPurchase: null,
   ...over,
-});
+}));
 
-const ROWS = [
+const ROWS = vi.hoisted(() => [
   sale("wallet-now", { paymentMethod: "NONE", isMockPayment: false }),
   // Written before checkout stopped flagging its no-instrument sales.
   sale("wallet-before", { paymentMethod: "NONE", isMockPayment: true }),
   sale("dev-mock", { paymentMethod: "CARD", isMockPayment: true }),
   sale("card", { paymentMethod: "UPI", isMockPayment: false }),
-];
+]);
 const MOCK_BY_ID = {
   "wallet-now": false,
   "wallet-before": false,
@@ -78,7 +79,7 @@ const MOCK_BY_ID = {
   card: false,
 };
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {

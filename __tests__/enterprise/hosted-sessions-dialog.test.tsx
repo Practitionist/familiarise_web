@@ -3,8 +3,13 @@
  * booking with its link, and not even an Owner can confirm. The bodies are the
  * obligations route's and the removal's own, in the shape both share.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
+vi.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { timezone: "UTC" } } }),
+}));
 
 import type { MemberRow } from "@/schemas/organizations";
 import type { HostedSession } from "@/lib/enterprise/removal-obligations";
@@ -37,7 +42,7 @@ const answer = (status: number, body: unknown) => ({
   json: async () => body,
   text: async () => JSON.stringify(body),
 });
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function open() {
   render(
@@ -46,7 +51,7 @@ function open() {
         orgId="org-1"
         member={member}
         canForce
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -55,11 +60,13 @@ function open() {
 beforeEach(() => {
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
-  window.matchMedia = jest.fn(() => ({
-    matches: true,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  })) as unknown as typeof window.matchMedia;
+  window.matchMedia = vi.fn(function () {
+    return {
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  }) as unknown as typeof window.matchMedia;
 });
 
 it("lists the bookings, links each to the page that cancels it, a trial included, and offers no way past them", async () => {

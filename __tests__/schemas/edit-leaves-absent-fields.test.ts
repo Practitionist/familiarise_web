@@ -1,17 +1,18 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /** An edit body changes only the fields it carries: a create-time default never fills in an absent one. */
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { patchOf } from "../../schemas/common/patch";
 import {
   ClassPlanBodySchema,
   ConsultationPlanBodySchema,
-  SubscriptionPlanBodySchema,
+  MentorshipPlanBodySchema,
   WebinarPlanBodySchema,
 } from "../../schemas/plans";
 import { NotificationPreferenceUpdateSchema } from "../../schemas/user";
 
-jest.mock("../../utils/contentValidation", () => ({
+vi.mock("../../utils/contentValidation", () => ({
   hasDuplicates: () => false,
   isMeaningfulText: () => true,
   isProfanityFree: () => true,
@@ -23,11 +24,7 @@ const EDITS: [string, z.ZodTypeAny, Record<string, unknown>][] = [
     patchOf(ConsultationPlanBodySchema),
     { pricePaise: 5000 },
   ],
-  [
-    "subscription plan",
-    patchOf(SubscriptionPlanBodySchema),
-    { pricePaise: 5000 },
-  ],
+  ["mentorship plan", patchOf(MentorshipPlanBodySchema), { pricePaise: 5000 }],
   ["webinar plan", patchOf(WebinarPlanBodySchema), { pricePaise: 5000 }],
   ["class plan", patchOf(ClassPlanBodySchema), { pricePaise: 5000 }],
   [

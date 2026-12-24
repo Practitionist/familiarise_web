@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: once the Postgres window changes, every instance enforces it within one
 // 15-second cache period; a Redis mirror left stale by a failed publish is rewritten
 // by the next Node phase read, and the edge follows it within one more period.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as EdgeModule from "@/lib/maintenance-edge";
 import type * as CronModule from "@/lib/maintenance-cron";
 import type * as MaintenanceModule from "@/lib/maintenance";
@@ -19,23 +20,29 @@ const BOUND_MS = 15_000;
 const REDIS_URL = "https://redis.example";
 const PHASE_KEY = "maintenance:phase";
 
-const mockStore = new Map<string, string>();
+const mockStore = vi.hoisted(() => new Map<string, string>());
 const mockRedisDown = { value: false };
-const mockDbDown = { value: false };
+const mockDbDown = vi.hoisted(() => ({ value: false }));
 const mockCommands: string[] = [];
 // A held mirror write is aborted for its caller at once, but Upstash applies it when the test releases it.
 const mockHold: { gate: Promise<void> | null; landed: Promise<void> | null } = {
   gate: null,
   landed: null,
 };
-const mockWriteError = { value: null as Error | null };
+const mockWriteError = vi.hoisted(() => ({ value: null as Error | null }));
 // Fails only the mirror publish script, after the transition has committed.
 const mockPublishError = { value: null as Error | null };
-const mockAudit: { action: string; after: unknown }[] = [];
+const mockAudit: { action: string; after: unknown }[] = vi.hoisted(() => []);
 // One-shot hooks: a transition that commits while a reader is between its two reads.
-const mockOnWindowRead = { value: null as null | (() => Promise<void>) };
-const mockMirrorReadGate = { value: null as Promise<void> | null };
-const mockOnPublish = { value: null as null | (() => void | Promise<void>) };
+const mockOnWindowRead = vi.hoisted(() => ({
+  value: null as null | (() => Promise<void>),
+}));
+const mockMirrorReadGate = vi.hoisted(() => ({
+  value: null as Promise<void> | null,
+}));
+const mockOnPublish = vi.hoisted(() => ({
+  value: null as null | (() => void | Promise<void>),
+}));
 
 type Row = {
   id: string;
@@ -47,7 +54,7 @@ type Row = {
   betterstackIncidentId: string | null;
   offlineActivatedAt: Date | null;
 };
-const mockWindows: Row[] = [];
+const mockWindows: Row[] = vi.hoisted(() => []);
 
 function mockActive(): Row | null {
   return (
@@ -76,14 +83,14 @@ function mockRedisCall(name: string): void {
   if (mockRedisDown.value) throw new Error("upstash unreachable");
 }
 
-const mockAuditModel = {
+const mockAuditModel = vi.hoisted(() => ({
   findMany: async ({ where }: { where: { action?: string } }) =>
     mockAudit
       .filter((row) => !where.action || row.action === where.action)
       .map((row) => ({ after: row.after })),
-};
+}));
 
-const mockWindowModel = {
+const mockWindowModel = await vi.hoisted(async () => ({
   findFirst: async () => {
     if (mockDbDown.value) throw new Error("connection refused");
     const active = mockActive();
@@ -126,9 +133,9 @@ const mockWindowModel = {
     mockWindows.push(row);
     return row;
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     maintenanceWindow: mockWindowModel,
@@ -152,7 +159,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: {
     get: async (key: string) => {
@@ -204,7 +211,7 @@ jest.mock("../../lib/redis", () => ({
   },
 }));
 
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   recordOpsAction: async (
     _tx: unknown,
     input: { action: string; after: unknown },
@@ -212,30 +219,32 @@ jest.mock("../../lib/backoffice/ops-action-log", () => ({
     mockAudit.push({ action: input.action, after: input.after });
   },
 }));
-jest.mock("../../lib/production-state", () => ({
+vi.mock("../../lib/production-state", () => ({
   mayWriteProductionState: () => true,
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 
-function loadEdge(): Edge {
+async function loadEdge(): Promise<Edge> {
   let mod: Edge | undefined;
-  jest.isolateModules(() => {
-    mod = jest.requireActual<Edge>("../../lib/maintenance-edge");
-  });
+  vi.resetModules();
+  await (async () => {
+    mod = await vi.importActual<Edge>("../../lib/maintenance-edge");
+  })();
   if (!mod) throw new Error("edge module did not load");
   return mod;
 }
 
 /** One Node instance: its own module memory, sharing only Postgres and Redis. */
-function loadNode(): { cron: Cron; maintenance: Maintenance } {
+async function loadNode(): Promise<{ cron: Cron; maintenance: Maintenance }> {
   let cron: Cron | undefined;
   let maintenance: Maintenance | undefined;
-  jest.isolateModules(() => {
-    cron = jest.requireActual<Cron>("../../lib/maintenance-cron");
-    maintenance = jest.requireActual<Maintenance>("../../lib/maintenance");
-  });
+  vi.resetModules();
+  await (async () => {
+    cron = await vi.importActual<Cron>("../../lib/maintenance-cron");
+    maintenance = await vi.importActual<Maintenance>("../../lib/maintenance");
+  })();
   if (!cron || !maintenance) throw new Error("node modules did not load");
   return { cron, maintenance };
 }
@@ -278,16 +287,16 @@ beforeEach(() => {
   mockMirrorReadGate.value = null;
   mockOnPublish.value = null;
   nowMs = T0;
-  jest.spyOn(Date, "now").mockImplementation(() => nowMs);
-  jest
-    .spyOn(global, "fetch")
-    .mockImplementation(async (input) => edgeFetch(input as string));
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(Date, "now").mockImplementation(() => nowMs);
+  vi.spyOn(global, "fetch").mockImplementation(async (input) =>
+    edgeFetch(input as string),
+  );
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   process.env = { ...env };
 });
 
@@ -308,9 +317,9 @@ async function phasesAt(
 }
 
 it("an OFFLINE publish reaches every instance within one cache period", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const nodes = [loadNode(), loadNode()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const nodes = [await loadNode(), await loadNode()];
+  const writer = await loadNode();
 
   // Each instance read OFF just before the publish: the worst case for its cache.
   await phasesAt(T0 - 9_000, [edges[1]], [nodes[1]]);
@@ -331,9 +340,9 @@ it("an OFFLINE publish reaches every instance within one cache period", async ()
 });
 
 it("lifting maintenance converges within the same period", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const nodes = [loadNode(), loadNode()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const nodes = [await loadNode(), await loadNode()];
+  const writer = await loadNode();
   await writer.maintenance.setMaintenanceState("OFFLINE", {
     actor,
     reason: "Database upgrade",
@@ -361,9 +370,9 @@ it("lifting maintenance converges within the same period", async () => {
 });
 
 it("a Redis outage when the operator publishes refuses the transition, so window and mirror never disagree", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const nodes = [loadNode(), loadNode()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const nodes = [await loadNode(), await loadNode()];
+  const writer = await loadNode();
   await phasesAt(T0 - 1, edges, nodes);
 
   nowMs = T0;
@@ -400,8 +409,8 @@ it("a Redis outage when the operator publishes refuses the transition, so window
 });
 
 it("a mirror write that fails after the commit keeps money and booking writes closed at the edge until a confirmed publish, with edge traffic alone", async () => {
-  const edges = [loadEdge(), loadEdge()];
-  const writer = loadNode();
+  const edges = [await loadEdge(), await loadEdge()];
+  const writer = await loadNode();
   await phasesAt(T0 - 1, edges, []);
 
   nowMs = T0;
@@ -434,7 +443,7 @@ it("a mirror write that fails after the commit keeps money and booking writes cl
 });
 
 it("revisions strictly increase when the clock repeats or goes backward", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   for (const second of [T0, T0 - 5_000]) {
     nowMs = T0;
     await writer.maintenance.setMaintenanceState("DEGRADED", {
@@ -457,8 +466,8 @@ it("revisions strictly increase when the clock repeats or goes backward", async 
 });
 
 it("publishes phase and configuration together, and the edge reads them in one command", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
 
   await writer.maintenance.setMaintenanceState("DEGRADED", {
     actor,
@@ -479,8 +488,8 @@ it("publishes phase and configuration together, and the edge reads them in one c
 });
 
 it("a mirror write aborted at its deadline that lands late cannot replace a newer publish", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
   let release: () => void = () => undefined;
   mockHold.gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -509,7 +518,7 @@ it("a mirror write aborted at its deadline that lands late cannot replace a newe
 });
 
 it("a failed mirror write never reports the bypass secret", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   // Upstash echoes the failed command, config and its bypass secret included.
   mockWriteError.value = Object.assign(
     new Error("ERR, command was: bypass-secret-123"),
@@ -528,9 +537,9 @@ it("a failed mirror write never reports the bypass secret", async () => {
 });
 
 it("a Node read restores a mirror key that went missing, at the same revision", async () => {
-  const edge = loadEdge();
-  const node = loadNode();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const node = await loadNode();
+  const writer = await loadNode();
   await writer.maintenance.setMaintenanceState("OFFLINE", {
     actor,
     reason: "Database upgrade",
@@ -543,8 +552,8 @@ it("a Node read restores a mirror key that went missing, at the same revision", 
 });
 
 it("a transition after audit retention removed every revisioned row still publishes above the mirror's revision", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
   // The audit rows that carried revisions 1-7 aged out; Redis still holds what revision 7 published.
   mockStore.set("maintenance:revision", "7");
   mockStore.set("maintenance:intent", "7");
@@ -560,7 +569,7 @@ it("a transition after audit retention removed every revisioned row still publis
 });
 
 it("a publish Redis refuses as older than its stored revision fails the transition, which stays committed", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   // Something raised the stored revision between the commit and the publish.
   mockOnPublish.value = () => {
     mockStore.set("maintenance:revision", "99");
@@ -576,13 +585,14 @@ it("a publish Redis refuses as older than its stored revision fails the transiti
 });
 
 it("the money gate answers from the snapshot its mirror repair published, not an older window read", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   let gate: typeof GateModule | undefined;
-  jest.isolateModules(() => {
-    gate = jest.requireActual<typeof GateModule>(
+  vi.resetModules();
+  await (async () => {
+    gate = await vi.importActual<typeof GateModule>(
       "../../lib/maintenance-money-gate",
     );
-  });
+  })();
   if (!gate) throw new Error("money gate did not load");
   // The gate's window read sees OFF; OFFLINE commits and publishes before its mirror read.
   let mirrorReadMayRun: () => void = () => undefined;
@@ -603,8 +613,8 @@ it("the money gate answers from the snapshot its mirror repair published, not an
 });
 
 it("ending a window Postgres already shows ended republishes OFF above the revision and intent Redis holds", async () => {
-  const edge = loadEdge();
-  const writer = loadNode();
+  const edge = await loadEdge();
+  const writer = await loadNode();
   // A restore dropped the OFFLINE window and its audit rows; Redis still holds what they published,
   // and an intent from a transition whose commit then failed.
   mockStore.set(PHASE_KEY, "OFFLINE");
@@ -621,13 +631,14 @@ it("ending a window Postgres already shows ended republishes OFF above the revis
 });
 
 it("a repair that publishes after a newer transition recorded its intent does not let the money gate through", async () => {
-  const writer = loadNode();
+  const writer = await loadNode();
   let gate: typeof GateModule | undefined;
-  jest.isolateModules(() => {
-    gate = jest.requireActual<typeof GateModule>(
+  vi.resetModules();
+  await (async () => {
+    gate = await vi.importActual<typeof GateModule>(
       "../../lib/maintenance-money-gate",
     );
-  });
+  })();
   if (!gate) throw new Error("money gate did not load");
   // Revision 5 published OFF, but its phase key went missing, so the gate's read repairs it.
   mockAudit.push({

@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 12 December 2026; items 25 and 26 on 13 December 2026.
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
-- **Related**: `docs/finance/40-payouts/03-consultant-payouts.md` (the rules and routes), `docs/finance/40-payouts/01-how-payouts-work.md`, `docs/finance/70-operations/07-go-live-checklist.md` (part 2), `docs/api/wire-change-ledger.md` section 6.22
+- **Related**: `docs/finance/40-payouts/03-expert-payouts.md` (the rules and routes), `docs/finance/40-payouts/01-how-payouts-work.md`, `docs/finance/70-operations/07-go-live-checklist.md` (part 2), `docs/api/wire-change-ledger.md` section 6.22
 
 ## Context
 

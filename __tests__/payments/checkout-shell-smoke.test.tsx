@@ -1,11 +1,20 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  *
  * One smoke render per plan type through the shared checkout shell: the plan
  * loads, the details and pricing card render, a non-whole-rupee total shows its
  * paise, and Razorpay is offered. An unknown outcome reads "still confirming"
  * through each shell's own payment-error handler.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -18,28 +27,28 @@ import type { ReactElement } from "react";
 import { Suspense } from "react";
 
 // Next supplies React's `use` at runtime; the page props are plain resolved values here.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   use: (promise: { __value: unknown }) => promise.__value,
 }));
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
-jest.mock("@/hooks/useMaintenanceGuard", () => ({
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+vi.mock("@/hooks/useMaintenanceGuard", () => ({
   useMaintenanceGuard: () => ({ isBlocked: false, blockReason: null }),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 /** Each press of a pay button with the order it would send; a queued refusal answers the next press. */
-const mockPay = {
+const mockPay = vi.hoisted(() => ({
   presses: [] as Array<{ discountCode?: string; shownTotalPaise?: number }>,
   refusals: [] as Array<Record<string, unknown>>,
-};
+}));
 // Pressed on a page that showed the order free, the server answers with ₹1,179.41 to pay.
-jest.mock("@/app/checkout/components/RazorpayCheckout", () => ({
+vi.mock("@/app/checkout/components/RazorpayCheckout", () => ({
   __esModule: true,
   default: ({
     label = "Pay with Razorpay",
@@ -68,23 +77,17 @@ jest.mock("@/app/checkout/components/RazorpayCheckout", () => ({
     </button>
   ),
 }));
-jest.mock("@/app/checkout/components/OrgPayerSelector", () => ({
+vi.mock("@/app/checkout/components/OrgPayerSelector", () => ({
   OrgPayerSelector: () => null,
 }));
-jest.mock(
-  "@/app/explore/experts/[consultantId]/hooks/useAvailabilityWindow",
-  () => ({
-    isSlotStillOffered: async () => true,
-  }),
-);
-jest.mock(
-  "@/app/explore/experts/[consultantId]/hooks/useChooseAnotherTime",
-  () => ({
-    chooseAnotherTimeHref: () => "/explore/experts/cp1?conflict=1",
-    useChooseAnotherTime: () => jest.fn(),
-  }),
-);
-jest.mock("@/lib/booking/batch-cards", () => ({
+vi.mock("@/app/explore/experts/[expertId]/hooks/useAvailabilityWindow", () => ({
+  isSlotStillOffered: async () => true,
+}));
+vi.mock("@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime", () => ({
+  chooseAnotherTimeHref: () => "/explore/experts/cp1?conflict=1",
+  useChooseAnotherTime: () => vi.fn(),
+}));
+vi.mock("@/lib/booking/batch-cards", () => ({
   deriveBatchCards: () => [
     {
       classId: "c1",
@@ -95,8 +98,10 @@ jest.mock("@/lib/booking/batch-cards", () => ({
         basePaise: 99950,
         isLateJoin: false,
         remaining: 8,
+        soldOrdinals: [1, 2, 3, 4, 5, 6, 7, 8],
         N: 8,
       },
+      seats: 12,
     },
   ],
 }));
@@ -104,7 +109,7 @@ jest.mock("@/lib/booking/batch-cards", () => ({
 import WebinarCheckoutPage from "@/app/checkout/plans/webinar/[planId]/page";
 import ClassCheckoutPage from "@/app/checkout/plans/class/[planId]/page";
 import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]/page";
-import SubscriptionCheckoutPage from "@/app/checkout/plans/subscription/[planId]/page";
+import MentorshipCheckoutPage from "@/app/checkout/plans/mentorship/[planId]/page";
 import { firstCycleLines } from "@/app/checkout/plans/adapters/first-cycle-lines";
 import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
 
@@ -151,7 +156,7 @@ const PLANS: Record<string, unknown> = {
     data: { ...basePlan, classes: [{ id: "c1", appointment: null }] },
   },
   "/api/plans/consultations/plan1": { data: basePlan },
-  "/api/plans/subscriptions/plan1": {
+  "/api/plans/mentorships/plan1": {
     data: { ...basePlan, totalSessions: 8 },
   },
 };
@@ -160,7 +165,7 @@ beforeEach(() => {
   mockToast.mockClear();
   mockPay.presses = [];
   mockPay.refusals = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     const body =
       url === "/api/checkout/context"
@@ -306,11 +311,11 @@ describe("shared plan checkout", () => {
     expect(await screen.findByText("₹1,179.41")).toBeTruthy();
   });
 
-  it("a fully booked subscription checkout says so on its disabled pay button", async () => {
-    const answer = global.fetch as jest.Mock;
+  it("a fully booked mentorship checkout says so on its disabled pay button", async () => {
+    const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -326,7 +331,7 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
         searchParams={search({ schedulingPeriodStartsAt: future(96) })}
       />,
@@ -341,11 +346,11 @@ describe("shared plan checkout", () => {
     expect(screen.queryByText("Sold out")).toBeNull();
   });
 
-  it("renders the subscription checkout with the pay-now line", async () => {
+  it("renders the mentorship checkout with the pay-now line", async () => {
     renderPage(
-      <SubscriptionCheckoutPage params={params} searchParams={search({})} />,
+      <MentorshipCheckoutPage params={params} searchParams={search({})} />,
     );
-    const { heading, total } = await findPricedCheckout("Subscription Pricing");
+    const { heading, total } = await findPricedCheckout("Mentorship Pricing");
     expect(heading).toBeTruthy();
     expect(total).toBeTruthy();
     expect(screen.getByText("Pay with Razorpay")).toBeTruthy();
@@ -354,17 +359,17 @@ describe("shared plan checkout", () => {
 
   it("an elapsed-start warning from the viewer zone clears once the expert's zone says the cycle is still open", async () => {
     // UTC cycle ends 17 Jan 00:00Z; the expert's (UTC-11) ends 17 Jan 11:00Z.
-    const now = jest
+    const now = vi
       .spyOn(Date, "now")
       .mockReturnValue(Date.parse("2026-01-17T05:00:00.000Z"));
     let answerFeasibility: (zone: string) => void = () => {};
     const feasibility = new Promise<string>((resolve) => {
       answerFeasibility = resolve;
     });
-    const answer = global.fetch as jest.Mock;
+    const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? feasibility.then((zone) => ({
             ok: true,
             status: 200,
@@ -381,7 +386,7 @@ describe("shared plan checkout", () => {
     );
     try {
       renderPage(
-        <SubscriptionCheckoutPage
+        <MentorshipCheckoutPage
           params={params}
           searchParams={search({
             schedulingPeriodStartsAt: "2026-01-10T12:00:00.000Z",
@@ -401,15 +406,15 @@ describe("shared plan checkout", () => {
   });
 
   it("an elapsed start still says so when the feasibility read fails", async () => {
-    const answer = global.fetch as jest.Mock;
+    const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? { ok: false, status: 500, json: async () => ({}) }
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
         searchParams={search({
           schedulingPeriodStartsAt: new Date(
@@ -432,10 +437,10 @@ describe("shared plan checkout", () => {
     const day = new Date(Date.now() + 10 * 86_400_000);
     day.setUTCHours(20, 0, 0, 0);
     const start = day.toISOString();
-    const answer = global.fetch as jest.Mock;
+    const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -451,7 +456,7 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
         searchParams={search({ schedulingPeriodStartsAt: start })}
       />,
@@ -466,10 +471,10 @@ describe("shared plan checkout", () => {
   });
 
   it("a renewal shows the renewed plan's end as its start", async () => {
-    const answer = global.fetch as jest.Mock;
+    const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -486,9 +491,9 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
-        searchParams={search({ renewsSubscriptionId: "sub-1" })}
+        searchParams={search({ renewsMentorshipId: "sub-1" })}
       />,
     );
     expect(
@@ -504,16 +509,16 @@ describe("shared plan checkout", () => {
       urls.some(
         (url) =>
           url.includes("/feasibility?") &&
-          url.includes("renewsSubscriptionId=sub-1"),
+          url.includes("renewsMentorshipId=sub-1"),
       ),
     ).toBe(true);
   });
 
   it("a renewal whose own first week is empty shows the blocked state", async () => {
-    const answer = global.fetch as jest.Mock;
+    const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
-      String(input).startsWith("/api/plans/subscriptions/plan1/feasibility")
+      String(input).startsWith("/api/plans/mentorships/plan1/feasibility")
         ? {
             ok: true,
             status: 200,
@@ -530,9 +535,9 @@ describe("shared plan checkout", () => {
         : routed(input),
     );
     renderPage(
-      <SubscriptionCheckoutPage
+      <MentorshipCheckoutPage
         params={params}
-        searchParams={search({ renewsSubscriptionId: "sub-1" })}
+        searchParams={search({ renewsMentorshipId: "sub-1" })}
       />,
     );
     expect(
@@ -612,7 +617,7 @@ describe("a discount code that changed before the order was created", () => {
     };
   };
   const validations = () =>
-    (global.fetch as jest.Mock).mock.calls.filter(
+    (global.fetch as Mock).mock.calls.filter(
       ([url]) => String(url) === VALIDATE,
     ).length;
   const priceChanged = (

@@ -1,26 +1,29 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A seat whose row lapsed before its fill answers at once; the gateway's
 // cancel check on the fresh order runs after the answer.
 
-const afterTasks: Array<() => unknown> = [];
-jest.mock("../../lib/api/after-safe", () => ({
+import { expect, it, vi } from "vitest";
+const afterTasks: Array<() => unknown> = vi.hoisted(() => []);
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (task: () => unknown) => {
     afterTasks.push(task);
     return Promise.resolve();
   },
 }));
 /** A gateway read that never answers. */
-const cancelGatewayOrders = jest.fn(() => new Promise(() => {}));
-jest.mock("../../lib/booking/pending-payment-expiry", () => ({
+const cancelGatewayOrders = vi.hoisted(() =>
+  vi.fn(() => new Promise(() => {})),
+);
+vi.mock("../../lib/booking/pending-payment-expiry", () => ({
   cancelGatewayOrders: () => cancelGatewayOrders(),
 }));
-jest.mock("../../lib/payments/checkout/order-reuse", () => ({
-  releaseSupersededHolds: jest.fn(),
+vi.mock("../../lib/payments/checkout/order-reuse", () => ({
+  releaseSupersededHolds: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The fill finds no PENDING row: the seat lapsed or was cancelled meanwhile.

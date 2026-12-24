@@ -1,16 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * The subscription quota painted over the availability grid: a full cycle
+ * The mentorship quota painted over the availability grid: a full cycle
  * paints every in-window cell "Limit reached", a full day paints only that
  * day, an open reschedule batch reopens the cycle, and day keys follow the
  * scheduling zone across DST.
  */
 
+import { describe, expect, it } from "vitest";
 import {
-  subscriptionEntitlement,
+  mentorshipEntitlement,
   type EntitlementOccurrence,
 } from "@/lib/booking/entitlement";
 import {
@@ -49,7 +50,7 @@ function quotaFor(
   } = {},
 ): GridQuota {
   const zone = opts.zone ?? IST;
-  const entitlement = subscriptionEntitlement({
+  const entitlement = mentorshipEntitlement({
     sessionsTotal: 12,
     sessionsRefunded: 0,
     sessionsPerWeek: 3,

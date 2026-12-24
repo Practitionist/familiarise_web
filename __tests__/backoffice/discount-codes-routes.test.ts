@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,34 +8,37 @@
  * one audit row per change that landed.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
 
-const mockCodes = {
-  findMany: jest.fn(),
-  count: jest.fn(),
-  findUnique: jest.fn(),
-  create: jest.fn(),
-  updateMany: jest.fn(),
+const mockCodes = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  count: vi.fn(),
+  findUnique: vi.fn(),
+  create: vi.fn(),
+  updateMany: vi.fn(),
   fields: { maxUses: "maxUses column" },
-};
-const mockPayments = { findFirst: jest.fn() };
-const mockOpsLog = {
-  create: jest.fn(async (_args: { data: Record<string, unknown> }) => ({
-    id: "ops-row",
-  })),
-};
-jest.mock("../../lib/prisma", () => {
+}));
+const mockPayments = vi.hoisted(() => ({ findFirst: vi.fn() }));
+const mockOpsLog = vi.hoisted(() => ({
+  create: vi.fn(async function (_args: { data: Record<string, unknown> }) {
+    return {
+      id: "ops-row",
+    };
+  }),
+}));
+vi.mock("../../lib/prisma", () => {
   const db = {
     get discountCode() {
       return mockCodes;
@@ -107,7 +110,7 @@ const fixedAmount = {
 const auditRow = () => mockOpsLog.create.mock.calls[0][0].data;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCodes.findMany.mockResolvedValue([]);
   mockCodes.count.mockResolvedValue(0);
   mockCodes.findUnique.mockResolvedValue({ ...stored });

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const findUnique = jest.fn();
-const claimFindFirst = jest.fn();
-const accountFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const findUnique = vi.hoisted(() => vi.fn());
+const claimFindFirst = vi.hoisted(() => vi.fn());
+const accountFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     ssoProvider: { findUnique: (...a: unknown[]) => findUnique(...a) },
@@ -13,8 +14,8 @@ jest.mock("../../lib/prisma", () => ({
     account: { findFirst: (...a: unknown[]) => accountFindFirst(...a) },
   },
 }));
-const recordSsoRefusal = jest.fn();
-jest.mock("../../lib/sso/refusal-audit", () => ({
+const recordSsoRefusal = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/sso/refusal-audit", () => ({
   recordSsoRefusal: (...a: unknown[]) => recordSsoRefusal(...a),
 }));
 

@@ -2,22 +2,29 @@
  * Planning a class again with the weekly pattern: the class's own saved
  * sessions are replaced by the save, so the preview reads them as free.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // The outside-hours question is not asked here: every time is inside published hours.
-jest.mock("@/components/dashboard/ConfirmDialog", () => ({
+vi.mock("@/components/dashboard/ConfirmDialog", () => ({
   ConfirmDialog: () => null,
 }));
-jest.mock("@/hooks/use-now-tick", () => ({
+vi.mock("@/hooks/use-now-tick", () => ({
   useNowTick: () => new Date("2027-03-01T12:00:00.000Z"),
 }));
 
 import { ClassPatternScheduler } from "@/components/scheduling/ClassPatternScheduler";
 
 const SAVED = "2027-03-15T10:00:00.000Z";
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 const coHostClosed = { current: false };
 
 /** The grid as the server paints it: the saved time is busy unless the read frees the class's own sessions. */
@@ -42,7 +49,7 @@ function gridAnswer(url: string) {
   };
 }
 
-function renderScheduler(hasSessions: boolean) {
+function renderScheduler(hasSessions: boolean, ownHoursOnly?: boolean) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -50,13 +57,14 @@ function renderScheduler(hasSessions: boolean) {
     <QueryClientProvider client={client}>
       <ClassPatternScheduler
         classId="class-1"
-        consultantId="cp-1"
+        expertId="cp-1"
         zone="UTC"
         sessionMinutes={30}
         totalSessions={1}
         sessionsPerWeek={1}
         hasSessions={hasSessions}
-        onSaved={jest.fn()}
+        ownHoursOnly={ownHoursOnly}
+        onSaved={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -102,9 +110,10 @@ it("re-plans an allocated draft while keeping one saved time", async () => {
       ),
     ).toBe(true),
   );
-  const [, init] = fetchMock.mock.calls.find(([target]) =>
-    String(target).endsWith("/allocate"),
-  );
+  const [, init] =
+    fetchMock.mock.calls.find(([target]) =>
+      String(target).endsWith("/allocate"),
+    ) ?? [];
   expect(JSON.parse(init.body).slots).toEqual([SAVED]);
 });
 
@@ -145,4 +154,22 @@ it("reads the calendar again when the server refuses the save", async () => {
     expect(screen.getByText("Outside a co-host's hours")).toBeInTheDocument(),
   );
   expect(saveButton()).toBeDisabled();
+});
+
+it("someone acting for the host cannot save a time outside the host's hours; the host can", async () => {
+  // Nothing published at that time: the grid has no cell for it.
+  fetchMock.mockImplementation(async () => ({
+    status: 200,
+    ok: true,
+    headers: { get: () => null },
+    json: async () => ({ data: {} }),
+  }));
+  renderScheduler(false, true);
+  await screen.findByText(/outside the expert's hours/);
+  expect(saveButton()).toBeDisabled();
+  expect(screen.queryByText(/You can still schedule them/)).toBeNull();
+  cleanup();
+  renderScheduler(false);
+  await screen.findByText(/You can still schedule them/);
+  expect(saveButton()).toBeEnabled();
 });

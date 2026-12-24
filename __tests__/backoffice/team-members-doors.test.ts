@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,34 +15,35 @@
  *   email, for operators only.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   user: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-    delete: jest.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
   },
-  staffProfile: { create: jest.fn() },
-  adminProfile: { create: jest.fn() },
-  twoFactor: { deleteMany: jest.fn() },
-  passkey: { deleteMany: jest.fn() },
-  verification: { deleteMany: jest.fn() },
-  account: { updateMany: jest.fn() },
-  session: { deleteMany: jest.fn() },
-  opsActionLog: { create: jest.fn() },
-  $transaction: jest.fn(),
-};
-jest.mock("../../lib/prisma", () => ({
+  staffProfile: { create: vi.fn() },
+  adminProfile: { create: vi.fn() },
+  twoFactor: { deleteMany: vi.fn() },
+  passkey: { deleteMany: vi.fn() },
+  verification: { deleteMany: vi.fn() },
+  account: { updateMany: vi.fn() },
+  session: { deleteMany: vi.fn() },
+  opsActionLog: { create: vi.fn() },
+  $transaction: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
 
-const mockCreateUser = jest.fn();
-const mockRequestPasswordReset = jest.fn();
-jest.mock("../../lib/auth", () => ({
+const mockCreateUser = vi.hoisted(() => vi.fn());
+const mockRequestPasswordReset = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth", () => ({
   __esModule: true,
   auth: {
     api: {
@@ -52,25 +53,29 @@ jest.mock("../../lib/auth", () => ({
   },
 }));
 
-const mockRequireBackofficeSurface = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireBackofficeSurface = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireBackofficeSurface: (...a: unknown[]) =>
     mockRequireBackofficeSurface(...a),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   staffCreateLimiter: {},
 }));
-const mockStageSecurityEvent = jest.fn(async (..._a: unknown[]) => ({}));
-jest.mock("../../lib/auth/stage-security-event", () => ({
+const mockStageSecurityEvent = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+);
+vi.mock("../../lib/auth/stage-security-event", () => ({
   __esModule: true,
   stageSecurityEvent: (...a: unknown[]) => mockStageSecurityEvent(...a),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
 
 import bcrypt from "bcrypt";
@@ -86,7 +91,7 @@ const request = (method: string, body: unknown) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireBackofficeSurface.mockResolvedValue({
     session: {
       user: { id: "admin1", role: "ADMIN" },
@@ -198,7 +203,13 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
       where: { userId: "op1" },
     });
     expect(mockDb.verification.deleteMany).toHaveBeenCalledWith({
-      where: { value: "op1" },
+      where: {
+        OR: [
+          { value: "op1" },
+          // The codes emailed to the address, stored under hashed identifiers.
+          { identifier: { in: [expect.any(String), expect.any(String)] } },
+        ],
+      },
     });
     expect(mockDb.user.update).toHaveBeenCalledWith({
       where: { id: "op1" },
@@ -252,6 +263,12 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
       { params: Promise.resolve({ userId: "admin1" }) },
     );
     expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "SELF_RESET_FORBIDDEN",
+      error: expect.stringContaining(
+        "Can't use your authenticator or backup codes?",
+      ),
+    });
     expect(mockDb.twoFactor.deleteMany).not.toHaveBeenCalled();
     expect(mockDb.account.updateMany).not.toHaveBeenCalled();
   });

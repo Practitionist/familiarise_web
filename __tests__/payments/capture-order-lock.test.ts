@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,24 +9,29 @@
  * "another door is confirming" error, and it is handed back, not retried.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  logger: undefined,
+  metrics: undefined,
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
-const txQueryRaw = jest.fn();
-const txPaymentFindUnique = jest.fn();
-const transaction = jest.fn(async (fn: (tx: unknown) => unknown) =>
-  fn({
-    $executeRaw: txExecuteRaw,
-    $queryRaw: txQueryRaw,
-    payment: { findUnique: txPaymentFindUnique },
-  }),
+const txExecuteRaw = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
+const txQueryRaw = vi.hoisted(() => vi.fn());
+const txPaymentFindUnique = vi.hoisted(() => vi.fn());
+const transaction = vi.hoisted(() =>
+  vi.fn(async (fn: (tx: unknown) => unknown) =>
+    fn({
+      $executeRaw: txExecuteRaw,
+      $queryRaw: txQueryRaw,
+      payment: { findUnique: txPaymentFindUnique },
+    }),
+  ),
 );
-const pendingRow = {
+const pendingRow = vi.hoisted(() => ({
   id: "pay_lock",
   paymentIntent: "order_lock",
   amountPaise: 10_000,
@@ -36,8 +41,8 @@ const pendingRow = {
   appointmentId: null,
   appointment: null,
   user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => unknown) => transaction(fn),
@@ -45,30 +50,31 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/payouts", () => ({
-  createEarningsFromPayment: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
+  createEarningsFromPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  refundPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  refundPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/email", () => ({}));
-jest.mock("../../lib/novu", () => ({}));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/email", () => ({}));
+vi.mock("../../lib/novu", () => ({}));
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemError: jest.fn(),
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemError: vi.fn(),
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("../../schemas/webhooks/metadata", () => ({
+vi.mock("../../schemas/webhooks/metadata", () => ({
   normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: jest.fn(),
+  validateWebhookMetadata: vi.fn(),
 }));
 
 import * as Sentry from "@sentry/nextjs";
@@ -88,7 +94,7 @@ const pgError = (code: string, message: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   txExecuteRaw.mockResolvedValue(1);
   txQueryRaw.mockImplementation(priorLockTimeout);
   txPaymentFindUnique.mockResolvedValue(pendingRow);
@@ -150,7 +156,7 @@ it("re-takes the order's lock under the same rule when a write conflict replays 
   const statements = txExecuteRaw.mock.calls.map(rawCall);
   expect(statements).toHaveLength(5);
   expectCaptureLockFirst(
-    { mock: { calls: txExecuteRaw.mock.calls.slice(2) } } as jest.Mock,
+    { mock: { calls: txExecuteRaw.mock.calls.slice(2) } } as Mock,
     "order_lock",
   );
   expect(statements.slice(0, 2)).toEqual(statements.slice(2, 4));

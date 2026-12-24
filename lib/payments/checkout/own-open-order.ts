@@ -10,9 +10,13 @@ import {
   ownOpenOrderHolds,
   type OpenOrderTarget,
 } from "@/lib/payments/checkout/order-reuse";
-import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
+import { resolveMentorshipCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 
-const NOTHING_HELD = { creditsPaise: 0, discountCodeIds: [] as string[] };
+const NOTHING_HELD = {
+  paymentId: null,
+  creditsPaise: 0,
+  discountCodeIds: [] as string[],
+};
 
 /**
  * The reuse target of the item a checkout page shows, its plan period resolved
@@ -36,16 +40,16 @@ async function ownOpenOrderTarget(
         },
       },
     });
-    const consultee = await tx.learnerProfile.findUnique({
+    const learner = await tx.learnerProfile.findUnique({
       where: { userId },
       select: { id: true },
     });
-    if (!plan || !consultee) return null;
+    if (!plan || !learner) return null;
     try {
-      period = await resolveSubscriptionCheckoutPeriod(tx, {
+      period = await resolveMentorshipCheckoutPeriod(tx, {
         schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
-        renewsSubscriptionId: input.renewsSubscriptionId,
-        learnerProfileId: consultee.id,
+        renewsMentorshipId: input.renewsMentorshipId,
+        learnerProfileId: learner.id,
         plan,
         schedulingTimezone: resolveSchedulingTimezone(
           plan.expertProfile?.user?.timezone,
@@ -67,7 +71,7 @@ async function ownOpenOrderTarget(
 export async function ownOpenOrderHoldsForCheckout(
   userId: string,
   input: CheckoutInput,
-): Promise<{ creditsPaise: number; discountCodeIds: string[] }> {
+): Promise<Awaited<ReturnType<typeof ownOpenOrderHolds>>> {
   return prisma.$transaction(async (tx) => {
     const target = await ownOpenOrderTarget(tx, userId, input);
     return target ? ownOpenOrderHolds(tx, target) : NOTHING_HELD;

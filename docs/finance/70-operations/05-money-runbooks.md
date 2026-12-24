@@ -111,12 +111,12 @@ WHERE status IN ('APPROVED', 'PROCESSING', 'FAILED')
 ORDER BY "createdAt" DESC LIMIT 25;
 ```
 
-- **`APPROVED` and never claimed.** If `ENABLE_LIVE_PAYOUTS` is not `"true"`, this is the freeze working: the consultant run returns nothing and an approved organisation payout is not claimed (`submittedToGateway: false`); `process-payouts` reports "parked by design" in its `notice`. Rows stay `APPROVED`; they do not move to `PROCESSING`. If the flag is on, check the `process-payouts` answer for a held lock or a short RazorpayX balance, and for an organisation payout that still waits for platform co-approval or carries `platformHeldAt` (see [admin money doors](02-admin-money-doors.md)).
+- **`APPROVED` and never claimed.** If `ENABLE_LIVE_PAYOUTS` is not `"true"`, this is the freeze working: the expert run returns nothing and an approved organisation payout is not claimed (`submittedToGateway: false`); `process-payouts` reports "parked by design" in its `notice`. Rows stay `APPROVED`; they do not move to `PROCESSING`. If the flag is on, check the `process-payouts` answer for a held lock or a short RazorpayX balance, and for an organisation payout that still waits for platform co-approval or carries `platformHeldAt` (see [admin money doors](02-admin-money-doors.md)).
 - **`PROCESSING` for more than a day.** `handle-stuck-payouts` asks RazorpayX about payouts stuck in `PROCESSING` for over 24 hours, and `reconcile-payout-status` polls `PENDING` and `PROCESSING` rows older than 48 hours. A row with a `providerPayoutId` is reconciled against the gateway rather than re-submitted, so a retry cannot double-pay. A payout can legitimately take longer than a day on a bank rail; do not retry it by hand.
 - **`PROCESSING` with a `gateway-outcome-unknown` note.** The gateway call may have been accepted, so the row deliberately stays `PROCESSING`; the two reconcilers above resolve it against RazorpayX. Do not retry it by hand.
 - **`FAILED`.** The payout was never submitted or was definitively rejected. Its batched earnings return to `READY`, any clawback recovery on it is released, and the next batch picks the earnings up; read `failureReason`, and fix the payout account first if it names one.
 
-**Fix** is to run the job that matches, or fix the account the failure reason names. **Verify:** the row reaches `COMPLETED` on the live `payout.processed` webhook, and `reconcile-ledgers` finds no `COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN`. The details of the pipeline are in [consultant payouts](../40-payouts/03-consultant-payouts.md) and [organisation payouts](../40-payouts/05-org-payouts-and-clawbacks.md).
+**Fix** is to run the job that matches, or fix the account the failure reason names. **Verify:** the row reaches `COMPLETED` on the live `payout.processed` webhook, and `reconcile-ledgers` finds no `COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN`. The details of the pipeline are in [expert payouts](../40-payouts/03-expert-payouts.md) and [organisation payouts](../40-payouts/05-org-payouts-and-clawbacks.md).
 
 ## 5. An earning will not release
 
@@ -139,7 +139,7 @@ ORDER BY h."placedAt" DESC LIMIT 25;
 A `PENDING` earning past its hold-until time whose payment still owes a refund is held by the owed marker, not by an `EarningsHold` row. Find it with:
 
 ```sql
-SELECT 'consultant' AS arm, e.id, e."expertSharePaise" AS "sharePaise",
+SELECT 'expert' AS arm, e.id, e."expertSharePaise" AS "sharePaise",
        e."holdUntilAt", p.id AS payment, p."refundOwedKey",
        p."refundOwedAttempts", p."refundOwedAt"
 FROM "ExpertEarnings" e
@@ -178,7 +178,7 @@ For each row:
 
 Never clear `refundOwedKey` by SQL.
 
-A `PENDING` earning that is simply young is not held: `release-earnings` moves it to `READY` after its hold-until time (48 hours for a consultation, 48 for a webinar, 168 for a subscription, 24 for a class, plus 3 days for a new expert). **Verify:** the earning is `READY` and appears in the next payout batch.
+A `PENDING` earning that is simply young is not held: `release-earnings` moves it to `READY` after its hold-until time (48 hours for a consultation, 48 for a webinar, 168 for a mentorship, 24 for a class, plus 3 days for a new expert). **Verify:** the earning is `READY` and appears in the next payout batch.
 
 ## 6. A member overage is stuck pending
 

@@ -4,11 +4,12 @@
  */
 
 // The page memoizes its reads with React.cache, a server-only export.
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T,>(fn: T) => fn,
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
@@ -16,24 +17,24 @@ jest.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${href}`);
   },
 }));
-jest.mock("../../lib/auth/personal-dashboard-access", () => ({
+vi.mock("../../lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: async () => ({
     userId: "u-expert",
     isInspecting: false,
   }),
 }));
-const mockReadDetail = jest.fn();
-jest.mock("../../lib/data/appointment-detail", () => ({
+const mockReadDetail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/data/appointment-detail", () => ({
   readAppointmentDetail: (...a: unknown[]) => mockReadDetail(...a),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock(
-  "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient",
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock(
+  "../../app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient",
   () => ({ ManageTimingsClient: () => <p>timings grid</p> }),
 );
 
 import { render, screen } from "@testing-library/react";
-import ManageTimingsPage from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/page";
+import ManageTimingsPage from "../../app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/page";
 import { ALREADY_SCHEDULED_COPY } from "../../lib/scheduling/allocationMessages";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
@@ -95,13 +96,13 @@ function detail(
   };
 }
 
-const open = (consultantId = "ca-expert") =>
+const open = (expertId = "ca-expert") =>
   ManageTimingsPage({
-    params: Promise.resolve({ consultantId, appointmentId: APPT }),
+    params: Promise.resolve({ expertId, appointmentId: APPT }),
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
@@ -113,7 +114,7 @@ describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
       expect(screen.getByText(ALREADY_SCHEDULED_COPY)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Reschedule" })).toHaveAttribute(
         "href",
-        `/dashboard/consultant/ca-expert/appointments/${APPT}/reschedule`,
+        `/dashboard/expert/ca-expert/appointments/${APPT}/reschedule`,
       );
       expect(screen.queryByText("timings grid")).toBeNull();
     });
@@ -123,8 +124,8 @@ describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
       await expect(open("ca-other")).rejects.toThrow("NOT_FOUND");
     });
 
-    const allocatePage = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=${
-      kind === "CONSULTATION" ? "consultation" : "subscription"
+    const allocatePage = `/dashboard/expert/ca-expert/requests/${REQUEST}/allocate?type=${
+      kind === "CONSULTATION" ? "consultation" : "mentorship"
     }`;
 
     it.each([

@@ -1,33 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A write whose reply is the value it replaced must never be resent: a resent
 // SET ... GET answers with the value the first attempt wrote.
+import { expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
 it("the single-attempt client sends SET ... GET once and surfaces a lost reply", async () => {
-  jest.replaceProperty(process, "env", {
-    ...process.env,
-    NODE_ENV: "production",
-    UPSTASH_REDIS_REST_URL: "https://redis.test",
-    UPSTASH_REDIS_REST_TOKEN: "token",
-  });
+  vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.test");
+  vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "token");
   // The real SDK over a transport whose reply never arrives.
   const lostReply = new TypeError("fetch failed");
-  const fetchSpy = jest.spyOn(globalThis, "fetch").mockRejectedValue(lostReply);
-  let client: (typeof import("../../lib/redis"))["redisSingleAttempt"] | null =
-    null;
-  jest.isolateModules(() => {
-    client =
-      jest.requireActual<typeof import("../../lib/redis")>(
-        "../../lib/redis",
-      ).redisSingleAttempt;
-  });
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(lostReply);
+  vi.resetModules();
+  const { redisSingleAttempt: client } =
+    await vi.importActual<typeof import("../../lib/redis")>("../../lib/redis");
 
   await expect(
-    client!.set("ops:active_cron_platform", "paused-prelaunch", { get: true }),
+    client.set("ops:active_cron_platform", "paused-prelaunch", { get: true }),
   ).rejects.toBe(lostReply);
   expect(fetchSpy).toHaveBeenCalledTimes(1);
 });

@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the expert named on an organisation's mentorship plan drops its
 // sessions only while an active expert of that organisation.
 
-const mockPlanSession = jest.fn();
-const mockActiveExpertCount = jest.fn();
-const mockClock = jest.fn();
+import { expect, it, vi } from "vitest";
+const mockPlanSession = vi.hoisted(() => vi.fn());
+const mockActiveExpertCount = vi.hoisted(() => vi.fn());
+const mockClock = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     appointmentOccurrence: {
       findUnique: (...a: unknown[]) => mockPlanSession(...a),
@@ -22,10 +23,10 @@ jest.mock("../../lib/prisma", () => {
     default: { $transaction: (run: (db: typeof tx) => unknown) => run(tx) },
   };
 });
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, run: () => unknown) => run(),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),
 }));
 

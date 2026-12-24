@@ -5,13 +5,14 @@
  * that checkout confirms itself stages its booked notice. Run with
  * `scripts/dev/db-tier-local.sh --log-statements` to count their statements.
  */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { toPlain } from "../../../lib/data/serialize";
 import { EARNINGS_PAYMENT_INCLUDE } from "../../../lib/payments/payouts/earnings-service";
 import { APPOINTMENT_FOR_EMAILS_INCLUDE } from "../../../lib/payments/webhooks/staged-emails";
-import { futureAt, seedHost, type SeededConsultee } from "./harness";
+import { futureAt, seedHost, type SeededLearner } from "./harness";
 import {
   consultationCheckout,
   publishEveryHour,
@@ -27,34 +28,46 @@ import {
 } from "./harness-seats";
 import { sessionUser } from "./harness-edges";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").authHelpersMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).authHelpersMock(),
 );
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock()),
   trialRequestRefusal: async () => null,
   spendTrialRequest: async () => undefined,
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/novu/org-workflows", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/org-workflows", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; rendering issues no statement.
-jest.mock("../../../lib/email/render", () => ({
+// The renderer is stubbed; rendering issues no statement.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
@@ -264,7 +277,7 @@ describe("a consultation that checkout confirms itself", () => {
   /** Checks out a consultation on a fresh host who publishes every hour; `pricePaise` sets the plan's price. */
   async function checkoutConsultation(
     pricePaise: number,
-    fund?: (buyer: SeededConsultee) => Promise<{ orgId: string }>,
+    fund?: (buyer: SeededLearner) => Promise<{ orgId: string }>,
   ) {
     const host = await seedHost();
     await publishEveryHour(host);

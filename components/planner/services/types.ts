@@ -3,7 +3,7 @@
  *
  * NOTE: Response types should use Prisma types directly:
  * - TWebinar, TClass from @/types/appointment.ts
- * - ConsultationPlan, SubscriptionPlan from @/schemas/plans.ts (Zod-inferred)
+ * - ConsultationPlan, MentorshipPlan from @/schemas/plans.ts (Zod-inferred)
  *
  * These payload types are for API requests only.
  */
@@ -80,6 +80,8 @@ export interface ClassContentInput {
   contentUrl?: string | null;
   order: number;
   hoursAllotted: number;
+  sectionLabel?: string | null;
+  outcomes?: string[];
 }
 
 // Update payload types extend create types with optional id fields

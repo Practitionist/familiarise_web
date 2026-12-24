@@ -1,6 +1,7 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 // A newer dev push cancels the run before it, so what a dev run compares with
 // must be the last dev commit whose run succeeded. These run ci.yaml's own steps.
+import { afterEach, beforeEach, expect, it } from "vitest";
 import {
   chmodSync,
   copyFileSync,
@@ -154,7 +155,7 @@ it.each([
   expect(existsSync(`${runsFile()}.calls`)).toBe(false);
 });
 
-// Jest runs suites side by side, so a step run from a test must not use a shared path.
+// Suites run side by side, so a step run from a test must not use a shared path.
 it("keeps a step's scratch file inside the repository it runs in", () => {
   repo.commit("lib/a.ts");
   runStep("pick", repo.dir, { EVENT: "push", BEFORE: "", RELEASE: "false" });

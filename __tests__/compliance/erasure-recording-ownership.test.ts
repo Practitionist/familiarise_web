@@ -1,34 +1,43 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ErasureStatus, Prisma, RecordingStatus } from "@prisma/client";
 
-const mockFindMany = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockUpdateManyAndReturn = jest.fn();
-const mockUpdate = jest.fn();
-const mockFindUnique = jest.fn();
-const mockRemoveObjects = jest.fn();
-const mockErasureRequestUpdate = jest.fn();
-const mockDeleteStreamCopy = jest.fn();
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockUpdateManyAndReturn = vi.hoisted(() => vi.fn());
+const mockUpdate = vi.hoisted(() => vi.fn());
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockRemoveObjects = vi.hoisted(() => vi.fn());
+const mockErasureRequestUpdate = vi.hoisted(() => vi.fn());
+const mockDeleteStreamCopy = vi.hoisted(() => vi.fn());
 let mockRequestStatus: ErasureStatus;
 
 // Digital product erasure has its own suite; these scrubs own no products.
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
 );
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
 // The kept-records legs have their own database suite.
-jest.mock("../../lib/compliance/erasure/kept-records", () =>
-  jest.requireActual("../fixtures/kept-records-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/kept-records",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/kept-records-stub")>(
+      "../fixtures/kept-records-stub",
+    ),
 );
-jest.mock("../../lib/compliance/erasure/own-words", () => ({
-  clearBookingWords: jest.fn(async () => []),
+vi.mock("../../lib/compliance/erasure/own-words", () => ({
+  clearBookingWords: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     user: {
       findUnique: async () => ({
@@ -89,48 +98,48 @@ jest.mock("../../lib/prisma", () => {
   const $transaction = (fn: (tx: typeof db) => unknown) => fn(db);
   return { __esModule: true, default: { ...db, $transaction } };
 });
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin" } },
   }),
 }));
-jest.mock("../../lib/novu/client", () => ({ isNovuConfigured: () => true }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/client", () => ({ isNovuConfigured: () => true }));
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
 }));
-jest.mock("../../lib/documents/document-erasure", () => ({
+vi.mock("../../lib/documents/document-erasure", () => ({
   eraseUserSessionDocuments: async () => [],
 }));
-jest.mock("../../lib/support/erasure", () => ({
+vi.mock("../../lib/support/erasure", () => ({
   supportAttachmentPaths: async () => [],
   removeSupportAttachmentObjects: async () => [],
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, run: () => unknown) => run(),
   readJobCheckpoint: () => Promise.resolve(null),
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
-  deleteR2Object: jest.fn(),
-  streamMultipartToR2: jest.fn(),
-  headR2Object: jest.fn(),
+vi.mock("../../lib/storage/r2-client", () => ({
+  deleteR2Object: vi.fn(),
+  streamMultipartToR2: vi.fn(),
+  headR2Object: vi.fn(),
   isR2Configured: () => true,
-  listR2Keys: jest.fn(),
+  listR2Keys: vi.fn(),
 }));
-jest.mock("../../lib/stream/recording-stream-delete", () => ({
+vi.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: (...args: unknown[]) =>
     mockDeleteStreamCopy(...args),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
-  adminStorage: jest.fn(),
+  adminStorage: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -258,7 +267,7 @@ function matches(where: Prisma.RecordingWhereInput = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   row = {
     id: "recording-one",
     status: "READY",
@@ -311,36 +320,48 @@ beforeEach(() => {
       return { ...row };
     },
   );
-  mockFindUnique.mockImplementation(async () => ({ ...row }));
-  jest.mocked(deleteR2Object).mockImplementation(async ({ key }) => {
-    objects.delete(key);
-    return { success: true };
+  mockFindUnique.mockImplementation(async function () {
+    return { ...row };
   });
-  jest.mocked(listR2Keys).mockImplementation(async ({ prefix }) => ({
-    keys: [...objects].filter((key) => key.startsWith(prefix)),
-    truncated: false,
-    objects: [],
-  }));
-  jest.mocked(streamMultipartToR2).mockImplementation(async ({ key }) => {
-    objects.add(key);
-    return { key, size: 4, parts: 1 };
+  vi.mocked(deleteR2Object, { deep: true }).mockImplementation(
+    async ({ key }) => {
+      objects.delete(key);
+      return { success: true };
+    },
+  );
+  vi.mocked(listR2Keys, { deep: true }).mockImplementation(async function ({
+    prefix,
+  }) {
+    return {
+      keys: [...objects].filter((key) => key.startsWith(prefix)),
+      truncated: false,
+      objects: [],
+    };
   });
-  jest.mocked(headR2Object).mockResolvedValue({ contentLength: 4 });
+  vi.mocked(streamMultipartToR2, { deep: true }).mockImplementation(
+    async ({ key }) => {
+      objects.add(key);
+      return { key, size: 4, parts: 1 };
+    },
+  );
+  vi.mocked(headR2Object, { deep: true }).mockResolvedValue({
+    contentLength: 4,
+  });
   mockRemoveObjects.mockResolvedValue(true);
   mockDeleteStreamCopy.mockResolvedValue({ success: true });
-  jest.spyOn(global, "fetch").mockResolvedValue(
+  vi.spyOn(global, "fetch").mockResolvedValue(
     new Response("copy", {
       headers: { "content-length": "4", "content-type": "video/mp4" },
     }),
   );
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 async function pauseCopyAtHead() {
   const arrived = deferred();
   const resume = deferred();
-  jest.mocked(headR2Object).mockImplementationOnce(async () => {
+  vi.mocked(headR2Object, { deep: true }).mockImplementationOnce(async () => {
     arrived.resolve();
     await resume.promise;
     return { contentLength: 4 };
@@ -397,7 +418,7 @@ it("leaves failed erasure pointers for the real expiry entry to retry", async ()
   row.status = "AVAILABLE";
   row.storagePath = "recordings/recording-one/attempt-1.mp4";
   objects.add(row.storagePath);
-  jest.mocked(deleteR2Object).mockResolvedValueOnce({
+  vi.mocked(deleteR2Object, { deep: true }).mockResolvedValueOnce({
     success: false,
     error: "temporary storage outage",
   });
@@ -421,7 +442,7 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
   row.status = "AVAILABLE";
   row.storagePath = "recordings/recording-one/attempt-1.mp4";
   objects.add(row.storagePath);
-  jest.mocked(deleteR2Object).mockResolvedValue({
+  vi.mocked(deleteR2Object, { deep: true }).mockResolvedValue({
     success: false,
     error: "temporary storage outage",
   });
@@ -451,10 +472,12 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
       storagePath: "recordings/recording-one/attempt-1.mp4",
     });
   }
-  jest.mocked(deleteR2Object).mockImplementation(async ({ key }) => {
-    objects.delete(key);
-    return { success: true };
-  });
+  vi.mocked(deleteR2Object, { deep: true }).mockImplementation(
+    async ({ key }) => {
+      objects.delete(key);
+      return { success: true };
+    },
+  );
   expect((await process()).status).toBe(200);
   expect(mockRequestStatus).toBe("COMPLETED");
   expect(row.storagePath).toBeNull();
@@ -472,12 +495,14 @@ it("accepts expiry clearing the same pointers while erasure waits for deletion",
   objects.add(row.storagePath);
   const deleting = deferred();
   const resumeDelete = deferred();
-  jest.mocked(deleteR2Object).mockImplementationOnce(async ({ key }) => {
-    deleting.resolve();
-    await resumeDelete.promise;
-    objects.delete(key);
-    return { success: true };
-  });
+  vi.mocked(deleteR2Object, { deep: true }).mockImplementationOnce(
+    async ({ key }) => {
+      deleting.resolve();
+      await resumeDelete.promise;
+      objects.delete(key);
+      return { success: true };
+    },
+  );
 
   const erasure = scrubUser(prisma, "erased-user");
   try {
@@ -499,7 +524,7 @@ it("accepts expiry clearing the same pointers while erasure waits for deletion",
 it("does not clear a pointer that changes while vendor deletion is pending", async () => {
   row.status = "AVAILABLE";
   row.storagePath = "old.mp4";
-  jest.mocked(deleteR2Object).mockImplementationOnce(async () => {
+  vi.mocked(deleteR2Object, { deep: true }).mockImplementationOnce(async () => {
     row.storagePath = "replacement.mp4";
     return { success: true };
   });

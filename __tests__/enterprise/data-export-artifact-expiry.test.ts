@@ -1,23 +1,24 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockArtifactFindMany = jest.fn();
-const mockArtifactUpdateMany = jest.fn();
-const mockArtifactDeleteMany = jest.fn();
-const mockJobFindFirst = jest.fn();
-const mockJobUpdateMany = jest.fn();
-const mockArtifactCreate = jest.fn();
-const mockAuditCreate = jest.fn();
-const mockMembershipFindUnique = jest.fn();
-const mockInfo = jest.fn();
-const mockRemoveObjects = jest.fn();
-const mockRecordSystemError = jest.fn();
-const mockStageReadyEmail = jest.fn();
-const mockAttemptStaged = jest.fn();
-const mockStageReadyNotification = jest.fn();
-const mockAttemptNotification = jest.fn();
-const mockStorageUpload = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockArtifactFindMany = vi.hoisted(() => vi.fn());
+const mockArtifactUpdateMany = vi.hoisted(() => vi.fn());
+const mockArtifactDeleteMany = vi.hoisted(() => vi.fn());
+const mockJobFindFirst = vi.hoisted(() => vi.fn());
+const mockJobUpdateMany = vi.hoisted(() => vi.fn());
+const mockArtifactCreate = vi.hoisted(() => vi.fn());
+const mockAuditCreate = vi.hoisted(() => vi.fn());
+const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
+const mockInfo = vi.hoisted(() => vi.fn());
+const mockRemoveObjects = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
+const mockStageReadyEmail = vi.hoisted(() => vi.fn());
+const mockAttemptStaged = vi.hoisted(() => vi.fn());
+const mockStageReadyNotification = vi.hoisted(() => vi.fn());
+const mockAttemptNotification = vi.hoisted(() => vi.fn());
+const mockStorageUpload = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     orgDataExportArtifact: {
       findMany: (...args: unknown[]) => mockArtifactFindMany(...args),
@@ -50,45 +51,45 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   adminStorage: () => ({
     from: () => ({ info: (...args: unknown[]) => mockInfo(...args) }),
   }),
   removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: (...args: unknown[]) => mockRecordSystemError(...args),
 }));
 
-jest.mock("../../lib/compliance/dpdp", () => ({
+vi.mock("../../lib/compliance/dpdp", () => ({
   checkConsentBatch: async () => new Set<string>(),
 }));
 
-jest.mock("../../lib/email/senders/money", () => ({
+vi.mock("../../lib/email/senders/money", () => ({
   stageOrgOperationalEmail: (...args: unknown[]) =>
     mockStageReadyEmail(...args),
 }));
 
-jest.mock("../../lib/email/send-to-recipients", () => ({
+vi.mock("../../lib/email/send-to-recipients", () => ({
   attemptStaged: (...args: unknown[]) => mockAttemptStaged(...args),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
+vi.mock("../../lib/novu/org-workflows", () => ({
   notifyOrgDataExportReady: (...args: unknown[]) =>
     mockStageReadyNotification(...args),
 }));
 
-jest.mock("../../lib/novu/outbox", () => ({
+vi.mock("../../lib/novu/outbox", () => ({
   attemptTrigger: (...args: unknown[]) => mockAttemptNotification(...args),
 }));
 
-jest.mock("@supabase/supabase-js", () => ({
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     storage: {
       from: () => ({
@@ -112,7 +113,7 @@ const artifact = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockArtifactFindMany.mockResolvedValue([artifact]);
   mockArtifactUpdateMany.mockResolvedValue({ count: 1 });
   mockArtifactDeleteMany.mockResolvedValue({ count: 1 });
@@ -274,7 +275,7 @@ describe("export artifact expiry", () => {
       "recipient@example.test Bearer provider-token ?token=export-token";
     mockAttemptStaged.mockRejectedValue(new Error(privateDetail));
     mockAttemptNotification.mockRejectedValue(new Error(privateDetail));
-    const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 
     try {
       const result = await processDataExports();

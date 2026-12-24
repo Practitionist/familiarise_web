@@ -1,17 +1,20 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-const auth = jest.fn();
-const freshness = jest.fn();
-const createRequest = jest.fn();
-const createItems = jest.fn();
-const audit = jest.fn();
-const transaction = jest.fn();
-const findRequests = jest.fn();
-const capacityRows = jest.fn();
-const tx = {
+const auth = vi.hoisted(() => vi.fn());
+const freshness = vi.hoisted(() => vi.fn());
+const createRequest = vi.hoisted(() => vi.fn());
+const createItems = vi.hoisted(() => vi.fn());
+const audit = vi.hoisted(() => vi.fn());
+const transaction = vi.hoisted(() => vi.fn());
+const findRequests = vi.hoisted(() => vi.fn());
+const capacityRows = vi.hoisted(() => vi.fn());
+const tx = vi.hoisted(() => ({
   appointment: { findMany: (...args: unknown[]) => capacityRows(...args) },
   maintenanceWindow: {
-    findFirst: jest.fn(async () => ({ id: "window" })),
+    findFirst: vi.fn(async function () {
+      return { id: "window" };
+    }),
   },
   maintenanceRemediation: {
     createMany: (...args: unknown[]) => createRequest(...args),
@@ -19,24 +22,24 @@ const tx = {
   maintenanceRemediationItem: {
     createMany: (...args: unknown[]) => createItems(...args),
   },
-};
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...args: unknown[]) => auth(...args),
 }));
-jest.mock("../../lib/auth/step-up", () => ({
+vi.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: (...args: unknown[]) => freshness(...args),
 }));
-jest.mock("../../lib/backoffice/ops-action-log", () => ({
+vi.mock("../../lib/backoffice/ops-action-log", () => ({
   recordOpsAction: (...args: unknown[]) => audit(...args),
   opsActorOf: (session: { user: { id: string; role: string } }) => ({
     userId: session.user.id,
     role: session.user.role,
   }),
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (value: typeof tx) => Promise<unknown>) =>
@@ -63,15 +66,15 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../actions/maintenance/freeze-appointments", () => ({
-  freezeAppointments: jest.fn(),
+vi.mock("../../actions/maintenance/freeze-appointments", () => ({
+  freezeAppointments: vi.fn(),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
+vi.mock("../../lib/booking/transitions", () => ({
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED", "RESCHEDULED"],
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({ withCronLock: jest.fn() }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/cron/with-cron-lock", () => ({ withCronLock: vi.fn() }));
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
 }));
 import {
   POST,
@@ -89,7 +92,7 @@ const request = (body: unknown) =>
     body: JSON.stringify(body),
   });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.BETTER_AUTH_SECRET = "isolated-route-test-secret";
   auth.mockResolvedValue({ session: { user: { id: "admin", role: "ADMIN" } } });
   freshness.mockReturnValue(null);

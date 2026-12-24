@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { motion } from "framer-motion";
+import { Eye } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
   appointmentStatusChip,
@@ -22,7 +24,7 @@ import { timeRangeParts } from "@/lib/time/time-range";
 
 export const KIND_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -37,7 +39,7 @@ interface AppointmentRowProps {
   sponsoredLabel?: string | null;
   onOpen?: (vm: AppointmentVM) => void;
   highlighted?: boolean;
-  /** Consultant Requests URL: pre-confirmation rows link there (#1527). */
+  /** Expert Requests URL: pre-confirmation rows link there. */
   requestsHref?: string;
   registerRef?: (el: HTMLDivElement | null) => void;
 }
@@ -77,11 +79,16 @@ export function AppointmentRow({
           named: !viewerZone.own,
         })
       : null;
+  // A seat given back has no time of its own; its line says when it ended.
+  const noTimeLabel = vm.seatReleasedAt
+    ? null
+    : noSessionLabel(vm.needsActionReason);
   const timeLabel = shownAt
     ? (hours?.from ?? formatForViewer(shownAt, viewerZone, "h:mm a"))
-    : noSessionLabel(vm.needsActionReason);
+    : noTimeLabel;
 
   const open = onOpen ? () => onOpen(vm) : undefined;
+  const opensRow = action.kind === "view" && !action.onClick && !action.href;
 
   return (
     <motion.div
@@ -90,22 +97,9 @@ export function AppointmentRow({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.15 }}
       ref={registerRef}
-      onClick={open}
-      role={open ? "button" : undefined}
-      tabIndex={open ? 0 : undefined}
-      onKeyDown={
-        open
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                open();
-              }
-            }
-          : undefined
-      }
       className={cn(
-        "group flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 transition-all",
-        open && "cursor-pointer hover:border-foreground/20 hover:shadow-md",
+        "group relative flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-border bg-card p-3 sm:p-4 transition-all",
+        open && "hover:border-foreground/20 hover:shadow-md",
         highlighted &&
           "ring-2 ring-primary ring-offset-2 ring-offset-background",
         (vm.bucket === "past" || vm.bucket === "cancelled") && "opacity-80",
@@ -120,9 +114,20 @@ export function AppointmentRow({
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
-            <p className="font-medium text-sm text-foreground truncate">
-              {vm.title}
-            </p>
+            {open ? (
+              // The one control that opens the booking; its hit area is the whole row.
+              <button
+                type="button"
+                onClick={open}
+                className="truncate rounded-sm text-left text-sm font-medium text-foreground after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+              >
+                {vm.title}
+              </button>
+            ) : (
+              <p className="font-medium text-sm text-foreground truncate">
+                {vm.title}
+              </p>
+            )}
             <span className="hidden sm:inline-flex shrink-0 rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
               {KIND_LABEL[vm.kind]}
             </span>
@@ -137,10 +142,13 @@ export function AppointmentRow({
                 {formatRole(vm.collaboratorRole)}
               </span>
             )}
-            {vm.meta && <span className="truncate">{vm.meta}</span>}
-            {endedLine && endedLine !== vm.meta && (
-              <span className="truncate">{endedLine}</span>
+            {/* An end line wraps: its money comes last. */}
+            {vm.meta && (
+              <span className={endedLine === vm.meta ? undefined : "truncate"}>
+                {vm.meta}
+              </span>
             )}
+            {endedLine && endedLine !== vm.meta && <span>{endedLine}</span>}
             {vm.group && (
               <span className="shrink-0 font-medium text-foreground/80">
                 {groupProgressLabel(vm.group)}
@@ -150,9 +158,7 @@ export function AppointmentRow({
               // Requests owns pre-confirmation work; the row points there.
               <Link
                 href={requestsHref}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-                className="shrink-0 rounded border border-border bg-muted px-1.5 py-px text-[10px] font-medium text-foreground hover:bg-accent"
+                className="relative z-10 shrink-0 rounded border border-border bg-muted px-1.5 py-px text-[10px] font-medium text-foreground hover:bg-accent"
               >
                 In Requests
               </Link>
@@ -184,8 +190,26 @@ export function AppointmentRow({
         </div>
         <StatusBadge {...badge} withDot size="sm" />
         <div className="flex items-center gap-1.5 ml-auto sm:ml-0">
-          <RowPrimaryAction action={action} onView={open} />
-          <RowOverflowMenu items={overflow} />
+          {opensRow ? (
+            // Looks like the button it was; the title is the control, so it is read once.
+            <span
+              aria-hidden
+              className={cn(
+                buttonVariants({ variant: "outline", size: "sm" }),
+                "h-8 px-3 text-xs font-medium",
+              )}
+            >
+              <Eye className="mr-1.5 h-3.5 w-3.5" />
+              {action.label}
+            </span>
+          ) : (
+            <div className="relative z-10">
+              <RowPrimaryAction action={action} context={vm.title} />
+            </div>
+          )}
+          <div className="relative z-10">
+            <RowOverflowMenu items={overflow} context={vm.title} />
+          </div>
         </div>
       </div>
     </motion.div>

@@ -7,9 +7,11 @@
 
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
 import type { RequestDeadline } from "@/lib/api/request-budget";
 import type { ApprovalLock } from "@/utils/appointmentlock";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
+import type { StagedSeatOpened } from "@/lib/booking/event-waitlist";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { NullableWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
@@ -22,7 +24,7 @@ export type AllocationMode = "auto" | "manual" | "requested";
 /**
  * Event types that can be allocated
  */
-export type EventType = "consultation" | "subscription" | "webinar" | "class";
+export type EventType = "consultation" | "mentorship" | "webinar" | "class";
 
 /**
  * Event types that are recurring (have multiple sessions over time).
@@ -30,7 +32,7 @@ export type EventType = "consultation" | "subscription" | "webinar" | "class";
  */
 export const RECURRING_EVENT_TYPES: ReadonlyArray<EventType> = [
   "class",
-  "subscription",
+  "mentorship",
 ] as const;
 
 /** Type-safe check for whether an event type is recurring */
@@ -100,16 +102,16 @@ export interface AllocationRequest {
    */
   expectedTentativeSlotCount?: number;
   /**
-   * Consultant's explicit acceptance of times outside their own published
-   * availability. Routes must only set this for the consultant or a privileged
-   * caller — a consultee cannot wave away the consultant's schedule.
+   * Expert's explicit acceptance of times outside their own published
+   * availability. Routes must only set this for the expert or a privileged
+   * caller — a learner cannot wave away the expert's schedule.
    */
   override?: boolean;
   /**
    * #1206 — place every session that FITS instead of refusing the whole
    * allocation when the window cannot hold them all. Off by default: a partial
-   * schedule is the consultant's explicit decision, taken after the shortfall
-   * has been shown to them. Only recurring events (subscription, class) can be
+   * schedule is the expert's explicit decision, taken after the shortfall
+   * has been shown to them. Only recurring events (mentorship, class) can be
    * partial — a consultation or webinar is one session, so it either fits or
    * it does not.
    */
@@ -150,12 +152,19 @@ export interface AllocationRequest {
    * end by it. Absent, the budget runs from the allocator's own entry.
    */
   deadline?: RequestDeadline;
+  /** The zone a refusal names a time in; the event's own, labelled, when absent. */
+  viewer?: ViewerZone;
 }
 
 /** The per-call extras every allocation mode threads into its transaction. */
 export type AllocationTxOptions = Pick<
   AllocationRequest,
-  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly" | "deadline"
+  | "approvableFrom"
+  | "inTx"
+  | "actorUserId"
+  | "checkOnly"
+  | "deadline"
+  | "viewer"
 > & {
   /** The `reason` the approval's history row records (`scheduleReason`). */
   historyReason?: string;
@@ -180,16 +189,16 @@ export interface ConflictDetail {
   /** Seconds-precision UTC ISO of the proposed slot, as the routes report it. */
   slot: string;
   appointmentId: string;
-  type: "Consultation" | "Subscription" | "Webinar" | "Class" | "Booking";
-  /** On the consultant's own calendar; otherwise the consultee is the busy party. */
-  onConsultantCalendar: boolean;
+  type: "Consultation" | "Mentorship" | "Webinar" | "Class" | "Booking";
+  /** On the expert's own calendar; otherwise the learner is the busy party. */
+  onExpertCalendar: boolean;
 }
 
 /**
  * Result of slot conflict checking — shared across all 4 event validate API routes,
  * the allocationService utility, and the RequestedSlotsDialog component.
  *
- * Routes with extra fields (subscription, class, dialog) extend this base.
+ * Routes with extra fields (mentorship, class, dialog) extend this base.
  */
 export interface SlotConflictResult {
   conflicts: Array<{
@@ -198,7 +207,7 @@ export interface SlotConflictResult {
       type: string;
       with: string;
       time: string;
-      /** The conflicting booking, only when it is the viewing consultant's own. */
+      /** The conflicting booking, only when it is the viewing expert's own. */
       appointmentId?: string;
     };
   }>;
@@ -218,7 +227,7 @@ export interface SlotConflictResult {
  */
 export type AllocationErrorCode =
   | "VALIDATION_ERROR" // bad input from caller — 400
-  | "NOT_FOUND" // event/consultant missing — 400
+  | "NOT_FOUND" // event/expert missing — 400
   | "INVALID_MODE" // unknown allocation mode — 400
   | "LOCK_CONTENTION" // Redis lock busy / replay in flight — 409
   | "EVENT_CHECKOUT_BUSY" // a seat checkout holds the event while it is re-planned — 409
@@ -231,16 +240,17 @@ export type AllocationErrorCode =
   | "IDEMPOTENCY_KEY_REUSE" // same Idempotency-Key, different payload — 422
   | "ILLEGAL_TRANSITION" // event left the approvable state mid-allocation (#836) — 409
   | "PROGRAM_CAP_EXHAUSTED" // org's per-cycle overage ceiling vetoed it — 402
-  | "NO_AVAILABILITY" // consultant has no published availability — 400
+  | "NO_AVAILABILITY" // expert has no published availability — 400
   | "PERIOD_ENDED" // scheduling period is in the past — 400
   | "SLOT_SHORTAGE" // not enough free slots in the window — 400
   | "COLLABORATOR_UNAVAILABLE" // AE-2 (#784) — a co-host is already committed — 409
-  | "SUBSCRIPTION_UNPAID" // #1775 C-1 — a plan with no settled payment is never approved — 409
+  | "COHOST_OUTSIDE_HOURS" // a time a co-host has not published — 409
+  | "MENTORSHIP_UNPAID" // a plan with no settled payment is never approved — 409
   | "CHECKOUT_IN_PROGRESS" // the buyer's own direct checkout is still being paid — 409
   | "TOO_CLOSE_TO_START" // an unpaid approval whose first session starts too soon to pay — 409
   | "EXPERT_NOT_VERIFIED" // an unpaid request for an expert who is not verified is never approved — 409
   | "RESCHEDULE_NO_LONGER_OPEN" // the confirmed proposal was answered or expired mid-move — 409
-  | "PROPOSAL_AWAITING_CLIENT" // the consultant's own proposal with times is still open — 409
+  | "PROPOSAL_AWAITING_CLIENT" // the expert's own proposal with times is still open — 409
   | "PROPOSE_TIMES_REQUIRED" // the expert's bare release of a paid session is answered by proposed times only — 409
   | "NEEDS_ACCEPTANCE" // a re-placed time under 24 hours away needs the other side's acceptance — 409
   | "SESSION_HAS_REMEDY" // a session to be re-planned carries an incident remedy — 409
@@ -256,7 +266,7 @@ export type AllocationErrorCode =
 export interface AllocationResult {
   success: boolean;
   /**
-   * #1775 B-9 — where a consultation / subscription approval landed:
+   * where a consultation / mentorship approval landed:
    * `approved` (a settled wrapper) or `awaiting_payment` (the pay order is
    * minted after the commit). Absent for group events and on failure.
    */
@@ -267,7 +277,9 @@ export interface AllocationResult {
    * it never reaches a route response.
    */
   stagedNotices?: StagedNotificationBundle;
-  /** A subscription allocation's member-due overage notice; `allocate` sends it after commit. */
+  /** A class's waiters told its dates are set; finished after commit. */
+  datesSet?: StagedSeatOpened;
+  /** A mentorship allocation's member-due overage notice; `allocate` sends it after commit. */
   overageNotice?: PendingOverageNotification | null;
   appointments?: AppointmentWithSlots[]; // Appointment records created
   error?: string;
@@ -279,7 +291,7 @@ export interface AllocationResult {
   deletedAppointmentIds?: string[];
   /**
    * #1206 — fewer sessions than the plan requires were placed, at the
-   * consultant's explicit request. Derived at read time from confirmed
+   * expert's explicit request. Derived at read time from confirmed
    * sessions vs the plan's total; nothing is persisted.
    */
   partial?: boolean;
@@ -288,10 +300,10 @@ export interface AllocationResult {
   unplacedSessions?: number;
   /**
    * #1206 — a top-up run that wrote nothing: either the plan is already fully
-   * scheduled or the consultant's availability still has no room. Success, not
+   * scheduled or the expert's availability still has no room. Success, not
    * a failure, and the one signal the notification suppressor reads — the
    * hourly sweep re-attempts every incomplete event, so a notice on a run that
-   * changed nothing would page the consultee every hour forever.
+   * changed nothing would page the learner every hour forever.
    */
   noChange?: boolean;
   /**
@@ -301,7 +313,8 @@ export interface AllocationResult {
   placeableSessions?: number;
   /**
    * The picked 30-minute interval starts (ISO) that are not free: held by
-   * another writer on TIMES_TAKEN, already booked on a pre-save refusal.
+   * another writer on TIMES_TAKEN, already booked on a pre-save refusal, or the
+   * start of the session a co-host has not published on COHOST_OUTSIDE_HOURS.
    */
   takenSlotStarts?: string[];
   /** On ALLOCATION_RACE: when a retry may succeed. */
@@ -330,9 +343,9 @@ export interface ProgressInfo {
 }
 
 /**
- * Consultant profile data needed for allocation
+ * Expert profile data needed for allocation
  */
-export interface ConsultantAllocationData {
+export interface ExpertAllocationData {
   userId: string;
   scheduleType: "WEEKLY" | "CUSTOM";
   /** Projected from the local columns only; NULL ones are refused by every reader. */
@@ -357,8 +370,8 @@ export interface EventConfig {
   durationInHours?: number; // For consultations/webinars (total duration)
   sessionDurationInHours?: number; // For subscriptions/classes (per session)
   sessionsPerWeek?: number; // For subscriptions/classes
-  totalSessions?: number; // Authoritative session count from subscription plan
-  /** #1766 — sessions this allocation may place: the subscription's current
+  totalSessions?: number; // Authoritative session count from mentorship plan
+  /** sessions this allocation may place: the mentorship's current
    * cycle `nextBatch`. When set, the period below is that cycle's window. */
   cycleTargetSessions?: number;
   schedulingPeriodStartsAt?: Date; // For subscriptions/classes

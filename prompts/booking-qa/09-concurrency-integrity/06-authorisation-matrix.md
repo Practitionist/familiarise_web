@@ -8,11 +8,11 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 ## CC-54 — Another buyer's booking pages, by URL
 
-**Why it matters:** the consultee pages are personal; the URL is guessable once shared.
+**Why it matters:** the learner pages are personal; the URL is guessable once shared.
 
-**Setup:** B1's ids: consultee profile id, an appointment id (MO-01), a payment id.
+**Setup:** B1's ids: learner profile id, an appointment id (MO-01), a payment id.
 
-**Steps:** signed in as B2, open B1's `/dashboard/consultee/[B1 cid]/home`, `/appointments`, `/appointments/[aid]`, `/appointments/[aid]/reschedule`, `/payments`, `/payments/[pid]`; then B2's own `/dashboard/consultee/[B2 cid]/appointments/[B1 aid]` and `/payments/[B1 pid]`.
+**Steps:** signed in as B2, open B1's `/dashboard/learner/[B1 cid]/home`, `/appointments`, `/appointments/[aid]`, `/appointments/[aid]/reschedule`, `/payments`, `/payments/[pid]`; then B2's own `/dashboard/learner/[B2 cid]/appointments/[B1 aid]` and `/payments/[B1 pid]`.
 
 **Expect:** the first set redirects to `/dashboard` before any data renders (page guard); the second set (own profile, foreign ids) shows not-found, never B1's booking or payment. Check page `<title>` and the network responses too.
 
@@ -22,7 +22,7 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 **Why it matters:** a guard only in the page is not a guard.
 
-**Steps:** as B2, call for B1's booking: `GET /api/appointments/[aid]`, `GET …/cancel/preview`, `POST …/cancel`, `POST …/reschedule`, `POST …/reschedule/respond`, `POST …/occurrences/[oid]/return` (on B1's subscription), `GET /api/checkout/pending/[pid]` style reads you find in the network panel, `DELETE /api/checkout/pending/[B1 pid]`.
+**Steps:** as B2, call for B1's booking: `GET /api/appointments/[aid]`, `GET …/cancel/preview`, `POST …/cancel`, `POST …/reschedule`, `POST …/reschedule/respond`, `POST …/occurrences/[oid]/return` (on B1's mentorship), `GET /api/checkout/pending/[pid]` style reads you find in the network panel, `DELETE /api/checkout/pending/[B1 pid]`.
 
 **Expect:** each `403` or `404` with no B1 data; the cancel's 403 says "You are not authorized to cancel this appointment". No write (R-03 unchanged).
 
@@ -34,13 +34,13 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 **Why it matters:** a host must not place, approve or decline another host's bookings.
 
-**Steps:** as H3, open H1's `/dashboard/consultant/[H1 cid]/requests`, `…/requests/[rid]/allocate`, `…/appointments/[aid]/timings`, `…/earnings`, `…/availability`. Then by API: `PATCH /api/bookings/consultations/[H1 request]/allocate`, `PATCH /api/bookings/consultations/[H1 request]` `{ "status": "REJECTED" }`, `POST …/withdraw-approval`, `POST …/remind`.
+**Steps:** as H3, open H1's `/dashboard/expert/[H1 cid]/requests`, `…/requests/[rid]/allocate`, `…/appointments/[aid]/timings`, `…/earnings`, `…/availability`. Then by API: `PATCH /api/bookings/consultations/[H1 request]/allocate`, `PATCH /api/bookings/consultations/[H1 request]` `{ "status": "REJECTED" }`, `POST …/withdraw-approval`, `POST …/remind`.
 
 **Expect:** pages redirect or 404 without H1's data; the allocate PATCH `403` (`authorizeEventAccess` refuses non-participants; if it passes, `ALLOCATE_FORBIDDEN` "Only the expert or their organisation can set times for this booking."); the others `403`. No writes.
 
-**Probe further:** H3 as a **co-host** of an H2 webinar or a **co-instructor** of an H2 class: H3 must not see Timings, "Move to a new date", "Move upcoming sessions", per-session Cancel or the make-up scheduler, and the routes refuse them. Any of these shown to H3 is a **BUG** (P2). Record what a co-host may do.
+**Probe further:** H3 as a **co-host** of an H2 webinar or a **co-instructor** of an H2 class: H3 must not see "Set times", "Move", per-session Cancel or the make-up scheduler, and the routes refuse them. Any of these shown to H3 is a **BUG** (P2). Record what a co-host may do.
 
-**Also (salvaged from old 004 Phases 2–4):** as H3, then as B1, send `PUT /api/user/consultants/[H1 cid]` with H1's current settings body (copy it from H1's own Save in the network panel, changing nothing), and send the write verbs HM-07 uses to H1's row ids (PUT, PATCH and DELETE on `/api/scheduling/availability/weekly/[id]`). Expect `403` for the settings PUT and `405` for each row write, H1's rows unchanged (R-02 before and after). Signed out: `401` for the settings PUT, `405` for the row writes.
+**Also (salvaged from old 004 Phases 2–4):** as H3, then as B1, send `PUT /api/user/experts/[H1 cid]` with H1's current settings body (copy it from H1's own Save in the network panel, changing nothing), and send the write verbs HM-07 uses to H1's row ids (PUT, PATCH and DELETE on `/api/scheduling/availability/weekly/[id]`). Expect `403` for the settings PUT and `405` for each row write, H1's rows unchanged (R-02 before and after). Signed out: `401` for the settings PUT, `405` for the row writes.
 
 ## CC-57 — The buyer can't use host doors on their own booking
 
@@ -48,13 +48,13 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 **Steps:** as B1 on B1's own pending request: `PATCH …/allocate` (`isAuto: true`), `PATCH /api/bookings/consultations/[id]` `{ "status": "APPROVED" }`, `POST …/remind`, `POST …/withdraw-approval`, and open H1's allocate URL for it.
 
-**Expect:** allocate `403` `ALLOCATE_FORBIDDEN`; approve `403` "Only the consultant can approve a request."; remind and withdraw `403`; the page redirects. CO-09 covers the allocate refusal in the UI.
+**Expect:** allocate `403` `ALLOCATE_FORBIDDEN`; approve `403` "Only the expert can approve a request."; remind and withdraw `403`; the page redirects. CO-09 covers the allocate refusal in the UI.
 
 ## CC-58 — Staff on the buyer's and host's doors
 
 **Why it matters:** staff can read and act, but money actions must go through audited back-office doors.
 
-**Steps:** as ST: open B1's consultee dashboard URLs (inspect mode?), H1's consultant dashboard URLs; call `GET …/cancel/preview` and `POST …/cancel` on B1's booking; `PATCH …/allocate` on a pending H1 request; `POST /api/admin/refunds`.
+**Steps:** as ST: open B1's learner dashboard URLs (inspect mode?), H1's expert dashboard URLs; call `GET …/cancel/preview` and `POST …/cancel` on B1's booking; `PATCH …/allocate` on a pending H1 request; `POST /api/admin/refunds`.
 
 **Expect:** record each. From code: ST passes the allocate host check (`staff` actor); the personal dashboards may open in an inspecting mode (record banner/copy); `POST …/cancel` answers `403` `PLATFORM_CANCEL_DOOR_REQUIRED` "Cancel this booking from the back office so the refund is audited."; the admin refund door needs ADMIN with step-up (ST refused or routed to a proposal; record). The back-office cancel door (Money → booking ops "Platform cancel") works for ST and writes an ops log row.
 
@@ -92,7 +92,7 @@ Rule for every case: a refusal must not reveal the other party's data (name, pri
 
 **Why it matters:** public APIs sometimes leak by accident.
 
-**Steps:** signed out (fresh isolated page), call: `GET /api/appointments`, `GET …/cancel/preview`, `POST /api/checkout`, `GET /api/scheduling/availability-with-allocation/[H1 cid]?…` (public grid; record whether it's public by design), `GET` the subscription feasibility endpoint (SU-19), `POST /api/trials`, `POST /api/admin/refunds`.
+**Steps:** signed out (fresh isolated page), call: `GET /api/appointments`, `GET …/cancel/preview`, `POST /api/checkout`, `GET /api/scheduling/availability-with-allocation/[H1 cid]?…` (public grid; record whether it's public by design), `GET` the mentorship feasibility endpoint (SU-19), `POST /api/trials`, `POST /api/admin/refunds`.
 
 **Expect:** `401` for each private door with a JSON body (no HTML error page, no stack); public doors return only public data (the grid: free/busy, never buyer names).
 

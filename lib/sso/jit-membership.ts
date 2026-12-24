@@ -13,7 +13,7 @@ import { Prisma, type OrgRole, type Persona } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   applyMembershipPersonaEffects,
-  recomputeConsultantIsIndependent,
+  recomputeExpertIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { accountGoneError } from "@/lib/auth/refuse-erased-session";
 import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
@@ -173,7 +173,7 @@ export async function provisionSsoMembership(
             },
           });
           if (joinPersona === "EXPERT" && personaEffects.expertProfileId) {
-            await recomputeConsultantIsIndependent(
+            await recomputeExpertIsIndependent(
               tx,
               personaEffects.expertProfileId,
             );

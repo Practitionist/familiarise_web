@@ -51,12 +51,17 @@ export interface ClassSessionRow {
   isTentative?: boolean | null;
 }
 
-const toDate = (v: Date | string) => (v instanceof Date ? v : new Date(v));
+export const toDate = (v: Date | string) =>
+  v instanceof Date ? v : new Date(v);
 
-async function post(url: string, body?: unknown) {
+export async function postSessionAction(
+  url: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+) {
   const res = await fetchWithIdentity(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -66,8 +71,8 @@ async function post(url: string, body?: unknown) {
 
 const missedAt = (s: ClassSessionRow) => s.hostCancelledAt ?? s.voidedAt;
 
-/** A make-up keeps its source's length; 60 minutes when the read lacks an end. */
-function sessionMinutesOf(s: ClassSessionRow): number {
+/** A make-up or a move keeps the session's length; 60 minutes when the read lacks an end. */
+export function sessionMinutesOf(s: ClassSessionRow): number {
   if (!s.endsAt) return 60;
   const span = toDate(s.endsAt).getTime() - toDate(s.startsAt).getTime();
   return span > 0 ? Math.round(span / 60_000) : 60;
@@ -94,7 +99,7 @@ function pairs(sessions: ClassSessionRow[]) {
 export function useClassSessionActions({
   appointmentId,
   classId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   sessions,
   role,
   liveSeats,
@@ -109,7 +114,7 @@ export function useClassSessionActions({
   /** The host whose calendar labels make-up times. */
   expertProfileId: string | null;
   sessions: ClassSessionRow[];
-  role: "consultant" | "consultee";
+  role: "expert" | "learner";
   /** Live learner seats on the class; with none there is no session cancel, the class is re-planned. */
   liveSeats: number;
   /** The class's scheduling zone, which its two-sessions-a-day cap is counted in. */
@@ -152,25 +157,24 @@ export function useClassSessionActions({
     toast({ title, description: error.message, variant: "destructive" });
 
   const cancel = useMutation({
-    mutationFn: (id: string) => post(`${base}/${id}/cancel`),
+    mutationFn: (id: string) => postSessionAction(`${base}/${id}/cancel`),
     onSuccess: done("Session cancelled"),
     onError: failed("Couldn't cancel this session"),
   });
   const makeUp = useMutation({
     mutationFn: (args: { id: string; startsAt: string }) =>
-      post(`${base}/${args.id}/make-up`, { startsAt: args.startsAt }),
+      postSessionAction(`${base}/${args.id}/make-up`, {
+        startsAt: args.startsAt,
+      }),
     onSuccess: done("Make-up scheduled"),
     onError: (error: Error) => {
       failed("Couldn't book the make-up")(error);
       // The picker was read before whatever the server refused.
-      void invalidateAvailability(
-        queryClient,
-        consultantProfileId ?? undefined,
-      );
+      void invalidateAvailability(queryClient, expertProfileId ?? undefined);
     },
   });
   const skip = useMutation({
-    mutationFn: (id: string) => post(`${base}/${id}/skip-make-up`),
+    mutationFn: (id: string) => postSessionAction(`${base}/${id}/skip-make-up`),
     onSuccess: done("Session refunded"),
     onError: failed("Couldn't refund this session"),
   });
@@ -185,7 +189,7 @@ export function useClassSessionActions({
     <SessionConfirmDialog pending={pending} onClose={() => setPending(null)} />
   );
 
-  if (role === "consultee") {
+  if (role === "learner") {
     // Skippable only while the make-up is still ahead (the server's rule).
     const skippable = open.filter(
       (p) => p.makeUp && toDate(p.makeUp.startsAt).getTime() > now,
@@ -290,10 +294,10 @@ export function useClassSessionActions({
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
-            {consultantProfileId && (
+            {expertProfileId && (
               <SingleTimePicker
                 className="w-full"
-                consultantId={consultantProfileId}
+                expertId={expertProfileId}
                 zone={viewer.zone}
                 theme="light"
                 audience="host"

@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a plan id that is not a UUID resolves to "not found"
 // without a database query, so scanner probes of plan pages stay cheap.
 
-const findUnique = jest.fn().mockResolvedValue(null);
+import { beforeEach, expect, it, vi } from "vitest";
+const findUnique = vi.hoisted(() => vi.fn().mockResolvedValue(null));
 
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     webinarPlan: { findUnique: (...a: unknown[]) => findUnique(...a) },
@@ -25,14 +26,14 @@ jest.mock("@/lib/prisma", () => ({
 import {
   fetchClassPlanDetail,
   fetchConsultationPlanDetail,
-  fetchSubscriptionPlanDetail,
+  fetchMentorshipPlanDetail,
   fetchWebinarPlanDetail,
 } from "@/lib/data/plan-details";
 
 const readers = [
   ["webinar", fetchWebinarPlanDetail],
   ["class", fetchClassPlanDetail],
-  ["subscription", fetchSubscriptionPlanDetail],
+  ["mentorship", fetchMentorshipPlanDetail],
   ["consultation", fetchConsultationPlanDetail],
 ] as const;
 

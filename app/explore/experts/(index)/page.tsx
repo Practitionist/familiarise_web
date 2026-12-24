@@ -4,11 +4,11 @@ import { Sparkles, Users, Star, TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { FeaturedExperts } from "../components/FeaturedExperts";
 import ExpertsInteractiveContent from "../ExpertsInteractiveContent";
-import { CONSULTANTS_PER_PAGE, DEFAULT_EXPERT_FILTERS } from "../utils";
+import { EXPERTS_PER_PAGE, DEFAULT_EXPERT_FILTERS } from "../utils";
 import {
   getExpertsMetadata,
   getCuratedExperts,
-  getDefaultConsultantsPage,
+  getDefaultExpertsPage,
 } from "@/lib/data/explore-experts";
 import { withBuildTimeRetry } from "@/lib/data/fail-open";
 import { PageTiming, timePageReads } from "@/lib/observability/page-timing";
@@ -40,7 +40,7 @@ import {
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: "Find experts and mentors | Familiarise",
+  title: "Find experts | Familiarise",
   description:
     "Browse vetted experts across technology, business, design and more. Compare ratings, experience and prices, then book a session.",
   alternates: { canonical: "/explore/experts" },
@@ -124,10 +124,7 @@ export default async function ExploreExperts() {
         withBuildTimeRetry(() => getCuratedExperts("trending", 8)),
         withBuildTimeRetry(() => getCuratedExperts("newest", 8)),
         withBuildTimeRetry(() =>
-          getDefaultConsultantsPage(
-            DEFAULT_EXPERT_FILTERS.sort,
-            CONSULTANTS_PER_PAGE,
-          ),
+          getDefaultExpertsPage(DEFAULT_EXPERT_FILTERS.sort, EXPERTS_PER_PAGE),
         ),
       ]),
     );
@@ -135,7 +132,7 @@ export default async function ExploreExperts() {
   return (
     <main className="min-h-screen bg-background">
       <PageTiming />
-      <HeroSection stats={buildExpertHeroStats(metadata.consultantMetadata)} />
+      <HeroSection stats={buildExpertHeroStats(metadata.expertMetadata)} />
 
       <FeaturedExperts experts={featuredExperts} isLoading={false} />
 

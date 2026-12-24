@@ -8,10 +8,19 @@ import {
   isExpectedStreamError,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
+import {
+  governingBooking,
+  withExtraSessions,
+  withParentPlan,
+} from "@/lib/booking/extra-sessions";
 import prisma from "@/lib/prisma";
 import { RecordingStatus } from "@prisma/client";
 import { streamLogger } from "@/lib/stream-logger";
-import { STREAM_CALL_TYPE, toCallId } from "@/lib/stream/call-cid";
+import {
+  RECORDING_TYPE,
+  STREAM_CALL_TYPE,
+  toCallId,
+} from "@/lib/stream/call-cid";
 import { mapBounded } from "@/lib/stream/batch";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { isPaymentEntitled } from "@/lib/payments/utils/refund-balance";
@@ -30,14 +39,15 @@ import {
   createReadyRecordingOrAdoptRace,
   stageAndSendRecordingReadyNotifications,
 } from "@/lib/stream/recording-handlers";
+import {
+  SYNC_MEETING_INCLUDE,
+  SYNC_SOLD_PLANS,
+} from "@/lib/stream/recording-plans";
 import type {
   RecordingRow,
   RecordingWithAccessControl,
 } from "./recording-types";
 import { recordingWithAccessControlInclude } from "./recording-types";
-
-/** One composite file per call, the shape every reader of `Recording` expects. */
-const RECORDING_TYPE = "composite";
 
 // Types for Stream Recording API responses
 export interface StreamRecording {
@@ -55,7 +65,7 @@ export type StreamRecordingListing =
 
 /**
  * The slice of a Meeting the recording sync actually reads. Structural
- * rather than a Prisma payload type: the consultant and consultee paths reach
+ * rather than a Prisma payload type: the expert and learner paths reach
  * this point through different `include` shapes.
  */
 export type SyncableSession = {
@@ -69,6 +79,7 @@ export type SyncableSession = {
             Parameters<typeof stageAndSendRecordingReadyNotifications>[0]
           > & {
             organizationId: string | null;
+            extraOf?: { class?: unknown; mentorship?: unknown } | null;
           })
       | null;
   };
@@ -92,22 +103,6 @@ export interface UserSyncResult {
   failed: number;
   nextCursor: string | null;
 }
-
-const syncMeetingInclude = {
-  occurrence: {
-    include: {
-      appointment: {
-        include: {
-          consultation: { include: { consultationPlan: true } },
-          mentorship: { include: { mentorshipPlan: true } },
-          trial: { include: { mentorshipPlan: true } },
-          webinar: { include: { webinarPlan: true } },
-          class: { include: { classPlan: true } },
-        },
-      },
-    },
-  },
-} as const;
 
 const syncWindowStart = () =>
   new Date(Date.now() - SYNC_WINDOW_DAYS * 24 * 60 * 60 * 1000);
@@ -174,43 +169,6 @@ export class RecordingService {
       streamLogger.error("Failed to start recording", error, {
         streamCallId,
         userId,
-      });
-      return { success: false, error: errorMessage };
-    }
-  }
-
-  /**
-   * Stop recording for a call
-   * @param streamCallId The Stream call ID
-   * @param userId Optional user ID who triggered the stop
-   */
-  static async stopRecording(
-    streamCallId: string,
-    userId?: string,
-  ): Promise<{ success: boolean; error?: string }> {
-    try {
-      const client = getStreamVideoClient();
-
-      const callType = STREAM_CALL_TYPE;
-      const callId = toCallId(streamCallId);
-
-      const call = client.video.call(callType, callId);
-      await withStreamCircuitBreaker(() =>
-        call.stopRecording({ recording_type: RECORDING_TYPE }),
-      );
-
-      streamLogger.info("Recording stopped via API", {
-        streamCallId: callId,
-        ...(userId ? { userId } : {}),
-      });
-
-      return { success: true };
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : "Failed to stop recording";
-      streamLogger.error("Failed to stop recording", error, {
-        streamCallId,
-        ...(userId ? { userId } : {}),
       });
       return { success: false, error: errorMessage };
     }
@@ -528,11 +486,13 @@ export class RecordingService {
       }
       if (listing.status === "call-not-found") return { ok: true };
 
+      const stored = session.occurrence.appointment;
+      const appointment = stored && withParentPlan(stored);
       for (const streamRec of listing.recordings) {
         await this.syncSingleRecordingSegment({
           sessionId: session.id,
           streamCallId: session.streamCallId,
-          appointment: session.occurrence.appointment,
+          appointment,
           streamRec,
           syncedRecordings,
           notify: opts.notify,
@@ -566,16 +526,16 @@ export class RecordingService {
   }
 
   /**
-   * Sync a consultant's own and collaborated sessions from the last
+   * Sync an expert's own and collaborated sessions from the last
    * SYNC_WINDOW_DAYS, newest first, SYNC_PAGE_SIZE meetings per call.
    */
-  static async syncRecordingsForConsultant(
-    consultantProfileId: string,
+  static async syncRecordingsForExpert(
+    expertProfileId: string,
     opts: { cursor?: string } = {},
   ): Promise<UserSyncResult> {
     const accepted = {
       some: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         status: "ACCEPTED" as const,
       },
     };
@@ -584,44 +544,44 @@ export class RecordingService {
         streamCallId: { not: "" },
         createdAt: { gte: syncWindowStart() },
         occurrence: {
-          appointment: {
+          appointment: withExtraSessions({
             OR: [
               {
                 webinar: {
-                  webinarPlan: { expertProfileId: consultantProfileId },
+                  webinarPlan: { expertProfileId },
                 },
               },
               { webinar: { webinarPlan: { collaborators: accepted } } },
               {
-                class: { classPlan: { expertProfileId: consultantProfileId } },
+                class: { classPlan: { expertProfileId } },
               },
               { class: { classPlan: { collaborators: accepted } } },
               {
                 consultation: {
-                  consultationPlan: { expertProfileId: consultantProfileId },
+                  consultationPlan: { expertProfileId },
                 },
               },
               {
                 mentorship: {
-                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                  mentorshipPlan: { expertProfileId },
                 },
               },
               {
                 trial: {
-                  mentorshipPlan: { expertProfileId: consultantProfileId },
+                  mentorshipPlan: { expertProfileId },
                 },
               },
             ],
-          },
+          }),
         },
       },
-      include: syncMeetingInclude,
+      include: SYNC_MEETING_INCLUDE,
       ...syncPageArgs(opts.cursor),
     });
     const { page, nextCursor } = splitSyncPage(rows);
     const { recordings, failed } = await this.syncMeetingPage(page);
     streamLogger.info("Recording sync completed", {
-      consultantProfileId,
+      expertProfileId,
       sessionCount: page.length,
       syncedCount: recordings.length,
       failedCount: failed,
@@ -630,10 +590,10 @@ export class RecordingService {
   }
 
   /**
-   * Sync the sessions a consultee holds a live (not fully refunded) payment
-   * for, over the same window and page bounds as the consultant sync.
+   * Sync the sessions a learner holds a live (not fully refunded) payment
+   * for, over the same window and page bounds as the expert sync.
    */
-  static async syncRecordingsForConsultee(
+  static async syncRecordingsForLearner(
     userId: string,
     opts: { cursor?: string } = {},
   ): Promise<UserSyncResult> {
@@ -642,25 +602,31 @@ export class RecordingService {
       paymentStatus: "SUCCEEDED" as const,
       deletedAt: null,
     };
+    const ownPayments = {
+      where: paidByUser,
+      select: {
+        amountPaise: true,
+        refunds: { select: { amountPaise: true, status: true } },
+      },
+    };
     // join-loading: allow cursor pagination or non-request caller with an unordered fallback; join is incompatible or unsafe here
     const rows = await prisma.meeting.findMany({
       where: {
         streamCallId: { not: "" },
         createdAt: { gte: syncWindowStart() },
-        occurrence: { appointment: { payments: { some: paidByUser } } },
+        occurrence: {
+          appointment: withExtraSessions({ payments: { some: paidByUser } }),
+        },
       },
       include: {
         occurrence: {
           include: {
             appointment: {
               include: {
-                ...syncMeetingInclude.occurrence.include.appointment.include,
-                payments: {
-                  where: paidByUser,
-                  select: {
-                    amountPaise: true,
-                    refunds: { select: { amountPaise: true, status: true } },
-                  },
+                ...SYNC_MEETING_INCLUDE.occurrence.include.appointment.include,
+                payments: ownPayments,
+                extraOf: {
+                  include: { ...SYNC_SOLD_PLANS, payments: ownPayments },
                 },
               },
             },
@@ -672,10 +638,12 @@ export class RecordingService {
     const { page, nextCursor } = splitSyncPage(rows);
     // A fully refunded enrollment no longer reaches its recordings.
     const entitled = page.filter((meeting) =>
-      meeting.occurrence.appointment.payments.some(isPaymentEntitled),
+      governingBooking(meeting.occurrence.appointment).payments.some(
+        isPaymentEntitled,
+      ),
     );
     const { recordings, failed } = await this.syncMeetingPage(entitled);
-    streamLogger.info("Recording sync completed for consultee", {
+    streamLogger.info("Recording sync completed for learner", {
       userId,
       sessionCount: entitled.length,
       syncedCount: recordings.length,

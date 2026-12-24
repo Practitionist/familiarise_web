@@ -29,7 +29,7 @@ settings (branding, SSO, billing config) live on the org itself at
 `/dashboard/organization/[orgId]/settings` — see
 [dashboard-pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
 
-**Persona.** A consultant-ops operator owns both **Wipro** (a SPONSOR
+**Persona.** An expert-ops operator owns both **Wipro** (a SPONSOR
 enterprise) and a **LearnPro** workspace (a HOST provider co). Their
 `OrgWorkspaceProfile` remembers that Wipro is the
 `defaultLandingOrganizationId` (so the dashboard opens there, not on the

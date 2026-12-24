@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,45 +11,46 @@
  * Home row's predicate.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payoutAccount: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "pa-new" }),
-      findMany: jest.fn().mockResolvedValue([]),
-      updateMany: jest.fn(),
-      create: jest.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "pa-new" }),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn(),
+      create: vi.fn(),
     },
-    expertPayout: { count: jest.fn().mockResolvedValue(0) },
-    expertEarnings: { count: jest.fn().mockResolvedValue(0) },
+    expertPayout: { count: vi.fn().mockResolvedValue(0) },
+    expertEarnings: { count: vi.fn().mockResolvedValue(0) },
     expertProfile: {
-      findUniqueOrThrow: jest.fn(),
-      count: jest.fn().mockResolvedValue(1),
+      findUniqueOrThrow: vi.fn(),
+      count: vi.fn().mockResolvedValue(1),
     },
     expertTaxInfo: {
-      findUnique: jest
+      findUnique: vi
         .fn()
         .mockResolvedValue({ isPanVerified: true, panHolderName: "Asha Rao" }),
     },
     // The payee's change notice has no recipient here; it has its own database suite.
-    user: { findMany: jest.fn().mockResolvedValue([]) },
-    $executeRaw: jest.fn().mockResolvedValue(1),
-    $transaction: jest.fn(),
+    user: { findMany: vi.fn().mockResolvedValue([]) },
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn().mockResolvedValue("tok"),
+  releaseLock: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   __esModule: true,
-  isRazorpayPayoutsConfigured: jest.fn(() => true),
-  getRazorpayPayoutsService: jest.fn(),
+  isRazorpayPayoutsConfigured: vi.fn(() => true),
+  getRazorpayPayoutsService: vi.fn(),
 }));
 
 import * as React from "react";
@@ -70,16 +71,16 @@ import {
 } from "@/lib/payments/payouts/payout-requirements";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { payoutSetupNeeded } from "@/lib/data/needs-you";
-import { deriveConsultantActionItems } from "@/lib/dashboard/action-items";
-import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
-import { verifiedAccountMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/ReversePennyDrop";
+import { deriveExpertActionItems } from "@/lib/dashboard/action-items";
+import { GetPaidView } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/GetPaidClient";
+import { verifiedAccountMessage } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/ReversePennyDrop";
 import { chequeCaseDefaults } from "@/lib/payments/payouts/evidence-case";
 import {
   CreateSupportCaseObjectSchema,
   refineCreateSupportCaseInput,
 } from "@/lib/support/case-service";
 import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
-import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
+import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
 
 const FULL_ACCOUNT = "765432123456789";
 const CP = "cp-1";
@@ -157,7 +158,7 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
 function render(s: PayoutSetup): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
-      <GetPaidView consultantId={CP} setup={s} />
+      <GetPaidView expertId={CP} setup={s} />
     </QueryClientProvider>,
   );
 }
@@ -380,7 +381,7 @@ describe("Y2-2 Get-paid page faces", () => {
 describe("Y2-2 reverse penny drop persists a reference-only row", () => {
   it("writes last4 + IFSC + fund-account id and never the full account number", async () => {
     const svc = {
-      fetchFundAccountValidation: jest.fn().mockResolvedValue({
+      fetchFundAccountValidation: vi.fn().mockResolvedValue({
         id: "fav_1",
         status: "completed",
         referenceId: CP,
@@ -396,29 +397,33 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
         },
         upiIntent: null,
       }),
-      createContact: jest.fn().mockResolvedValue({ id: "cont_1" }),
-      createFundAccount: jest.fn().mockResolvedValue({ id: "fa_1" }),
+      createContact: vi.fn().mockResolvedValue({ id: "cont_1" }),
+      createFundAccount: vi.fn().mockResolvedValue({ id: "fa_1" }),
     };
-    (getRazorpayPayoutsService as jest.Mock).mockReturnValue(svc);
+    (getRazorpayPayoutsService as Mock).mockReturnValue(svc);
     // No account yet → the new account is default.
-    (prisma.$transaction as jest.Mock).mockImplementation(
+    (prisma.$transaction as Mock).mockImplementation(
       (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
     );
-    (prisma.expertProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue({
+    (prisma.expertProfile.findUniqueOrThrow as Mock).mockResolvedValue({
       user: { name: "Asha", email: "a@x.in" },
       payoutAccounts: [],
     });
-    (prisma.payoutAccount.create as jest.Mock).mockImplementation(
-      async ({ data }: { data: Record<string, unknown> }) => ({
+    (prisma.payoutAccount.create as Mock).mockImplementation(async function ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) {
+      return {
         id: "pa-new",
         ...data,
-      }),
-    );
+      };
+    });
 
     const outcome = await settleReversePennyDrop(CP, "fav_1");
     expect(outcome.status).toBe("verified");
 
-    const call = (prisma.payoutAccount.create as jest.Mock).mock.calls[0][0];
+    const call = (prisma.payoutAccount.create as Mock).mock.calls[0][0];
     expect(call.data).toMatchObject({
       accountNumberLast4: "6789",
       ifscCode: "HDFC0000053",
@@ -440,7 +445,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
 
   it("refuses a validation minted for someone else and stays pending until the rupee lands", async () => {
     const svc = {
-      fetchFundAccountValidation: jest
+      fetchFundAccountValidation: vi
         .fn()
         .mockResolvedValueOnce({
           id: "fav_2",
@@ -453,7 +458,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
           referenceId: CP,
         }),
     };
-    (getRazorpayPayoutsService as jest.Mock).mockReturnValue(svc);
+    (getRazorpayPayoutsService as Mock).mockReturnValue(svc);
     await expect(settleReversePennyDrop(CP, "fav_2")).rejects.toMatchObject({
       code: "RPD_NOT_YOURS",
     });
@@ -507,10 +512,10 @@ describe("Y2-3 Home needs-you row", () => {
     const base = {
       pendingApprovals: 0,
       upcomingSessions: [],
-      basePath: `/dashboard/consultant/${CP}`,
+      basePath: `/dashboard/expert/${CP}`,
       payoutSetupNeeded: true,
     };
-    const off = deriveConsultantActionItems({
+    const off = deriveExpertActionItems({
       ...base,
       livePayoutsEnabled: false,
     });
@@ -518,11 +523,10 @@ describe("Y2-3 Home needs-you row", () => {
     expect(off[0]).toMatchObject({
       key: "payout-setup",
       title: "Add your bank account — payouts begin at launch",
-      ctaHref: `/dashboard/consultant/${CP}/settings/get-paid`,
+      ctaHref: `/dashboard/expert/${CP}/settings/get-paid`,
     });
     expect(
-      deriveConsultantActionItems({ ...base, livePayoutsEnabled: true })[0]
-        .title,
+      deriveExpertActionItems({ ...base, livePayoutsEnabled: true })[0].title,
     ).toBe("Add your bank account to get paid");
   });
 });
@@ -531,7 +535,7 @@ describe("Y2-2 the server page imports no client-module function", () => {
   it("page.tsx takes only the default component from GetPaidClient.tsx and its key from a directive-free module", () => {
     const dir = path.join(
       process.cwd(),
-      "app/dashboard/consultant/[consultantId]/(features)/settings/get-paid",
+      "app/dashboard/expert/[expertId]/(features)/settings/get-paid",
     );
     const page = readFileSync(path.join(dir, "page.tsx"), "utf8");
     const fromClient = page.match(

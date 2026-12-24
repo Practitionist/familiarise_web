@@ -4,16 +4,19 @@
  * expert row's share lock, the claim's clock read from the process (faked where a test fakes it), and no last
  * brake read before the request. All are pinned on real Postgres in the database tier.
  */
-export function payoutLocksOpen(): object {
-  const actual = jest.requireActual(
-    "../../lib/payments/payouts/payout-controls",
-  );
+import { vi } from "vitest";
+export async function payoutLocksOpen(): Promise<object> {
+  const actual = await vi.importActual<
+    typeof import("../../lib/payments/payouts/payout-controls")
+  >("../../lib/payments/payouts/payout-controls");
   const start = async () => ({ kind: "start", at: new Date() });
   return {
     ...actual,
     markExpertSendStarting: start,
     markOrgSendStarting: start,
-    readPayoutControlsForMint: (tx: unknown) => actual.readPayoutControls(tx),
+    readPayoutControlsForMint: (
+      tx: Parameters<typeof actual.readPayoutControls>[0],
+    ) => actual.readPayoutControls(tx),
     lockExpertRowForShare: async () => undefined,
     databaseNow: async () => new Date(),
     lastBrakeCheck: () => async () => undefined,

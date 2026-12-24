@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it } from "vitest";
 import { CreateOrganizationPayloadSchema } from "@/schemas/organizations";
 import { PersonalInfoAndRoleSchema } from "@/schemas/user";
 import { OnboardingBaseSchema } from "@/utils/onboarding";

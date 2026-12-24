@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,16 @@
  * the stored flag on.
  */
 
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+import { describe, expect, it, vi } from "vitest";
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
-jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
+vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -47,6 +52,21 @@ describe("checkout summary for a plan stored with certificateProvided true", () 
     const lines = classIncludes(stored("class"), 8, 2);
     expect(lines.join("|")).not.toMatch(/certificate/i);
     expect(lines).toContain("Course materials");
+  });
+
+  it("counts a late joiner's own sessions beside the class's total", () => {
+    const plan = {
+      whatsIncluded: [],
+      sessionDurationInHours: 1.5,
+      materialProvided: null,
+      recordingEnabled: false,
+    };
+    expect(classIncludes(plan, 4, 2, 2)).toContain(
+      "2 of the class's 4 sessions (3 hours)",
+    );
+    expect(classIncludes(plan, 4, 2, 4)).toContain(
+      "4 total sessions (6 hours)",
+    );
   });
 
   it("attributes the listed lines to the expert", () => {

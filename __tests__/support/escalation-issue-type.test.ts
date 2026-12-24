@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,6 +20,7 @@
  * `issueTypeForReason` is the map that fixes (1); these pin it.
  */
 
+import { describe, expect, it } from "vitest";
 import { issueTypeForReason, priorityForReason } from "@/lib/support/priority";
 import { SESSION_SCOPED_ISSUE_TYPES } from "@/lib/support/create-ticket";
 
@@ -60,7 +61,7 @@ describe("issueTypeForReason", () => {
     // no_flow is free text straight to a human: genuinely unclassified, and it
     // should read that way in the queue rather than be filed as OTHER.
     expect(issueTypeForReason("no_flow")).toBeNull();
-    // A provider reporting an absent consultee is NOT a consultant no-show —
+    // A provider reporting an absent learner is NOT an expert no-show —
     // the enum has no member for it, and typing it as one inverts the blame.
     expect(issueTypeForReason("attendee_no_show")).toBeNull();
     expect(issueTypeForReason(undefined)).toBeNull();

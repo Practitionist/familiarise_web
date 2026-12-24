@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * they return: the list rows, and the create, void and bank-transfer answers.
  * Each ops door runs its own handler; the money writes behind it are mocked.
  */
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 type Door = {
@@ -17,7 +18,7 @@ type Door = {
     response: Record<string, unknown>;
   }>;
 };
-jest.mock("@/lib/backoffice/ops-action-log", () => {
+vi.mock("@/lib/backoffice/ops-action-log", () => {
   const doors: Record<string, unknown> = {};
   return {
     doors,
@@ -28,52 +29,58 @@ jest.mock("@/lib/backoffice/ops-action-log", () => {
       door: unknown,
     ) => {
       doors[action] = door;
-      return jest.fn();
+      return vi.fn();
     },
   };
 });
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/payments/billing/create-org-invoice", () => ({
+vi.mock("@/lib/payments/billing/create-org-invoice", () => ({
   CreateOrgInvoiceSchema: { shape: {} },
-  createOrgInvoice: jest.fn(async () => ({
-    invoice: {
-      id: "inv-1",
+  createOrgInvoice: vi.fn(async function () {
+    return {
+      invoice: {
+        id: "inv-1",
+        invoiceNumber: "INV-1",
+        status: "ISSUED",
+        totalPaise: 118_000,
+      },
+      orgName: "Acme",
+    };
+  }),
+  notifyCreatedOrgInvoice: vi.fn(),
+}));
+vi.mock("@/lib/payments/billing/org-invoice-void", () => ({
+  voidOrgInvoice: vi.fn(async function () {
+    return {
+      invoiceId: "inv-1",
       invoiceNumber: "INV-1",
-      status: "ISSUED",
-      totalPaise: 118_000,
-    },
-    orgName: "Acme",
-  })),
-  notifyCreatedOrgInvoice: jest.fn(),
+      creditNoteId: "cn-1",
+      rebilledPaymentCount: 0,
+      receivableWrittenOffPaise: 118_000,
+      irnCorrectedByCreditNote: false,
+    };
+  }),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-void", () => ({
-  voidOrgInvoice: jest.fn(async () => ({
-    invoiceId: "inv-1",
-    invoiceNumber: "INV-1",
-    creditNoteId: "cn-1",
-    rebilledPaymentCount: 0,
-    receivableWrittenOffPaise: 118_000,
-    irnCorrectedByCreditNote: false,
-  })),
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  outstandingPaiseByInvoice: vi.fn(async () => new Map([["inv-1", 18_000]])),
+  attemptSettledInvoiceNotices: vi.fn(),
+  recordBankTransferReceipt: vi.fn(async function () {
+    return {
+      receiptId: "rcpt-1",
+      amountPaise: 100_000,
+      outstandingAfterPaise: 18_000,
+      settled: null,
+    };
+  }),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
-  outstandingPaiseByInvoice: jest.fn(async () => new Map([["inv-1", 18_000]])),
-  attemptSettledInvoiceNotices: jest.fn(),
-  recordBankTransferReceipt: jest.fn(async () => ({
-    receiptId: "rcpt-1",
-    amountPaise: 100_000,
-    outstandingAfterPaise: 18_000,
-    settled: null,
-  })),
-}));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationInvoice: {
@@ -107,8 +114,11 @@ import "@/app/api/admin/organizations/[orgId]/invoices/route";
 import "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/void/route";
 import "@/app/api/admin/organizations/[orgId]/invoices/[invoiceId]/payments/route";
 
-const { doors } = jest.requireMock<{ doors: Record<string, Door> }>(
-  "@/lib/backoffice/ops-action-log",
+const { doors } = await vi.hoisted(
+  async () =>
+    (await import("@/lib/backoffice/ops-action-log")) as unknown as {
+      doors: Record<string, Door>;
+    },
 );
 const run = (action: string, body: Record<string, unknown>) =>
   doors[action].run(

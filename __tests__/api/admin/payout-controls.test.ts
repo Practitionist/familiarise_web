@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,25 @@
  * fresh sign-in and every loosening door does; the PATCH body is parsed by the
  * door's own schema; one active admin can use every door.
  */
-const mockAuthRole = { role: "ADMIN" as string };
-const mockFresh = { fresh: true };
-const mockConfig = { row: null as Record<string, unknown> | null };
-const mockOps = jest.fn();
-const mockProfile = { payoutsPausedAt: null as Date | null, exists: true };
-const mockPayout = {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../../lib/auth/backoffice-permissions";
+const mockAuthRole = vi.hoisted(() => ({ role: "ADMIN" as PlatformRole }));
+const mockFresh = vi.hoisted(() => ({ fresh: true }));
+const mockConfig = vi.hoisted(() => ({
+  row: null as Record<string, unknown> | null,
+}));
+const mockOps = vi.hoisted(() => vi.fn());
+const mockProfile = vi.hoisted(() => ({
+  payoutsPausedAt: null as Date | null,
+  exists: true,
+}));
+const mockPayout = vi.hoisted(() => ({
   status: "APPROVED",
   dailyCapBypassedBy: null as string | null,
-};
+}));
 
-jest.mock("../../../lib/prisma", () => {
+vi.mock("../../../lib/prisma", () => {
   const tx = {
     platformPayoutConfig: {
       findUnique: async () => mockConfig.row,
@@ -116,13 +124,14 @@ jest.mock("../../../lib/prisma", () => {
   };
 });
 
-jest.mock("../../../lib/auth-helpers", () => {
-  const { NextResponse } = jest.requireActual("next/server");
-  const { hasBackofficePermission } = jest.requireActual(
-    "../../../lib/auth/backoffice-permissions",
-  );
+vi.mock("../../../lib/auth-helpers", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
+  const { hasBackofficePermission } = await vi.importActual<
+    typeof import("../../../lib/auth/backoffice-permissions")
+  >("../../../lib/auth/backoffice-permissions");
   return {
-    requireBackofficeSurface: async (surface: string) =>
+    requireBackofficeSurface: async (surface: BackofficeSurface) =>
       hasBackofficePermission(mockAuthRole.role, surface)
         ? {
             session: {
@@ -138,8 +147,9 @@ jest.mock("../../../lib/auth-helpers", () => {
           },
   };
 });
-jest.mock("../../../lib/auth/step-up", () => {
-  const { NextResponse } = jest.requireActual("next/server");
+vi.mock("../../../lib/auth/step-up", async () => {
+  const { NextResponse } =
+    await vi.importActual<typeof import("next/server")>("next/server");
   return {
     requireFreshSession: () =>
       mockFresh.fresh
@@ -150,10 +160,10 @@ jest.mock("../../../lib/auth/step-up", () => {
           ),
   };
 });
-jest.mock("../../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
+vi.mock("../../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { GET, PATCH } from "../../../app/api/admin/payout-controls/route";
@@ -269,7 +279,7 @@ describe("each door writes one ops log row", () => {
     ["patch", "payoutControls.update", "PlatformPayoutConfig"],
     ["stop", "payoutControls.stop", "PlatformPayoutConfig"],
     ["pause", "payouts.expertPause", "ExpertProfile"],
-    ["bypass", "payouts.dailyCapBypass", "ConsultantPayout"],
+    ["bypass", "payouts.dailyCapBypass", "ExpertPayout"],
   ])("%s logs %s", async (name, action, targetKind) => {
     const res = await DOORS[name as keyof typeof DOORS]();
     expect(res.status).toBe(200);

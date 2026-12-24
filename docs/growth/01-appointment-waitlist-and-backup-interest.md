@@ -16,6 +16,12 @@ This page explains how a learner asks to be told when a seat or a time opens up,
 
 They stay two tables because they match differently. A group event is matched by equality on the appointment. A one-to-one window is matched by a time-range overlap on the expert's calendar. A single table would branch on kind in every query. Both tables carry the same lifecycle columns, so merging them later is cheap if a real need appears. **(after #2656)**
 
+**A class whose dates are not set uses the same list.** A published class with a session still to get its time cannot be bought, so "Notify me when dates are set" joins its appointment waitlist whatever the seat count, the host's "Take a waitlist when sold out" switch or its size. The rows do not lapse while the class has no session at all. Once every session has a time, everyone waiting is told once, and the first to pay gets a seat.
+
+## Signing in from "Notify me"
+
+A signed-out visitor sees "Sign in to join this batch's waitlist" on a class and "Sign in to join the waitlist" on a webinar. The link returns to the same page with `?waitlist=<event id>` (`WAITLIST_RETURN_PARAM`). A class page then scrolls to that batch, and the button there says one press is left. Signing in never joins the list by itself. If a seat opened meanwhile, the batch shows enrolment instead. A taken 1:1 time already returned to its own dialog.
+
 ## Why everyone is told at once
 
 When a seat frees, every eligible waiter hears at the same moment and the first to pay gets it. There is no queue position, no reservation and no claim window. The reasons are practical:
@@ -99,11 +105,11 @@ A host sees how many people are waiting, never who. **(after #2656)**
 
 ## What learners see: My alerts
 
-"My alerts" (`components/appointments/consultee/MyAlerts.tsx`) is the learner's single list of open waits. It reads the open appointment-waitlist rows from `GET /api/scheduling/event-waitlist` and the open backup-interest rows from `GET /api/scheduling/backup-interest`, validated by `schemas/interest.ts`. Each row offers "Leave", and an appointment-waitlist row whose seat is free right now links straight to checkout (`eventCheckoutHref`). The buttons on the event and window pages share one toggle (`components/booking/NotifyToggleButton.tsx`), and both lists invalidate the same query keys (`lib/booking/interest/query-keys.ts`). The old `WaitlistOfferBanner` is gone. **(after #2656)**
+"My alerts" (`components/appointments/learner/MyAlerts.tsx`) is the learner's single list of open waits. It reads the open appointment-waitlist rows from `GET /api/scheduling/event-waitlist` and the open backup-interest rows from `GET /api/scheduling/backup-interest`, validated by `schemas/interest.ts`. Each row offers "Leave", and an appointment-waitlist row whose seat is free right now links straight to checkout (`eventCheckoutHref`). The buttons on the event and window pages share one toggle (`components/booking/NotifyToggleButton.tsx`), and both lists invalidate the same query keys (`lib/booking/interest/query-keys.ts`). The old `WaitlistOfferBanner` is gone. **(after #2656)**
 
 ## The `demand` view
 
-`demand` is a read-only SQL view over both tables, defined in `prisma/sql/analytics-views.sql`. It has one row per interest row with `kind` (`EVENT` or `WINDOW`), `planKind`, `planId`, `consultantProfileId`, `status`, `createdAt`, `notifiedAt` and `bookedAt`, and no user id or email. It excludes direct learner identifiers, but it is not anonymous: `consultantProfileId` identifies the expert, so treat the view as personal data about experts. The view is created with `security_invoker`, and its privileges are revoked from the `anon` and `authenticated` roles, so it is not reachable through the Supabase data API. The owner creates it with `npm run db:sidecars`. Nothing in the app reads it yet; the host demand dashboard is a [post-launch item](./05-roadmap.md). **(after #2656)**
+`demand` is a read-only SQL view over both tables, defined in `prisma/sql/analytics-views.sql`. It has one row per interest row with `kind` (`EVENT` or `WINDOW`), `planKind`, `planId`, `expertProfileId`, `status`, `createdAt`, `notifiedAt` and `bookedAt`, and no user id or email. It excludes direct learner identifiers, but it is not anonymous: `expertProfileId` identifies the expert, so treat the view as personal data about experts. The view is created with `security_invoker`, and its privileges are revoked from the `anon` and `authenticated` roles, so it is not reachable through the Supabase data API. The owner creates it with `npm run db:sidecars`. Nothing in the app reads it yet; the host demand dashboard is a [post-launch item](./05-roadmap.md). **(after #2656)**
 
 ## Erasure
 
@@ -136,6 +142,7 @@ If nobody had paid, the rows would have turned `EXPIRED` after the session ended
 
 ## Deprecated & Superseded Approaches
 
+- **"Sign in to be notified" returning to the top of the page.** With two sold-out batches the learner had to find theirs again.
 - **A `Waitlist` meaning the sold-out queue.** The word meant two things: the pre-launch email list and this queue. The newsletter table itself was called `"Waitlist"` in Postgres, next to `AppointmentWaitlist`. The queue is now the **appointment waitlist** and the email list is the **newsletter**.
 - **The sold-out toast's `EVENT_SOLD_OUT` capture.** A sold-out event once offered a newsletter signup instead of queueing the learner. The appointment waitlist replaced it on 2026-11-07, and the `EVENT_SOLD_OUT` source value is dropped with the newsletter rename. Delete any reader of that source.
 - **The per-event capacity pin.** The plan editor wrote the plan's capacity onto every event it saved, which pinned an override that later plan edits could no longer reach. `capacityOverrideFor` replaced it.

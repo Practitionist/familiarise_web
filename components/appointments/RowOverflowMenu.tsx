@@ -18,7 +18,14 @@ const keepRowKeys = (e: React.KeyboardEvent) => {
   if (e.key === "Enter" || e.key === " ") e.stopPropagation();
 };
 
-export function RowOverflowMenu({ items }: { items: OverflowItem[] }) {
+export function RowOverflowMenu({
+  items,
+  context,
+}: {
+  items: OverflowItem[];
+  /** The booking the actions are for, so several menus on a page are told apart. */
+  context?: string;
+}) {
   if (items.length === 0) return null;
   return (
     <DropdownMenu>
@@ -29,7 +36,7 @@ export function RowOverflowMenu({ items }: { items: OverflowItem[] }) {
           className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
           onClick={(e) => e.stopPropagation()}
           onKeyDown={keepRowKeys}
-          aria-label="More actions"
+          aria-label={context ? `More actions for ${context}` : "More actions"}
         >
           <MoreVertical className="h-4 w-4" />
         </Button>
@@ -73,7 +80,14 @@ export function RowOverflowMenu({ items }: { items: OverflowItem[] }) {
                   "text-red-600 focus:text-red-600 dark:text-red-400 dark:focus:text-red-400",
               )}
             >
-              {item.label}
+              {item.disabled && item.blockedBecause ? (
+                <span className="flex max-w-64 flex-col">
+                  {item.label}{" "}
+                  <span className="text-xs">{item.blockedBecause}</span>
+                </span>
+              ) : (
+                item.label
+              )}
             </DropdownMenuItem>
           );
         })}

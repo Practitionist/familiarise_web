@@ -30,13 +30,23 @@ function notFound(): NextResponse {
 
 /** The booking's upcoming confirmed sessions, or null unless `userId` holds a paid, unrefunded seat on it. */
 async function attendeeCalendar(appointmentId: string, userId: string) {
-  if (!(await holdsCalendarSeat(prisma, appointmentId, userId))) return null;
   const appointment = await prisma.appointment.findFirst({
     relationLoadStrategy: "join",
     where: {
       id: appointmentId,
       deletedAt: null,
-      participants: { some: calendarSeatWhere(userId) },
+      // An extra session is on the calendar of whoever holds a seat on its class or mentorship.
+      OR: [
+        {
+          extraOfAppointmentId: null,
+          participants: { some: calendarSeatWhere(userId) },
+        },
+        {
+          extraOf: {
+            is: { participants: { some: calendarSeatWhere(userId) } },
+          },
+        },
+      ],
     },
     select: {
       appointmentType: true,
@@ -49,6 +59,15 @@ async function attendeeCalendar(appointmentId: string, userId: string) {
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
       trial: { select: { mentorshipPlan: { select: { title: true } } } },
+      extraOf: {
+        select: {
+          id: true,
+          mentorship: {
+            select: { mentorshipPlan: { select: { title: true } } },
+          },
+          class: { select: { classPlan: { select: { title: true } } } },
+        },
+      },
       occurrences: {
         where: {
           deletedAt: null,
@@ -62,12 +81,16 @@ async function attendeeCalendar(appointmentId: string, userId: string) {
     },
   });
   if (!appointment || appointment.occurrences.length === 0) return null;
+  const seatOn = appointment.extraOf?.id ?? appointmentId;
+  if (!(await holdsCalendarSeat(prisma, seatOn, userId))) return null;
   const title = planTitleOrSessionLabel(
     appointment.consultation?.consultationPlan?.title ??
       appointment.mentorship?.mentorshipPlan?.title ??
       appointment.webinar?.webinarPlan?.title ??
       appointment.class?.classPlan?.title ??
-      appointment.trial?.mentorshipPlan?.title,
+      appointment.trial?.mentorshipPlan?.title ??
+      appointment.extraOf?.class?.classPlan?.title ??
+      appointment.extraOf?.mentorship?.mentorshipPlan?.title,
     appointment.appointmentType,
   );
   return { title, sessions: appointment.occurrences };

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -19,8 +19,11 @@
  * Redis at import time, and a lock-mode pin must not need either.
  */
 
-jest.mock("../../lib/novu/outbox", () => ({
-  attemptTrigger: jest.fn(async () => ({ success: true, outcome: "SENT" })),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/novu/outbox", () => ({
+  attemptTrigger: vi.fn(async function () {
+    return { success: true, outcome: "SENT" };
+  }),
 }));
 
 import fs from "node:fs";
@@ -30,7 +33,7 @@ import { attemptTrigger } from "../../lib/novu/outbox";
 import { claimAndNotifyOnce } from "../../lib/cron/cas-notice";
 
 const ROOT = path.join(__dirname, "..", "..");
-const attemptMock = attemptTrigger as jest.Mock;
+const attemptMock = attemptTrigger as Mock;
 
 const STAGED_ROW = {
   id: "outbox-row-1",
@@ -44,7 +47,7 @@ const STAGED_ROW = {
   notBeforeAt: null,
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("M-P0-11 double-fire drill (ticker twin + dispatch re-run)", () => {
   it("collapses concurrent claims to one CAS win and one notice", async () => {
@@ -57,10 +60,12 @@ describe("M-P0-11 double-fire drill (ticker twin + dispatch re-run)", () => {
       claimed = true;
       return { count: 1 };
     };
-    const notify = jest.fn(async () => ({
-      success: true,
-      staged: { ...STAGED_ROW },
-    }));
+    const notify = vi.fn(async function () {
+      return {
+        success: true,
+        staged: { ...STAGED_ROW },
+      };
+    });
 
     const [first, second] = await Promise.all([
       claimAndNotifyOnce({ claim, notify }),
@@ -93,7 +98,7 @@ describe("M-P0-11 double-fire drill (ticker twin + dispatch re-run)", () => {
   });
 
   it("notifies nothing when the claim loses, and tolerates a void notify", async () => {
-    const notify = jest.fn();
+    const notify = vi.fn();
     const won = await claimAndNotifyOnce({
       claim: async () => ({ count: 0 }),
       notify,

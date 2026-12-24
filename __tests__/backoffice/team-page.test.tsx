@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,7 @@
  * from the India day the count starts.
  */
 
+import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -18,11 +19,11 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockDoor = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockDoor = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...a: unknown[]) => mockDoor(...a),
 }));
 
@@ -45,13 +46,15 @@ const member = (id: string, overrides: Record<string, unknown> = {}) => ({
 
 const originalFetch = global.fetch;
 function serve(members: unknown[]) {
-  global.fetch = jest.fn(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      url.endsWith("/cancel-impact")
-        ? { booked: 0, hosted: 1 }
-        : { members, actionsSince: "2026-12-03" },
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function (url: string) {
+    return {
+      ok: true,
+      json: async () =>
+        url.endsWith("/cancel-impact")
+          ? { booked: 0, hosted: 1 }
+          : { members, actionsSince: "2026-12-03" },
+    };
+  }) as unknown as typeof fetch;
 }
 
 function renderPage(role: "ADMIN" | "STAFF", viewerId: string) {

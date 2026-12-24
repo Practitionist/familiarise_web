@@ -17,7 +17,7 @@ const PLAN_LIST_CACHE_HEADERS = publicCacheHeaders({
   varyQuery: [
     "page",
     "limit",
-    "consultantId",
+    "expertId",
     "topicIds",
     "language",
     "domainId",
@@ -31,7 +31,7 @@ const PLAN_LIST_CACHE_HEADERS = publicCacheHeaders({
 });
 
 export interface PlanFilterParams {
-  consultantId: string | null;
+  expertId: string | null;
   topicIds: string | null;
   language: string | null;
   domainId: string | null;
@@ -69,7 +69,7 @@ export function parsePlanFilters(
   const parsedMax = rawMax ? parseInt(rawMax) : undefined;
 
   return {
-    consultantId: searchParams.get("consultantId"),
+    expertId: searchParams.get("expertId"),
     topicIds: searchParams.get("topicIds"),
     language: searchParams.get("language"),
     domainId: searchParams.get("domainId"),
@@ -159,8 +159,8 @@ export function buildPlanWhereClause(
         }),
   };
 
-  if (filters.consultantId) {
-    where.expertProfileId = filters.consultantId;
+  if (filters.expertId) {
+    where.expertProfileId = filters.expertId;
   }
   if (filters.language) {
     where.language = filters.language;
@@ -232,14 +232,14 @@ export function buildPlanOrderBy(
  */
 /** Whether the viewer is the expert the list is filtered to; a failed session read is a stranger. */
 export async function isOwnerListView(
-  filters: Pick<PlanFilterParams, "consultantId">,
+  filters: Pick<PlanFilterParams, "expertId">,
 ): Promise<boolean> {
-  if (!filters.consultantId) return false;
+  if (!filters.expertId) return false;
   const session = await getSession().catch((error: unknown) => {
     reportSentryError(error, { subsystem: "plans", expected: true });
     return null;
   });
-  return session?.user?.expertProfileId === filters.consultantId;
+  return session?.user?.expertProfileId === filters.expertId;
 }
 
 /** A list filtered to one expert may be that expert's own view, so it is never shared. */
@@ -249,11 +249,9 @@ export const PLAN_LIST_PRIVATE_HEADERS = {
 
 /** The cache headers for a list read: shared unless it names one expert. */
 export function planListCacheHeaders(
-  filters: Pick<PlanFilterParams, "consultantId">,
+  filters: Pick<PlanFilterParams, "expertId">,
 ): Record<string, string> {
-  return filters.consultantId
-    ? PLAN_LIST_PRIVATE_HEADERS
-    : PLAN_LIST_CACHE_HEADERS;
+  return filters.expertId ? PLAN_LIST_PRIVATE_HEADERS : PLAN_LIST_CACHE_HEADERS;
 }
 
 /** One page of a plan list, as the list routes answer it. */

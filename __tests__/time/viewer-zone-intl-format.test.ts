@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * know rather than misprinting it.
  */
 
+import { describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -144,7 +145,7 @@ function reference(at: string, zone: string, pattern: string): string {
   return `${head} ${name}`;
 }
 
-describe.each(PATTERNS)("pattern %p", (pattern) => {
+describe.each(PATTERNS)("pattern %j", (pattern) => {
   it("matches date-fns-tz in every zone outside a host gap", () => {
     for (const zone of ZONES) {
       for (const at of INSTANTS) {

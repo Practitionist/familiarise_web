@@ -13,6 +13,7 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  CohostOutsideHoursError,
   PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
@@ -30,7 +31,6 @@ import {
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
@@ -110,7 +110,8 @@ export async function allocate(
           }
         : {}),
       ...(error instanceof SlotsTakenError ||
-      error instanceof PickedTimesBookedError
+      error instanceof PickedTimesBookedError ||
+      error instanceof CohostOutsideHoursError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError
@@ -120,7 +121,7 @@ export async function allocate(
   }
   // The mode committed or returned its own refusal: every step below isolates
   // its own failure, so the result is returned whatever a notice step does.
-  const { stagedNotices, overageNotice, ...result } = placed;
+  const { stagedNotices, overageNotice, datesSet, ...result } = placed;
   // The bells, any first-placement confirmation and a plan's started email were staged in
   // the write transaction; only the attempt runs after commit, and the relay delivers a miss.
   const bells = (stagedNotices?.bells ?? []).filter(
@@ -145,6 +146,19 @@ export async function allocate(
       reportSentryError(noticeErr, {
         subsystem: "scheduling",
         op: "allocate.notices",
+        level: "warning",
+      });
+    }
+  }
+  if (datesSet?.email) {
+    try {
+      const { finishSeatOpenedNotices } =
+        await import("@/lib/booking/event-waitlist");
+      await finishSeatOpenedNotices(datesSet);
+    } catch (noticeErr) {
+      reportSentryError(noticeErr, {
+        subsystem: "scheduling",
+        op: "allocate.dates-set",
         level: "warning",
       });
     }
@@ -233,7 +247,7 @@ function allocationFailureCopy(
 }
 
 /**
- * Lock order: event checkout → appointment → auto-allocate → consultee → slot
+ * Lock order: event checkout → appointment → auto-allocate → learner → slot
  * batch. A webinar or class plans under its checkout key, so no seat is sold
  * mid-plan; an event that already has its booking wrapper is allocated under
  * that wrapper's appointment lock, so no cancel or reschedule interleaves. A
@@ -251,7 +265,7 @@ async function underAppointmentLock<T>(
   const underWrapper = async () => {
     const wrapper = await prisma.appointment.findFirst({
       where: {
-        [`${getEventRelationField(request.eventType)}Id`]: request.eventId,
+        [`${request.eventType}Id`]: request.eventId,
         deletedAt: null,
       } as Prisma.AppointmentWhereInput,
       select: { id: true },
@@ -283,7 +297,7 @@ async function underAppointmentLock<T>(
  * plan's first choice is durable), and released sessions awaiting a new time.
  */
 function releasedBefore(request: AllocationRequest): Promise<number> {
-  const relation = `${getEventRelationField(request.eventType)}Id`;
+  const relation = `${request.eventType}Id`;
   return prisma.appointmentOccurrence.count({
     where: {
       appointment: {
@@ -311,6 +325,7 @@ export async function dispatch(
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
     deadline: request.deadline,
+    viewer: request.viewer,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"
@@ -351,8 +366,8 @@ export async function dispatch(
         request.initialAllocation,
         request.expectedTentativeSlotCount,
         request.excludeRescheduleRequestId,
-        // The consultant explicitly accepting these times as-is. Gated to
-        // the event consultant by the route (canOverride) before dispatch.
+        // The expert explicitly accepting these times as-is. Gated to
+        // the event expert by the route (canOverride) before dispatch.
         request.override,
         request.allowPartial,
         request.topUp,

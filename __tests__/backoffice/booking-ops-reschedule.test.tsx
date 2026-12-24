@@ -1,11 +1,12 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { BookingOpsView } from "../../lib/backoffice/booking-ops-types";
 
-const mockSurfaces = new Set<string>(["appointments.manage"]);
-jest.mock(
+const mockSurfaces = vi.hoisted(() => new Set<string>(["appointments.manage"]));
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -14,21 +15,18 @@ jest.mock(
     }),
   }),
 );
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/money/BookingDocumentsOps",
   () => ({ BookingDocumentsOps: () => null }),
 );
-jest.mock(
-  "../../components/dashboard/backoffice/money/ClassSeriesDoors",
-  () => ({
-    ClassSeriesDoors: () => null,
-  }),
-);
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../components/dashboard/backoffice/money/ClassSeriesDoors", () => ({
+  ClassSeriesDoors: () => null,
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockFetchWithReauth(...args),
 }));
 
@@ -61,6 +59,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     type: "MENTORSHIP",
     classId: null,
     mentorshipId: "sub-1",
+    cancellable: true,
     sessions: [
       session("past-1", 1, -2 * DAY, "COMPLETED"),
       session("next-2", 2, 3 * DAY),
@@ -73,7 +72,7 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
 
 const originalFetch = global.fetch;
 function serve(v: BookingOpsView) {
-  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => v });
+  global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => v });
 }
 
 function renderPanel() {
@@ -105,7 +104,7 @@ async function confirmWithReason() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSurfaces.clear();
   mockSurfaces.add("appointments.manage");
   mockFetchWithReauth.mockResolvedValue({
@@ -117,9 +116,57 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
+describe("BookingOpsPanel offers no release the server refuses", () => {
+  const releases = () => screen.queryAllByRole("button", { name: /^Release/ });
+
+  it("offers none on an extra session, and names it", async () => {
+    serve(view({ type: "EXTRA_SESSION", mentorshipId: null }));
+    renderPanel();
+    expect(
+      await screen.findByText(
+        "This extra session can't be released from here.",
+      ),
+    ).toBeInTheDocument();
+    expect(releases()).toHaveLength(0);
+  });
+
+  it.each(["WEBINAR", "CLASS", "TRIAL"] as const)(
+    "offers none on a %s, and says who moves it",
+    async (type) => {
+      serve(view({ type, mentorshipId: null }));
+      renderPanel();
+      expect(
+        await screen.findByText(/can't be released from here/),
+      ).toBeTruthy();
+      expect(releases()).toHaveLength(0);
+    },
+  );
+
+  it("offers a mentorship's sessions one by one, never the whole plan", async () => {
+    serve(
+      view({ sessions: [session("a", 1, 3 * DAY), session("b", 2, 10 * DAY)] }),
+    );
+    renderPanel();
+    await screen.findAllByRole("button", { name: "Release for rescheduling" });
+    expect(releases()).toHaveLength(2);
+  });
+
+  it.each(["CONSULTATION", "MENTORSHIP"] as const)(
+    "greys the release of a %s session inside 24 hours, with the reason",
+    async (type) => {
+      serve(view({ type, sessions: [session("soon", 1, DAY / 2)] }));
+      renderPanel();
+      expect(
+        await screen.findByText("Starts in less than 24 hours."),
+      ).toBeTruthy();
+      releases().forEach((button) => expect(button).toBeDisabled());
+    },
+  );
+});
+
 describe("BookingOpsPanel reschedule door", () => {
-  it("releases the whole booking through the staff door with a reason", async () => {
-    serve(view());
+  it("releases a consultation through the staff door with a reason", async () => {
+    serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
       await screen.findByRole("button", {
@@ -131,7 +178,7 @@ describe("BookingOpsPanel reschedule door", () => {
     expect(body).toEqual({ reason: "Expert asked to move it" });
   });
 
-  it("releases one live session of a subscription, and offers none for a past one", async () => {
+  it("releases one live session of a mentorship, and offers none for a past one", async () => {
     serve(view());
     renderPanel();
     const perSession = await screen.findAllByRole("button", {
@@ -176,7 +223,7 @@ describe("BookingOpsPanel reschedule door", () => {
   });
 
   it("says the expert places the new time after a release, and that nothing puts the old one back", async () => {
-    serve(view());
+    serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
       await screen.findByRole("button", {

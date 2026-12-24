@@ -8,7 +8,10 @@ import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType, type ScheduledEventStatus } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  assertEventPublished,
+  BookingRuleError,
+} from "@/lib/booking/booking-rule-error";
 import {
   WEBINAR_STARTED_MESSAGE,
   webinarSaleClosed,
@@ -21,8 +24,9 @@ import {
   type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
 
-/** Refuses a COMPLETED or CANCELLED webinar. */
-function assertWebinarNotEnded(status: ScheduledEventStatus): void {
+/** Refuses a DRAFT, COMPLETED or CANCELLED webinar. */
+function assertWebinarLive(status: ScheduledEventStatus): void {
+  assertEventPublished(status, "This webinar");
   if (status === "COMPLETED") {
     throw new Error("This webinar has already ended.");
   }
@@ -33,7 +37,7 @@ function assertWebinarNotEnded(status: ScheduledEventStatus): void {
 
 const webinarUnscheduledError = () =>
   new Error(
-    "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
+    "This webinar has not been scheduled yet. Please wait for the expert to set a date and time.",
   );
 
 function assertWebinarNotStarted(startsAt: Date | null, at: Date): void {
@@ -52,7 +56,7 @@ export async function assertWebinarOnSale(
     select: { status: true, appointment: { select: { id: true } } },
   });
   if (!webinar) throw new Error("Webinar not found");
-  assertWebinarNotEnded(webinar.status);
+  assertWebinarLive(webinar.status);
   const startsAt = webinar.appointment
     ? await webinarSessionStartsAt(db, webinar.appointment.id)
     : null;
@@ -99,11 +103,11 @@ export async function handleWebinarCheckout(
   }
 
   const plan = webinar.webinarPlan;
-  const consultantUserId = plan.expertProfile?.userId;
+  const expertUserId = plan.expertProfile?.userId;
   const capacity = getWebinarCapacity({
     webinar,
     plan,
-    excludeUserIds: consultantUserId ? [consultantUserId] : [],
+    excludeUserIds: expertUserId ? [expertUserId] : [],
   });
 
   if (capacity.isFull) {
@@ -114,7 +118,7 @@ export async function handleWebinarCheckout(
     });
   }
 
-  assertWebinarNotEnded(webinar.status);
+  assertWebinarLive(webinar.status);
 
   // A webinar with no live session is not on sale: its slot timing would default to now.
   if (!webinar.appointment?.occurrences?.[0]) {
@@ -163,7 +167,7 @@ export async function handleWebinarCheckout(
   }
 
   // Seat the user on the webinar's appointment.
-  // Webinar participants attend the entire session on the consultant's
+  // Webinar participants attend the entire session on the expert's
   // occurrences; the seat is one participant row (#1554), never a new row.
   if (appointment && appointment.occurrences.length > 0) {
     // #1852 — the seat carries its OWN payer org, not the host's: one

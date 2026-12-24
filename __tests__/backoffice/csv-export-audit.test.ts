@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,17 +9,22 @@
  * no file, and reading a page of the same list writes nothing.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CSV_EXPORT_ROW_CAP } from "@/lib/backoffice/csv-export";
 
 const UUID = "0193a8b2-5c4e-7abc-8def-0123456789ab";
 
-const mockCreate = jest.fn(async (_args: unknown) => ({ id: "log-1" }));
+const mockCreate = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { id: "log-1" };
+  }),
+);
 /** Rows a model's `findMany` answers with, or its `groupBy` under `<model>.groupBy`; every other read is empty. */
-let mockRows: Record<string, unknown[]> = {};
+let mockRows: Record<string, unknown[]> = vi.hoisted(() => ({}));
 /** The last `findMany` arguments each model was read with. */
-let mockRead: Record<string, unknown> = {};
+let mockRead: Record<string, unknown> = vi.hoisted(() => ({}));
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const model = (name: string) =>
     new Proxy(
       {},
@@ -56,22 +61,22 @@ jest.mock("@/lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 
-let mockRole: "ADMIN" | "STAFF" = "ADMIN";
-jest.mock("@/lib/auth-helpers", () => ({
+let mockRole: "ADMIN" | "STAFF" = vi.hoisted(() => "ADMIN");
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "0193a8b2-0000-7000-8000-00000000000a", role: mockRole },
     },
   }),
 }));
-jest.mock("@/lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@/lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -233,7 +238,7 @@ beforeEach(() => {
   mockRows = {};
   mockRead = {};
   mockRole = "ADMIN";
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 describe.each(EXPORTS)("$label export", (list) => {

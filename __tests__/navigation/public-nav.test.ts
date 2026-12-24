@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   NAV_FLAT_LINKS,
   NAV_GROUPS,
@@ -10,9 +11,8 @@ import {
 } from "@/lib/explore/domain-slug";
 
 const items = NAV_GROUPS.flatMap((g) => g.columns.flatMap((c) => c.items));
-const liveItems = items.filter((i) => !i.disabled);
 const allHrefs = [
-  ...liveItems.map((i) => i.href),
+  ...items.map((i) => i.href),
   ...NAV_GROUPS.flatMap((g) => g.categoryChips ?? []).map((c) => c.href),
   ...NAV_FLAT_LINKS.map((l) => l.href),
 ];
@@ -32,15 +32,11 @@ describe("public nav", () => {
     expect(dupes).toEqual([]);
   });
 
-  it("keeps Resources and Pricing out of the bar and puts the expert entry in it", () => {
-    const labels = NAV_GROUPS.map((g) => g.label);
-    expect(labels).toEqual(["Explore", "Solutions", "For business"]);
-    expect(NAV_FLAT_LINKS.map((l) => l.href)).toEqual(["/become-an-expert"]);
-  });
-
-  it("marks unavailable entries as disabled instead of linking them", () => {
-    expect(items.filter((i) => i.disabled).map((i) => i.label)).toEqual([
-      "Courses",
+  it("holds two menus and puts Pricing and the expert entry in the bar", () => {
+    expect(NAV_GROUPS.map((g) => g.label)).toEqual(["Explore", "For business"]);
+    expect(NAV_FLAT_LINKS.map((l) => l.href)).toEqual([
+      "/pricing",
+      "/become-an-expert",
     ]);
   });
 

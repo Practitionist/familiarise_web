@@ -7,7 +7,8 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { namesKnownObligation } from "@/lib/payments/operations/refund-purpose";
-import { handRefundPaidSchema } from "@/lib/payments/operations/top-up-record";
+import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
+import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import {
   refundPaidForPaise,
   returnsUndeliveredSessionsOf,
@@ -44,19 +45,17 @@ export const goodwillPaise = (
     .reduce((sum, r) => sum + Number(r.amountPaise), 0);
 
 /** What one refund gave back beyond the obligation its key or its record names, unless it was goodwill or took a session off the plan. */
-function moneyOnlyPaise(refund: PlanRefund): number {
+export function moneyOnlyPaise(refund: PlanRefund): number {
   if (refund.purpose === "GOODWILL") return 0;
   const support = refund.supportRecommendation;
   if (
     support ? support.sessionsRemoved : namesKnownObligation(refund.dedupeKey)
   )
     return 0;
-  const hand = handRefundPaidSchema.safeParse(refund.metadata);
-  const recorded = hand.success
-    ? (hand.data.settledOwed?.settledPaise ?? 0) +
-      (hand.data.paysTopUps ?? []).reduce((sum, t) => sum + t.paise, 0)
-    : 0;
-  return Math.max(0, Number(refund.amountPaise) - recorded);
+  return Math.max(
+    0,
+    Number(refund.amountPaise) - handRecordedPaise(refund.metadata),
+  );
 }
 
 /**
@@ -90,10 +89,10 @@ export function planAdvancesPaise(
 }
 
 /**
- * Locks the plan's payments, first in the closing transaction: a hand refund already writing is waited for and read
- * as an advance, and one that writes later waits, restarts and meets the owed marker. Order: payments by id, then the plan.
+ * Locks the booking's payments, first in the closing or outage-pricing transaction: a hand refund already writing is waited for and read
+ * as an advance, and one that writes later waits, restarts and meets the owed marker. Order: payments by id, then the booking and its sessions.
  */
-export async function lockPlanPayments(
+export async function lockBookingPayments(
   tx: Pick<Tx, "$queryRaw">,
   appointmentId: string,
 ): Promise<void> {
@@ -112,4 +111,32 @@ export async function readPlanAdvancesPaise(
     }),
     paymentId,
   );
+}
+
+/** What refunds of sessions taken off the plan gave back: support's by session count, and an incident's. */
+export async function readRemovedSessionsPaise(
+  db: Pick<Tx, "refund">,
+  paymentId: string,
+): Promise<number> {
+  const refunds = await db.refund.findMany({
+    where: {
+      paymentId,
+      status: { in: ["SUCCEEDED", "PENDING"] },
+      OR: [
+        { supportRecommendation: { is: { sessionsRemoved: { gt: 0 } } } },
+        { dedupeKey: { startsWith: INCIDENT_REFUND_KEY_PREFIX } },
+      ],
+    },
+    select: { amountPaise: true },
+  });
+  return refunds.reduce((sum, r) => sum + Number(r.amountPaise), 0);
+}
+
+/** Goodwill given on the payment, sent or on its way, that has not covered money owed yet; 0 on a payment without any. */
+export function goodwillRoomPaise(payment: {
+  goodwillCoveredPaise: number;
+  refunds: Parameters<typeof goodwillPaise>[0];
+}): number {
+  const given = goodwillPaise(payment.refunds);
+  return given > 0 ? Math.max(0, given - payment.goodwillCoveredPaise) : 0;
 }

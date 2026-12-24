@@ -3,16 +3,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import { pushUrl } from "@/lib/navigation/history";
 import SectionHeader from "@/app/explore/components/SectionHeader";
 import {
-  useConsultants,
+  useExperts,
   useExpertsFilters,
   useInfiniteScroll,
   useExpertFilterChips,
 } from "./hooks";
-import type { ConsultantsPage } from "./hooks/useConsultants";
+import type { ExpertsPage } from "./hooks/useExperts";
 import { resolveTaxonomyFilters, type IExpertsMetaData } from "./utils";
 import StickyFilterBar from "./components/StickyFilterBar";
 import StaticTopRows from "./components/StaticTopRows";
@@ -23,9 +23,9 @@ import type { SortOption } from "./components/SearchBar";
 
 interface ExpertsInteractiveContentProps {
   metadata: IExpertsMetaData | null;
-  trendingExperts: IConsultantCardData[];
-  newestExperts: IConsultantCardData[];
-  firstPage?: ConsultantsPage;
+  trendingExperts: IExpertCardData[];
+  newestExperts: IExpertCardData[];
+  firstPage?: ExpertsPage;
 }
 
 export default function ExpertsInteractiveContent({
@@ -45,14 +45,8 @@ export default function ExpertsInteractiveContent({
 
   // Main listing — keepPreviousData inside the hook keeps stale results
   // visible during refetch.
-  const {
-    consultants,
-    isLoading,
-    isLoadingMore,
-    isRefetching,
-    hasMore,
-    loadMore,
-  } = useConsultants(filters, firstPage);
+  const { experts, isLoading, isLoadingMore, isRefetching, hasMore, loadMore } =
+    useExperts(filters, firstPage);
 
   // Sentinel-driven infinite scroll. The hook owns the IntersectionObserver
   // lifecycle (one observer per hasMore/isLoading transition, not one per
@@ -88,14 +82,14 @@ export default function ExpertsInteractiveContent({
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
   }, []);
-  const selectedConsultant = useMemo(
-    () => consultants.find((c) => c.id === selectedId) ?? null,
-    [consultants, selectedId],
+  const selectedExpert = useMemo(
+    () => experts.find((c) => c.id === selectedId) ?? null,
+    [experts, selectedId],
   );
-  const openDetails = useCallback((consultant: IConsultantCardData) => {
-    setSelectedId(consultant.id);
+  const openDetails = useCallback((expert: IExpertCardData) => {
+    setSelectedId(expert.id);
     const url = new URL(window.location.href);
-    url.searchParams.set("expert", consultant.id);
+    url.searchParams.set("expert", expert.id);
     pushUrl(url.toString());
   }, []);
   const closeDetails = useCallback(() => {
@@ -144,15 +138,15 @@ export default function ExpertsInteractiveContent({
   );
 
   const resultSummary = useMemo(() => {
-    const total = metadata?.consultantMetadata.totalConsultants;
+    const total = metadata?.expertMetadata.totalExperts;
     // The global total is only honest when NO filter is active. Every filter,
     // expert type included, emits a chip, so none of them can be missed here.
     const isUnfiltered = chips.length === 0;
     if (typeof total === "number" && isUnfiltered) {
       return `${total} experts`;
     }
-    return `${consultants.length}${hasMore ? "+" : ""} shown`;
-  }, [metadata, chips.length, consultants.length, hasMore]);
+    return `${experts.length}${hasMore ? "+" : ""} shown`;
+  }, [metadata, chips.length, experts.length, hasMore]);
 
   return (
     <section className="py-10 md:py-16">
@@ -201,7 +195,7 @@ export default function ExpertsInteractiveContent({
                 </h2>
                 <p className="text-zinc-400 text-sm md:text-base max-w-lg mx-auto">
                   Search by name, skill, or specialty to connect with top
-                  consultants
+                  experts
                 </p>
               </div>
             </div>
@@ -232,11 +226,11 @@ export default function ExpertsInteractiveContent({
             <FieldGuideBanner fieldName={selectedFieldName} />
           )}
 
-          {/* Single-column results: ConsultantCard is a two-column card
+          {/* Single-column results: ExpertCard is a two-column card
               (profile + plan tabs) that collapses badly inside a narrow
               grid cell, so the sidebar grid was removed. */}
           <ExpertResults
-            consultants={consultants}
+            experts={experts}
             metadata={metadata}
             isLoading={isLoading}
             isRefetching={isRefetching}
@@ -248,10 +242,7 @@ export default function ExpertsInteractiveContent({
         </div>
       </div>
 
-      <ExpertDetailsSheet
-        consultant={selectedConsultant}
-        onClose={closeDetails}
-      />
+      <ExpertDetailsSheet expert={selectedExpert} onClose={closeDetails} />
     </section>
   );
 }

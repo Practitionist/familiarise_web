@@ -12,12 +12,12 @@
 
 | Route | Owner | Try as |
 | --- | --- | --- |
-| `/dashboard/consultee/[B1 uid]/appointments/[aid]` | B1 | B2, H1 (the host), ST, OS |
-| `/dashboard/consultee/[B1 uid]/appointments/[aid]/reschedule` | B1 | B2, H1 |
-| `/dashboard/consultee/[B1 uid]/payments/[paymentId]` | B1 | B2, H1, ST |
-| `/dashboard/consultant/[H1 cid]/appointments/[aid]` | H1 | H2, B1 (the buyer), ST |
-| `/dashboard/consultant/[H1 cid]/requests/[rid]/allocate` | H1 | H2, B1, OS |
-| `/dashboard/consultant/[H1 cid]/earnings` | H1 | H2, B1 |
+| `/dashboard/learner/[B1 uid]/appointments/[aid]` | B1 | B2, H1 (the host), ST, OS |
+| `/dashboard/learner/[B1 uid]/appointments/[aid]/reschedule` | B1 | B2, H1 |
+| `/dashboard/learner/[B1 uid]/payments/[paymentId]` | B1 | B2, H1, ST |
+| `/dashboard/expert/[H1 cid]/appointments/[aid]` | H1 | H2, B1 (the buyer), ST |
+| `/dashboard/expert/[H1 cid]/requests/[rid]/allocate` | H1 | H2, B1, OS |
+| `/dashboard/expert/[H1 cid]/earnings` | H1 | H2, B1 |
 | `/dashboard/organization/[Wipro]/appointments` | OS | B4 (learner), H1, OH |
 | `/dashboard/organization/[LearnPro]/compensation` | OH | OX, B1, OS |
 | `/dashboard/staff/appointments` | ST, AD | H1, B1 |
@@ -39,7 +39,7 @@
 
 - ST on `/dashboard/admin/…` → the same page under `/dashboard/staff/…` (`staffTwinHref`).
 - AD on the staff tree sees exactly the staff console (audience STAFF).
-- Staff: `appointments.cancelForPlatform` and `classSeries.support` yes; `refunds.manage`, `classSeries.money`, `approvalPayments.manage`, `subscriptions.manage` no (read-only views).
+- Staff: `appointments.cancelForPlatform` and `classSeries.support` yes; `refunds.manage`, `classSeries.money`, `approvalPayments.manage`, `mentorships.manage` no (read-only views).
 - Admin tree: those money actions present.
 
 **Probe further:** do hidden actions also refuse server-side when called from the staff tree (09 owns the attack; here note whether the page explains why an action is missing, e.g. "Admins only")? A missing button with no reason is **MISSED-OPPORTUNITY**.
@@ -52,12 +52,14 @@
 2. As ST, call the participant door `POST /api/appointments/[aid]/cancel` from the page for another QA booking.
 3. As ST, call `POST /api/appointments/[aid]/reschedule` with any body.
 4. R-03, R-04, N-1 for step 1.
+5. As ST, open the staff page of a consultation, a mentorship, a webinar, a class and a trial, and of a consultation that starts in 10 hours. Look for "Release booking for rescheduling" and, beside a session, its release button.
 
 **Expect:**
 
 - Step 1: cancelled through the back office, refund as quoted, an audit trail (reason required).
 - Step 2: 403 `PLATFORM_CANCEL_DOOR_REQUIRED`, "Cancel this booking from the back office so the refund is audited."
 - Step 3: 403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`, "Reschedule this booking from the back office so the change is audited."
+- Step 5: a consultation releases as a whole and a mentorship one session at a time. Inside 24 hours the button is greyed with "Starts in less than 24 hours." A webinar, a class and a trial have no release button; a sentence says who moves them.
 - Step 1's bell to both parties: `APPOINTMENT_CANCELLED` with `cancelledBy` "The platform".
 
 **Probe further:** "The platform cancelled the consultation … Reason: <label>." Is the reason the staff typed shown to the customer verbatim? If staff typed internal notes, they leak. Check the reason field's label on the staff form ("kept in the audit log"?) against what the customer reads.
@@ -76,7 +78,7 @@ Salvaged from old `e2e-booking-agent-017` Phase 5 (scoped lists); CO-19 checks t
 | B4 | `?orgScope=all` | 403 `ALL_REQUIRES_PRIVILEGED_ROLE` |
 | AD | `?orgScope=all` | 200, unfiltered |
 | OS | `GET /api/organizations/[Wipro]/appointments` | the same rows as the first line |
-| OS, B4 | `GET /api/bookings/consultations?orgScope=[Wipro]`, `…/subscriptions?…`, `…/classes?…`, `/api/bookings/inbox?orgScope=[Wipro]` | the same scoping rules per list |
+| OS, B4 | `GET /api/bookings/consultations?orgScope=[Wipro]`, `…/mentorships?…`, `…/classes?…`, `/api/bookings/inbox?orgScope=[Wipro]` | the same scoping rules per list |
 | OH | `GET /api/appointments?orgScope=[LearnPro]` | CO-17 present |
 
 **Expect:** the table holds for every list. The UI lists (`/dashboard/organization/[orgId]/appointments`, `/requests`) show the same rows as the API.
@@ -91,8 +93,10 @@ Salvaged from old `e2e-booking-agent-017` Phase 5 (scoped lists); CO-19 checks t
 2. As B4 (Wipro LEARNER): the same URLs.
 3. As OH (LearnPro OWNER): Home, Appointments, Catalog, Compensation, Payouts.
 4. As OX (LearnPro EXPERT): the same URLs.
+5. As OS, open a Wipro-funded mentorship with sessions in two plan weeks and press **Reschedule**. Then open a consultation that starts in 10 hours.
+6. As OH, open a sold webinar and a sold class on a LearnPro plan from the org Appointments page. Move the webinar. Then move one session of the class. As a LearnPro SUPPORT member, open the same pages.
 
-**Expect:** OWNER sees the org's booking lists and spend; LEARNER sees only "My program" and their own rows; EXPERT sees their own sessions and pay, not the org's compensation table. Each hidden section is absent from the nav, not just refused.
+**Expect:** OWNER sees the org's booking lists and spend; LEARNER sees only "My program" and their own rows; EXPERT sees their own sessions and pay, not the org's compensation table. Each hidden section is absent from the nav, not just refused. Step 5: the dialog names the sessions of the earliest plan week only, and only those are given up; inside 24 hours **Reschedule** is greyed with its reason. Step 6: OH sees **Move** on both and **Move this session** beside each class session; the learners and the expert are told. SUPPORT sees neither.
 
 **Probe further:** where a member opens a hidden URL directly, what does the page say? Does B4's My program show remaining budget, sessions used, and what a booking will draw from? Missing figures are **MISSED-OPPORTUNITY**.
 
@@ -177,6 +181,6 @@ Salvaged from old `e2e-booking-agent-008` (the UI parts; 09 owns the money invar
 
 **Steps:** read-only unless an org in that state already exists in seed data (`SELECT id, name, status FROM "Organization" WHERE status <> 'ACTIVE';`). If one exists with a QA-safe member, sign in as that member and open the org dashboard and an old booking.
 
-**Expect:** members of a DEACTIVATED org get 403 `ORG_DEACTIVATED` ("Organization has been deactivated") on scoped lists; their personal bookings still show on the consultee dashboard.
+**Expect:** members of a DEACTIVATED org get 403 `ORG_DEACTIVATED` ("Organization has been deactivated") on scoped lists; their personal bookings still show on the learner dashboard.
 
 **Probe further:** if no such org exists, mark BLOCKED (no fixture) and don't create one. Note whether the copy would tell a learner what happens to their sponsored sessions.

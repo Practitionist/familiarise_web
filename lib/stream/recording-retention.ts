@@ -37,6 +37,7 @@ import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { reportSentryMessage } from "@/lib/observability/report";
+import { orphanPageRefusal } from "@/lib/storage/orphan-page-guard";
 import {
   abortUploadWhere,
   assembledCutoff,
@@ -58,13 +59,12 @@ import { RecordingService } from "@/lib/stream/recording-service";
 import { mapBounded } from "@/lib/stream/batch";
 import { streamCopyExpiresAt } from "@/lib/stream/recording-utils";
 import { RECORDING_RETENTION_SCHEDULE } from "@/lib/stream/recording-retention-schedule";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STREAM_REFRESH_WINDOW_DAYS = 15;
 const ONE_TO_ONE_RETENTION_DAYS = RECORDING_RETENTION_SCHEDULE.oneToOneDays;
-const SUBSCRIPTION_RETENTION_DAYS =
-  RECORDING_RETENTION_SCHEDULE.subscriptionDays;
+const MENTORSHIP_RETENTION_DAYS = RECORDING_RETENTION_SCHEDULE.mentorshipDays;
 const GROUP_RETENTION_DAYS = RECORDING_RETENTION_SCHEDULE.groupDays;
 /** Floor of the owner-set org cap; bounds which rows are worth scanning. */
 export const MIN_ORG_RETENTION_DAYS = 7;
@@ -107,7 +107,7 @@ const retainableWhere = {
 type RetentionSession =
   | { kind: "CONSULTATION"; sessionEndedAt: Date }
   | { kind: "TRIAL"; sessionEndedAt: Date }
-  | { kind: "MENTORSHIP"; subscriptionEndsAt: Date }
+  | { kind: "MENTORSHIP"; mentorshipEndsAt: Date }
   | { kind: "WEBINAR"; sessionEndedAt: Date }
   | { kind: "CLASS"; lastSessionEndsAt: Date };
 
@@ -131,9 +131,9 @@ function platformDeadline(input: RetentionInput): Date | null {
     case "TRIAL":
       return addDays(session.sessionEndedAt, ONE_TO_ONE_RETENTION_DAYS);
     case "MENTORSHIP":
-      return session.subscriptionEndsAt > now
+      return session.mentorshipEndsAt > now
         ? null
-        : addDays(session.subscriptionEndsAt, SUBSCRIPTION_RETENTION_DAYS);
+        : addDays(session.mentorshipEndsAt, MENTORSHIP_RETENTION_DAYS);
     case "WEBINAR":
       return addDays(session.sessionEndedAt, GROUP_RETENTION_DAYS);
     case "CLASS":
@@ -144,7 +144,7 @@ function platformDeadline(input: RetentionInput): Date | null {
 }
 
 /**
- * When a recording is deleted, or null while its subscription or class still
+ * When a recording is deleted, or null while its mentorship or class still
  * runs; an org cap can only shorten the platform schedule.
  */
 export function recordingRetentionDeadline(input: RetentionInput): Date | null {
@@ -154,7 +154,7 @@ export function recordingRetentionDeadline(input: RetentionInput): Date | null {
   return platform && platform < cap ? platform : cap;
 }
 
-const subscriptionEndSelect = {
+const mentorshipEndSelect = {
   id: true,
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
@@ -163,20 +163,20 @@ const subscriptionEndSelect = {
   cancelledAt: true,
 } satisfies Prisma.MentorshipSelect;
 
-type SubscriptionEnd = Prisma.MentorshipGetPayload<{
-  select: typeof subscriptionEndSelect;
+type MentorshipEnd = Prisma.MentorshipGetPayload<{
+  select: typeof mentorshipEndSelect;
 }>;
 
-const endOf = (sub: SubscriptionEnd): Date => {
-  const planEnd = subscriptionPlanEnd(sub);
+const endOf = (sub: MentorshipEnd): Date => {
+  const planEnd = mentorshipPlanEnd(sub);
   return sub.cancelledAt && sub.cancelledAt < planEnd
     ? sub.cancelledAt
     : planEnd;
 };
 
-/** A renewal continues the subscription, so its end is the last renewal's end. */
-async function subscriptionChainEnd(
-  start: SubscriptionEnd,
+/** A renewal continues the mentorship, so its end is the last renewal's end. */
+async function mentorshipChainEnd(
+  start: MentorshipEnd,
   deadline = Infinity,
   db: PrismaLike = prisma,
 ): Promise<Date> {
@@ -186,7 +186,7 @@ async function subscriptionChainEnd(
       throw new Error("Retention resolution time budget exhausted");
     const next = await db.mentorship.findUnique({
       where: { renewedFromMentorshipId: current.id },
-      select: subscriptionEndSelect,
+      select: mentorshipEndSelect,
     });
     if (!next) return endOf(current);
     current = next;
@@ -218,13 +218,25 @@ const candidateSelect = {
               consultationId: true,
               webinarId: true,
               classId: true,
-              mentorship: { select: subscriptionEndSelect },
+              mentorship: { select: mentorshipEndSelect },
               trial: { select: { id: true } },
               occurrences: {
                 where: liveOccurrenceWhere,
                 orderBy: { endsAt: "desc" },
                 take: 1,
                 select: { endsAt: true },
+              },
+              extraOf: {
+                select: {
+                  classId: true,
+                  mentorship: { select: mentorshipEndSelect },
+                  occurrences: {
+                    where: liveOccurrenceWhere,
+                    orderBy: { endsAt: "desc" },
+                    take: 1,
+                    select: { endsAt: true },
+                  },
+                },
               },
             },
           },
@@ -238,16 +250,16 @@ type Candidate = Prisma.RecordingGetPayload<{
   select: typeof candidateSelect;
 }>;
 
-/** Recordings of one subscription share its renewal chain, so a page walks each chain once. */
+/** Recordings of one mentorship share its renewal chain, so a page walks each chain once. */
 function cachedChainEnd(
-  start: SubscriptionEnd,
+  start: MentorshipEnd,
   cache: Map<string, Promise<Date>>,
   deadline = Infinity,
   db: PrismaLike = prisma,
 ): Promise<Date> {
   const hit = cache.get(start.id);
   if (hit) return hit;
-  const end = subscriptionChainEnd(start, deadline, db);
+  const end = mentorshipChainEnd(start, deadline, db);
   cache.set(start.id, end);
   return end;
 }
@@ -262,6 +274,25 @@ async function resolveSession(
   const appointment = occurrence.appointment;
   const sessionEndedAt = candidate.meeting.endedAt ?? occurrence.endsAt;
   if (appointment.webinarId) return { kind: "WEBINAR", sessionEndedAt };
+  const parent = appointment.extraOf;
+  if (parent) {
+    // An extra is kept by its parent's rule, and counts from itself when it ran after the parent ended.
+    const noEarlier = (end: Date) =>
+      end > sessionEndedAt ? end : sessionEndedAt;
+    return parent.mentorship
+      ? {
+          kind: "MENTORSHIP",
+          mentorshipEndsAt: noEarlier(
+            await cachedChainEnd(parent.mentorship, chainEnds, deadline, db),
+          ),
+        }
+      : {
+          kind: "CLASS",
+          lastSessionEndsAt: noEarlier(
+            parent.occurrences[0]?.endsAt ?? sessionEndedAt,
+          ),
+        };
+  }
   if (appointment.classId) {
     return {
       kind: "CLASS",
@@ -271,7 +302,7 @@ async function resolveSession(
   if (appointment.mentorship) {
     return {
       kind: "MENTORSHIP",
-      subscriptionEndsAt: await cachedChainEnd(
+      mentorshipEndsAt: await cachedChainEnd(
         appointment.mentorship,
         chainEnds,
         deadline,
@@ -297,7 +328,7 @@ type RetentionOccurrence = Prisma.AppointmentOccurrenceGetPayload<{
 
 /**
  * When a recording of this session, recorded at its start, would be deleted
- * (null: not while the subscription or class runs). Reads the renewal chain on `db`.
+ * (null: not while the mentorship or class runs). Reads the renewal chain on `db`.
  */
 export async function sessionRetentionDeadline(
   db: PrismaLike,
@@ -636,6 +667,7 @@ async function warnExpiringRecordings(
                       organizationId: true,
                       webinarId: true,
                       classId: true,
+                      extraOf: { select: { id: true, classId: true } },
                     },
                   },
                 },
@@ -647,6 +679,7 @@ async function warnExpiringRecordings(
       const occurrence = row?.meeting?.occurrence;
       const appointment = occurrence?.appointment;
       if (!row || !occurrence || !appointment) continue;
+      const classId = appointment.extraOf?.classId ?? appointment.classId;
       await stageRecordingExpiringNotice({
         recordingId: candidate.id,
         recordingTitle: row.title,
@@ -656,7 +689,8 @@ async function warnExpiringRecordings(
           id: appointment.id,
           organizationId: appointment.organizationId,
           webinar: appointment.webinarId ? { id: appointment.webinarId } : null,
-          class: appointment.classId ? { id: appointment.classId } : null,
+          class: classId ? { id: classId } : null,
+          extraOf: appointment.extraOf,
         },
       });
       result.expiringNoticed++;
@@ -670,7 +704,7 @@ async function warnExpiringRecordings(
   }
 }
 
-/** A persistent ID bound rotates past active subscriptions and failed rows. */
+/** A persistent ID bound rotates past active mentorships and failed rows. */
 async function findDueRecordings(
   now: Date,
   limit: number,
@@ -1206,7 +1240,7 @@ function markOrphanPage(
 /**
  * One checkpointed page of `recordings/`: deletes objects older than two days
  * that no row names. Deletes nothing when no row names any key on the page or
- * when more than half the page would go, and keeps that page's cursor for staff
+ * when more than half of its old keys would go, and keeps that page's cursor for staff
  * review; a listing or database error, or a run budget spent before the last
  * delete, leaves the checkpoint where it was, so the next run lists the page again.
  */
@@ -1230,20 +1264,18 @@ async function deleteRecordingOrphanPage(
     return;
   }
   const named = await namedRecordingKeys(page.objects.map((o) => o.key));
-  const orphans = page.objects
-    .filter(
-      (o) =>
-        o.lastModified !== null &&
-        run.now.getTime() - o.lastModified.getTime() > ORPHAN_MIN_AGE_MS &&
-        !named.has(o.key),
-    )
-    .map((o) => o.key);
+  const old = page.objects.filter(
+    (o) =>
+      o.lastModified !== null &&
+      run.now.getTime() - o.lastModified.getTime() > ORPHAN_MIN_AGE_MS,
+  );
+  const orphans = old.map((o) => o.key).filter((key) => !named.has(key));
   progress.orphans = next;
-  if (orphans.length > 0 && named.size === 0) {
-    run.result.orphanPageRefused = `no row names any of the page's ${page.objects.length} keys`;
-  } else if (orphans.length * 2 > page.objects.length) {
-    run.result.orphanPageRefused = `${orphans.length} of the page's ${page.objects.length} keys would be deleted`;
-  }
+  // The majority is judged over the old keys, so new uploads cannot dilute it.
+  run.result.orphanPageRefused = orphanPageRefusal(
+    { keys: old.length, named: named.size, orphans: orphans.length },
+    "old keys",
+  );
   markOrphanPage(progress, cursor, run.result.orphanPageRefused !== null);
   if (orphans.length === 0 || run.result.orphanPageRefused) return;
   const { deleted, finished } = await deleteOrphanKeys(orphans, run);

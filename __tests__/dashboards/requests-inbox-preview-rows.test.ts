@@ -3,8 +3,9 @@
  * the learner is paying for is left out, and a row whose payload carries no
  * `checkoutHold` key at all (an older cached payload) is still listed.
  */
-jest.mock("next/navigation", () => ({ useParams: () => ({}) }));
-jest.mock("../../lib/auth-client", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useParams: () => ({}) }));
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 

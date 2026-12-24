@@ -8,6 +8,7 @@ import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { withdrawExpertPlans } from "@/lib/enterprise/expert-plans";
 import { assertHostsNoSessions } from "@/lib/enterprise/hosted-sessions";
+import { LEAVER_HOSTS_SESSIONS_MESSAGE } from "@/lib/enterprise/removal-obligations";
 import { transitionMembership } from "@/lib/enterprise/transitions";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { revokeOrgManagedUserSessions } from "@/lib/sso/session-sweeps";
@@ -24,7 +25,7 @@ import {
   type RemovalObligations,
 } from "@/lib/enterprise/membership-guards";
 import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
-import { recomputeConsultantIsIndependent } from "@/lib/api/organizations/membership-transitions";
+import { recomputeExpertIsIndependent } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgExpertRemoved } from "@/lib/novu/service";
 import { notifyOrgMemberRemoved } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
@@ -186,7 +187,12 @@ async function removeInTx(
   }
 
   // `force` settles nothing here: the organisation's learners keep a host.
-  await assertHostsNoSessions(tx, current, now);
+  await assertHostsNoSessions(
+    tx,
+    current,
+    now,
+    isSelfLeave ? LEAVER_HOSTS_SESSIONS_MESSAGE : undefined,
+  );
 
   await transitionMembership(tx, {
     where: { id: memberId, organizationId: orgId },
@@ -204,7 +210,7 @@ async function removeInTx(
     ? []
     : (await revokeOrgManagedUserSessions(tx, orgId, current.userId)).ended;
   if (current.persona === "EXPERT" && current.expertProfileId) {
-    await recomputeConsultantIsIndependent(tx, current.expertProfileId);
+    await recomputeExpertIsIndependent(tx, current.expertProfileId);
   }
 
   const endedCollaborations = await endOrgCollaborations(

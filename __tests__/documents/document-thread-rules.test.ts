@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { documentDates } from "@/lib/documents/document-dates";
 import {
@@ -50,10 +51,7 @@ describe("version conflict retry", () => {
         },
       },
     });
-    const work = jest
-      .fn()
-      .mockRejectedValueOnce(adapter)
-      .mockResolvedValue("ok");
+    const work = vi.fn().mockRejectedValueOnce(adapter).mockResolvedValue("ok");
 
     await expect(withVersionConflictRetry(work)).resolves.toBe("ok");
     expect(work).toHaveBeenCalledTimes(2);
@@ -71,7 +69,7 @@ describe("version conflict retry", () => {
     const classic = p2002({ target: ["storagePath"] });
 
     for (const error of [adapter, classic]) {
-      const work = jest.fn().mockRejectedValue(error);
+      const work = vi.fn().mockRejectedValue(error);
       await expect(withVersionConflictRetry(work)).rejects.toBe(error);
       expect(work).toHaveBeenCalledTimes(1);
     }
@@ -223,17 +221,17 @@ describe("learner version slot under the booking lock", () => {
   ) {
     const tx = {
       appointmentDocument: {
-        findFirst: jest.fn().mockResolvedValue({
+        findFirst: vi.fn().mockResolvedValue({
           id: "v-latest",
           rootDocumentId: "root-1",
           uploadedByRole: "LEARNER",
           rootDocument: { uploadedByRole: rootRole },
         }),
-        findMany: jest.fn().mockResolvedValue(live),
-        aggregate: jest.fn().mockResolvedValue({
+        findMany: vi.fn().mockResolvedValue(live),
+        aggregate: vi.fn().mockResolvedValue({
           _max: { versionNo: Math.max(...live.map((v) => v.versionNo)) },
         }),
-        count: jest.fn(),
+        count: vi.fn(),
       },
     };
     return resolveDocumentThreadSlot(tx as never, {

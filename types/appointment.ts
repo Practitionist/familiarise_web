@@ -32,8 +32,8 @@ export type TConsultation = Prisma.ConsultationGetPayload<{
   };
 }>;
 
-// Custom type for Subscription with specific nesting depth
-export type TSubscription = Prisma.MentorshipGetPayload<{
+// Custom type for Mentorship with specific nesting depth
+export type TMentorship = Prisma.MentorshipGetPayload<{
   include: {
     mentorshipPlan: {
       include: {

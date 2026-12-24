@@ -4,6 +4,7 @@
  * The request stays open until a pass that began after they could all have
  * ended finds nothing, and that pass deletes what they left.
  */
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
@@ -14,19 +15,26 @@ import { streamRecordingReadySchema } from "../../schemas/webhooks/stream";
 import { seedConsultationRoom } from "./stream/harness-rooms";
 import { seedUser } from "./seed";
 
-jest.mock(
+vi.mock(
   "../../lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
 /** R2 as a set of keys; `beforePublish` holds a copy back, `failDeletes` answers 503, `configured` is the runtime's settings. */
-const mockR2 = {
+const mockR2 = vi.hoisted(() => ({
   keys: new Set<string>(),
   configured: true,
   failDeletes: false,
   beforePublish: null as null | (() => Promise<void>),
-};
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
+}));
+vi.mock("../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/storage/r2-client")>(
+    "../../lib/storage/r2-client",
+  )),
   isR2Configured: () => mockR2.configured,
   listR2Keys: async ({ prefix }: { prefix: string }) => {
     if (!mockR2.configured) throw new Error("R2 is not configured");
@@ -49,13 +57,15 @@ jest.mock("../../lib/storage/r2-client", () => ({
   headR2Object: async () => ({ contentLength: 4 }),
 }));
 /** Stream's recordings by call id, and the calls of each occurrence. */
-const mockStream = {
+const mockStream = vi.hoisted(() => ({
   files: new Map<string, string[]>(),
   calls: new Map<string, string[]>(),
   down: false,
-};
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+}));
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/erasure-stream-client-stub")
+  >("../fixtures/erasure-stream-client-stub")),
   withStreamCircuitBreaker: (run: () => unknown) => run(),
   getStreamVideoClient: () => ({
     video: {
@@ -95,21 +105,27 @@ jest.mock("../../lib/stream-client", () => ({
     },
   }),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
 }));
-jest.mock("../../lib/novu/client", () => ({
-  ...jest.requireActual("../../lib/novu/client"),
+vi.mock("../../lib/novu/client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/client")>(
+    "../../lib/novu/client",
+  )),
   isNovuConfigured: () => true,
 }));
 // The sweep's mutual exclusion is a lease the database tier need not hold.
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-const mockOperator = { id: "" };
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+const mockOperator = vi.hoisted(() => ({ id: "" }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireBackofficeSurface: async () => ({
     session: { user: { id: mockOperator.id } },
   }),
@@ -131,14 +147,14 @@ beforeEach(() => {
   mockStream.files.clear();
   mockStream.calls.clear();
   mockStream.down = false;
-  jest.spyOn(globalThis, "fetch").mockImplementation(
+  vi.spyOn(globalThis, "fetch").mockImplementation(
     async () =>
       new Response("copy", {
         headers: { "content-length": "4", "content-type": "video/mp4" },
       }),
   );
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 /** A held consultation whose learner has asked to be erased. */
 async function seedLearnerErasure() {
@@ -347,12 +363,12 @@ it("keeps the request open while an earlier signed upload URL still works and de
   );
   fakeStorage.put(
     "upload-staging",
-    `documents/appointments/${erasure.appointmentId}/consultee-x/${randomUUID()}.pdf`,
+    `documents/appointments/${erasure.appointmentId}/learner-x/${randomUUID()}.pdf`,
     PDF_BYTES,
   );
-  const stranger = `documents/appointments/${randomUUID()}/consultee-x/${randomUUID()}.pdf`;
+  const stranger = `documents/appointments/${randomUUID()}/learner-x/${randomUUID()}.pdf`;
   // The staging bucket outlives the database, so it can hold a folder no uuid names.
-  const oldBooking = `documents/appointments/cm4k2x9a00001abcdefghijkl/consultee-x/${randomUUID()}.pdf`;
+  const oldBooking = `documents/appointments/cm4k2x9a00001abcdefghijkl/learner-x/${randomUUID()}.pdf`;
   fakeStorage.put("upload-staging", stranger, PDF_BYTES);
   fakeStorage.put("upload-staging", oldBooking, PDF_BYTES);
 
@@ -445,13 +461,13 @@ it("aborts the expert's running upload of the erased learner's session and tells
 
 it("deletes a session document copy whose commit never wrote its row", async () => {
   const erasure = await seedLearnerErasure();
-  const stranger = `appointments/${randomUUID()}/consultee-x/${randomUUID()}.pdf`;
+  const stranger = `appointments/${randomUUID()}/learner-x/${randomUUID()}.pdf`;
   fakeStorage.put("documents", stranger, PDF_BYTES);
   await process(erasure);
   // The copy lands after the first pass; the write that would have named it fails.
   fakeStorage.put(
     "documents",
-    `appointments/${erasure.appointmentId}/consultee-x/${randomUUID()}.pdf`,
+    `appointments/${erasure.appointmentId}/learner-x/${randomUUID()}.pdf`,
     PDF_BYTES,
   );
 

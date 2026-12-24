@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the maintenance mirror client makes one attempt and aborts it after one
 // second, so a stalled Upstash never leaves a phase read or a publish in flight.
 
+import { afterEach, expect, it, vi } from "vitest";
 import type * as RedisModule from "@/lib/redis";
 
-const mockRedisConfigs: Record<string, unknown>[] = [];
+const mockRedisConfigs: Record<string, unknown>[] = vi.hoisted(() => []);
 
-jest.mock("@upstash/redis", () => ({
+vi.mock("@upstash/redis", () => ({
   Redis: class {
     constructor(config: Record<string, unknown>) {
       mockRedisConfigs.push(config);
@@ -23,16 +24,17 @@ afterEach(() => {
   process.env = { ...env };
 });
 
-it("builds the maintenance client with no retry and a fresh one-second abort per request", () => {
+it("builds the maintenance client with no retry and a fresh one-second abort per request", async () => {
   process.env = {
     ...env,
     NODE_ENV: "production",
     UPSTASH_REDIS_REST_URL: "https://redis.example",
     UPSTASH_REDIS_REST_TOKEN: "token",
   };
-  jest.isolateModules(() => {
-    jest.requireActual<typeof RedisModule>("../../lib/redis");
-  });
+  vi.resetModules();
+  await (async () => {
+    await vi.importActual<typeof RedisModule>("../../lib/redis");
+  })();
 
   // Three clients: the shared one retries, the fleet-switch and maintenance ones send once.
   expect(mockRedisConfigs).toHaveLength(3);

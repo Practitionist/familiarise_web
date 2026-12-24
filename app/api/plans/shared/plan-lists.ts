@@ -2,10 +2,10 @@ import { CollaboratorStatus, Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 
 import {
-  planCollaboratorConsultantSelect,
+  planCollaboratorExpertSelect,
   planCollaboratorScalars,
-  planConsultantSelect,
-} from "@/lib/api/plans/consultant-projection";
+  planExpertSelect,
+} from "@/lib/api/plans/expert-projection";
 import { toPlain } from "@/lib/data/serialize";
 import { ITEMS_PER_PAGE } from "@/lib/explore/programs";
 import prisma from "@/lib/prisma";
@@ -27,14 +27,14 @@ function listCollaborators(ownerView: boolean) {
     },
     select: {
       ...planCollaboratorScalars,
-      expertProfile: { select: planCollaboratorConsultantSelect },
+      expertProfile: { select: planCollaboratorExpertSelect },
     },
   };
 }
 
 export function classPlanListInclude(ownerView: boolean, classes: boolean) {
   return {
-    expertProfile: { select: planConsultantSelect },
+    expertProfile: { select: planExpertSelect },
     topics: true,
     classContents: true,
     collaborators: listCollaborators(ownerView),
@@ -45,7 +45,7 @@ export function classPlanListInclude(ownerView: boolean, classes: boolean) {
 /** The list never carries who holds a seat: that is the viewer's own business. */
 export function webinarPlanListInclude(ownerView: boolean) {
   return {
-    expertProfile: { select: planConsultantSelect },
+    expertProfile: { select: planExpertSelect },
     topics: true,
     collaborators: listCollaborators(ownerView),
   } satisfies Prisma.WebinarPlanInclude;

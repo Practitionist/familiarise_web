@@ -97,7 +97,7 @@ sequenceDiagram
   L->>L: assert Σ DEBIT == Σ CREDIT (else throw)
   Note over L: Dr funding leg == Cr PLATFORM_FEE +<br/>EXPERT_PAYABLE (+ ORG_PAYABLE if HOST) + GST_PAYABLE
   L-->>ES: balanced txn (idempotent on key)
-  Note over ES,L: ConsultantEarnings (+OrganizationEarnings if expert is<br/>a HOST member) now PENDING — money owed, not yet sent
+  Note over ES,L: ExpertEarnings (+OrganizationEarnings if expert is<br/>a HOST member) now PENDING — money owed, not yet sent
   ES-->>CO: earnings created
   CO-->>M: booked ✅
 ```
@@ -116,7 +116,7 @@ explains `RateCard` resolution and the bps snapshot, and
 [ledger-and-postings](../../finance/20-ledger/04-postings.md). The
 eventual payout is the subject of
 [payout-pipeline](../../finance/40-payouts/05-org-payouts-and-clawbacks.md): the `PENDING`
-earnings rows are later rolled into an `OrganizationPayout` or `ConsultantPayout`,
+earnings rows are later rolled into an `OrganizationPayout` or `ExpertPayout`,
 and disbursement is a separate cron gated by `ENABLE_LIVE_PAYOUTS`.
 
 This booking spine is the happy path. When money has to flow backwards or a
@@ -208,7 +208,7 @@ supply/host organization whose expert delivered it. On the host side,
 `OrganizationEarnings` carries the composite unique constraint
 `@@unique([paymentId, organizationId, expertProfileId, role, cycleOrdinal])` so
 multi-collaborator group sessions (`role`: `OWNER | COLLABORATOR`) where multiple
-collaborators belong to the same host org — as well as recurring subscription cycles
+collaborators belong to the same host org — as well as recurring mentorship cycles
 (`cycleOrdinal`) — each get their own distinct `OrganizationEarnings` row.
 
 On the domain-identity side, `OrgDomainClaim` enforces `@@unique([organizationId, domain])`
@@ -219,7 +219,7 @@ claim on a domain.
 
 The over-cap money meter is the `OverageEvent` row (#775/#778). A `BookingUtilization`
 carries one per over-cap metered batch, keyed by `batchKey` (the batch's
-`UsageLedgerEntry` id; unique with `bookingUtilizationId`), so a subscription that
+`UsageLedgerEntry` id; unique with `bookingUtilizationId`), so a mentorship that
 goes over cap on several allocations carries several. Each splits into `basePaise`
 plus `surchargePaise`, which sum to `marginalPaise`. Meanwhile, the append-only entitlement consumption log is
 `UsageLedgerEntry` (`engagementsConsumed`, `priceAtBookingPaise`,
@@ -281,7 +281,7 @@ erDiagram
     BookingUtilization ||--o{ OverageEvent   : "one per over-cap batch"
     OverageEvent }o--o| Payment              : "settling payment (opt)"
     OverageEvent }o--o| InvoiceLineItem      : "CHARGE_ORG roll-up (opt)"
-    Payment ||--o{ OrganizationEarnings      : "per (org, consultant, role, cycle)"
+    Payment ||--o{ OrganizationEarnings      : "per (org, expert, role, cycle)"
 
     OrganizationPayout  ||--o{ OrganizationEarnings  : "rolled up"
 
@@ -423,7 +423,7 @@ erDiagram
         string        organizationId       FK "onDelete: Restrict"
         string        expertProfileId  FK "nullable; onDelete: Restrict"
         EarningRole   role                 "OWNER | COLLABORATOR"
-        int           cycleOrdinal         "nullable; subscription cycle index"
+        int           cycleOrdinal         "nullable; mentorship cycle index"
         bigint        grossAmountPaise
         bigint        platformFeePaise
         bigint        orgSharePaise
@@ -527,7 +527,7 @@ erDiagram
         int amountPaise
     }
     LedgerAccount {
-        string id PK "kind|org|consultant|currency"
+        string id PK "kind|org|expert|currency"
         LedgerAccountKind kind
         string organizationId FK "nullable"
         string expertProfileId FK "nullable"
@@ -723,11 +723,11 @@ Every doc below defers to the following files when the prose drifts:
 - `lib/enterprise/role-transitions.ts` — `isBlockedRoleTransition`, the
   single source of truth for the disjoint LEARNER ↔ EXPERT rule.
 - `lib/labels/personal-dashboard.ts` — `resolvePersonalDashboardHref`
-  (priority: `orgWorkspaceProfile → consultantProfile → learnerProfile`).
+  (priority: `orgWorkspaceProfile → expertProfile → learnerProfile`).
 - `lib/labels/org-errors.ts` — humanized copy for `ORG_NOT_VERIFIED`
   and `ROLE_TRANSITION_BLOCKED` (surfaced via `humanizeOrgError`).
-- `lib/profiles/ensure-consultee-profile.ts` — lazy
-  `ensureConsulteeProfile(db, userId)` called from checkout, slot
+- `lib/profiles/ensure-learner-profile.ts` — lazy
+  `ensureLearnerProfile(db, userId)` called from checkout, slot
   request-for-approval, and LEARNER invite accept.
 - `lib/auth.ts` (the `customSession` hook) — the live session payload;
   also the `databaseHooks.user.create.after` hook, which no longer

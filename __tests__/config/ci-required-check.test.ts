@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -96,3 +97,20 @@ it.each([
 ])("fails when %s", (_name, results) => {
   expect(exitCode(results)).toBe(1);
 });
+
+// The comment guard blocks a release only from here, on the code path and the docs-only one.
+it.each(["docs-guards", "guards"])(
+  "%s runs the comment guard on a release into prod",
+  (job) => {
+    const workflow = readFileSync(
+      path.join(__dirname, "../../.github/workflows/ci.yaml"),
+      "utf8",
+    );
+    const body = workflow
+      .split(`\n  ${job}:\n`)[1]
+      .split(/\n {2}[a-z-]+:\n/)[0];
+    expect(body).toMatch(
+      /if: github\.base_ref == 'prod' \|\| github\.event_name == 'workflow_dispatch'\n\s+run: .*check-comment-archaeology\.ts origin\/prod/,
+    );
+  },
+);

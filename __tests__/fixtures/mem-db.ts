@@ -6,6 +6,7 @@
  * cannot make a guarded write look safe.
  */
 
+import { vi } from "vitest";
 export type Row = Record<string, unknown>;
 export type Where = Record<string, unknown>;
 
@@ -38,6 +39,9 @@ const sameValue = (a: unknown, b: unknown) =>
   a instanceof Date && b instanceof Date
     ? a.getTime() === b.getTime()
     : (a ?? null) === (b ?? null);
+
+const isRowOf = (v: unknown, key: string): v is Row =>
+  !!v && typeof v === "object" && key in v;
 
 function matchesOperators(actual: unknown, f: Where): boolean {
   if ("in" in f && !(f.in as unknown[]).some((v) => sameValue(v, actual))) {
@@ -102,6 +106,13 @@ export function matchesWhere(row: Row, where: Where | undefined): boolean {
         .some((w) => matchesWhere(row, w));
     }
     const actual = row[key];
+    // A JSON column's `{ path, equals }`, one level deep.
+    if (isRowOf(filter, "path") && Array.isArray(filter.path)) {
+      const inside = isRowOf(actual, String(filter.path[0]))
+        ? actual[String(filter.path[0])]
+        : undefined;
+      return sameValue(inside, filter.equals);
+    }
     if (isOperatorObject(filter)) return matchesOperators(actual, filter);
     if (
       filter &&
@@ -159,20 +170,24 @@ export function memTable(
     );
   return {
     rows,
-    findMany: jest.fn(async (args: { where?: Where; select?: Row } = {}) =>
+    findMany: vi.fn(async (args: { where?: Where; select?: Row } = {}) =>
       rows
         .filter((r) => matchesWhere(r, args.where))
         .map((r) => pick(r, args.select)),
     ),
-    findFirst: jest.fn(async (args: { where?: Where; select?: Row } = {}) => {
+    findFirst: vi.fn(async (args: { where?: Where; select?: Row } = {}) => {
       const hit = rows.find((r) => matchesWhere(r, args.where));
       return hit ? pick(hit, args.select) : null;
     }),
-    findUnique: jest.fn(async (args: { where: Where; select?: Row }) => {
+    findUnique: vi.fn(async (args: { where: Where; select?: Row }) => {
       const hit = rows.find((r) => matchesWhere(r, args.where));
       return hit ? pick(hit, args.select) : null;
     }),
-    updateMany: jest.fn(async (args: { where?: Where; data: Row }) => {
+    count: vi.fn(
+      async (args: { where?: Where } = {}) =>
+        rows.filter((r) => matchesWhere(r, args.where)).length,
+    ),
+    updateMany: vi.fn(async (args: { where?: Where; data: Row }) => {
       let count = 0;
       for (const r of rows) {
         if (!matchesWhere(r, args.where)) continue;
@@ -181,18 +196,18 @@ export function memTable(
       }
       return { count };
     }),
-    update: jest.fn(async (args: { where: Where; data: Row }) => {
+    update: vi.fn(async (args: { where: Where; data: Row }) => {
       const hit = rows.find((r) => matchesWhere(r, args.where));
       if (!hit) throw new Error("Record to update not found");
       applyData(hit, args.data);
       return { ...hit };
     }),
-    create: jest.fn(async (args: { data: Row }) => {
+    create: vi.fn(async (args: { data: Row }) => {
       const row: Row = { id: `${idPrefix}-${rows.length + 1}`, ...args.data };
       rows.push(row);
       return { ...row };
     }),
-    createMany: jest.fn(
+    createMany: vi.fn(
       async (args: { data: Row[]; skipDuplicates?: boolean }) => {
         let count = 0;
         for (const d of args.data) {
@@ -206,7 +221,7 @@ export function memTable(
         return { count };
       },
     ),
-    createManyAndReturn: jest.fn(
+    createManyAndReturn: vi.fn(
       async (args: { data: Row[]; skipDuplicates?: boolean; select?: Row }) => {
         const inserted: Row[] = [];
         for (const d of args.data) {
@@ -221,7 +236,7 @@ export function memTable(
         return inserted;
       },
     ),
-    updateManyAndReturn: jest.fn(
+    updateManyAndReturn: vi.fn(
       async (args: { where?: Where; data: Row; select?: Row }) => {
         const moved: Row[] = [];
         for (const r of rows) {

@@ -3,44 +3,46 @@
  * Each public dynamic segment therefore checks existence in its own layout, which
  * sits above its own loading.tsx, and no ancestor may carry a loading.tsx.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-const mockNotFound = jest.fn(() => {
-  throw new Error("NEXT_NOT_FOUND");
-});
-const mockReader = jest.fn();
+const mockNotFound = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("NEXT_NOT_FOUND");
+  }),
+);
+const mockReader = vi.hoisted(() => vi.fn());
 
-jest.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
-const mockSession = jest.fn();
-const mockMembership = jest.fn();
+vi.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
+const mockSession = vi.hoisted(() => vi.fn());
+const mockMembership = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockSession(),
   getOptionalSession: () => mockSession(),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: { findFirst: (args: unknown) => mockMembership(args) },
   },
 }));
-jest.mock("@/lib/data/plan-details", () => ({
+vi.mock("@/lib/data/plan-details", () => ({
   getClassPlanDetail: (id: string) => mockReader(id),
   getWebinarPlanDetail: (id: string) => mockReader(id),
-  getSubscriptionPlanDetail: (id: string) => mockReader(id),
+  getMentorshipPlanDetail: (id: string) => mockReader(id),
   getConsultationPlanDetail: (id: string) => mockReader(id),
 }));
-jest.mock("@/lib/data/consultant-detail", () => ({
-  getConsultantDetail: (id: string) => mockReader(id),
+vi.mock("@/lib/data/expert-detail", () => ({
+  getExpertDetail: (id: string) => mockReader(id),
 }));
-jest.mock("@/lib/data/digital-products-public", () => ({
+vi.mock("@/lib/data/digital-products-public", () => ({
   getDigitalProductForViewer: (id: string) => mockReader(id),
 }));
-jest.mock(
-  "@/app/explore/enterprise/organisations/[orgSlug]/org-reader",
-  () => ({ fetchOrgBySlug: (id: string) => mockReader(id) }),
-);
+vi.mock("@/app/explore/enterprise/organisations/[orgSlug]/org-reader", () => ({
+  fetchOrgBySlug: (id: string) => mockReader(id),
+}));
 
 const PUBLIC_PLAN = {
   id: "plan",
@@ -52,8 +54,8 @@ const PUBLIC_PLAN = {
 
 const SEGMENTS = [
   {
-    dir: "app/explore/experts/[consultantId]",
-    param: "consultantId",
+    dir: "app/explore/experts/[expertId]",
+    param: "expertId",
     found: { user: {} },
   },
   { dir: "app/explore/products/[slug]", param: "slug", found: { id: "p" } },
@@ -73,8 +75,8 @@ const SEGMENTS = [
     found: PUBLIC_PLAN,
   },
   {
-    dir: "app/explore/programs/plans/subscriptions/[subscriptionPlanId]",
-    param: "subscriptionPlanId",
+    dir: "app/explore/programs/plans/mentorships/[mentorshipPlanId]",
+    param: "mentorshipPlanId",
     found: PUBLIC_PLAN,
   },
   {

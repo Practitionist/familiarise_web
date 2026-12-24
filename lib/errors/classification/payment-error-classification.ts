@@ -66,10 +66,10 @@ export const ErrorTypes = {
   // Org money funds LEARNER memberships only.
   SPONSOR_SEAT_ROLE: "SPONSOR_SEAT_ROLE_ERROR",
   ORG_CREDIT_LIMIT_REACHED: "ORG_CREDIT_LIMIT_REACHED_ERROR",
-  CONSULTANT_NOT_ON_PANEL: "CONSULTANT_NOT_ON_PANEL_ERROR",
-  CONSULTANT_EXCLUSIVE_ENGAGEMENT: "CONSULTANT_EXCLUSIVE_ENGAGEMENT_ERROR",
+  EXPERT_NOT_ON_PANEL: "EXPERT_NOT_ON_PANEL_ERROR",
+  EXPERT_EXCLUSIVE_ENGAGEMENT: "EXPERT_EXCLUSIVE_ENGAGEMENT_ERROR",
   // #1766 — the buyer already holds this plan with entitlement left.
-  SUBSCRIPTION_ALREADY_ACTIVE: "SUBSCRIPTION_ALREADY_ACTIVE_ERROR",
+  MENTORSHIP_ALREADY_ACTIVE: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
   // The expert's hours can't hold even the first week of the plan.
   NOT_PLACEABLE: "NOT_PLACEABLE_ERROR",
   // The expert's limit on live plan clients is reached.
@@ -97,7 +97,7 @@ export const ErrorTypes = {
   // attempt — or a busy answer without retryAfter — gets a "still busy,
   // card not charged" toast instead of UNKNOWN.
   EVENT_CHECKOUT_BUSY: "EVENT_CHECKOUT_BUSY",
-  CONSULTEE_BOOKING_BUSY: "CONSULTEE_BOOKING_BUSY",
+  LEARNER_BOOKING_BUSY: "LEARNER_BOOKING_BUSY",
   // Same literal-equality rule as the two above, and the same reason it is not
   // a fall-through: these are `error.code` off a typed Error class
   // (utils/appointmentlock.ts) that the route forwards verbatim, so the value
@@ -193,7 +193,7 @@ export const BUSINESS_ERROR_PATTERNS: ReadonlyArray<{
   { pattern: "has not been scheduled", errorType: ErrorTypes.AVAILABILITY },
   { pattern: "currently booking", errorType: ErrorTypes.AVAILABILITY },
   { pattern: "currently checking out", errorType: ErrorTypes.AVAILABILITY },
-  // Consultee double-book (FAMILIARISE_WEB-P) — message has no "slot" substring.
+  // Learner double-book (FAMILIARISE_WEB-P) — message has no "slot" substring.
   {
     pattern: "already have a session booked",
     errorType: ErrorTypes.AVAILABILITY,
@@ -485,23 +485,23 @@ const BUSINESS_ERROR_ENTRIES = [
     httpStatus: 402,
   },
   {
-    code: "CONSULTANT_NOT_ON_PANEL",
-    errorType: ErrorTypes.CONSULTANT_NOT_ON_PANEL,
+    code: "EXPERT_NOT_ON_PANEL",
+    errorType: ErrorTypes.EXPERT_NOT_ON_PANEL,
     httpStatus: 409,
     userMessage:
-      "This consultant is not on your organisation's approved panel for this programme. Choose a listed consultant or ask your organisation admin.",
+      "This expert is not on your organisation's approved panel for this programme. Choose a listed expert or ask your organisation admin.",
   },
   {
-    code: "CONSULTANT_EXCLUSIVE_ENGAGEMENT",
-    errorType: ErrorTypes.CONSULTANT_EXCLUSIVE_ENGAGEMENT,
+    code: "EXPERT_EXCLUSIVE_ENGAGEMENT",
+    errorType: ErrorTypes.EXPERT_EXCLUSIVE_ENGAGEMENT,
     httpStatus: 409,
     userMessage:
-      "This consultant works exclusively through their organisation; their independent plans cannot be booked.",
+      "This expert works exclusively through their organisation; their independent plans cannot be booked.",
   },
   // #1766 — no userMessage: the thrown sentence names the sessions left.
   {
-    code: "SUBSCRIPTION_ALREADY_ACTIVE",
-    errorType: ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE,
+    code: "MENTORSHIP_ALREADY_ACTIVE",
+    errorType: ErrorTypes.MENTORSHIP_ALREADY_ACTIVE,
     httpStatus: 409,
   },
   // No userMessage: the thrown sentence says what to do instead.
@@ -579,7 +579,7 @@ const BUSINESS_ERROR_ENTRIES = [
   // #1775 / #1780 — BookingRuleError codes; the thrown sentence is the copy.
   ...(
     [
-      "SUBSCRIPTION_UNPAID",
+      "MENTORSHIP_UNPAID",
       "TRIAL_UNPAID",
       "PAYMENT_ALREADY_EXISTS",
       "ALREADY_PAID",
@@ -587,6 +587,9 @@ const BUSINESS_ERROR_ENTRIES = [
       "SESSION_NOT_CANCELLABLE",
       // A class with no learner seat is re-planned, never cancelled a session at a time.
       "USE_TIMINGS",
+      "MOVE_LIMIT_REACHED",
+      "EXTRA_SESSION_NOT_ALLOWED",
+      "EXTRA_SESSIONS_USED_UP",
       "MAKEUP_WINDOW_LAPSED",
       "MAKEUP_EXISTS",
       "MAKEUP_NOT_SKIPPABLE",
@@ -601,13 +604,13 @@ const BUSINESS_ERROR_ENTRIES = [
       "CLASS_PRICE_CHANGED",
       // A webinar whose session has started is no longer sold.
       "WEBINAR_STARTED",
-      // #1743 — subscription renewal already linked to an active successor.
+      // mentorship renewal already linked to an active successor.
       "ALREADY_RENEWED",
       // A refunded seat cannot be bought again yet; a paused or unverified expert takes no new booking.
       "SEAT_REBUY_UNSUPPORTED",
       "NOT_ACCEPTING_BOOKINGS",
       "EXPERT_NOT_VERIFIED",
-      // A subscription session going back to the plan.
+      // A mentorship session going back to the plan.
       "RETURN_WINDOW_CLOSED",
       "RETURN_CAP_REACHED",
       "RETURN_RESCHEDULE_OPEN",
@@ -686,7 +689,7 @@ const BUSINESS_ERROR_ENTRIES = [
     userMessage:
       "This session no longer matches its plan. Refresh and try again.",
   },
-  // #1527 Q4 — a new sale against a DRAFT 1:1 or subscription plan.
+  // a new sale against a DRAFT 1:1 or mentorship plan.
   {
     code: "PLAN_NOT_PUBLISHED",
     errorType: ErrorTypes.BOOKING_RULE,

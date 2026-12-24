@@ -9,6 +9,7 @@
  * the Node event loop for 20–34s and exhausting Node 22's 512 MB V8 heap ceiling
  * on 1024 MB AWS Lambda containers.
  */
+import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

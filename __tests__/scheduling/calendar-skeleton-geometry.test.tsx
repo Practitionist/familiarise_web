@@ -3,6 +3,7 @@
  * shift when the data lands: the same columns, a 64px header, 24px rows,
  * and the session tray beside the grid.
  */
+import { describe, expect, it } from "vitest";
 import React from "react";
 import { render } from "@testing-library/react";
 

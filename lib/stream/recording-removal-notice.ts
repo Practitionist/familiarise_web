@@ -1,5 +1,8 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
+
+import { governingBooking } from "@/lib/booking/extra-sessions";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   prepareDocumentAndRecordingEmail,
@@ -23,6 +26,14 @@ interface RemovalNotice {
   pre: PreparedSpecEmails;
 }
 
+const seatHolders = {
+  mentorship: { select: { requestedBy: { select: { userId: true } } } },
+  participants: {
+    where: { role: "LEARNER", status: { in: ["CONFIRMED", "ATTENDED"] } },
+    select: { userId: true },
+  },
+} satisfies Prisma.AppointmentSelect;
+
 /** The notice to a booking's learners that one of its recordings was removed, and by whom; null when it has none. */
 export async function prepareRecordingRemovedNotice(args: {
   recordingId: string;
@@ -37,12 +48,9 @@ export async function prepareRecordingRemovedNotice(args: {
     select: {
       organizationId: true,
       consultation: { select: { requestedBy: { select: { userId: true } } } },
-      mentorship: { select: { requestedBy: { select: { userId: true } } } },
       trial: { select: { learnerProfile: { select: { userId: true } } } },
-      participants: {
-        where: { role: "LEARNER", status: { in: ["CONFIRMED", "ATTENDED"] } },
-        select: { userId: true },
-      },
+      ...seatHolders,
+      extraOf: { select: seatHolders },
     },
   });
   if (!appointment) return null;
@@ -50,9 +58,9 @@ export async function prepareRecordingRemovedNotice(args: {
     ...new Set(
       [
         appointment.consultation?.requestedBy.userId,
-        appointment.mentorship?.requestedBy.userId,
         appointment.trial?.learnerProfile.userId,
-        ...appointment.participants.map((p) => p.userId),
+        governingBooking(appointment).mentorship?.requestedBy.userId,
+        ...governingBooking(appointment).participants.map((p) => p.userId),
       ].filter((id): id is string => Boolean(id)),
     ),
   ];
@@ -75,7 +83,7 @@ export async function prepareRecordingRemovedNotice(args: {
     bell: {
       ...notificationScope(appointment.organizationId),
       recordingTitle: args.recordingTitle,
-      consultantName: args.removedBy,
+      expertName: args.removedBy,
       dashboardUrl,
     },
     email,

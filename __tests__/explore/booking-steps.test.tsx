@@ -3,6 +3,7 @@
  * the current step carries `aria-current="step"` as it moves.
  */
 
+import { expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
 import { BookingSteps } from "@/components/booking/BookingSteps";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * promises the refund to both sides and never states it as made: ₹0 may have
  * gone back when it is read, if the gateway or a dispute holds the refund.
  */
+import { expect, it } from "vitest";
 import { missedNoticeCopy } from "@/lib/booking/plan-session-notice-copy";
 
 it.each(["learner", "host"] as const)(

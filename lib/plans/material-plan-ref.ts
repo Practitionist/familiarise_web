@@ -70,7 +70,7 @@ export const materialScopeSelect = {
         select: {
           occurrences: {
             where: { deletedAt: null },
-            orderBy: { ordinal: "asc" },
+            orderBy: [{ ordinal: "asc" }, { startsAt: "desc" }],
             take: 1,
             select: { startsAt: true },
           },

@@ -1,17 +1,18 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockOrganizations = jest.fn();
-const mockMemberships = jest.fn();
-const mockAudit = jest.fn();
-const mockRecordings = jest.fn();
-const mockClaimRecording = jest.fn();
-const mockActiveTransfer = jest.fn();
-const mockOpenChats = jest.fn();
-const mockRevokeMember = jest.fn();
-const mockReportSentryError = jest.fn();
-const mockDeleteRecordingObject = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockOrganizations = vi.hoisted(() => vi.fn());
+const mockMemberships = vi.hoisted(() => vi.fn());
+const mockAudit = vi.hoisted(() => vi.fn());
+const mockRecordings = vi.hoisted(() => vi.fn());
+const mockClaimRecording = vi.hoisted(() => vi.fn());
+const mockActiveTransfer = vi.hoisted(() => vi.fn());
+const mockOpenChats = vi.hoisted(() => vi.fn());
+const mockRevokeMember = vi.hoisted(() => vi.fn());
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+const mockDeleteRecordingObject = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: {
@@ -22,9 +23,9 @@ jest.mock("../../lib/prisma", () => ({
     },
     orgAuditLog: { create: (...args: unknown[]) => mockAudit(...args) },
     chatChannel: { count: (...args: unknown[]) => mockOpenChats(...args) },
-    meeting: { findMany: jest.fn().mockResolvedValue([]) },
-    webinarPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    classPlan: { findMany: jest.fn().mockResolvedValue([]) },
+    meeting: { findMany: vi.fn().mockResolvedValue([]) },
+    webinarPlan: { findMany: vi.fn().mockResolvedValue([]) },
+    classPlan: { findMany: vi.fn().mockResolvedValue([]) },
     recording: {
       findMany: (...args: unknown[]) => mockRecordings(...args),
       findFirst: (...args: unknown[]) => mockActiveTransfer(...args),
@@ -32,61 +33,65 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   createCircuitBreaker: () => ({ run: (run: () => Promise<unknown>) => run() }),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", async () => ({
   isStreamConfigured: () => true,
-  withStreamCircuitBreaker: jest.requireActual<
-    typeof import("../../lib/stream-client")
-  >("../../lib/stream-client").withStreamCircuitBreaker,
+  withStreamCircuitBreaker: (
+    await vi.importActual<typeof import("../../lib/stream-client")>(
+      "../../lib/stream-client",
+    )
+  ).withStreamCircuitBreaker,
 }));
-jest.mock("../../lib/stream/channel-administration", () => ({
-  queryOrgTaggedChannels: jest.requireActual<
-    typeof import("../../lib/stream/channel-administration")
-  >("../../lib/stream/channel-administration").queryOrgTaggedChannels,
-  endActiveStreamVideoCalls: jest.fn().mockResolvedValue({
+vi.mock("../../lib/stream/channel-administration", async () => ({
+  queryOrgTaggedChannels: (
+    await vi.importActual<
+      typeof import("../../lib/stream/channel-administration")
+    >("../../lib/stream/channel-administration")
+  ).queryOrgTaggedChannels,
+  endActiveStreamVideoCalls: vi.fn().mockResolvedValue({
     callsEnded: 0,
     errors: [],
   }),
 }));
-jest.mock("../../lib/stream/org-access-revocation", () => ({
+vi.mock("../../lib/stream/org-access-revocation", () => ({
   revokeMemberStreamAccess: (...args: unknown[]) => mockRevokeMember(...args),
   STREAM_REVOCATION_RETRY_WINDOW_HOURS: 72,
   ORG_STREAM_SURFACE_LIMIT: 5000,
 }));
-jest.mock("../../lib/stream/batch", () => ({
-  ...jest.requireActual<typeof import("../../lib/stream/batch")>(
+vi.mock("../../lib/stream/batch", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream/batch")>(
     "../../lib/stream/batch",
-  ),
-  pause: jest.fn().mockResolvedValue(undefined),
+  )),
+  pause: vi.fn().mockResolvedValue(undefined),
 }));
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  readJobCheckpoint: jest.fn().mockResolvedValue(null),
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  readJobCheckpoint: vi.fn().mockResolvedValue(null),
   withCronLock: (
     _job: string,
     _opts: unknown,
     fn: (lease: { signal: AbortSignal }) => unknown,
   ) => fn({ signal: mockLease.controller.signal }),
 }));
-jest.mock("../../lib/stream/recording-storage", () => ({
+vi.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingObject: (...args: unknown[]) =>
     mockDeleteRecordingObject(...args),
 }));
-jest.mock("../../lib/stream/recording-retention", () => ({
+vi.mock("../../lib/stream/recording-retention", () => ({
   purgeExpiredRecordingAssets: (
     row: { storagePath: string | null },
     reporter: unknown,
   ) => mockDeleteRecordingObject(row.storagePath, reporter),
 }));
-jest.mock("../../lib/supabase-storage-core", () => ({
-  removeObjects: jest.fn().mockResolvedValue(true),
+vi.mock("../../lib/supabase-storage-core", () => ({
+  removeObjects: vi.fn().mockResolvedValue(true),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { readJobCheckpoint } from "../../lib/cron/with-cron-lock";
 import { endActiveStreamVideoCalls } from "../../lib/stream/channel-administration";
@@ -107,15 +112,16 @@ function selectFreshOrgs(rows = [org]) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLease.controller = new AbortController();
-  jest.mocked(readJobCheckpoint).mockResolvedValue(null);
+  vi.mocked(readJobCheckpoint).mockResolvedValue(null);
   mockOrganizations.mockResolvedValue([]);
   mockMemberships.mockResolvedValue([]);
-  jest.mocked(prisma.meeting.findMany).mockResolvedValue([]);
-  jest
-    .mocked(endActiveStreamVideoCalls)
-    .mockResolvedValue({ callsEnded: 0, errors: [] });
+  vi.mocked(prisma.meeting.findMany).mockResolvedValue([]);
+  vi.mocked(endActiveStreamVideoCalls).mockResolvedValue({
+    callsEnded: 0,
+    errors: [],
+  });
   mockAudit.mockResolvedValue({});
   mockRecordings.mockResolvedValue([]);
   mockActiveTransfer.mockResolvedValue(null);
@@ -313,8 +319,8 @@ it("starts no further Stream end-call once the lease is lost while one call ends
     { id: "m-1", streamCallId: "call-1" },
     { id: "m-2", streamCallId: "call-2" },
   ];
-  jest.mocked(prisma.meeting.findMany).mockResolvedValueOnce(calls as never);
-  jest.mocked(endActiveStreamVideoCalls).mockImplementationOnce(async () => {
+  vi.mocked(prisma.meeting.findMany).mockResolvedValueOnce(calls as never);
+  vi.mocked(endActiveStreamVideoCalls).mockImplementationOnce(async () => {
     mockLease.controller.abort();
     return { callsEnded: 1, errors: [] };
   });
@@ -322,7 +328,7 @@ it("starts no further Stream end-call once the lease is lost while one call ends
   await windDownDeactivatedOrgs().catch(() => undefined);
 
   expect(endActiveStreamVideoCalls).toHaveBeenCalledTimes(1);
-  expect(jest.mocked(endActiveStreamVideoCalls).mock.calls[0][0]).toEqual([
+  expect(vi.mocked(endActiveStreamVideoCalls).mock.calls[0][0]).toEqual([
     calls[0],
   ]);
 });
@@ -348,11 +354,9 @@ it("writes no completion marker after a lease loss between calls, so the next ru
       },
     ];
   });
-  jest
-    .mocked(prisma.meeting.findMany)
-    .mockImplementation((async () =>
-      calls.filter((call) => !ended.has(call.id))) as never);
-  jest.mocked(endActiveStreamVideoCalls).mockImplementation(async (batch) => {
+  vi.mocked(prisma.meeting.findMany).mockImplementation((async () =>
+    calls.filter((call) => !ended.has(call.id))) as never);
+  vi.mocked(endActiveStreamVideoCalls).mockImplementation(async (batch) => {
     for (const call of batch) ended.add(call.id);
     if (ended.size === 1) mockLease.controller.abort();
     return { callsEnded: batch.length, errors: [] };
@@ -372,11 +376,11 @@ it("writes no completion marker after a lease loss between calls, so the next ru
 });
 
 it("the org channel pager starts no further page once its signal aborts", async () => {
-  const { queryOrgTaggedChannels } = jest.requireActual<
+  const { queryOrgTaggedChannels } = await vi.importActual<
     typeof import("../../lib/stream/channel-administration")
   >("../../lib/stream/channel-administration");
   const controller = new AbortController();
-  const queryChannels = jest.fn(async () => {
+  const queryChannels = vi.fn(async () => {
     controller.abort();
     return Array.from({ length: 30 }, (_, i) => ({ id: `dm-${i}` }));
   });
@@ -402,7 +406,7 @@ it("rotates removed-membership recovery past a persistent processed prefix", asy
       : [],
   );
   const first = await windDownDeactivatedOrgs();
-  jest.mocked(readJobCheckpoint).mockResolvedValue(first.checkpoint);
+  vi.mocked(readJobCheckpoint).mockResolvedValue(first.checkpoint);
   const second = await windDownDeactivatedOrgs();
   expect(first.removedMembersDrained).toBe(10);
   expect(second.removedMembersDrained).toBe(1);

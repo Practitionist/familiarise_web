@@ -1,6 +1,6 @@
 /**
  * The one allocate handler behind the four PATCH routes
- * (`/api/bookings/{consultations,subscriptions,webinars,classes}/[id]/allocate`).
+ * (`/api/bookings/{consultations,mentorships,webinars,classes}/[id]/allocate`).
  * Each route resolves its own typed segment param and delegates here, so the
  * auth → limiter → Zod → allocate() → typed-error contract is written
  * once and every event type answers the same shape.
@@ -31,6 +31,7 @@ import {
   resolveHostOrgMembership,
 } from "@/lib/auth-helpers";
 import type { Tx } from "@/lib/prisma";
+import { describeViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
@@ -47,18 +48,18 @@ import {
 
 const LOG_LABEL: Record<EventType, string> = {
   consultation: "[Consultation Allocation]",
-  subscription: "[Subscription Allocation]",
+  mentorship: "[Subscription Allocation]",
   webinar: "[Webinar Allocation]",
   class: "[Class Allocation]",
 };
 
 /**
  * The operator row for an allocation made by staff or a host-org operator,
- * written in the allocation's transaction; the plan's own consultant needs none.
+ * written in the allocation's transaction; the plan's own expert needs none.
  */
 async function operatorAuditFor(
   user: { id: string; role?: string | null },
-  hostActor: "staff" | "consultant" | "host-org",
+  hostActor: "staff" | "expert" | "host-org",
   eventType: EventType,
   eventId: string,
   mode: AllocationMode,
@@ -94,6 +95,17 @@ async function operatorAuditFor(
   };
 }
 
+/** The zone the page shows times in, labelled unless it is the caller's saved one; without it, the saved one. */
+function pageZone(
+  displayZone: string | undefined,
+  userTimezone: string | null,
+): ViewerZone {
+  const saved = describeViewerZone({ userTimezone });
+  return displayZone && displayZone !== saved.zone
+    ? { zone: displayZone, own: false }
+    : saved;
+}
+
 function resolveMode(body: {
   useRequestedSlots?: boolean;
   isAuto?: boolean;
@@ -118,7 +130,7 @@ export async function handleAllocate(
     const malformed = refuseMalformedEventId(eventId);
     if (malformed) return malformed;
 
-    // Verify caller is a participant (consultant or consultee) or ADMIN/STAFF
+    // Verify caller is a participant (expert or learner) or ADMIN/STAFF
     const authzError = await authorizeEventAccess(
       authResult.session,
       eventType,
@@ -127,7 +139,7 @@ export async function handleAllocate(
     );
     if (authzError) return authzError;
 
-    // Allocation is a host-side act; the consultee answers through reschedule.
+    // Allocation is a host-side act; the learner answers through reschedule.
     const hostActor = await resolveEventHostActor(
       authResult.session,
       eventType,
@@ -209,6 +221,10 @@ export async function handleAllocate(
             allowPartial: body.allowPartial === true && canOverride,
             topUp: body.topUp === true && canOverride,
             actorUserId: authResult.session.user.id,
+            viewer: pageZone(
+              body.displayZone,
+              authResult.session.user.timezone ?? null,
+            ),
             // The budget runs from the instant the request started.
             deadline: requestDeadline(startTime),
             inTx: async (tx, moved) => {
@@ -233,7 +249,7 @@ export async function handleAllocate(
             // structured code to render a cause-specific toast instead of
             // guessing from the raw message string.
             errorCode: result.errorCode,
-            // #1206 — a SLOT_SHORTAGE the consultant could still act on: the
+            // a SLOT_SHORTAGE the expert could still act on: the
             // client offers "allocate N now, the rest later" instead of a
             // dead end.
             placeableSessions: result.placeableSessions,

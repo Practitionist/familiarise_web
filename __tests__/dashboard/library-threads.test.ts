@@ -4,6 +4,7 @@
  * sorted first.
  */
 
+import { describe, expect, it } from "vitest";
 import { buildThreadViews, type ThreadRow } from "@/lib/documents/thread-view";
 import { toLibraryThread } from "@/lib/library/document-threads";
 import { compareLibraryThreads } from "@/lib/library/library-query";

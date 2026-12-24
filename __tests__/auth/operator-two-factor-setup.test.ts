@@ -1,3 +1,12 @@
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { TextDecoder, TextEncoder } from "node:util";
 import { webcrypto } from "node:crypto";
 
@@ -17,12 +26,12 @@ import React, { act } from "react";
 import { createRoot, Root } from "react-dom/client";
 import { z } from "zod";
 
-const mockGetSession = jest.fn();
-const mockEnable = jest.fn();
-const mockVerifyTotp = jest.fn();
-const mockGenerateBackupCodes = jest.fn();
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockEnable = vi.hoisted(() => vi.fn());
+const mockVerifyTotp = vi.hoisted(() => vi.fn());
+const mockGenerateBackupCodes = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   authClient: {
     getSession: (...args: unknown[]) => mockGetSession(...args),
     twoFactor: {
@@ -32,22 +41,22 @@ jest.mock("../../lib/auth-client", () => ({
         mockGenerateBackupCodes(...args),
     },
   },
-  signOut: jest.fn(),
+  signOut: vi.fn(),
 }));
 
-jest.mock("../../lib/auth/sign-out", () => ({
-  signOutEverywhere: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/auth/sign-out", () => ({
+  signOutEverywhere: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/auth-guard", () => ({
-  requireOperatorAwaitingTwoFactor: jest.fn().mockResolvedValue({
+vi.mock("../../lib/auth-guard", () => ({
+  requireOperatorAwaitingTwoFactor: vi.fn().mockResolvedValue({
     id: "op-1",
     role: "STAFF",
   }),
 }));
 
-jest.mock("../../components/ui/use-toast", () => ({
-  toast: jest.fn(),
+vi.mock("../../components/ui/use-toast", () => ({
+  toast: vi.fn(),
 }));
 
 import { signOutEverywhere } from "@/lib/auth/sign-out";
@@ -138,12 +147,12 @@ describe("seed-two-factor deterministic derivation & XChaCha20 round-trip", () =
     const code = computeSeedOperatorTotp(email, fixedNow);
     expect(code).toMatch(/^\d{6}$/);
 
-    jest.useFakeTimers().setSystemTime(fixedNow);
+    vi.useFakeTimers().setSystemTime(fixedNow);
     try {
       const otp = createOTP(decryptedSecret, { period: 30, digits: 6 });
       await expect(otp.verify(code)).resolves.toBe(true);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -192,7 +201,7 @@ describe("seed-two-factor deterministic derivation & XChaCha20 round-trip", () =
 
 describe("ReactQueryProvider central HTTP 428 precondition handler", () => {
   it("redirects browser queries and mutations throwing status 428 to /auth/two-factor/setup", async () => {
-    const assignMock = jest.fn();
+    const assignMock = vi.fn();
 
     const err428 = Object.assign(
       new Error(
@@ -214,7 +223,7 @@ describe("ReactQueryProvider central HTTP 428 precondition handler", () => {
     expect(typeof client.getQueryCache().config.onError).toBe("function");
     expect(typeof client.getMutationCache().config.onError).toBe("function");
     // Passing a second TanStack metadata argument (even a function) must NOT hijack navigate:
-    const fakeQueryMeta = jest.fn();
+    const fakeQueryMeta = vi.fn();
     client.getQueryCache().config.onError!(err428, fakeQueryMeta as never);
     expect(fakeQueryMeta).not.toHaveBeenCalled();
   });
@@ -243,7 +252,7 @@ describe("TwoFactorSettings backup code gate & TwoFactorSetupPage escape hatch",
     });
     mockVerifyTotp.mockResolvedValue({ data: { status: true }, error: null });
     Object.assign(navigator, {
-      clipboard: { writeText: jest.fn().mockResolvedValue(undefined) },
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
     });
   });
 
@@ -335,7 +344,7 @@ describe("TwoFactorSettings backup code gate & TwoFactorSetupPage escape hatch",
 
     Object.assign(navigator, {
       clipboard: {
-        writeText: jest.fn().mockRejectedValue(new Error("Clipboard denied")),
+        writeText: vi.fn().mockRejectedValue(new Error("Clipboard denied")),
       },
     });
     await act(async () => {

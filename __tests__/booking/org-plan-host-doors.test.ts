@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the expert named on an organisation's webinar or class plan hosts
@@ -7,23 +7,28 @@
 // organisation and an independent expert on their own plan still host, and
 // anyone still quotes leaving their own seat.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type PlanOwner = { expertProfileId: string; organizationId: string | null };
-const ORG_PLAN: PlanOwner = {
+const ORG_PLAN: PlanOwner = vi.hoisted(() => ({
   expertProfileId: "cp-host",
   organizationId: "org-x",
-};
+}));
 const OWN_PLAN: PlanOwner = {
   expertProfileId: "cp-host",
   organizationId: null,
 };
 
-let plan: PlanOwner = ORG_PLAN;
-let caller: Record<string, unknown> = {};
-const activeExpertCount = jest.fn();
-const membershipOf = jest.fn();
-const hosted = jest.fn(async (..._args: unknown[]) => ({ done: true }));
+let plan: PlanOwner = vi.hoisted(() => ORG_PLAN);
+let caller: Record<string, unknown> = vi.hoisted(() => ({}));
+const activeExpertCount = vi.hoisted(() => vi.fn());
+const membershipOf = vi.hoisted(() => vi.fn());
+const hosted = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { done: true };
+  }),
+);
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: {
@@ -41,41 +46,68 @@ jest.mock("../../lib/prisma", () => ({
     },
     webinar: { findUnique: async () => ({ webinarPlan: plan }) },
     class: { findUnique: async () => ({ classPlan: plan }) },
+    mentorship: { findUnique: async () => ({ mentorshipPlan: plan }) },
     orgMembership: {
       count: (...a: unknown[]) => activeExpertCount(...a),
       findUnique: (...a: unknown[]) => membershipOf(...a),
     },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../lib/auth-helpers"),
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/auth-helpers")>(
+    "../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: caller } }),
 }));
-jest.mock(
+vi.mock(
   "../../lib/rate-limit",
-  () => jest.requireActual("../fixtures/auth-mocks").rateLimitModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).rateLimitModule,
 );
-jest.mock("../../lib/time/viewer-zone-server", () => ({
+vi.mock("../../lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => "UTC",
 }));
-jest.mock("../../lib/booking/event-retime", () => ({
+vi.mock("../../lib/booking/event-retime", () => ({
   retimeWebinar: (...a: unknown[]) => hosted(...a),
 }));
-jest.mock("../../lib/booking/cancellation-scope", () => ({
+vi.mock("../../lib/booking/cancellation-scope", () => ({
   readCancelWindowState: async () => "BEFORE",
 }));
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
   quoteWholeEventRefunds: (...a: unknown[]) => hosted(...a),
 }));
-const seatQuote = jest.fn(async (..._args: unknown[]) => ({ seat: true }));
-jest.mock("../../lib/booking/seat-leave", () => ({
+const seatQuote = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { seat: true };
+  }),
+);
+vi.mock("../../lib/booking/seat-leave", () => ({
   quoteSeatLeave: (...a: unknown[]) => seatQuote(...a),
 }));
-jest.mock("../../lib/booking/class-retime", () => ({
+vi.mock("../../lib/booking/class-session-move", () => ({
+  moveClassSessions: (...a: unknown[]) => hosted(...a),
+}));
+vi.mock("../../lib/booking/extra-session-doors", () => ({
+  addExtraSession: (...a: unknown[]) => hosted(...a),
+  cancelExtraSession: (...a: unknown[]) => hosted(...a),
+}));
+let extraKind: "class" | "mentorship" = "class";
+vi.mock("../../lib/booking/extra-session-parent", () => ({
+  readExtraParent: async (appointmentId: string) => ({
+    kind: extraKind,
+    appointmentId,
+    eventId: "event-1",
+  }),
+}));
+vi.mock("../../lib/booking/class-retime", () => ({
   retimeClassSeries: (...a: unknown[]) => hosted(...a),
 }));
-jest.mock("../../lib/booking/class-sessions", () => ({
+vi.mock("../../lib/booking/class-sessions", () => ({
   readHostedClass: async () => ({
     found: true,
     appointment: { id: "apt-1" },
@@ -87,6 +119,9 @@ jest.mock("../../lib/booking/class-sessions", () => ({
 
 import { NextRequest } from "next/server";
 import { POST as retimeWebinar } from "@/app/api/appointments/[appointmentId]/retime/route";
+import { POST as moveSessions } from "@/app/api/appointments/[appointmentId]/move-sessions/route";
+import { POST as addExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/route";
+import { POST as cancelExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/[extraId]/cancel/route";
 import { POST as retimeSeries } from "@/app/api/appointments/[appointmentId]/retime-series/route";
 import { POST as cancelSession } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/cancel/route";
 import { POST as makeUp } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/make-up/route";
@@ -94,7 +129,11 @@ import { GET as cancelPreview } from "@/app/api/appointments/[appointmentId]/can
 
 const START = "2027-01-12T10:00:00.000Z";
 const context = {
-  params: Promise.resolve({ appointmentId: "apt-1", occurrenceId: "occ-1" }),
+  params: Promise.resolve({
+    appointmentId: "apt-1",
+    occurrenceId: "occ-1",
+    extraId: "0199d3a4-5b6c-7d8e-9f10-a1b2c3d4e5f6",
+  }),
 };
 const post = (body: unknown) =>
   new NextRequest("http://localhost/api/appointments/apt-1", {
@@ -112,6 +151,40 @@ const DOORS = [
   {
     door: "class series re-time",
     call: () => retimeSeries(post({ starts: [START] }), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class session move",
+    call: () =>
+      moveSessions(
+        post({
+          moves: [
+            {
+              occurrenceId: "0199d3a4-5b6c-7d8e-9f10-a1b2c3d4e5f6",
+              startsAt: START,
+            },
+          ],
+        }),
+        context,
+      ),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class extra session",
+    call: () => addExtra(post({ startsAt: START, minutes: 60 }), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class extra session cancel",
+    call: () => cancelExtra(post({}), context),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "mentorship extra session",
+    call: () => {
+      extraKind = "mentorship";
+      return addExtra(post({ startsAt: START, minutes: 60 }), context);
+    },
     refusal: { status: 403, code: undefined },
   },
   {
@@ -141,6 +214,7 @@ const NAMED_EXPERT = {
 
 beforeEach(() => {
   plan = ORG_PLAN;
+  extraKind = "class";
   caller = NAMED_EXPERT;
   activeExpertCount.mockResolvedValue(0);
   membershipOf.mockResolvedValue(null);

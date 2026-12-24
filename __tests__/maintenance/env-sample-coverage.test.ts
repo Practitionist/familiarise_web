@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * depends on a key nobody wrote down.
  */
 
+import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -65,6 +66,7 @@ const PLATFORM_KEYS = [
   "AWS_REGION",
   "AWS_LAMBDA_FUNCTION_MEMORY_SIZE",
   "GITHUB_ACTIONS",
+  "GITHUB_BASE_REF",
   "GITHUB_OUTPUT",
   "GITHUB_REPOSITORY",
   "VERCEL",

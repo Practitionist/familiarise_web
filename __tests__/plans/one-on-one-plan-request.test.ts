@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,18 +9,19 @@
  * any plan is written.
  */
 
-const mockGetSession = jest.fn();
-const mockFindProfile = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockFindProfile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: { findFirst: (...a: unknown[]) => mockFindProfile(...a) },
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import {
@@ -29,7 +30,7 @@ import {
   readOneOnOnePlanList,
 } from "@/lib/api/plans/one-on-one-plan-request";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("readOneOnOnePlanList", () => {
   const read = (query: string) =>
@@ -56,30 +57,30 @@ describe("readOneOnOnePlanList", () => {
     expertProfile: { verificationStatus: "VERIFIED", deletedAt: null },
   };
 
-  it("filters as the public marketplace without a consultantId, and never reads the session", async () => {
+  it("filters as the public marketplace without an expertId, and never reads the session", async () => {
     const out = await read("");
     expect(out.where).toEqual(DISCOVERABLE);
     expect(mockGetSession).not.toHaveBeenCalled();
   });
 
-  it("filters for the owner's planner when the viewer owns the consultantId: drafts and archived rows stay in", async () => {
+  it("filters for the owner's planner when the viewer owns the expertId: drafts and archived rows stay in", async () => {
     mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-1" } });
-    const out = await read("consultantId=cp-1");
+    const out = await read("expertId=cp-1");
     expect(out.where).toEqual({
       expertProfileId: "cp-1",
       visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] },
     });
   });
 
-  it("gives a viewer who does not own the consultantId the discovery filter of that consultant", async () => {
+  it("gives a viewer who does not own the expertId the discovery filter of that expert", async () => {
     mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-2" } });
-    const out = await read("consultantId=cp-1");
+    const out = await read("expertId=cp-1");
     expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
   });
 
   it("degrades to the public list when the session read fails", async () => {
     mockGetSession.mockRejectedValue(new Error("session store down"));
-    const out = await read("consultantId=cp-1");
+    const out = await read("expertId=cp-1");
     expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
   });
 });
@@ -88,7 +89,7 @@ describe("oneOnOnePlanListResponse", () => {
   it("answers the page with its totals and the marketplace cache headers", async () => {
     const res = oneOnOnePlanListResponse(
       [{ id: "p1" }],
-      { consultantId: null, page: 2, limit: 10 },
+      { expertId: null, page: 2, limit: 10 },
       25,
     );
 
@@ -132,7 +133,7 @@ describe("openOneOnOnePlanCreate", () => {
     expect(malformed.json.code).toBe("MALFORMED_JSON");
     expect(missing).toEqual({
       status: 400,
-      json: { error: "Consultant profile ID is required" },
+      json: { error: "Expert profile ID is required" },
     });
     expect(mockFindProfile).not.toHaveBeenCalled();
   });

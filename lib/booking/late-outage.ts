@@ -21,12 +21,17 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { refundPaidForPaise } from "./class-series";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { sessionShareOf } from "./entitlement";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
-import { PLAN_REFUND_SELECT, planAdvancesPaise } from "./plan-advances";
+import {
+  goodwillRoomPaise,
+  PLAN_REFUND_SELECT,
+  planAdvancesPaise,
+} from "./plan-advances";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { takenOffByName } from "./plan-refund";
-import { LIVE_SUBSCRIPTION_STATUSES } from "./transitions";
+import { LIVE_MENTORSHIP_STATUSES } from "./transitions";
 
 export const PLAN_CANCEL_QUOTE_PREFIX = "plan-cancel-quote:";
 
@@ -44,13 +49,13 @@ const planCancelQuoteSchema = z.object({
       tiers: z.array(
         z.object({ hoursBefore: z.number(), refundPct: z.number() }),
       ),
-      consultantInitiatedPct: z.number(),
+      expertInitiatedPct: z.number(),
     }),
     hoursUntilNextSession: z.number().nullable(),
     slotsTotal: count,
     sessionsRemaining: count,
-    isSubscription: z.literal(true),
-    isConsultantInitiated: z.literal(false),
+    isMentorship: z.literal(true),
+    isExpertInitiated: z.literal(false),
     isFreeCreditFunded: z.boolean(),
     grossPaise: paise,
     refundablePaise: paise,
@@ -128,7 +133,7 @@ export async function readPlanClose(
   plan: { mentorshipId: string; status: AppointmentStatus },
   appointmentId: string,
 ): Promise<PlanClose | null> {
-  if (LIVE_SUBSCRIPTION_STATUSES.includes(plan.status)) return null;
+  if (LIVE_MENTORSHIP_STATUSES.includes(plan.status)) return null;
   const cancel =
     plan.status === "CANCELLED"
       ? await readPlanCancelQuote(tx, appointmentId)
@@ -178,7 +183,7 @@ export type LateOutageShortfall =
 /**
  * What `occ`, just found lost to a platform problem, is still owed by one payment of its closed plan: what the plan
  * owes for every such session, less all it gave back towards them, and never more than this session adds. The
- * caller holds the booking's lock and the plan's payments (`lockPlanPayments`).
+ * caller holds the booking's lock and the plan's payments (`lockBookingPayments`).
  */
 export async function lateOutageShortfall(
   tx: Tx,
@@ -196,6 +201,7 @@ export async function lateOutageShortfall(
       paymentIntent: true,
       refundOwedKey: true,
       refundOwedPaise: true,
+      goodwillCoveredPaise: true,
       refunds: { select: PLAN_REFUND_SELECT },
       disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
@@ -285,6 +291,7 @@ export async function lateOutageShortfall(
   const left =
     owing([...others, occ]) -
     byCancel -
+    (close.cancel ? Number(payment.goodwillCoveredPaise) : 0) -
     // The learner's cancel had netted every advance; its quote is asked again before them, so they all come off here.
     planAdvancesPaise(payment.refunds, payment.id, {
       after: close.cancel ? undefined : close.at,
@@ -292,11 +299,17 @@ export async function lateOutageShortfall(
     }) -
     paidForThis -
     paidForOthers;
-  const amountPaise = Math.min(
-    adds - paidForThis,
-    left,
-    owedBalancePaise(Number(payment.amountPaise), payment),
-  );
+  const balance = owedBalancePaise(Number(payment.amountPaise), payment);
+  const duePaise = Math.min(adds - paidForThis, left);
+  const amountPaise = Math.min(duePaise, balance);
+  await coverWithGoodwill(tx, {
+    paymentId: payment.id,
+    owedPaise: duePaise,
+    sendsPaise: amountPaise,
+    goodwillPaise: goodwillRoomPaise(payment),
+    key: `outage:${occ.id}`,
+    reason: "a session of a closed plan lost to a platform problem",
+  });
   return amountPaise > 0
     ? {
         kind: "owed",

@@ -1,36 +1,57 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // #1569 A-10 — ops may un-void a session only while nothing was paid for it.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/booking/class-sessions", () => ({
-  onClassSessionVoided: jest.fn(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/booking/class-sessions", () => ({
+  onClassSessionVoided: vi.fn(),
   // No make-up was offered for these sessions.
-  cancelUnstartedMakeUp: jest.fn(async () => ({ cancelled: false, bells: [] })),
+  cancelUnstartedMakeUp: vi.fn(async function () {
+    return { cancelled: false, bells: [] };
+  }),
 }));
-const stageNotices = jest.fn(async (..._a: unknown[]) => ({
-  bells: [],
-  emails: [],
-}));
-jest.mock("../../lib/booking/outcome-notices", () => ({
-  prepareReviewedOutcomeNotices: jest.fn(),
+const stageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+vi.mock("../../lib/booking/outcome-notices", () => ({
+  prepareReviewedOutcomeNotices: vi.fn(),
   stageOutcomeNotices: (...a: unknown[]) => stageNotices(...a),
 }));
 
 // An operator's expert absent on a live paid consultation runs the no-show claim.
-const claimNoShow = jest.fn(async (..._a: unknown[]) => ({ held: null }));
-const settleClaim = jest.fn(async (..._a: unknown[]) => ({ refunded: true }));
-jest.mock("../../lib/booking/consultant-no-show", () => ({
-  ...jest.requireActual("../../lib/booking/consultant-no-show"),
-  readOperatorNoShowClaim: jest.fn(async () => ({
-    claim: { consultationId: "cons-1" },
-  })),
+const claimNoShow = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return { held: null };
+  }),
+);
+const settleClaim = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return { refunded: true };
+  }),
+);
+vi.mock("../../lib/booking/expert-no-show", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/expert-no-show")>(
+    "../../lib/booking/expert-no-show",
+  )),
+  readOperatorNoShowClaim: vi.fn(async function () {
+    return {
+      claim: { consultationId: "cons-1" },
+    };
+  }),
   claimNoShowTx: (...a: unknown[]) => claimNoShow(...a),
   settleClaimedNoShow: (...a: unknown[]) => settleClaim(...a),
 }));
-const flushNotices = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+const flushNotices = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...a: unknown[]) => flushNotices(...a),
 }));
 
@@ -63,11 +84,13 @@ const voidedTx = (refund: typeof SESSION_REFUND | null) =>
       }),
       findFirst: async () => null,
     },
+    // The booking's payment lock.
+    $queryRaw: async () => [],
     refund: { findMany: async () => (refund ? [refund] : []) },
     payment: { findMany: async () => [] },
   }) as unknown as Tx;
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("refuses to overturn a void once an occ: refund exists (409)", async () => {
   const tx = voidedTx(SESSION_REFUND);
@@ -134,7 +157,9 @@ it.each([
 
 it("refuses the overturn when the verdict under the lock is not the one the door read, writing and staging nothing", async () => {
   // The door read HELD and rendered no notice; another operator made it learner absent since.
-  const updateMany = jest.fn(async () => ({ count: 1 }));
+  const updateMany = vi.fn(async function () {
+    return { count: 1 };
+  });
   const tx = completedTx("LEARNER_ABSENT");
   Object.assign(tx.appointmentOccurrence, { updateMany });
 

@@ -3,15 +3,16 @@
  * switch, plain-words live status, and activation reaching the selection.
  */
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-jest.mock("../../hooks/scheduling/useCalendarData", () => ({
+vi.mock("../../hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => calendarData,
 }));
 
-jest.mock("../../hooks/scheduling/useScheduling", () => ({
+vi.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
   useEventSlotAllocation: () => allocation,
 }));
@@ -47,12 +48,12 @@ function weekCells(): Map<number, ServerCell> {
 
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
-const toggleSlotMock = jest.fn();
+const toggleSlotMock = vi.fn();
 
 beforeEach(() => {
   toggleSlotMock.mockReset();
   calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "expert-1", name: "Ada" },
     serverCells: weekCells(),
     cellsWindow: null,
     availableSlots: [],
@@ -60,16 +61,16 @@ beforeEach(() => {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
     error: null,
     eventSlotsFailed: false,
     availabilityFreshness: { freshness: "unknown", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchEventSlots: jest.fn(),
-    refetchAvailability: jest.fn(),
+    refetch: vi.fn(),
+    refetchEventSlots: vi.fn(),
+    refetchAvailability: vi.fn(),
   };
   allocation = {
     selectedSlots: [],
@@ -79,12 +80,12 @@ beforeEach(() => {
     validationErrors: [],
     requiredSlots: 2,
     toggleSlot: toggleSlotMock,
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
-    manualAllocate: jest.fn(),
-    autoAllocate: jest.fn(),
+    clearSlots: vi.fn(),
+    removeSlots: vi.fn(),
+    manualAllocate: vi.fn(),
+    autoAllocate: vi.fn(),
     partialOffer: null,
-    dismissPartialOffer: jest.fn(),
+    dismissPartialOffer: vi.fn(),
     slotLimits: { slotsPerSession: 2, maxSlots: 10, totalSessions: 5 },
   };
 });
@@ -155,7 +156,7 @@ describe("UnifiedCalendar allocate grid", () => {
   function renderGrid() {
     return render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="expert-1"
         eventType="consultation"
         eventId="consultation-1"
         mode="allocate"
@@ -191,7 +192,7 @@ describe("UnifiedCalendar allocate grid", () => {
     // No test machine runs in Chatham, so the device zone always differs.
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="expert-1"
         eventType="consultation"
         mode="allocate"
         durationInHours={1}

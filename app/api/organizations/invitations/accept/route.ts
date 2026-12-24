@@ -24,7 +24,7 @@ import { transitionMembership } from "@/lib/enterprise/transitions";
 import {
   applyMembershipPersonaEffects,
   type PersonaEffectResult,
-  recomputeConsultantIsIndependent,
+  recomputeExpertIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgInviteAccepted } from "@/lib/novu/org-workflows";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
   ) {
     return NextResponse.json({ error: NOT_ADDRESSED_TO_YOU }, { status: 403 });
   }
-  if (inv.expiresAt.getTime() < Date.now()) {
+  if (inv.expiresAt.getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "Invitation has expired" },
       { status: 410 },
@@ -220,10 +220,14 @@ export async function POST(req: NextRequest) {
           httpStatus: 403,
         });
       }
-      // Atomic claim — only the first concurrent accept wins. Follow-up
-      // retries get count=0 and fall into the 409 branch below.
+      // Atomic claim: the first concurrent accept wins, and a link that ran
+      // out or was replaced since the read above is refused.
       const claim = await tx.invitation.updateMany({
-        where: { id: inv.id, status: "PENDING" },
+        where: {
+          id: inv.id,
+          status: "PENDING",
+          expiresAt: { gt: new Date() },
+        },
         data: { status: "ACCEPTED", userId },
       });
       if (claim.count === 0) {
@@ -314,22 +318,22 @@ export async function POST(req: NextRequest) {
       // #729 §AC4/AC5 + #819 — who-is-acting identity rule. Accepting an
       // invitation is the USER'S OWN consenting action, so the lightweight
       // LearnerProfile may be lazy-created here (a sanctioned creation
-      // point; see lib/profiles/ensure-consultee-profile.ts). EXPERT stays strict: a
-      // consultant identity carries domain/rates/verification/payout
+      // point; see lib/profiles/ensure-learner-profile.ts). EXPERT stays strict: a
+      // expert identity carries domain/rates/verification/payout
       // prerequisites that no invite click can substitute for. SSO JIT keeps
       // its own lazy path; there is no admin direct-add any more (#1846).
       if (persona === "EXPERT") {
-        const existingConsultant = await tx.expertProfile.findUnique({
+        const existingExpert = await tx.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         });
-        if (!existingConsultant) {
+        if (!existingExpert) {
           // Deliberately strict (not a lazy placeholder): an expert identity
           // carries domain/rates/verification/payout prerequisites no invite
-          // click can substitute for. Emits the NOT_A_CONSULTANT code (not
+          // click can substitute for. Emits the NOT_AN_EXPERT code (not
           // free-form copy) so lib/labels/org-errors.ts humanizes it; the
           // invite page links the (already onboarded) user to add mode.
-          throw Object.assign(new Error("NOT_A_CONSULTANT"), {
+          throw Object.assign(new Error("NOT_AN_EXPERT"), {
             httpStatus: 400,
           });
         }
@@ -486,7 +490,7 @@ export async function POST(req: NextRequest) {
       where: { id: orgMembershipId },
     });
     if (rejoined.persona === "EXPERT" && rejoined.expertProfileId) {
-      await recomputeConsultantIsIndependent(tx, rejoined.expertProfileId);
+      await recomputeExpertIsIndependent(tx, rejoined.expertProfileId);
     }
     return rejoined;
   }

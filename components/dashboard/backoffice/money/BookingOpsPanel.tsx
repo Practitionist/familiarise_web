@@ -11,6 +11,7 @@ import {
   SESSION_OUTCOME_LABEL,
   slotStatusBadge,
 } from "@/lib/labels/session-labels";
+import { RESCHEDULE_LEAD_TIME_MS } from "@/lib/booking/lead-time";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { operatorEndKind } from "@/lib/time/operator-zone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -38,10 +39,21 @@ const REMOVAL_WORDS = {
 const RESCHEDULE_COPY =
   "This only releases the time: the expert places the new time, and both parties are notified. The original time is not put back on its own, so follow up until a new one is placed. Nothing is refunded now, and a session within 24 hours cannot be moved.";
 
+/** Why a kind has no release here, and who moves it instead. */
+const NO_RELEASE: Partial<Record<BookingOpsView["type"], string>> = {
+  TRIAL:
+    "This trial can't be released from here: only its expert or learner can move it.",
+  CLASS:
+    "This class can't be released from here: its host moves it, and everyone is told.",
+  WEBINAR:
+    "This webinar can't be released from here: its host moves it, and everyone is told.",
+  EXTRA_SESSION: "This extra session can't be released from here.",
+};
+
 /**
  * A booking's actions, by type. Every booking lists its sessions with their
- * outcome and its one payment block, and can be released for rescheduling or
- * cancelled whole; admin alone gets the refund link and a mentorship's
+ * outcome and its one payment block, and can be cancelled whole; a consultation
+ * or a mentorship's session can be released for rescheduling. Admin alone gets the refund link and a mentorship's
  * expire-and-refund action. A class's series actions are on the series page.
  */
 export function BookingOpsPanel({
@@ -86,11 +98,17 @@ export function BookingOpsPanel({
   const isLive = (s: Session) =>
     RESCHEDULABLE.has(s.completionStatus) &&
     new Date(s.startsAt).getTime() > now;
-  const perSession = v.type === "MENTORSHIP" || v.type === "CLASS";
+  // The server releases a consultation whole and a mentorship by the session;
+  // a plan's sessions span weeks, and a week is all one release may take.
+  const perSession = v.type === "MENTORSHIP";
+  const whole = v.type === "CONSULTATION";
+  const tooSoon = (s: Session) =>
+    new Date(s.startsAt).getTime() <= now + RESCHEDULE_LEAD_TIME_MS;
   const mentorshipId = v.type === "MENTORSHIP" ? v.mentorshipId : null;
   // A booking with no session yet may still be awaiting its times.
   const canCancel =
     can("appointments.cancelForPlatform") &&
+    v.cancellable &&
     (v.sessions.length === 0 || v.sessions.some(isLive));
 
   return (
@@ -134,6 +152,7 @@ export function BookingOpsPanel({
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={tooSoon(s)}
                   onClick={() =>
                     setDoor({
                       url: rescheduleUrl,
@@ -148,14 +167,26 @@ export function BookingOpsPanel({
                   Release for rescheduling
                 </Button>
               )}
+              {canReschedule &&
+                (perSession || whole) &&
+                isLive(s) &&
+                tooSoon(s) && (
+                  <span className="text-xs text-muted-foreground">
+                    Starts in less than 24 hours.
+                  </span>
+                )}
             </li>
           ))}
         </ul>
+        {canReschedule && !perSession && !whole && v.sessions.some(isLive) && (
+          <p className="text-xs text-muted-foreground">{NO_RELEASE[v.type]}</p>
+        )}
         <div className="flex flex-wrap gap-2">
-          {canReschedule && v.sessions.some(isLive) && (
+          {canReschedule && whole && v.sessions.some(isLive) && (
             <Button
               size="sm"
               variant="outline"
+              disabled={v.sessions.filter(isLive).some(tooSoon)}
               onClick={() =>
                 setDoor({
                   url: rescheduleUrl,

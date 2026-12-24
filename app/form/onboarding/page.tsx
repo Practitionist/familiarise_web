@@ -1,5 +1,5 @@
 import { getSession } from "@/lib/auth-server";
-import { canAddConsultantIdentity } from "@/utils/onboarding-shared";
+import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import { OnboardingWizard } from "./OnboardingWizard";
 
 /**
@@ -15,7 +15,7 @@ export default async function OnboardingPage({
   const addIdentity =
     params.add === "EXPERT" &&
     !!session?.user &&
-    canAddConsultantIdentity(session.user);
+    canAddExpertIdentity(session.user);
   return (
     <OnboardingWizard
       addIdentity={addIdentity}

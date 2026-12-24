@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,35 +8,38 @@
  * junk id or a missing section answers 404.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-const mockViewer: { role: "ADMIN" | "STAFF" } = { role: "ADMIN" };
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockViewer: { role: "ADMIN" | "STAFF" } = vi.hoisted(() => ({
+  role: "ADMIN",
+}));
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async (surface: BackofficeSurface) => {
     mockGate(surface);
-    return jest
-      .requireActual<typeof import("../../lib/auth/backoffice-permissions")>(
-        "../../lib/auth/backoffice-permissions",
-      )
-      .hasBackofficePermission(mockViewer.role, surface)
+    return (
+      await vi.importActual<
+        typeof import("../../lib/auth/backoffice-permissions")
+      >("../../lib/auth/backoffice-permissions")
+    ).hasBackofficePermission(mockViewer.role, surface)
       ? { session: { user: { id: "op-1", role: mockViewer.role } } }
       : {
-          error: jest
-            .requireActual<typeof import("next/server")>("next/server")
-            .NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
+          error: (
+            await vi.importActual<typeof import("next/server")>("next/server")
+          ).NextResponse.json({ code: "FORBIDDEN" }, { status: 403 }),
         };
   },
 }));
 
-const mockRead = jest.fn();
-jest.mock("../../lib/backoffice/user-360", () => ({
+const mockRead = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/backoffice/user-360", () => ({
   readUser360Section: (...args: unknown[]) => mockRead(...args),
 }));
 
@@ -56,7 +59,7 @@ const call = (section: string, userId = USER_ID) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockViewer.role = "ADMIN";
   mockRead.mockResolvedValue({ rows: [] });
 });

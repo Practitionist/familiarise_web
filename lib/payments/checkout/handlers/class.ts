@@ -13,7 +13,10 @@ import {
   classSessionsSold,
   sameSessionNumbers,
 } from "@/lib/booking/class-enrolment";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  assertEventPublished,
+  BookingRuleError,
+} from "@/lib/booking/booking-rule-error";
 import {
   assertClassEnrolmentOpen,
   alreadyHeldSeatError,
@@ -74,9 +77,10 @@ export async function handleClassCheckout(
   if (!classInstance) {
     throw new Error("Class not found");
   }
+  assertEventPublished(classInstance.status, "This class");
 
   const plan = classInstance.classPlan;
-  const consultantUserId = plan.expertProfile?.userId;
+  const expertUserId = plan.expertProfile?.userId;
   // #1554 — one wrapper per class; its live occurrences are the sessions.
   const wrapper = classInstance.appointment;
   const sessions = wrapper?.occurrences ?? [];
@@ -84,7 +88,7 @@ export async function handleClassCheckout(
   const capacity = getClassCapacity({
     classInstance,
     plan,
-    excludeUserIds: consultantUserId ? [consultantUserId] : [],
+    excludeUserIds: expertUserId ? [expertUserId] : [],
   });
 
   if (capacity.isFull) {
@@ -158,7 +162,7 @@ export async function handleClassCheckout(
   // A make-up keeps its session's number, so it changes nothing here.
   assertSessionsShownOnSale(data.classSessionsShown, sessionsSold);
 
-  // Class participants attend every session on the consultant's occurrences;
+  // Class participants attend every session on the expert's occurrences;
   // the seat is one participant row on the wrapper (#1554), never new rows.
   // #1852 — the seat carries its own payer org (see handleWebinarCheckout).
   await recordParticipants(tx, wrapper.id, [{ userId, role: "LEARNER" }], {

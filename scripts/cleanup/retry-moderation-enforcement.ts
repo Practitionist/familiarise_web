@@ -64,6 +64,7 @@ import {
   startDeadlineShare,
   SWEEP_START_DEADLINE_MS,
 } from "@/lib/cron/run-deadline";
+import { createRunReport } from "@/lib/email/send-report";
 import { reportSentryError } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import {
@@ -522,6 +523,8 @@ type RecordedAttempt = {
   attempts: number;
   gaveUp: boolean;
   recovered: "erasureRevocationsRecovered" | "accessRevocationsRecovered";
+  /** The failed attempt that is reported; attempts only grow, so a row is reported once. */
+  reportAt: number;
 };
 
 /** Counts a recorded attempt into the run's result and its give-up reports. */
@@ -548,10 +551,10 @@ function countRecordedAttempt(
     );
   } else {
     result.stillFailing++;
-    if (attempts === MAX_ATTEMPTS) {
+    if (attempts === attempt.reportAt) {
       runFailures.add(
         "revocation-past-cap",
-        new Error(`${errorLabel} retry past its attempt cap; retrying daily`),
+        new Error(`${errorLabel} is still owed after ${attempts} attempts`),
         { rowId, attempts, lastError: error },
         { level: "error" },
       );
@@ -582,6 +585,11 @@ function revocationWrite(
     lastError: error,
     nextRetryAt: gaveUp ? null : retryAt,
   };
+}
+
+function revocationLabel(kind: StreamRevocationKind): string {
+  if (kind === "ERASURE_REVOKE") return "erasure-revoke";
+  return kind === "RECORDING_STOP" ? "recording-stop" : "access-revoke";
 }
 
 async function recordRevocationOutcome(params: {
@@ -627,13 +635,15 @@ async function recordRevocationOutcome(params: {
     {
       rowId: row.id,
       erasureRequestId: row.erasureRequestId,
-      errorLabel: isErasure ? "erasure-revoke" : "access-revoke",
+      errorLabel: revocationLabel(row.kind),
       error,
       attempts: data.attempts,
       gaveUp: data.status === "DEAD_LETTER",
       recovered: isErasure
         ? "erasureRevocationsRecovered"
         : "accessRevocationsRecovered",
+      // Its own request already tried, and someone may be heard in it: staff hear at the first miss.
+      reportAt: row.kind === "RECORDING_STOP" ? 1 : MAX_ATTEMPTS,
     },
     result,
     settledRequestIds,
@@ -650,7 +660,9 @@ function canStartRevocationRow(
     kind === "SEAT_ACCESS_REVOKE" ||
     kind === "REFUND_ACCESS_REVOKE" ||
     kind === "CONDUCT_CALL_BLOCK" ||
-    kind === "COLLAB_REVOKE";
+    kind === "COLLAB_REVOKE" ||
+    kind === "RECORDING_STOP" ||
+    kind === "RECORDING_START_CHECK";
   return !isSeatKind || remainingMs >= MIN_SEAT_REVOCATION_SLICE_MS;
 }
 
@@ -880,6 +892,7 @@ async function drainVendorErasureRetries(
         attempts: recorded.attempts,
         gaveUp: recorded.status === "DEAD_LETTER",
         recovered: "erasureRevocationsRecovered",
+        reportAt: MAX_ATTEMPTS,
       },
       result,
       settledRequestIds,
@@ -900,12 +913,24 @@ async function finalizeCompletedErasureRequests(
     orderBy: { requestedAt: "asc" },
     take: limit,
   });
-  for (const erasureRequestId of new Set([
-    ...settledRequestIds,
-    ...left.map(({ id }) => id),
-  ])) {
-    // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
-    await completeErasureRequestIfSettled(prisma, erasureRequestId, now);
+  // The completion notices' send failures reach Sentry once for the sweep, also when it stops early.
+  const report = createRunReport();
+  try {
+    for (const erasureRequestId of new Set([
+      ...settledRequestIds,
+      ...left.map(({ id }) => id),
+    ])) {
+      // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
+      await completeErasureRequestIfSettled(
+        prisma,
+        erasureRequestId,
+        now,
+        undefined,
+        report,
+      );
+    }
+  } finally {
+    report.flush();
   }
 }
 
@@ -1058,9 +1083,9 @@ async function retryUnpaidSalesEnding(
   result: ModerationRetryResult,
 ): Promise<void> {
   const attempts = summary.unpaidSalesAttempts ?? 1;
-  const consultantProfileId = summary.unverifiedConsultantProfileId;
+  const expertProfileId = summary.unverifiedExpertProfileId;
   if (
-    !consultantProfileId ||
+    !expertProfileId ||
     attempts >= budget.maxAttempts ||
     row.createdAt < budget.giveUpOlderThan
   ) {
@@ -1084,7 +1109,7 @@ async function retryUnpaidSalesEnding(
   let profile;
   try {
     profile = await prisma.expertProfile.findUnique({
-      where: { id: consultantProfileId },
+      where: { id: expertProfileId },
       select: publicProfileFacts,
     });
   } catch (error) {
@@ -1112,7 +1137,7 @@ async function retryUnpaidSalesEnding(
       await import("@/lib/booking/unverified-expert-notices");
     // The learner notices are staged in their outboxes; the drain delivers them.
     const outcome = await endUnverifiedExpertSales({
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       actorUserId: row.takenById ?? row.report.targetUserId,
       outOfTime: budget.outOfTime,
     });

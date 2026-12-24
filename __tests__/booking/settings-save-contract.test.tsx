@@ -5,22 +5,27 @@
  * hours into the form and says so, or says the reload failed, keeps saving
  * blocked and offers it again.
  */
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { TConsultantProfile } from "@/types/consultant";
+import type { TExpertProfile } from "@/types/expert";
 import {
   AVAILABILITY_CHANGED,
-  consultantSettingsSaveSchema,
-} from "@/schemas/consultant-settings";
+  expertSettingsSaveSchema,
+} from "@/schemas/expert-settings";
 
 /** Each toast hands back its own handle, as the real `toast()` does. */
-const mockToast = jest.fn((_toast: Record<string, unknown>) => ({
-  id: "t",
-  dismiss: jest.fn(),
-  update: jest.fn(),
-}));
-jest.mock("@/components/ui/use-toast", () => ({
+const mockToast = vi.hoisted(() =>
+  vi.fn(function (_toast: Record<string, unknown>) {
+    return {
+      id: "t",
+      dismiss: vi.fn(),
+      update: vi.fn(),
+    };
+  }),
+);
+vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -29,14 +34,14 @@ import {
   HOURS_CHANGED_TITLE,
   HOURS_RELOAD_ACTION,
   HOURS_RELOAD_FAILED_MESSAGE,
-  useConsultantSettingsForm,
-} from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
-import { ConsultantSettingsLoader } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/ConsultantSettingsLoader";
+  useExpertSettingsForm,
+} from "../../app/dashboard/expert/[expertId]/(features)/settings/use-expert-settings-form";
+import { ExpertSettingsLoader } from "../../app/dashboard/expert/[expertId]/(features)/settings/ExpertSettingsLoader";
 import {
   jsonResponse as json,
   ownerRead,
   ownerReadCustom,
-} from "../fixtures/consultant-owner-read";
+} from "../fixtures/expert-owner-read";
 
 const LOADED = "a".repeat(64);
 const LATEST = "b".repeat(64);
@@ -77,7 +82,7 @@ beforeEach(() => {
   saveAnswer = { status: 200, body: { data: { id: "cp-1" } } };
   reloadAnswers = [];
   previewSessions = [];
-  globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init) => {
+  globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
     calls.push({
@@ -107,21 +112,21 @@ beforeEach(() => {
 });
 
 function renderForm(
-  options: Parameters<typeof useConsultantSettingsForm>[1],
-  profile: TConsultantProfile = loaded,
+  options: Parameters<typeof useExpertSettingsForm>[1],
+  profile: TExpertProfile = loaded,
 ) {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(() => useConsultantSettingsForm(profile, options), {
+  return renderHook(() => useExpertSettingsForm(profile, options), {
     wrapper,
   });
 }
 
 /** The form's latest render, from `renderHook` or from the page's loader. */
 type FormHandle = {
-  result: { current: ReturnType<typeof useConsultantSettingsForm> };
+  result: { current: ReturnType<typeof useExpertSettingsForm> };
 };
 
 const submit = (form: FormHandle) =>
@@ -139,10 +144,8 @@ it("the Profile page sends the profile and no hours", async () => {
 
   await submit(form);
 
-  expect(puts().map((call) => call.url)).toEqual([
-    "/api/user/consultants/cp-1",
-  ]);
-  const parsed = consultantSettingsSaveSchema.parse(puts()[0].body);
+  expect(puts().map((call) => call.url)).toEqual(["/api/user/experts/cp-1"]);
+  const parsed = expertSettingsSaveSchema.parse(puts()[0].body);
   expect(parsed.availability).toBeUndefined();
 });
 
@@ -155,11 +158,11 @@ it("the Availability page sends its hours with the digest it loaded, to the prev
   await submit(form);
 
   expect(puts().map((call) => call.url)).toEqual([
-    "/api/user/consultants/cp-1?preview=availability",
-    "/api/user/consultants/cp-1",
+    "/api/user/experts/cp-1?preview=availability",
+    "/api/user/experts/cp-1",
   ]);
   for (const call of puts()) {
-    const parsed = consultantSettingsSaveSchema.parse(call.body);
+    const parsed = expertSettingsSaveSchema.parse(call.body);
     expect(parsed.availability?.digest).toBe(LOADED);
     expect(parsed.availability?.scheduleType).toBe("WEEKLY");
     expect(parsed.availability?.weeklyTimezone).toBe("Asia/Kolkata");
@@ -200,7 +203,7 @@ async function nextSaveSends(form: FormHandle) {
   saveAnswer = { status: 200, body: { data: { id: "cp-1" } } };
   previewSessions = [];
   await submit(form);
-  return consultantSettingsSaveSchema.parse(puts().at(-1)?.body).availability;
+  return expertSettingsSaveSchema.parse(puts().at(-1)?.body).availability;
 }
 
 it("a refused save whose reload fails says so, sends nothing, and the retry installs the latest hours and digest", async () => {
@@ -286,8 +289,8 @@ it("a held save refused as changed, whose reload is rejected, keeps the dialog a
 /** The Availability form as the page mounts it: its profile is the loader's query data. */
 function renderUnderLoader(client = new QueryClient()): FormHandle {
   const handle = { result: { current: null } } as unknown as FormHandle;
-  function Probe({ consultant }: Readonly<{ consultant: TConsultantProfile }>) {
-    const form = useConsultantSettingsForm(consultant, {
+  function Probe({ expert }: Readonly<{ expert: TExpertProfile }>) {
+    const form = useExpertSettingsForm(expert, {
       scheduleSwitch: true,
       hours: true,
     });
@@ -298,9 +301,9 @@ function renderUnderLoader(client = new QueryClient()): FormHandle {
   }
   render(
     <QueryClientProvider client={client}>
-      <ConsultantSettingsLoader consultantId="cp-1">
-        {(consultant) => <Probe consultant={consultant} />}
-      </ConsultantSettingsLoader>
+      <ExpertSettingsLoader expertId="cp-1">
+        {(expert) => <Probe expert={expert} />}
+      </ExpertSettingsLoader>
     </QueryClientProvider>,
   );
   return handle;
@@ -309,8 +312,7 @@ function renderUnderLoader(client = new QueryClient()): FormHandle {
 /** Reads of the owner profile, the one resource the loader and the reload share. */
 const ownerReads = () =>
   calls.filter(
-    (call) =>
-      call.method === "GET" && call.url === "/api/user/consultants/cp-1",
+    (call) => call.method === "GET" && call.url === "/api/user/experts/cp-1",
   );
 
 it("a refused save reads the latest hours once, and the page shows what that read decided", async () => {
@@ -356,7 +358,7 @@ const handleOf = (description: string) => {
   const i = mockToast.mock.calls.findIndex(
     ([t]) => t.description === description,
   );
-  return mockToast.mock.results[i]?.value as { dismiss: jest.Mock };
+  return mockToast.mock.results[i]?.value as { dismiss: Mock };
 };
 
 it("the lasting reload-failed toast is dismissed once a retry loads the hours", async () => {
@@ -516,7 +518,7 @@ it("a refetch under an edited form keeps the draft and the digest it was made fr
   // The save carries the draft with the digest of the hours it was made from, and is refused.
   saveAnswer = HOURS_CHANGED_409;
   await submit(form);
-  const refused = consultantSettingsSaveSchema.parse(
+  const refused = expertSettingsSaveSchema.parse(
     puts().at(-1)?.body,
   ).availability;
   expect(refused?.digest).toBe(LOADED);
@@ -600,8 +602,8 @@ it("a save refused over one custom date names its date and time, not its place i
 
   await submit(form);
 
-  const sent = consultantSettingsSaveSchema.parse(puts().at(-1)?.body)
-    .availability?.availabilityWindowsCustom;
+  const sent = expertSettingsSaveSchema.parse(puts().at(-1)?.body).availability
+    ?.availabilityWindowsCustom;
   expect(sent).toHaveLength(1);
   const day = new Date(sent![0].startsAt).toLocaleDateString("en-US", {
     weekday: "long",

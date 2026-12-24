@@ -5,40 +5,41 @@
  * leave the hub with no "Your …" lines.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockExpertDetails = jest.fn();
-jest.mock("../../lib/dashboard-queries", () => ({
-  consultantFetchers: { details: (id: string) => mockExpertDetails(id) },
+const mockExpertDetails = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/dashboard-queries", () => ({
+  expertFetchers: { details: (id: string) => mockExpertDetails(id) },
 }));
-jest.mock("../../components/notifications/NotificationInbox", () => ({
+vi.mock("../../components/notifications/NotificationInbox", () => ({
   NotificationInbox: () => null,
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null, isPending: false }),
 }));
-jest.mock("../../components/appointments/AppointmentCalendar", () => ({
+vi.mock("../../components/appointments/AppointmentCalendar", () => ({
   AppointmentCalendar: () => null,
 }));
-jest.mock("../../components/appointments/AppointmentSheet", () => ({
+vi.mock("../../components/appointments/AppointmentSheet", () => ({
   AppointmentSheet: () => null,
 }));
-jest.mock("../../components/appointments/LazyAppointmentChatSheet", () => ({
+vi.mock("../../components/appointments/LazyAppointmentChatSheet", () => ({
   LazyAppointmentChatSheet: () => null,
 }));
-jest.mock("../../components/appointments/NextUpHero", () => ({
+vi.mock("../../components/appointments/NextUpHero", () => ({
   NextUpHero: () => null,
 }));
 
 import { AppointmentsShell } from "../../components/appointments/AppointmentsShell";
 import { DashboardContextBar } from "../../components/dashboard/DashboardContextBar";
-import { OperatorHomeHeader } from "../../app/dashboard/consultant/[consultantId]/(features)/home/OperatorHomeHeader";
-import { settingsSectionGroups } from "../../app/dashboard/consultant/[consultantId]/(features)/settings/settings";
+import { OperatorHomeHeader } from "../../app/dashboard/expert/[expertId]/(features)/home/OperatorHomeHeader";
+import { settingsSectionGroups } from "../../app/dashboard/expert/[expertId]/(features)/settings/settings";
 import { personalHomeTitle } from "../../lib/dashboard/operator-view";
 import type { AppointmentActionAdapter } from "../../lib/appointments/adapter";
 
@@ -60,7 +61,7 @@ describe("an expert's Home in operator view", () => {
     mockExpertDetails.mockResolvedValue({ user: { name: "Lauren Anderson" } });
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <OperatorHomeHeader consultantId="cp_expert" />
+        <OperatorHomeHeader expertId="cp_expert" />
       </QueryClientProvider>,
     );
     expect(
@@ -110,7 +111,7 @@ describe("an expert's settings hub", () => {
 
 describe("a learner's appointments list in operator view", () => {
   const adapter = {
-    role: "consultee",
+    role: "learner",
     renderDialogs: () => null,
   } as unknown as AppointmentActionAdapter;
   const zone = { zone: "Asia/Kolkata" } as never;

@@ -6,12 +6,12 @@
 
 Editor facts for every case here (verified in code):
 
-- New offerings open at `/dashboard/consultant/[cid]/offerings/{consultation|subscription|webinar|class}/new`. The footer has **Save draft** and **Publish** (Publish reads **Save changes** once published).
+- New offerings open at `/dashboard/expert/[cid]/offerings/{consultation|mentorship|webinar|class}/new`. The footer has **Save draft** and **Publish** (Publish reads **Save changes** once published).
 - Toasts: "Offering published" / "It's now visible to buyers."; "Draft saved" / "Only you can see this until you publish it."; failures "Couldn't publish" / "Couldn't save" with the server's sentence.
 - Required on every type: Title, Description, Topics, Learning outcomes, level/language. Prefix every title with `qa-S-nn`.
 - Consultation: "Price (₹)" ("The lowest price at this length is ₹999." for 60 minutes; it follows the length typed) and "Duration (hours)" (0.5 steps, up to 8).
-- Subscription: "Sessions per week" (1–7), "Session duration (hours)" (30 min–4 h), "Plan length" (presets 4/8/12/26/52 weeks or "Custom number of weeks"), Trial section ("Offer a trial session", "Trial length (minutes)" 15–120 in 15-min steps, "Trial price (₹)" in whole rupees).
-- The subscription publish path runs the feasibility gate (`planPublishFeasibility`, 4 weeks of published hours, 1 session a day, headroom 1.25×). A refusal is 422 `PLAN_NOT_FEASIBLE`; a success returns `feasibilityWarnings` in the JSON. **No editor component reads `feasibilityWarnings`**, so the expert never sees them: check the network panel on every subscription save and report the missing UI.
+- Mentorship: "Sessions per week" (1–7), "Session duration (hours)" (30 min–4 h), "Plan length" (presets 4/8/12/26/52 weeks or "Custom number of weeks"), Trial section ("Offer a trial session", "Trial length (minutes)" 15–120 in 15-min steps, "Trial price (₹)" in whole rupees).
+- The mentorship publish path runs the feasibility gate (`planPublishFeasibility`, 4 weeks of published hours, 1 session a day, headroom 1.25×). A refusal is 422 `PLAN_NOT_FEASIBLE`; a success returns `feasibilityWarnings` in the JSON. **No editor component reads `feasibilityWarnings`**, so the expert never sees them: check the network panel on every mentorship save and report the missing UI.
 
 After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
@@ -21,10 +21,10 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Steps:**
 
-1. As H1 open `/dashboard/consultant/[H1 cid]/offerings/consultation/new`.
+1. As H1 open `/dashboard/expert/[H1 cid]/offerings/consultation/new`.
 2. Title "qa-S-08 Strategy call 60", description, one topic, one learning outcome. Price 500. Duration 1.
 3. Click **Publish**.
-4. Open `/dashboard/consultant/[H1 cid]/sell/sessions` and find the card.
+4. Open `/dashboard/expert/[H1 cid]/sell/sessions` and find the card.
 5. Open `/explore/experts/[H1 cid]` as B1.
 
 **Expect:**
@@ -70,13 +70,13 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 ## S-11 — F-PL1d: H1 weeks plan, 4 weeks × 3/week × 60 min, free 30-min trial
 
-**Why it matters:** the main subscription for 04 and the free-trial plan for 07.
+**Why it matters:** the main mentorship for 04 and the free-trial plan for 07.
 
 **Setup:** read the platform trial floor: `SELECT "minTrialPricePaise" FROM "PlatformPricingConfig" WHERE id = 'singleton';`. If it's above 0, a free trial is refused with 400 "Trial price must be at least ₹X": record it, enter the floor (in rupees) as the trial price in step 3 so the plan still publishes for 04, expect `trialPricePaise` to equal the floor, and tell 07 that only its free-trial cases are BLOCKED (they depend on a 0 floor).
 
 **Steps:**
 
-1. As H1 open `/dashboard/consultant/[H1 cid]/offerings/subscription/new`.
+1. As H1 open `/dashboard/expert/[H1 cid]/offerings/mentorship/new`.
 2. "qa-S-11 Four-week sprint", price 6000, Sessions per week 3, Session duration 1, Plan length preset **4 weeks**. Read the plan-length summary line.
 3. Trial: switch "Offer a trial session" on; length 30; price 0 (or the floor, per Setup).
 4. Open the network panel. Click **Publish**.
@@ -84,7 +84,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 **Expect:**
 
 - UI: the length summary reads "4 weeks · 12 sessions. The price is for the whole plan." (exact wording from `planLengthLabel`; quote it). "Offering published".
-- API: `POST /api/plans/subscriptions` → 201; `feasibilityWarnings` is `[]` (F-AV1 holds 6 sessions a week at 1 a day, which clears 3 × 1.25 = 4).
+- API: `POST /api/plans/mentorships` → 201; `feasibilityWarnings` is `[]` (F-AV1 holds 6 sessions a week at 1 a day, which clears 3 × 1.25 = 4).
 - DB (R-02): `sessionsPerWeek = 3`, `sessionDurationInHours = 1`, `durationInWeeks = 4`, `totalSessions = 12`, `trialEnabled = true`, `trialDurationMinutes = 30`, `trialPriceInPaise = 0`, `status = 'PUBLISHED'`.
 
 **Probe further:** does any copy in the editor still say "Month N" or "monthly"? Is "₹0 trial" friction present ("the plan form adds deliberate friction" per `schemas/plans.ts`)? Quote it.
@@ -95,11 +95,11 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Steps:**
 
-1. As H1 open the subscription editor. Look for a months option in "Plan length". There is none for a new plan (presets are weeks; the months field appears only on plans already sold in months).
+1. As H1 open the mentorship editor. Look for a months option in "Plan length". There is none for a new plan (presets are weeks; the months field appears only on plans already sold in months).
 2. Create the plan through the API from the signed-in page (`evaluate_script`):
 
    ```js
-   await fetch("/api/plans/subscriptions", { method: "POST", headers: { "Content-Type": "application/json" },
+   await fetch("/api/plans/mentorships", { method: "POST", headers: { "Content-Type": "application/json" },
      body: JSON.stringify({ title: "qa-S-12 Two-month track", description: "qa-S-12 months fixture for QA",
        durationInMonths: 2, durationInWeeks: null, pricePaise: 900000, sessionsPerWeek: 2, sessionDurationInHours: 1.5,
        trialEnabled: true, trialDurationMinutes: 30, trialPricePaise: 10000,
@@ -109,7 +109,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
    The API takes paise (`pricePaise: 900000` = ₹9,000). If Zod refuses a field (level vocabulary, outcome shape), fix the field from the error and retry; record what you changed.
 
-3. Open the plan in the editor (`…/offerings/subscription/[id]/edit`).
+3. Open the plan in the editor (`…/offerings/mentorship/[id]/edit`).
 
 **Expect:**
 
@@ -119,13 +119,13 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Probe further:** the trial price field is labelled "Trial price (₹)" but the column is `trialPriceInPaise`. Open the editor and read what it shows for 10000 paise: "100" is right, "10000" is a P1 money display bug. Report as **DOC-DRIFT** that F-PL1's months plan can't be made in the UI.
 
-## S-13 — Feasibility signals while creating a subscription (H2)
+## S-13 — Feasibility signals while creating a mentorship (H2)
 
-**Why it matters:** the decision record promises "feasibility before money": an impossible plan can't be published, a draft saves with warnings. Depth (every reason, edits of published terms) lives in 04-subscriptions; this case proves the gate is wired and checks what the expert actually sees.
+**Why it matters:** the decision record promises "feasibility before money": an impossible plan can't be published, a draft saves with warnings. Depth (every reason, edits of published terms) lives in 04-mentorships; this case proves the gate is wired and checks what the expert actually sees.
 
 **Setup:** F-AV2 (H2: 3 × 180-min evenings, 2 × 120-min mornings).
 
-**Steps (as H2, subscription editor, network panel open):**
+**Steps (as H2, mentorship editor, network panel open):**
 
 1. "qa-S-13a", price 4000, 6 sessions/week, 1 h, 4 weeks. **Publish**.
 2. Same values. **Save draft**.
@@ -150,13 +150,13 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Steps:**
 
-1. As H2 open `/dashboard/consultant/[H2 cid]/offerings/webinar/new`. "qa-S-14a Webinar 90", price 300, Duration 1.5, Max participants 5.
+1. As H2 open `/dashboard/expert/[H2 cid]/offerings/webinar/new`. "qa-S-14a Webinar 90", price 300, Duration 1.5, Max participants 5.
 2. In "Scheduled for" (the day-strip picker) pick D+2 (Wed) 18:00 IST ("Free"). Publish.
 3. Create "qa-S-14b Webinar 60 free": price 0, Duration 1, 5 seats, D+4 (Fri) 18:00 IST. Publish.
 
 **Expect:**
 
-- UI: the Sessions description reads "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
+- UI: the Sessions description reads "Required before publishing. Pick a time below; it must be on the half hour and at least an hour away." Publishing without a time is blocked with "Add a session time before publishing."
 - DB: two webinars; each occurrence on :00/:30 UTC (18:00 IST = 12:30Z) and `endsAt − startsAt` = 90 and 60 min respectively. R-05 for H2: zero rows.
 
 **Probe further:** none here; 05 owns the picker.
@@ -173,7 +173,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 **Expect:**
 
 - Step 1: published; generated occurrences at the start's local time and weekday, spread (2/week, e.g. day 0 and day +3). R-02 class row `sessionsPerWeek = 2`, `sessionDurationInHours = 1`, `totalSessions` recorded. R-05 for H2: zero rows.
-- Step 2: "Draft saved". Publishing it is blocked with "Add a start date before publishing." The Sell → Programs card shows "Schedule now" (06 tests where it leads).
+- Step 2: "Draft saved". The save opens Manage timings with **Do this later**. The Sell → Programs card then shows "Set times" (06 tests where it leads).
 
 **Probe further:** if any generated session lands outside F-AV2 hours, note it (allowed for host-set times, but 06 checks the labels).
 
@@ -218,7 +218,7 @@ After all plan cases, run R-02 for H1 and H2 and paste the rows.
 
 **Cross-check:**
 
-- B3 appointments (`/dashboard/consultee/[B3 uid]/appointments`): Tue D+1 04:30 PST.
+- B3 appointments (`/dashboard/learner/[B3 uid]/appointments`): Tue D+1 04:30 PST.
 - H1 appointments and home: Tue D+1 18:00 IST, client B3.
 - H1's grid (any allocate or reschedule grid, see 02) shows a "Booked" block over 18:00–19:00.
 - Bell for H1 ("new booking") and outbox (R-07) for both parties.

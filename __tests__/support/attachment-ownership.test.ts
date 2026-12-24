@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SupportCaseAttachment } from "@prisma/client";
 
 const DAY = 86_400_000;
@@ -13,72 +14,76 @@ const originalFetch = global.fetch;
 const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const originalKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-const db = {
+const db = vi.hoisted(() => ({
   supportCase: {
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
   },
   supportCaseAttachment: {
-    findFirst: jest.fn(),
-    findMany: jest.fn(),
-    updateMany: jest.fn(),
-    count: jest.fn(async () => 0),
-    create: jest.fn(),
+    findFirst: vi.fn(),
+    findMany: vi.fn(),
+    updateMany: vi.fn(),
+    count: vi.fn(async () => 0),
+    create: vi.fn(),
   },
   supportCaseEvidenceRequest: {
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
   },
   appointmentDocument: {
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(),
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(),
   },
-  planMaterial: { findMany: jest.fn(async () => []) },
-  profileVerificationDocument: { findMany: jest.fn(async () => []) },
-  certification: { findMany: jest.fn(async () => []) },
-  expertProfile: { findMany: jest.fn(async () => []) },
-  $transaction: jest.fn(),
-};
-jest.mock("../../lib/prisma", () => ({
+  planMaterial: { findMany: vi.fn(async () => []) },
+  profileVerificationDocument: { findMany: vi.fn(async () => []) },
+  blogSubmission: { findMany: vi.fn(async () => []) },
+  blogSubmissionFile: { findMany: vi.fn(async () => []) },
+  certification: { findMany: vi.fn(async () => []) },
+  expertProfile: { findMany: vi.fn(async () => []) },
+  $transaction: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _options: unknown, run: () => unknown) => run(),
   LONG_JOB_TTL_MS: 1,
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "uploader", role: "LEARNER" } },
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   documentUploadLimiter: {},
   applyRateLimit: async () => null,
 }));
-const lockUnerasedUserTx = jest.fn(async () => true);
-jest.mock("../../lib/compliance/erasure/live-owner", () => ({
+const lockUnerasedUserTx = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../lib/compliance/erasure/live-owner", () => ({
   lockUnerasedUserTx: () => lockUnerasedUserTx(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
+vi.mock("../../lib/support/case-access", () => ({
   canCorrespondOnCase: async () => true,
 }));
-jest.mock("../../lib/support/case-actions", () => ({
+vi.mock("../../lib/support/case-actions", () => ({
   CaseActionError: class extends Error {},
   evidenceRecipients: async () => [{ id: "uploader" }],
 }));
 
-const remove = jest.fn(async (_bucket: string, paths: string[]) => {
-  if (deleteFailure === "throw") throw new Error("storage unreachable");
-  if (deleteFailure === "error")
-    return { data: null, error: new Error("storage refused deletion") };
-  objectPresent = false;
-  return { data: paths.map((name) => ({ name })), error: null };
-});
-const bucket = (name: string) => ({
+const remove = vi.hoisted(() =>
+  vi.fn(async (_bucket: string, paths: string[]) => {
+    if (deleteFailure === "throw") throw new Error("storage unreachable");
+    if (deleteFailure === "error")
+      return { data: null, error: new Error("storage refused deletion") };
+    objectPresent = false;
+    return { data: paths.map((name) => ({ name })), error: null };
+  }),
+);
+const bucket = vi.hoisted(() => (name: string) => ({
   list: async () => ({
     data:
       name === "support-attachments" && objectPresent
@@ -99,14 +104,14 @@ const bucket = (name: string) => ({
     data: { signedUrl: "https://storage.test/object" },
     error: null,
   }),
-});
-jest.mock("@supabase/supabase-js", () => ({
+}));
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ storage: { from: (name: string) => bucket(name) } }),
 }));
-const removeObjects = jest.fn(
-  async (_bucket: string, _paths: string[]) => true,
+const removeObjects = vi.hoisted(() =>
+  vi.fn(async (_bucket: string, _paths: string[]) => true),
 );
-jest.mock("../../lib/supabase-storage-core", () => ({
+vi.mock("../../lib/supabase-storage-core", () => ({
   adminStorage: () => ({ from: (name: string) => bucket(name) }),
   ensureBucketExists: async () => true,
   removeObjects: (...args: [string, string[]]) => removeObjects(...args),
@@ -177,7 +182,7 @@ function complete() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   attachment = {
     id: "file-1",
     caseId: "case-1",
@@ -234,15 +239,15 @@ beforeEach(() => {
     async (run: (tx: typeof db) => Promise<unknown>) => run(db),
   );
   removeObjects.mockResolvedValue(true);
-  global.fetch = jest.fn(async () => new Response("%PDF-1.7\n"));
+  global.fetch = vi.fn(async () => new Response("%PDF-1.7\n"));
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://storage.test";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "mock-service-key";
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   global.fetch = originalFetch;
   if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   else process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
@@ -271,7 +276,7 @@ it("keeps an attachment finalised after the orphan snapshot", async () => {
 it("returns 409 when cleanup wins after finalisation verifies the object", async () => {
   const verified = gate();
   const resume = gate();
-  global.fetch = jest.fn(async () => {
+  global.fetch = vi.fn(async () => {
     verified.release();
     await resume.promise;
     return new Response("%PDF-1.7\n");
@@ -289,7 +294,7 @@ it("returns 409 when cleanup wins after finalisation verifies the object", async
 it("returns 200 when another finaliser wins the same pending-row CAS", async () => {
   const verified = gate();
   const resume = gate();
-  jest.mocked(global.fetch).mockImplementationOnce(async () => {
+  vi.mocked(global.fetch, { deep: true }).mockImplementationOnce(async () => {
     verified.release();
     await resume.promise;
     return new Response("%PDF-1.7\n");
@@ -443,6 +448,17 @@ it("retries a committed claim when the invocation fails before storage removal",
 
 it("bounds support ownership queries and vendor removals to 100 paths", async () => {
   listedPaths = [PATH, ...Array.from({ length: 200 }, (_, i) => `orphan-${i}`)];
+  const findMany = db.supportCaseAttachment.findMany.getMockImplementation();
+  if (!findMany) throw new Error("missing fixture query");
+  // Every listed path has a row, so all 201 are the database's own deletions.
+  db.supportCaseAttachment.findMany.mockImplementation(async (args) => {
+    const { storagePath, completedAt, deletedAt } = args.where as Where;
+    return typeof storagePath === "object" &&
+      completedAt === undefined &&
+      deletedAt === undefined
+      ? storagePath.in.map((path) => ({ ...attachment!, storagePath: path }))
+      : findMany(args);
+  });
   expect((await reconcileDocumentStorage()).orphanedFilesDeleted).toBe(201);
   const querySizes = db.supportCaseAttachment.findMany.mock.calls.flatMap(
     ([args]) => {
@@ -452,7 +468,7 @@ it("bounds support ownership queries and vendor removals to 100 paths", async ()
         : [];
     },
   );
-  expect(querySizes).toEqual([100, 100, 100, 100, 1, 1]);
+  expect(querySizes).toEqual([100, 100, 1, 100, 100, 100, 100, 1, 1]);
   for (const [args] of db.supportCaseAttachment.updateMany.mock.calls) {
     expect(args.where).toEqual({
       storagePath: { in: listedPaths.slice(0, 100) },
@@ -467,8 +483,14 @@ it("bounds support ownership queries and vendor removals to 100 paths", async ()
   ]);
 });
 
-it("deletes a path with no attachment row", async () => {
+it("deletes a path with no attachment row beside one a row names", async () => {
   attachment = null;
+  listedPaths = [PATH, "kept"];
+  db.supportCaseAttachment.findMany.mockImplementation(async ({ where }) =>
+    (where as Where).storagePath
+      ? []
+      : [{ storagePath: "kept" } as SupportCaseAttachment],
+  );
   expect((await reconcileDocumentStorage()).orphanedFilesDeleted).toBe(1);
   expect(objectPresent).toBe(false);
 });

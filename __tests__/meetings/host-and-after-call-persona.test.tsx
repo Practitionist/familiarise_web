@@ -3,17 +3,18 @@
  * and leaving a call lands on the home of the viewer's side in that call.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 
 import { afterCallHref } from "../../app/meetings/[id]/after-call-href";
 
-let mockCustom: Record<string, unknown> = {};
-let mockUser: Record<string, unknown> | null = null;
+let mockCustom: Record<string, unknown> = vi.hoisted(() => ({}));
+let mockUser: Record<string, unknown> | null = vi.hoisted(() => null);
 
-jest.mock("@stream-io/video-react-sdk", () => ({
+vi.mock("@stream-io/video-react-sdk", () => ({
   useCallStateHooks: () => ({ useCallCustomData: () => mockCustom }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: mockUser ? { user: mockUser } : null }),
 }));
 
@@ -29,7 +30,7 @@ const dual = {
 describe("useSessionInfo host fallback", () => {
   it("grants no host controls to an expert when the call carries no host data", () => {
     mockCustom = {};
-    mockUser = { ...dual, role: "CONSULTANT" };
+    mockUser = { ...dual, role: "EXPERT" };
     const { result } = renderHook(() => useSessionInfo());
     expect(result.current.isHost).toBe(false);
   });
@@ -46,24 +47,21 @@ describe("afterCallHref", () => {
   it("sends the host to the expert home and a participant to the learner home", () => {
     const call = { organizationId: null };
     expect(afterCallHref(dual, { ...call, isHost: true })).toBe(
-      "/dashboard/consultant/cp-1/home",
+      "/dashboard/expert/cp-1/home",
     );
     expect(
-      afterCallHref(
-        { ...dual, role: "CONSULTANT" },
-        { ...call, isHost: false },
-      ),
-    ).toBe("/dashboard/consultee/ce-1/home");
+      afterCallHref({ ...dual, role: "EXPERT" }, { ...call, isHost: false }),
+    ).toBe("/dashboard/learner/ce-1/home");
   });
 
   it("falls back to the persona the viewer holds when the call side has no home", () => {
     // An expert guest speaker joins as a participant and holds no learner profile.
     expect(
       afterCallHref(
-        { role: "CONSULTANT", expertProfileId: "cp-2" },
+        { role: "EXPERT", expertProfileId: "cp-2" },
         { isHost: false, organizationId: null },
       ),
-    ).toBe("/dashboard/consultant/cp-2/home");
+    ).toBe("/dashboard/expert/cp-2/home");
   });
 
   it("keeps the org call's appointments, the staff inbox and the signed-out root", () => {

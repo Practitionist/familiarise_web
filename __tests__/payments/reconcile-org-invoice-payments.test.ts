@@ -1,36 +1,39 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockFindMany = jest.fn();
-const mockTransaction = jest.fn();
-const mockReadHolding = jest.fn();
-const mockFetchOrder = jest.fn();
-const mockRetire = jest.fn();
-const mockApplyCapture = jest.fn();
-const mockAttemptNotices = jest.fn();
-const mockReadCheckpoint = jest.fn();
-const mockReport = jest.fn();
-const mockStandingFinding = jest.fn(
-  async (args: { ids: string[] }, report: () => void) => {
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockReadHolding = vi.hoisted(() => vi.fn());
+const mockFetchOrder = vi.hoisted(() => vi.fn());
+const mockRetire = vi.fn();
+const mockApplyCapture = vi.hoisted(() => vi.fn());
+const mockAttemptNotices = vi.hoisted(() => vi.fn());
+const mockReadCheckpoint = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockStandingFinding = vi.hoisted(() =>
+  vi.fn(async (args: { ids: string[] }, report: () => void) => {
     if (args.ids.length === 0) return false;
     report();
     return true;
-  },
+  }),
 );
-const mockWithCronLock = jest.fn(
-  async (
-    _name: string,
-    _options: unknown,
-    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
-  ) => run({ signal: new AbortController().signal }),
+const mockWithCronLock = vi.hoisted(() =>
+  vi.fn(
+    async (
+      _name: string,
+      _options: unknown,
+      run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+    ) => run({ signal: new AbortController().signal }),
+  ),
 );
 const mockTx = {
-  orgAuditLog: { create: jest.fn() },
+  orgAuditLog: { create: vi.fn() },
   organizationInvoice: { updateMany: mockRetire },
 };
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationInvoice: {
@@ -41,7 +44,7 @@ jest.mock("@/lib/prisma", () => ({
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   readJobCheckpoint: (...args: unknown[]) => mockReadCheckpoint(...args),
   withCronLock: (
@@ -50,22 +53,22 @@ jest.mock("@/lib/cron/with-cron-lock", () => ({
     run: (lease: { signal: AbortSignal }) => Promise<unknown>,
   ) => mockWithCronLock(name, options, run),
 }));
-jest.mock("@/lib/db/serializable-retry", () => ({
+vi.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => Promise<unknown>) => run(),
 }));
-jest.mock("@/lib/payments/core/razorpay", () => ({
+vi.mock("@/lib/payments/core/razorpay", () => ({
   fetchRazorpayOrder: (...args: unknown[]) => mockFetchOrder(...args),
   readRazorpayOrderHolding: (...args: unknown[]) => mockReadHolding(...args),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: (...args: unknown[]) => mockApplyCapture(...args),
   attemptSettledInvoiceNotices: (...args: unknown[]) =>
     mockAttemptNotices(...args),
 }));
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("@/lib/observability/standing-finding", () => ({
+vi.mock("@/lib/observability/standing-finding", () => ({
   reportStandingFinding: (args: { ids: string[] }, report: () => void) =>
     mockStandingFinding(args, report),
 }));
@@ -85,7 +88,7 @@ function rowsAfter(afterId: string | undefined, take: number) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockReadCheckpoint.mockResolvedValue(null);
   mockRetire.mockResolvedValue({ count: 0 });
   mockFetchOrder.mockResolvedValue(null);
@@ -243,6 +246,7 @@ describe("reconcileOrgInvoicePayments", () => {
       kind: "captured",
       paymentId: "pay_a",
       amountPaise: 100_000,
+      startedAt: new Date("2026-03-31T18:20:00.000Z"),
     });
     const settled = {
       organizationId: "org-1",
@@ -267,6 +271,10 @@ describe("reconcileOrgInvoicePayments", () => {
       gatewayPaymentId: "pay_a",
       gatewayOrderId: "order_a",
       capturedPaise: 100_000,
+      captureTime: {
+        kind: "payment_started",
+        at: new Date("2026-03-31T18:20:00.000Z"),
+      },
       notesOrganizationId: "org-1",
     });
     expect(mockReadHolding).toHaveBeenCalledWith("order_a", 5_000);

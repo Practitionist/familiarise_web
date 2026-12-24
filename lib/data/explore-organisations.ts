@@ -34,7 +34,7 @@ export * from "@/lib/explore/organisation-types";
  * "N experts" is a promise about what you'll see after clicking through, so a
  * looser predicate here means the count over-reports and the page looks broken.
  * Deliberately keyed on the membership + profile state, never on
- * `ConsultantProfile.isIndependent`, which is a derived cache that goes stale
+ * `ExpertProfile.isIndependent`, which is a derived cache that goes stale
  * whenever memberships are written without recomputing it.
  */
 const EXPERT_MEMBERSHIP_WHERE = {

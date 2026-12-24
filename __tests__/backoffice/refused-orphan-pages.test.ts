@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * `recordings.read`. The R2 client, Prisma and the job checkpoint are mocked.
  */
 
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 type Where = {
@@ -18,20 +19,20 @@ type Where = {
   status?: unknown;
 };
 
-const rows = {
+const rows = vi.hoisted(() => ({
   recordingPaths: [] as string[],
   liveUploadKeys: [] as string[],
-};
-const mockAudit = jest.fn();
-const mockAuditSettle = jest.fn();
+}));
+const mockAudit = vi.hoisted(() => vi.fn());
+const mockAuditSettle = vi.hoisted(() => vi.fn());
 // The audit table: rows by id, the events in order, and a switch that fails the store.
-const audit = {
+const audit = vi.hoisted(() => ({
   rows: new Map<string, Record<string, unknown>>(),
   events: [] as string[],
   failCreate: false,
   failUpdate: false,
-};
-jest.mock("@/lib/prisma", () => {
+}));
+vi.mock("@/lib/prisma", () => {
   const client = {
     // The ownership reads run in one read-only repeatable-read transaction.
     $executeRaw: async () => 0,
@@ -81,30 +82,29 @@ jest.mock("@/lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 
-const checkpoint = { saved: null as string | null };
-const mockReadCheckpoint = jest.fn(async () => checkpoint.saved);
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+const checkpoint = vi.hoisted(() => ({ saved: null as string | null }));
+const mockReadCheckpoint = vi.hoisted(() =>
+  vi.fn(async () => checkpoint.saved),
+);
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: () => mockReadCheckpoint(),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
 type Listed = { key: string; lastModified: Date | null };
-const r2 = {
+const r2 = vi.hoisted(() => ({
   configured: true,
   pages: new Map<string, Listed[]>(),
   listErrors: new Set<string>(),
-  list: jest.fn(),
-  delete: jest.fn(
-    async (_o: {
-      key: string;
-      signal?: AbortSignal;
-    }): Promise<{ success: boolean; notFound?: boolean; error?: string }> => ({
+  list: vi.fn(),
+  delete: vi.fn(async function (_o: { key: string; signal?: AbortSignal }) {
+    return {
       success: true,
-    }),
-  ),
-};
+    };
+  }),
+}));
 // Every R2 entry point is replaced; nothing here can reach a bucket.
-jest.mock("@/lib/storage/r2-client", () => ({
+vi.mock("@/lib/storage/r2-client", () => ({
   isR2Configured: () => r2.configured,
   listR2Keys: async (o: { startAfter?: string }) => {
     r2.list(o);
@@ -117,34 +117,34 @@ jest.mock("@/lib/storage/r2-client", () => ({
     audit.events.push(`delete ${o.key}`);
     return r2.delete(o);
   },
-  abortR2MultipartUpload: jest.fn(),
-  headR2Object: jest.fn(),
+  abortR2MultipartUpload: vi.fn(),
+  headR2Object: vi.fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("@/lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn(),
+vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("@/lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-stream-delete", () => ({
-  deleteStreamRecordingCopy: jest.fn(),
+vi.mock("@/lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-upload", () => ({
-  verifyRecordingUpload: jest.fn(),
+vi.mock("@/lib/stream/recording-upload", () => ({
+  verifyRecordingUpload: vi.fn(),
 }));
 
 // The real guard over a mocked session.
-const mockSession = jest.fn();
-jest.mock("@/lib/auth-session-lookup", () => ({
+const mockSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-session-lookup", () => ({
   lookupSession: async () => ({ kind: "found", session: mockSession() }),
 }));
-jest.mock("@/lib/observability/identity", () => ({
-  setSentryIdentityFromSession: jest.fn(),
-  setSentryOrgContext: jest.fn(),
+vi.mock("@/lib/observability/identity", () => ({
+  setSentryIdentityFromSession: vi.fn(),
+  setSentryOrgContext: vi.fn(),
 }));
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 import {
   reportSentryError,
@@ -163,7 +163,7 @@ import {
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date();
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
-const key = (id: string) => `recordings/${id}/recording.mp4`;
+const key = vi.hoisted(() => (id: string) => `recordings/${id}/recording.mp4`);
 const old = (id: string): Listed => ({
   key: key(id),
   lastModified: ago(3 * DAY),
@@ -211,7 +211,7 @@ const post = (body: unknown) =>
 
 beforeAll(() => {
   // A test that reached the network would be a bug in the test.
-  global.fetch = jest.fn(() => {
+  global.fetch = vi.fn(() => {
     throw new Error("network call in a unit test");
   });
 });
@@ -223,7 +223,9 @@ beforeEach(() => {
   r2.configured = true;
   r2.pages.clear();
   r2.listErrors.clear();
-  r2.delete.mockImplementation(async () => ({ success: true }));
+  r2.delete.mockImplementation(async function () {
+    return { success: true };
+  });
   audit.rows.clear();
   audit.events = [];
   audit.failCreate = false;
@@ -345,9 +347,7 @@ describe("listRefusedOrphanPages", () => {
 });
 
 describe("deleteReviewedOrphans", () => {
-  const mockIntent = jest.fn(
-    async (_detail: { requestedKeys: string[] }) => {},
-  );
+  const mockIntent = vi.fn(async (_detail: { requestedKeys: string[] }) => {});
   beforeEach(() => {
     mockIntent.mockImplementation(async () => {});
     saveCursors([""]);

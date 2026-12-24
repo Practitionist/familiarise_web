@@ -4,31 +4,48 @@
  * parent's origin, so a second release waits, expiry and withdrawal restore
  * exactly what moved, and a restored request costs no reschedule.
  */
+import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+const sessionUser = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
+vi.mock("../../../lib/rate-limit", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+    "../../../lib/rate-limit",
+  )),
   applyRateLimit: async () => null,
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
-const poison = new Set<string>();
-jest.mock("../../../lib/booking/reschedule-restore", () => {
+const poison = vi.hoisted(() => new Set<string>());
+vi.mock("../../../lib/booking/reschedule-restore", async () => {
   const actual: typeof import("../../../lib/booking/reschedule-restore") =
-    jest.requireActual("../../../lib/booking/reschedule-restore");
+    await vi.importActual<
+      typeof import("../../../lib/booking/reschedule-restore")
+    >("../../../lib/booking/reschedule-restore");
   return {
     ...actual,
     restoreRescheduledBooking: async (
@@ -72,7 +89,7 @@ const post = (
 
 async function paidConsultation(startsAt = hoursAhead(24 * 5)) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,
@@ -322,7 +339,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
     ).toEqual([]);
 
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = hoursAhead(24 * 5);
     const unpaid = await seedOneToOne(
       "consultation",
@@ -402,10 +419,10 @@ describe("1:1 reschedule lifecycle on the database", () => {
 describe("a release spanning two plan weeks", () => {
   it("is refused before any confirmed time moves; one week at a time works", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const first = hoursAhead(24 * 3);
     const booking = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       buyer,
       { startsAt: first, endsAt: new Date(first.getTime() + HOUR_MS) },

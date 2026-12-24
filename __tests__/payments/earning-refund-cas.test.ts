@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,7 +17,7 @@
  *  - the WHERE repeats the legal source statuses and the pre-read
  *    `refundedSharePaise`, so a second writer is refused (count 0) and cannot
  *    double-increment
- *  - the cap survives the race: the column never passes `consultantSharePaise`
+ *  - the cap survives the race: the column never passes `expertSharePaise`
  *    however two writers interleave
  *  - PAID → REFUNDED still works, and REFUNDED stays terminal
  *
@@ -25,18 +25,19 @@
  * ignored the predicates would pass regardless of the code under test.
  */
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
-  reportSentryException: jest.fn(),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
+  reportSentryException: vi.fn(),
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
 // Every test here drives an explicit `tx`, so the real client is never touched.
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => unknown) => fn({}),
@@ -84,7 +85,7 @@ type UpdateManyArgs = {
 /** A prisma-ish earnings delegate whose updateMany really evaluates `where`. */
 function store(rows: Row[]) {
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const updateMany = jest.fn(async ({ where, data }: UpdateManyArgs) => {
+  const updateMany = vi.fn(async ({ where, data }: UpdateManyArgs) => {
     let count = 0;
     for (const r of byId.values()) {
       if (where.id !== undefined && where.id !== r.id) continue;
@@ -104,7 +105,7 @@ function store(rows: Row[]) {
     }
     return { count };
   });
-  const findUnique = jest.fn(async ({ where }: { where: { id: string } }) => {
+  const findUnique = vi.fn(async ({ where }: { where: { id: string } }) => {
     const r = byId.get(where.id);
     if (!r) return null;
     return { status: r.status, refundedSharePaise: r.refundedSharePaise };
@@ -114,16 +115,20 @@ function store(rows: Row[]) {
     findUnique,
     db: {
       expertEarnings: { updateMany, findUnique },
-      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+      expertEarningsReversal: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
     } as never,
   };
 }
 
 /** The WHERE a refusal is decided by, asserted on every call. */
-function whereOf(mock: jest.Mock, call = 0) {
+function whereOf(mock: Mock, call = 0) {
   return mock.mock.calls[call][0].where;
 }
-function dataOf(mock: jest.Mock, call = 0) {
+function dataOf(mock: Mock, call = 0) {
   return mock.mock.calls[call][0].data;
 }
 
@@ -272,11 +277,13 @@ describe("capped earning reversal — CAS-in-WHERE (#CASC)", () => {
     // The row keeps showing room, but the conditional write never matches: the
     // worst case is two refusals, and the result must be a reported no-op.
     updateMany.mockResolvedValue({ count: 0 });
-    findUnique.mockImplementation(async () => ({
-      status: r.status,
-      refundedSharePaise: r.refundedSharePaise,
-    }));
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    findUnique.mockImplementation(async function () {
+      return {
+        status: r.status,
+        refundedSharePaise: r.refundedSharePaise,
+      };
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const out = await applyCappedEarningReversal(db, { ...r }, 1_000, REFUND);
 

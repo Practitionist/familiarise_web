@@ -1,3 +1,4 @@
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import { NextRequest, NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
@@ -9,30 +10,24 @@ import {
 import { isCancelledLikeStatus } from "@/lib/appointments/status";
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
-import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { hasStreamConsent } from "@/lib/meetings/access";
 import {
   buildRoomCallPlan,
   readSlotForCaller,
-  STREAM_SERVER_TRUSTED,
+  roomGrantOf,
 } from "@/lib/meetings/call-provisioning";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
 import { endAllowsHostReopen } from "@/lib/meetings/end-reasons";
 import { meetingIdParamSchema } from "@/lib/meetings/route-guard";
 import { applyRateLimit, meetingControlLimiter } from "@/lib/rate-limit";
 import {
-  getStreamVideoClient,
   isStreamConfigured,
   StreamUnavailableError,
-  withStreamCircuitBreaker,
 } from "@/lib/stream-client";
+import { fenceRoomGrant } from "@/lib/stream/access-revocation";
 import { streamLogger } from "@/lib/stream-logger";
-import {
-  STREAM_CALL_TYPE,
-  parseOccurrenceIdFromCallId,
-  toCallId,
-} from "@/lib/stream/call-cid";
-import { assertValidGetOrCreateCall } from "@/lib/stream/video-contracts";
+import { parseOccurrenceIdFromCallId, toCallId } from "@/lib/stream/call-cid";
+import { getOrCreateSystemCall } from "@/lib/stream/system-video-user";
 import { reportSentryError } from "@/lib/observability/report";
 import { isId } from "@/schemas/common/id";
 
@@ -41,6 +36,19 @@ const PLAN_OWNER_SELECT = {
 } as const;
 const EVENT_PLAN_SELECT = {
   select: { id: true, ...PLAN_OWNER_SELECT.select },
+} as const;
+
+/** The class or mentorship of a booking, read for it and for the one an extra session follows. */
+const SOLD_PLAN_SELECT = {
+  mentorship: {
+    select: { status: true, mentorshipPlan: PLAN_OWNER_SELECT },
+  },
+  class: {
+    select: {
+      status: true,
+      classPlan: EVENT_PLAN_SELECT,
+    },
+  },
 } as const;
 
 const REOPEN_SELECT = {
@@ -64,19 +72,12 @@ const REOPEN_SELECT = {
           consultation: {
             select: { status: true, consultationPlan: PLAN_OWNER_SELECT },
           },
-          mentorship: {
-            select: { status: true, mentorshipPlan: PLAN_OWNER_SELECT },
-          },
+          ...SOLD_PLAN_SELECT,
+          extraOf: { select: SOLD_PLAN_SELECT },
           webinar: {
             select: {
               status: true,
               webinarPlan: EVENT_PLAN_SELECT,
-            },
-          },
-          class: {
-            select: {
-              status: true,
-              classPlan: EVENT_PLAN_SELECT,
             },
           },
           trial: {
@@ -99,7 +100,7 @@ interface ReopenPlan {
 
 async function isAuthorizedReopenHost(
   userId: string,
-  occurrenceConsultantProfileId: string | null | undefined,
+  occurrenceExpertProfileId: string | null | undefined,
   appt: {
     consultation?: { consultationPlan?: ReopenPlan | null } | null;
     mentorship?: { mentorshipPlan?: ReopenPlan | null } | null;
@@ -128,10 +129,7 @@ async function isAuthorizedReopenHost(
   if (!(await mayHostSession(prisma, plan, profileId))) return false;
   const planOwnerId = appt.trial?.expertProfileId ?? plan?.expertProfileId;
 
-  if (
-    profileId === planOwnerId ||
-    profileId === occurrenceConsultantProfileId
-  ) {
+  if (profileId === planOwnerId || profileId === occurrenceExpertProfileId) {
     return true;
   }
 
@@ -252,10 +250,12 @@ export async function POST(
       );
     }
 
+    // An extra session is hosted, and ends, with its class or mentorship.
+    const booking = withParentPlan(meeting.occurrence.appointment);
     const isAuthorizedHost = await isAuthorizedReopenHost(
       user.id,
       meeting.occurrence.expertProfileId,
-      meeting.occurrence.appointment,
+      booking,
     );
 
     if (!isAuthorizedHost) {
@@ -267,7 +267,7 @@ export async function POST(
 
     if (
       isDeadOccurrence(meeting.occurrence) ||
-      isAppointmentInactiveForReopen(meeting.occurrence.appointment)
+      isAppointmentInactiveForReopen(booking)
     ) {
       return NextResponse.json(
         { error: "This session slot is no longer active." },
@@ -307,37 +307,34 @@ export async function POST(
         { status: 403 },
       );
     }
-    const { authorUserId, payload } = await buildRoomCallPlan(authorized, {
+    const payload = await buildRoomCallPlan(authorized, {
       extendedSeconds: meeting.extendedSeconds,
       extensionsUsed: meeting.extensionsUsed,
     });
 
     const nextCallId = `occurrence-${meeting.occurrence.id}-r${Date.now().toString(36)}`;
-    await upsertUsersToStream([authorUserId], {
-      serverTrusted: STREAM_SERVER_TRUSTED,
-    });
-    assertValidGetOrCreateCall(payload);
-    await withStreamCircuitBreaker(() =>
-      getStreamVideoClient()
-        .video.call(STREAM_CALL_TYPE, nextCallId)
-        .getOrCreate(payload),
-    );
+    await getOrCreateSystemCall(nextCallId, payload);
 
-    const updated = await prisma.meeting.updateMany({
-      where: {
-        id: meeting.id,
-        streamCallId: meeting.streamCallId,
-        endedAt: meeting.endedAt,
-        // A room whose attendance settled while this waited on Stream stays closed; its record names only the old call.
-        attendanceSettledAt: null,
-      },
-      data: {
-        streamCallId: nextCallId,
-        endedAt: null,
-        endedReason: null,
-        isRecording: false,
-      },
-    });
+    const updated = await prisma.meeting
+      .updateMany({
+        where: {
+          id: meeting.id,
+          streamCallId: meeting.streamCallId,
+          endedAt: meeting.endedAt,
+          // A room whose attendance settled while this waited on Stream stays closed; its record names only the old call.
+          attendanceSettledAt: null,
+        },
+        data: {
+          streamCallId: nextCallId,
+          endedAt: null,
+          endedReason: null,
+          isRecording: false,
+        },
+      })
+      // A place or seat that ended before the Meeting named this call found no room to clear.
+      .finally(() =>
+        fenceRoomGrant(roomGrantOf(authorized, payload.data.members ?? [])),
+      );
 
     if (updated.count === 0) {
       const current = await prisma.meeting.findUnique({

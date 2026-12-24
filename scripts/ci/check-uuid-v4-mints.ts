@@ -36,14 +36,20 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     why: "log tag in a probe that imports Node built-ins only",
   },
   "app/checkout/plans/utils.ts": { count: 1, why: IDEMPOTENCY_KEY },
-  "app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/rebook/RebookClient.tsx":
+  "app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/rebook/RebookClient.tsx":
     { count: 1, why: IDEMPOTENCY_KEY },
   "app/dashboard/organization/[orgId]/billing/WalletTab.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
-  "app/explore/experts/[consultantId]/components/ConsultationPricingToggle.tsx":
-    { count: 1, why: IDEMPOTENCY_KEY },
+  "app/dashboard/organization/[orgId]/members/BulkImportDialog.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
+  "app/explore/experts/[expertId]/components/ConsultationPricingToggle.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
   "components/dashboard/SystemJobsPanel.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
@@ -81,6 +87,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     why: IDEMPOTENCY_KEY,
   },
   "components/scheduling/MobileAutoSchedule.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
+  "components/scheduling/MobileSetTimes.tsx": {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
@@ -150,6 +160,7 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "the uuidv7() shim takes its random bits from a v4",
   },
+  "scripts/dev/lane.ts": { count: 1, why: "nonce that makes a claim unique" },
   "utils/appointmentlock.ts": { count: 1, why: "lock token" },
 };
 

@@ -68,7 +68,7 @@ export function defaultRows(
 
 export interface ClassPatternSchedulerProps {
   classId: string;
-  consultantId: string;
+  expertId: string;
   /** The host's zone: the pattern is wall-clock time there. */
   zone: string;
   sessionMinutes: number;
@@ -83,6 +83,8 @@ export interface ClassPatternSchedulerProps {
    */
   mode?: "schedule" | "retime";
   appointmentId?: string;
+  /** Someone else acts for the host, whose hours only the host may go outside. */
+  ownHoursOnly?: boolean;
   onSaved: () => void;
   onUseCalendar?: () => void;
 }
@@ -96,7 +98,7 @@ export interface ClassPatternSchedulerProps {
  */
 export function ClassPatternScheduler({
   classId,
-  consultantId,
+  expertId,
   zone,
   sessionMinutes,
   totalSessions,
@@ -104,6 +106,7 @@ export function ClassPatternScheduler({
   hasSessions,
   mode = "schedule",
   appointmentId,
+  ownHoursOnly = false,
   onSaved,
   onUseCalendar,
 }: Readonly<ClassPatternSchedulerProps>) {
@@ -151,7 +154,7 @@ export function ClassPatternScheduler({
     previewStart.getTime() + PREVIEW_DAYS * 86_400_000,
   );
   const availability = useAvailabilityWindow({
-    consultantId,
+    expertId,
     startUtc: previewStart,
     endUtc: previewEnd,
     timezone: zone,
@@ -236,6 +239,7 @@ export function ClassPatternScheduler({
                 slots: sessionAtoms(starts, sessionMinutes),
                 // Waives the host's own published hours, never a co-host's.
                 override: true,
+                displayZone: zone,
                 ...(hasSessions ? {} : { initialAllocation: true }),
               }),
             });
@@ -380,6 +384,12 @@ export function ClassPatternScheduler({
               {busyCount} clash with your calendar — change those days or times
             </span>
           )}
+          {ownHoursOnly && outsideCount > 0 && (
+            <span className="text-xs text-destructive">
+              {outsideCount} outside the expert&apos;s hours — change those days
+              or times
+            </span>
+          )}
           {coHostCount > 0 && (
             <span className="text-xs text-destructive">
               {coHostCount} outside a co-host&apos;s hours — change those days
@@ -430,7 +440,7 @@ export function ClassPatternScheduler({
       </div>
 
       <div className="sticky bottom-0 z-10 flex flex-col gap-2 border-t bg-background py-2">
-        {outsideCount > 0 && (
+        {!ownHoursOnly && outsideCount > 0 && (
           <p className="text-sm text-amber-700 dark:text-amber-400">
             {outsideCount} of {starts.length} sessions are outside your
             published hours. You can still schedule them.
@@ -452,7 +462,8 @@ export function ClassPatternScheduler({
               Boolean(problem) ||
               Boolean(collision) ||
               short ||
-              blockedCount > 0
+              blockedCount > 0 ||
+              (ownHoursOnly && outsideCount > 0)
             }
           >
             {saving ? (

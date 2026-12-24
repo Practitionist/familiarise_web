@@ -4,6 +4,7 @@
  * overlap detection (back-to-back allowed), overnight handling, edge cases
  */
 
+import { describe, expect, it } from "vitest";
 import {
   availabilitySaveBlocker,
   isValidTimeRange,

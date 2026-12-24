@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,34 +8,35 @@
  * or that they say nothing, never refuses the payer.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const requireOrgAccess = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const requireOrgAccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...a: unknown[]) => requireOrgAccess(...a),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   checkoutLimiter: {},
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("../../app/api/webhooks/razorpay/signature", () => ({
-  verifyRazorpaySignature: jest.fn().mockReturnValue(true),
+vi.mock("../../app/api/webhooks/razorpay/signature", () => ({
+  verifyRazorpaySignature: vi.fn().mockReturnValue(true),
 }));
 
-const topUpRow = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const topUpRow = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { walletTopUp: { findFirst: (...a: unknown[]) => topUpRow(...a) } },
 }));
 
-const paymentsFetch = jest.fn();
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const paymentsFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => ({ payments: { fetch: paymentsFetch } }),
   withRazorpaySdkTimeout: (_op: string, call: () => unknown) => call(),
 }));
 
-const routeCapturedPayment = jest.fn();
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+const routeCapturedPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
   routeCapturedPayment: (...a: unknown[]) => routeCapturedPayment(...a),
 }));
 
@@ -66,7 +67,7 @@ const gatewayPayment = (notes: unknown) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.RAZORPAY_SECRET = "secret";
   requireOrgAccess.mockResolvedValue({ session: { user: { id: "u-1" } } });
   topUpRow

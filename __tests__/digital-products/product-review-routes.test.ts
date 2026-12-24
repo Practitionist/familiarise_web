@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,18 +10,19 @@
  * proof of an opened purchase is pinned on the database tier.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Actor = { id: string; role: "USER"; expertProfileId: string | null };
-const ACTORS: Record<string, Actor> = {
+const ACTORS: Record<string, Actor> = vi.hoisted(() => ({
   buyer: { id: "u_buyer", role: "USER", expertProfileId: null },
   owner: { id: "u_owner", role: "USER", expertProfileId: "cp_owner" },
   otherOwner: { id: "u_other", role: "USER", expertProfileId: "cp_other" },
   manager: { id: "u_mgr", role: "USER", expertProfileId: null },
   member: { id: "u_member", role: "USER", expertProfileId: null },
-};
-let mockActor: Actor | null = ACTORS.buyer;
-const mockEvents: string[] = [];
+}));
+let mockActor: Actor | null = vi.hoisted(() => ACTORS.buyer);
+const mockEvents: string[] = vi.hoisted(() => []);
 
-jest.mock("../../lib/auth-session-lookup", () => ({
+vi.mock("../../lib/auth-session-lookup", () => ({
   __esModule: true,
   lookupSession: async () =>
     mockActor
@@ -31,11 +32,11 @@ jest.mock("../../lib/auth-session-lookup", () => ({
         }
       : { kind: "none" },
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => mockEvents.push(`purge ${path}`),
-  revalidateTag: jest.fn(),
+  revalidateTag: vi.fn(),
 }));
-jest.mock("../../lib/digital-products/review-notices", () => ({
+vi.mock("../../lib/digital-products/review-notices", () => ({
   stageProductReviewReceivedBell: async (_tx: unknown, reviewId: string) => {
     mockEvents.push(`stage received ${reviewId}`);
     return { id: `bell_received_${reviewId}` };
@@ -45,25 +46,28 @@ jest.mock("../../lib/digital-products/review-notices", () => ({
     return { id: `bell_replied_${reviewId}` };
   },
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: async (bundle: { bells: { id: string }[] }) => {
     mockEvents.push(`flush ${bundle.bells.map((b) => b.id).join(",")}`);
   },
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   reviewWriteLimiter: {},
   spamLimiter: {},
 }));
 
-const orgs: Record<string, { status: string; canHost: boolean }> = {
-  org_a: { status: "ACTIVE", canHost: true },
-};
-const memberships: Record<string, { status: string; role: string }> = {
-  "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
-  "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
-};
-const PRODUCTS: Record<string, Record<string, unknown>> = {
+const orgs: Record<string, { status: string; canHost: boolean }> = vi.hoisted(
+  () => ({
+    org_a: { status: "ACTIVE", canHost: true },
+  }),
+);
+const memberships: Record<string, { status: string; role: string }> =
+  vi.hoisted(() => ({
+    "u_mgr|org_a": { status: "ACTIVE", role: "MANAGER" },
+    "u_member|org_a": { status: "ACTIVE", role: "LEARNER" },
+  }));
+const PRODUCTS: Record<string, Record<string, unknown>> = vi.hoisted(() => ({
   dp_cp: {
     id: "dp_cp",
     expertProfileId: "cp_owner",
@@ -84,7 +88,7 @@ const PRODUCTS: Record<string, Record<string, unknown>> = {
     category: "DOCUMENT",
     takenDownAt: null,
   },
-};
+}));
 
 type Review = {
   id: string;
@@ -98,11 +102,11 @@ type Review = {
   replyRemovedAt: Date | null;
   reportedAt: Date | null;
 };
-const mockState = {
+const mockState = vi.hoisted(() => ({
   eligible: true,
   review: null as Review | null,
   failProductLookup: false,
-};
+}));
 
 function matchesProduct(
   row: Record<string, unknown>,
@@ -127,7 +131,7 @@ function matchesReview(where: Record<string, unknown>): boolean {
   });
 }
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const review = {
     updateMany: async ({
       where,

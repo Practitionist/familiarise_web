@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
+import { flushSync } from "react-dom";
 import { CalendarClock, CalendarRange, Check, CheckSquare } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toDate, type OccurrenceLike } from "@/lib/appointments/view-model";
@@ -31,7 +33,7 @@ export interface ReleasableSession {
 
 /**
  * The booking's live sessions, earliest first. Each occurrence is one
- * session (a subscription or class is one appointment carrying many), so a
+ * session (a mentorship or class is one appointment carrying many), so a
  * released, cancelled or tombstoned row is not offered.
  */
 export function groupReleasableSessions(
@@ -103,7 +105,7 @@ function SessionList({
   };
   return (
     <div className="space-y-2">
-      <div className="max-h-64 space-y-2 overflow-y-auto rounded-lg border border-border p-2">
+      <div className="space-y-2 rounded-lg border border-border p-2">
         {sessions.map((session) => {
           const sessionSlotIds = session.slots.map((s) => s.id);
           const isSelected = sessionSlotIds.every((id) =>
@@ -239,7 +241,7 @@ export function SessionReleasePicker({
 }: Readonly<{
   /** The zone the page draws times in, so the list matches the grid. */
   zone: string;
-  /** A subscription's plan weeks; a release stays inside one of them. */
+  /** A mentorship's plan weeks; a release stays inside one of them. */
   planWeek?: PlanWeekInput;
   sessions: ReleasableSession[];
   minLeadHours: number;
@@ -248,6 +250,26 @@ export function SessionReleasePicker({
   selectedSlotIds: string[];
   onSelectionChange: React.Dispatch<React.SetStateAction<string[]>>;
 }>) {
+  // Folded once the choice is made, so the times below get the space.
+  const [folded, setFolded] = React.useState(false);
+  const changeRef = React.useRef<HTMLButtonElement>(null);
+  const modesRef = React.useRef<HTMLDivElement>(null);
+  const fold = (next: boolean) => {
+    flushSync(() => setFolded(next));
+    // The pressed button is gone: focus follows the step it opened.
+    if (next) changeRef.current?.focus();
+    else
+      modesRef.current
+        ?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')
+        ?.focus();
+  };
+  const chosen =
+    mode === "entire"
+      ? sessions
+      : sessions.filter((session) =>
+          session.slots.every((slot) => selectedSlotIds.includes(slot.id)),
+        );
+
   // "Every session" releases them all, lead-window ones included, as the server counts them.
   const spansWeeks =
     !!planWeek &&
@@ -279,6 +301,39 @@ export function SessionReleasePicker({
     }
   };
 
+  if (folded && chosen.length > 0) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
+        <p className="font-medium text-foreground">
+          {`Moving ${chosen.length} of ${sessions.length} sessions`}
+        </p>
+        {mode !== "entire" && (
+          <ul className="flex min-w-0 flex-1 flex-wrap gap-x-4 text-muted-foreground">
+            {chosen.map((session) => (
+              <li key={session.slots[0].id}>
+                {formatWeekdayShort(session.startTime, { zone })},{" "}
+                {formatDateLabel(session.startTime, { zone })},{" "}
+                {timeRange(session.startTime, session.endTime, zone, {
+                  clock: "grid",
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+        <Button
+          ref={changeRef}
+          type="button"
+          variant="link"
+          size="sm"
+          className="ml-auto px-0"
+          onClick={() => fold(false)}
+        >
+          Change sessions
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-3">
       <Label className="text-sm font-medium text-foreground">
@@ -286,6 +341,7 @@ export function SessionReleasePicker({
       </Label>
 
       <RadioGroup
+        ref={modesRef}
         value={mode}
         onValueChange={(value) => {
           if (isReleaseMode(value)) handleModeChange(value);
@@ -340,6 +396,16 @@ export function SessionReleasePicker({
           planWeek={planWeek}
         />
       )}
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={chosen.length === 0}
+        onClick={() => fold(true)}
+      >
+        Pick new times
+      </Button>
     </div>
   );
 }

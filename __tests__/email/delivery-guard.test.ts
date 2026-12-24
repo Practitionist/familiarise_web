@@ -1,36 +1,60 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Pre-launch guard: only our own domain and EMAIL_ALLOWLIST receive mail until
 // EMAIL_DELIVERY_MODE=live, and a held message is terminal in the outbox.
 
-const mockSend = jest.fn();
-const mockCreate = jest.fn();
-const mockFindSuppression = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockSend = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockFindSuppression = vi.hoisted(() => vi.fn());
 
-jest.mock("resend", () => ({
-  Resend: jest.fn().mockImplementation(() => ({
-    emails: { send: (...args: unknown[]) => mockSend(...args) },
-  })),
+vi.mock("resend", () => ({
+  Resend: vi.fn().mockImplementation(function () {
+    return {
+      emails: { send: (...args: unknown[]) => mockSend(...args) },
+    };
+  }),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+/** The account's row, with no stop and no limit; its reads and locks answer like the database's. */
+const mockAccount: { store: ReturnType<typeof fakeStopStore> | null } =
+  vi.hoisted(() => ({
+    store: null,
+  }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $queryRaw: async () => [],
     emailOutbox: {
       create: (...args: unknown[]) => mockCreate(...args),
-      update: jest.fn(),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      update: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     emailSuppression: {
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
+    emailSendingStop: { findUnique: async () => null },
+    // The last check before a call: no stop, and the anchor written.
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) =>
+          mockAccount.store?.$queryRaw(sql, ...values),
+        emailOutbox: { updateMany: async () => ({ count: 1 }) },
+      }),
   },
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({
+  metrics: undefined,
+  startSpan: undefined,
+  captureException: vi.fn(),
+}));
 
+import { fakeStopStore, noSendingStop } from "../fixtures/sending-stop-store";
 import type { EmailOutbox, Prisma } from "@prisma/client";
 import { deliver } from "@/lib/email/deliver";
 import {
@@ -53,10 +77,11 @@ const message = {
 
 const OLD_KEY = process.env.RESEND_API_KEY;
 beforeEach(() => {
+  mockAccount.store = fakeStopStore();
   delete process.env.EMAIL_DELIVERY_MODE;
   delete process.env.EMAIL_ALLOWLIST;
   process.env.RESEND_API_KEY = "re_test";
-  jest.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
   mockCreate.mockResolvedValue({ id: "fe-1" });
   mockFindSuppression.mockResolvedValue(null);
   mockSend.mockResolvedValue({ data: { id: "re-1" }, error: null });
@@ -65,7 +90,7 @@ afterEach(() => {
   process.env.EMAIL_DELIVERY_MODE = "live";
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("pre-launch delivery guard", () => {
@@ -133,24 +158,25 @@ describe("pre-launch delivery guard", () => {
       status: "PENDING",
     } as EmailOutbox;
     const store: FailedEmailStore = {
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      ...noSendingStop(() => store),
+      user: { findUnique: vi.fn().mockResolvedValue(null) },
       emailOutbox: {
-        findMany: jest.fn().mockResolvedValue([row]),
-        updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) => {
+        findMany: vi.fn().mockResolvedValue([row]),
+        updateMany: vi.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) => {
           updates.push(args);
           return { count: 1 };
         }),
       },
       emailSuppression: {
-        findMany: jest.fn().mockResolvedValue([]),
-        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn().mockResolvedValue(null),
       },
       emailBatchOutbox: {
-        findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
+        updateMany: vi.fn(),
       },
     };
-    const send = jest.fn();
+    const send = vi.fn();
     const sender = {
       emails: { send },
       batch: { send },

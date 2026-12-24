@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * times survive untouched, and each anomaly is collected once.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   MAX_SESSION_MS,
   anomalyCollector,

@@ -170,7 +170,7 @@ export const ENTITY_ID_KEYS: ReadonlyArray<
   ["ticketId", "ticket"],
   ["invoiceId", "invoice"],
   ["invoiceNumber", "invoice"],
-  ["subscriptionId", "subscription"],
+  ["mentorshipId", "subscription"],
   ["trialId", "trial"],
   ["documentId", "document"],
   ["recordingId", "recording"],
@@ -464,9 +464,9 @@ export function reportQuotaRefusal(
 
 /**
  * The slug a terminal failure is fingerprinted on, or null when a retry may
- * help. Terminal is a 4xx Novu will answer the same way every time: an
- * unknown workflow or a rejected body. 401, 403, 408, 409 and 429 are
- * transient, as is anything without a status (timeout, connection reset, 5xx).
+ * help. Terminal is a 4xx Novu will answer the same way every time, such as a
+ * rejected body. An unknown (not yet synced) workflow, 401, 402, 403, 408,
+ * 409, 429 and anything without a status (timeout, reset, 5xx) are not.
  */
 export function terminalTriggerReason(
   statusCode: number | undefined,
@@ -478,12 +478,10 @@ export function terminalTriggerReason(
   if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
     return null;
   }
-  // A missing or revoked key, or a used-up run quota, is fixed by an
-  // operator, so the row waits on the ladder instead of dead-lettering.
+  // A missing or revoked key, a used-up run quota or an unsynced workflow is
+  // fixed by an operator, so the row waits on the ladder.
   if (isAuthRejection(statusCode) || isQuotaRefusal(statusCode)) return null;
-  if (novuMessage && isWorkflowNotFound(novuMessage)) {
-    return "workflow_not_found";
-  }
+  if (novuMessage && isWorkflowNotFound(novuMessage)) return null;
   return `http_${statusCode}`;
 }
 
@@ -691,9 +689,6 @@ function eventOutcome(
   if (result.status !== "error") return "retry";
   const messages = result.error ?? [];
   if (isDuplicateTransaction(messages.join("; "))) return "accepted";
-  if (messages.some(isWorkflowNotFound)) {
-    return { terminal: "workflow_not_found" };
-  }
   return "retry";
 }
 
@@ -838,7 +833,12 @@ async function sendChunk(
       outcome.accepted.push(recipient);
       return;
     }
-    outcome.refusedStatuses.push(result?.status ?? "missing");
+    // The reason must survive into `lastError` when the ladder ends.
+    outcome.refusedStatuses.push(
+      result?.error?.some(isWorkflowNotFound)
+        ? "workflow_not_found"
+        : (result?.status ?? "missing"),
+    );
     if (event === "retry") outcome.retry.push(recipient);
     else outcome.terminal.push({ recipient, reason: event.terminal });
   });
@@ -1160,6 +1160,15 @@ export async function attemptTrigger(
         lastError: `${NOVU_QUOTA_REFUSED}: ${errorText(error)}`.slice(0, 500),
       });
       return { ...settled, quotaRefused: true };
+    }
+    const { novuMessage } = describeNovuFailure(error);
+    if (novuMessage && isWorkflowNotFound(novuMessage)) {
+      // Novu caches this refusal too, so only a new generation sees the sync.
+      return settleFailure(asError(error), {
+        reason: null,
+        keep: recipients,
+        lastError: errorText(error),
+      });
     }
     return settleFailure(asError(error), {
       reason: reported.reason,

@@ -6,26 +6,35 @@
 // in that range disappeared too — which is what ruled out a per-week cap or a
 // disabled state as the cause. One week further on, `endDate` fell before
 // `startDate`, the server had nothing to return, and the entire grid blanked
-// until the consultant pressed `‹`.
+// until the expert pressed `‹`.
 //
 // These assertions are on the ARGUMENTS of the fetch, deliberately: the bug was
 // never in how a slot renders, so nothing about the rendered grid could have
 // caught it.
 
-jest.mock("../../lib/scheduling/allocationService", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
-    fetchAvailabilitySlots: jest.fn(),
-    fetchConsultantData: jest.fn(),
-    fetchEventSlots: jest.fn(),
+    fetchAvailabilitySlots: vi.fn(),
+    fetchExpertData: vi.fn(),
+    fetchEventSlots: vi.fn(),
   },
 }));
 
-// ONE toast function for the life of the module. A fresh `jest.fn()` per call
+// ONE toast function for the life of the module. A fresh `vi.fn()` per call
 // would change `toast`'s identity on every render, and `toast` is a dependency
 // of the fetch callback that the date effect depends on — which is the React
 // #185 loop this component has produced before, reproduced in a test harness.
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return { useToast: () => ({ toast }) };
 });
 
@@ -39,9 +48,8 @@ import {
 } from "../../hooks/scheduling/useCalendarData";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as jest.Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as jest.Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 
 /** Mid-March, so the period bounds below sit inside the same month. */
 const PERIOD_START = new Date(2026, 2, 2, 0, 0, 0, 0);
@@ -79,7 +87,7 @@ function allocateOptions(
   currentDate: Date,
 ): UseCalendarDataOptions & { allowedEnd: Date } {
   return {
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     view: "week",
     currentDate,
     mode: "allocate",
@@ -90,7 +98,7 @@ function allocateOptions(
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
 
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -152,7 +160,7 @@ describe("calendar availability window — the period never narrows the view", (
 
   it("windows a select-mode week the same way, with or without bounds", async () => {
     await renderHookWith({
-      consultantId: "consultant-1",
+      expertId: "expert-1",
       view: "week",
       currentDate: WEEK_OF_PERIOD_END,
       mode: "select",

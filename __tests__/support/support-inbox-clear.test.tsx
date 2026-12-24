@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
@@ -5,10 +6,10 @@ import { useSyncExternalStore } from "react";
 import { SupportInboxShell } from "@/components/dashboard/backoffice/support/SupportInboxShell";
 
 // The session-backed zone hook loads the auth client, which jsdom cannot import.
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/support",
   useSelectedLayoutSegment: () => null,
   useSearchParams: () => {
@@ -23,33 +24,33 @@ jest.mock("next/navigation", () => ({
   },
 }));
 
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
 
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({ basePath: "/dashboard/admin" }),
   }),
 );
-jest.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
+vi.mock("@/components/dashboard/backoffice/support/CaseList", () => ({
   CaseList: () => null,
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({ StaffSupportComposeDialog: () => null }),
 );
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("Clear cancels an unsubmitted search and preserves the selected view", () => {
@@ -70,9 +71,9 @@ it("Clear cancels an unsubmitted search and preserves the selected view", () => 
   fireEvent.change(screen.getByRole("searchbox", { name: "Search cases" }), {
     target: { value: "invoice" },
   });
-  act(() => jest.advanceTimersByTime(100));
+  act(() => vi.advanceTimersByTime(100));
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-  act(() => jest.advanceTimersByTime(500));
+  act(() => vi.advanceTimersByTime(500));
 
   expect(screen.getByRole("searchbox", { name: "Search cases" })).toHaveValue(
     "",

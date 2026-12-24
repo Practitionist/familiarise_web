@@ -2,6 +2,7 @@
  * What the open time can hold, and closed time the expert may place a session
  * on while they ask to place outside their published hours.
  */
+import { describe, expect, it } from "vitest";
 import {
   atomIsFree,
   atomIsPlaceable,

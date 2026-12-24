@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,7 +12,8 @@
  * drops the export or collapses it into a shared bucket, this fails.
  */
 
-jest.mock("../../lib/redis-edge", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/redis-edge", () => ({
   __esModule: true,
   default: {},
 }));
@@ -23,9 +24,9 @@ describe("documentUploadLimiter", () => {
   it("is configured with its own dedicated bucket", () => {
     expect(documentUploadLimiter).toBeDefined();
     // Own prefix so uploads never share quota with other mutations (#694).
-    expect((documentUploadLimiter as unknown as { prefix: string }).prefix).toBe(
-      "rl:document-upload",
-    );
+    expect(
+      (documentUploadLimiter as unknown as { prefix: string }).prefix,
+    ).toBe("rl:document-upload");
   });
 
   it("exposes the limiter surface applyRateLimit relies on", () => {

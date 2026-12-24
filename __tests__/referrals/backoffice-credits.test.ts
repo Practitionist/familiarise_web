@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #1839 — Backoffice Referral Credits API tests:
  * - GET /api/admin/referrals/credits (Staff & Admin read, search/filter)
@@ -7,27 +7,28 @@
  * - POST /api/admin/referrals/credits/[creditId]/reverse (Admin-only reversal with OpsActionLog + balance constraint)
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import {
   hasBackofficePermission,
   type BackofficeSurface,
 } from "../../lib/auth/backoffice-permissions";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/api/after-safe", () => ({
-  scheduleAfter: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: vi.fn(),
 }));
 
 let currentMockUser: {
   id: string;
   role: "ADMIN" | "STAFF" | "USER";
-} | null = {
+} | null = vi.hoisted(() => ({
   id: "admin_1",
   role: "ADMIN",
-};
+}));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async (surface: BackofficeSurface) => {
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async (surface: BackofficeSurface) => {
     if (!currentMockUser) {
       return {
         error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
@@ -47,24 +48,24 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-const mockReferralCreditFindMany = jest.fn();
-const mockReferralCreditCount = jest.fn();
-const mockReferralCreditFindUnique = jest.fn();
-const mockReferralCreditFindUniqueOrThrow = jest.fn();
-const mockReferralCreditCreate = jest.fn();
-const mockReferralCreditUpdate = jest.fn();
-const mockReferralCreditUpdateMany = jest.fn();
-const mockUserFindUnique = jest.fn();
-const mockUserFindFirst = jest.fn();
-const mockOpsActionLogCreate = jest.fn();
+const mockReferralCreditFindMany = vi.hoisted(() => vi.fn());
+const mockReferralCreditCount = vi.hoisted(() => vi.fn());
+const mockReferralCreditFindUnique = vi.hoisted(() => vi.fn());
+const mockReferralCreditFindUniqueOrThrow = vi.hoisted(() => vi.fn());
+const mockReferralCreditCreate = vi.hoisted(() => vi.fn());
+const mockReferralCreditUpdate = vi.hoisted(() => vi.fn());
+const mockReferralCreditUpdateMany = vi.hoisted(() => vi.fn());
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
+const mockUserFindFirst = vi.hoisted(() => vi.fn());
+const mockOpsActionLogCreate = vi.hoisted(() => vi.fn());
 
-const mockPostLedgerTxn = jest.fn();
-jest.mock("../../lib/payments/ledger/post", () => ({
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...args: unknown[]) => mockPostLedgerTxn(...args),
 }));
 
-const mockTx = {
-  $executeRaw: jest.fn().mockResolvedValue(0),
+const mockTx = vi.hoisted(() => ({
+  $executeRaw: vi.fn().mockResolvedValue(0),
   referralCredit: {
     findUnique: mockReferralCreditFindUnique,
     findUniqueOrThrow: mockReferralCreditFindUniqueOrThrow,
@@ -79,9 +80,9 @@ const mockTx = {
   opsActionLog: {
     create: mockOpsActionLogCreate,
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     referralCredit: {
@@ -104,7 +105,7 @@ import { POST as reverseCredit } from "../../app/api/admin/referrals/credits/[cr
 
 describe("#1839 — Backoffice Referral Credits API", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     currentMockUser = { id: "admin_1", role: "ADMIN" };
     mockOpsActionLogCreate.mockResolvedValue({ id: "ops_1" });
   });

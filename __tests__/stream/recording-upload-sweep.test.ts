@@ -1,9 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The expire-recordings storage arms: abandoned upload sessions and one page of the recordings bucket. */
 
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 type Where = Record<string, unknown> & {
   status?: unknown;
   storageKey?: { in: string[] };
@@ -11,7 +21,7 @@ type Where = Record<string, unknown> & {
 };
 type Row = Record<string, unknown>;
 
-const store = {
+const store = vi.hoisted(() => ({
   expired: [] as Row[],
   unverified: [] as Row[],
   settled: [] as Row[],
@@ -21,22 +31,22 @@ const store = {
   namedLookupError: null as Error | null,
   /** Runs after the recording-path lookup reads, as a verify committing between the reads would. */
   afterRecordingLookup: null as null | (() => void),
-};
+}));
 type Snapshot = Pick<
   typeof store,
   "liveKeys" | "recordingPaths" | "transferring"
 >;
 /** What a repeatable-read transaction reads: the rows as they stood when it began. */
-const mockView = { snapshot: null as Snapshot | null };
-const mockSnapshotOf = (): Snapshot => ({
+const mockView = vi.hoisted(() => ({ snapshot: null as Snapshot | null }));
+const mockSnapshotOf = vi.hoisted(() => (): Snapshot => ({
   liveKeys: [...store.liveKeys],
   recordingPaths: [...store.recordingPaths],
   transferring: [...store.transferring],
-});
-const casCount = { value: 1 };
+}));
+const casCount = vi.hoisted(() => ({ value: 1 }));
 
-const mockUploads = {
-  findMany: jest.fn(async ({ where }: { where: Where }) => {
+const mockUploads = vi.hoisted(() => ({
+  findMany: vi.fn(async ({ where }: { where: Where }) => {
     if (where.storageKey) {
       return (mockView.snapshot ?? store).liveKeys
         .filter((k) => where.storageKey?.in.includes(k))
@@ -46,16 +56,22 @@ const mockUploads = {
     const statuses = (where.status as { in?: string[] } | undefined)?.in ?? [];
     return statuses.includes("DONE") ? store.settled : store.expired;
   }),
-  updateMany: jest.fn(async (_args: unknown) => ({ count: casCount.value })),
-  findUnique: jest.fn(async (_args: unknown) => null as Row | null),
-  deleteMany: jest.fn(
-    async ({ where }: { where: { id: { in: string[] } } }) => ({
+  updateMany: vi.fn(async function (_args: unknown) {
+    return { count: casCount.value };
+  }),
+  findUnique: vi.fn(async (_args: unknown) => null as Row | null),
+  deleteMany: vi.fn(async function ({
+    where,
+  }: {
+    where: { id: { in: string[] } };
+  }) {
+    return {
       count: where.id.in.length,
-    }),
-  ),
-};
-const mockRecordings = {
-  findMany: jest.fn(async ({ where }: { where: Where }) => {
+    };
+  }),
+}));
+const mockRecordings = vi.hoisted(() => ({
+  findMany: vi.fn(async ({ where }: { where: Where }) => {
     const paths = where.storagePath?.in;
     const view = mockView.snapshot ?? store;
     if (paths) {
@@ -69,9 +85,11 @@ const mockRecordings = {
     if (where.status === "TRANSFERRING") return view.transferring;
     return [];
   }),
-  updateMany: jest.fn(async (_args: unknown) => ({ count: 0 })),
-};
-jest.mock("@/lib/prisma", () => {
+  updateMany: vi.fn(async function (_args: unknown) {
+    return { count: 0 };
+  }),
+}));
+vi.mock("@/lib/prisma", () => {
   const client = {
     organization: { findMany: async () => [] },
     recording: {
@@ -118,31 +136,35 @@ jest.mock("@/lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 
-const checkpoint = { saved: null as string | null };
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+const checkpoint = vi.hoisted(() => ({ saved: null as string | null }));
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => checkpoint.saved,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn(),
+vi.mock("@/lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-stream-delete", () => ({
-  deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
+vi.mock("@/lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-const mockClosedNotice = jest.fn(async (..._a: unknown[]) => {});
-jest.mock("@/lib/storage/upload-closed-notice", () => ({
+const mockClosedNotice = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+vi.mock("@/lib/storage/upload-closed-notice", () => ({
   stageRecordingUploadClosedNotice: (...a: unknown[]) => mockClosedNotice(...a),
 }));
-const mockVerify = jest.fn();
-jest.mock("@/lib/stream/recording-upload", () => ({
+const mockVerify = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/stream/recording-upload", () => ({
   verifyRecordingUpload: (...a: unknown[]) => mockVerify(...a),
 }));
 
-const r2 = {
+const r2 = vi.hoisted(() => ({
   page: {
     keys: [] as string[],
     truncated: false,
@@ -151,21 +173,21 @@ const r2 = {
   listError: null as Error | null,
   /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
   closed: new Set<string>(),
-  abort: jest.fn(
-    async (_o: {
-      key: string;
-      uploadId: string;
-      signal?: AbortSignal;
-    }): Promise<{ success: boolean; error?: string }> => ({ success: true }),
-  ),
-  delete: jest.fn(
-    async (_o: {
-      key: string;
-      signal?: AbortSignal;
-    }): Promise<{ success: boolean; error?: string }> => ({ success: true }),
-  ),
-  list: jest.fn(),
-  listParts: jest.fn(
+  abort: vi.fn(async function (_o: {
+    key: string;
+    uploadId: string;
+    signal?: AbortSignal;
+  }): Promise<{ success: boolean; error?: string }> {
+    return { success: true };
+  }),
+  delete: vi.fn(async function (_o: {
+    key: string;
+    signal?: AbortSignal;
+  }): Promise<{ success: boolean; error?: string }> {
+    return { success: true };
+  }),
+  list: vi.fn(),
+  listParts: vi.fn(
     async (_o: {
       key: string;
       uploadId: string;
@@ -174,15 +196,17 @@ const r2 = {
       Array<{ partNumber: number; size: number; etag: string }>
     > => [],
   ),
-  head: jest.fn(
+  head: vi.fn(
     async (_o: {
       key: string;
       signal?: AbortSignal;
     }): Promise<{ contentLength: number } | null> => null,
   ),
-};
-jest.mock("@/lib/storage/r2-client", () => ({
-  ...jest.requireActual("@/lib/storage/r2-client"),
+}));
+vi.mock("@/lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/storage/r2-client")>(
+    "@/lib/storage/r2-client",
+  )),
   listR2MultipartParts: (o: {
     key: string;
     uploadId: string;
@@ -252,12 +276,12 @@ const abortHeldUpload = async (o: { uploadId: string }) => {
   return { success: true };
 };
 const failureReports = () =>
-  (reportSentryMessage as jest.Mock).mock.calls.filter(([, ctx]) =>
+  (reportSentryMessage as Mock).mock.calls.filter(([, ctx]) =>
     (ctx as { fingerprint: string[] }).fingerprint.includes("failures"),
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   Object.assign(process.env, R2_ENV);
   Object.assign(store, {
     expired: [],
@@ -401,7 +425,7 @@ describe("an expired OPEN upload is read back from R2 before it is reaped", () =
     expect(r2.delete).not.toHaveBeenCalled();
     expect(first).toMatchObject({ uploadsAborted: 0, failed: 0 });
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     store.expired = [];
     store.unverified = [
       session("s1", { status: "ASSEMBLED", updatedAt: ago(11 * MIN) }),
@@ -476,7 +500,7 @@ describe("an expired OPEN upload is read back from R2 before it is reaped", () =
       expect(first).toMatchObject({ uploadsAborted: 0, failed: 1 });
       expect(failureReports()).toHaveLength(1);
 
-      jest.clearAllMocks();
+      vi.clearAllMocks();
 
       const second = await expireRecordings();
 
@@ -841,19 +865,27 @@ describe("recordings bucket orphan page", () => {
     );
   });
 
-  it("refuses the page when more than half of its keys would be deleted", async () => {
+  it("refuses the page when more than half of its old keys would be deleted", async () => {
     listPage([
       obj("recordings/a/attempt-1.mp4", OLD),
       obj("recordings/x/attempt-1.mp4", OLD),
       obj("recordings/y/attempt-1.mp4", OLD),
+      obj("recordings/n/attempt-1.mp4", YOUNG),
+      obj("recordings/o/attempt-1.mp4", YOUNG),
+      obj("recordings/p/attempt-1.mp4", YOUNG),
     ]);
-    store.recordingPaths = ["recordings/a/attempt-1.mp4"];
+    store.recordingPaths = [
+      "recordings/a/attempt-1.mp4",
+      "recordings/n/attempt-1.mp4",
+      "recordings/o/attempt-1.mp4",
+      "recordings/p/attempt-1.mp4",
+    ];
 
     const result = await expireRecordings();
 
     expect(r2.delete).not.toHaveBeenCalled();
     expect(result.orphanPageRefused).toBe(
-      "2 of the page's 3 keys would be deleted",
+      "2 of the 3 old keys would be deleted",
     );
     expect(failureReports()).toHaveLength(1);
   });
@@ -875,8 +907,8 @@ describe("recordings bucket orphan page", () => {
     listPage([...named, ...orphans]);
     r2.page.truncated = true;
     store.recordingPaths = named.map((o) => o.key);
-    jest.useFakeTimers({
-      doNotFake: [
+    vi.useFakeTimers({
+      toNotFake: [
         "setTimeout",
         "clearTimeout",
         "setInterval",
@@ -890,7 +922,7 @@ describe("recordings bucket orphan page", () => {
     try {
       // The first chunk's deletes end past the run's ten-minute budget.
       r2.delete.mockImplementation(async () => {
-        jest.setSystemTime(Date.now() + 11 * MIN);
+        vi.setSystemTime(Date.now() + 11 * MIN);
         return { success: true };
       });
 
@@ -900,7 +932,7 @@ describe("recordings bucket orphan page", () => {
       expect(result.orphansDeleted).toBe(10);
       expect(JSON.parse(result.checkpoint ?? "{}").orphans).toBe(cursor);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -1060,7 +1092,7 @@ describe("refused bucket pages kept for staff review", () => {
 
 describe("bounded storage release", () => {
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
   /** An R2 call that never answers; only its signal ends it. */
   const hang = (
@@ -1079,13 +1111,13 @@ describe("bounded storage release", () => {
       state.settledAt = Date.now();
     });
     for (let i = 0; i < 120 && state.settledAt === null; i++) {
-      await jest.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersByTimeAsync(500);
     }
     return { settledAt: state.settledAt, run };
   }
 
   it("a delete that never answers is one failure line within the per-call cap, and the next upload is still released", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     store.expired = [session("s1"), session("s2")];
     r2.delete.mockImplementation(async (o) =>
       o.key.includes("upload-s1") ? hang(o) : { success: true },
@@ -1108,7 +1140,7 @@ describe("bounded storage release", () => {
   });
 
   it("a ListParts that never answers is inconclusive within the per-call cap, and the next expired upload is still reaped", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     store.expired = [session("s1"), session("s2")];
     r2.listParts.mockImplementation(async (o) =>
       o.key.includes("upload-s1")
@@ -1152,7 +1184,7 @@ describe("bounded storage release", () => {
   ])(
     "a %s after the abort that never answers is inconclusive within the per-call cap, and nothing is deleted",
     async (_label, arrange, line) => {
-      jest.useFakeTimers();
+      vi.useFakeTimers();
       store.expired = [session("s1")];
       arrange();
       const t0 = Date.now();
@@ -1171,12 +1203,12 @@ describe("bounded storage release", () => {
   );
 
   it("caps a release at what is left of the run's budget, then starts no further upload", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     store.expired = [session("s1"), session("s2")];
     const t0 = Date.now();
     // The retention arms spend all but two seconds of the run's budget.
     mockUploads.findMany.mockImplementationOnce(async () => {
-      jest.setSystemTime(t0 + 10 * MIN - 2_000);
+      vi.setSystemTime(t0 + 10 * MIN - 2_000);
       return store.expired;
     });
     r2.delete.mockImplementation(async (o) =>
@@ -1234,7 +1266,7 @@ describe("one run", () => {
     listPage([obj("recordings/x/attempt-1.mp4", 3 * DAY)]);
     const t0 = Date.now();
     // The run reads its deadline first; every later clock read is past it.
-    const clock = jest
+    const clock = vi
       .spyOn(Date, "now")
       .mockImplementationOnce(() => t0)
       .mockImplementation(() => t0 + 11 * MIN);
@@ -1248,7 +1280,7 @@ describe("one run", () => {
 
   it("skips the storage arms without R2 and still runs retention", async () => {
     for (const name of Object.keys(R2_ENV)) delete process.env[name];
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const result = await expireRecordings();
 

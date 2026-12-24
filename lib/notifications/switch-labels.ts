@@ -56,9 +56,9 @@ export const CATEGORY_SWITCH: Record<EmailCategoryColumn, SwitchCopy> = {
     )}`,
   },
   mentorshipAlerts: {
-    label: "Subscriptions",
-    description: `Turns off subscription starts, renewals and cancellations. ${alwaysEmailed(
-      SERVICE_EMAIL_LABEL.SUBSCRIPTION_STARTED,
+    label: "Mentorships",
+    description: `Turns off mentorship starts, renewals and cancellations. ${alwaysEmailed(
+      SERVICE_EMAIL_LABEL.MENTORSHIP_STARTED,
     )}`,
   },
   orgBillingAlerts: {

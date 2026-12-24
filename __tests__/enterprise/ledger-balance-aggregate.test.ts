@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * confirmations cannot serialize on one. Pins both halves on an in-memory db.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   postLedgerTxn,
   ledgerBalancePaise,
@@ -22,17 +23,17 @@ function journalDb() {
   return {
     entries,
     ledgerTransaction: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      create: jest.fn(
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn(
         async ({ data }: { data: { entries: { create: Entry[] } } }) => {
           entries.push(...data.entries.create);
           return { id: `txn-${entries.length}` };
         },
       ),
     },
-    ledgerAccount: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    ledgerAccount: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
     ledgerEntry: {
-      groupBy: jest.fn(async ({ where }: { where: { accountId: string } }) =>
+      groupBy: vi.fn(async ({ where }: { where: { accountId: string } }) =>
         ["DEBIT", "CREDIT"].map((direction) => ({
           direction,
           _sum: {

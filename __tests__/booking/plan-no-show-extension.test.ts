@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,20 +9,25 @@
  * is not extended, and the strike and the notices stand either way, saying
  * what happens to the session's money.
  */
-const stagePlanSessionNotices = jest.fn(async () => ({
-  emailType: "PLAN_SESSION_MISSED",
-  bells: [],
-  emails: [],
-}));
-jest.mock("@/lib/booking/plan-session-notices", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const stagePlanSessionNotices = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      emailType: "PLAN_SESSION_MISSED",
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+vi.mock("@/lib/booking/plan-session-notices", () => ({
   stagePlanSessionNotices: (...a: unknown[]) =>
     stagePlanSessionNotices(...(a as [])),
 }));
 
 // A live plan, or one whose session the close already priced, owes no late refund here.
-jest.mock("@/lib/payments/operations/refund-owed", () => ({
-  driveRefundOwed: jest.fn(),
-  stampOwedOrHeld: jest.fn(),
+vi.mock("@/lib/payments/operations/refund-owed", () => ({
+  driveRefundOwed: vi.fn(),
+  stampOwedOrHeld: vi.fn(),
 }));
 
 import { applyPlanNoShowTx } from "@/lib/booking/plan-no-show";
@@ -45,41 +50,49 @@ const clean: Money = { refundOwedKey: null, refunds: [], disputes: [] };
 function txFor(status: string, planEndsAt: Date, money: Money = clean) {
   return {
     appointmentOccurrence: {
-      findUnique: jest.fn(async () => ({
-        id: "occ-4",
-        appointmentId: "appt-1",
-        startsAt: new Date("2026-01-31T10:00:00.000Z"),
-        endsAt: new Date("2026-01-31T11:00:00.000Z"),
-        completionStatus: "VOIDED",
-        outcome: "HOST_ABSENT",
-        outcomeConfirmedAt: NOW,
-        appointment: {
-          organizationId: null,
-          payments: [money],
-          mentorship: {
-            id: "sub-1",
-            status,
-            planEndsAt,
-            schedulingPeriodStartsAt: new Date("2026-01-05T00:00:00.000Z"),
-            schedulingTimezone: "UTC",
-            requestedBy: { userId: "u-learner" },
-            mentorshipPlan: {
-              title: "Weekly",
-              durationInMonths: 1,
-              expertProfileId: "cp-1",
-              expertProfile: { userId: "u-expert" },
+      findUnique: vi.fn(async function () {
+        return {
+          id: "occ-4",
+          appointmentId: "appt-1",
+          startsAt: new Date("2026-01-31T10:00:00.000Z"),
+          endsAt: new Date("2026-01-31T11:00:00.000Z"),
+          completionStatus: "VOIDED",
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: NOW,
+          appointment: {
+            organizationId: null,
+            payments: [money],
+            mentorship: {
+              id: "sub-1",
+              status,
+              planEndsAt,
+              schedulingPeriodStartsAt: new Date("2026-01-05T00:00:00.000Z"),
+              schedulingTimezone: "UTC",
+              requestedBy: { userId: "u-learner" },
+              mentorshipPlan: {
+                title: "Weekly",
+                durationInMonths: 1,
+                expertProfileId: "cp-1",
+                expertProfile: { userId: "u-expert" },
+              },
             },
           },
-        },
-      })),
+        };
+      }),
     },
     systemEvent: {
-      findFirst: jest.fn(async () => null),
-      create: jest.fn(async (_arg: unknown) => ({})),
+      findFirst: vi.fn(async () => null),
+      create: vi.fn(async function (_arg: unknown) {
+        return {};
+      }),
     },
-    maintenanceWindow: { findMany: jest.fn(async () => []) },
-    platformIncident: { findMany: jest.fn(async () => []) },
-    mentorship: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    maintenanceWindow: { findMany: vi.fn(async () => []) },
+    platformIncident: { findMany: vi.fn(async () => []) },
+    mentorship: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
   };
 }
 

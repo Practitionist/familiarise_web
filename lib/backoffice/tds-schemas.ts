@@ -51,7 +51,7 @@ export function recentFinancialYears(now: Date = new Date()): string[] {
 const quarterSummarySchema = z.object({
   financialYear: z.string(),
   quarter: z.number().int(),
-  totalConsultants: z.number().int().nonnegative(),
+  totalExperts: z.number().int().nonnegative(),
   /** Paise. */
   totalAmountCredited: z.number(),
   /** Paise. */
@@ -122,3 +122,30 @@ export type TdsDueQuarter = z.infer<typeof tdsDueQuarterSchema>;
 export const tdsDueQuartersSchema = z.object({
   quarters: z.array(tdsDueQuarterSchema),
 });
+
+/** The quarter's current return export: the one a filing is recorded for. Null when none was made. */
+export const tdsReturnExportSchema = z.object({
+  export: z
+    .object({
+      exportedAt: z.string().datetime(),
+      recordCount: z.number().int().nonnegative(),
+    })
+    .nullable(),
+});
+
+/** What recording a filing takes, beside its reason. */
+export const tdsFilingShape = {
+  financialYear: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/, "Invalid financialYear format (expected YYYY-YY)"),
+  quarter: z.coerce.number().int().min(1).max(4),
+  recordId: z.string().trim().min(1).optional(),
+  filingDate: z.string().trim().min(1).optional(),
+  challanNumber: z.string().trim().max(64).optional(),
+  bsrCode: z.string().trim().max(32).optional(),
+  ackNumber: z.string().trim().max(64).optional(),
+  certificateNumber: z.string().trim().max(64).optional(),
+  isReportedInForm26Q: z.boolean().optional(),
+  /** The return export that was filed, as `view=export` names it; marking a quarter filed needs it. */
+  exportedAt: z.string().datetime().optional(),
+};

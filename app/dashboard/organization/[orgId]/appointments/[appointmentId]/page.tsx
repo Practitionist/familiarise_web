@@ -1,9 +1,14 @@
+import { orgEventMove } from "@/lib/appointments/org-event-move";
+import { orgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import { notFound } from "next/navigation";
 
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import {
+  hasAnyOrgPermission,
+  hasOrgPermission,
+} from "@/lib/auth/org-permissions";
 import {
   canActForOrg,
   isOrgFundedByOrg,
@@ -21,6 +26,7 @@ import {
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
 import { soldSessionMinutes } from "@/lib/booking/entitlement";
+import { voidedSessionLabel } from "@/lib/labels/session-labels";
 import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 
 import DetailPageClient from "./DetailPageClient";
@@ -70,7 +76,7 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     // The live proposal, so the badge reads "Being moved" here as on every page.
     reschedule: open
       ? {
-          by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
+          by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
           expiresAt: open.expiresAt,
@@ -93,6 +99,10 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
         id: o.id,
         startsAt: o.startsAt,
         endsAt: o.endsAt,
+        voidedAs:
+          o.completionStatus === "VOIDED"
+            ? voidedSessionLabel(o.outcome)
+            : null,
       })),
   };
 }
@@ -100,9 +110,9 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
 /**
  * One org appointment. Three views, checked in order (#1527 §7.3):
  *
- *   1. The attendee — the full consultee detail, as before.
+ *   1. The attendee — the full learner detail, as before.
  *   2. The deliverer — experts used to 404 on sessions they delivered; they
- *      now get the consultant detail, kept inside the org dashboard.
+ *      now get the expert detail, kept inside the org dashboard.
  *   3. Operators — `operations.read` sees the ADR 20 metadata the Everyone list
  *      shows; the funding org's payer-side actors may also cancel or ask to
  *      reschedule a 1:1 booking from it (`canActForOrg`), and the organisation
@@ -163,8 +173,8 @@ export default async function OrgAppointmentDetailPage({
     notFound();
   }
 
-  // 1. The caller is on it. Mirrors the consultee detail page's participation
-  // test: requester, trial consultee, or a live seat holder (#1554).
+  // 1. The caller is on it. Mirrors the learner detail page's participation
+  // test: requester, trial learner, or a live seat holder.
   const owns =
     profile !== null &&
     (appointment.consultation?.requestedBy?.id === profile.id ||
@@ -177,21 +187,21 @@ export default async function OrgAppointmentDetailPage({
         <DetailPageClient
           orgId={orgId}
           appointmentId={appointmentId}
-          consulteeId={profile.id}
+          learnerId={profile.id}
           readOnly={suspended}
         />
       </SwitchableZoneProvider>
     );
   }
 
-  // 2. The caller delivers it (plan consultant or accepted collaborator).
-  if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
+  // 2. The caller delivers it (plan expert or accepted collaborator).
+  if (expertProfile && appointmentViewerSides(userId, detail).asExpert) {
     return (
       <SwitchableZoneProvider zone={viewerZone.zone}>
         <DelivererDetailClient
           orgId={orgId}
           appointmentId={appointmentId}
-          consultantId={expertProfile.id}
+          expertId={expertProfile.id}
           readOnly={suspended}
         />
       </SwitchableZoneProvider>
@@ -254,11 +264,37 @@ export default async function OrgAppointmentDetailPage({
         fundedByOrg,
         onOrgPlan,
       })}
-      canReschedule={
+      reschedule={
         mayReschedule &&
         status !== null &&
         fundedByOrg &&
         RESCHEDULABLE_FROM.includes(status)
+          ? orgRescheduleTarget(
+              appointment.occurrences.filter(
+                (o) => o.completionStatus === "SCHEDULED" && !o.isTentative,
+              ),
+              appointment.mentorship && {
+                sessionsPerWeek:
+                  appointment.mentorship.mentorshipPlan.sessionsPerWeek,
+                durationInMonths:
+                  appointment.mentorship.mentorshipPlan.durationInMonths,
+                schedulingPeriodStartsAt:
+                  appointment.mentorship.schedulingPeriodStartsAt,
+                schedulingTimezone: appointment.mentorship.schedulingTimezone,
+              },
+              new Date(),
+            )
+          : null
+      }
+      // The gate the move routes read: a plan of this organisation, moved by its operators.
+      eventMove={
+        onOrgPlan &&
+        hasAnyOrgPermission(access.member, [
+          "catalog.manage",
+          "appointments.actForOrg.reschedule",
+        ])
+          ? orgEventMove(appointment, new Date())
+          : null
       }
       canAllocate={
         mayAllocate &&
@@ -267,7 +303,7 @@ export default async function OrgAppointmentDetailPage({
         booking !== null &&
         !hasConfirmedLiveSession
       }
-      isSubscription={appointment.mentorship !== null}
+      isMentorship={appointment.mentorship !== null}
       trialId={appointment.trial?.id ?? null}
       // Branches 1 and 2 returned every party, so an operator here is not one.
       opsHref={operatorOpsHref(access.session.user, false, appointmentId)}

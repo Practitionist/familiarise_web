@@ -4,19 +4,22 @@
  * "Sign in again" with the same callback.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const replace = jest.fn();
+const replace = vi.hoisted(() => vi.fn());
 // Stable identity: the page's session-check effect lists `router` in its deps.
-const router = { replace };
-const searchParams = new URLSearchParams("callbackUrl=/dashboard/ops");
-jest.mock("next/navigation", () => ({
+const router = vi.hoisted(() => ({ replace }));
+const searchParams = vi.hoisted(
+  () => new URLSearchParams("callbackUrl=/dashboard/ops"),
+);
+vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => searchParams,
 }));
-jest.mock("next/link", () => ({
+vi.mock("next/link", () => ({
   __esModule: true,
   default: ({
     href,
@@ -27,11 +30,13 @@ jest.mock("next/link", () => ({
   }) => <a href={href}>{children}</a>,
 }));
 
-const getSession = jest.fn();
-const verifyTotp = jest.fn();
-const verifyBackupCode = jest.fn();
-jest.mock("../../lib/auth-client", () => ({
+const getSession = vi.hoisted(() => vi.fn());
+const verifyTotp = vi.hoisted(() => vi.fn());
+const verifyBackupCode = vi.hoisted(() => vi.fn());
+const authFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-client", () => ({
   authClient: {
+    $fetch: (...args: unknown[]) => authFetch(...args),
     getSession: (...args: unknown[]) => getSession(...args),
     twoFactor: {
       verifyTotp: (...args: unknown[]) => verifyTotp(...args),
@@ -93,7 +98,7 @@ async function render() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -147,6 +152,58 @@ describe("TwoFactorChallengePage", () => {
 
     expect(replace).toHaveBeenCalledWith("/dashboard/ops");
     expect(container.textContent).not.toContain("Your verification expired");
+  });
+
+  async function askForRecoveryLink() {
+    const click = (label: string) => {
+      const button = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent?.includes(label),
+      );
+      if (!button) throw new Error(`no button: ${label}`);
+      act(() => button.click());
+    };
+    click("Can't use your authenticator or backup codes?");
+    expect(container.textContent).toContain(
+      "Staff: ask an administrator to reset your two-factor.",
+    );
+    click("Email me a recovery link");
+    await flush();
+  }
+
+  it("offers an emailed recovery link and shows one answer whatever the account", async () => {
+    getSession.mockResolvedValue(signedOut);
+    authFetch.mockResolvedValue({ data: { status: true }, error: null });
+    await render();
+    await askForRecoveryLink();
+
+    expect(authFetch).toHaveBeenCalledWith("/two-factor-recovery/request", {
+      method: "POST",
+    });
+    expect(container.textContent).toContain(
+      "If this account can use email recovery, a link is on its way. It works once, for 15 minutes.",
+    );
+  });
+
+  it("says so honestly when email is stopped, and that no link was sent", async () => {
+    getSession.mockResolvedValue(signedOut);
+    authFetch.mockResolvedValue({
+      data: null,
+      error: {
+        status: 503,
+        code: "EMAIL_SENDING_STOPPED",
+        sendingStop: {
+          reason: "MONTHLY_QUOTA",
+          until: "2026-12-31T00:00:00.000Z",
+        },
+      },
+    });
+    await render();
+    await askForRecoveryLink();
+
+    expect(container.textContent).toContain(
+      "We can't send email right now. Please try again later.",
+    );
+    expect(container.textContent).not.toContain("a link is on its way");
   });
 
   it("submits backup codes trimmed, with autofill off", async () => {

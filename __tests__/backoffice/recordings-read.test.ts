@@ -1,15 +1,16 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // The back-office Recordings list: "needs attention" is exactly its cases for
 // recordings and for uploads, both kinds page as one bounded table, a search
 // reads the booking behind the session, every stored status has plain words,
 // and no object key, path or link reaches the output.
 
-const mockRecordingFindMany = jest.fn();
-const mockRecordingCount = jest.fn();
-const mockUploadFindMany = jest.fn();
-const mockUploadCount = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRecordingFindMany = vi.hoisted(() => vi.fn());
+const mockRecordingCount = vi.hoisted(() => vi.fn());
+const mockUploadFindMany = vi.hoisted(() => vi.fn());
+const mockUploadCount = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     recording: {
@@ -23,7 +24,7 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 // The cap alone; the copy job's storage and video clients are never loaded.
-jest.mock("@/lib/stream/recording-transfer-service", () => ({
+vi.mock("@/lib/stream/recording-transfer-service", () => ({
   MAX_TRANSFER_ATTEMPTS: 12,
 }));
 
@@ -107,7 +108,7 @@ const query = (over: Record<string, string> = {}) =>
   recordingListQuerySchema.parse(over);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRecordingFindMany.mockResolvedValue([]);
   mockRecordingCount.mockResolvedValue(0);
   mockUploadFindMany.mockResolvedValue([]);
@@ -289,7 +290,7 @@ describe("readRecordingList", () => {
       where: { AND: [listedUploadWhere(NOW), uploadNeedsAttentionWhere(NOW)] },
     });
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     await readRecordingList(query({ tab: "all" }), NOW);
     expect(mockRecordingCount).toHaveBeenCalledWith({ where: { AND: [] } });
     expect(mockUploadCount).toHaveBeenCalledWith({
@@ -310,7 +311,7 @@ describe("readRecordingList", () => {
       `{"occurrence":{"appointment":{"OR":[{"id":"${id}"}`,
     );
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     await readRecordingList(query({ tab: "all", q: "ravi" }), NOW);
     const text = JSON.stringify(mockRecordingCount.mock.calls[0][0]);
     expect(text).toContain('"title":{"contains":"ravi","mode":"insensitive"}');
@@ -353,7 +354,7 @@ describe("readRecordingList", () => {
     expect(recordingListSchema.safeParse(list).success).toBe(true);
 
     // A page past the uploads reads recordings alone, from where the uploads ended.
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     await readRecordingList(query({ tab: "all", page: "3" }), NOW);
     expect(mockUploadFindMany).not.toHaveBeenCalled();
     expect(mockRecordingFindMany.mock.calls[0][0]).toMatchObject({

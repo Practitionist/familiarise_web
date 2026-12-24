@@ -124,7 +124,7 @@ export function toPlayerItem(
   };
 }
 
-/** "Subscription · Started 7 Sept 2026 · 6 sessions". */
+/** "Mentorship · Started 7 Sept 2026 · 6 sessions". */
 function sessionLine(
   session: LibrarySession,
   day: (iso: string | null) => string,
@@ -452,7 +452,9 @@ export function LibraryBrowser({
               expertName={group.session.expertName}
               kind={group.session.kind}
               timeline={group.timeline}
-              bookingHref={bookingHref(group.session.appointmentId)}
+              bookingHref={bookingHref(
+                group.session.bookingId ?? group.session.appointmentId,
+              )}
               rows={group.files as LibraryRecording[]}
               manage={
                 hostActions

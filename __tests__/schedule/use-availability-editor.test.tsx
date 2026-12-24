@@ -4,6 +4,7 @@
  * keep the order they were typed in, and installing a whole schedule forgets
  * earlier edits.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
 import { useAvailabilityEditor } from "@/hooks/scheduling/use-availability-editor";
@@ -309,10 +310,10 @@ describe("useAvailabilityEditor", () => {
   });
 
   describe("today and the calendar month, in the schedule's zone", () => {
-    afterEach(() => jest.useRealTimers());
+    afterEach(() => vi.useRealTimers());
 
     it("names today in the zone it is given, not this process's", () => {
-      jest.useFakeTimers().setSystemTime(new Date("2026-01-05T20:00:00.000Z"));
+      vi.useFakeTimers().setSystemTime(new Date("2026-01-05T20:00:00.000Z"));
       expect(renderEditor("Asia/Kolkata").result.current.customTodayKey).toBe(
         "2026-01-06",
       );
@@ -323,7 +324,7 @@ describe("useAvailabilityEditor", () => {
 
     it("opens the calendar on the zone's month when the zones are either side of a month end", () => {
       // 00:30 on 1 February in Kolkata; 11:00 on 31 January in Los Angeles.
-      jest.useFakeTimers().setSystemTime(new Date("2026-01-31T19:00:00.000Z"));
+      vi.useFakeTimers().setSystemTime(new Date("2026-01-31T19:00:00.000Z"));
       expect(renderEditor("Asia/Kolkata").result.current.calendarMonth).toEqual(
         { year: 2026, month: 2 },
       );
@@ -333,7 +334,7 @@ describe("useAvailabilityEditor", () => {
     });
 
     it("steps the month back and forward across a year end", () => {
-      jest.useFakeTimers().setSystemTime(new Date("2026-01-15T06:00:00.000Z"));
+      vi.useFakeTimers().setSystemTime(new Date("2026-01-15T06:00:00.000Z"));
       const editor = renderEditor();
       act(() => editor.result.current.handlePrevMonth());
       expect(editor.result.current.calendarMonth).toEqual({

@@ -4,7 +4,7 @@
  * Single entry point for app-initiated refunds. Replaces the ad-hoc
  * inline cascade logic that used to live in
  * `scripts/refunds/cascade-refund-earnings.ts` (which only handled
- * ConsultantEarnings and ignored OrganizationEarnings, the wallet,
+ * ExpertEarnings and ignored OrganizationEarnings, the wallet,
  * BookingUtilization, PaymentLegs, and clawback).
  *
  * Two consumers:
@@ -27,7 +27,7 @@
  *     INVOICE_ACCRUAL negative sibling leg or clawback, LICENSE program
  *     restore, CARD/REFERRAL_CREDIT no-op).
  *   - BookingUtilization reversal via `reverseBookingUtilization`.
- *   - ConsultantEarnings.refundedSharePaise += proportional.
+ *   - ExpertEarnings.refundedSharePaise += proportional.
  *   - OrganizationEarnings.refundedAmountPaise += proportional;
  *     OrganizationPayout clawback when already COMPLETED.
  *   - OrgAuditLog row in PAYOUT category.
@@ -37,11 +37,7 @@
  * the paise.
  */
 
-import {
-  noticeReason,
-  outageRefundNote,
-  refundNoticeOverride,
-} from "./refund-cause";
+import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { casMiss } from "@/lib/cron/run-counters";
 import {
   reportSentryError,
@@ -92,31 +88,29 @@ import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpe
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
-import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 // Late-bound cycle: reversal-engine imports applyRefundCascade from here.
-import { clawBackCompletedOrgPayout } from "./reversal-engine";
 import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
+import {
+  GOODWILL_OWED_FIRST,
+  isGoodwillOwedKey,
+  rupees,
+} from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
   storedSeatIntent,
   type SeatDecision,
 } from "./refund-seat";
-import {
-  accumulatePaidConsultantClawback,
-  applyPaidConsultantClawbacks,
-  type PendingConsultantClawback,
-} from "@/lib/payments/payouts/paid-consultant-clawback";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { releaseHoldAnsweredByRefundTx } from "./seat-share-row";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
-import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { generateOrgCreditNoteNumber } from "@/lib/payments/billing/credit-note-numbering";
 import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-order-draw";
 import { invoiceVoidedKey } from "@/lib/payments/billing/org-invoice-journal";
@@ -167,17 +161,17 @@ import {
   type OwedMarkerInput,
   type RefundOwedMarker,
 } from "./refund-owed";
-import { paysTopUpsTx } from "./top-up-attribution";
+import { reservedRefundRequest } from "./refund-request";
+import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
+import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
+import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
   refundMetadataObject,
   type HandSettledOwed,
+  type PaidSessionPart,
   type PaidTopUp,
 } from "@/schemas/refund-metadata";
 
-import {
-  applyCappedEarningReversal,
-  applyCappedOrgEarningReversal,
-} from "@/lib/payments/payouts/earning-reversal-cas";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // ============================================================================
@@ -213,6 +207,8 @@ export type RefundInput = {
   replayOnly?: boolean;
   /** The refund may end the payment's booking seat: its seat intent is stored, and its settle decides. */
   bookingSeat?: boolean;
+  /** The caller's own limit, asked inside the Serializable transaction that writes the refund; a throw writes and sends nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>;
 } & OwedMarkerInput;
 
 export type RefundResult = {
@@ -221,7 +217,7 @@ export type RefundResult = {
   paymentId: string;
   amountRefundedPaise: number;
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
   /** SUCCEEDED = gateway confirmed and the cascade ran; PENDING = the
@@ -305,7 +301,7 @@ export async function findDedupedRefund(
     paymentId: row.paymentId,
     amountRefundedPaise: Number(row.amountPaise),
     legsReversed: 0,
-    consultantEarningsReversed: 0,
+    expertEarningsReversed: 0,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
     status: row.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
@@ -612,13 +608,16 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   // successful reservation or a typed AMOUNT_EXCEEDS_REFUNDABLE rejection).
   let settledOwed = null as HandSettledOwed | null;
   let paysTopUps = null as PaidTopUp[] | null;
+  let paysSession = null as PaidSessionPart | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
+    ...(input.gatewayReceipt ? { gatewayReceipt: input.gatewayReceipt } : {}),
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
     ...(paysTopUps ? { paysTopUps } : {}),
+    ...(paysSession ? { paysSession } : {}),
   });
   const reserveRefund = () =>
     withSerializableRetry(() =>
@@ -626,6 +625,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         async (tx) => {
           settledOwed = null;
           paysTopUps = null;
+          paysSession = null;
+          await input.assertInTx?.(tx);
           // Re-derive `refundable` inside the Serializable tx — defends
           // against two refunds racing through the outer read. Must mirror the
           // outer computation EXACTLY (refunds + lost chargebacks): the outer
@@ -702,10 +703,27 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
             handPaise: requested,
             refundableBeforePaise: remainingNow,
           });
+          // Its shares were already taken back, so it is never sent in one refund with money that takes more.
+          if (
+            settledOwed &&
+            isGoodwillOwedKey(settledOwed.key) &&
+            settledOwed.settledPaise < requested
+          ) {
+            throw new RefundValidationError(
+              `${rupees(settledOwed.settledPaise)} the bank refused is still owed on this payment. Refund exactly that first, then the rest.`,
+              GOODWILL_OWED_FIRST,
+            );
+          }
           paysTopUps = await paysTopUpsTx(tx, input.paymentId, input, {
             handPaise: requested,
             settled: settledOwed,
           });
+          paysSession = await paysSessionTx(
+            tx,
+            input.paymentId,
+            input.paysSession,
+            { handPaise: requested, settled: settledOwed },
+          );
 
           return tx.refund.create({
             data: {
@@ -716,7 +734,11 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `pending_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey ?? null,
-              purpose: input.purpose ?? null,
+              // Settling a failed goodwill refund's debt by hand sends that goodwill again.
+              purpose:
+                settledOwed && isGoodwillOwedKey(settledOwed.key)
+                  ? "GOODWILL"
+                  : (input.purpose ?? null),
               ...(input.supportRecommendationId
                 ? {
                     supportRecommendation: {
@@ -808,22 +830,15 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   try {
     gateway = await createRefund({
       paymentIntentId: payment.paymentIntent,
-      amount: requested,
-      reason: input.reason,
-      // The Phase 1 reservation id is the logical refund's identity: minted
-      // before the gateway call and left untouched on the error path, so a
-      // retry reuses it and Razorpay returns the original refund instead of
-      // debiting us twice. Unique per reservation, so two legitimate partial
-      // refunds of the same amount still each get their own.
-      idempotencyKey: reserved.id,
-      ...(input.gatewayReceipt ? { receipt: input.gatewayReceipt } : {}),
+      ...reservedRefundRequest({
+        id: reserved.id,
+        amountPaise: requested,
+        reason: input.reason,
+        gatewayReceipt: input.gatewayReceipt,
+      }),
       ...(input.failureReportedByCaller
         ? { failureReportedByCaller: true }
         : {}),
-      // #676 B1 — the same id rides the gateway notes, so the refund WEBHOOK
-      // (and the reconcile sweep) can bind a gateway refund back to its
-      // PENDING reservation exactly, instead of amount+time-window guessing.
-      metadata: { reservationId: reserved.id },
     });
   } catch (err) {
     reportSentryError(err, {
@@ -1024,7 +1039,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       // An adopted webhook row may already have settled.
@@ -1043,7 +1058,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     paymentId: string;
     amountRefundedPaise: number;
     legsReversed: number;
-    consultantEarningsReversed: number;
+    expertEarningsReversed: number;
     organizationEarningsReversed: number;
     clawbackInitiated: boolean;
     status: "SUCCEEDED" | "PENDING";
@@ -1089,7 +1104,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               paymentId: payment.id,
               amountRefundedPaise: requested,
               legsReversed: 0,
-              consultantEarningsReversed: 0,
+              expertEarningsReversed: 0,
               organizationEarningsReversed: 0,
               clawbackInitiated: false,
               status:
@@ -1131,9 +1146,10 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
                 receiptArgs.userId,
                 {
                   ...notificationScope(payment.organizationId),
+                  refundRowId: boundRefundRowId,
                   amount: requested,
                   currency: SETTLEMENT_CURRENCY,
-                  note: outageRefundNote(cause, requested),
+                  note: refundNote(cause, requested),
                   ...(input.customerReason
                     ? { reason: input.customerReason }
                     : {}),
@@ -1190,7 +1206,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentId: payment.id,
       amountRefundedPaise: requested,
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
       status:
@@ -1246,7 +1262,7 @@ export type ApplyRefundCascadeInput = {
 
 export type ApplyRefundCascadeResult = {
   legsReversed: number;
-  consultantEarningsReversed: number;
+  expertEarningsReversed: number;
   organizationEarningsReversed: number;
   clawbackInitiated: boolean;
 };
@@ -1262,7 +1278,6 @@ export async function applyRefundCascade(
   tx: Tx,
   rawInput: ApplyRefundCascadeInput,
 ): Promise<ApplyRefundCascadeResult> {
-  let input = rawInput;
   // #776 — atomic idempotency claim. Exactly one caller flips `cascadedAt`
   // null→now; an overlapping gateway-webhook + backstop-cron (or a redelivery)
   // sees count===0 and no-ops. The row lock on this conditional update serializes
@@ -1270,7 +1285,7 @@ export async function applyRefundCascade(
   // reversal, earnings increments, clawback — never double-applies. If the cascade
   // throws below, the whole tx rolls back and the claim reverts for a clean retry.
   const claim = await tx.refund.updateMany({
-    where: { id: input.refundId, cascadedAt: null },
+    where: { id: rawInput.refundId, cascadedAt: null },
     data: { cascadedAt: new Date() },
   });
   if (claim.count === 0) {
@@ -1282,73 +1297,87 @@ export async function applyRefundCascade(
       subsystem: "payments",
       tags: { feature: "refund" },
       expected: true,
-      extra: { refundId: input.refundId, paymentId: input.paymentId },
+      extra: { refundId: rawInput.refundId, paymentId: rawInput.paymentId },
     });
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
   }
 
   const payment = await tx.payment.findUniqueOrThrow({
-    where: { id: input.paymentId },
-    include: {
-      legs: { orderBy: { createdAt: "asc" } },
-      earnings: {
-        include: {
-          payout: {
-            select: {
-              status: true,
-              amountPaise: true,
-              tdsAmountPaise: true,
-              clawbackInitiatedAt: true,
-            },
-          },
-        },
-      },
-      organizationEarnings: { include: { orgPayout: true } },
-      bookingUtilization: true,
-      appointment: {
-        select: {
-          mentorship: { select: { status: true } },
-          trial: { select: { status: true } },
-        },
-      },
-      // #1582 C-P0-03 — the cumulative cap at cascade time (owner decision Q3).
-      refunds: {
-        select: {
-          id: true,
-          refundId: true,
-          amountPaise: true,
-          status: true,
-          cascadedAt: true,
-          deletedAt: true,
-          dedupeKey: true,
-          metadata: true,
-        },
-      },
-      disputes: {
-        select: {
-          ...REFUNDABLE_BALANCE_SELECT.disputes.select,
-          id: true,
-          disputeId: true,
-          decidedAt: true,
-        },
-      },
-    },
+    where: { id: rawInput.paymentId },
+    include: cascadePaymentInclude(),
   });
+  const refundRow = payment.refunds.find((r) => r.id === rawInput.refundId);
   // The refund its owed marker waited on has settled, whoever settled it.
   if (payment.refundOwedKey) {
     await clearOwedMarkerSettledBy(
       tx,
       payment.id,
-      payment.refunds.find((r) => r.id === rawInput.refundId)?.dedupeKey ??
-        null,
+      refundRow?.dedupeKey ?? null,
     );
   }
+  const reversed = await reverseSettledRefund(tx, rawInput, payment, refundRow);
+  await releaseHoldAnsweredByRefundTx(
+    tx,
+    payment.id,
+    refundRow?.dedupeKey ?? null,
+  );
+  return reversed;
+}
 
+/** What the cascade reads of the payment, once for every step; built when called, since the shares' include is in an import cycle. */
+const cascadePaymentInclude = () =>
+  ({
+    legs: { orderBy: { createdAt: "asc" } },
+    ...PAYMENT_SHARES_INCLUDE,
+    bookingUtilization: true,
+    appointment: {
+      select: {
+        mentorship: { select: { status: true } },
+        trial: { select: { status: true } },
+      },
+    },
+    // Every refund and dispute, so the reversal is capped by what is already off the sale.
+    refunds: {
+      select: {
+        id: true,
+        refundId: true,
+        amountPaise: true,
+        status: true,
+        cascadedAt: true,
+        deletedAt: true,
+        dedupeKey: true,
+        metadata: true,
+        purpose: true,
+      },
+    },
+    disputes: {
+      select: {
+        ...REFUNDABLE_BALANCE_SELECT.disputes.select,
+        id: true,
+        disputeId: true,
+        decidedAt: true,
+      },
+    },
+  }) satisfies Prisma.PaymentInclude;
+type CascadePayment = Prisma.Result<
+  Tx["payment"],
+  { include: ReturnType<typeof cascadePaymentInclude> },
+  "findUniqueOrThrow"
+>;
+
+/** The claimed refund's reversals, from the payment as the cascade read it: legs, engagements, shares, tax and journal. */
+async function reverseSettledRefund(
+  tx: Tx,
+  rawInput: ApplyRefundCascadeInput,
+  payment: CascadePayment,
+  refundRow: CascadePayment["refunds"][number] | undefined,
+): Promise<ApplyRefundCascadeResult> {
+  let input = rawInput;
   // The cascade reverses only what the payment's settled facts (cascaded refunds,
   // settled losses) have left of the sale; wallet credit, the *_REVERSAL legs, the
   // `refund:<id>` journal and the org credit note all consume the clamped figure.
@@ -1441,7 +1470,7 @@ export async function applyRefundCascade(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1467,7 +1496,7 @@ export async function applyRefundCascade(
     }
     return {
       legsReversed: 0,
-      consultantEarningsReversed: 0,
+      expertEarningsReversed: 0,
       organizationEarningsReversed: 0,
       clawbackInitiated: false,
     };
@@ -1475,15 +1504,9 @@ export async function applyRefundCascade(
 
   const proportion = (original: number): number =>
     prorate(original, input.amountPaise, payment.amountPaise);
-  // A share's floored part of the sale reversed once this refund lands, with the
-  // earlier refunds and losses, less what it already gave back, so split events round as one.
+  // The sale reversed once this refund lands, with the earlier refunds and losses, so split events round as one.
   const reversedAfterPaise =
     Math.min(payment.amountPaise, takenBeforePaise) + input.amountPaise;
-  const shareReversal = (total: number, reversed: number): number =>
-    Math.max(
-      0,
-      prorate(total, reversedAfterPaise, payment.amountPaise) - reversed,
-    );
 
   // -----------------------------------------------------------------------
   // Step 4: Reverse PaymentLegs proportionally with last-leg-absorbs-remainder.
@@ -1668,199 +1691,36 @@ export async function applyRefundCascade(
   }
 
   // -----------------------------------------------------------------------
-  // Step 6: ConsultantEarnings reversal.
+  // Steps 6 and 7: the experts' and the host organisations' shares. Goodwill takes none of them.
   // -----------------------------------------------------------------------
-  // #1766 — a subscription's rows are one tranche per cycle, and the refund
-  // is the UNDELIVERED sessions, so the clawback (one proportion of the
-  // summed share) is consumed newest-tranche-first rather than pro rata per
-  // row. Rows with no ordinal keep the per-row proportion below; the ledger
-  // debits in Step 9 read what each row actually absorbed.
-  const trancheRows = payment.earnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
-  const trancheAbsorb = new Map(
-    allocateCycleClawback(
-      trancheRows,
-      shareReversal(
-        trancheRows.reduce((s, e) => s + e.expertSharePaise, 0),
-        trancheRows.reduce((s, e) => s + e.refundedSharePaise, 0),
-      ),
-    ).map((a) => [a.id, a.absorbPaise] as const),
-  );
-  const reversalOf = (earnings: (typeof payment.earnings)[number]): number =>
-    typeof earnings.cycleOrdinal !== "number"
-      ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
-      : (trancheAbsorb.get(earnings.id) ?? 0);
-
-  let consultantEarningsReversed = 0;
-  // What each row ACTUALLY absorbed, by earning id (absent = 0). Step 9's
-  // debits and the TDS filing read this, never `reversalOf(row)`: booking the
-  // request is the EARNINGS_LEDGER_DRIFT that reconcile-ledgers raises.
-  const appliedByEarning = new Map<string, number>();
-  let clawbackInitiated = false;
-  const consultantClawbacks = new Map<string, PendingConsultantClawback>();
-  for (const earnings of payment.earnings) {
-    const shareReversal = reversalOf(earnings);
-    if (shareReversal <= 0) continue;
-    // #785 — cap at the share (mirrors the credit-note Math.min + earnings-service):
-    // a second reversal (e.g. app refund THEN a lost-dispute chargeback creates a
-    // new Refund → new cascadedAt → Step 6 re-runs) would otherwise inflate
-    // refundedSharePaise past consultantSharePaise and corrupt readyAmount/over-refund math.
-    // #CASC — the cap and status predicate live in the WHERE
-    // (applyCappedEarningReversal), which also asserts the transition.
-    const reversal = await applyCappedEarningReversal(
-      tx,
-      earnings,
-      shareReversal,
-      { cause: "REFUND", refundId: input.refundId },
-    );
-    appliedByEarning.set(earnings.id, reversal.reversedPaise);
-    if (reversal.lostRace) {
-      // Someone else owns this row's reversal now (or we only got the residual
-      // after a re-read). Report it — and do NOT count the row as reversed by
-      // this cascade unless this call actually moved paise.
-      console.warn(
-        `Earnings ${earnings.id}: refund cascade CAS lost, ` +
-          `${reversal.reversedPaise} paise applied of ${shareReversal} ` +
-          `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
-      );
-    }
-    if (reversal.reversedPaise > 0) consultantEarningsReversed++;
-
-    // #813 — refund-driven TDS reversal for an already-paid-out earning, so the
-    // quarterly 26Q nets the withholding back out. Previously only admin
-    // forceRefund (earnings-service.ts) did this; a normal gateway/cron refund
-    // left the TDS un-reversed. The shared helper owns the integer proportion,
-    // the dedup/cap against double-reversal, and the filed-aware FY/quarter
-    // policy (pending CA sign-off).
-    //
-    // Skipped when the CAS applied 0; the tax given back is what the payout withheld on the slice applied.
-    const tdsBack =
-      earnings.payoutId && reversal.reversedPaise > 0
-        ? await recordTdsReversal(tx, {
-            payoutId: earnings.payoutId,
-            expertProfileId: earnings.expertProfileId,
-            earning: {
-              id: earnings.id,
-              reversedSharePaise: reversal.reversedPaise,
-            },
-            refundId: input.refundId,
-          })
-        : null;
-
-    // Decided from the earning and its payout alone: whoever funded the
-    // payment, a share already paid out is owed back by the consultant.
-    accumulatePaidConsultantClawback(
-      consultantClawbacks,
-      earnings,
-      reversal.reversedPaise,
-      tdsBack?.reversedPaise ?? 0,
-    );
+  const isGoodwill = refundRow?.purpose === "GOODWILL";
+  const onShares = refundRow
+    ? sharesAfterRefund(payment, refundRow, {
+        paise: input.amountPaise,
+        completes: completesFullRefund,
+      })
+    : { reversedPaise: reversedAfterPaise, coveredPaise: 0 };
+  if (onShares.coveredPaise > 0) {
+    await tx.payment.update({
+      where: { id: payment.id },
+      data: { goodwillCoveredPaise: { increment: onShares.coveredPaise } },
+    });
   }
-
-  if (
-    await applyPaidConsultantClawbacks(tx, consultantClawbacks, {
-      refundId: input.refundId,
-      reason: input.reason,
-      onApplied: async (consultantPayoutId, claw) => {
-        await recordSystemEventSafe({
-          db: tx,
-          organizationId: null,
-          category: "PAYOUT",
-          severity: "WARN",
-          message: `Consultant payout clawback initiated: ${claw.netAmountPaise} paise from payout ${consultantPayoutId}`,
-          context: {
-            paymentId: payment.id,
-            refundId: input.refundId,
-            consultantPayoutId,
-            consultantProfileId: claw.expertProfileId,
-            clawbackPaise: claw.netAmountPaise,
-          },
-        });
-      },
-    })
-  ) {
-    clawbackInitiated = true;
-  }
-
-  // -----------------------------------------------------------------------
-  // Step 7: OrganizationEarnings reversal + clawback.
-  // -----------------------------------------------------------------------
-  let organizationEarningsReversed = 0;
-  // Only an organisation payout clawback writes the organisation's own audit
-  // row; a consultant clawback does not stand in for it.
-  let orgClawbackAudited = false;
-  // What each ORG row ACTUALLY absorbed, keyed by earning id — the org twin of
-  // `appliedByEarning` above, for the identical reason.
-  const appliedByOrgEarning = new Map<string, number>();
-
-  for (const orgEarn of payment.organizationEarnings) {
-    // #776 — `refundedAmountPaise` tracks the ORG-SHARE portion only. The
-    // org-payout readyAmount nets it against `orgSharePaise`
-    // (org-payout-service.ts), and the consultant slice is tracked separately on
-    // `ConsultantEarnings.refundedSharePaise`. Incrementing by org+consultant
-    // here double-counts the consultant slice and under-pays the org (or drives
-    // readyAmount negative, blocking the whole batch). `floor` proportion
-    // matches the leg/consultant reversals to the paise.
-    const orgShareRev = shareReversal(
-      orgEarn.orgSharePaise,
-      orgEarn.refundedAmountPaise,
-    );
-    if (orgShareRev <= 0) continue;
-
-    // #789 review — cap at the org share, mirroring the ConsultantEarnings
-    // Math.min above. A second reversal against the same row (e.g. an app refund
-    // followed by a lost-dispute chargeback that mints a fresh Refund) would
-    // otherwise inflate refundedAmountPaise past orgSharePaise and drive the
-    // payout readyAmount negative, blocking the whole batch.
-    //
-    // #CASC — that cap and the legal-source predicate live in the shared CAS
-    // writer's WHERE, which also asserts the transition before writing.
-    const orgReversal = await applyCappedOrgEarningReversal(
-      tx,
-      orgEarn,
-      orgShareRev,
-    );
-    if (orgReversal.lostRace) {
-      // Someone else owns this row's reversal now (or we only got the residual
-      // after a re-read). Report it — and do NOT count the row as reversed by
-      // this cascade unless this call actually moved paise.
-      console.warn(
-        `Org earnings ${orgEarn.id}: refund cascade CAS lost, ` +
-          `${orgReversal.reversedPaise} paise applied of ${orgShareRev} ` +
-          `(${orgReversal.refundedAmountPaise}/${orgEarn.orgSharePaise}).`,
-      );
-    }
-    // What this row ACTUALLY absorbed; everything below reads it, never
-    // `orgShareRev`. 0 means post nothing (`postLedgerTxn` throws on 0).
-    const orgApplied = orgReversal.reversedPaise;
-    appliedByOrgEarning.set(orgEarn.id, orgApplied);
-    if (orgApplied > 0) organizationEarningsReversed++;
-
-    // Clawback: if this earnings row was already rolled into a payout
-    // and that payout is COMPLETED (bank wire left), record the
-    // clawback on the payout itself; the next payout nets it.
-    if (
-      orgEarn.orgPayoutId &&
-      orgEarn.orgPayout?.status === "COMPLETED" &&
-      orgApplied > 0
-    ) {
-      await clawBackCompletedOrgPayout(tx, {
-        orgPayout: { ...orgEarn.orgPayout, id: orgEarn.orgPayoutId },
-        organizationId: orgEarn.organizationId,
-        orgEarningsId: orgEarn.id,
-        paymentId: payment.id,
-        refundId: input.refundId,
-        grossPaise: orgApplied,
-        amountPaise: input.amountPaise,
-        label: "Refund clawback initiated",
-        initiatedByUserId: input.initiatedByUserId ?? null,
-      });
-
-      clawbackInitiated = true;
-      orgClawbackAudited = true;
-    }
-  }
+  const {
+    appliedByEarning,
+    appliedByOrgEarning,
+    expertEarningsReversed,
+    organizationEarningsReversed,
+    clawbackInitiated,
+    orgClawbackAudited,
+  } = await reverseShares(tx, payment, onShares.reversedPaise, {
+    source: { cause: "REFUND", refundId: input.refundId },
+    refundId: input.refundId,
+    key: input.refundId,
+    amountPaise: input.amountPaise,
+    reason: input.reason,
+    initiatedByUserId: input.initiatedByUserId,
+  });
 
   // -----------------------------------------------------------------------
   // Step 7.5 (#776 / #778 §D): mint a GST credit note for the invoiced portion.
@@ -2039,7 +1899,8 @@ export async function applyRefundCascade(
     );
     // A funded booking's DISCOUNT goes back with its funding, so the plug
     // below returns the platform fee instead of crediting the discount to it.
-    if (credits.length > 0 && basis.discountBackPaise > 0) {
+    // Goodwill undoes no sale, so it returns no discount.
+    if (credits.length > 0 && basis.discountBackPaise > 0 && !isGoodwill) {
       credits.push({
         account: { kind: "DISCOUNT" },
         direction: "CREDIT",
@@ -2050,7 +1911,7 @@ export async function applyRefundCascade(
     // zero (the contract absorbs the cost, so no money moves per booking), yet
     // `Payment.amountPaise` is the full price. So `legAmounts` comes back empty,
     // `fundingTotal` is 0, and this whole block used to be skipped — while
-    // Steps 6 and 7 above had already reversed the consultant's and the org's
+    // Steps 6 and 7 above had already reversed the expert's and the org's
     // share. The booking journal DID post for these: with no funding debit it
     // debits DISCOUNT for the gross and credits the payables and GST
     // (earnings-service.ts). Leaving the reversal unposted stranded those
@@ -2075,6 +1936,19 @@ export async function applyRefundCascade(
       }
     }
 
+    // Goodwill that covered money owed is no longer the platform's own cost.
+    const coveredCost = await goodwillCostPaise(
+      tx,
+      payment,
+      onShares.coveredPaise,
+    );
+    if (coveredCost > 0) {
+      credits.push({
+        account: { kind: "PLATFORM_GOODWILL" },
+        direction: "CREDIT",
+        amountPaise: coveredCost,
+      });
+    }
     const fundingTotal = credits.reduce((s, c) => s + c.amountPaise, 0);
     if (fundingTotal > 0) {
       // APPLIED total (Step 6); `platformPlug` lands any un-clawed remainder on
@@ -2139,9 +2013,11 @@ export async function applyRefundCascade(
           }
         } else {
           // Funding returned exceeds the reversed shares → platform gives back
-          // its fee portion.
+          // its fee portion, or bears goodwill as its own cost.
           debits.push({
-            account: { kind: "PLATFORM_FEE" },
+            account: {
+              kind: isGoodwill ? "PLATFORM_GOODWILL" : "PLATFORM_FEE",
+            },
             direction: "DEBIT",
             amountPaise: platformPlug,
           });
@@ -2270,7 +2146,7 @@ export async function applyRefundCascade(
 
   return {
     legsReversed,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
   };

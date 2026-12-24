@@ -5,8 +5,9 @@
  * with the route's answer as the DELETE's body.
  */
 
-const mockToast = jest.fn();
-jest.mock("@/components/ui/use-toast", () => ({
+import { expect, it, vi } from "vitest";
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/components/ui/use-toast", () => ({
   toast: (t: unknown) => mockToast(t),
 }));
 
@@ -31,7 +32,7 @@ const preview = {
 
 /** Exits the class through the callout's confirm; the DELETE answers `answer`. */
 async function exitAnswered(answer: unknown, shown = preview) {
-  globalThis.fetch = jest.fn((_url: string, init?: RequestInit) =>
+  globalThis.fetch = vi.fn((_url: string, init?: RequestInit) =>
     Promise.resolve({
       ok: true,
       status: 200,

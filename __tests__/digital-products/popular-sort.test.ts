@@ -1,16 +1,17 @@
-/** @jest-environment node */
-const mockFindMany = jest.fn();
-const mockGroupBy = jest.fn();
-const mockCount = jest.fn();
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockGroupBy = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
 
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {
@@ -41,7 +42,7 @@ const row = (id: string) => ({
 
 describe("Most purchased sort", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     // Candidates arrive newest first; b and c are level on sales, a has none.
     mockFindMany.mockImplementation(
       async (args: { where: { id?: { in: string[] } } }) =>

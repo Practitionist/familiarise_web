@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { seedCardPayment } from "./harness-plans";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -18,7 +18,7 @@ export async function seedLivePlan(
   organizationId: string | null = null,
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const first = Math.min(...starts.map((s) => s.getTime()));
   const last = Math.max(...starts.map((s) => s.getTime()));
   const bookedAt = new Date(Math.min(Date.now(), first) - 30 * DAY_MS);
@@ -97,7 +97,10 @@ export async function seedLivePlan(
 export type LivePlan = Awaited<ReturnType<typeof seedLivePlan>>;
 
 /** Repays the ₹6,000 plan wholly in the learner's referral credit: a payment with no cash. */
-export async function payInCredit(plan: LivePlan) {
+export async function payInCredit(plan: {
+  paymentId: string;
+  learner: { userId: string };
+}) {
   await prisma.$transaction(async (tx) => {
     await tx.paymentLeg.deleteMany({ where: { paymentId: plan.paymentId } });
     await tx.payment.update({

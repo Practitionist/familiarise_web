@@ -3,12 +3,12 @@ import { AppointmentStatus, AppointmentsType } from "@prisma/client";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
 import {
-  readConsultantAppointmentsPage,
+  readExpertAppointmentsPage,
   withPublicRequesterForStaff,
-} from "@/lib/data/consultant-appointments";
+} from "@/lib/data/expert-appointments";
 import { z } from "zod";
 import {
-  CONSULTANT_APPOINTMENTS_WINDOWS,
+  EXPERT_APPOINTMENTS_WINDOWS,
   decodeAppointmentsCursor,
 } from "@/lib/appointments/window";
 import { canReadEventSlots } from "@/lib/booking/event-slots-access";
@@ -22,7 +22,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
   const type = searchParams.get("type")?.toUpperCase();
-  const consultantProfileId = searchParams.get("expertProfileId");
+  const expertProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
   const userId = searchParams.get("userId");
 
@@ -30,15 +30,13 @@ export async function GET(request: NextRequest) {
   const webinarId = searchParams.get("webinarId");
   const classId = searchParams.get("classId");
   const consultationId = searchParams.get("consultationId");
-  const subscriptionId = searchParams.get("mentorshipId");
+  const mentorshipId = searchParams.get("mentorshipId");
 
   // Get status for each appointment type
   const consultationStatus = searchParams
     .get("consultationStatus")
     ?.toUpperCase();
-  const subscriptionStatus = searchParams
-    .get("subscriptionStatus")
-    ?.toUpperCase();
+  const mentorshipStatus = searchParams.get("mentorshipStatus")?.toUpperCase();
   const webinarStatus = searchParams.get("webinarStatus")?.toUpperCase();
   const classStatus = searchParams.get("classStatus")?.toUpperCase();
 
@@ -47,8 +45,7 @@ export async function GET(request: NextRequest) {
   // admits an event's own two parties (FAMILIARISE_WEB-2V, #1703 B10).
   if (!isPrivileged(session.user.role)) {
     const hasOwnFilter =
-      (consultantProfileId &&
-        consultantProfileId === session.user.expertProfileId) ||
+      (expertProfileId && expertProfileId === session.user.expertProfileId) ||
       (learnerProfileId &&
         learnerProfileId === session.user.learnerProfileId) ||
       (userId && userId === session.user.id);
@@ -56,12 +53,12 @@ export async function GET(request: NextRequest) {
       hasOwnFilter ||
       (await canReadEventSlots({
         userId: session.user.id,
-        filter: { expertProfileId: consultantProfileId, learnerProfileId },
+        filter: { expertProfileId, learnerProfileId },
         eventIds: {
           webinarId,
           classId,
           consultationId,
-          mentorshipId: subscriptionId,
+          mentorshipId,
         },
       }));
     if (!allowed) {
@@ -96,12 +93,9 @@ export async function GET(request: NextRequest) {
       { status: 400 },
     );
   }
-  if (
-    subscriptionStatus &&
-    !validRequestStatuses.includes(subscriptionStatus)
-  ) {
+  if (mentorshipStatus && !validRequestStatuses.includes(mentorshipStatus)) {
     return NextResponse.json(
-      { error: "Invalid subscription status" },
+      { error: "Invalid mentorship status" },
       { status: 400 },
     );
   }
@@ -118,7 +112,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // #674 personal-vs-org scope filter. The leak this closes: a consultant
+  // #674 personal-vs-org scope filter. The leak this closes: an expert
   // who hosts under Acme + Zeta would see appointments from both orgs in
   // a single "Appointments" tab regardless of which org context the
   // dashboard had selected. Filter via the denormalized
@@ -133,7 +127,7 @@ export async function GET(request: NextRequest) {
     const endDate = searchParams.get("endDate");
     // ?window=older&before=<cursor> is one "Load older" page; absent means recent.
     const windowParse = z
-      .enum(CONSULTANT_APPOINTMENTS_WINDOWS)
+      .enum(EXPERT_APPOINTMENTS_WINDOWS)
       .default("recent")
       .safeParse(searchParams.get("window") ?? undefined);
     const rawBefore = searchParams.get("before");
@@ -149,14 +143,14 @@ export async function GET(request: NextRequest) {
     }
     const window = windowParse.data;
 
-    const { rows, nextCursor } = await readConsultantAppointmentsPage({
+    const { rows, nextCursor } = await readExpertAppointmentsPage({
       type: type as AppointmentsType | undefined,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       learnerProfileId,
       userId,
       statuses: {
         consultation: consultationStatus || undefined,
-        subscription: subscriptionStatus || undefined,
+        mentorship: mentorshipStatus || undefined,
         webinar: webinarStatus || undefined,
         class: classStatus || undefined,
       },
@@ -166,7 +160,7 @@ export async function GET(request: NextRequest) {
         webinarId,
         classId,
         consultationId,
-        mentorshipId: subscriptionId,
+        mentorshipId,
       },
       // #674 defect 13 / B2B gap 9 — the Scope goes down whole. The
       // hand-rolled projection this replaces tested only `kind === "org"`, so

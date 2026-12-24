@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * client and fetch is mocked; no request leaves the process.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   audio,
   concat,
@@ -23,74 +24,87 @@ import {
   box,
 } from "../fixtures/mp4";
 
-const SUPABASE = "https://proj.supabase.co";
+const SUPABASE = vi.hoisted(() => "https://proj.supabase.co");
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
-const calls: string[] = [];
+const calls: string[] = vi.hoisted(() => []);
 // Every object as `bucket/path`.
-const objects = new Map<string, Uint8Array>();
-const sizes = new Map<string, number>();
+const objects = vi.hoisted(() => new Map<string, Uint8Array>());
+const sizes = vi.hoisted(() => new Map<string, number>());
 
 // When set, the next delete in profile-media waits at this gate.
-let heldDelete: { reached: () => void; gate: Promise<void> } | null = null;
-const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
-  if (bucket === "profile-media" && heldDelete) {
-    const held = heldDelete;
-    heldDelete = null;
-    held.reached();
-    await held.gate;
-  }
-  calls.push(`delete:${bucket}/${path}`);
-  objects.delete(`${bucket}/${path}`);
-  return true;
-});
-const mockEnsureBucket = jest.fn(async (_bucket: string) => true);
-const mockCreateSignedUploadUrl = jest.fn(
-  async (bucket: string, path: string, _opts: unknown) => ({
-    data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
-    error: null,
+let heldDelete: { reached: () => void; gate: Promise<void> } | null =
+  vi.hoisted(() => null);
+const mockDeleteAsset = await vi.hoisted(async () =>
+  vi.fn(async (bucket: string, path: string) => {
+    if (bucket === "profile-media" && heldDelete) {
+      const held = heldDelete;
+      heldDelete = null;
+      held.reached();
+      await held.gate;
+    }
+    calls.push(`delete:${bucket}/${path}`);
+    objects.delete(`${bucket}/${path}`);
+    return true;
   }),
 );
-const mockCreateSignedUrl = jest.fn(async (bucket: string, path: string) => ({
-  data: { signedUrl: `https://signed.test/${bucket}/${path}` },
-  error: null,
-}));
-// A copy onto an existing key answers 409 like Storage.
-const mockCopy = jest.fn(
-  async (
-    bucket: string,
-    from: string,
-    to: string,
-    opts: { destinationBucket: string },
-  ): Promise<
-    | { data: { path: string }; error: null }
-    | { data: null; error: Record<string, unknown> }
-  > => {
-    const destination = `${opts.destinationBucket}/${to}`;
-    calls.push(`copy:${bucket}/${from}->${destination}`);
-    if (objects.has(destination)) {
-      return {
-        data: null,
-        error: {
-          status: 409,
-          statusCode: "409",
-          code: "ResourceAlreadyExists",
-        },
-      };
-    }
-    const source = objects.get(`${bucket}/${from}`);
-    if (!source) {
-      return { data: null, error: { status: 404, statusCode: "404" } };
-    }
-    objects.set(destination, source);
-    const size = sizes.get(`${bucket}/${from}`);
-    if (size !== undefined) sizes.set(destination, size);
-    return { data: { path: destination }, error: null };
-  },
+const mockEnsureBucket = vi.hoisted(() =>
+  vi.fn(async (_bucket: string) => true),
 );
-let mintedKey = "11111111-2222-4333-8444-555555555555";
+const mockCreateSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string, _opts: unknown) {
+    return {
+      data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
+      error: null,
+    };
+  }),
+);
+const mockCreateSignedUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string) {
+    return {
+      data: { signedUrl: `https://signed.test/${bucket}/${path}` },
+      error: null,
+    };
+  }),
+);
+// A copy onto an existing key answers 409 like Storage.
+const mockCopy = vi.hoisted(() =>
+  vi.fn(
+    async (
+      bucket: string,
+      from: string,
+      to: string,
+      opts: { destinationBucket: string },
+    ): Promise<
+      | { data: { path: string }; error: null }
+      | { data: null; error: Record<string, unknown> }
+    > => {
+      const destination = `${opts.destinationBucket}/${to}`;
+      calls.push(`copy:${bucket}/${from}->${destination}`);
+      if (objects.has(destination)) {
+        return {
+          data: null,
+          error: {
+            status: 409,
+            statusCode: "409",
+            code: "ResourceAlreadyExists",
+          },
+        };
+      }
+      const source = objects.get(`${bucket}/${from}`);
+      if (!source) {
+        return { data: null, error: { status: 404, statusCode: "404" } };
+      }
+      objects.set(destination, source);
+      const size = sizes.get(`${bucket}/${from}`);
+      if (size !== undefined) sizes.set(destination, size);
+      return { data: { path: destination }, error: null };
+    },
+  ),
+);
+let mintedKey = vi.hoisted(() => "11111111-2222-4333-8444-555555555555");
 
-jest.mock("@/lib/supabase-storage-core", () => ({
+vi.mock("@/lib/supabase-storage-core", () => ({
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   ensureBucketExists: (bucket: string) => mockEnsureBucket(bucket),
   generateStorageFileName: () => `${mintedKey}.mp4`,
@@ -106,27 +120,29 @@ jest.mock("@/lib/supabase-storage-core", () => ({
     },
   },
 }));
-const mockHead = jest.fn(async (bucket: string, path: string) => {
-  const key = `${bucket}/${path}`;
-  const bytes = objects.get(key);
-  if (!bytes) return { ok: false, code: "STORAGE_MISSING" };
-  return {
-    ok: true,
-    size: sizes.get(key) ?? bytes.length,
-    head: bytes.slice(0, 4096),
-  };
-});
-jest.mock("@/lib/documents/storage-verify", () => ({
+const mockHead = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    const key = `${bucket}/${path}`;
+    const bytes = objects.get(key);
+    if (!bytes) return { ok: false, code: "STORAGE_MISSING" };
+    return {
+      ok: true,
+      size: sizes.get(key) ?? bytes.length,
+      head: bytes.slice(0, 4096),
+    };
+  }),
+);
+vi.mock("@/lib/documents/storage-verify", () => ({
   readStoredObjectHead: (bucket: string, path: string) =>
     mockHead(bucket, path),
 }));
-const mockReportMessage = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
+const mockReportMessage = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReportMessage(...a),
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
-const mockPurge = jest.fn();
-jest.mock("@/lib/data/public-cache", () => ({
+const mockPurge = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/public-cache", () => ({
   purgeExpertSurfaces: (...a: unknown[]) => mockPurge(...a),
 }));
 
@@ -143,7 +159,7 @@ const row: {
   videoIntroDurationSeconds: null,
   videoIntroUrl: "https://youtube.com/watch?v=old",
 };
-const mockUpdateMany = jest.fn(
+const mockUpdateMany = vi.fn(
   async (args: {
     where: { id: string; userId: string; videoIntroPath: string | null };
     data: Partial<typeof row>;
@@ -163,23 +179,25 @@ const mockUpdateMany = jest.fn(
 );
 // The owner's row as erasure leaves it; the share lock reads no row once it is erased.
 // `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
-const mockOwner = { erased: false, erasedAtStart: false };
-jest.mock("@/lib/prisma", () => {
+const mockOwner = vi.hoisted(() => ({ erased: false, erasedAtStart: false }));
+vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
-    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $queryRaw: vi.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: Object.assign(db, mockModels()) };
 });
 function mockModels() {
   return {
     user: {
-      findUnique: jest.fn(async () => ({
-        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+        };
+      }),
     },
     expertProfile: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async (args: { where: { id: string; userId: string } }) =>
           args.where.id === row.id && args.where.userId === row.userId
             ? {
@@ -194,7 +212,7 @@ function mockModels() {
 }
 
 /** Serves ranged GETs of the stored objects behind the signed links. */
-const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
+const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
   const key = url.replace("https://signed.test/", "");
   const bytes = objects.get(key);
   if (!bytes) return new Response(null, { status: 404 });
@@ -272,11 +290,11 @@ const committed = async (key: string, seconds = 90) => {
     ok: true,
   });
   calls.length = 0;
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   calls.length = 0;
   objects.clear();
   sizes.clear();

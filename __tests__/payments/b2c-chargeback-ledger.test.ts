@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,22 +15,27 @@
  * assert the reversal it builds is the (proportional) inverse and always balances.
  */
 
-const postLedgerTxn = jest.fn().mockResolvedValue({
-  transactionId: "t1",
-  created: true,
-});
-const recordSystemError = jest.fn().mockResolvedValue(undefined);
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const postLedgerTxn = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    transactionId: "t1",
+    created: true,
+  }),
+);
+const recordSystemError = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
 
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   __esModule: true,
   postLedgerTxn: (...a: unknown[]) => postLedgerTxn(...a),
-  ledgerBalancePaise: jest.fn(),
-  ledgerBalanceFromJournalPaise: jest.fn(),
-  ledgerAccountId: jest.fn(),
+  ledgerBalancePaise: vi.fn(),
+  ledgerBalanceFromJournalPaise: vi.fn(),
+  ledgerAccountId: vi.fn(),
   LedgerImbalanceError: class extends Error {},
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemEvent = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemEvent = vi.fn().mockResolvedValue(undefined);
   return {
     __esModule: true,
     recordSystemError: (...a: unknown[]) => recordSystemError(...a),
@@ -42,42 +47,42 @@ jest.mock("../../lib/enterprise/system-events", () => {
 
 // Stubs for the rest of utils.ts's import graph so the module loads (mirrors
 // dispute-refund-correctness.test.ts — these paths have side-effectful graphs).
-jest.mock("../../lib/payments/core/razorpay", () => ({ razorpayClient: {} }));
-jest.mock("../../lib/novu", () => ({
-  notifyRefundProcessed: jest.fn(),
-  notifyDisputeCreated: jest.fn(),
-  notifyDisputeResolved: jest.fn(),
+vi.mock("../../lib/payments/core/razorpay", () => ({ razorpayClient: {} }));
+vi.mock("../../lib/novu", () => ({
+  notifyRefundProcessed: vi.fn(),
+  notifyDisputeCreated: vi.fn(),
+  notifyDisputeResolved: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(),
-  notifyOrgWalletTopupConfirmed: jest.fn(),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(),
+  notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/api/organizations/wallet", () => ({
-  confirmTopUp: jest.fn(),
-  walletCredit: jest.fn(),
-  walletDebit: jest.fn(),
+vi.mock("../../lib/api/organizations/wallet", () => ({
+  confirmTopUp: vi.fn(),
+  walletCredit: vi.fn(),
+  walletDebit: vi.fn(),
   WalletInsufficientFundsError: class extends Error {},
 }));
-jest.mock("../../lib/payments/payouts", () => ({
-  handlePayoutWebhook: jest.fn(),
-  markOrgPayoutCompleted: jest.fn(),
-  markOrgPayoutFailed: jest.fn(),
-  markOrgPayoutReversed: jest.fn(),
-  markConsultantPayoutReversed: jest.fn(),
+vi.mock("../../lib/payments/payouts", () => ({
+  handlePayoutWebhook: vi.fn(),
+  markOrgPayoutCompleted: vi.fn(),
+  markOrgPayoutFailed: vi.fn(),
+  markOrgPayoutReversed: vi.fn(),
+  markExpertPayoutReversed: vi.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
-  handlePaymentSuccess: jest.fn(),
-  handlePaymentFailure: jest.fn(),
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
+  handlePaymentSuccess: vi.fn(),
+  handlePaymentFailure: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  applyRefundCascade: jest.fn(),
-  mintInvoiceRefundCreditNote: jest.fn(),
-  mintRefundCreditNote: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  applyRefundCascade: vi.fn(),
+  mintInvoiceRefundCreditNote: vi.fn(),
+  mintRefundCreditNote: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { applyB2cChargebackReversal } from "../../app/api/webhooks/utils";
 
@@ -122,12 +127,14 @@ function makeTx(opts: {
 }) {
   return {
     payment: {
-      findUnique: jest.fn(async () => ({
-        createdAt: opts.supplyDate ?? new Date(),
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          createdAt: opts.supplyDate ?? new Date(),
+        };
+      }),
     },
     ledgerTransaction: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) => {
           if (where.idempotencyKey.startsWith("chargeback:")) {
             return opts.chargebackExists ? { id: "cb_existing" } : null;
@@ -142,9 +149,11 @@ function makeTx(opts: {
       ),
     },
     refund: {
-      aggregate: jest.fn(async () => ({
-        _sum: { amountPaise: opts.priorRefundSum ?? null },
-      })),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { amountPaise: opts.priorRefundSum ?? null },
+        };
+      }),
     },
   };
 }
@@ -175,7 +184,7 @@ const balanced = (arg: PostArg) => {
 };
 
 describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("posts the exact inverse of the booking journal for a full chargeback", async () => {
     const tx = makeTx({
@@ -192,6 +201,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp1",
       amountPaise: 12000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 12000,
       paymentAmountPaise: 12000,
     });
 
@@ -206,7 +217,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     expect(sumBy(arg, "EXPERT_PAYABLE", "DEBIT")).toBe(9000);
     expect(sumBy(arg, "PLATFORM_FEE", "DEBIT")).toBe(1800);
     expect(sumBy(arg, "GST_PAYABLE", "DEBIT")).toBe(1200);
-    // Consultant scope preserved.
+    // Expert scope preserved.
     expect(
       arg.postings.find((p) => p.account.kind === "EXPERT_PAYABLE")?.account
         .expertProfileId,
@@ -234,6 +245,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp_mix",
       amountPaise: 10000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 10000,
       paymentAmountPaise: 10000,
     });
 
@@ -261,6 +274,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp2",
       amountPaise: 3333,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 3333,
       paymentAmountPaise: 10000,
     });
 
@@ -286,6 +301,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp3",
       amountPaise: 1000,
       reversedBeforePaise: 4000,
+      sharesBeforePaise: 4000,
+      sharesAfterPaise: 5000,
       paymentAmountPaise: 5000,
     });
 
@@ -310,6 +327,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp_old",
       amountPaise: 11800,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 11800,
       paymentAmountPaise: 11800,
     });
 
@@ -331,6 +350,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp4",
       amountPaise: 1000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 1000,
       paymentAmountPaise: 1000,
     });
 
@@ -345,6 +366,8 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       disputeId: "disp5",
       amountPaise: 1000,
       reversedBeforePaise: 0,
+      sharesBeforePaise: 0,
+      sharesAfterPaise: 1000,
       paymentAmountPaise: 1000,
     });
 

@@ -23,6 +23,15 @@ import {
   UNVERIFIED_ORG_SEAT_CAP,
 } from "@/lib/enterprise/governance";
 import { issueInvitation } from "@/lib/enterprise/invitations";
+import {
+  ORG_INVITATION_DAILY_EMAILS,
+  orgInvitationEmailUse,
+  readInvitationEmailDelivery,
+} from "@/lib/enterprise/invitation-email";
+import {
+  credentialMailBlocked,
+  readSendingStop,
+} from "@/lib/email/sending-stop";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import {
@@ -71,8 +80,34 @@ export async function GET(
       inviterId: true,
     },
   });
+  const now = new Date();
+  const [delivery, use, stop] = await Promise.all([
+    readInvitationEmailDelivery(
+      prisma,
+      invitations.filter((i) => i.status === "PENDING").map((i) => i.id),
+    ),
+    orgInvitationEmailUse(prisma, orgId, now),
+    readSendingStop(prisma),
+  ]);
 
-  return NextResponse.json({ data: invitations });
+  return NextResponse.json({
+    data: invitations.map((i) => ({
+      ...i,
+      emailDelivery: delivery.get(i.id) ?? "not_sent",
+    })),
+    emailAllowance: {
+      limit: ORG_INVITATION_DAILY_EMAILS,
+      used: use.used,
+      freesAt:
+        use.used >= ORG_INVITATION_DAILY_EMAILS
+          ? (use.freesAt?.toISOString() ?? null)
+          : null,
+    },
+    sendingStop:
+      stop && credentialMailBlocked(stop, now)
+        ? { reason: stop.reason, until: stop.until.toISOString() }
+        : null,
+  });
 }
 
 export async function POST(
@@ -127,7 +162,7 @@ export async function POST(
   // mixed-case duplicate must not slip past the pre-check or the insert.
   const email = parsed.data.email.trim().toLowerCase();
 
-  // Persona EXPERT is only valid for orgs that host consultants. Sponsor-only
+  // Persona EXPERT is only valid for orgs that host experts. Sponsor-only
   // orgs have no payout account / RateCard / settlement path for an
   // expert's earnings, so it is refused even if a stale dashboard payload
   // smuggles it through. The typed code lets humanizeOrgError explain it.
@@ -163,6 +198,7 @@ export async function POST(
   // concurrent POSTs would otherwise both read "no pending row" and insert;
   // the partial unique index (#747/#685) is the backstop, surfaced as P2002.
   let wasExisting = false;
+  let overLimit = false;
   let invitation;
   // Staged inside the transaction below: the notice rows commit with the
   // invitation or roll back with it (review round 2 on #1700).
@@ -188,8 +224,10 @@ export async function POST(
               role: access.member.role,
             },
             origin,
+            emailLimit: "record",
           });
           wasExisting = issued.wasExisting;
+          overLimit = issued.emailLimit !== null;
           stagedBells = issued.stagedBells;
           stagedEmail = issued.stagedEmail;
           return issued.invitation;
@@ -241,5 +279,8 @@ export async function POST(
     await attemptStagedEmail(stagedEmail, EMAIL_BUDGET_MS.AUTH);
   }, "org.invitation.send");
 
-  return NextResponse.json({ invitation }, { status: wasExisting ? 200 : 201 });
+  return NextResponse.json(
+    { invitation, emailDelivery: overLimit ? "daily_limit" : "sending" },
+    { status: wasExisting ? 200 : 201 },
+  );
 }

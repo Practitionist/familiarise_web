@@ -10,14 +10,14 @@ import {
 } from "@/emails/components/styles";
 
 export interface AppointmentBookedEmailProps {
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   recipientName: string;
   otherPartyName: string;
   planTitle: string;
   appointmentType: string;
   /** Pre-formatted in the recipient's zone, zone label included; null only when `subscribed`. */
   startsAtText: string | null;
-  /** A subscription bought before any session, told to its expert. */
+  /** A mentorship bought before any session, told to its expert. */
   subscribed?: boolean;
   /** The organisation that paid for the learner's booking. */
   paidBy?: string;
@@ -29,7 +29,7 @@ export interface AppointmentBookedEmailProps {
 }
 
 // One payload reaches both parties, so the copy switches on `role`: the
-// consultee hears "confirmed", the consultant "new booking" or "new subscriber".
+// learner hears "confirmed", the expert "new booking" or "new mentorship".
 export default function AppointmentBookedEmail({
   role,
   recipientName,
@@ -47,16 +47,16 @@ export default function AppointmentBookedEmail({
   if (subscribed || !startsAtText) {
     return (
       <EmailLayout
-        preview={`${planTitle} — new subscriber`}
+        preview={`${planTitle} — new mentorship`}
         unsubscribeUrl={unsubscribeUrl}
       >
         <Text
           style={heading}
-        >{`New subscriber: ${otherPartyName} for ${planTitle}`}</Text>
+        >{`New mentorship: ${otherPartyName} for ${planTitle}`}</Text>
         <Text style={paragraph}>Hi {recipientName},</Text>
         <Text style={paragraph}>
-          {otherPartyName} subscribed to <strong>{planTitle}</strong> — schedule
-          their sessions.
+          {otherPartyName} booked your mentorship <strong>{planTitle}</strong> —
+          schedule their sessions.
         </Text>
         <Text style={paragraph}>
           The sessions appear on your dashboard and theirs once you schedule
@@ -71,7 +71,7 @@ export default function AppointmentBookedEmail({
     );
   }
   const title =
-    role === "consultee"
+    role === "learner"
       ? `Your ${appointmentType} with ${otherPartyName} is confirmed`
       : `New booking: ${otherPartyName} for ${planTitle}`;
   return (
@@ -82,7 +82,7 @@ export default function AppointmentBookedEmail({
       <Text style={heading}>{title}</Text>
       <Text style={paragraph}>Hi {recipientName},</Text>
       <Text style={paragraph}>
-        {role === "consultee" ? (
+        {role === "learner" ? (
           <>
             Your {appointmentType} for <strong>{planTitle}</strong> with{" "}
             {otherPartyName} is booked for <strong>{startsAtText}</strong>.

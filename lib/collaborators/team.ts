@@ -10,6 +10,22 @@ export type PlanType = "webinar" | "class";
 /** A webinar or class plan, the only plans that carry collaborators. */
 export type PlanRef = { planType: PlanType; planId: string };
 
+/** The plan whose team works on a booking, or null for a 1:1, which has none. */
+export function teamPlanOf(
+  booking:
+    | {
+        webinar?: { webinarPlan?: { id: string } | null } | null;
+        class?: { classPlan?: { id: string } | null } | null;
+      }
+    | null
+    | undefined,
+): PlanRef | null {
+  const webinarPlanId = booking?.webinar?.webinarPlan?.id;
+  if (webinarPlanId) return { planType: "webinar", planId: webinarPlanId };
+  const classPlanId = booking?.class?.classPlan?.id;
+  return classPlanId ? { planType: "class", planId: classPlanId } : null;
+}
+
 /** One collaborator on a plan's team, as money and access code read them. */
 export type TeamMember = {
   collaboratorId: string;

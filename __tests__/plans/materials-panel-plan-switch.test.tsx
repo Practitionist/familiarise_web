@@ -1,32 +1,33 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 /**
  * Catalog › Materials mounts a fresh materials manager for each chosen plan, so
  * an upload scope picked on one plan never carries over to the next.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import React, { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-let mockPlanId: string | null = null;
+let mockPlanId: string | null = vi.hoisted(() => null);
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+vi.mock("@tanstack/react-query", () => ({
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
-jest.mock("@/hooks/useListParams", () => ({
+vi.mock("@/hooks/useListParams", () => ({
   useListParams: () => ({
     filters: { planId: mockPlanId },
-    setFilter: jest.fn(),
+    setFilter: vi.fn(),
   }),
 }));
-jest.mock("@/components/dashboard/FilterBar", () => ({
+vi.mock("@/components/dashboard/FilterBar", () => ({
   FilterBar: () => null,
 }));
 // Stands in for the manager's mount-time state (its upload scope).
-jest.mock("@/components/offerings/editor/MaterialsManager", () => ({
+vi.mock("@/components/offerings/editor/MaterialsManager", () => ({
   MaterialsManager: ({ kind, planId }: { kind: string; planId: string }) => {
     const [mountedFor] = useState(`${kind}:${planId}`);
     return React.createElement("p", { "data-testid": "manager" }, mountedFor);

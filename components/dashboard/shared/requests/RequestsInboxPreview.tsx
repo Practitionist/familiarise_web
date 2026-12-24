@@ -50,19 +50,19 @@ export function ownMoveWaitingLine(row: {
     : null;
 }
 
-/** The one line under the name: the cycle words for a subscription, else when it was asked. */
+/** The one line under the name: the cycle words for a mentorship, else when it was asked. */
 function previewLine(row: InboxRowInput, zone: string): string {
   const ownMove = ownMoveWaitingLine(row);
   if (ownMove) return ownMove;
-  if (row.kind === "subscription" && row.entitlement) {
+  if (row.kind === "mentorship" && row.entitlement) {
     return requestCountLine({ entitlement: row.entitlement });
   }
   return `Requested ${formatInViewerZone(new Date(row.requestedAt), zone, "d MMM, h:mm a")}`;
 }
 
-function previewQueryArgs(consultantProfileId: string, type: InboxType) {
+function previewQueryArgs(expertProfileId: string, type: InboxType) {
   return {
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     scope: "personal",
     type,
     chip: null,
@@ -100,36 +100,36 @@ async function fetchPreviewTab(
 
 /**
  * Home's Requests card: the first five requests to answer, priority order, no
- * actions ("Open Requests" is the action). The subscription tab is read when
+ * actions ("Open Requests" is the action). The mentorship tab is read when
  * the inbox counts rows on it, so a paid plan waiting for times is listed.
  */
 export function RequestsInboxPreview({
-  expertProfileId: consultantProfileId,
+  expertProfileId,
 }: Readonly<{ expertProfileId?: string }>) {
-  const params = useParams<{ consultantId: string }>();
-  const consultantId = consultantProfileId ?? params?.consultantId ?? "";
+  const params = useParams<{ expertId: string }>();
+  const expertId = expertProfileId ?? params?.expertId ?? "";
   const viewer = useViewerZone();
-  const consultationArgs = previewQueryArgs(consultantId, "consultation");
-  const subscriptionArgs = previewQueryArgs(consultantId, "subscription");
+  const consultationArgs = previewQueryArgs(expertId, "consultation");
+  const mentorshipArgs = previewQueryArgs(expertId, "mentorship");
   const query = useQuery({
     queryKey: inboxQueryKey(consultationArgs),
     queryFn: ({ signal }) => fetchPreviewTab(consultationArgs, signal),
-    enabled: consultantId !== "",
+    enabled: expertId !== "",
     staleTime: 30_000,
     retry: 1,
   });
-  const readsSubscriptions = (query.data?.meta.counts.subscription ?? 0) > 0;
-  const subscriptions = useQuery({
-    queryKey: inboxQueryKey(subscriptionArgs),
-    queryFn: ({ signal }) => fetchPreviewTab(subscriptionArgs, signal),
-    enabled: readsSubscriptions,
+  const readsMentorships = (query.data?.meta.counts.mentorship ?? 0) > 0;
+  const mentorships = useQuery({
+    queryKey: inboxQueryKey(mentorshipArgs),
+    queryFn: ({ signal }) => fetchPreviewTab(mentorshipArgs, signal),
+    enabled: readsMentorships,
     staleTime: 30_000,
     retry: 1,
   });
 
   // A disabled query never leaves pending; nothing to show without an id.
-  if (consultantId === "") return null;
-  const reads = readsSubscriptions ? [query, subscriptions] : [query];
+  if (expertId === "") return null;
+  const reads = readsMentorships ? [query, mentorships] : [query];
   if (reads.some((read) => read.isPending)) {
     return (
       <div role="status" aria-live="polite" className="space-y-2 p-2">
@@ -202,7 +202,7 @@ export function RequestsInboxPreview({
               </p>
             </div>
             <Link
-              href={`/dashboard/consultant/${consultantId}/requests?type=${row.kind}`}
+              href={`/dashboard/expert/${expertId}/requests?type=${row.kind}`}
               className="shrink-0"
             >
               <StatusBadge {...badge} size="sm" />

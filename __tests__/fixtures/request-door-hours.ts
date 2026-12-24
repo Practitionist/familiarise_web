@@ -1,2 +1,3 @@
 /** Stands in for lib/booking/allocation/coverage: the picked time is inside the published hours. */
-export const assertSlotsStillPublished = jest.fn(async () => undefined);
+import { vi } from "vitest";
+export const assertSlotsStillPublished = vi.fn(async () => undefined);

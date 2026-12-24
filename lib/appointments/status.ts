@@ -1,6 +1,6 @@
 /**
  * Status guards for the appointment/event status union. Moved here from the
- * consultee appointments feature (utils/status-guards.ts, which re-exports
+ * learner appointments feature (utils/status-guards.ts, which re-exports
  * this module) so the shared appointments VM layer can bucket without
  * importing from a dashboard route.
  *
@@ -14,7 +14,7 @@ const TERMINAL_STATUSES = new Set([
   "REJECTED",
   "COMPLETED",
   "EXPIRED",
-  // TrialStatus terminal: the consultee subscribed after the trial —
+  // TrialStatus terminal: the learner subscribed after the trial —
   // nothing further can happen on the trial booking itself.
   "CONVERTED",
 ]);
@@ -53,7 +53,7 @@ export function isCompletedLikeStatus(
   return COMPLETED_LIKE_STATUSES.has(normalizeStatus(status));
 }
 
-/** Consultant approved; payment is the blocking step. Cancellable (no charge yet). */
+/** Expert approved; payment is the blocking step. Cancellable (no charge yet). */
 export function isPendingPaymentStatus(
   status: string | null | undefined,
 ): boolean {
@@ -103,6 +103,19 @@ export function ownSeatStatusOf(
     | undefined,
 ): string | null {
   return appointment?.participants?.[0]?.status ?? null;
+}
+
+/** The session numbers the viewer's own class seat was sold, on the same read. */
+export function ownSessionsSoldOf(
+  appointment:
+    | {
+        id: string;
+        participants?: ReadonlyArray<{ sessionsSold?: readonly number[] }>;
+      }
+    | null
+    | undefined,
+): readonly number[] {
+  return appointment?.participants?.[0]?.sessionsSold ?? [];
 }
 
 /** The viewer's seat no longer holds a place: given back, or held on a payment whose window closed. */

@@ -2,6 +2,7 @@
  * An organisation's public page shows each member expert's single published
  * score with its reviewers, and nothing while the score is below the gate.
  */
+import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { ExpertMiniCard } from "@/app/explore/enterprise/organisations/[orgSlug]/ExpertMiniCard";

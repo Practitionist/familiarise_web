@@ -1,5 +1,4 @@
-// Frees the rows a re-plan replaces and keeps the appointment, so its id outlives every plan.
-// Only a reschedule deletes one it emptied, with the payment guard in the delete's WHERE.
+// Frees the rows a re-plan or a reschedule replaces and keeps the appointment, so its id outlives every plan.
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
@@ -10,7 +9,6 @@ import {
 } from "@/utils/scheduling-engine/types";
 import type { FreedWindow } from "@/lib/booking/class-series";
 import { TWENTY_FOUR_HOURS_IN_MS } from "@/utils/scheduling-engine/slotTimeUtils";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 
@@ -20,8 +18,7 @@ import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
  * @param onlyTentative - If true, only delete RELEASED AppointmentOccurrence records
  *                        (tentative + RESCHEDULED + live), preserving confirmed slots,
  *                        fresh tentative holds and their parent appointments.
- *                        Appointments are only deleted if they have zero remaining slots
- *                        after released-slot removal. This is used for partial reschedules.
+ *                        The appointment is kept. This is used for reschedules.
  * @param preservePastSlots - If true (and onlyTentative is false), only delete future slots,
  *                            preserving past confirmed slots and their Meeting records.
  *                            Used for in-progress reallocation of classes/subscriptions.
@@ -49,12 +46,11 @@ export async function deleteExistingAppointments(
   // reuse: its @unique event FK is still taken, so a fresh create would P2002.
   reusableAppointmentId?: string;
 }> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const whereClause = {
     [`${relationField}Id`]: eventId,
   } as Prisma.AppointmentWhereInput;
-  // Set when a consultation's or webinar's appointment is kept: always by a
-  // full re-plan, and by a reschedule unless it deleted the emptied one.
+  // Set for a consultation's or webinar's kept appointment.
   let reusableAppointmentId: string | undefined;
 
   if (onlyTentative) {
@@ -66,8 +62,6 @@ export async function deleteExistingAppointments(
         // appointments. The host's row and staff rows are never carried.
         participants: { where: liveLearnerSeat(), select: { userId: true } },
         occurrences: true,
-        // Payment.appointment is onDelete: Restrict; the payment guard rides
-        // in the delete's own WHERE (`payments: { none: {} }`), not this read.
       },
     });
 
@@ -76,7 +70,7 @@ export async function deleteExistingAppointments(
     const deletedAppointmentIds: string[] = [];
     // The learners seated on the appointments being emptied. A group event's
     // enrolment lives only on AppointmentParticipant and createAppointments
-    // seats just the consultant, so reconnectEnrolledUsers re-seats these.
+    // seats just the expert, so reconnectEnrolledUsers re-seats these.
     const enrolledUserIdSet = new Set<string>();
     const freed: { ordinal: number; startsAt: Date; endsAt: Date }[] = [];
     for (const appointment of appointments) {
@@ -91,8 +85,6 @@ export async function deleteExistingAppointments(
         for (const slot of released) {
           freed.push(slot);
         }
-        // Collect the learners before the appointment may be deleted (their
-        // participant rows cascade with it).
         for (const seat of appointment.participants) {
           enrolledUserIdSet.add(seat.userId);
         }
@@ -108,29 +100,16 @@ export async function deleteExistingAppointments(
           },
         });
 
-        // If no occurrences remain after the released ones are removed,
-        // delete the now-empty appointment — unless payments reference it
-        // (B8): the empty shell is cheaper than a destroyed audit trail;
-        // the orphan sweep reports it. A surviving fresh hold or confirmed
-        // slot keeps the wrapper: deleting it would cascade-destroy rows
-        // this reschedule did not release.
-        // `payments: { none: {} }` in the WHERE (backed by the Restrict FK) keeps
-        // a wrapper whose Payment committed mid-transaction; zero rows means keep it.
+        // The booking stays, paid or free, so its id and move history outlive
+        // the move. Emptied, it drops the replaced batch's key as a re-plan does.
         const hasRemaining = appointment.occurrences.some(
           (slot) => !isReleasedForReschedule(slot),
         );
-        const deletedAppointment = !hasRemaining
-          ? await tx.appointment.deleteMany({
-              where: { id: appointment.id, payments: { none: {} } },
-            })
-          : null;
-        if (
-          (hasRemaining || deletedAppointment?.count === 0) &&
-          (eventType === "consultation" || eventType === "webinar")
-        ) {
-          // #898 — the appointment is kept (unreleased slots remain, or the
-          // payment guard fired). For a 1:1 event it still holds the @unique
-          // event FK, so the allocator must REUSE it; a fresh create P2002s.
+        if (!hasRemaining) {
+          await clearReplacedBatchKey(tx, appointment.id);
+        }
+        // A 1:1's @unique event FK is still taken, so the caller must reuse it.
+        if (eventType === "consultation" || eventType === "webinar") {
           reusableAppointmentId = appointment.id;
         }
       }
@@ -325,10 +304,7 @@ export async function deleteExistingAppointments(
           !hasProtectedSessionless &&
           !hasVoidHistory
         ) {
-          await tx.appointment.updateMany({
-            where: { id: appointment.id, payments: { none: {} } },
-            data: { allocationIdempotencyKey: null },
-          });
+          await clearReplacedBatchKey(tx, appointment.id);
         }
         return tx.appointmentOccurrence.deleteMany({
           where: occurrenceDeleteWhere,
@@ -344,6 +320,17 @@ export async function deleteExistingAppointments(
       reusableAppointmentId,
     };
   }
+}
+
+/** Lets the next batch stamp its own key on a kept appointment, unless a payment points at it. */
+async function clearReplacedBatchKey(
+  tx: Tx,
+  appointmentId: string,
+): Promise<void> {
+  await tx.appointment.updateMany({
+    where: { id: appointmentId, payments: { none: {} } },
+    data: { allocationIdempotencyKey: null },
+  });
 }
 
 /** #1780 decision 9 — the times each freed ordinal held before the re-plan. */

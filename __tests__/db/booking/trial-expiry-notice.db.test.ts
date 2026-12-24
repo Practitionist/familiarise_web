@@ -4,39 +4,54 @@
  * bell and email rows, a failure after the commit cannot lose them, and a notice
  * that cannot be staged rolls the cancel back for the next run.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
 
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../../../lib/payments/core/razorpay"),
-  cancelRazorpayOrder: jest.fn(async () => "no_live_payment"),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/core/razorpay")
+  >("../../../lib/payments/core/razorpay")),
+  cancelRazorpayOrder: vi.fn(async () => "no_live_payment"),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 // The rows are staged for real; nothing is attempted over the wire.
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+vi.mock("../../../lib/email/render", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).renderedEmailMock(),
 );
 
 /** Set by a case to fail one step: the email staging inside the cancel's transaction, or the tombstone after it. */
-const mockFails = { staging: false, tombstone: false };
-jest.mock("../../../lib/email/senders/booking", () => {
-  const actual = jest.requireActual("../../../lib/email/senders/booking");
+const mockFails = vi.hoisted(() => ({ staging: false, tombstone: false }));
+vi.mock("../../../lib/email/senders/booking", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/email/senders/booking")
+  >("../../../lib/email/senders/booking");
   return {
     ...actual,
-    stageTrialLifecycleEmail: (...args: unknown[]) => {
+    stageTrialLifecycleEmail: (
+      ...args: Parameters<typeof actual.stageTrialLifecycleEmail>
+    ) => {
       if (mockFails.staging) throw new Error("email staging failed");
       return actual.stageTrialLifecycleEmail(...args);
     },
   };
 });
-jest.mock("../../../lib/trials/cancellation", () => {
-  const actual = jest.requireActual("../../../lib/trials/cancellation");
+vi.mock("../../../lib/trials/cancellation", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/trials/cancellation")
+  >("../../../lib/trials/cancellation");
   return {
     ...actual,
     softCancelTrialAppointment: async (appointmentId: string) => {

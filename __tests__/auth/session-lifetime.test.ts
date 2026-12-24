@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the original sign-in plus 2h idle, unenrolled operators 1h, SSO sessions
  * for an enforced domain 24h, consumers BetterAuth's sliding default.
  */
+import { describe, expect, it } from "vitest";
 import {
   authenticationStart,
   cappedSessionFields,

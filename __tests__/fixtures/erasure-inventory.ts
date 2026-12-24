@@ -54,6 +54,11 @@ export const CASCADES: Record<string, Fate> = {
   "ProfileVerificationDocument.verificationId": withParent(
     "verification request",
   ),
+  "BlogSubmission.expertProfileId": aboutThem("Deleted by the scrub already"),
+  "BlogSubmissionFile.uploadedByUserId": aboutThem(
+    "Deleted by the scrub already",
+  ),
+  "BlogSubmissionFile.submissionId": withParent("blog submission"),
   "AppointmentWaitlist.userId": aboutThem("Deleted by the scrub already"),
   "WindowBackupInterest.userId": aboutThem("Deleted by the scrub already"),
   "WindowBackupInterest.expertProfileId": {
@@ -259,6 +264,15 @@ export const COLUMNS: Record<string, Columns> = {
     row: (s) => ({ uploadedByUserId: s.user }),
     deleted:
       "fileName originalName mimeType storagePath description staffFeedback",
+  },
+  BlogSubmission: {
+    row: byExpert,
+    deleted:
+      "title summary category subcategory sources authorBio confirmationVersion feedback internalNote publishedPath",
+  },
+  BlogSubmissionFile: {
+    row: (s) => ({ uploadedByUserId: s.user }),
+    deleted: "originalName mimeType storagePath",
   },
   NewsletterMailingListMember: {
     row: byUser,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,7 +9,9 @@
  * dropped, and the route answers before it queries.
  */
 
-const calls: Array<{ model: string; method: string; args: unknown }> = [];
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const calls: Array<{ model: string; method: string; args: unknown }> =
+  vi.hoisted(() => []);
 
 function defaultFor(method: string): unknown {
   if (method === "findMany" || method === "groupBy") return [];
@@ -18,7 +20,7 @@ function defaultFor(method: string): unknown {
   return null;
 }
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const model = (name: string) =>
     new Proxy(
       {},
@@ -46,7 +48,7 @@ jest.mock("@/lib/prisma", () => {
   );
   return { __esModule: true, default: client };
 });
-jest.mock("@/lib/auth-helpers", () => ({
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   }),
@@ -55,31 +57,31 @@ jest.mock("@/lib/auth-helpers", () => ({
   }),
   isPrivileged: () => true,
 }));
-jest.mock("@/lib/auth-server", () => ({
+vi.mock("@/lib/auth-server", () => ({
   getSession: async () => ({ user: { id: "admin-1", role: "ADMIN" } }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   adminMutationLimiter: {},
 }));
-jest.mock("@/lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("next/cache", () => ({
-  revalidatePath: jest.fn(),
-  revalidateTag: jest.fn(),
+vi.mock("@/lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("next/cache", () => ({
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
   flush: async () => true,
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-const mockReviewDoor = jest.fn(
-  async (..._args: unknown[]) => new Response("{}", { status: 200 }),
+const mockReviewDoor = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => new Response("{}", { status: 200 })),
 );
-jest.mock("@/lib/verification/review-route", () => ({
+vi.mock("@/lib/verification/review-route", () => ({
   reviewVerificationDoor: (...args: unknown[]) => mockReviewDoor(...args),
 }));
 

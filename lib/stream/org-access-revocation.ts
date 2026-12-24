@@ -14,6 +14,7 @@ import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import { dmEligibleStatusFilter } from "@/lib/stream/dm-eligibility-statuses";
 import { queryOrgTaggedChannels } from "@/lib/stream/channel-administration";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import { liveParticipant } from "@/lib/booking/participants";
 
 export const STREAM_REVOCATION_RETRY_WINDOW_HOURS = 72;
@@ -188,7 +189,7 @@ export async function loadOrgStreamSurfaces(
   });
 
   // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
-  const subscriptions = await prisma.mentorship.findMany({
+  const mentorships = await prisma.mentorship.findMany({
     where: {
       status: dmEligibleStatusFilter(),
       ...(userId
@@ -234,7 +235,7 @@ export async function loadOrgStreamSurfaces(
   addOneToOneOrgDmChannels(
     dmChannelIds,
     orgId,
-    subscriptions.slice(0, ORG_STREAM_SURFACE_LIMIT).map((s) => ({
+    mentorships.slice(0, ORG_STREAM_SURFACE_LIMIT).map((s) => ({
       plan: s.mentorshipPlan,
       requestedBy: s.requestedBy,
       appointment: s.appointment,
@@ -245,7 +246,7 @@ export async function loadOrgStreamSurfaces(
     webinarIds: webinars.slice(0, ORG_STREAM_SURFACE_LIMIT).map((w) => w.id),
     classIds: classes.slice(0, ORG_STREAM_SURFACE_LIMIT).map((c) => c.id),
     dmChannelIds: Array.from(dmChannelIds),
-    truncated: [webinars, classes, consultations, subscriptions].some(
+    truncated: [webinars, classes, consultations, mentorships].some(
       (rows) => rows.length > ORG_STREAM_SURFACE_LIMIT,
     ),
   };
@@ -370,7 +371,7 @@ function readMemberCallPage(
       deletedAt: null,
       endsAt: { gt: new Date(Date.now() - MAX_CALL_DURATION_MS) },
       meeting: { is: { endedAt: null } },
-      appointment: {
+      appointment: withExtraSessions({
         deletedAt: null,
         participants: { some: { userId } },
         OR: [
@@ -380,7 +381,7 @@ function readMemberCallPage(
           { consultation: { consultationPlan: { organizationId: orgId } } },
           { mentorship: { mentorshipPlan: { organizationId: orgId } } },
         ],
-      },
+      }),
     },
     select: { id: true, meeting: { select: { streamCallId: true } } },
     orderBy: { id: "asc" },

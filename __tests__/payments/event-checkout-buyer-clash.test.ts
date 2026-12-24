@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * the commit, in as many reads for a long class as for a short one.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -20,10 +21,10 @@ import {
 } from "../booking/repro/checkout-harness/mocks/setup";
 
 /** Runs at the commit's first read of its own, after the check under the lock. */
-const mockAtCommit = { land: () => {} };
-jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
+const mockAtCommit = vi.hoisted(() => ({ land: () => {} }));
+vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   __esModule: true,
-  ensurePlatformCancellationPolicy: jest.fn(async () => undefined),
+  ensurePlatformCancellationPolicy: vi.fn(async () => undefined),
   resolveCheckoutCancellationPolicyId: async () => {
     mockAtCommit.land();
     return "policy-1";
@@ -31,7 +32,7 @@ jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
-import { findConsulteeOverlaps } from "../../lib/payments/checkout/occupancy-validate";
+import { findLearnerOverlaps } from "../../lib/payments/checkout/occupancy-validate";
 import { classEnrolmentFrom } from "../../lib/booking/class-enrolment";
 import type { Tx } from "../../lib/prisma";
 import {
@@ -218,13 +219,14 @@ beforeEach(() => {
   mockAtCommit.land = () => {};
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe.each(["under the lock", "in the commit"] as const)(
   "the buyer's calendar %s",
   (phase) => {
     it.each([
       ["a session already held", UNDER_WAY, -24],
+      ["the session under way, which is not sold", UNDER_WAY, -1],
       ["a missed session's first time", WITH_MAKE_UP, 72],
       ["the hour just before a sold session", UNDER_WAY, 47],
       ["the hour just after a sold session", UNDER_WAY, 49],
@@ -238,7 +240,6 @@ describe.each(["under the lock", "in the commit"] as const)(
     it.each([
       ["a sold session", UNDER_WAY, 72.5],
       ["a missed session's make-up", WITH_MAKE_UP, 120],
-      ["the session under way, which capture refuses on", UNDER_WAY, 0],
       ["a session voided ahead of its time", WITH_VOID, 72],
     ])(
       "refuses a class over a clash with %s",
@@ -282,7 +283,7 @@ it("makes as many reads for a 32-session class as for a 4-session one", async ()
 it("names the windows that clash, and reads nothing for none", async () => {
   const db = occupancyDb([otherBooking(48), otherBooking(96.5)]);
   const ask = (hours: number[]) =>
-    findConsulteeOverlaps(db as unknown as Tx, {
+    findLearnerOverlaps(db as unknown as Tx, {
       userId: HOST.userId,
       windows: hours.map((hour) => ({ hour, ...hourAt(hour) })),
       selfHoldAppointmentIds: [],

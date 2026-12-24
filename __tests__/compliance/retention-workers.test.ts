@@ -1,12 +1,13 @@
-/** @jest-environment node */
-const findConsent = jest.fn(),
-  deleteConsent = jest.fn(),
-  findEvents = jest.fn(),
-  deleteEvents = jest.fn();
-const lock = jest.fn(
-  (_name: string, _opts: unknown, run: () => Promise<unknown>) => run(),
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const findConsent = vi.hoisted(() => vi.fn());
+const deleteConsent = vi.hoisted(() => vi.fn());
+const findEvents = vi.hoisted(() => vi.fn());
+const deleteEvents = vi.hoisted(() => vi.fn());
+const lock = vi.hoisted(() =>
+  vi.fn((_name: string, _opts: unknown, run: () => Promise<unknown>) => run()),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consentArtifact: {
@@ -17,16 +18,16 @@ jest.mock("../../lib/prisma", () => ({
     $executeRaw: (...a: unknown[]) => deleteEvents(...a),
   },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (name: string, opts: unknown, run: () => Promise<unknown>) =>
     lock(name, opts, run),
 }));
 import { runConsentRetentionSweeper } from "../../lib/compliance/consent-retention";
 import { pruneSystemEvents } from "../../lib/observability/system-event-retention";
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 it("only counts expired consents by default", async () => {
   findConsent.mockResolvedValue([{ id: "expired" }]);
   expect(await runConsentRetentionSweeper()).toMatchObject({
@@ -125,14 +126,14 @@ it("does not start either retention selection after the caller deadline", async 
 });
 
 it("does not delete a selected consent or event page after selection uses the budget", async () => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-10-23T01:00:00Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-23T01:00:00Z"));
   findConsent.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(16_000);
+    vi.advanceTimersByTime(16_000);
     return [{ id: "expired-consent" }];
   });
   findEvents.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(16_000);
+    vi.advanceTimersByTime(16_000);
     return [{ id: "expired-event" }];
   });
   const consent = await runConsentRetentionSweeper({
@@ -140,7 +141,7 @@ it("does not delete a selected consent or event page after selection uses the bu
     startedAt: Date.now(),
     delete: true,
   });
-  jest.setSystemTime(new Date("2026-10-23T01:00:00Z"));
+  vi.setSystemTime(new Date("2026-10-23T01:00:00Z"));
   const events = await pruneSystemEvents({ limit: 10, startedAt: Date.now() });
 
   expect(consent).toMatchObject({ hasMore: true, deleted: 0 });

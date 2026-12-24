@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,26 +9,30 @@
  * the caller's `tx` under `appointment:<id>` without attempting.
  */
 
-const mockDeliver = jest.fn();
-const mockStage = jest.fn();
-const mockAttempt = jest.fn();
-const mockLoadEmailRecipients = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockStage = vi.hoisted(() => vi.fn());
+const mockAttempt = vi.hoisted(() => vi.fn());
+const mockLoadEmailRecipients = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", async () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
-  ...jest
-    .requireActual("../fixtures/bulk-staging")
-    .bulkStagingVia((...args: unknown[]) => mockStage(...args)),
+  ...(
+    await vi.importActual<typeof import("../fixtures/bulk-staging")>(
+      "../fixtures/bulk-staging",
+    )
+  ).bulkStagingVia((...args: unknown[]) => mockStage(...args)),
   attempt: (...args: unknown[]) => mockAttempt(...args),
 }));
-jest.mock("../../lib/email/preferences", () => ({
+vi.mock("../../lib/email/preferences", () => ({
   loadEmailRecipients: (...args: unknown[]) => mockLoadEmailRecipients(...args),
 }));
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: jest.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: vi.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import type { EmailRecipient } from "@/lib/email/preferences";
 import {
@@ -53,7 +57,7 @@ const blocked: EmailRecipient = {
 };
 
 beforeEach(() => {
-  jest.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
 it("cancelled: delivers once when one of two recipients opted out", async () => {
@@ -86,7 +90,10 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
       subject: "Your session on Tue, 15 Sep 2026 at 4:30 PM IST was cancelled",
     }),
     "APPOINTMENT_CANCELLED",
-    { entityRef: "appointment:apt_1", budgetMs: 5_000 },
+    expect.objectContaining({
+      entityRef: "appointment:apt_1",
+      budgetMs: 5_000,
+    }),
   );
 });
 
@@ -97,10 +104,10 @@ it("booked (staged): reads recipients and stages through tx, never attempts", as
 
   const staged = await stageAppointmentBookedEmail(tx as never, {
     appointmentId: "apt_1",
-    consulteeUserId: "user_1",
-    consultantUserId: "user_9",
-    consulteeName: "One",
-    consultantName: "Ravi",
+    learnerUserId: "user_1",
+    expertUserId: "user_9",
+    learnerName: "One",
+    expertName: "Ravi",
     planTitle: "Interview prep",
     appointmentType: "CONSULTATION",
     startsAt: new Date("2026-09-15T11:00:00Z"),

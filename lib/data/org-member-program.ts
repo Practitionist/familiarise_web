@@ -16,9 +16,9 @@ import {
 } from "@/lib/booking/participants";
 import { toPlain } from "@/lib/data/serialize";
 // #1270 — the shared learner window, not a local copy of its value. Real join
-// (Stream client) lives on the consultee dashboard; the page links there, so
+// (Stream client) lives on the learner dashboard; the page links there, so
 // the two must agree on when the affordance appears.
-import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
+import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 
 interface UpcomingSession {
   id: string;
@@ -96,7 +96,7 @@ export async function getMyProgramData(params: {
   }));
 
   // #748 — upcoming org-funded sessions for THIS learner. Appointment is
-  // polymorphic; the learner participates as consultee (Consultation/
+  // polymorphic; the learner participates as learner (Consultation/
   // Subscription/Trial requester) or as a slot participant (Webinar/Class).
   const upcomingAppointments = await prisma.appointment.findMany({
     relationLoadStrategy: "join",
@@ -157,7 +157,7 @@ export async function getMyProgramData(params: {
       const endMs = new Date(slot.endsAt).getTime();
       const joinable =
         !slot.isTentative &&
-        nowMs >= startMs - CONSULTEE_JOIN_WINDOW_MS &&
+        nowMs >= startMs - LEARNER_JOIN_WINDOW_MS &&
         nowMs <= endMs;
       return {
         id: a.id,

@@ -4,6 +4,7 @@
  * committed after the early read refuses the request and writes nothing, and
  * two concurrent requests cannot both take the last place under the cap.
  */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "./harness-request-doors";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -12,7 +13,7 @@ import {
   HOUR_MS,
   futureAt,
   gate,
-  seedConsultee,
+  seedLearner,
   seedHost,
   untilLockWaiter,
   type SeededHost,
@@ -20,27 +21,33 @@ import {
 import { publishEveryHour, seedBuyer } from "./harness-host";
 import { sessionUser } from "./harness-edges";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => {
+  createPaymentIntent: vi.fn(async () => {
     const id = `order_${randomUUID()}`;
     return { id, client_secret: id };
   }),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
 
 /** Runs once, right after a door takes the expert's request-cap lock: after its early read. */
-const afterCapLock: { current: (() => Promise<void>) | null } = {
-  current: null,
-};
+const afterCapLock: { current: (() => Promise<void>) | null } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
 /** When true, the request-cap lease is never taken: Redis lost it, or never had it. */
-const mockLeaseLost = { current: false };
-const LOST_LEASE = { key: "request-cap:lost" };
-jest.mock("../../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../../utils/appointmentlock");
+const mockLeaseLost = vi.hoisted(() => ({ current: false }));
+const LOST_LEASE = vi.hoisted(() => ({ key: "request-cap:lost" }));
+vi.mock("../../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../utils/appointmentlock")
+  >("../../../utils/appointmentlock");
   return {
     ...actual,
-    lockRequestCap: async (...args: unknown[]) => {
+    lockRequestCap: async (
+      ...args: Parameters<typeof actual.lockRequestCap>
+    ) => {
       const lock = mockLeaseLost.current
         ? LOST_LEASE
         : await actual.lockRequestCap(...args);
@@ -49,22 +56,31 @@ jest.mock("../../../utils/appointmentlock", () => {
       if (hook) await hook();
       return lock;
     },
-    renewRequestCap: async (lock: unknown, ...rest: unknown[]) =>
-      lock === LOST_LEASE ? undefined : actual.renewRequestCap(lock, ...rest),
-    unlockRequestCap: async (lock: unknown) =>
-      lock === LOST_LEASE ? undefined : actual.unlockRequestCap(lock),
+    renewRequestCap: async (
+      ...args: Parameters<typeof actual.renewRequestCap>
+    ) => (args[0] === LOST_LEASE ? undefined : actual.renewRequestCap(...args)),
+    unlockRequestCap: async (
+      ...args: Parameters<typeof actual.unlockRequestCap>
+    ) =>
+      args[0] === LOST_LEASE ? undefined : actual.unlockRequestCap(...args),
   };
 });
 
 /** Runs after each door's open-request count, inside its write transaction. */
-const afterCount: { current: (() => Promise<void>) | null } = {
-  current: null,
-};
-jest.mock("../../../lib/booking/request-caps", () => {
-  const actual = jest.requireActual("../../../lib/booking/request-caps");
+const afterCount: { current: (() => Promise<void>) | null } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
+vi.mock("../../../lib/booking/request-caps", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/request-caps")
+  >("../../../lib/booking/request-caps");
   return {
     ...actual,
-    capacityRefusal: async (...args: unknown[]) => {
+    capacityRefusal: async (
+      ...args: Parameters<typeof actual.capacityRefusal>
+    ) => {
       const refusal = await actual.capacityRefusal(...args);
       await afterCount.current?.();
       return refusal;
@@ -105,7 +121,7 @@ async function postRequest(
   door: Awaited<ReturnType<typeof requestableHost>>,
   startsAt: Date,
 ) {
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const request = new NextRequest(
     "https://x.test/api/scheduling/request-for-approval",
     {
@@ -123,7 +139,7 @@ async function postRequest(
       }),
     },
   );
-  sessionUser.current = { id: consultee.userId };
+  sessionUser.current = { id: learner.userId };
   const res = await requestForApproval(request);
   return {
     status: res.status,
@@ -142,7 +158,7 @@ describe("a 1:1 request", () => {
 
     const res = await postRequest(door, futureAt(6, 10));
 
-    expect(res).toEqual({ status: 409, code: "CONSULTANT_PAUSED" });
+    expect(res).toEqual({ status: 409, code: "EXPERT_PAUSED" });
     expect(await requestsFor(door.planId)).toBe(0);
   }, 30_000);
 
@@ -155,7 +171,7 @@ describe("a 1:1 request", () => {
 
     const res = await postRequest(door, futureAt(6, 10));
 
-    expect(res).toEqual({ status: 409, code: "CONSULTANT_AT_CAPACITY" });
+    expect(res).toEqual({ status: 409, code: "EXPERT_AT_CAPACITY" });
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 
@@ -171,9 +187,7 @@ describe("a 1:1 request", () => {
     expect(results.filter((res) => res.status === 201)).toHaveLength(1);
     const refused = results.find((res) => res.status !== 201);
     expect(refused?.status).toBe(409);
-    expect(["CONSULTANT_AT_CAPACITY", "REQUEST_CAP_BUSY"]).toContain(
-      refused?.code,
-    );
+    expect(["EXPERT_AT_CAPACITY", "REQUEST_CAP_BUSY"]).toContain(refused?.code);
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 });
@@ -210,7 +224,7 @@ describe("the cap without the Redis lease", () => {
     const results = await Promise.all([first, other]);
 
     expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
-    expect(results.map((res) => res.code)).toContain("CONSULTANT_AT_CAPACITY");
+    expect(results.map((res) => res.code)).toContain("EXPERT_AT_CAPACITY");
     expect(await requestsFor(door.planId)).toBe(1);
   }, 30_000);
 });

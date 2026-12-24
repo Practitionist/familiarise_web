@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,26 +10,27 @@
  * being released. The release itself is a soft cancel, so the row survives.
  */
 
-jest.mock("../../lib/prisma", () => {
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     appointmentOccurrence: {
-      findMany: jest.fn(),
-      updateManyAndReturn: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn(),
+      updateManyAndReturn: vi.fn().mockResolvedValue([]),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
-    $disconnect: jest.fn(),
+    bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+    $disconnect: vi.fn(),
   };
   // #1319 wave 6 — the release runs inside $transaction so the tombstone and
   // its history rows land together; the callback gets the same mocked client.
-  client.$transaction = jest.fn((arg: unknown) =>
+  client.$transaction = vi.fn((arg: unknown) =>
     typeof arg === "function"
       ? (arg as (tx: unknown) => unknown)(client)
       : Promise.all(arg as Promise<unknown>[]),
   );
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_j: string, _o: unknown, fn: () => unknown) => fn()),
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn((_j: string, _o: unknown, fn: () => unknown) => fn()),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
@@ -40,8 +41,8 @@ import { cleanupTentativeOccurrences } from "@/scripts/appointments/cleanup-tent
 
 const mocked = prisma as unknown as {
   appointmentOccurrence: {
-    findMany: jest.Mock;
-    updateManyAndReturn: jest.Mock;
+    findMany: Mock;
+    updateManyAndReturn: Mock;
   };
 };
 
@@ -56,7 +57,7 @@ const STALE_SLOT = {
   appointment: { payments: [], consultation: null, mentorship: null },
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("#829 — cleanup release re-states the tentative + unpaid guards", () => {
   it("carries isTentative + no-SUCCEEDED-payment in the CAS WHERE", async () => {
@@ -109,7 +110,7 @@ describe("#829 — cleanup release re-states the tentative + unpaid guards", () 
 
   it("reads and logs ids only, never a participant's name or email", async () => {
     const lines: string[] = [];
-    const log = jest
+    const log = vi
       .spyOn(console, "log")
       .mockImplementation((...args: unknown[]) => {
         lines.push(args.join(" "));
