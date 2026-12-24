@@ -3,7 +3,8 @@
  * Tests user upsert and search functionality for v9 SDK compatibility
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { StreamChat } from "stream-chat";
 // Create mock instances
 const mockPrisma = await vi.hoisted(async () => {
   const { createMockPrisma } = await import("../fixtures/stream-mocks.vt");
@@ -326,6 +327,71 @@ describe("User Actions", () => {
         expect.any(Error),
         expect.objectContaining({ userCount: 1 }),
       );
+    });
+  });
+
+  describe("a batch holding an account Stream has deleted or deactivated", () => {
+    /** Built by the SDK itself from Stream's error body. */
+    const refusal = (id: string, state: "deleted" | "deactivated") => {
+      const sdk = new StreamChat("key");
+      return sdk.errorFromResponse({
+        status: 404,
+        data: {
+          code: 16,
+          message: `UpdateUsers failed with error: "user ${id} was ${state}"`,
+        },
+      } as Parameters<typeof sdk.errorFromResponse>[0]);
+    };
+    const upsert = async (failures: { add: Mock; flush: Mock }) => {
+      mockPrisma.user.findMany.mockResolvedValue(
+        ["user-1", "user-gone", "user-banned"].map((id) => ({
+          id,
+          name: id,
+          image: null,
+          role: "CONSULTEE",
+        })),
+      );
+      const { upsertUsersToStream } =
+        await import("../../actions/stream/chat/user.action");
+      return upsertUsersToStream(["user-1", "user-gone", "user-banned"], {
+        serverTrusted: Symbol.for("familiarise.stream.serverTrusted"),
+        failures,
+      });
+    };
+    const sentIds = () =>
+      mockStreamClient.upsertUsers.mock.calls.map(([users]) =>
+        (users as Array<{ id: string }>).map((u) => u.id),
+      );
+
+    it("syncs everyone else, names the refused in droppedIds and reports them under one op", async () => {
+      mockStreamClient.upsertUsers
+        .mockRejectedValueOnce(refusal("user-gone", "deleted"))
+        .mockRejectedValueOnce(refusal("user-banned", "deactivated"))
+        .mockResolvedValue({ users: {} });
+      const failures = { add: vi.fn(), flush: vi.fn() };
+
+      const result = await upsert(failures);
+
+      expect(result.droppedIds).toEqual(["user-gone", "user-banned"]);
+      expect(sentIds().at(-1)).toEqual(["user-1"]);
+      expect(mockUserCache.markUserSynced.mock.calls).toEqual([["user-1"]]);
+      expect(new Set(failures.add.mock.calls.map(([op]) => op))).toEqual(
+        new Set(["stream-upsert-account-refused"]),
+      );
+    });
+
+    it.each([
+      ["another Stream failure", new Error("Stream 500")],
+      ["a refusal naming nobody in the batch", refusal("stranger", "deleted")],
+    ])("still throws on %s", async (_case, failure) => {
+      mockStreamClient.upsertUsers
+        .mockRejectedValueOnce(refusal("user-gone", "deleted"))
+        .mockRejectedValue(failure);
+
+      await expect(upsert({ add: vi.fn(), flush: vi.fn() })).rejects.toBe(
+        failure,
+      );
+      expect(mockUserCache.markUserSynced).not.toHaveBeenCalled();
     });
   });
 

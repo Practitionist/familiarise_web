@@ -12,6 +12,7 @@ import {
   TARGET_INACTIVITY_TIMEOUT_SECONDS,
   UNUSED_CALL_TYPES,
   UNUSED_CHAT_TYPES,
+  chatMessageWindowFindings,
   chatReminderFindings,
   evaluateHookDrift,
   expectedWebhookUrl,
@@ -24,6 +25,7 @@ import {
   productFor,
   splitPlannedGrantRemovals,
   type ChannelConfigLike,
+  type ChatMessageWindowsLike,
   type HookLike,
 } from "@/lib/stream/control-plane-contract";
 import {
@@ -54,7 +56,9 @@ export interface ControlPlaneReader {
   video: {
     getCallType(req: { name: string }): Promise<CallTypeSnapshot>;
   };
-  getChatTypeGrants(type: string): Promise<Record<string, string[]>>;
+  getChatType(
+    type: string,
+  ): Promise<ChatMessageWindowsLike & { grants: Record<string, string[]> }>;
 }
 
 export interface ControlPlaneDriftResult {
@@ -144,8 +148,8 @@ export async function detectStreamControlPlaneDrift(
       client.getApp(),
       client.listRoles(),
       client.video.getCallType({ name: STREAM_CALL_TYPE }),
-      Promise.all(CHAT_TYPES_IN_USE.map((t) => client.getChatTypeGrants(t))),
-      Promise.all(UNUSED_CHAT_TYPES.map((t) => client.getChatTypeGrants(t))),
+      Promise.all(CHAT_TYPES_IN_USE.map((t) => client.getChatType(t))),
+      Promise.all(UNUSED_CHAT_TYPES.map((t) => client.getChatType(t))),
       Promise.all(
         UNUSED_CALL_TYPES.map((name) => client.video.getCallType({ name })),
       ),
@@ -153,10 +157,10 @@ export async function detectStreamControlPlaneDrift(
 
   const chatFindings = (
     types: readonly string[],
-    grantsByType: Record<string, string[]>[],
+    configs: { grants: Record<string, string[]> }[],
     intended: (g: Record<string, string[]>) => Record<string, string[]>,
   ) =>
-    grantsByType.flatMap((grants, i) =>
+    configs.flatMap(({ grants }, i) =>
       grantDifferences(grants, intended(grants)).map(
         (d) => `channel_type:${types[i]}:grant:${d}`,
       ),
@@ -173,6 +177,9 @@ export async function detectStreamControlPlaneDrift(
       ? []
       : ["app:guest_user_creation_disabled"]),
     ...chatReminderFindings(app),
+    ...chatMessageWindowFindings(
+      Object.fromEntries(CHAT_TYPES_IN_USE.map((t, i) => [t, chatInUse[i]])),
+    ),
     ...defaultCallType.findings,
     ...chatFindings(CHAT_TYPES_IN_USE, chatInUse, intendedChatTypeGrants),
     ...chatFindings(
@@ -218,7 +225,6 @@ function configuredClient(): ControlPlaneReader {
     getApp: () => video.getApp(),
     listRoles: () => video.listRoles(),
     video: { getCallType: (req) => video.video.getCallType(req) },
-    getChatTypeGrants: async (type) =>
-      (await getStreamChatClient().getChannelType(type)).grants,
+    getChatType: (type) => getStreamChatClient().getChannelType(type),
   };
 }

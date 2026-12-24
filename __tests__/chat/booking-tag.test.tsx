@@ -108,7 +108,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockFinePointer = true;
   global.fetch = fetchMock;
-  mockChannel = { cid: "messaging:dm-1", type: "messaging", id: "dm-1" };
+  mockChannel = {
+    cid: "messaging:dm-1",
+    type: "messaging",
+    id: "dm-1",
+    getConfig: () => undefined,
+  };
 });
 
 describe("BookingTagComposer", () => {
@@ -271,6 +276,7 @@ it("labels an event channel with its host, headcount and audience", () => {
       member_count: 5,
     },
     state: { members: {} },
+    getConfig: () => undefined,
   };
   render(<CustomChannelHeader />);
   expect(screen.getByText("Algebra 101")).toBeInTheDocument();
