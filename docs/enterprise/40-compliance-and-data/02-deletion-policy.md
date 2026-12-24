@@ -35,16 +35,20 @@ A wallet top-up that was never paid is not one: `cleanup-abandoned-org-top-ups` 
 
 ## 2. Organisation routes
 
-| `DELETE` under `/api/organizations/[orgId]` | What happens                                                         | Refused when                                                                     |
-| ------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| the organisation itself                     | See the diagram below                                                | Money or a commitment is still open (409)                                        |
-| `members/[memberId]`                        | `REMOVED`, seats released, the member's offerings here come off sale | The last active owner, open obligations, or sessions the member still hosts here |
-| `members/bulk`                              | Nothing: every verb answers 405 `BULK_REMOVAL_NOT_SUPPORTED`         | Always, so no loop skips the per-member guard                                    |
-| `invitations/[invitationId]`                | `CANCELED`                                                           | The invitation is no longer pending                                              |
-| `contracts/[contractId]`                    | Removed                                                              | It is not `DRAFT`, or a programme hangs from it                                  |
-| `programs/[programId]`                      | Removed                                                              | Any assignment or any usage row exists (409). Pause or cancel it instead         |
-| `domain-claims/[domain]`                    | Removed, and that domain's providers lose approval                   | SSO is enforced and this would revoke the last approved provider                 |
-| `sso/providers/[providerId]`                | Removed                                                              | SSO is enforced and this is the last approved, proven provider                   |
+| `DELETE` under `/api/organizations/[orgId]` | What happens                                                                | Refused when                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| the organisation itself                     | See the diagram below                                                       | Money or a commitment is still open (409)                                        |
+| `members/[memberId]`                        | `REMOVED`, seats released, the member's offerings here come off sale        | The last active owner, open obligations, or sessions the member still hosts here |
+| `members/bulk`                              | Nothing: every verb answers 405 `BULK_REMOVAL_NOT_SUPPORTED`                | Always, so no loop skips the per-member guard                                    |
+| `invitations/[invitationId]`                | `CANCELED`                                                                  | The invitation is no longer pending                                              |
+| `contracts/[contractId]`                    | Removed                                                                     | It is not `DRAFT`, or a programme hangs from it                                  |
+| `programs/[programId]`                      | Removed                                                                     | Any assignment or any usage row exists (409). Pause or cancel it instead         |
+| `programs/[programId]/assignments/[id]`     | Removed, and a billed seat is freed                                         | Usage is recorded against it (409)                                               |
+| `billing-account/purchase-orders/[poId]`    | Removed                                                                     | A contract or invoice references it (409). Cancel it instead                     |
+| `catalog`                                   | The offering is archived, never removed, and `?restore=true` brings it back | Restoring an offering whose expert is no longer active here                      |
+| `webhooks/[endpointId]`                     | Removed (`webhooks.delete`, `OWNER`)                                        |                                                                                  |
+| `domain-claims/[domain]`                    | Removed, and that domain's providers lose approval                          | SSO is enforced and this would revoke the last approved provider                 |
+| `sso/providers/[providerId]`                | Removed                                                                     | SSO is enforced and this is the last approved, proven provider                   |
 
 The organisation delete needs `org.delete` (`OWNER` only) and runs Serializable, so an invoice or a purchase order arriving mid-way aborts one side.
 
