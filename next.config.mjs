@@ -515,6 +515,16 @@ const nextConfig = {
         : false,
   },
 
+  async redirects() {
+    return [
+      {
+        source: "/use-cases/mentorship",
+        destination: "/mentorship",
+        permanent: true,
+      },
+    ];
+  },
+
   async headers() {
     const inlinePreviewHeaders = [
       { key: "X-Frame-Options", value: "SAMEORIGIN" },

@@ -32,8 +32,12 @@ describe("public nav", () => {
     expect(dupes).toEqual([]);
   });
 
-  it("holds two menus and puts Pricing and the expert entry in the bar", () => {
-    expect(NAV_GROUPS.map((g) => g.label)).toEqual(["Explore", "For business"]);
+  it("holds three menus and puts Pricing and the expert entry in the bar", () => {
+    expect(NAV_GROUPS.map((g) => g.label)).toEqual([
+      "Explore",
+      "How it works",
+      "For business",
+    ]);
     expect(NAV_FLAT_LINKS.map((l) => l.href)).toEqual([
       "/pricing",
       "/become-an-expert",

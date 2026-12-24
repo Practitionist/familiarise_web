@@ -11,6 +11,7 @@ import { TrustBadgesSection } from "@/components/home/TrustBadgesSection";
 import { HowItWorksSection } from "@/components/home/HowItWorksSection";
 import { BecomeExpertSection } from "@/components/home/BecomeExpertSection";
 import { EnterpriseSection } from "@/components/home/EnterpriseSection";
+import { hostOrgsOpen, orgBillingOpen } from "@/lib/enterprise/availability";
 import { FAQSection } from "@/components/home/FAQSection";
 import {
   getHomeExperts,
@@ -145,7 +146,10 @@ export default async function Home() {
       {/* For teams & organisations - Dark. Sits next to the expert CTA so the
           two "which side are you on?" paths are adjacent at the page's end. */}
       <div className="cv-auto">
-        <EnterpriseSection />
+        <EnterpriseSection
+          orgBillingOpen={orgBillingOpen}
+          hostOrgsOpen={hostOrgsOpen}
+        />
       </div>
 
       {/* Become an Expert CTA - Light mesh gradient */}

@@ -12,7 +12,7 @@ import {
 import { domainPath, findDomainBySlug } from "@/lib/explore/domain-slug";
 import { cn } from "@/utils/tailwind";
 import { fieldDetail } from "@/components/home/fields";
-import ExpertMiniCard from "../../components/ExpertMiniCard";
+import ExpertMiniCard from "@/components/explore/ExpertMiniCard";
 
 // Same cache window as the listing it summarises; the domain list and the
 // expert rows are shared data-cache entries, so a profile edit refreshes both.
