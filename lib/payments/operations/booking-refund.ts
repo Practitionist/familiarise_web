@@ -1022,7 +1022,7 @@ async function missedUnmadeSessions(
 }
 
 /**
- * #1771 K-5 — what an ops return of `sessions` gives back, bounded: a live seat
+ * What an ops return of `sessions` gives back, bounded: a live seat
  * by its missed, unmade sessions; a released seat by every undelivered one.
  * Less what came back. A return that leaves less than one more session gives
  * that rounding remainder back too.

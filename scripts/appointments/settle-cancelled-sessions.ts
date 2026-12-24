@@ -518,7 +518,7 @@ async function capToBalance(payment: SeatPayment, unitPaise: number) {
   return Math.min(unitPaise, left);
 }
 
-/** #1569 D4 — a class seat gets what its session still owes; a webinar or consultation is one session. */
+/** A class seat gets what its session still owes; a webinar or consultation is one session. */
 async function seatSharePaise(
   session: CancelledSession,
   payment: SeatPayment,
