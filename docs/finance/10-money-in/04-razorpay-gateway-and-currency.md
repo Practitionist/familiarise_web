@@ -26,7 +26,7 @@ Razorpay takes UPI and cards and settles in INR. It is also what the regulatory 
 | A US company using Stripe US                                             | Stripe's cross-border payouts do not reach India, so experts could not be paid that way    |
 | Merchant-of-record platforms (Dodo, Polar, Lemon Squeezy, Paddle, Creem) | Their use policies exclude one-to-one services and marketplaces; none offers split payouts |
 
-The research is dated 5 October 2026.
+The research is dated 5 October 2026. Its tax and legal side, for a US company and for a merchant of record, is kept in Notion (Familiarise / Tax & CA Working Notes).
 
 | Deferred | What it would be for           | Look again when                                                                                                                                     |
 | -------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
