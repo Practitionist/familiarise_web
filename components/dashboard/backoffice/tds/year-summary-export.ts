@@ -85,7 +85,7 @@ export function yearSummaryCsv(
   const rows = [
     [
       "Financial Year",
-      "Consultant Name",
+      "Expert Name",
       "Email",
       "User ID",
       "Masked PAN",

@@ -138,7 +138,7 @@ export interface ModerationReviewAction {
  * `GET /api/staff/moderation/reviews` — the shape the route actually
  * returns. It used to be read as `consultee`/`consultation.consultant`,
  * fields the route has never sent, so every review card on this tab rendered
- * its "Anonymous" / "Consultant" fallbacks regardless of the real names.
+ * its "Anonymous" / "Expert" fallbacks regardless of the real names.
  */
 export interface ModerationReview {
   id: string;

@@ -102,11 +102,11 @@ describe("refundReasonLabel", () => {
 
   it("passes already-human copy through verbatim", () => {
     const human = [
-      "subscription not scheduled within 48 h — automatic full refund",
+      "mentorship not scheduled within 48 h — automatic full refund",
       STAFF_CANCEL_REFUND_REASON.MODERATION,
       "trial cancellation (100% per booking-time policy, consultant-initiated)",
       "cancellation (50% per booking-time policy, consultee-initiated)",
-      "consultant no-show (#471)",
+      "expert no-show (#471)",
       "Scheduled platform maintenance",
       "double-booking blocked at confirmation",
     ];

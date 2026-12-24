@@ -82,7 +82,7 @@ describe("the pay-link sweep's lapse CAS", () => {
     });
   });
 
-  it("a subscription keeps its OR money predicate and adds the live-order clause", async () => {
+  it("a mentorship keeps its OR money predicate and adds the live-order clause", async () => {
     const tx = fakeTx();
     await lapseApprovedRequest(tx as unknown as Tx, {
       kind: "subscription",

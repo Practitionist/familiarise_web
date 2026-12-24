@@ -72,9 +72,9 @@ const CONFIRMED_COPY: Partial<
     nextSteps: "You can find the session and its join link on your dashboard.",
   },
   MENTORSHIP: {
-    title: "Subscription Activated!",
+    title: "Mentorship Activated!",
     description:
-      "Your payment has been processed successfully and your subscription is active.",
+      "Your payment has been processed successfully and your mentorship is active.",
     nextSteps:
       "You'll receive a confirmation email with your session schedule.",
   },
@@ -236,13 +236,13 @@ function CheckoutSuccessContent() {
     ) {
       case "REQUESTED":
         return {
-          title: "Request sent — awaiting consultant approval",
+          title: "Request sent — awaiting expert approval",
           description:
-            "Your payment has been processed successfully. Your request is now with the consultant.",
+            "Your payment has been processed successfully. Your request is now with the expert.",
           nextSteps:
-            "You'll receive an email notification once the consultant approves your booking.",
+            "You'll receive an email notification once the expert approves your booking.",
           statusIcon: pendingIcon,
-          statusText: "Pending Consultant Approval",
+          statusText: "Pending Expert Approval",
         };
       case "AWAITING_ALLOCATION":
         return {

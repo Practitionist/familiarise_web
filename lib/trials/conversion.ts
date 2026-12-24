@@ -7,7 +7,7 @@ import type { Tx } from "@/lib/prisma";
 export const TRIAL_CONVERSION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * A completed trial converts when a subscription to any plan of the same
+ * A completed trial converts when a mentorship to any plan of the same
  * expert is PAID within 30 days of the trial's completion: at capture, or at a
  * checkout that settles with no gateway. Never at checkout start, so an
  * abandoned checkout leaves the trial COMPLETED. CAS on COMPLETED → CONVERTED;

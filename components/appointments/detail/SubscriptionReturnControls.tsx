@@ -27,7 +27,7 @@ import {
 import type { SessionRowAction } from "./SessionSchedule";
 
 /**
- * D8 — the consultee's "Return to plan" on each upcoming subscription session,
+ * D8 — the learner's "Return to plan" on each upcoming mentorship session,
  * offered on that session's row. A blocked return stays in the menu with the
  * reason under it; the confirm states the rule before anything moves, and
  * the footnote names the rule and how many returns are left.
@@ -45,7 +45,7 @@ export function useSubscriptionReturnActions({
   sessionsReturned: number;
   rescheduleOpen: boolean;
   onChanged: () => void;
-  /** False for anyone but the paying consultee of a live plan. */
+  /** False for anyone but the paying learner of a live plan. */
   enabled: boolean;
 }>): {
   rowActions: (occurrenceId: string) => SessionRowAction[];

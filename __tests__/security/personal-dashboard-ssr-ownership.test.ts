@@ -1,6 +1,6 @@
 /**
  * The personal dashboard trees enforced ownership in a `useEffect` inside the
- * consultee and consultant layouts. Those are client components, so the check
+ * learner and expert layouts. Those are client components, so the check
  * ran only after the server had rendered — and the server pages beneath them
  * took the profile id straight from the URL, handed it to a `lib/data` read,
  * and dehydrated the result into the HTML.

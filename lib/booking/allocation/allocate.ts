@@ -248,7 +248,7 @@ function allocationFailureCopy(
 }
 
 /**
- * Lock order: event checkout → appointment → auto-allocate → consultee → slot
+ * Lock order: event checkout → appointment → auto-allocate → learner → slot
  * batch. A webinar or class plans under its checkout key, so no seat is sold
  * mid-plan; an event that already has its booking wrapper is allocated under
  * that wrapper's appointment lock, so no cancel or reschedule interleaves. A
@@ -367,8 +367,8 @@ export async function dispatch(
         request.initialAllocation,
         request.expectedTentativeSlotCount,
         request.excludeRescheduleRequestId,
-        // The consultant explicitly accepting these times as-is. Gated to
-        // the event consultant by the route (canOverride) before dispatch.
+        // The expert explicitly accepting these times as-is. Gated to
+        // the event expert by the route (canOverride) before dispatch.
         request.override,
         request.allowPartial,
         request.topUp,

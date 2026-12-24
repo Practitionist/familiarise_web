@@ -62,7 +62,7 @@ function signedProductUrl(
   return `${window.location.origin}/explore/products/${slug}?${query}`;
 }
 
-/** The consultant's own digital products, newest first. */
+/** The expert's own digital products, newest first. */
 export function DigitalProductList({
   consultantId,
 }: Readonly<{ consultantId: string }>) {

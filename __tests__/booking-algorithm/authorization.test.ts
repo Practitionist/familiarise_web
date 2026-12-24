@@ -6,7 +6,7 @@
  * Authorization & Access Control Tests
  *
  * Covers:
- * - authorizeEventAccess: consultant, consultee, stranger, admin for all 4 event types
+ * - authorizeEventAccess: expert, learner, stranger, admin for all 4 event types
  * - Reschedule route: participant check via if-else chain, ADMIN/STAFF only
  *   through the platform door's grant
  * - Cancel route: participant check, ADMIN/STAFF bypass, stranger gets 403
@@ -412,7 +412,7 @@ describe("authorizeEventAccess", () => {
   // ─── CONSULTATION ─────────────────────────────────────────────────────
 
   describe("consultation", () => {
-    it("should allow consultant who owns the plan", async () => {
+    it("should allow expert who owns the plan", async () => {
       (prisma.consultation.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         consultationPlan: { expertProfileId: "cp-001" },
@@ -427,7 +427,7 @@ describe("authorizeEventAccess", () => {
       expect(result).toBeNull();
     });
 
-    it("should allow consultee who requested the consultation", async () => {
+    it("should allow learner who requested the consultation", async () => {
       (prisma.consultation.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         consultationPlan: { expertProfileId: "cp-001" },
@@ -477,7 +477,7 @@ describe("authorizeEventAccess", () => {
   // ─── MENTORSHIP ─────────────────────────────────────────────────────
 
   describe("subscription", () => {
-    it("should allow consultant who owns the plan", async () => {
+    it("should allow expert who owns the plan", async () => {
       (prisma.mentorship.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         mentorshipPlan: { expertProfileId: "cp-001" },
@@ -492,7 +492,7 @@ describe("authorizeEventAccess", () => {
       expect(result).toBeNull();
     });
 
-    it("should allow consultee who requested the subscription", async () => {
+    it("should allow learner who requested the mentorship", async () => {
       (prisma.mentorship.findUnique as Mock).mockResolvedValue({
         requestedById: "ce-001",
         mentorshipPlan: { expertProfileId: "cp-001" },
@@ -527,7 +527,7 @@ describe("authorizeEventAccess", () => {
   // ─── WEBINAR ──────────────────────────────────────────────────────────
 
   describe("webinar", () => {
-    it("should allow consultant who owns the webinar plan", async () => {
+    it("should allow expert who owns the webinar plan", async () => {
       (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: { expertProfileId: "cp-001" },
       });
@@ -589,7 +589,7 @@ describe("authorizeEventAccess", () => {
       }
     });
 
-    it("should reject consultee (webinar has no requestedById)", async () => {
+    it("should reject learner (webinar has no requestedById)", async () => {
       (prisma.webinar.findUnique as Mock).mockResolvedValue({
         webinarPlan: { expertProfileId: "cp-001" },
       });
@@ -600,7 +600,7 @@ describe("authorizeEventAccess", () => {
         "web-1",
         "GET",
       );
-      // Consultee can't access webinar since it only checks consultantProfileId
+      // Learner can't access webinar since it only checks consultantProfileId
       expect(result).not.toBeNull();
       expect(result!.status).toBe(403);
     });
@@ -623,7 +623,7 @@ describe("authorizeEventAccess", () => {
   // ─── CLASS ────────────────────────────────────────────────────────────
 
   describe("class", () => {
-    it("should allow consultant who owns the class plan", async () => {
+    it("should allow expert who owns the class plan", async () => {
       (prisma.class.findUnique as Mock).mockResolvedValue({
         classPlan: { expertProfileId: "cp-001" },
       });
@@ -637,7 +637,7 @@ describe("authorizeEventAccess", () => {
       expect(result).toBeNull();
     });
 
-    it("should reject consultee (class has no requestedById)", async () => {
+    it("should reject learner (class has no requestedById)", async () => {
       (prisma.class.findUnique as Mock).mockResolvedValue({
         classPlan: { expertProfileId: "cp-001" },
       });
@@ -859,7 +859,7 @@ describe("isPrivileged", () => {
     expect(isPrivileged("STAFF")).toBe(true);
   });
 
-  it("should return false for CONSULTANT", () => {
+  it("should return false for EXPERT", () => {
     expect(isPrivileged("CONSULTANT")).toBe(false);
   });
 
@@ -906,7 +906,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(body.error).toContain("not authorized");
   });
 
-  it("should return 403 when stranger reschedules subscription", async () => {
+  it("should return 403 when stranger reschedules mentorship", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     const mockTx = makeMockTx(makeSubscriptionAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -945,7 +945,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(403);
   });
 
-  it("should allow consultant to reschedule own consultation", async () => {
+  it("should allow expert to reschedule own consultation", async () => {
     (getSession as Mock).mockResolvedValue(consultantSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -958,7 +958,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(200);
   });
 
-  it("should allow consultee to reschedule own consultation", async () => {
+  it("should allow learner to reschedule own consultation", async () => {
     (getSession as Mock).mockResolvedValue(consulteeSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -1082,7 +1082,7 @@ describe("Reschedule Route — Authorization", () => {
     expect((await res.json()).code).toBe("PLATFORM_RESCHEDULE_DOOR_REQUIRED");
   });
 
-  it("should let an ADMIN who is the booking's consultant reschedule without a grant", async () => {
+  it("should let an ADMIN who is the booking's expert reschedule without a grant", async () => {
     (getSession as Mock).mockResolvedValue(
       makeSession({
         id: "consultant-user",
@@ -1104,7 +1104,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(200);
   });
 
-  it("should reject consultee from rescheduling webinar (consultant-only)", async () => {
+  it("should reject learner from rescheduling webinar (consultant-only)", async () => {
     (getSession as Mock).mockResolvedValue(consulteeSession());
     const mockTx = makeMockTx(makeWebinarAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -1117,7 +1117,7 @@ describe("Reschedule Route — Authorization", () => {
     expect(res.status).toBe(403);
   });
 
-  it("should reject consultee from rescheduling class (consultant-only)", async () => {
+  it("should reject learner from rescheduling class (consultant-only)", async () => {
     (getSession as Mock).mockResolvedValue(consulteeSession());
     const mockTx = makeMockTx(makeClassAppointment());
     (prisma.$transaction as Mock).mockImplementation(
@@ -1163,7 +1163,7 @@ describe("Cancel Route — Authorization", () => {
     expect(body.error).toContain("not authorized");
   });
 
-  it("should return 403 when stranger cancels subscription", async () => {
+  it("should return 403 when stranger cancels mentorship", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeSubscriptionAppointment(),
@@ -1199,7 +1199,7 @@ describe("Cancel Route — Authorization", () => {
     expect(res.status).toBe(403);
   });
 
-  it("should allow consultant to cancel own consultation", async () => {
+  it("should allow expert to cancel own consultation", async () => {
     (getSession as Mock).mockResolvedValue(consultantSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
@@ -1254,7 +1254,7 @@ describe("Cancel Route — Authorization", () => {
     },
   );
 
-  it("should allow consultee to cancel own consultation", async () => {
+  it("should allow learner to cancel own consultation", async () => {
     (getSession as Mock).mockResolvedValue(consulteeSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
@@ -1309,7 +1309,7 @@ describe("Cancel Route — Authorization", () => {
     },
   );
 
-  it("should reject consultee from cancelling webinar (consultant-only)", async () => {
+  it("should reject learner from cancelling webinar (consultant-only)", async () => {
     (getSession as Mock).mockResolvedValue(consulteeSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),

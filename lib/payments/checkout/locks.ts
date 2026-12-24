@@ -35,7 +35,7 @@ import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 /**
  * A seat buyer who is an expert too is busy on their own calendar for every
  * session still ahead on the event: their own slot atoms, taken after the
- * event and consultee keys. Null when the buyer hosts nothing.
+ * event and learner keys. Null when the buyer hosts nothing.
  */
 export async function lockBuyerSeatAtoms(
   userId: string,
@@ -92,7 +92,7 @@ export async function lockExpertPlanSales(
 
 /**
  * Get plan data needed for lock acquisition
- * Returns consultant profile info for slot-based locking
+ * Returns expert profile info for slot-based locking
  *
  * FIX Bug #04: Changed from userId to id (consultantProfileId) to match
  * the lock key used in request-for-approval flow. All slot locks must use
@@ -101,7 +101,7 @@ export async function lockExpertPlanSales(
 export async function getPlanDataForLock(
   data: CheckoutInput,
 ): Promise<{ expertProfile?: { id: string } }> {
-  // For CONSULTATION and MENTORSHIP, we need consultant profile ID for slot locking
+  // For CONSULTATION and MENTORSHIP, we need expert profile ID for slot locking
   if (data.appointmentType === "CONSULTATION") {
     const plan = await prisma.consultationPlan.findUnique({
       where: { id: data.planId },
@@ -124,11 +124,11 @@ export async function getPlanDataForLock(
         },
       },
     });
-    if (!plan) throw new Error("Subscription plan not found");
+    if (!plan) throw new Error("Mentorship plan not found");
     return plan;
   }
 
-  // For WEBINAR/CLASS, we don't need consultant ID (event-based locking)
+  // For WEBINAR/CLASS, we don't need expert ID (event-based locking)
   return {};
 }
 

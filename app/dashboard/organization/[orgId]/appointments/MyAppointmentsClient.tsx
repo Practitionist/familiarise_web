@@ -8,7 +8,7 @@
  * Join button with per-row busy state, which a plain column-accessor table
  * doesn't host cleanly.
  *
- * The Join path mirrors the consultant adapter (useLazyJoinMeeting): it reads
+ * The Join path mirrors the expert adapter (useLazyJoinMeeting): it reads
  * the already-connected global Stream video client at click time and stamps
  * per-appointment identity (consultantUserId / consulteeUserId) into the call
  * so the meeting room derives host/guest from WHICH SIDE the viewer is on —
@@ -105,9 +105,9 @@ interface ResolvedIdentity {
 
 /**
  * Resolve the display title + the two identity user-ids from whichever of
- * consultation / subscription / webinar / class is populated on the row.
+ * consultation / mentorship / webinar / class is populated on the row.
  * The counterpart is the OTHER party relative to the viewer: a learner sees the
- * consultant, the delivering consultant sees the learner. consulteeUserId is
+ * expert, the delivering expert sees the learner. consulteeUserId is
  * null for webinar/class (no single requester).
  */
 function resolveIdentity(
@@ -122,9 +122,9 @@ function resolveIdentity(
     const consultantUser = plan?.expertProfile?.user ?? null;
     const consulteeUser = requestedBy?.user ?? null;
     const consulteeUserId = consulteeUser?.id ?? null;
-    // If the viewer is the consultee, the counterpart is the consultant;
+    // If the viewer is the learner, the counterpart is the expert;
     // otherwise (viewer delivers, or webinar/class with no single requester)
-    // it's the consultee.
+    // it's the learner.
     const counterpart =
       viewerId === consulteeUserId
         ? (consultantUser?.name ?? consultantUser?.email ?? null)

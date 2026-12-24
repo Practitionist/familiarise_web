@@ -200,7 +200,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("batches each consultant once per window across slices of two", async () => {
+it("batches each expert once per window across slices of two", async () => {
   for (const cp of ["cp-1", "cp-2", "cp-3", "cp-4"]) {
     earnings.set(`${cp}-e1`, { status: "READY", payoutId: null });
   }
@@ -223,12 +223,12 @@ it("batches each consultant once per window across slices of two", async () => {
   expect(payouts).toHaveLength(4);
 });
 
-it("starts no further consultant once the run is out of time and reports the rest as remaining", async () => {
+it("starts no further expert once the run is out of time and reports the rest as remaining", async () => {
   for (const cp of ["cp-1", "cp-2", "cp-3", "cp-4"]) {
     earnings.set(`${cp}-e1`, { status: "READY", payoutId: null });
   }
   let asked = 0;
-  // In time for the first consultant, out of time from the second.
+  // In time for the first expert, out of time from the second.
   const pastDeadline = () => ++asked > 1;
 
   const run = await createPayoutBatchSlice({ limit: 10, pastDeadline });

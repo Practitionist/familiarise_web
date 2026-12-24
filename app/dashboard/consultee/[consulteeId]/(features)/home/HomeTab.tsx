@@ -463,8 +463,8 @@ function lowSessionSubscriptions(eventsData: TConsulteeEventsResponse) {
           remaining === 1
             ? `1 session left in ${title}`
             : `All sessions completed in ${title}`,
-        body: `Continue working with ${consultantName} by renewing your subscription.`,
-        ctaLabel: "Renew subscription",
+        body: `Continue working with ${consultantName} by renewing your mentorship.`,
+        ctaLabel: "Renew mentorship",
         ctaHref: `/checkout/plans/subscription/${planId}?renewsSubscriptionId=${sub.id}`,
       },
     ];

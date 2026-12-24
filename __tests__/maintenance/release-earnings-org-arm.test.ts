@@ -101,7 +101,7 @@ const mockedPrisma = prisma as unknown as {
 
 describe("#1471 — release-earnings releases host-organization earnings", () => {
   afterEach(() => {
-    // The consultant arm is a stubbed empty table except where a case
+    // The expert arm is a stubbed empty table except where a case
     // installs its own; restore it whether or not that case passed.
     mockedPrisma.expertEarnings.findMany.mockResolvedValue([]);
     mockedPrisma.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
@@ -146,7 +146,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     expect(result.success).toBe(true);
     expect(result.organizationEarningsReleased).toBe(1);
     expect(releasedIds).toEqual(["oe_past_hold"]);
-    // The consultant count keeps its original meaning (#1471).
+    // The expert count keeps its original meaning.
     expect(result.releasedCount).toBe(0);
   });
 
@@ -161,7 +161,7 @@ describe("#1471 — release-earnings releases host-organization earnings", () =>
     );
   });
 
-  it("never claims a null-hold row (#1766 — an undelivered subscription tranche)", async () => {
+  it("never claims a null-hold row (#1766 — an undelivered mentorship tranche)", async () => {
     // `holdUntilAt <= now` is NULL-safe in SQL: a NULL never compares true. The
     // table stub applies the same three-valued rule so the pin fails the day
     // the predicate is rewritten in a way that matches an unstamped tranche.

@@ -24,7 +24,7 @@ export async function reconnectEnrolledUsers(
   consultantUserId: string,
   organizationId: string | null | undefined,
 ): Promise<void> {
-  // Filter out the consultant (already seated via createAppointments)
+  // Filter out the expert (already seated via createAppointments)
   const userIdsToConnect = enrolledUserIds.filter(
     (id) => id !== consultantUserId,
   );
@@ -39,7 +39,7 @@ export async function reconnectEnrolledUsers(
         userId,
         role: "LEARNER" as const,
       })),
-      // Same org tag as the consultant row createAppointments wrote, so an
+      // Same org tag as the expert row createAppointments wrote, so an
       // org-scoped read of the participants never sees a half-tagged seat.
       { status: "CONFIRMED", organizationId },
     );

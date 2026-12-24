@@ -8,7 +8,7 @@
  *
  * Interval acquisition is all-or-nothing with a reverse rollback (#1169). A
  * failed booking that kept its partial atoms would blank out an hour of a
- * consultant's day for a full TTL while nothing was ever booked.
+ * expert's day for a full TTL while nothing was ever booked.
  */
 
 import {
@@ -55,7 +55,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Pre-held Atom": blocked.start.toISOString(),
     "Attempted Interval": `${full.label} → [${atomIsos(full).join(", ")}]`,
     "Expected Outcome": "attempt conflicts, 10:00 / 10:30 / 11:30 stay free",

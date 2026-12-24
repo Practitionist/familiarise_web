@@ -104,7 +104,7 @@ export async function checkConsulteeActiveBookings(
     `${n} ${n === 1 ? one : `${one}s`}`;
   const detailParts = [
     [liveConsultations, "live consultation"],
-    [liveSubscriptions, "live subscription"],
+    [liveSubscriptions, "live mentorship"],
     [liveTrials, "live trial"],
     [openReschedules, "open reschedule request"],
     [upcomingSeats, "upcoming seat"],

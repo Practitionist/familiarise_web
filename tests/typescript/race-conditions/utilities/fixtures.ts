@@ -1,6 +1,6 @@
 /**
  * Test Data Fixtures for Race Condition Test Suite
- * Generates realistic test data for consultants, users, and time slots
+ * Generates realistic test data for experts, users, and time slots
  */
 
 import type { TestSlot, TestConsultant, TestUser } from "./types";
@@ -47,9 +47,9 @@ export function generateMultipleTestSlots(count: number): TestSlot[] {
 }
 
 /**
- * Generate test consultant ID
- * @param index - Optional index for multiple consultants
- * @returns Consultant ID string
+ * Generate test expert ID
+ * @param index - Optional index for multiple experts
+ * @returns Expert ID string
  */
 export function generateConsultantId(index?: number): string {
   if (index !== undefined) {
@@ -59,15 +59,15 @@ export function generateConsultantId(index?: number): string {
 }
 
 /**
- * Generate test consultant object
- * @param index - Optional index for multiple consultants
- * @returns Test consultant object
+ * Generate test expert object
+ * @param index - Optional index for multiple experts
+ * @returns Test expert object
  */
 export function generateTestConsultant(index?: number): TestConsultant {
   const id = generateConsultantId(index);
   return {
     id,
-    name: `Test Consultant ${index || 123}`,
+    name: `Test Expert ${index || 123}`,
     profileId: `profile-${id}`,
   };
 }
@@ -244,4 +244,3 @@ export function buildRazorpayRefundCreatedEnvelope(
     created_at: createdAt,
   });
 }
-

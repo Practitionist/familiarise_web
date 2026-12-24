@@ -10,7 +10,7 @@
  * elapsed, the second what was left of a four-hour booking.
  *
  * The fix is hierarchy and words, not arithmetic: what remains leads, because
- * that is what a consultant acts on, and anything that stays is labelled.
+ * that is what an expert acts on, and anything that stays is labelled.
  */
 
 // The module also carries React hooks that reach the Stream SDK and the auth

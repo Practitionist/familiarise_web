@@ -119,7 +119,7 @@ const subscriptionRow = {
 const mockTx = {
   mentorship: {
     findUnique: vi.fn(),
-    // `updateEventStatus` ends a subscription's allocation through this CAS, and
+    // `updateEventStatus` ends a mentorship's allocation through this CAS, and
     // a count-less `updateMany` returns undefined, so `res.count` throws and the
     // run answers 500 instead of the result its own assertions are about. One
     // matched row = the request really was APPROVED_PENDING_PAYMENT.
@@ -202,10 +202,10 @@ const allocateManual = (expectedTentativeSlotCount: number) =>
 
 describe("a tombstoned tentative row is not a session the event carries", () => {
   it("does not trip the stale-tab guard", async () => {
-    // What the consultant's page saw: one live tentative row. What the database
+    // What the expert's page saw: one live tentative row. What the database
     // holds: that row, tombstoned by a cancellation the page has since seen.
     // Bare `isTentative` counted two and answered 409 RESCHEDULE_STATE_CHANGED
-    // — a refusal the consultant could do nothing with.
+    // — a refusal the expert could do nothing with.
     existingAppointments = [
       existingAppointment([
         occurrence({ id: "s1", isTentative: true }),

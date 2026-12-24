@@ -204,7 +204,7 @@ export const ChatSidebar = () => {
   const appRole = session?.user?.role ?? serverFacts.role;
   const isConsultant = personasOf(session?.user ?? {}).includes("EXPERT");
   // Channels can only be created against a webinar or class the viewer hosts,
-  // so a consultee's dropdown had exactly one entry: "No events found".
+  // so a learner's dropdown had exactly one entry: "No events found".
   const canCreateChannels =
     isConsultant || appRole === "ADMIN" || appRole === "STAFF";
   // Route-pinned under /dashboard/organization/[orgId]/ — that mount scopes
@@ -1291,7 +1291,7 @@ export const ChatSidebar = () => {
             <CreateChannelDialog
               onChannelCreated={handleChannelCreated}
               // Custom (non-event) channels are admin/staff-only server-side.
-              // Without this the option renders for consultants and every
+              // Without this the option renders for experts and every
               // submission 403s.
               canCreateCustomChannel={
                 appRole === "ADMIN" || appRole === "STAFF"

@@ -58,7 +58,7 @@ export interface MeetingAppointment {
  * write happens in `provisionAppointmentMeeting`:
  *
  *   - whoever pressed Join first became the call's `created_by`, which for half
- *     of all sessions is the consultee;
+ *     of all sessions is the learner;
  *   - every field of the call's `custom` data was authored by a browser,
  *     including the one the meeting UI reads to decide who may end the call;
  *   - `getOrCreate` applies the call type's device settings, so minting a room

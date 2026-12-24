@@ -48,7 +48,7 @@ async function runTest() {
     Category: config.category,
     "Burst Size": `${config.concurrentUsers} concurrent requests`,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Scenario: "Sudden traffic spike (e.g., email notification)",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });

@@ -119,7 +119,7 @@ it("links View full details to the selected plan's page", () => {
   );
 });
 
-it("links a mentorship plan to the subscriptions page", () => {
+it("links a mentorship plan to the mentorships page", () => {
   renderSnapshot({ activeServiceTab: "mentorship" });
   expect(detailsLink()).toHaveAttribute(
     "href",

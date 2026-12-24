@@ -117,7 +117,7 @@ describe("buildRescheduleSubject event context", () => {
     expect(subject!.subject.durationInHours).toBe(1);
   });
 
-  it("passes subscription eventId + eventType and hasReleasedSlots when tentative", () => {
+  it("passes mentorship eventId + eventType and hasReleasedSlots when tentative", () => {
     const subject = buildRescheduleSubject(subscriptionDetail());
     expect(subject).not.toBeNull();
     expect(subject!.subject.eventType).toBe("subscription");
@@ -125,9 +125,9 @@ describe("buildRescheduleSubject event context", () => {
     expect(subject!.subject.hasReleasedSlots).toBe(true);
   });
 
-  it("returns null when there is no consultant to draw a grid for", () => {
+  it("returns null when there is no expert to draw a grid for", () => {
     const detail = consultationDetail({ expertProfileId: "" });
-    // Empty consultant id → falsy → null
+    // Empty expert id → falsy → null
     (
       detail.appointment.consultation!.consultationPlan!.expertProfile as {
         id: string;

@@ -79,7 +79,7 @@ export async function createCollaborators() {
   });
 
   if (expertProfiles.length < 3) {
-    console.log("Not enough consultant profiles. Skipping collaborators.");
+    console.log("Not enough expert profiles. Skipping collaborators.");
     return;
   }
 

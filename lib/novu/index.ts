@@ -48,10 +48,10 @@ export {
   stagePreparedBells,
   notifyTrialCompleted,
   notifyTrialCancelled,
-  // Subscriptions
+  // Mentorships
   notifySubscriptionStarted,
   notifySubscriptionRenewed,
-  // Consultant
+  // Expert
   notifyUnscheduledSubscriptionNudge,
   notifyVerificationStatusChanged,
   notifyPayoutProcessed,

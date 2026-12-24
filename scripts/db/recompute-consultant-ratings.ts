@@ -1,5 +1,5 @@
 /**
- * #1300 — recompute every consultant's rating aggregates.
+ * recompute every expert's rating aggregates.
  *
  * Not a backfill migration: it calls the same `recomputeConsultantRating` every
  * review mutation calls, is idempotent, touches no DDL, and nothing in the schema

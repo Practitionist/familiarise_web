@@ -35,7 +35,7 @@ vi.mock("../../lib/rate-limit", () => ({
 
 import { GET } from "../../app/api/consultants/search/route";
 
-describe("consultant search", () => {
+describe("expert search", () => {
   it("matches on the name alone and still masks the address it shows", async () => {
     mockSearchFindMany.mockResolvedValue([
       {

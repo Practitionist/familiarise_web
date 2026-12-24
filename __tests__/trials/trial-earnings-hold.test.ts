@@ -8,7 +8,7 @@ import { expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
 
-it("a TRIAL payment resolves to a consultant and writes holdUntilAt null", () => {
+it("a TRIAL payment resolves to an expert and writes holdUntilAt null", () => {
   const src = readFileSync(
     `${process.cwd()}/lib/payments/payouts/earnings-service.ts`,
     "utf8",

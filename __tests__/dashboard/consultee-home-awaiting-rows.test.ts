@@ -1,6 +1,6 @@
 /**
  * #1703 B5 — a request with no occurrence yet (awaiting approval, payment or
- * allocation) stays on the consultee Home's Upcoming strip with the same
+ * allocation) stays on the learner Home's Upcoming strip with the same
  * state the Appointments page derives, instead of vanishing.
  */
 
@@ -42,7 +42,7 @@ function consultation(status: string, pendingPaymentUrl: string | null) {
   } as unknown as TConsulteeEventsResponse["consultations"][number];
 }
 
-describe("consultee Home keeps slot-less requests", () => {
+describe("learner Home keeps slot-less requests", () => {
   it("a fresh PENDING consultation renders as awaiting approval", () => {
     const [row] = processAllEvents(
       events({ consultations: [consultation("PENDING", null)] }),
@@ -69,7 +69,7 @@ describe("consultee Home keeps slot-less requests", () => {
     expect(row.pendingPaymentUrl).toBe("https://pay.example/x");
   });
 
-  it("a paid subscription with a wrapper and no occurrence awaits scheduling", () => {
+  it("a paid mentorship with a wrapper and no occurrence awaits scheduling", () => {
     const subscription = {
       id: "s-1",
       status: "APPROVED",
@@ -91,7 +91,7 @@ describe("consultee Home keeps slot-less requests", () => {
   });
 });
 
-describe("consultee Home Next up (#1527 QA)", () => {
+describe("learner Home Next up (#1527 QA)", () => {
   it("drops cancelled bookings and keeps live ones", () => {
     const at = new Date(Date.now() + 86_400_000);
     const row = (status: string) =>

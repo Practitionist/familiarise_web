@@ -259,7 +259,7 @@ export async function PATCH(
 
     if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid consultation: missing consultant information" },
+        { error: "Invalid consultation: missing expert information" },
         { status: 400 },
       );
     }
@@ -452,7 +452,7 @@ export async function PATCH(
                   );
                   // Confirm existing tentative appointment. RESCHEDULED rows are
                   // excluded (#1169 PR 2): they keep their ORIGINAL startsAt, so
-                  // flipping them re-confirms exactly the time the consultee
+                  // flipping them re-confirms exactly the time the learner
                   // asked to move away from.
                   await tx.appointmentOccurrence.updateMany({
                     where: {
@@ -648,7 +648,7 @@ export async function PATCH(
 
       // #1004 — a rejected request that was already paid for has to give the
       // money back. Direct checkout captures BEFORE the request exists, so the
-      // consultant is declining a booking the buyer has already paid; REJECTED
+      // expert is declining a booking the buyer has already paid; REJECTED
       // is terminal and the cancel route refuses it, so this is the only exit.
       // Runs after the transition commits — the allowed-from guard on that
       // transition is what makes it at-most-once.
@@ -850,7 +850,7 @@ class PaidWithoutAppointmentError extends Error {
  * A PENDING order is a hold, not a payment, so it now falls through to the
  * unpaid arm below: the request lands in APPROVED_PENDING_PAYMENT, the hold
  * stays tentative, and the pay-link mint runs. This is the same predicate
- * `SETTLED_CONSULTATION` gives the subscription twin, which reads it as a CAS
+ * `SETTLED_CONSULTATION` gives the mentorship twin, which reads it as a CAS
  * WHERE rather than a read.
  *
  * Uses transaction client to maintain serializable isolation

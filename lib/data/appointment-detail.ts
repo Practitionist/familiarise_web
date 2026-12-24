@@ -1,5 +1,5 @@
 /**
- * Shared read for the single-appointment detail hub (consultant + consultee
+ * Shared read for the single-appointment detail hub (expert + learner
  * /appointments/[appointmentId] pages). Both the API route
  * (GET /api/appointments/[appointmentId]) and the RSC prefetch call this so
  * SSR hydration and the client useQuery resolve identical payloads.
@@ -470,14 +470,14 @@ export type TAppointmentDetail = NonNullable<
   Awaited<ReturnType<typeof readAppointmentDetail>>
 >;
 
-/** Every party to the appointment: the requesting consultee (or trial consultee,
- *  or a slot participant), the plan's consultant, and ACCEPTED collaborators.
+/** Every party to the appointment: the requesting learner (or trial learner,
+ *  or a slot participant), the plan's expert, and ACCEPTED collaborators.
  *  Capability-based — participation, not PlatformRole (#org-appts). Platform
  *  ADMIN/STAFF are handled by the caller via isPrivileged. */
 /**
  * #705 — which side of the session this user is on, or null if neither.
  *
- * PROVIDER wins a tie. A consultant who is also somehow on the attendee list
+ * PROVIDER wins a tie. An expert who is also somehow on the attendee list
  * must not be counted as an attendee: their CSAT would then feed the org
  * quality average, which is a rating of THEIR OWN work.
  */
@@ -585,7 +585,7 @@ export type TScopedAppointmentDetail = TAppointmentDetail & DetailVisibility;
  *
  * Only group kinds are scoped. A 1:1 booking has one payment that belongs to
  * the booking whoever made it (a sponsoring organisation's admin, say), and
- * the attending consultee must still see it.
+ * the attending learner must still see it.
  *
  * The answer names what it carries, so a screen tells a list it was not sent
  * from a list that is empty.

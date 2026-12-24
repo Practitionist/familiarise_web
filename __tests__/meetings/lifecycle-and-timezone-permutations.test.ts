@@ -408,7 +408,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       });
     });
 
-    it("refuses consultees on POST /reopen with 403", async () => {
+    it("refuses learners on POST /reopen with 403", async () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
         role: "USER",

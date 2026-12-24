@@ -9,7 +9,7 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { heldOccurrence } from "@/lib/reviews";
 
-it("a LEARNER_ABSENT consultee is not eligible; an offline session is", () => {
+it("a LEARNER_ABSENT learner is not eligible; an offline session is", () => {
   const [attended, unrecorded, ...rest] = heldOccurrence("consultee-1").OR;
   expect(attended).toEqual({
     meeting: { attendanceSettledAt: { not: null } },

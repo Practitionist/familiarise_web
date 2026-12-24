@@ -1,5 +1,5 @@
 /**
- * One transaction double for a suite that prices a subscription checkout with the real
+ * One transaction double for a suite that prices a mentorship checkout with the real
  * pricing read and then runs a commit step against the same rows. Mock `lib/prisma` with
  * `prismaOnPricingTx()` so pricing's own transaction runs on `pricingTx`.
  */

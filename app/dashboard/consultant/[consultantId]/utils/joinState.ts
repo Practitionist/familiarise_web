@@ -4,8 +4,8 @@ import {
   getJoinableOccurrence as getJoinableOccurrenceShared,
 } from "@/lib/appointments/occurrences";
 
-/** Consultant join-window resolution — thin wrapper over the shared occurrence
- *  predicate (lib/appointments/occurrences) with the consultant's 15-min window. */
+/** Expert join-window resolution — thin wrapper over the shared occurrence
+ *  predicate (lib/appointments/occurrences) with the expert's 15-min window. */
 export function getJoinableOccurrence(
   occurrences: TAppointmentOccurrence[],
 ): TAppointmentOccurrence | null {

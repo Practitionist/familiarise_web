@@ -87,9 +87,9 @@ const EMPTY_COPY: Record<
     action: "New 1:1 consultation",
   },
   subscription: {
-    title: "No subscriptions yet",
-    description: "Create a subscription for clients who meet you every week.",
-    action: "New subscription",
+    title: "No mentorships yet",
+    description: "Create a mentorship for clients who meet you every week.",
+    action: "New mentorship",
   },
   webinar: {
     title: "No webinars yet",
@@ -536,7 +536,7 @@ export function EventManagementDashboard({
         <ErrorState
           variant="inline"
           title="Some of your plans didn't load"
-          description="Your 1:1 and subscription plans may be missing below."
+          description="Your 1:1 and mentorship plans may be missing below."
           onRetry={() => {
             void consultationPlans.refetch();
             void subscriptionPlans.refetch();

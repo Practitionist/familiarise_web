@@ -3,8 +3,8 @@
  */
 
 /**
- * #1554 — a subscription's "N of M" on the detail page counts LIVE calls,
- * the same rule the consultee list's group card applies. A dead row (one the
+ * a mentorship's "N of M" on the detail page counts LIVE calls,
+ * the same rule the learner list's group card applies. A dead row (one the
  * reschedule released, or a cancelled one) is not a session the buyer is
  * owed, so it belongs in neither the numerator nor the denominator.
  */
@@ -69,7 +69,7 @@ it("counts live calls only, the same way the list's group card does", () => {
 
 // #1766 — with the plan and the frozen entitlement present the programme is
 // the entitlement, so a fresh request reads "0 of 12" instead of vanishing.
-it("reads the entitlement for a fresh subscription: 0 of 12", () => {
+it("reads the entitlement for a fresh mentorship: 0 of 12", () => {
   const base = detail.appointment.mentorship as NonNullable<
     TAppointmentDetail["appointment"]["mentorship"]
   >;

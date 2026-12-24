@@ -1,5 +1,5 @@
-// Checkout's occupancy checks: published coverage, and the consultant's
-// and the consultee's calendars.
+// Checkout's occupancy checks: published coverage, and the expert's
+// and the learner's calendars.
 
 import {
   findUncoveredAtom,
@@ -57,7 +57,7 @@ export async function validateSlotAvailability(
 ): Promise<{ selfHoldAppointmentIds: string[] }> {
   if (!data.startsAt || !data.endsAt) return { selfHoldAppointmentIds: [] };
 
-  // LCY-2 consent cascade (#701/#1230) — a consultant who withdrew
+  // LCY-2 consent cascade (#701/#1230) — an expert who withdrew
   // SESSION_BOOKING consent must not receive new bookings. Fail-closed:
   // no artifact or withdrawn artifact ⇒ block.
   if (consultantUserId) {
@@ -94,13 +94,13 @@ export async function validateSlotAvailability(
     throw new Error(timingError);
   }
 
-  // 0b. Validate the whole [start, end) window against the consultant's
+  // 0b. Validate the whole [start, end) window against the expert's
   // PUBLISHED availability. #1320 — this used to check the window against the
   // single row the client named (`availabilityWindowWeeklyId`), so a two-hour
   // booking spanning two adjacent one-hour rows was rejected even though the
   // expert-page grid drew them as one block and the generator now merges
   // them. The rule is now interval containment against the UNION of the
-  // consultant's rows: every 30-minute atom of the window must fall inside
+  // expert's rows: every 30-minute atom of the window must fall inside
   // some published row. The named id, when present, still proves ownership
   // and catches a soft-deleted profile (B13); it is no longer the boundary.
   let resolvedProfileId = consultantProfileId;
@@ -126,16 +126,16 @@ export async function validateSlotAvailability(
           })
         : null);
     // A named row can legitimately vanish mid-checkout: a save on the
-    // consultant's side coalesces adjacent rows into one and re-ids it. The
+    // expert's side coalesces adjacent rows into one and re-ids it. The
     // union check below is the authority, so a missing row is not fatal
-    // unless we cannot resolve the consultant at all.
+    // unless we cannot resolve the expert at all.
     if (named) {
       if (named.expertProfile.deletedAt) {
         throw new Error("This expert is no longer accepting bookings");
       }
       if (consultantUserId && named.expertProfile.userId !== consultantUserId) {
         throw new Error(
-          "Availability slot does not belong to the specified consultant",
+          "Availability slot does not belong to the specified expert",
         );
       }
     }
@@ -158,7 +158,7 @@ export async function validateSlotAvailability(
     resolvedProfileId = profileId;
 
     const atoms = windowAtoms(slotStart, slotEnd);
-    // ScheduleType is exclusive, so only the consultant's active arm publishes
+    // ScheduleType is exclusive, so only the expert's active arm publishes
     // availability; the loader hands back [] for the dormant one (#1320).
     const { scheduleType, weeklyRows, customRows } =
       await loadPublishedCoverage(tx, profileId, slotStart, slotEnd);
@@ -216,7 +216,7 @@ export async function validateSlotAvailability(
       ? [{ NOT: { appointmentId: { in: selfHoldAppointmentIds } } }]
       : [];
 
-  // 1. Check for confirmed overlapping appointments FOR THIS CONSULTANT ONLY
+  // 1. Check for confirmed overlapping appointments FOR THIS EXPERT ONLY
   // FIX Bug #05: Use canonical overlap predicate that catches all 4 overlap shapes
   // (partial start, partial end, full containment, and exact match)
   // FIX #540: Only check slots belonging to occupied (active) appointments.
@@ -248,7 +248,7 @@ export async function validateSlotAvailability(
               },
             ]
           : [
-              // Filter by consultant — only rows whose booking seats this consultant
+              // Filter by expert — only rows whose booking seats this expert
               // (#1554: the roster is the appointment's participant list).
               ...(consultantUserId
                 ? [
@@ -290,7 +290,7 @@ export async function validateSlotAvailability(
     throw new SlotTakenError();
   }
 
-  // 2. Check for duplicate tentative bookings by the same user FOR THIS CONSULTANT
+  // 2. Check for duplicate tentative bookings by the same user FOR THIS EXPERT
   // FIX Bug #05: Use canonical overlap predicate
   //
   // This step once took the caller's LearnerProfile id and compared it to
@@ -304,8 +304,8 @@ export async function validateSlotAvailability(
           { startsAt: { lt: slotEnd } },
           { endsAt: { gt: slotStart } },
           { isTentative: true },
-          // Filter by consultant — only tentative rows whose booking seats
-          // this consultant (#1554).
+          // Filter by expert — only tentative rows whose booking seats
+          // this expert.
           ...(consultantUserId
             ? [
                 {
@@ -351,12 +351,12 @@ export async function validateSlotAvailability(
 }
 
 /**
- * The invariant: one consultee, one live session per moment of their calendar.
+ * The invariant: one learner, one live session per moment of their calendar.
  *
  * The contention key is the consulee's User id plus the requested window, and
  * nothing in the database enforces it. `occurrence_no_confirmed_overlap` is
  * keyed on `consultantProfileId`, so a learner who books two DIFFERENT
- * consultants for the same hour is invisible to the only DB-level backstop in
+ * experts for the same hour is invisible to the only DB-level backstop in
  * the system. This predicate is therefore load-bearing, and it holds only for
  * as long as it is read inside a transaction that WRITES the window: read in a
  * different, already-committed transaction it closes no race, because the rows
@@ -416,7 +416,7 @@ export async function findConsulteeOverlaps<W extends SessionWindow>(
   const now = new Date();
   const overlapping = {
     // The buyer's calendar is arbitrated by the same occurrence rule as the
-    // consultant's (buildConsultantOccupancyWhere).
+    // expert's (buildConsultantOccupancyWhere).
     ...OCCUPYING_OCCURRENCE_WHERE,
     // Each window on its own: a session in the gap between two never matches.
     OR: windows.map((window) => ({

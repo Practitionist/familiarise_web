@@ -935,7 +935,7 @@ describe("Reschedule Route Handler - POST", () => {
       },
     );
 
-    it("holds the consultee cap per session across accept → reschedule again (replaced rows are gone)", async () => {
+    it("holds the learner cap per session across accept → reschedule again (replaced rows are gone)", async () => {
       mockTx.appointment.findUnique.mockResolvedValue(
         makeConsultationAppointment({
           occurrences: [makeSlot("slot-3", FUTURE_DATE)],
@@ -978,8 +978,8 @@ describe("Reschedule Route Handler - POST", () => {
   // ─── MENTORSHIP Reschedule ────────────────────────────────────────────
 
   describe("MENTORSHIP", () => {
-    it("should mark ALL subscription slots tentative when no slotIds provided", async () => {
-      // #1554 — the subscription is ONE wrapper; every session is a row on it.
+    it("should mark ALL mentorship slots tentative when no slotIds provided", async () => {
+      // the mentorship is ONE wrapper; every session is a row on it.
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
@@ -1005,7 +1005,7 @@ describe("Reschedule Route Handler - POST", () => {
         }),
       );
 
-      // Should update subscription status
+      // Should update mentorship status
       expect(mockTx.mentorship.updateMany).toHaveBeenCalledWith({
         where: {
           id: "sub-1",
@@ -1088,7 +1088,7 @@ describe("Reschedule Route Handler - POST", () => {
       });
     });
 
-    it("should return 404 when requested slotIds not found in subscription", async () => {
+    it("should return 404 when requested slotIds not found in mentorship", async () => {
       const appointment = makeSubscriptionAppointment();
       mockTx.appointment.findUnique.mockResolvedValue(appointment);
 
@@ -1488,7 +1488,7 @@ describe("Cancel Route Handler - POST", () => {
   // ─── MENTORSHIP Cancellation ──────────────────────────────────────────
 
   describe("MENTORSHIP", () => {
-    it("should update subscription with cancellation data", async () => {
+    it("should update mentorship with cancellation data", async () => {
       const appointment = makeSubscriptionAppointment();
       (prisma.appointment.findUnique as Mock).mockResolvedValue(appointment);
 
@@ -1647,7 +1647,7 @@ describe("Cancel Route Handler - POST", () => {
 
   // ─── Notifications ─────────────────────────────────────────────────────
 
-  it("should fire notification to consultant and consultee", async () => {
+  it("should fire notification to expert and learner", async () => {
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
     );
@@ -1795,7 +1795,7 @@ describe("Cancel Route Handler - POST", () => {
     );
   });
 
-  it("writes a 1:1 consultee's seat row in the cancel commit and settles that generation", async () => {
+  it("writes a 1:1 learner's seat row in the cancel commit and settles that generation", async () => {
     const res = await cancelHandler(
       makeCancelRequest("apt-1"),
       makeParams("apt-1"),
@@ -1813,7 +1813,7 @@ describe("Cancel Route Handler - POST", () => {
     );
   });
 
-  it("a replayed 1:1 cancel runs no transaction write and persists its consultee's row itself", async () => {
+  it("a replayed 1:1 cancel runs no transaction write and persists its learner's row itself", async () => {
     mockTx.consultation.updateMany.mockResolvedValue({ count: 0 });
     (
       prisma as unknown as { consultation: { findUnique: Mock } }
@@ -1899,8 +1899,8 @@ describe("Cancel Route Handler - POST", () => {
     expect(body.error).toBe("Failed to cancel appointment");
   });
 
-  it("should identify canceller as consultant when consultant cancels", async () => {
-    // Session user is the consultant
+  it("should identify canceller as expert when expert cancels", async () => {
+    // Session user is the expert
     (getSession as Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
@@ -1925,8 +1925,8 @@ describe("Cancel Route Handler - POST", () => {
     );
   });
 
-  it("should identify canceller as consultee when consultee cancels", async () => {
-    // Session user is the consultee (user-1)
+  it("should identify canceller as learner when learner cancels", async () => {
+    // Session user is the learner (user-1)
     (getSession as Mock).mockResolvedValue({
       user: {
         id: "user-1",

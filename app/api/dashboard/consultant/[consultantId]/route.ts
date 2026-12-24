@@ -25,7 +25,7 @@ export async function GET(
 
     if (!consultantProfileId) {
       return NextResponse.json(
-        { error: "Consultant ID is required" },
+        { error: "Expert ID is required" },
         { status: 400 },
       );
     }
@@ -33,7 +33,7 @@ export async function GET(
     const isPrivileged =
       session.user.role === "ADMIN" || session.user.role === "STAFF";
     // Capability, not PlatformRole (#org-appts): the id match IS the ownership
-    // proof; the `role === "CONSULTANT"` conjunct wrongly excluded an org EXPERT
+    // proof; the `role === "EXPERT"` conjunct wrongly excluded an org EXPERT
     // who owns this profile.
     const ownsProfile = session.user.expertProfileId === consultantProfileId;
 
@@ -41,7 +41,7 @@ export async function GET(
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    // #890 — shared read; same fn the consultant home server page calls so
+    // #890 — shared read; same fn the expert home server page calls so
     // SSR hydration matches.
     const data = await getConsultantDashboard(consultantProfileId);
 

@@ -8,7 +8,7 @@ import { RequestsInbox } from "@/components/dashboard/shared/requests/RequestsIn
  * org-funded rows when that param is absent.
  *
  * `consultantProfileId` is the VIEWER's delivering profile: allocation is a
- * delivery act, so the allocate links stay in the consultant tree. No RSC
+ * delivery act, so the allocate links stay in the expert tree. No RSC
  * seed here — this is already a client boundary and keeps its own loading.
  */
 export function RequestsClient({

@@ -270,8 +270,8 @@ describe("a consultation confirmed at checkout", () => {
   });
 });
 
-describe("a subscription confirmed at checkout", () => {
-  // The placeholder booking a subscription is bought on has no session yet.
+describe("a mentorship confirmed at checkout", () => {
+  // The placeholder booking a mentorship is bought on has no session yet.
   const subscriptionTx = {
     appointment: {
       findUnique: async () => ({

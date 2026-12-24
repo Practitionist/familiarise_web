@@ -6,11 +6,11 @@ import { userIdQuerySchema } from "@/schemas/user";
 
 /**
  * GET /api/profiles/consultee
- * Get consultee profile by user ID. Self-or-privileged: both callers look
+ * Get learner profile by user ID. Self-or-privileged: both callers look
  * up their own profile, and the payload carries PII (email), so unlike the
- * public consultant endpoint this is not an anonymous oracle.
+ * public expert endpoint this is not an anonymous oracle.
  * Query params:
- * - userId: The user ID to get the consultee profile for
+ * - userId: The user ID to get the learner profile for
  */
 export async function GET(request: NextRequest) {
   try {
@@ -49,7 +49,7 @@ export async function GET(request: NextRequest) {
 
     if (!learnerProfile) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
@@ -63,11 +63,11 @@ export async function GET(request: NextRequest) {
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "auth" } },
     );
-    console.error("Error fetching consultee profile:", error);
+    console.error("Error fetching learner profile:", error);
     return NextResponse.json(
       {
         success: false,
-        error: "Failed to fetch consultee profile",
+        error: "Failed to fetch learner profile",
         message: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 },

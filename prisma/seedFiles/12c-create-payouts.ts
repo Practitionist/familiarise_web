@@ -23,7 +23,7 @@ export const SEED_PAYOUT_STATUS_WEIGHTS = [
 ];
 
 /**
- * #1757 — the journal a COMPLETED consultant payout must carry (`payout:<id>`,
+ * the journal a COMPLETED expert payout must carry (`payout:<id>`,
  * the shape handlePayoutWebhook posts): Dr EXPERT_PAYABLE / Cr CASH. Seeded
  * payouts withhold no TDS, so cash equals the gross payable.
  */
@@ -67,7 +67,7 @@ function getPayoutMethod(): PayoutMethod {
 }
 
 /**
- * Group earnings by consultant
+ * Group earnings by expert
  */
 function groupEarningsByConsultant(
   earnings: Array<{
@@ -110,9 +110,9 @@ export async function createPayouts(): Promise<void> {
     return;
   }
 
-  // Group earnings by consultant
+  // Group earnings by expert
   const earningsByConsultant = groupEarningsByConsultant(paidEarnings);
-  console.log(`Grouped into ${earningsByConsultant.size} consultant payouts`);
+  console.log(`Grouped into ${earningsByConsultant.size} expert payouts`);
 
   // Get admin users for approvedBy field
   const adminUsers = await prisma.user.findMany({
@@ -128,7 +128,7 @@ export async function createPayouts(): Promise<void> {
   let payoutsCreated = 0;
   let earningsLinked = 0;
 
-  // Create a payout for each consultant with PAID earnings
+  // Create a payout for each expert with PAID earnings
   const consultantEntries = Array.from(earningsByConsultant.entries());
   for (const [consultantProfileId, earnings] of consultantEntries) {
     try {
@@ -224,7 +224,7 @@ export async function createPayouts(): Promise<void> {
       }
     } catch (error) {
       console.error(
-        `Failed to create payout for consultant ${consultantProfileId}:`,
+        `Failed to create payout for expert ${consultantProfileId}:`,
         error,
       );
     }

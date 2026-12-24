@@ -692,10 +692,10 @@ function cancellerName(
   names: { consultantName?: string; consulteeName?: string },
 ): string {
   if (canceller === "consultant") {
-    return names.consultantName || "The consultant";
+    return names.consultantName || "The expert";
   }
   if (canceller === "consultee") {
-    return names.consulteeName || "The consultee";
+    return names.consulteeName || "The learner";
   }
   return "Familiarise";
 }
@@ -795,7 +795,7 @@ export async function POST(
         },
         // Notification copy only. The refund tier reads the whole booking's
         // next undelivered session instead (#1006, cancellation-scope.ts) —
-        // this row's earliest slot is the wrong answer for a subscription.
+        // this row's earliest slot is the wrong answer for a mentorship.
         occurrences: {
           where: LIVE_SLOT_WHERE,
           take: 1,
@@ -877,7 +877,7 @@ export async function POST(
       planTitle = appointment.mentorship.mentorshipPlan?.title;
     } else if (appointment.webinar || appointment.class) {
       // #1003 — group events had no recipients assembled at all, so cancelling
-      // one told nobody. The organiser is the consultant on the plan; the
+      // one told nobody. The organiser is the expert on the plan; the
       // attendees are gathered after the refund fan-out below.
       const plan =
         appointment.webinar?.webinarPlan ?? appointment.class?.classPlan;
@@ -1307,7 +1307,7 @@ export async function POST(
                   correlationId: `partial-credit:${paidPayment.id}`,
                 });
               }
-              // With no refund to cascade, the subscription's kept tranches
+              // With no refund to cascade, the mentorship's kept tranches
               // start their hold in this commit. A plan whose credit return is
               // pending review keeps them unheld until ops returns the credit
               // or closes the return; either stamps them.
@@ -1391,7 +1391,7 @@ export async function POST(
                 where: sessionScope,
                 to: "CANCELLED",
                 // The tombstone is half of the soft-cancel: without it the row
-                // still occupies the consultant's calendar for every reader that
+                // still occupies the expert's calendar for every reader that
                 // filters on `deletedAt: null` (#676 A10, the shape
                 // cleanup-abandoned-payments already writes).
                 data: { deletedAt: new Date() },
@@ -1419,7 +1419,7 @@ export async function POST(
               } else {
                 await transitionParticipant(tx, sweepScope, "CANCELLED");
               }
-              // An event revokes the seats this commit released; a 1:1 its consultee.
+              // An event revokes the seats this commit released; a 1:1 its learner.
               const revokedUserIds =
                 releasedSeatUserIds ??
                 (consulteeUserId ? [consulteeUserId] : []);
@@ -1481,7 +1481,7 @@ export async function POST(
       .catch((err: unknown) => {
         throw asOutOfTime(err, "cancel");
       });
-    // A replayed 1:1 click runs no transaction, so its consultee's row is persisted here.
+    // A replayed 1:1 click runs no transaction, so its learner's row is persisted here.
     if ("replay" in committed) {
       await revokeEndedSeatAccess(
         appointmentId,
@@ -1544,7 +1544,7 @@ export async function POST(
                   : "POLICY_ZERO",
             };
 
-      // A refunded subscription stamps its remaining tranches AFTER the refund,
+      // A refunded mentorship stamps its remaining tranches AFTER the refund,
       // so allocateCycleClawback sees holdUntilAt: null (rank 0) on undelivered
       // cycles and a failed or pending refund does not release them for payout.
       if (
@@ -1562,7 +1562,7 @@ export async function POST(
           await recordSystemErrorSafe({
             organizationId: appointment.organizationId ?? null,
             category: "PAYMENT",
-            summary: `Failed to stamp subscription tranches after cancel for payment ${paidPayment.id}`,
+            summary: `Failed to stamp mentorship tranches after cancel for payment ${paidPayment.id}`,
             err: stampErr,
             context: { appointmentId, paymentId: paidPayment.id },
           });

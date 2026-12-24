@@ -52,7 +52,7 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Interval A": `${wide.label} (atoms: ${atomIsos(wide).length})`,
     "Interval B": `${inner.label} (atoms: ${atomIsos(inner).length})`,
     "Shared Atoms": sharedAtoms(wide, inner).length,

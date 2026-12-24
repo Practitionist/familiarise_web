@@ -163,7 +163,7 @@ beforeEach(() => {
   });
 });
 
-describe("consultee appointments overflow", () => {
+describe("learner appointments overflow", () => {
   const overflow = () =>
     renderHook(() => useConsulteeAppointmentsAdapter(), {
       wrapper,
@@ -192,7 +192,7 @@ describe("consultee appointments overflow", () => {
     expect(mockPush).toHaveBeenCalledWith(OPS);
   });
 
-  it("keeps them for an ADMIN who is the booking's consultant", () => {
+  it("keeps them for an ADMIN who is the booking's expert", () => {
     mockSession = {
       id: "u-expert",
       role: "ADMIN",
@@ -213,13 +213,13 @@ describe("consultee appointments overflow", () => {
   });
 });
 
-describe("consultant appointments overflow", () => {
+describe("expert appointments overflow", () => {
   const overflow = () =>
     renderHook(() => useConsultantAppointmentsAdapter("ca-expert"), {
       wrapper,
     }).result.current.overflowItems(vm());
 
-  it("keeps Reschedule and Cancel for the consultant", () => {
+  it("keeps Reschedule and Cancel for the expert", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
@@ -231,7 +231,7 @@ describe("consultant appointments overflow", () => {
     expect(keys(overflow())).not.toContain("ops-hint");
   });
 
-  it("swaps them for the Ops panel hint for an ADMIN inspecting the consultant", () => {
+  it("swaps them for the Ops panel hint for an ADMIN inspecting the expert", () => {
     mockSession = { id: "u-admin", role: "ADMIN" };
     const items = overflow();
     expect(keys(items)).not.toContain("reschedule");
@@ -294,7 +294,7 @@ describe("OrgActorDetail", () => {
   });
 });
 
-describe("consultee reschedule page", () => {
+describe("learner reschedule page", () => {
   const detail = {
     appointment: {
       appointmentType: "CONSULTATION",
@@ -338,7 +338,7 @@ describe("consultee reschedule page", () => {
     );
   });
 
-  it("draws the picker for an ADMIN who is the consultant", async () => {
+  it("draws the picker for an ADMIN who is the expert", async () => {
     mockAccess.mockResolvedValue({ userId: "u-expert", isInspecting: true });
     mockGetSession.mockResolvedValue({
       user: { id: "u-expert", role: "ADMIN" },

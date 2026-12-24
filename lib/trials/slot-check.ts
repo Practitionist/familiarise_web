@@ -2,7 +2,7 @@
  * The one answer to "may a trial sit at this time": inside the expert's
  * published availability and free on both calendars, read on the caller's
  * transaction so the check and the write commit together. The buyer's pick,
- * the consultant's accept and a trial reschedule all ask it.
+ * the expert's accept and a trial reschedule all ask it.
  */
 import type { Tx } from "@/lib/prisma";
 import { consulteeHasOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
@@ -32,7 +32,7 @@ export interface TrialWindow {
 /**
  * Whether both participants are free for the window, under checkout's own
  * predicates: every occupying row the host hosts, attends or co-hosts, and the
- * consultee's calendar including dual-role and lapsed seats.
+ * learner's calendar including dual-role and lapsed seats.
  */
 export async function validateSlotAvailability(
   db: Tx,

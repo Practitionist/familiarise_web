@@ -383,7 +383,7 @@ describe("#536 — every payload leaves with customer-ready values", () => {
     [
       "RELEASED",
       { outcome: "RELEASED", oldDateTime: ISO },
-      "a new time your consultant will confirm",
+      "a new time your expert will confirm",
     ],
     [
       "WITHDRAWN",

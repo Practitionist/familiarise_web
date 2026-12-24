@@ -140,7 +140,7 @@ export async function PATCH(
           const payload = {
             ...notificationScope(appointment.organizationId),
             requestId: consultation.id,
-            consulteeName: consultation.requestedBy.user.name ?? "A consultee",
+            consulteeName: consultation.requestedBy.user.name ?? "A learner",
             planTitle: consultation.consultationPlan.title,
             appointmentType: "Consultation",
             dashboardUrl,
@@ -185,8 +185,7 @@ export async function PATCH(
               consultantName:
                 consultation.consultationPlan.expertProfile.user?.name ??
                 "Consultant",
-              consulteeName:
-                consultation.requestedBy.user.name ?? "A consultee",
+              consulteeName: consultation.requestedBy.user.name ?? "A learner",
               planTitle: consultation.consultationPlan.title,
               appointmentType: "Consultation",
               reviewUrl: dashboardUrl,
@@ -241,7 +240,7 @@ export async function PATCH(
           const payload = {
             ...notificationScope(appointment.organizationId),
             requestId: subscription.id,
-            consulteeName: subscription.requestedBy.user.name ?? "A consultee",
+            consulteeName: subscription.requestedBy.user.name ?? "A learner",
             planTitle: subscription.mentorshipPlan.title,
             appointmentType: "mentorship",
             dashboardUrl,
@@ -286,8 +285,7 @@ export async function PATCH(
               consultantName:
                 subscription.mentorshipPlan.expertProfile.user?.name ??
                 "Consultant",
-              consulteeName:
-                subscription.requestedBy.user.name ?? "A consultee",
+              consulteeName: subscription.requestedBy.user.name ?? "A learner",
               planTitle: subscription.mentorshipPlan.title,
               appointmentType: "mentorship",
               reviewUrl: dashboardUrl,

@@ -1,7 +1,7 @@
 /**
  * The schedule-type switch guard counts every row the occupancy policy treats
  * as occupying a slot. Trials and open reschedule requests were missing, so a
- * consultant with an accepted trial could switch type underneath it.
+ * expert with an accepted trial could switch type underneath it.
  */
 
 import { describe, expect, it, vi, type Mock } from "vitest";

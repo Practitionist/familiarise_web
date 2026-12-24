@@ -5,7 +5,7 @@
 /**
  * A purchased plan is immutable: the request detail routes expose no PUT (the
  * App Router answers 405), so neither party can swap the plan, its price or
- * its period after payment, and approving a subscription keeps the start the
+ * its period after payment, and approving a mentorship keeps the start the
  * buyer chose.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -40,7 +40,7 @@ describe("request detail routes", () => {
     expect(source).not.toMatch(/schedulingPeriodEndsAt:\s*endDate/);
   });
 
-  it("the subscription schema no longer accepts plan or period edits", async () => {
+  it("the mentorship schema no longer accepts plan or period edits", async () => {
     const schemas = await import("@/schemas/subscriptions");
     expect("UpdateSubscriptionSchema" in schemas).toBe(false);
   });

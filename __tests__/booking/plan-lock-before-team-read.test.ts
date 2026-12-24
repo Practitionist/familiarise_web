@@ -69,7 +69,7 @@ describe("the plan lock a schedule writer takes", () => {
     ).rejects.toBeInstanceOf(AllocationRaceError);
   });
 
-  it("takes no plan lock for a 1:1 or a subscription", async () => {
+  it("takes no plan lock for a 1:1 or a mentorship", async () => {
     const { tx, log } = planTx(["anyone"]);
     await lockPlanForAllocation(tx, "consultation", "plan-1", ["host"]);
     await lockPlanForAllocation(tx, "subscription", "plan-1", ["host"]);

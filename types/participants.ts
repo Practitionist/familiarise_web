@@ -1,9 +1,9 @@
 /**
  * Shared types for Participant API responses.
- * Used by consultant participant pages (consultation, subscription, webinar, class).
+ * Used by expert participant pages (consultation, mentorship, webinar, class).
  */
 
-/** User info in participant lists — shared by consultation + subscription participant pages. */
+/** User info in participant lists — shared by consultation + mentorship participant pages. */
 export interface ParticipantUser {
   id: string;
   name?: string | null;

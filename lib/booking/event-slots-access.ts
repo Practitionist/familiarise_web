@@ -7,13 +7,13 @@ import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
  * the session's own profile id (FAMILIARISE_WEB-2V, #1703 B10).
  *
  * The route compared the `?expertProfileId=` filter against the SESSION's
- * profile ids, and those lag the database: a consultant who onboarded after
+ * profile ids, and those lag the database: an expert who onboarded after
  * signing in carried no `consultantProfileId` on the cookie-cached session,
  * so their own allocate page answered 403 on the event-slots read. The
- * consultee's reschedule picker names the CONSULTANT's id (the grid it is
+ * learner's reschedule picker names the EXPERT's id (the grid it is
  * drawing) and never matched at all. Two grants close both: the caller's
  * fresh profile ids, and — only when an event id bounds the read to one
- * booking — the delivering consultant or requesting consultee of that event.
+ * booking — the delivering expert or requesting learner of that event.
  */
 
 export interface EventSlotsFilter {

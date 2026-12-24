@@ -1,4 +1,4 @@
-// Debits an org-sponsored subscription's programme cap per new occurrence,
+// Debits an org-sponsored mentorship's programme cap per new occurrence,
 // and settles any overage, inside the allocation transaction.
 
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -12,7 +12,7 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
 
 /**
  * For MENTORSHIP: debit `engagementsConsumed` per occurrence created in
- * this allocation batch against the consultee's active org program
+ * this allocation batch against the learner's active org program
  * assignment. No-op when the booking isn't org-sponsored. #1554 —
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
  * engagement is the call, and the wrapper is one row for the whole plan.
@@ -53,7 +53,7 @@ export async function recordSubscriptionAllocationCap(
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
 
   if (!orgPayment || !orgPayment.organizationId) {
-    // PERSONAL-funded subscription — no org cap to debit.
+    // PERSONAL-funded mentorship — no org cap to debit.
     return null;
   }
 
@@ -78,7 +78,7 @@ export async function recordSubscriptionAllocationCap(
       // #1132 follow-up — checkout filters on status too; without it the
       // period window alone matched ROLLED / CLOSED / CANCELLED rows, so a
       // dead assignment inside its old window could still be debited by a
-      // lazily-allocated subscription session.
+      // lazily-allocated mentorship session.
       status: "ACTIVE",
       periodStart: { lte: now },
       periodEnd: { gte: now },
@@ -201,7 +201,7 @@ async function substituteReplacedSessions(
     await reverseBookingUtilization(tx, {
       paymentId: params.paymentId,
       engagementsToReverse: netRemoved,
-      reason: "Subscription sessions removed during re-allocation",
+      reason: "Mentorship sessions removed during re-allocation",
     });
   }
   return incoming.slice(staleCount);
@@ -287,9 +287,9 @@ async function settleSubscriptionAllocationOverage(params: {
       organizationId: orgPayment.organizationId,
       category: "OVERAGE_SUBSCRIPTION_NO_UNIT_PRICE",
       summary:
-        "Subscription overage allocation resolved zero unit session price with no program price cap",
+        "Mentorship overage allocation resolved zero unit session price with no program price cap",
       err: new Error(
-        `OVERAGE_SUBSCRIPTION_NO_UNIT_PRICE for subscription=${subscriptionId} payment=${orgPayment.id}`,
+        `OVERAGE_SUBSCRIPTION_NO_UNIT_PRICE for mentorship=${subscriptionId} payment=${orgPayment.id}`,
       ),
       db: tx,
       context: {

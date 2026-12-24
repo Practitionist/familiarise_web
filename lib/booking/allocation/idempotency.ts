@@ -316,9 +316,9 @@ export function matchesOrdinalSuffix(
 }
 
 /**
- * #1206 — a replay must not tell the consultee the plan is complete.
+ * a replay must not tell the learner the plan is complete.
  *
- * `allocate()` derives the notification and the consultant's toast from
+ * `allocate()` derives the notification and the expert's toast from
  * `partial`, so returning the stored batch bare made every double-submit of a
  * partial run read as "all sessions have been automatically scheduled". The
  * counts are re-derived from what is stored — one Appointment per session,
@@ -342,7 +342,7 @@ export async function replayPartialCounts(
 ): Promise<Partial<AllocationResult>> {
   if (!isRecurringEventType(eventType)) return {};
 
-  // #1766 — a subscription's total is the frozen entitlement, not the plan.
+  // a mentorship's total is the frozen entitlement, not the plan.
   const subscriptionRow =
     eventType === "subscription"
       ? await db.mentorship.findUnique({
@@ -354,7 +354,7 @@ export async function replayPartialCounts(
           },
         })
       : null;
-  // A subscription needs the sessions sold less those a support refund removed.
+  // A mentorship needs the sessions sold less those a support refund removed.
   const requiredSessions =
     eventType === "subscription"
       ? subscriptionRow &&

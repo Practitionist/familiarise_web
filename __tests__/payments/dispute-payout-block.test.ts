@@ -5,7 +5,7 @@
 /**
  * #1020 — dispute guard at disbursement. A payout whose earnings sit on a
  * payment with a LIVE dispute must never reach the gateway: pre-claim reject
- * (consultant rail) / in-tx reject before the claim (org rail), with the
+ * (expert rail) / in-tx reject before the claim (org rail), with the
  * residual window backstopped by the LOST-handler clawback.
  *
  * Also pins the payment-legs sum trigger's sidecar wiring: the database is
@@ -95,7 +95,7 @@ beforeEach(() => {
   mocks.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
 });
 
-describe("consultant rail — live-dispute disbursement block (#1020)", () => {
+describe("expert rail — live-dispute disbursement block (#1020)", () => {
   it("a disputed earning blocks submission BEFORE the CAS claim or any gateway call", async () => {
     mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
     mocks.expertEarnings.findFirst.mockResolvedValue({ id: "ce_1" });
@@ -129,7 +129,7 @@ describe("consultant rail — live-dispute disbursement block (#1020)", () => {
   });
 });
 
-describe("consultant rail: the sends of a run stay within what the balance preflight summed", async () => {
+describe("expert rail: the sends of a run stay within what the balance preflight summed", async () => {
   const { assertPayoutBalance } =
     (await import("../../lib/payments/payouts/balance-preflight")) as unknown as {
       assertPayoutBalance: Mock;
@@ -189,7 +189,7 @@ describe("consultant rail: the sends of a run stay within what the balance prefl
 
 // #1582 (owner decision Q4) — 194-O is the default engine; LEGACY (the ₹50K
 // gate) applies only when TDS_ENGINE is set to it explicitly.
-describe("consultant rail — TDS_ENGINE defaults to 194O", () => {
+describe("expert rail — TDS_ENGINE defaults to 194O", () => {
   it("an unset TDS_ENGINE withholds 194-O on the full payout instead of the LEGACY gate", async () => {
     delete process.env.TDS_ENGINE;
     mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);

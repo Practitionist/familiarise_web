@@ -2,7 +2,7 @@
  * The allocator and the buyer doors serialise on the host's slot atoms (one
  * all-or-nothing batch), so for one host time:
  *  - allocator × checkout: exactly one commits, the other gets a typed refusal;
- *  - two allocators for two consultees of one host: the loser re-searches (auto)
+ *  - two allocators for two learners of one host: the loser re-searches (auto)
  *    or is told the picked times were taken (manual);
  *  - a dual-role user U booking expert E at T while U's client books U at T:
  *    U's own atoms make exactly one of them commit.
@@ -191,7 +191,7 @@ describe("allocator × checkout on one host time", () => {
 });
 
 describe("two allocators, one host, one time", () => {
-  it("the second allocator for the same host is refused on the consultant key while the first writes", async () => {
+  it("the second allocator for the same host is refused on the expert key while the first writes", async () => {
     const host = await seedHost();
     const first = await seedRequest(host, await seedConsultee());
     const second = await seedRequest(host, await seedConsultee());

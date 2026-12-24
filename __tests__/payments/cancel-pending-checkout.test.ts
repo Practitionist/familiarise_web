@@ -486,8 +486,8 @@ describe("cancelPendingCheckout — narrow parent from-set", () => {
   });
 });
 
-describe("cancelPendingCheckout — subscription parent", () => {
-  it("cancels the subscription parent through the guarded transition", async () => {
+describe("cancelPendingCheckout — mentorship parent", () => {
+  it("cancels the mentorship parent through the guarded transition", async () => {
     state.payments.set("pay-s", {
       id: "pay-s",
       userId: "user-1",
@@ -528,7 +528,7 @@ describe("cancelPendingCheckout — subscription parent", () => {
     expect(sub?.cancelledAt).toBeInstanceOf(Date);
   });
 
-  it("rolls back when the subscription parent is already SCHEDULED", async () => {
+  it("rolls back when the mentorship parent is already SCHEDULED", async () => {
     state.payments.set("pay-s2", {
       id: "pay-s2",
       userId: "user-1",

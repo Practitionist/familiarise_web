@@ -5,7 +5,7 @@
 /**
  * Confirming a trial reschedule moves the one released session in place onto
  * the proposal's single window and closes the proposal in the same
- * transaction; a consultant's proposal never auto-confirms; a window that is
+ * transaction; an expert's proposal never auto-confirms; a window that is
  * not the trial's length, too soon, outside open hours or taken writes
  * nothing. Each side may move a trial once.
  */
@@ -186,7 +186,7 @@ describe("proposedTrialWindow", () => {
 });
 
 describe("confirmTrialProposal", () => {
-  it("auto-confirms a consultee proposal: closes it and moves the session in place", async () => {
+  it("auto-confirms a learner proposal: closes it and moves the session in place", async () => {
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
@@ -223,7 +223,7 @@ describe("confirmTrialProposal", () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it("never auto-confirms a consultant's proposal", async () => {
+  it("never auto-confirms an expert's proposal", async () => {
     db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
@@ -234,7 +234,7 @@ describe("confirmTrialProposal", () => {
     expect(lockTrialPick).not.toHaveBeenCalled();
   });
 
-  it("the consultee's Accept confirms a consultant's proposal", async () => {
+  it("the learner's Accept confirms an expert's proposal", async () => {
     db.request = openRequest({ initiatorRole: "EXPERT" });
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
@@ -380,7 +380,7 @@ describe("confirmTrialProposal", () => {
     expect(out).toEqual({ confirmed: false, reason: "VALIDATION_FAILED" });
   });
 
-  it("a busy consultee key answers APPOINTMENT_BUSY and moves nothing", async () => {
+  it("a busy learner key answers APPOINTMENT_BUSY and moves nothing", async () => {
     const { ConsulteeBookingBusyError } =
       await import("../../utils/appointmentlock");
     lockTrialPick.mockRejectedValueOnce(new ConsulteeBookingBusyError());

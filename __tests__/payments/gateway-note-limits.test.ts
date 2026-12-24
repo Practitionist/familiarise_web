@@ -103,7 +103,7 @@ describe("#1437 gateway note limits", () => {
 
   /**
    * #1462 — the same payload, seen from the webhook's side. A scheduling-period
-   * subscription has no slot times, and sending them as `""` failed
+   * mentorship has no slot times, and sending them as `""` failed
    * `z.string().datetime().optional()` on every capture, stranding the sale as
    * REQUIRES_MANUAL_RECOVERY with the buyer already charged.
    */

@@ -54,7 +54,7 @@ async function runTest() {
     Category: config.category,
     "Staggered Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Stagger Delay": "50ms between starts",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });

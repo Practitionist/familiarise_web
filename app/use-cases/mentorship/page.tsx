@@ -69,7 +69,7 @@ const data: UseCasePageData = {
       "A single consultation",
       "An informal mentor you found yourself",
     ],
-    ourLabel: "A subscription here",
+    ourLabel: "A mentorship here",
     rows: [
       {
         criterion: "Best for",
@@ -253,7 +253,7 @@ const data: UseCasePageData = {
       },
       {
         question: "What if my mentor stops showing up?",
-        // #1569 B3: a mentor no-show on a subscription session is voided
+        // a mentor no-show on a mentorship session is voided
         // automatically and returned to the plan's allowance (D4), not
         // routed through the class/webinar 14-day make-up — CodeRabbit
         // flagged the earlier wording for conflating the two remedies. Copy

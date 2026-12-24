@@ -120,7 +120,7 @@ export function orgStatusLabel(status: string): string {
 
 export const SESSION_TYPE_LABEL: Record<AppointmentsType, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription session",
+  MENTORSHIP: "Mentorship session",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial session",
@@ -479,7 +479,7 @@ export const ORG_DIRECTORY_TYPE_DESCRIPTION: Record<OrgDirectoryType, string> =
     EXPERT_NETWORK:
       "Curates a panel of independent experts you can book directly.",
     CONSULTING_AGENCY:
-      "A consulting firm offering its consultants through the platform.",
+      "A consulting firm offering its experts through the platform.",
     LEARNING_INSTITUTION:
       "A university, school, or research institute running programs.",
     CORPORATE_ACADEMY:

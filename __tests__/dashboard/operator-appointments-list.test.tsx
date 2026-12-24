@@ -230,7 +230,7 @@ it("lists bookings as a table: when, title, expert, learner, status, amount, out
     "title",
     "20 Nov 2026, 10:00 am UTC",
   );
-  // The kind is worded for the operator, never "Subscription".
+  // The kind is worded for the operator, never "Mentorship".
   expect(within(row).getByText("Mentorship")).toBeInTheDocument();
   expect(row.textContent).not.toMatch(/subscription/i);
   expect(within(row).getByText("Asha").closest("a")).toHaveAttribute(

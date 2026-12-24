@@ -4,7 +4,7 @@
 // fresh REQUEST_SUBMITTED hold (tentative + SCHEDULED — those times ARE the
 // request) rendered amber "Being moved" exactly like a genuine reschedule
 // release (tentative + RESCHEDULED). The list and dialog already gate on the
-// release predicate; the grid did not, sending consultants hunting for a
+// release predicate; the grid did not, sending experts hunting for a
 // reschedule that never happened (preview E2E on #1682).
 //
 // Assertions are on the hook's slot buckets, deliberately: the bug was in

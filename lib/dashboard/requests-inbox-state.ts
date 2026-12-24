@@ -25,7 +25,7 @@ export const INBOX_CHIPS = [
 ] as const;
 export type InboxChip = (typeof INBOX_CHIPS)[number];
 
-/** Which chips a tab offers; a next cycle only exists on a subscription. */
+/** Which chips a tab offers; a next cycle only exists on a mentorship. */
 export const CHIPS_FOR_TYPE: Record<InboxType, InboxChip[]> = {
   consultation: ["answer-today", "awaiting-payment", "declined"],
   subscription: ["answer-today", "next-cycle", "declined"],
@@ -62,7 +62,7 @@ export type InboxRowKind =
  * Where a row sits inside its tab. "Answer today" is under 24 h (or overdue)
  * or has no clock at all (a trial request never expires on its own, so it is
  * always due); "This week" is under 7 d; "Later" is the rest of the rows this
- * consultant must answer (a subscription hold runs 30 d); "Waiting on the client"
+ * expert must answer (a mentorship hold runs 30 d); "Waiting on the client"
  * is every row whose clock is the other party's.
  */
 export const INBOX_BUCKETS = [
@@ -114,7 +114,7 @@ export interface InboxProposal {
 }
 
 export interface InboxRowInput {
-  /** The request row's own id (Consultation / Subscription / Trial). */
+  /** The request row's own id (Consultation / Mentorship / Trial). */
   id: string;
   kind: InboxRowKind;
   appointmentId: string | null;
@@ -141,11 +141,11 @@ export interface InboxRowInput {
   /** Tentative rows, the unit the allocate route's stale-tab check compares. */
   tentativeSlotCount: number;
   rescheduledSlotCount: number;
-  /** The live reschedule proposal, if the consultee named times. */
+  /** The live reschedule proposal, if the learner named times. */
   proposal: InboxProposal | null;
   schedulingPeriod: { start: Stamp; end: Stamp } | null;
   schedulingTimezone: string | null;
-  /** A subscription's one counter; drives "Schedule the next N · a of b booked". */
+  /** A mentorship's one counter; drives "Schedule the next N · a of b booked". */
   entitlement: SubscriptionEntitlement | null;
   /** The learner's user id lets the trial picker grey out their busy times. */
   trial: { durationMinutes: number; consulteeUserId: string } | null;
@@ -309,7 +309,7 @@ export const toStampDate = (v: Stamp): Date =>
 
 /**
  * Bucketed by who acts next. A request to answer (REQUESTED) or sessions to
- * schedule (a paid plan's cycle 1, or its open week) is the consultant's, banded
+ * schedule (a paid plan's cycle 1, or its open week) is the expert's, banded
  * by how much of its clock is left; a pay link or a checkout in progress is the
  * client's.
  */
@@ -322,7 +322,7 @@ export function inboxBucketOf(
   },
   state: BookingStateKind,
   now: Date = new Date(),
-  /** The consultant must schedule sessions next (a paid plan's week, cycle 1 included). */
+  /** The expert must schedule sessions next (a paid plan's week, cycle 1 included). */
   schedulesNext = false,
 ): InboxBucket {
   if (row.checkoutHold) return "waiting-on-them";

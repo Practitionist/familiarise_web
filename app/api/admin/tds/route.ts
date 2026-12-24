@@ -51,7 +51,7 @@ function deducteeKey(row: {
   return "unknown";
 }
 
-/** The consultants view pages on the server; its filters run before the page is cut. */
+/** The experts view pages on the server; its filters run before the page is cut. */
 const ConsultantsQuerySchema = z.object({
   page: pageNumberSchema,
   pageSize: z.coerce

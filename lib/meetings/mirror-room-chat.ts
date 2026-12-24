@@ -51,7 +51,7 @@ function resolveAppointmentKind(
 
 /**
  * Resolves the canonical Stream Chat channel for a session:
- * - 1:1 Consultations & Subscriptions -> persistent DM (`dm-*` / `dmo-*`)
+ * - 1:1 Consultations & Mentorships -> persistent DM (`dm-*` / `dmo-*`)
  * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`)
  * - Trials -> null (chat disabled)
  */

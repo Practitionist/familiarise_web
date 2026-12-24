@@ -27,7 +27,7 @@ const EXPERT_USER = {
   select: { expertProfile: { select: { userId: true } } },
 } as const;
 
-/** The side check's fields, plus the plan's expert, the consultant side's own party. */
+/** The side check's fields, plus the plan's expert, the expert side's own party. */
 const WITHDRAW_APPOINTMENT_SELECT = {
   ...RESCHEDULE_SIDE_APPOINTMENT_SELECT,
   consultation: {

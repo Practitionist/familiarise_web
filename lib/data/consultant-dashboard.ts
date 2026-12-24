@@ -1,5 +1,5 @@
 /**
- * Shared read for the consultant Home dashboard: the API route
+ * Shared read for the expert Home dashboard: the API route
  * (`/api/dashboard/consultant/[id]`) and the Home server page both call it,
  * so SSR hydration and the client `useQuery` resolve identical payloads. It
  * reads only what Home renders, every read bounded through `runBounded` for
@@ -86,7 +86,7 @@ const consultantAppointmentScope = (consultantProfileId: string) =>
     ],
   }) satisfies Prisma.AppointmentWhereInput;
 
-/** Org-hosted sessions this consultant must still show up for; metadata only (ADR 20). */
+/** Org-hosted sessions this expert must still show up for; metadata only (ADR 20). */
 const consultantOrgAppointmentScope = (consultantProfileId: string) =>
   ({
     OR: [
@@ -393,7 +393,7 @@ type DashboardAppointment = Prisma.Result<
 // Shared Read
 // =============================================================================
 
-/** The first instant of today and of the 1st of this month, on the consultant's own clock. */
+/** The first instant of today and of the 1st of this month, on the expert's own clock. */
 export function homeBoundaries(
   now: Date,
   zone: string,
@@ -409,7 +409,7 @@ export function homeBoundaries(
 }
 
 /**
- * Read + transform the consultant Home dashboard payload. Returns the
+ * Read + transform the expert Home dashboard payload. Returns the
  * inner shape (NOT wrapped in `{ success, data }`). Auth/access checks
  * are the caller's responsibility.
  */
@@ -417,7 +417,7 @@ export async function getConsultantDashboard(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<TConsultantDashboardResponse> {
-  // "Today" and "this month" are the consultant's own days, whichever server
+  // "Today" and "this month" are the expert's own days, whichever server
   // renders them; an unknown saved zone falls back to UTC.
   const profile = await prisma.expertProfile.findUnique({
     relationLoadStrategy: "join",
@@ -462,7 +462,7 @@ export async function getConsultantDashboard(
           orderBy: { startsAt: "asc" },
           take: HOME_APPOINTMENTS_TAKE * 5,
         }),
-      // The next org-funded sessions this consultant delivers: the same
+      // The next org-funded sessions this expert delivers: the same
       // occurrence predicate with the org pin inverted; metadata only.
       () =>
         prisma.appointmentOccurrence.findMany({
@@ -498,7 +498,7 @@ export async function getConsultantDashboard(
           },
           _sum: { expertSharePaise: true, refundedSharePaise: true },
         }),
-      // Sessions this consultant booked as a client with another expert: the
+      // Sessions this expert booked as a client with another expert: the
       // same seat arm the public grid paints busy, shown read-only on Home.
       () =>
         profile
@@ -592,7 +592,7 @@ export async function getConsultantDashboard(
       id: appointment.id,
       appointmentType: appointment.appointmentType,
       // Org-funding marker — drives the "Sponsored · <Org>" badge on
-      // the consultant Home + Appointments surfaces. Previously dropped
+      // the expert Home + Appointments surfaces. Previously dropped
       // by this manual field-mapping transform.
       organizationId: appointment.organizationId,
       occurrences: appointment.occurrences.map((slot) =>

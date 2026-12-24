@@ -2,13 +2,13 @@
  * The availability grid and the allocator must agree about who is busy.
  *
  * They did not. The grid asked "is there an active appointment under one of
- * THIS consultant's plans" (plan ownership); the allocator asked "is this
- * consultant connected to a slot" (participation), and additionally folded in
- * the consultee's bookings with any consultant. Three consequences, all of
+ * THIS expert's plans" (plan ownership); the allocator asked "is this
+ * expert connected to a slot" (participation), and additionally folded in
+ * the learner's bookings with any expert. Three consequences, all of
  * which showed the user a green, clickable cell that allocation then rejected:
  *
- *   - a consultant who is themselves a consultee elsewhere,
- *   - a consultee already booked with a different consultant,
+ *   - an expert who is themselves a learner elsewhere,
+ *   - a learner already booked with a different expert,
  *   - an expired APPROVED_PENDING_PAYMENT hold, which conversely made the grid
  *     show BUSY where the allocator was happy to book.
  *
@@ -35,7 +35,7 @@ const NOW = new Date("2026-06-01T00:00:00Z");
 
 type WhereShape = ReturnType<typeof buildConsultantOccupancyWhere>;
 
-/** The three arms of the "reaches this consultant" clause. */
+/** The three arms of the "reaches this expert" clause. */
 function reachArms(where: WhereShape) {
   const and = (where.AND ?? []) as Record<string, unknown>[];
   const reach = and[1] as { OR?: Record<string, unknown>[] };
@@ -48,7 +48,7 @@ describe("buildConsultantOccupancyWhere", () => {
 
     expect(arms).toHaveLength(3);
 
-    // Participation: the consultant holds a seat that still holds its time
+    // Participation: the expert holds a seat that still holds its time
     // (a lapsed seat hold holds nothing), whatever plan the appointment
     // belongs to, on a row that still holds its time.
     expect(arms[0]).toEqual({

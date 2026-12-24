@@ -4,7 +4,7 @@
 
 /**
  * #1766 — the payout pipeline is unchanged by per-cycle earnings: batching
- * selects READY rows only, so three matured tranches of one subscription
+ * selects READY rows only, so three matured tranches of one mentorship
  * payment ride into ONE payout, net of anything already refunded, while an
  * undelivered tranche (still PENDING with a NULL hold) stays out of it. TDS
  * is computed on the payout sum at disbursement, never per tranche.

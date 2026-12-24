@@ -3,7 +3,7 @@
  */
 
 /**
- * C1 — Canonical refund operation tests.
+ * Canonical refund operation tests.
  *
  * Covers `refundPayment()` (app-initiated) and `applyRefundCascade()`
  * (gateway-cron-initiated) in `lib/payments/operations/refund.ts`.
@@ -234,7 +234,7 @@ function txStub() {
         Object.assign(e, data);
         return e;
       }),
-      // W1c — the REFUNDED writers became CAS-in-WHERE: the guard repeats the
+      // The REFUNDED writers became CAS-in-WHERE: the guard repeats the
       // source status AND pins `refundedSharePaise` to the pre-read, so two
       // concurrent reversals cannot both win. This stub EVALUATES that
       // predicate rather than always succeeding, so a lost race returns
@@ -281,7 +281,7 @@ function txStub() {
         Object.assign(e, data);
         return e;
       }),
-      // W1c — same CAS evaluation as the consultant twin above, so the org
+      // Same CAS evaluation as the expert twin above, so the org
       // rail cannot double-reverse either if it adopts the pattern.
       updateMany: vi.fn(async ({ where, data }: any) => {
         const e = state.organizationEarnings.get(where.id);
@@ -735,7 +735,7 @@ describe("refundPayment — full single-leg WALLET refund", () => {
     // OrganizationEarnings fully refunded.
     const oe = state.organizationEarnings.get("oe-1");
     // #776 — refundedAmountPaise tracks the ORG share only (org-payout nets it
-    // against orgSharePaise; the consultant slice lives on ConsultantEarnings).
+    // against orgSharePaise; the expert slice lives on ConsultantEarnings).
     expect(oe?.refundedAmountPaise).toBe(1000); // org share only
     expect(oe?.status).toBe("REFUNDED");
     // Refund row flipped to SUCCEEDED.
@@ -1737,11 +1737,11 @@ describe("applyRefundCascade — gateway-cron entry path", () => {
 });
 
 // ===========================================================================
-// #1766 — subscription tranches: the clawback consumes the newest cycle first
+// mentorship tranches: the clawback consumes the newest cycle first
 // ===========================================================================
 
 describe("applyRefundCascade — #1766 one clawback over the tranches, newest first", () => {
-  /** A 3-cycle subscription: pool 9 000 split 3 000 per tranche, tranche 0 matured. */
+  /** A 3-cycle mentorship: pool 9 000 split 3 000 per tranche, tranche 0 matured. */
   function seedTranchePayment(amount = 10_000) {
     seedSinglePartyWalletPayment({
       amount,

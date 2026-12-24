@@ -107,7 +107,7 @@ const STATUS_TONE: Record<
 };
 
 /**
- * Verification tab of the consultant settings page. Consumes the shared
+ * Verification tab of the expert settings page. Consumes the shared
  * ["verification-status"] query (same one the dashboard layout's banner /
  * REJECTED gate reads) so the two surfaces can never disagree, and owns the
  * resubmission modal flow.

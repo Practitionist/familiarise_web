@@ -1,5 +1,5 @@
 /**
- * A sold subscription keeps its terms, a 1:1 request or trial its agreed price.
+ * A sold mentorship keeps its terms, a 1:1 request or trial its agreed price.
  * Rows from before the freeze read the plan, so a plan edit stamps them first.
  */
 import type { PrismaLike, Tx } from "@/lib/prisma";

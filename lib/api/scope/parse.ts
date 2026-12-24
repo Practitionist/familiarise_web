@@ -268,13 +268,13 @@ export function scopeToWhereOrgId(
 }
 
 /**
- * The same projection onto a catalog plan's HOST org. A consultant's
+ * The same projection onto a catalog plan's HOST org. An expert's
  * personal work is every booking on a plan no org hosts, whatever org the
  * buyer's booking is tagged to (a sponsor tag is a funding rail, not a host).
  */
 export const scopeToPlanHostWhere = scopeToWhereOrgId;
 
-/** A consultant's personal side of the plan-host split: plans no org hosts. */
+/** An expert's personal side of the plan-host split: plans no org hosts. */
 export const PERSONAL_PLAN_HOST = { organizationId: null } as const;
 
 /** The org side of the plan-host split: plans hosted by any org still readable. */

@@ -385,7 +385,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
     );
   });
 
-  it("releases only the named session of a subscription", async () => {
+  it("releases only the named session of a mentorship", async () => {
     useAppointment(subscriptionAppointment());
     tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
       { id: "slot-2" },

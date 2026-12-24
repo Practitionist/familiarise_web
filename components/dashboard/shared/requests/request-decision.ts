@@ -1,5 +1,5 @@
 /**
- * The consultant's two answers to a request — approve its requested times,
+ * The expert's two answers to a request — approve its requested times,
  * or decline it — as ONE mutation each, shared by the Requests tab and the
  * appointment detail page's needs-you slot (#1675). The tab keeps its own
  * dialogs and list bookkeeping; what lives here is the call and the guards
@@ -100,7 +100,7 @@ export function classifyProposalConflict(
   }
 }
 
-/** Approve by confirming the times the consultee asked for. */
+/** Approve by confirming the times the learner asked for. */
 export async function approveRequestedTimes(
   request: DecidableRequest,
   attemptKeyRef: MutableRefObject<AllocationAttemptKey | null>,

@@ -260,7 +260,7 @@ export function mergeContiguousIntervals(
 /**
  * One read on `AppointmentOccurrence_consultantProfileId_startsAt_endsAt_idx`
  * with the exclusion constraint's own predicate (confirmed, live, this
- * consultant), one OR-arm per picked interval, minus the event's own rows: a
+ * expert), one OR-arm per picked interval, minus the event's own rows: a
  * session that sits between two picked times is not a conflict. A hit is a
  * SLOT_TAKEN 409 nobody has to wait for. A fault in the probe is reported and
  * ignored: it is an optimisation, not a guard.

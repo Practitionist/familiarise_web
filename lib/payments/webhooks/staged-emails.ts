@@ -162,7 +162,7 @@ export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
 } satisfies Prisma.AppointmentInclude;
 
 /**
- * Loads the appointment with plan, consultant user, organization name, and
+ * Loads the appointment with plan, expert user, organization name, and
  * live occurrences (earliest first) inside Phase 1 so both staged emails and
  * Phase 2 Novu notifications share a single query.
  */

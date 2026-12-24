@@ -296,7 +296,7 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
     lastSessionEndsAt: c.appointment?.occurrences[0]?.endsAt ?? c.requestedAt,
   }));
   for (const m of mentorships) {
-    // A paid subscription keeps the conversation open through its paid period.
+    // A paid mentorship keeps the conversation open through its paid period.
     const paidUntil = m.status === "APPROVED" ? subscriptionPlanEnd(m) : null;
     links.push({
       expertProfileId: m.mentorshipPlan.expertProfileId,

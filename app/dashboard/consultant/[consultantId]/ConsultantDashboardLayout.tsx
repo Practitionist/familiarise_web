@@ -47,7 +47,7 @@ interface PageProps {
   params: Promise<{ consultantId: string }>;
 }
 
-// Profile payload as the layout consumes it: the composed consultant record
+// Profile payload as the layout consumes it: the composed expert record
 // (user identity + verification status). The fetcher returns the API shape;
 // the accessors below read it structurally.
 interface ConsultantDetails {

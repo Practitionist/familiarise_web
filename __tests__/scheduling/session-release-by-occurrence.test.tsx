@@ -1,5 +1,5 @@
 /**
- * Release by occurrence: a subscription is one appointment carrying many
+ * Release by occurrence: a mentorship is one appointment carrying many
  * sessions, so each live occurrence is one releasable session. And picking
  * times works on a phone: the day list replaces the grid, and the release
  * step plus "Any time works" stay reachable.
@@ -95,7 +95,7 @@ describe("groupReleasableSessions", () => {
   });
 });
 
-describe("TimePicker for a subscription reschedule", () => {
+describe("TimePicker for a mentorship reschedule", () => {
   it("offers the release step and asks for one time per session", async () => {
     setViewport(true);
     render(

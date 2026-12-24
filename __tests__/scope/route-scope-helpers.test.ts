@@ -230,11 +230,11 @@ describe("openConsulteeRead", () => {
     if (missing.ok || gone.ok) throw new Error("expected refusals");
     expect(await body(missing.response)).toEqual({
       status: 400,
-      json: { error: "Consultee ID is required" },
+      json: { error: "Learner ID is required" },
     });
     expect(await body(gone.response)).toEqual({
       status: 404,
-      json: { error: "Consultee profile not found" },
+      json: { error: "Learner profile not found" },
     });
   });
 

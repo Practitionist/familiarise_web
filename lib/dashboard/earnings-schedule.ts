@@ -1,5 +1,5 @@
 /**
- * The "When you get paid" section of the consultant Earnings page: every
+ * The "When you get paid" section of the expert Earnings page: every
  * earning, grouped by booking and part, with the state it is in and the day it
  * goes out. Pure, with no database read, so the client and a unit pin both run
  * it; `lib/data/consultant-earnings-schedule.ts` reads its input.
@@ -64,7 +64,7 @@ export interface EarningsScheduleRow {
   appointmentId: string | null;
   /** The booking's first live session; null when it has none. */
   startedOn: NullableReadDate;
-  /** `cycleOrdinal`: the 0-based subscription week; null for a whole booking. */
+  /** `cycleOrdinal`: the 0-based mentorship week; null for a whole booking. */
   ordinal: number | null;
   status: EarningStatus;
   holdUntilAt: NullableReadDate;
@@ -118,7 +118,7 @@ export type ScheduleState =
   | "REFUNDED";
 
 export interface ScheduleLine {
-  /** The 0-based subscription week; null for a whole booking. */
+  /** The 0-based mentorship week; null for a whole booking. */
   ordinal: number | null;
   /** "Week 2", or null for a whole booking. */
   partLabel: string | null;

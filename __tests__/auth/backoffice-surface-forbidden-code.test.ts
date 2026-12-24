@@ -22,7 +22,7 @@ import { requireBackofficeSurface } from "../../lib/auth-helpers";
 
 const mockLookup = lookupSession as MockedFunction<typeof lookupSession>;
 
-it("refuses a consultant with a coded 403", async () => {
+it("refuses an expert with a coded 403", async () => {
   mockLookup.mockResolvedValue({
     kind: "found",
     session: {

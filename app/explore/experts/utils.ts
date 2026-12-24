@@ -98,7 +98,7 @@ export function resolveTaxonomyFilters(
 
 export interface IConsultantsByDomain {
   /** Keyed by `domain.id` (with the literal string `"other"` as the
-   *  fallback when a consultant has no domain). Renamed semantics from
+   *  fallback when an expert has no domain). Renamed semantics from
    *  the previous name-keyed shape so domain renames can't break the
    *  grouped-by-domain layout. */
   [domainId: string]: IConsultantCardData[];

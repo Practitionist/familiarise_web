@@ -7,9 +7,9 @@
  * row: the wrapper checkout created carries the Payment and the frozen terms,
  * and every held session is an occurrence row on it.
  *
- * Before the reset a subscription was a slot-less placeholder plus one
+ * Before the reset a mentorship was a slot-less placeholder plus one
  * Appointment per session, and reading the payment off "the appointment we
- * were handed" found nothing, so cancelling a paid subscription refunded
+ * were handed" found nothing, so cancelling a paid mentorship refunded
  * NOTHING. The tier had the matching defect: it read the earliest slot of that
  * one appointment, COMPLETED sessions included.
  *
@@ -79,7 +79,7 @@ function policyRow(
 }
 
 /**
- * A subscription mid-plan: session 1 delivered, sessions 2 and 3 still owed,
+ * A mentorship mid-plan: session 1 delivered, sessions 2 and 3 still owed,
  * the money on the one wrapper they all hang off.
  */
 function subscriptionRow() {
@@ -147,7 +147,7 @@ describe("bookingAppointmentFilter", () => {
 });
 
 describe("resolveBookingRefundContext", () => {
-  it("finds the subscription's payment on the wrapper", async () => {
+  it("finds the mentorship's payment on the wrapper", async () => {
     mockAppointmentFindFirst.mockResolvedValue(subscriptionRow());
 
     const ctx = await resolveBookingRefundContext({
@@ -305,7 +305,7 @@ describe("resolveBookingRefundContext", () => {
     expect(ctx.hoursUntilNextSession).toBeLessThan(2.1);
   });
 
-  it("reports no live session for a paid but unallocated subscription", async () => {
+  it("reports no live session for a paid but unallocated mentorship", async () => {
     mockAppointmentFindFirst.mockResolvedValue({
       id: WRAPPER,
       cancellationPolicy: null,
@@ -558,7 +558,7 @@ describe("resolveBookingRefundContext", () => {
 
   it("distinguishes never-scheduled from all-slots-terminal", async () => {
     // These two look identical through sessionsCompleted/sessionsRemaining —
-    // both zero — but only the first means the consultant never held time.
+    // both zero — but only the first means the expert never held time.
     // Conflating them hands a full refund to anyone reading the booking after
     // a cancel has already terminalised its slots.
     mockAppointmentFindFirst.mockResolvedValue({

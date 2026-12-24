@@ -10,7 +10,7 @@
  * that no gateway can resolve, so every org-funded 1:1 cancellation died on
  * UNKNOWN_GATEWAY in Phase 2 — before the cascade ran. Nothing was reversed:
  * the wallet was never credited back, the invoice accrual never netted down,
- * the program engagement never returned to the cap, and the consultant's
+ * the program engagement never returned to the cap, and the expert's
  * earnings stayed payable. The cancel route swallowed it as "refunded 0".
  *
  * Pinned here:

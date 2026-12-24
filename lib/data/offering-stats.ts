@@ -219,7 +219,7 @@ async function readDeletablePlanIds(ids: {
   return new Set(rows.map((row) => row.id));
 }
 
-/** Consultant net share per plan key (owned + co-hosted), plus lifetime total. */
+/** Expert net share per plan key (owned + co-hosted), plus lifetime total. */
 async function readEarningsByPlan(consultantProfileId: string): Promise<{
   byPlan: Map<string, number>;
   lifetime: number;

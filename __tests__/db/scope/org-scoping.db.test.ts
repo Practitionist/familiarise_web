@@ -1,6 +1,6 @@
 /**
  * Organisation scoping on real Postgres:
- *  - a consultant's personal work is every booking on a plan no org hosts,
+ *  - an expert's personal work is every booking on a plan no org hosts,
  *    sponsor-tagged or not; org-hosted work is the host org's, never another
  *    tenant's;
  *  - an org owns a tagged booking only on a ground (unpaid, its own money, its
@@ -138,7 +138,7 @@ const appointmentIds = async (where: object, among: string[]) =>
 
 const sorted = (...ids: string[]) => [...ids].sort();
 
-describe("consultant delivery splits on the plan's host org", () => {
+describe("expert delivery splits on the plan's host org", () => {
   it("lists sponsor-tagged requests on personal plans as personal, org-hosted ones under the host org only", async () => {
     const expert = await seedHost();
     const learner = await seedConsultee();

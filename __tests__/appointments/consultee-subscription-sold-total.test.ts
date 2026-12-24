@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 
-/** The learner's subscription row counts against the sessions sold, not the sessions placed. */
+/** The learner's mentorship row counts against the sessions sold, not the sessions placed. */
 
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
@@ -13,7 +13,7 @@ import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
 
-// The consultee reader's include shape: every Mentorship and plan scalar.
+// The learner reader's include shape: every Mentorship and plan scalar.
 function subscriptionRow(
   sold: {
     sessionsTotal: number | null;

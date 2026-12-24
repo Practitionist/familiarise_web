@@ -2,7 +2,7 @@
  * A paid consultation parked after a failed restore, on real Postgres: the
  * expiry run leaves it alone inside both deadlines, and cancels it with a full
  * refund owed in the same commit once 48 h pass after the released session's
- * original start; a strike lands only when the consultant started the move.
+ * original start; a strike lands only when the expert started the move.
  */
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";

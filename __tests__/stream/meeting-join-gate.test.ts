@@ -851,7 +851,7 @@ describe("resolveMeetingAccess refuses a booking that is not joinable", () => {
     expect(access.hasAccess).toBe(false);
   });
 
-  it("refuses a request the consultant has not accepted yet", async () => {
+  it("refuses a request the expert has not accepted yet", async () => {
     seedAccess(consultation("PENDING"));
 
     expect((await resolveMeetingAccess("slot-abc", "user_1")).hasAccess).toBe(
@@ -974,7 +974,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
   });
 
   it("admits a webinar attendee through the roster probe (#1554)", async () => {
-    // Group events hang the meeting off the consultant's allocation row; the
+    // Group events hang the meeting off the expert's allocation row; the
     // attendee's seat is their AppointmentParticipant row, and one existence
     // probe on it answers for a 1:1 and a 200-attendee webinar alike.
     seedAccess(webinar("SCHEDULED"), { joinerIsParticipant: true });
@@ -1104,7 +1104,7 @@ describe("resolveMeetingAccess still admits a live session", () => {
   });
 
   it("gates on the meeting's OWN call, not the wrapper's next one (#1554)", async () => {
-    // A subscription wrapper holds many calls. This room belongs to a call
+    // A mentorship wrapper holds many calls. This room belongs to a call
     // that ended 45 minutes ago; the wrapper's next call is live right now.
     // Evaluating "the current or next occurrence" would admit the visitor
     // into the wrong room — the gate must read the meeting's occurrence.

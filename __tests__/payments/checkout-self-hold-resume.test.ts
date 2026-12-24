@@ -130,7 +130,7 @@ interface SelfHoldWhere {
 /**
  * Evaluate one term of the blocking queries' `AND` array against a held slot.
  * Only the terms this suite can discriminate are modelled; the relation terms
- * (consultant membership, occupancy, the live-payment join) are true for the
+ * (expert membership, occupancy, the live-payment join) are true for the
  * single fixture hold by construction.
  */
 function termMatches(slot: HeldSlot, term: SlotWhereTerm): boolean {

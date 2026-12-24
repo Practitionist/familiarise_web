@@ -5,7 +5,7 @@
  * four offering types.
  *
  * There is one of these, not four. The bespoke sections each type needs — the
- * FAQ editor, the class curriculum, the subscription roadmap — arrive as slots,
+ * FAQ editor, the class curriculum, the mentorship roadmap — arrive as slots,
  * so adding a type means a manifest and an adapter, never another dialog.
  */
 
@@ -79,7 +79,7 @@ interface OfferingEditorContainerProps {
 
 /**
  * #1527 Q4 — the badge reads the real status: the plan's own column for 1:1
- * and subscription, the loaded instance's for webinar and class.
+ * and mentorship, the loaded instance's for webinar and class.
  */
 function editorStatus(
   plan: Record<string, unknown> | undefined,

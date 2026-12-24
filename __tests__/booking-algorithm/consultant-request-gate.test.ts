@@ -278,7 +278,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("consultant request gate", () => {
+describe("expert request gate", () => {
   it("paused → 409 CONSULTANT_PAUSED before any lock", async () => {
     mockProfile.isAcceptingRequests = false;
     const res = await POST(request());
@@ -326,7 +326,7 @@ describe("consultant request gate", () => {
       mockProfile.maxOpenRequests = 1;
       return { key: "request-cap" };
     });
-    // The per-consultee count answers first (0), then the consultant count.
+    // The per-consultee count answers first (0), then the expert count.
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
     const res = await POST(request());
     expect(res.status).toBe(409);
@@ -336,14 +336,14 @@ describe("consultant request gate", () => {
 
   it("at cap → 409 CONSULTANT_AT_CAPACITY, counted inside the slot lock", async () => {
     mockProfile.maxOpenRequests = 3;
-    // The per-consultee count answers first (0), then the consultant count.
+    // The per-consultee count answers first (0), then the expert count.
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
     mockSubscriptionCount.mockResolvedValueOnce(1);
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("CONSULTANT_AT_CAPACITY");
     expect(mockLockSlotBooking).toHaveBeenCalledTimes(1);
-    // The consultant count runs under the expert's request-cap lock and after
+    // The expert count runs under the expert's request-cap lock and after
     // the slot batch, inside the insert's own transaction.
     expect(mockLockRequestCap.mock.calls[0][0]).toBe("cp_1");
     expect(mockConsultationCount.mock.invocationCallOrder[1]).toBeGreaterThan(
@@ -369,7 +369,7 @@ describe("consultant request gate", () => {
     expect(mockTrialCount).not.toHaveBeenCalled();
   });
 
-  it("answers the consultee's own cap with a typed code and plain copy", async () => {
+  it("answers the learner's own cap with a typed code and plain copy", async () => {
     mockConsultationCount.mockResolvedValueOnce(3);
     const res = await POST(request());
     expect(res.status).toBe(429);
@@ -421,7 +421,7 @@ describe("consultant request gate", () => {
 });
 
 // #1583 B-P1-06 / E-P1-03 — the Zod edge refuses off-grid and too-soon
-// starts with a typed code, and the in-lock check sees the consultee too.
+// starts with a typed code, and the in-lock check sees the learner too.
 describe("request-for-approval learner time", () => {
   it("takes the requester's own time with the expert's, in the write transaction", async () => {
     const { lockHostTimeInTx } =
@@ -441,7 +441,7 @@ describe("request-for-approval learner time", () => {
 });
 
 describe("request-for-approval lock tiers", () => {
-  it("passes one deadline to the cap, consultee and slot tiers", async () => {
+  it("passes one deadline to the cap, learner and slot tiers", async () => {
     await POST(request());
     expect(mockLockRequestCap.mock.calls[0]).toEqual([
       "cp_1",
@@ -462,7 +462,7 @@ describe("request-for-approval lock tiers", () => {
     expect(mockedPrisma.consultation.create).not.toHaveBeenCalled();
   });
 
-  it("a consultee key held by another booking → 409 with a retry, never a 500", async () => {
+  it("a learner key held by another booking → 409 with a retry, never a 500", async () => {
     const { ConsulteeBookingBusyError } =
       await import("../../utils/appointmentlock");
     mockLockConsulteeBooking.mockRejectedValueOnce(
@@ -496,7 +496,7 @@ describe("request-for-approval slot edge (#1583)", () => {
     }
   });
 
-  it("passes the consultee to the conflict check and types their own overlap as 409 SLOT_TAKEN", async () => {
+  it("passes the learner to the conflict check and types their own overlap as 409 SLOT_TAKEN", async () => {
     mockCheckSlotAvailability.mockResolvedValueOnce({
       isValid: false,
       errors: ["[CONFLICT] Slot already booked"],
@@ -518,8 +518,8 @@ describe("request-for-approval slot edge (#1583)", () => {
   });
 });
 
-// The created consultation is echoed to the learner, so the consultant is the public projection.
-describe("request-for-approval consultant projection", () => {
+// The created consultation is echoed to the learner, so the expert is the public projection.
+describe("request-for-approval expert projection", () => {
   it("creates the consultation with PROFILE_WITH_USER_SELECT and no bare profile", async () => {
     const res = await POST(request());
     expect(res.status).toBe(201);

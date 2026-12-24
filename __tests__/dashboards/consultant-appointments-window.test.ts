@@ -3,7 +3,7 @@
  */
 
 /**
- * The consultant Appointments read is bounded: "recent" is every live row
+ * The expert Appointments read is bounded: "recent" is every live row
  * (capped) plus the first page of past rows, "older" pages the rest of the
  * past rows through one `(createdAt, id)` keyset, and the server hands back
  * the next cursor from the keyset order, never from the display order.
@@ -111,7 +111,7 @@ beforeEach(() => {
   );
 });
 
-describe("consultant appointments window", () => {
+describe("expert appointments window", () => {
   it("recent = every live row plus the newest past page, each read capped", async () => {
     const page = await readConsultantAppointmentsPage(base);
     const [live, past] = findMany.mock.calls.map(([args]) => args);

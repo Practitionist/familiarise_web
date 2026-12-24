@@ -45,7 +45,7 @@ async function titleTaken(
 
 /**
  * GET `?title&consultantProfileId[&excludeId]` for the plan editors. Signed-in
- * only, and a consultant may ask only about their own plans (staff excepted).
+ * only, and an expert may ask only about their own plans (staff excepted).
  */
 export async function checkDuplicateTitle(
   req: NextRequest,

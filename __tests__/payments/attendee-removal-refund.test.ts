@@ -6,7 +6,7 @@
  * Removing a paid attendee has to return their fee (#1003).
  *
  * The participant-removal endpoints moved the roster and left the money alone:
- * a consultant could pull a paying attendee out of a class or webinar and keep
+ * an expert could pull a paying attendee out of a class or webinar and keep
  * the fee, with no refund, no earnings reversal and no notice to the attendee.
  * The moderation bulk-cancel has always refunded a removed attendee in full;
  * the interactive endpoints were the outlier.

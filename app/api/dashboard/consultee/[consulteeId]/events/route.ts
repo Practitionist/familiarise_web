@@ -11,9 +11,9 @@ import {
 
 /**
  * Personal "all my bookings" widget endpoint. Returns the union of 5
- * booking types (consultations, subscriptions, webinars, classes,
- * trials) flattened for the consultee dashboard. Pre-existing surface
- * — keep using this for the consultee's primary appointments view.
+ * booking types (consultations, mentorships, webinars, classes,
+ * trials) flattened for the learner dashboard. Pre-existing surface
+ * — keep using this for the learner's primary appointments view.
  *
  * NOT to be confused with `/api/appointments` (#674 / B1-hybrid),
  * which is the paginated scope-aware list used by the new org
@@ -21,7 +21,7 @@ import {
  * tradeoff matrix.
  *
  * `?orgScope=<orgId|personal|all>` — added in B1-personal-retrofit so
- * the consultee dashboard can toggle between personal-only / a
+ * the learner dashboard can toggle between personal-only / a
  * specific org's bookings / everything (admin-only). Default is
  * `personal` for backwards compatibility (previous callers omit the
  * param and get the same data they always have, since pre-B1 every
@@ -59,7 +59,7 @@ export async function GET(
     if (!scopeResolution.ok) return scopeResolution.response;
     const scope: Scope = scopeResolution.scope;
 
-    // #890 — shared read; same fn the consultee home server page calls so
+    // #890 — shared read; same fn the learner home server page calls so
     // SSR hydration matches.
     const data = await readConsulteeEvents(consulteeId, scope);
 
@@ -70,7 +70,7 @@ export async function GET(
   } catch (error) {
     if (error instanceof ConsulteeProfileNotFoundError) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
@@ -78,9 +78,9 @@ export async function GET(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "dashboard" } },
     );
-    console.error("Error fetching consultee events:", error);
+    console.error("Error fetching learner events:", error);
     return NextResponse.json(
-      { error: "Failed to fetch consultee events" },
+      { error: "Failed to fetch learner events" },
       { status: 500 },
     );
   }

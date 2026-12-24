@@ -217,7 +217,7 @@ describe("cancelAgedParkedConsultations", () => {
     expect(persistSeatRevocation).toHaveBeenCalledWith("appt-1", ["u-buyer"]);
   });
 
-  it("records no strike when the consultee started the move", async () => {
+  it("records no strike when the learner started the move", async () => {
     mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     await cancelAgedParkedConsultations({ now: NOW });
     expect(mockStrike).not.toHaveBeenCalled();

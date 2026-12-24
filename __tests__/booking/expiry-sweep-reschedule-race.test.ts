@@ -10,7 +10,7 @@
  * expires any PENDING consultation older than 48h by `requestedAt`. Because
  * `requestedAt` kept its ORIGINAL value across the flip, every rescheduled
  * consultation older than two days was auto-EXPIRED and fully refunded by the
- * next hourly run — while its proposal was still open and the consultant was
+ * next hourly run — while its proposal was still open and the expert was
  * still expected to answer it. The proposal system budgets its own 72h
  * lifetime; the two clocks raced and the sweep always won.
  *
@@ -141,7 +141,7 @@ describe("expiry sweep × live reschedule proposals", () => {
     });
   });
 
-  describe("PENDING subscriptions", () => {
+  describe("PENDING mentorships", () => {
     it("excludes whole-subscription reschedules from both the read and the write", async () => {
       (prisma.mentorship.findMany as Mock)
         .mockResolvedValueOnce([
@@ -161,7 +161,7 @@ describe("expiry sweep × live reschedule proposals", () => {
 
       await expireStaleRequests();
 
-      // #1554 — a subscription owns ONE appointment, which may not exist yet
+      // a mentorship owns ONE appointment, which may not exist yet
       // (unallocated), so the guard is "no wrapper, or a wrapper with no open
       // proposal".
       const expectedGuard = {
@@ -189,7 +189,7 @@ describe("expiry sweep × live reschedule proposals", () => {
     });
   });
 
-  it("an APPROVED subscription with one COMPLETED occurrence is in neither cohort (#1766)", async () => {
+  it("an APPROVED mentorship with one COMPLETED occurrence is in neither cohort (#1766)", async () => {
     await expireStaleRequests();
 
     // The APPROVED expiry sweep excludes any wrapper that ever held a

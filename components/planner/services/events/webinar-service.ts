@@ -15,7 +15,7 @@ import { WebinarRequestBody } from "../types";
 
 export class WebinarService {
   /**
-   * Check if a webinar title already exists for a consultant
+   * Check if a webinar title already exists for an expert
    */
   static async checkDuplicateTitle(
     title: string,
@@ -50,7 +50,7 @@ export class WebinarService {
   }
 
   /**
-   * Fetch webinars for a consultant
+   * Fetch webinars for an expert
    * API returns topics as string[] - no transformation needed
    */
   static async fetchWebinars(

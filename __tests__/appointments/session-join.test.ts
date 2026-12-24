@@ -91,12 +91,12 @@ describe("a 60-minute consultation is one occurrence row", () => {
 
 describe("two parties in one booking resolve the same room", () => {
   /**
-   * The consultant clicks Join five minutes in and the consultee twenty-five
+   * The expert clicks Join five minutes in and the learner twenty-five
    * minutes in. Both must come back with row A, because
    * `getOrCreateAppointmentMeeting` mints `occurrence-${id}` from whatever it
    * is handed.
    */
-  it("gives the consultant, the consultee and a late joiner row A", () => {
+  it("gives the expert, the learner and a late joiner row A", () => {
     const slots = oneHour();
 
     const consultant = getJoinableOccurrence(slots, {

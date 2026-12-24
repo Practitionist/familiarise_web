@@ -70,7 +70,7 @@ const MAX_INCIDENT_HOURS = 24;
 const INCIDENT_LOOKBACK_DAYS = 7;
 /** A consultation or paid trial is refunded this long after its remedy row is written. */
 const INCIDENT_REFUND_DELAY_MS = 48 * HOUR_MS;
-/** A subscription voided by an incident gets this much more plan time per session. */
+/** A mentorship voided by an incident gets this much more plan time per session. */
 const INCIDENT_PLAN_EXTENSION_MS = 7 * DAY_MS;
 /** Re-reads an extension makes when a concurrent end move wins its CAS. */
 const EXTENSION_CAS_ATTEMPTS = 3;
@@ -1040,7 +1040,7 @@ export async function reportClaimedNoShows(
       strict: true,
       category: "BOOKING",
       severity: "WARN",
-      message: `A consultant no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
+      message: `An expert no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
       context: {
         incidentId: incident.id,
         occurrenceId: occ.id,
@@ -1119,5 +1119,5 @@ export async function extendPlanForIncident(
     if (count === 1) return true;
   }
   // Rolls the remedy's done stamp back with it; the next run re-applies.
-  throw new Error(`Subscription ${subscriptionId} moved under the extension`);
+  throw new Error(`Mentorship ${subscriptionId} moved under the extension`);
 }

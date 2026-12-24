@@ -19,7 +19,7 @@ import { createSubmissionKeys } from "@/lib/api/submission-key";
 import { useConsultantEventActions } from "../../components/useConsultantEventActions";
 
 /**
- * The consultant's trial reschedule: the single-time picker at the reschedule
+ * The expert's trial reschedule: the single-time picker at the reschedule
  * lead (24 h), inside published hours, with the learner's busy times taken.
  * The new time goes to the learner to accept; the trial keeps its time until
  * they do.

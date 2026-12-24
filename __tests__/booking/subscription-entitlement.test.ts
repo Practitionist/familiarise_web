@@ -1,5 +1,5 @@
 /**
- * Subscription entitlement is ONE counter over fixed plan weeks: week k is
+ * Mentorship entitlement is ONE counter over fixed plan weeks: week k is
  * [plan start's zone-day + 7k, + 7). This week fills first, next week opens
  * as soon as this one is full (never later than its own start, never a third
  * week), and nothing waits for delivery.

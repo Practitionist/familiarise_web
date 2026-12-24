@@ -1,5 +1,5 @@
 /**
- * A subscription's "completed of total" as every screen prints it. Prisma-free
+ * A mentorship's "completed of total" as every screen prints it. Prisma-free
  * on purpose: the list mappers and Home run it in the browser.
  */
 
@@ -9,7 +9,7 @@ import {
 } from "@/lib/booking/entitlement";
 import { openProposalTarget } from "./consultee-affordances";
 
-/** A subscription the expert approved: its sold sessions are the plan's total. */
+/** A mentorship the expert approved: its sold sessions are the plan's total. */
 const SOLD_SUBSCRIPTION_STATUSES: ReadonlySet<string> = new Set([
   "APPROVED",
   "APPROVED_PENDING_PAYMENT",
@@ -62,7 +62,7 @@ function soldPlanTotal(
  */
 export function planProgressOf(args: {
   subscription: SoldTerms | null | undefined;
-  /** The subscription's status, upper-cased. */
+  /** The mentorship's status, upper-cased. */
   status: string;
   appointments: readonly ProposalCarrier[];
   /** The plan's live (not cancelled, released or deleted) sessions. */

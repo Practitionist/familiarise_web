@@ -19,7 +19,7 @@ export default async function SellSessionsPage({
   return (
     <SellPageShell
       consultantId={consultantId}
-      title="1:1 & subscriptions"
+      title="1:1 & mentorships"
       description="Sessions you sell to one client at a time"
       tabs={{ page: "sessions", options: TABS, active }}
     >

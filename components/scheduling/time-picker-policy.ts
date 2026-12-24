@@ -9,7 +9,7 @@ import { RESCHEDULE_MIN_LEAD_HOURS } from "@/lib/booking/lead-time";
 import { supportsProposals } from "@/lib/booking/reschedule-proposals";
 
 /**
- * The four surfaces that place slots on a consultant's calendar, expressed as
+ * The four surfaces that place slots on an expert's calendar, expressed as
  * data.
  *
  * They differ in how much notice a session needs, whether anything is being
@@ -84,7 +84,7 @@ export interface TimePickerPolicy {
   kind: TimePickerPolicyKind;
   /**
    * Notice a session needs before it may be moved. Zero is not "no rule": a
-   * pending request was never scheduled and a consultant's own event instance
+   * pending request was never scheduled and an expert's own event instance
    * strands nobody, so neither has a counterparty to give notice to.
    */
   minLeadHours: number;
@@ -102,7 +102,7 @@ export interface TimePickerPolicy {
    */
   submitLabel: string;
   /**
-   * Release WITHOUT naming a time, for the consultee only and never for a
+   * Release WITHOUT naming a time, for the learner only and never for a
    * session under 24 hours away: the counterparty then places the session.
    */
   allowReleaseWithoutTime: boolean;
@@ -144,13 +144,13 @@ export interface TimePickerSubject {
   /**
    * The other party, so the grid greys out times they are already booked at:
    * allocation rejects those, and painting them green only fails at submit.
-   * Absent under MANAGE_TIMINGS — a consultant's own instance has no
+   * Absent under MANAGE_TIMINGS — an expert's own instance has no
    * counterparty to conflict with.
    */
   counterpartUserId?: string;
   /** Consultations and webinars: the length of the one session. */
   durationInHours?: number;
-  /** Subscriptions and classes: the length of each session. */
+  /** Mentorships and classes: the length of each session. */
   sessionDurationInHours?: number;
   sessionsPerWeek?: number;
   durationInMonths?: number;
@@ -161,12 +161,12 @@ export interface TimePickerSubject {
   allowedStart?: Date;
   allowedEnd?: Date;
   /**
-   * A subscription reschedule: the plan's counter inputs, so the picker clamps
+   * A mentorship reschedule: the plan's counter inputs, so the picker clamps
    * to the plan week the server would place into once the moved sessions are
    * released (`rescheduleWindow`).
    */
   rescheduleEntitlement?: Omit<SubscriptionEntitlementInput, "now">;
-  /** A subscription's counter as the page read it, for the phone's plan-week line. */
+  /** A mentorship's counter as the page read it, for the phone's plan-week line. */
   entitlement?: SubscriptionEntitlement;
   /** Existing sessions, for the release step. */
   slots?: OccurrenceLike[];
@@ -183,7 +183,7 @@ type PolicyHandlers = Pick<TimePickerPolicy, "onSubmit"> &
   Partial<Pick<TimePickerPolicy, "onConflict">>;
 
 /**
- * A consultant placing a pending request, or released sessions; released ones
+ * An expert placing a pending request, or released sessions; released ones
  * keep 24 hours' notice, as the allocator holds them (`replacementLeadMs`).
  */
 export function allocatePolicy(
@@ -209,7 +209,7 @@ export function allocatePolicy(
 }
 
 /**
- * A consultee moving a live booking of theirs. Sessions and new times under
+ * A learner moving a live booking of theirs. Sessions and new times under
  * 24 hours away are offered: the expert must accept those before the session.
  */
 export function rescheduleConsulteePolicy(
@@ -233,7 +233,7 @@ export function rescheduleConsulteePolicy(
   };
 }
 
-/** A consultant moving a booking they deliver. */
+/** An expert moving a booking they deliver. */
 export function rescheduleConsultantPolicy(
   handlers: PolicyHandlers,
   { settled }: { settled: boolean },
@@ -276,7 +276,7 @@ export function rebookIncidentPolicy(
   };
 }
 
-/** A consultant setting the times of their own event instance. */
+/** An expert setting the times of their own event instance. */
 export function manageTimingsPolicy(
   handlers: PolicyHandlers,
 ): TimePickerPolicy {

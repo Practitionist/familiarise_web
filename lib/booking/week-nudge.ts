@@ -1,9 +1,9 @@
-// The consultant's reminder ladder for plan weeks that still have sessions to
+// The expert's reminder ladder for plan weeks that still have sessions to
 // place. Daytime only: the ladder starts at 09:00 on the week's first day in
-// the consultant's zone, runs on that day, the next and the third (+0/+1/+3
+// the expert's zone, runs on that day, the next and the third (+0/+1/+3
 // days), and anything due outside 08:00–21:00 local (or inside the
-// consultant's quiet hours) waits for the next run. One bell and one email per
-// consultant per local day list every plan due; the outbox rows dedupe.
+// expert's quiet hours) waits for the next run. One bell and one email per
+// expert per local day list every plan due; the outbox rows dedupe.
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
@@ -33,13 +33,13 @@ import {
   QUIET_HOURS_DEFAULT_START,
 } from "@/schemas/user";
 
-/** Days after the week's first morning on which the consultant is reminded. */
+/** Days after the week's first morning on which the expert is reminded. */
 export const WEEK_NUDGE_DAYS = [0, 1, 3] as const;
 /** The ladder's first reminder, local time on the week's first day. */
 const LADDER_START_HOUR = 9;
 /** Reminders go out only inside these local hours [start, end). */
 export const WAKING_HOURS = { start: 8, end: 21 } as const;
-/** Consultants read per page and pages per run (keyset over id, a fair rotation). */
+/** Experts read per page and pages per run (keyset over id, a fair rotation). */
 const NUDGE_PAGE = 200;
 const NUDGE_PAGES = 5;
 
@@ -61,8 +61,8 @@ export function inWakingHours(now: Date, zone: string): boolean {
 }
 
 /**
- * The plan week the consultant is reminded about today, or null. Only the
- * CURRENT plan week counts (a next week opened early is the consultant being
+ * The plan week the expert is reminded about today, or null. Only the
+ * CURRENT plan week counts (a next week opened early is the expert being
  * ahead), and only on a ladder day from 09:00 local on the week's first day.
  */
 export function weekNudgeFor(
@@ -75,7 +75,7 @@ export function weekNudgeFor(
   if (nextBatch === 0) return null;
   if (ordinal !== planWeekNumber(input, now) - 1) return null;
   const weekStartsAt = planWeekStartsAt(input, ordinal);
-  // The first local morning at or after the week opens, in the consultant's zone.
+  // The first local morning at or after the week opens, in the expert's zone.
   const morningOf = (day: string) =>
     fromZonedTime(
       `${day}T${String(LADDER_START_HOUR).padStart(2, "0")}:00:00`,
@@ -97,7 +97,7 @@ export function weekNudgeFor(
       86_400_000,
   );
   if (!(WEEK_NUDGE_DAYS as readonly number[]).includes(daysIn)) return null;
-  // Every ladder day starts at the same local hour, so one consultant's plans
+  // Every ladder day starts at the same local hour, so one expert's plans
   // due today are all due in the same run and one daily batch carries them.
   if (localHour(now, consultantZone) < LADDER_START_HOUR) return null;
   return {
@@ -109,7 +109,7 @@ export function weekNudgeFor(
   };
 }
 
-/** The outbox key for one consultant's reminder on one local day. */
+/** The outbox key for one expert's reminder on one local day. */
 export function weekNudgeDedupeKey(
   consultantProfileId: string,
   localDay: string,
@@ -125,7 +125,7 @@ interface DuePlan {
   zone: string;
 }
 
-/** Plans a consultant may be reminded about: live, scheduled, nothing moving. */
+/** Plans an expert may be reminded about: live, scheduled, nothing moving. */
 const nudgeablePlans = (now: Date): Prisma.MentorshipWhereInput => ({
   status: AppointmentStatus.APPROVED,
   deletedAt: null,
@@ -193,10 +193,10 @@ type NudgePlan = Prisma.MentorshipGetPayload<{
 }>;
 
 /**
- * The nudgeable plans of at most `budget` consultants, every plan of each:
- * consultants are read by keyset on id from the rotating start (see
+ * The nudgeable plans of at most `budget` experts, every plan of each:
+ * experts are read by keyset on id from the rotating start (see
  * `rotationOffset`), from the pivot to the end and then from the start, and
- * each selected consultant's plans are read in full, so one consultant's
+ * each selected expert's plans are read in full, so one expert's
  * daily reminder is never split across runs.
  */
 async function readNudgeablePlans(
@@ -254,7 +254,7 @@ async function readNudgeablePlans(
   });
 }
 
-/** The reminder one plan is owed now, with its consultant, or null. */
+/** The reminder one plan is owed now, with its expert, or null. */
 function dueNudgeFor(
   sub: NudgePlan,
   now: Date,
@@ -359,7 +359,7 @@ interface DueConsultant {
   entityRef: string;
 }
 
-/** One consultant's bell and email; each arm skipped when already staged. */
+/** One expert's bell and email; each arm skipped when already staged. */
 async function sendConsultantNudge(
   d: DueConsultant,
   now: Date,
@@ -412,7 +412,7 @@ async function sendConsultantNudge(
 }
 
 /**
- * Remind consultants whose plans have an open week with sessions left to
+ * Remind experts whose plans have an open week with sessions left to
  * place. Plans never scheduled are the 48 h cohort's; a plan with a move in
  * flight (a tentative row) waits for it. Reads at most a budget of plans
  * (see `readNudgeablePlans`); writes only the outbox.
@@ -523,7 +523,7 @@ async function runWeekNudges(
       nudged += 1;
     } catch (error) {
       errors.push(
-        `Week nudge failed for consultant ${d.expertProfileId}: ${error}`,
+        `Week nudge failed for expert ${d.expertProfileId}: ${error}`,
       );
     }
   }

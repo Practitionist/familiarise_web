@@ -72,7 +72,7 @@ async function runTest() {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Network Delay": "500-1000ms simulated latency",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
@@ -94,7 +94,12 @@ async function runTest() {
       // Simulate network delay before lock acquisition
       await new Promise((resolve) => setTimeout(resolve, networkDelay));
 
-      lock = await lockSlotBooking(consultantId, slot.start, thirtyAfter(slot.start), 15000);
+      lock = await lockSlotBooking(
+        consultantId,
+        slot.start,
+        thirtyAfter(slot.start),
+        15000,
+      );
 
       // Check if slot already booked using SHARED registry
       const slotKey = `${consultantId}:${slot.start}`;

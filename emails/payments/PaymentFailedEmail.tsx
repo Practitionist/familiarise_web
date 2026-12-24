@@ -30,7 +30,7 @@ interface PaymentFailedEmailProps {
 
 export const PaymentFailedEmail = ({
   name = "Valued User",
-  consultantName = "Expert Consultant",
+  consultantName = "Sample Expert",
   appointmentType = "consultation",
   amount = 100,
   currency = "USD",

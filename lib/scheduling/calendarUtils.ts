@@ -199,7 +199,7 @@ export function validateSlotDistribution(
 }
 
 /**
- * Calculates call progress for subscriptions
+ * Calculates call progress for mentorships
  * Returns a clean, organized string showing progress with visual hierarchy
  */
 export function calculateCallProgress(

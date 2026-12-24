@@ -7,7 +7,7 @@
  *
  * `isAppointmentOwner` and `isRecordingEnabledForAppointment` each hand-rolled
  * an if/else over `webinar` and `class` only. For a consultation or a
- * subscription both fell through to `false`, so the consultant who owned the
+ * mentorship both fell through to `false`, so the expert who owned the
  * session failed the ownership check and `POST /api/stream/recordings/start`
  * answered 403 — to the owner. `recording-info` reported `recordingEnabled:
  * false` no matter what, above a comment noting the 1:1 plans had no such
@@ -45,7 +45,7 @@ const withPlan = (kind: string, plan: OwnedPlan): AppointmentWithOwnership => {
 const KINDS = ["webinar", "class", "consultation", "subscription"] as const;
 
 describe("recording capability covers every appointment kind", () => {
-  it.each(KINDS)("%s: the owning consultant is the owner", (kind) => {
+  it.each(KINDS)("%s: the owning expert is the owner", (kind) => {
     const appointment = withPlan(kind, {
       expertProfileId: OWNER,
       recordingEnabled: true,
@@ -78,7 +78,7 @@ describe("recording capability covers every appointment kind", () => {
   });
 
   it("never treats a missing consultantProfileId as ownership", () => {
-    // Guards the null-vs-null trap: an appointment whose plan has no consultant
+    // Guards the null-vs-null trap: an appointment whose plan has no expert
     // must not match a caller who also has none.
     const appointment = withPlan("consultation", {
       expertProfileId: null,

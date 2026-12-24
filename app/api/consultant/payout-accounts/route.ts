@@ -1,5 +1,5 @@
 /**
- * Consultant Payout Accounts API
+ * Expert Payout Accounts API
  * Manages bank accounts and UPI IDs for receiving payouts
  */
 
@@ -42,7 +42,7 @@ const createBankAccountSchema = z.object({
 
 /**
  * GET /api/consultant/payout-accounts
- * List consultant's payout accounts
+ * List expert's payout accounts
  */
 export async function GET() {
   try {
@@ -51,7 +51,7 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Get consultant profile
+    // Get expert profile
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
@@ -65,7 +65,7 @@ export async function GET() {
 
     if (!expertProfile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
     const body = read.body;
     const data = createBankAccountSchema.parse(body);
 
-    // Get consultant profile with user info
+    // Get expert profile with user info
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: {
@@ -115,7 +115,7 @@ export async function POST(req: NextRequest) {
 
     if (!expertProfile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }

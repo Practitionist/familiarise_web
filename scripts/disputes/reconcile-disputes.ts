@@ -324,7 +324,7 @@ async function reconcileDisputesUnlocked(
       void recordSystemErrorSafe({
         organizationId: null,
         category: "PAYOUT",
-        summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) totalling ${page.amountPaise} paise on dispute ${page.disputeId} (adopted by reconcile-disputes)`,
+        summary: `Chargeback clawback needed: ${page.earnings} PAID expert earning(s) totalling ${page.amountPaise} paise on dispute ${page.disputeId} (adopted by reconcile-disputes)`,
         err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
         context: { ...page },
       });

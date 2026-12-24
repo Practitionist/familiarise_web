@@ -14,7 +14,7 @@ import type { CoveredPlanType, PayoutRecipient } from "@prisma/client";
 
 // #1270 — the shared HOST window (15 min), not the learner's 10. This surface
 // is the expert's own per-org view and used to hold a local 10-minute copy, so
-// the consultant saw Join appear five minutes later here than on the dashboard
+// the expert saw Join appear five minutes later here than on the dashboard
 // the page links them to.
 import {
   CONSULTANT_JOIN_WINDOW_MS,
@@ -198,10 +198,10 @@ export async function getMyArrangementData(params: {
         })
       : null;
 
-  // Recent earnings for this consultant on this org's hosted payments. Push the
+  // Recent earnings for this expert on this org's hosted payments. Push the
   // consultantProfileId filter into the organizationEarnings query before
   // take: 20 so other experts' payments in the org cannot crowd out this
-  // consultant's recent rows.
+  // expert's recent rows.
   const orgEarningPaymentIds = consultantProfileId
     ? (
         await prisma.organizationEarnings.findMany({

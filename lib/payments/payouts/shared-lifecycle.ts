@@ -1,5 +1,5 @@
 /**
- * Shared payout lifecycle primitives across the individual consultant rail
+ * Shared payout lifecycle primitives across the individual expert rail
  * (`payout-service.ts`) and the organization rail (`org-payout-service.ts`).
  */
 
@@ -176,7 +176,7 @@ export class PayoutMakerCheckerError extends Error {
 }
 
 /**
- * Computes the MSMED Act Section 15 payment deadline for a consultant or
+ * Computes the MSMED Act Section 15 payment deadline for an expert or
  * organization payout.
  */
 export function resolvePayoutMsmeDeadline(
@@ -303,7 +303,7 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
 }
 
 /**
- * The status the consultant rail's webhook engine is handed for each read. A
+ * The status the expert rail's webhook engine is handed for each read. A
  * reversal read on a payout not yet completed fails it; a completed payout's
  * reversal goes through `markConsultantPayoutReversed`.
  */

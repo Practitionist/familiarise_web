@@ -257,7 +257,7 @@ export async function createOrgAppointmentsAndFeedback(): Promise<void> {
     return;
   }
 
-  // Helper to ensure a consultant has a matching ConsultationPlan for the
+  // Helper to ensure an expert has a matching ConsultationPlan for the
   // target organization and price.
   async function ensureConsultationPlan(
     consultantProfileId: string,

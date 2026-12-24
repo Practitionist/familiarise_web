@@ -40,9 +40,9 @@ export default async function AppointmentDetailPage({
 
   if (!detail) notFound();
 
-  // Ownership: the route's consultant must own the plan or be an ACCEPTED
-  // collaborator. This check binds the appointment to the URL's consultant;
-  // binding that consultant to the SESSION is the guard above — it used to
+  // Ownership: the route's expert must own the plan or be an ACCEPTED
+  // collaborator. This check binds the appointment to the URL's expert;
+  // binding that expert to the SESSION is the guard above — it used to
   // cite the dashboard layout, which is a client component and so had already
   // been overtaken by this render.
   const { appointment } = detail;

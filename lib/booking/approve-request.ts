@@ -55,7 +55,7 @@ export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
     { mentorshipPlan: { pricePaise: 0 } },
   ],
 };
-// #1554 — a subscription may have no wrapper yet; then nothing is paid.
+// a mentorship may have no wrapper yet; then nothing is paid.
 export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
   OR: [
     { appointment: null },
@@ -161,7 +161,7 @@ function report(error: unknown): void {
  * #1583 A-P0-06 — a CAS on the exact shape the link belongs to: a mint
  * landing after the lapse sweep EXPIRED the request must not re-arm a link;
  * zero rows is reconciled (the orphaned order tombstoned, only a link still
- * live on the row may reach the consultee), never thrown. A persist that
+ * live on the row may reach the learner), never thrown. A persist that
  * throws leaves the row's state unproven, so the link is not delivered and
  * the next approval reuses the same PENDING intent (#1181).
  */

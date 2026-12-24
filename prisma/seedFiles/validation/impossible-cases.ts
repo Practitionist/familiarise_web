@@ -98,13 +98,13 @@ export const impossibleCases: ValidationTestCase[] = [
 
   {
     name: "invalid_foreign_key_consultant_profile",
-    description: "Creating a consultant profile with non-existent domain ID",
+    description: "Creating an expert profile with non-existent domain ID",
     category: "constraint",
     expectedError: "Foreign key constraint failed",
     execute: async () => {
       const user = await prisma.user.create({
         data: {
-          name: "Test Consultant",
+          name: "Test Expert",
           email: `test-fk-${Date.now()}@example.com`,
           role: "USER",
         },
@@ -234,7 +234,7 @@ export const impossibleCases: ValidationTestCase[] = [
 
   {
     name: "invalid_rating_value",
-    description: "Creating a consultant profile with rating > 5.0",
+    description: "Creating an expert profile with rating > 5.0",
     category: "business_logic",
     expectedError: "Rating must be between 1 and 5",
     execute: async () => {
@@ -243,7 +243,7 @@ export const impossibleCases: ValidationTestCase[] = [
 
       const user = await prisma.user.create({
         data: {
-          name: "Test Consultant",
+          name: "Test Expert",
           email: `test-rating-${Date.now()}@example.com`,
           role: "USER",
         },
@@ -303,7 +303,7 @@ export const impossibleCases: ValidationTestCase[] = [
     expectedError: "Availability slots cannot overlap",
     execute: async () => {
       const consultant = await prisma.expertProfile.findFirst();
-      if (!consultant) throw new Error("No consultant found for test");
+      if (!consultant) throw new Error("No expert found for test");
 
       // Create first slot (9:00-12:00 UTC = 540-720 minutes since midnight)
       await prisma.availabilityWindowWeekly.create({
@@ -453,11 +453,11 @@ export const impossibleCases: ValidationTestCase[] = [
 
   {
     name: "consultant_booking_own_session",
-    description: "Consultant attempting to book their own consultation",
+    description: "Expert attempting to book their own consultation",
     category: "data_integrity",
-    expectedError: "Consultant cannot book their own session",
+    expectedError: "Expert cannot book their own session",
     execute: async () => {
-      // Find a consultant who also has a consultee profile (if exists)
+      // Find an expert who also has a learner profile (if exists)
       // or create the scenario
       const consultant = await prisma.user.findFirst({
         where: { expertProfile: { isNot: null } },
@@ -467,13 +467,13 @@ export const impossibleCases: ValidationTestCase[] = [
       });
 
       if (!consultant?.expertProfile?.consultationPlans?.length) {
-        throw new Error("No consultant with plans found for test");
+        throw new Error("No expert with plans found for test");
       }
 
       // In a real scenario, this would try to create a consultation
-      // where the requestedBy user is the same as the consultant
+      // where the requestedBy user is the same as the expert
       throw new Error(
-        `Would attempt to create consultation where consultant ${consultant.id} books their own plan`,
+        `Would attempt to create consultation where expert ${consultant.id} books their own plan`,
       );
     },
   },

@@ -1,6 +1,6 @@
 /**
  * POST /api/admin/users/[userId]/tax-info/verify-pan — an admin verifies or
- * rejects a consultant's PAN. Verifying attests the name the consultant stated
+ * rejects an expert's PAN. Verifying attests the name the expert stated
  * is on it, which every payout account's holder name is then checked against.
  * The request names the PAN ending, the stated name and the stamp of the PAN
  * record the admin reviewed, so a change after the page loaded is refused
@@ -35,11 +35,7 @@ export const POST = withOpsAction(
         select: { id: true },
       });
       if (!profile) {
-        throw new OpsRefusal(
-          "NOT_FOUND",
-          "This user is not a consultant.",
-          404,
-        );
+        throw new OpsRefusal("NOT_FOUND", "This user is not an expert.", 404);
       }
       await lockExpertPayoutDefault(tx, profile.id);
       const taxInfo = await tx.expertTaxInfo.findUnique({
@@ -53,7 +49,7 @@ export const POST = withOpsAction(
         },
       });
       if (!taxInfo?.panEncrypted) {
-        throw new OpsRefusal("NO_PAN", "This consultant has no PAN on file.");
+        throw new OpsRefusal("NO_PAN", "This expert has no PAN on file.");
       }
 
       const stated = (name: string | null) =>
@@ -70,7 +66,7 @@ export const POST = withOpsAction(
       if (verify && !taxInfo.panHolderName) {
         throw new OpsRefusal(
           "PAN_NAME_MISSING",
-          "This consultant has not stated the name on their PAN, so there is no name to verify yet.",
+          "This expert has not stated the name on their PAN, so there is no name to verify yet.",
         );
       }
       // An unverified PAN already takes the no-PAN rate, so rejecting it would change nothing.

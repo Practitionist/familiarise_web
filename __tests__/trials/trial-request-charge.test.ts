@@ -324,7 +324,7 @@ it("a free trial is confirmed with the request: notices staged, nothing minted",
   expect((await res.json()).data.status).toBe("SCHEDULED");
 });
 
-it("a busy consultee key answers its retryable 409, not a 500", async () => {
+it("a busy learner key answers its retryable 409, not a 500", async () => {
   // The mock's classes take a message, unlike the real ones.
   const { ConsulteeBookingBusyError } =
     (await import("../../utils/appointmentlock")) as unknown as {

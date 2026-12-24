@@ -524,7 +524,7 @@ describe("nextPayoutCopy and the tile sums", () => {
   });
 });
 
-describe("the consultant payout read never names gateway internals", () => {
+describe("the expert payout read never names gateway internals", () => {
   it("selects the money walk, the dates and the UTR, and turns the gateway id into a flag", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/payments/payouts/payout-service.ts"),

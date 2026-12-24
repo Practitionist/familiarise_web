@@ -249,7 +249,7 @@ export default function AppointmentsPageClient({
     <DashboardErrorBoundary>
       <DashboardHeader
         title="Appointments"
-        subtitle="Your consultations, subscriptions, webinars, and classes"
+        subtitle="Your consultations, mentorships, webinars, and classes"
       />
       <div className="pt-6">
         {isLoading && !appointments ? (

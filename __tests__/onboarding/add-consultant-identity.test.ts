@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 /**
- * PR-6 — who may add a consultant identity to an onboarded account. The
+ * Who may add an expert identity to an onboarded account. The
  * layout guard, the action and the server core share this one decision.
  */
 
@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { canAddConsultantIdentity } from "../../utils/onboarding-shared";
 
 describe("canAddConsultantIdentity", () => {
-  it("admits an onboarded learner or org operator with no consultant profile", () => {
+  it("admits an onboarded learner or org operator with no expert profile", () => {
     expect(
       canAddConsultantIdentity({
         role: "USER",
@@ -55,7 +55,7 @@ describe("canAddConsultantIdentity", () => {
     ).toBe(false);
   });
 
-  it("refuses an account that already has a consultant profile", () => {
+  it("refuses an account that already has an expert profile", () => {
     expect(
       canAddConsultantIdentity({
         role: "USER",

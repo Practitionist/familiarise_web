@@ -12,12 +12,12 @@ import {
 
 export async function createConsultationPlans(consultants: UserWithProfiles[]) {
   console.log(
-    `Creating consultation plans for ${consultants.length} consultants...`,
+    `Creating consultation plans for ${consultants.length} experts...`,
   );
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
     if (!consultant.expertProfile) {
-      console.warn(`Skipping consultant ${consultant.id} - no profile found`);
+      console.warn(`Skipping expert ${consultant.id} - no profile found`);
       continue;
     }
     try {
@@ -129,12 +129,12 @@ export async function createConsultationPlans(consultants: UserWithProfiles[]) {
       }
     } catch (error) {
       console.error(
-        `Failed to create consultation plans for consultant ${consultant.id}:`,
+        `Failed to create consultation plans for expert ${consultant.id}:`,
         error,
       );
     }
     if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
-      console.log(`Created consultation plans for ${i + 1} consultants`);
+      console.log(`Created consultation plans for ${i + 1} experts`);
     }
   }
 }

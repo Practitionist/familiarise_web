@@ -163,7 +163,7 @@ const SCHEDULE_KEYS = new Set([
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
-// Decline (consultant) instead.
+// Decline (expert) instead.
 const POST_APPROVAL = new Set<BookingStateKind>([
   "CONFIRMED",
   "AWAITING_ALLOCATION",
@@ -278,7 +278,7 @@ function RatingsUnavailable({ onRetry }: { onRetry: () => void }) {
 /**
  * The rating of a single-sitting booking's one session, in the header's
  * primary slot once the Sessions card is folded away. Same gates as the
- * session row: stars only where a rating would be accepted, the consultant
+ * session row: stars only where a rating would be accepted, the expert
  * reads what it scored and sets nothing.
  */
 function SoleSessionRating({
@@ -328,7 +328,7 @@ interface AppointmentDetailClientProps {
   joinWindowMs?: number;
   /** Consultant-only: the dashboard whose Requests/allocate pages answer a request. */
   consultantId?: string;
-  /** Extra buttons for the header action row, e.g. the consultee's Book again / Add to calendar. */
+  /** Extra buttons for the header action row, e.g. the learner's Book again / Add to calendar. */
   renderExtraActions?: (
     vm: AppointmentVM,
     actions: { openChat: (target: AppointmentChatTarget) => void },
@@ -376,7 +376,7 @@ export function AppointmentDetailClient({
     refetch,
   } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
 
-  // The consultant's two actions on an unpaid approval, which only a 1:1 can be;
+  // The expert's two actions on an unpaid approval, which only a 1:1 can be;
   // the callout reads the 429 / 409 answers off the ApiResponseError these throw.
   const requestPath = detail?.appointment.consultation
     ? `/api/bookings/consultations/${detail.appointment.consultation.id}`
@@ -595,7 +595,7 @@ export function AppointmentDetailClient({
   // "Review reschedule request" list affordance would only link back here.
   // "Report issue" opens the same per-appointment support thread as the
   // "Get help" button beside it — one entry point on this page.
-  // #1675 — "Cancel booking" only from CONFIRMED on: the consultant answers
+  // "Cancel booking" only from CONFIRMED on: the expert answers
   // a request with Decline, and the payer's exit from one is a withdrawal.
   const overflow = adapter
     .overflowItems(vm)
@@ -648,7 +648,7 @@ export function AppointmentDetailClient({
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
   ].filter((fact): fact is string => Boolean(fact));
-  // The consultant's answer to a request, through the Requests page's own
+  // The expert's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
     detail.appointment.consultation ?? detail.appointment.mentorship;
@@ -849,7 +849,7 @@ export function AppointmentDetailClient({
     !!vm.group && vm.group.total > 0 && postApproval && !usesSessionProgress;
   const hasDetails =
     vm.kind === "TRIAL" || !!sponsoredBy || vm.collaborators.length > 0;
-  // A one-sitting consultee booking has nothing for a main column once the
+  // A one-sitting learner booking has nothing for a main column once the
   // header carries its session, so its cards flow as one grid instead.
   const compactLayout = !!soleSession && role === "consultee";
   // The other party's wall clock for the next session, when their zone is
@@ -1042,7 +1042,7 @@ export function AppointmentDetailClient({
                   bookingAppointmentId={appointmentId}
                   occurrenceId={session.occurrenceId}
                   existingRating={rating}
-                  // Only the attendee sets a rating; the consultant reads it.
+                  // Only the attendee sets a rating; the expert reads it.
                   readOnly={role !== "consultee" || !canRate}
                 />
               </>

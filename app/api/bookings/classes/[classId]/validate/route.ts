@@ -96,7 +96,7 @@ export async function POST(
 
       if (!expertProfile) {
         return NextResponse.json(
-          { error: "Consultant profile not found" },
+          { error: "Expert profile not found" },
           { status: 400 },
         );
       }
@@ -162,7 +162,7 @@ export async function POST(
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
-          message.includes("subscription")
+          message.includes("mentorship")
             ? "Subscription"
             : message.includes("class")
               ? "Class"

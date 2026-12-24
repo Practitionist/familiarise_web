@@ -98,7 +98,7 @@ describe("resolveFocusTarget", () => {
   });
 
   it("ignores a released session whose old time has already passed", () => {
-    // Opening on it would put the consultant on a week of disabled cells —
+    // Opening on it would put the expert on a week of disabled cells —
     // the dead end the period anchor exists to avoid.
     const focus = resolveFocusTarget(
       {
@@ -397,7 +397,7 @@ describe("earliestAvailabilityMinute", () => {
     expect(row).toBe(9 * 60 + 30);
   });
 
-  it("returns null when the consultant has published nothing", () => {
+  it("returns null when the expert has published nothing", () => {
     expect(earliestAvailabilityMinute([], "UTC")).toBeNull();
   });
 });

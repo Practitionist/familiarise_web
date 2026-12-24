@@ -209,7 +209,7 @@ function setMembershipMap(
   );
 }
 
-/** Standard rate card: 10% platform / 5% org / 85% consultant. */
+/** Standard rate card: 10% platform / 5% org / 85% expert. */
 function setStandardRateCard() {
   mockedResolveRateCard.mockImplementation(async function (_tx, params) {
     return {
@@ -262,9 +262,9 @@ describe("#773 multi-party booking journal", () => {
 
     // 100_000 pre-fee gross + 18_000 GST = 118_000 charged.
     // Pre-fee gross slices sum to exact payment.originalAmountPaise (100_000):
-    // - Owner (50_000 on 10/5/85 card): fee 5_000, org 2_500, consultant 42_500
-    // - Hosted collab (30_000 on 10/5/85 card): fee 3_000, org 1_500, consultant 25_500
-    // - Independent collab (20_000 on 20% B2C card): fee 4_000, consultant 16_000
+    // - Owner (50_000 on 10/5/85 card): fee 5_000, org 2_500, expert 42_500
+    // - Hosted collab (30_000 on 10/5/85 card): fee 3_000, org 1_500, expert 25_500
+    // - Independent collab (20_000 on 20% B2C card): fee 4_000, expert 16_000
     mockedCalculateSplit.mockResolvedValue([
       { expertProfileId: PRIMARY_PROFILE, share: 50_000, role: "OWNER" },
       {
@@ -563,7 +563,7 @@ describe("#1458 org-overage rails keep the booking journal balanced", () => {
     expect(debit).toBe(125_000);
     expect(credit).toBe(125_000);
     // 20% of the nominal 100_000 plus the whole 25_000 surcharge; the
-    // consultant pool stays on the nominal price alone.
+    // expert pool stays on the nominal price alone.
     expect(legAmount(txn, "CREDIT", "PLATFORM_FEE|_|_|INR")).toBe(45_000);
     expect(
       legAmount(txn, "CREDIT", `EXPERT_PAYABLE|_|${PRIMARY_PROFILE}|INR`),

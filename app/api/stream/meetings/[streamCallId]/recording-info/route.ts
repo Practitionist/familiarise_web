@@ -173,7 +173,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       hasAccess = seat !== null;
     }
 
-    // Provider path: owns the consultant profile that delivered the session, or
+    // Provider path: owns the expert profile that delivered the session, or
     // co-presents it — the same predicate the start/stop routes use, so the room
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
@@ -264,7 +264,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // #1134 P1-6 — one resolver for all four plan kinds. This used to be a
     // hand-rolled if/else over webinar and class with a comment explaining that
-    // consultations and subscriptions "don't have recordingEnabled on their
+    // consultations and mentorships "don't have recordingEnabled on their
     // plans" — true at the time, and the reason 1:1 recording was impossible
     // rather than merely off. They have it now, and the shared helper means
     // this can no longer disagree with the ownership check beside it.

@@ -162,7 +162,7 @@ describe("reading an organization-filed case", () => {
 });
 
 describe("evidence parties", () => {
-  it("asks only presenters and the delivering consultant, never crew collaborators", async () => {
+  it("asks only presenters and the delivering expert, never crew collaborators", async () => {
     db.appointment.findMany.mockResolvedValue([
       {
         id: "appt-1",

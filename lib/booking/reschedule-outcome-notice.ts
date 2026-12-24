@@ -9,7 +9,7 @@ const PARTY_USER = { select: { user: { select: { id: true, name: true } } } };
 
 /**
  * The parties' names and the plan title a reschedule notice needs, for each
- * 1:1 kind that can be moved (consultation, subscription, trial). Spread into
+ * 1:1 kind that can be moved (consultation, mentorship, trial). Spread into
  * an appointment select and read back with {@link rescheduleParties}.
  */
 export const RESCHEDULE_PARTIES_SELECT = {

@@ -523,7 +523,7 @@ describe("User Actions", () => {
         learnerProfile: { id: "ce-current" },
       });
       mockPrisma.user.findMany.mockResolvedValueOnce(mockUsers);
-      // Batched consultation query returns a match for user-with-rel (consultant cp-1)
+      // Batched consultation query returns a match for user-with-rel (expert cp-1)
       mockPrisma.consultation.findMany.mockResolvedValue([
         {
           consultationPlan: {

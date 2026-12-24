@@ -82,7 +82,7 @@ describe.each(Object.entries(ROUTES))("%s check-duplicate-title", (_n, GET) => {
     expect(findFirst).not.toHaveBeenCalled();
   });
 
-  it("403s when probing another consultant's plans", async () => {
+  it("403s when probing another expert's plans", async () => {
     const res = await GET(req("cp-someone-else"));
     expect(res.status).toBe(403);
     expect(findFirst).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ describe.each(Object.entries(ROUTES))("%s check-duplicate-title", (_n, GET) => {
     );
   });
 
-  it("lets staff check any consultant", async () => {
+  it("lets staff check any expert", async () => {
     auth.session = {
       user: { id: "u-staff", role: "STAFF", expertProfileId: null },
     };

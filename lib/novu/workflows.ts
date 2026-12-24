@@ -60,7 +60,7 @@ export const NOVU_WORKFLOWS = {
   TRIAL_SESSION_CANCELLED: "trial-session-cancelled",
   TRIAL_REFUNDED: "trial-refunded",
 
-  // Subscriptions
+  // Mentorships
   SUBSCRIPTION_STARTED: "subscription-started",
   SUBSCRIPTION_CANCELLED: "subscription-cancelled",
   SUBSCRIPTION_RENEWED: "subscription-renewed",
@@ -541,7 +541,7 @@ export type SubscriptionPayload = Partial<NotificationScope> & {
 };
 
 export type BookingRequestPayload = NotificationScope & {
-  /** The consultation or subscription a personal request bell opens in the expert's inbox. */
+  /** The consultation or mentorship a personal request bell opens in the expert's inbox. */
   requestId?: string;
   consulteeName: string;
   planTitle: string;

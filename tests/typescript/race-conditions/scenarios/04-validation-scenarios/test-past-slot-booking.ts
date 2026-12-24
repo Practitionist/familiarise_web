@@ -50,7 +50,7 @@ async function runTest() {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot Time": new Date(pastSlot).toLocaleString() + " (PAST)",
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Note: "Lock mechanism still works, validation layer would reject in production",
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts (lock-level)`,
   });

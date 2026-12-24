@@ -18,7 +18,7 @@ type PageProps = {
  * /dashboard/consultant/[consultantId]/settings/get-paid — Get paid (#1675
  * PR-Y2; a hub section since #1785 L-2, components unchanged under ../payouts).
  *
- * The bank/UPI account and the tax details a consultant has to give us before
+ * The bank/UPI account and the tax details an expert has to give us before
  * a payout can reach them. Server component like the Earnings page: the guard
  * runs before the read, and the read is the same function the refetch route
  * answers with. The hub layout renders the header.

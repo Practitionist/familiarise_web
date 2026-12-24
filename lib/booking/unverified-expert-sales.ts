@@ -252,7 +252,7 @@ async function expireOrders(
   ctx.out.closedOrders.push(...gatewayCancels);
 }
 
-/** The expert's 1:1 and subscription bookings matching `where`, each with its kind and plan. */
+/** The expert's 1:1 and mentorship bookings matching `where`, each with its kind and plan. */
 async function oneOnOneSales(
   ctx: EndingContext,
   consultantProfileId: string,

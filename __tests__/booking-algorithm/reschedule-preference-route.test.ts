@@ -11,7 +11,7 @@
  *
  *  1. It claims `openForAppointmentId`. That nullable-unique is the ONLY thing
  *     enforcing "at most one live reschedule per appointment", and the
- *     consultant's request card, the withdraw route and occurrencesAllowReschedule
+ *     expert's request card, the withdraw route and occurrencesAllowReschedule
  *     all read that as given. A row that opted out could shadow a real proposal.
  *  2. It reports `rescheduleRequestId: null`. The caller reads that id as "your
  *     times were sent"; a preference names no times, and the auto-confirm pass
@@ -78,8 +78,8 @@ const SESSION_ROWS = [
 ];
 
 /**
- * A two-session subscription; both sessions are released together. #1554 —
- * both rows live on the ONE wrapper.
+ * A two-session mentorship; both sessions are released together — both rows
+ * live on the ONE wrapper.
  */
 function subscriptionAppointment() {
   return {

@@ -33,7 +33,7 @@ import type { CustomSlot, SlotsType, WeeklySlot } from "./types";
  * property of the INSTANT and the instant is what the server tests, so ceiling
  * in instant space is the exact inverse of the server's own check and cannot
  * disagree with it the way a separately-resolved offset can — `fromZonedTime`
- * has already decided what the consultant's 09:00 means, including on a
+ * has already decided what the expert's 09:00 means, including on a
  * spring-forward day where 02:30 does not exist.
  *
  * The zone is the reason the two can ever differ, which is what makes a
@@ -43,7 +43,7 @@ import type { CustomSlot, SlotsType, WeeklySlot } from "./types";
  *   Asia/Kathmandu (+05:45)  09:00 local → 03:15Z → off by half an atom
  *
  * An offset that is a whole number of 30 minutes (every :00 and :30 zone, which
- * is every zone this app ships for) leaves the consultant's local lattice
+ * is every zone this app ships for) leaves the expert's local lattice
  * already equal to the grid, so their round hours publish untouched. The 15
  * minutes of a :45 zone is what shifts that lattice off :00/:30, and fifteen
  * minutes is therefore the most a snap can ever cost.
@@ -60,14 +60,14 @@ const PROBE_NEXT_DATE = "1970-01-02";
 
 /**
  * The smallest FORWARD move that puts an instant on the booking grid. Never
- * negative, so a row only ever loses bookable time the consultant said they
+ * negative, so a row only ever loses bookable time the expert said they
  * had — it never gains an hour they did not.
  *
  * Forward, not nearest and not floor. Nearest is not available as a plain rule:
  * half an atom is the ONLY residue a real zone produces (every IANA offset is a
  * multiple of 15 minutes), so "nearest" is ambiguous on precisely the values
  * that need snapping and would need a tie-break invented on top. Floor is worse
- * than ambiguous — it publishes hours the consultant never agreed to, e.g.
+ * than ambiguous — it publishes hours the expert never agreed to, e.g.
  * 23:45–00:45 becoming 23:30–00:30, which puts them on the books half an hour
  * before their own day starts. Ceiling has no tie-break case at all: a value
  * already on the grid moves zero.
@@ -92,7 +92,7 @@ export interface GridSnappedInstants {
  * arrives INDIRECTLY, as a GRID refusal of `endsAt`. Snapping the boundaries
  * independently can give them different shifts, which turns a legal 60-minute
  * row into a 45- or 75-minute one and leaves the end off the grid, so the
- * consultant is refused for a second reason than the one that was actually
+ * expert is refused for a second reason than the one that was actually
  * wrong with their hours. A shared shift preserves the typed duration exactly
  * and lands both ends on the grid together.
  */
@@ -112,7 +112,7 @@ export function snapInstantsToSchedulingGrid(
  * The local HH:MM a slot will actually be PUBLISHED as.
  *
  * Used by the availability pickers so the snapped value is visible in the input
- * the consultant typed in, before the save, rather than only in the rows the
+ * the expert typed in, before the save, rather than only in the rows the
  * form re-reads afterwards. The save path (`weeklySlotForSave`,
  * `formatCustomSlot`) re-applies the same shift, so a caller that never routes
  * through a picker still cannot publish an off-grid row.
@@ -267,7 +267,7 @@ const getNextDayOfWeek = (dayOfWeek: string): string => {
  * the payload, and an outer one returned `[]` for the whole schedule. The result
  * is a PUT body (SettingsTab.tsx), so degrading here does not mean "render less"
  * — it means SAVE less. A single throwing slot silently vanished from the
- * consultant's availability, and the outer catch wiped it entirely; SettingsTab
+ * expert's availability, and the outer catch wiped it entirely; SettingsTab
  * then refetched and displayed the wiped state as "what was actually saved". An
  * availability save has to be all-or-nothing, and the caller already has a
  * try/catch with a destructive toast to fail into. (#1125)
@@ -322,7 +322,7 @@ export function formatSlotsForApi(
  * the onboarding server action) build exactly the same row and differ only in
  * the envelope they hand to their caller. `dayOfWeekforStartTimeInUTC` keeps
  * its historical name because the PUT body's Zod schema and the settings form
- * still speak it, but it carries `startDay` — the consultant's LOCAL day.
+ * still speak it, but it carries `startDay` — the expert's LOCAL day.
  */
 function formatWeeklySlot(
   slot: { startTime: string; endTime: string; isOvernightUTC?: boolean },
@@ -388,16 +388,16 @@ export type WeeklySlotForSave = WeeklySlot & {
 
 /**
  * Builds the one canonical weekly row from a local HH:MM slot and the day key
- * the consultant typed it under.
+ * the expert typed it under.
  *
  * #1343 — there were two builders and they disagreed about what `startDay`
  * means. This one shifted the day forward or back by the UTC day the converted
  * instant landed on, storing the UTC day; `buildWeeklySlotsForSave` stored the
  * local day; the validator, the allocator and the settings loader all read the
- * local day. For a consultant in IST every row starting before 05:30 local
+ * local day. For an expert in IST every row starting before 05:30 local
  * therefore walked back one weekday on every save — Monday 01:00 was saved as
  * Sunday, reloaded into Sunday's form row, and saved again as Saturday. The
- * day key IS the day the consultant meant, so it is stored verbatim.
+ * day key IS the day the expert meant, so it is stored verbatim.
  *
  * `endDay` still records whether the row crosses midnight IN UTC, because that
  * is what `validateWeeklySlotTimeOrder` and the overlap SQL require of the
@@ -406,7 +406,7 @@ export type WeeklySlotForSave = WeeklySlot & {
  *
  * THROWS on a conversion failure rather than dropping the slot — see
  * `formatSlotsForApi`'s contract note (#1125); both save paths feed a payload,
- * so degrading here means saving less than the consultant typed.
+ * so degrading here means saving less than the expert typed.
  */
 export function weeklySlotForSave(
   slot: { startTime: string; endTime: string; isOvernightUTC?: boolean },
@@ -511,7 +511,7 @@ export function buildWeeklySlotsForSave(
  * Delegates to `formatCustomSlot` rather than repeating its conversion. This
  * used to be a second, near-identical copy that returned `[]` for a row whose
  * timezone would not resolve — so onboarding silently published LESS than the
- * consultant typed while the settings path refused loudly, and it had no grid
+ * expert typed while the settings path refused loudly, and it had no grid
  * snap at all. One converter, one answer, and the throwing contract (#1125)
  * both save paths now share.
  */

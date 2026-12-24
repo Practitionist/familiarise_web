@@ -229,7 +229,7 @@ function inPeriodDays(
   });
 }
 
-/** Footer text for a subscription; the legacy progress line when no window. */
+/** Footer text for a mentorship; the legacy progress line when no window. */
 function subscriptionFooterText(
   params: Readonly<{
     selectedSlots: CalendarInterval[];
@@ -295,7 +295,7 @@ function classFooterText(
 }
 
 /**
- * A subscription's week grid starts on the day its cycle starts, so the seven
+ * A mentorship's week grid starts on the day its cycle starts, so the seven
  * columns are the cycle; everything else starts on Sunday.
  */
 export function weekStartFor(subject: {
@@ -340,7 +340,7 @@ function formatAllowedRange(
 }
 
 /**
- * The subscription footer reads the one entitlement counter: the cycle
+ * The mentorship footer reads the one entitlement counter: the cycle
  * heading while nothing is selected, then the selection against this cycle.
  */
 function cycleFooterText(
@@ -480,9 +480,9 @@ export interface UnifiedCalendarProps {
   /** Consultations and webinars: the one session's length. */
   durationInHours?: number;
   sessionsPerWeek?: number;
-  /** Subscriptions and classes: each session's length. */
+  /** Mentorships and classes: each session's length. */
   sessionDurationInHours?: number;
-  /** The consultee whose other bookings read busy; allocation rejects those. */
+  /** The learner whose other bookings read busy; allocation rejects those. */
   consulteeUserId?: string;
   mode: "view" | "select" | "allocate";
   onSlotsSelected?: (slots: CalendarInterval[]) => void;
@@ -549,7 +549,7 @@ export interface UnifiedCalendarProps {
 }
 
 /**
- * A subscription's limit is THIS cycle: completed + nextBatch (or the
+ * A mentorship's limit is THIS cycle: completed + nextBatch (or the
  * reschedule batch), so requiredSlots comes out as batch × slotsPerCall. In
  * select mode totalSessions is the exact number of sessions being moved.
  */
@@ -741,7 +741,7 @@ export function UnifiedCalendar({
     weekStartsOn,
     releasingOccurrenceIds,
     lead,
-    // Only the consultant's own allocate surface may ask for overlap detail.
+    // Only the expert's own allocate surface may ask for overlap detail.
     includeAppointmentDetails: mode === "allocate",
   });
 

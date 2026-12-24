@@ -254,7 +254,7 @@ const ConsultantProfileForm: React.FC<Props> = ({
           <Textarea
             id="description"
             {...register("description")}
-            placeholder="Tell us about your expertise and what you can offer to consultees"
+            placeholder="Tell us about your expertise and what you can offer to learners"
             rows={4}
             maxLength={LONG_FORM_TEXT_MAX}
           />

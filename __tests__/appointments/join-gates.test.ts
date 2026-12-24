@@ -6,10 +6,10 @@
  * #1270 — the join window was well covered (see session-join.test.ts) but the
  * two gates AROUND it were not, and both leaked.
  *
- * The consultant surfaces asked only "is a slot inside its window?", never "is
- * this booking confirmed?", so a consultant could open the video room for a
+ * The expert surfaces asked only "is a slot inside its window?", never "is
+ * this booking confirmed?", so an expert could open the video room for a
  * booking still at APPROVED_PENDING_PAYMENT — nobody has paid — or one already
- * COMPLETED, whose recording is sealed. The consultee adapter had required a
+ * COMPLETED, whose recording is sealed. The learner adapter had required a
  * confirmed status since it was written; the two sides simply disagreed.
  *
  * `SessionTimeline` had the mirror-image hole. Its joinable branch compared the
@@ -78,7 +78,7 @@ function session(extra: Partial<OccurrenceVM> = {}): OccurrenceVM {
   };
 }
 
-describe("#1270 — a consultant needs a CONFIRMED booking, not just an open window", () => {
+describe("#1270 — an expert needs a CONFIRMED booking, not just an open window", () => {
   // Mid-session, so the window is unambiguously open for every case below and
   // the status is the only thing deciding the answer.
   const live = at("10:20");
@@ -86,13 +86,13 @@ describe("#1270 — a consultant needs a CONFIRMED booking, not just an open win
   it("lets a scheduled booking through", () => {
     expect(consultantMayJoin("SCHEDULED", live)).toBe(true);
     // Approved is confirmed for join purposes: the money is in and the
-    // consultee holds the time.
+    // learner holds the time.
     expect(consultantMayJoin("APPROVED", live)).toBe(true);
   });
 
   it("refuses a booking still awaiting payment", () => {
     // The exact leak: the slot is allocated and the clock says "now", but the
-    // consultee has not paid, so there is nothing to deliver yet.
+    // learner has not paid, so there is nothing to deliver yet.
     expect(consultantMayJoin("APPROVED_PENDING_PAYMENT", live)).toBe(false);
     // The trial spelling of the same state.
     expect(consultantMayJoin("AWAITING_PAYMENT", live)).toBe(false);
@@ -236,7 +236,7 @@ describe("#1270 — the surfaces are wired to those predicates", () => {
   );
   const timeline = read("components/appointments/SessionTimeline.tsx");
 
-  it("gates the consultant adapter's Join on a confirmed status", () => {
+  it("gates the expert adapter's Join on a confirmed status", () => {
     // The bucket test this replaced only excluded the terminal-NEGATIVE
     // states, so it let a pending-payment or completed booking through.
     expect(consultantAdapter).toMatch(
@@ -245,7 +245,7 @@ describe("#1270 — the surfaces are wired to those predicates", () => {
     expect(consultantAdapter).toMatch(/if \(canJoinNow\(vm\)\) \{/);
   });
 
-  it("gates the consultant home row on the same status", () => {
+  it("gates the expert home row on the same status", () => {
     expect(consultantHome).toContain("isConfirmedStatus(");
     expect(consultantHome).toContain("getAppointmentLifecycleStatus(");
   });
@@ -310,7 +310,7 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
   });
 });
 
-describe("#1270 — the consultee adapter joins through the shared hook", () => {
+describe("#1270 — the learner adapter joins through the shared hook", () => {
   const adapter = read(
     "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
   );
@@ -331,7 +331,7 @@ describe("#1270 — the consultee adapter joins through the shared hook", () => 
     expect(adapter).toContain("if (!navigating) setJoiningId(null)");
   });
 
-  it("drops the dead consultee join handler and its static SDK import", () => {
+  it("drops the dead learner join handler and its static SDK import", () => {
     // Zero callers, and the `@/lib/meeting` import it needed dragged the
     // Stream video SDK into every bundle that touched this hook (#248).
     expect(eventActions).not.toContain("handleJoinSession");

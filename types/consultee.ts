@@ -5,11 +5,11 @@ import { Prisma } from "@prisma/client";
  * This type uses Prisma's generated types to ensure type safety and consistency with the database schema.
  *
  * @typedef {Object} TConsulteeProfile
- * @property {Object} user - The user associated with this consultee profile.
- * @property {Object[]} consultationRequests - Consultation requests made by the consultee.
- * @property {Object[]} mentorshipRequests - Subscription requests made by the consultee.
- * @property {Object[]} occurrences - Appointment slots booked by the consultee.
- * @property {Object[]} consultantReviews - Reviews given by the consultee to consultants.
+ * @property {Object} user - The user associated with this learner profile.
+ * @property {Object[]} consultationRequests - Consultation requests made by the learner.
+ * @property {Object[]} mentorshipRequests - Mentorship requests made by the learner.
+ * @property {Object[]} occurrences - Appointment slots booked by the learner.
+ * @property {Object[]} consultantReviews - Reviews given by the learner to experts.
  */
 export type TConsulteeProfile = Prisma.LearnerProfileGetPayload<{
   include: {
@@ -27,7 +27,7 @@ export type TConsulteeProfile = Prisma.LearnerProfileGetPayload<{
 // and provides better autocomplete and type checking in our application.
 
 /**
- * Extended consultee profile returned by the GET /api/user/consultees/[id] endpoint.
+ * Extended learner profile returned by the GET /api/user/consultees/[id] endpoint.
  * Includes the user's education and work experience relations that the base
  * TConsulteeProfile omits.
  */

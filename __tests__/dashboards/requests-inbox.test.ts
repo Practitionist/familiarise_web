@@ -4,8 +4,8 @@
 
 /**
  * #1775 PR-A — the Requests inbox read and its HTTP twin. One fixture (a
- * PENDING consultation, an APPROVED_PENDING_PAYMENT subscription, a
- * next-cycle subscription and an AWAITING_PAYMENT trial) served by a
+ * PENDING consultation, an APPROVED_PENDING_PAYMENT mentorship, a
+ * next-cycle mentorship and an AWAITING_PAYMENT trial) served by a
  * where-aware prisma mock, so the same rows answer the read and the route.
  */
 
@@ -107,7 +107,7 @@ describe("readRequestsInbox (A-1)", () => {
       "waiting-on-them",
       "waiting-on-them",
     ]);
-    // The subscription's words: the next batch and the booked count, never "slots".
+    // The mentorship's words: the next batch and the booked count, never "slots".
     expect(byId["s-next"].entitlement).toMatchObject({
       total: 24,
       held: 4,
@@ -152,7 +152,7 @@ describe("readRequestsInbox (A-1)", () => {
     });
   });
 
-  it("the bucket rule: only a REQUESTED row is the consultant's to answer", () => {
+  it("the bucket rule: only a REQUESTED row is the expert's to answer", () => {
     expect(
       inboxBucketOf(
         { kind: "consultation", deadline: hoursAhead(30) },

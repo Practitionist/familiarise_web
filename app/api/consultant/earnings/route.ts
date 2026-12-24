@@ -1,5 +1,5 @@
 /**
- * Consultant Earnings API
+ * Expert Earnings API
  * View earnings summary and history
  */
 
@@ -16,7 +16,7 @@ import { readPayoutRequirements } from "@/lib/data/consultant-payout-setup";
 
 /**
  * GET /api/consultant/earnings
- * Get consultant's earnings summary and history
+ * Get expert's earnings summary and history
  */
 export async function GET(req: NextRequest) {
   try {
@@ -25,14 +25,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Get consultant profile
+    // Get expert profile
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
     });
 
     if (!expertProfile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }
@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
       memberships: callerMemberships,
       userRole: session.user.role,
       userId: session.user.id,
-      // Self-scoped consultant endpoint — `?orgScope=all` just means
+      // Self-scoped expert endpoint — `?orgScope=all` just means
       // "everything I earned, personal + every org I belong to".
       allowAllForOwner: true,
     });

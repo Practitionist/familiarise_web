@@ -3,7 +3,7 @@
  */
 
 /**
- * A clawback raised on a completed consultant payout is always written to that
+ * A clawback raised on a completed expert payout is always written to that
  * payout row before its journal is posted.
  */
 

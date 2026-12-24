@@ -5,7 +5,7 @@
 /**
  * B2B gap 8 — a payer admin can see what their org paid for and nobody booked.
  *
- * The org Requests page gates on holding a consultant profile, because
+ * The org Requests page gates on holding an expert profile, because
  * allocation is a delivery act. That was right about the CONTROLS and wrong
  * about the page: an OWNER who does not deliver was redirected away, so an
  * org-funded booking with no times against it appeared on exactly one surface
@@ -124,7 +124,7 @@ describe("who may open the org Requests page", () => {
     },
   );
 
-  it("a LEARNER with no consultant profile is still sent home", async () => {
+  it("a LEARNER with no expert profile is still sent home", async () => {
     mockRequireOrgAccess.mockResolvedValue(
       grant({ role: "LEARNER", expertProfileId: null }),
     );

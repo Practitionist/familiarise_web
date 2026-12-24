@@ -104,7 +104,7 @@ async function readBackground(response: Response, fallback: string) {
 export function ExperienceForm() {
   const { consultantId } = useParams<{ consultantId: string }>();
   const { data: session, isPending: isSessionPending } = useSession();
-  // #1527 review — ADMIN/STAFF can reach this route on another consultant's
+  // review — ADMIN/STAFF can reach this route on another expert's
   // dashboard (the layout never gates it), but the API resolves the
   // signed-in user, not :consultantId. Without this check a non-owner
   // viewer silently saw and could overwrite THEIR OWN experience under

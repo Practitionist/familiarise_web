@@ -3,9 +3,9 @@
  *
  * Provides factories and fixtures for:
  * - Time slots (30-min, 1-hour, multi-hour)
- * - Subscription plans & subscriptions
+ * - Mentorship plans & mentorships
  * - Appointments with slot records
- * - Consultant availability (weekly & custom)
+ * - Expert availability (weekly & custom)
  */
 
 import { vi } from "vitest";
@@ -125,7 +125,7 @@ export function makeWeekOfAvailability(
   return slots;
 }
 
-// ─── Subscription / Plan Mocks ──────────────────────────────────────────────
+// ─── Mentorship / Plan Mocks ──────────────────────────────────────────────
 
 export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
   return {
@@ -140,7 +140,7 @@ export function makeSubscriptionPlan(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The purchase-frozen Subscription columns a row sold before the freeze carries. */
+/** The purchase-frozen Mentorship columns a row sold before the freeze carries. */
 export const SOLD_TERMS_DEFAULTS = {
   sessionsPerWeek: null,
   sessionMinutes: null,
@@ -218,7 +218,7 @@ export function makeMockPrisma(
   } as unknown as PrismaLike;
 }
 
-// ─── Consultant Mock Data ───────────────────────────────────────────────────
+// ─── Expert Mock Data ───────────────────────────────────────────────────
 
 export function makeConsultantData(overrides: Record<string, unknown> = {}): {
   userId: string;

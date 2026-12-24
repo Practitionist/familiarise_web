@@ -3,10 +3,10 @@
  */
 
 /**
- * Pins for the reduced consultee flow and the consultant verification
+ * Pins for the reduced learner flow and the expert verification
  * deferral policy (#onboarding-ux).
  *
- * The 2-screen consultee wizard submits with NO profile-enrichment fields —
+ * The 2-screen learner wizard submits with NO profile-enrichment fields —
  * these tests guarantee that minimal payload still passes the client form
  * schema, the server payload schema, and produces an empty-but-valid
  * LearnerProfile create (the dashboard Settings tab + lazy
@@ -35,7 +35,7 @@ const MINIMAL_CONSULTEE_FORM = {
   onboardingCompleted: false,
 };
 
-describe("reduced 2-screen consultee flow", () => {
+describe("reduced 2-screen learner flow", () => {
   it("accepts a form with only step-0 fields plus consent", () => {
     const parsed = OnboardingFormDataSchema.safeParse({
       ...MINIMAL_CONSULTEE_FORM,
@@ -99,7 +99,7 @@ describe("reduced 2-screen consultee flow", () => {
     expect(validateOnboardingData(forged).success).toBe(false);
   });
 
-  it("still rejects a consultee form missing the age gate", () => {
+  it("still rejects a learner form missing the age gate", () => {
     const parsed = OnboardingFormDataSchema.safeParse({
       ...MINIMAL_CONSULTEE_FORM,
       dateOfBirth: undefined,

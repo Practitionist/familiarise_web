@@ -1,7 +1,7 @@
 /**
  * initialAllocation multi-tab guard (service level).
  *
- * Auto locks the whole consultant while manual shards its Redis key by day
+ * Auto locks the whole expert while manual shards its Redis key by day
  * (#860), so a cross-mode race between two tabs slips past the locks and the
  * manual path would silently delete-and-replace the winner's allocation.
  * With `initialAllocation: true` (sent by the Allocate Slots dialog for fresh
@@ -48,7 +48,7 @@ const mockPrisma = prisma as unknown as {
 
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
-// #1766 — a subscription with held sessions appends its next cycle, so its
+// a mentorship with held sessions appends its next cycle, so its
 // guard is decided AFTER the wrapper's rows are read (an empty wrapper here).
 // The fixture therefore carries enough for fetchEventData to run.
 const SUBSCRIPTION_ROW = {
@@ -247,7 +247,7 @@ describe("auto allocation with initialAllocation", () => {
 
 /**
  * #1692 item 3 — the requested path now reads and validates BEFORE the write
- * transaction (the #908 shape), so the harness needs a subscription whose
+ * transaction (the #908 shape), so the harness needs a mentorship whose
  * stored times exist and validate; the guard inside the transaction is then
  * the only thing left to decide.
  */
@@ -455,7 +455,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
 
 /**
  * #1697 item 3 — the loser's fast exit. A manual allocation onto a time the
- * consultant already holds confirmed answers SLOT_TAKEN from one indexed
+ * expert already holds confirmed answers SLOT_TAKEN from one indexed
  * probe, before the lock wait, the full validation and the transaction.
  */
 describe("#1697 — pre-lock occupancy probe on manual allocation", () => {

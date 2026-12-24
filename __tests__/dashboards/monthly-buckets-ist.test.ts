@@ -35,7 +35,7 @@ it("names the last IST months, oldest first", () => {
   ]);
 });
 
-it("buckets consultant earnings by IST month from 00:00 IST on the first month's 1st", async () => {
+it("buckets expert earnings by IST month from 00:00 IST on the first month's 1st", async () => {
   vi.useFakeTimers({ now: AT_0130_IST_DEC_1 });
   findMany.mockResolvedValue([
     {

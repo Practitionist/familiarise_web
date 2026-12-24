@@ -9,8 +9,8 @@
  * releases, the loser can acquire.
  *
  * Atoms are acquired in ascending order (#1169), which is a total order over
- * one consultant's day, so no cycle can form: 10:30 is always taken before
- * 11:00, by everyone. The four rounds run on four separate consultants so the
+ * one expert's day, so no cycle can form: 10:30 is always taken before
+ * 11:00, by everyone. The four rounds run on four separate experts so the
  * suite pays one retry-backoff window (~7s) rather than four.
  */
 

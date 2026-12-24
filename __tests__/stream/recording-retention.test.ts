@@ -98,7 +98,7 @@ describe("recordingRetentionDeadline", () => {
     ).toEqual(plusDays("2027-01-10", 90));
   });
 
-  it("keeps subscription recordings until 90 days after the subscription ends", () => {
+  it("keeps mentorship recordings until 90 days after the mentorship ends", () => {
     expect(
       recordingRetentionDeadline(
         input({
@@ -111,7 +111,7 @@ describe("recordingRetentionDeadline", () => {
     ).toEqual(plusDays("2027-03-01", 90));
   });
 
-  it("has no deadline while the subscription is still active", () => {
+  it("has no deadline while the mentorship is still active", () => {
     expect(
       recordingRetentionDeadline(
         input({

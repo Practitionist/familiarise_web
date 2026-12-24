@@ -74,7 +74,7 @@ export interface OfferingRow {
   batch: { index: number; total: number } | null;
   trialEnabled: boolean;
   trialIsFree: boolean;
-  /** Open appointment-waitlist rows on this event; 0 for 1:1 and subscription plans. */
+  /** Open appointment-waitlist rows on this event; 0 for 1:1 and mentorship plans. */
   waitingCount: number;
   event: Event;
 }

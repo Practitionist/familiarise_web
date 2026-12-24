@@ -2,7 +2,7 @@
  * Realistic buyer-facing copy for seeded plans.
  *
  * Webinar and class plans used `faker.lorem.paragraph()` for their descriptions
- * and `faker.lorem.words(3)` for every curriculum module, and subscription
+ * and `faker.lorem.words(3)` for every curriculum module, and mentorship
  * plans created no `mentorshipContents` at all — so the week-by-week roadmap
  * the profile page already rendered was permanently empty locally. Discovery
  * and detail surfaces therefore looked far thinner than the schema actually

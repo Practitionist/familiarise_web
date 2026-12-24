@@ -94,7 +94,7 @@ function occurrence(id: string, ordinal: number) {
 
 /**
  * The org-funded purchase wrapper the lazy debit hangs off. #1554 — one
- * Appointment per subscription; its occurrence rows are the metered unit.
+ * Appointment per mentorship; its occurrence rows are the metered unit.
  */
 function subscriptionFixture(
   occurrences: ReturnType<typeof occurrence>[] = [],
@@ -289,7 +289,7 @@ describe("#1132 — a dead assignment cannot be debited at allocation time", () 
   });
 });
 
-describe("removed subscription sessions return the engagement", () => {
+describe("removed mentorship sessions return the engagement", () => {
   /**
    * Three sessions were metered; this allocation replaces them with one. The
    * substitution below cancels exactly one of them out — the other two were

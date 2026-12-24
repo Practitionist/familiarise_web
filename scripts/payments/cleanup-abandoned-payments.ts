@@ -230,7 +230,7 @@ async function expireLapsedPayLink(
   }
 }
 
-/** The consultee's notice for a lapsed link; sent by the caller after commit. */
+/** The learner's notice for a lapsed link; sent by the caller after commit. */
 function lapsedLinkNotice(
   kind: "consultation" | "subscription",
   request: LapsedLinkRequest,
@@ -531,7 +531,7 @@ export async function cancelGatewayIntents(
  * recorded AND counted, so the run reports `success: false` and retries next
  * tick; a live payment is a skip, left PENDING for reconcile-payment-status,
  * whose captures reach the #1861 L1 confirm-time tie-break. A consultation or
- * subscription slot is already free on the clock (buildDeadHoldFilter); an
+ * mentorship slot is already free on the clock (buildDeadHoldFilter); an
  * event seat stays held until the gateway answers.
  */
 function gatewayClearsExpiry(
@@ -628,7 +628,7 @@ async function releaseGroupSeats(
 }
 
 /**
- * Consultation / subscription: with no confirmed slot left, the request is
+ * Consultation / mentorship: with no confirmed slot left, the request is
  * EXPIRED through the CAS and everything under it is tombstoned; with one, only
  * the tentative holds are released and the confirmed history stays.
  *
@@ -684,7 +684,7 @@ async function expireRequestAndReleaseSlots(
   }
 
   // #1703 D2 — a lapsed pay-link is claimed by the narrow CAS first, so the
-  // consultee's notice is tied to that win whichever pass got here.
+  // learner's notice is tied to that win whichever pass got here.
   const request = appointment.consultation ?? appointment.mentorship;
   let notice: RequestExpiredNotice | null = null;
   if (request && (await expireLapsedPayLink(tx, kind, request.id))) {
@@ -713,7 +713,7 @@ async function expireRequestAndReleaseSlots(
       to: AppointmentStatus.EXPIRED,
     });
   } else if (appointment.mentorship) {
-    // #1554 — one wrapper per subscription: the money predicate rides in the
+    // one wrapper per mentorship: the money predicate rides in the
     // CAS WHERE as "its wrapper carries no succeeded payment".
     await transitionSubscriptionRequest(tx, {
       where: {
@@ -758,7 +758,7 @@ async function expireRequestAndReleaseSlots(
 /**
  * One appointment, one transaction: skip a capture that landed mid-sweep,
  * expire its payments, hand back the referral credits, then release the hold —
- * group seats for an event, request slots for a consultation or subscription.
+ * group seats for an event, request slots for a consultation or mentorship.
  *
  * The CAS miss is caught OUTSIDE the transaction (the stale-pending sweep's
  * shape). Swallowing it inside would resolve the callback and commit the
@@ -1056,7 +1056,7 @@ async function cleanupAbandonedPaymentsUnlocked(
  * Cleanup expired APPROVED_PENDING_PAYMENT consultations
  *
  * FIX for orphaned payment bug:
- * When a consultant approves a consultation and payment expires,
+ * When an expert approves a consultation and payment expires,
  * the consultation status remains APPROVED_PENDING_PAYMENT forever,
  * blocking the slot permanently. This function resets those consultations.
  *
@@ -1098,7 +1098,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
 
   try {
     // Both request kinds stuck in APPROVED_PENDING_PAYMENT with a lapsed
-    // PENDING payment; a placeholder subscription appointment has no
+    // PENDING payment; a placeholder mentorship appointment has no
     // tentative occurrence, so the abandoned-holds pass never sees it.
     const lapsedAppointment = {
       include: {
@@ -1123,7 +1123,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
           where: { ...lapsedWhere, ...unseen(seenConsultations) },
           include: {
             appointment: lapsedAppointment,
-            // What the consultee's expiry notice names.
+            // What the learner's expiry notice names.
             ...LAPSED_LINK_PARTIES,
             consultationPlan: LAPSED_LINK_PLAN_SELECT,
           },
@@ -1141,7 +1141,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
       ]);
 
       console.log(
-        `📊 Found ${expiredConsultations.length} consultations and ${expiredSubscriptions.length} subscriptions with a lapsed pay-link`,
+        `📊 Found ${expiredConsultations.length} consultations and ${expiredSubscriptions.length} mentorships with a lapsed pay-link`,
       );
 
       for (const consultation of expiredConsultations) {
@@ -1188,7 +1188,7 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
   return result;
 }
 
-/** An approval request whose PENDING pay-link has lapsed (consultation or subscription). */
+/** An approval request whose PENDING pay-link has lapsed (consultation or mentorship). */
 function lapsedApprovalRequestWhere(now: Date) {
   return {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
@@ -1208,9 +1208,9 @@ function lapsedApprovalRequestWhere(now: Date) {
 /**
  * One lapsed approval request: the shared lapse core (#1775 — the request
  * CAS with the money predicate in its WHERE, the tentative-hold release by
- * status, the PENDING → EXPIRED order tombstone), then the consultee notice
+ * status, the PENDING → EXPIRED order tombstone), then the learner notice
  * on the win. #1319 — EXPIRED, not REJECTED: REJECTED reads as "the
- * consultant declined" on every surface, and the CAS keeps a capture that
+ * expert declined" on every surface, and the CAS keeps a capture that
  * raced this sweep from being clobbered.
  */
 async function expireOneLapsedRequest(
@@ -1252,7 +1252,7 @@ async function expireOneLapsedRequest(
     }
     result.cleanedCount++;
     await flushBackupInterestNotices(outcome.holdNotices);
-    // #1703 D2 — after the commit: the consultee learns the link lapsed.
+    // after the commit: the learner learns the link lapsed.
     const notice = request.appointment
       ? lapsedLinkNotice(kind, request, plan, request.appointment)
       : null;

@@ -1,8 +1,8 @@
 /**
- * The reminder scan: the consultant's own zone (their user's) decides when,
- * one bell and one email per consultant list every plan due, and consultants
+ * The reminder scan: the expert's own zone (their user's) decides when,
+ * one bell and one email per expert list every plan due, and experts
  * are read from an hourly rotating offset, each with every plan, so nobody
- * past the budget is missed and no consultant's group is split.
+ * past the budget is missed and no expert's group is split.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mockPrisma = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ import {
 
 const HOUR = 3_600_000;
 // Mon 2 Mar 2026 00:00 IST; week 2 opens 8 Mar 18:30Z, which is 18:30 in
-// London, so a London consultant's ladder starts 9 Mar 09:00Z.
+// London, so a London expert's ladder starts 9 Mar 09:00Z.
 const START = new Date("2026-03-01T18:30:00.000Z");
 
 const delivered = [0, 2, 4].map((day) => {
@@ -104,14 +104,14 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it("waits for the consultant's own morning, not the plan's zone", async () => {
+it("waits for the expert's own morning, not the plan's zone", async () => {
   // 04:00 in London (09:30 in Kolkata, where the plan was bought).
   expect((await runAt("2026-03-09T04:00:00.000Z")).nudged).toBe(0);
   expect(mockNotify).not.toHaveBeenCalled();
   expect(mockSendEmail).not.toHaveBeenCalled();
 });
 
-it("sends one bell and one email per consultant listing every plan due", async () => {
+it("sends one bell and one email per expert listing every plan due", async () => {
   expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(1);
   expect(mockNotify).toHaveBeenCalledTimes(1);
   expect(mockNotify.mock.calls[0][1].weekSummary).toBe(
@@ -128,7 +128,7 @@ it("sends one bell and one email per consultant listing every plan due", async (
   });
 });
 
-it("holds the email and the bell while the consultant is inside their quiet hours", async () => {
+it("holds the email and the bell while the expert is inside their quiet hours", async () => {
   mockPrisma.notificationPreference.findMany.mockResolvedValue([
     {
       userId: "user-1",
@@ -174,7 +174,7 @@ describe("rotation", () => {
     expect(rotationOffset(2500, 1000, hour(3))).toBe(500);
   });
 
-  it("reads consultants from the pivot to the end, then from the start", async () => {
+  it("reads experts from the pivot to the end, then from the start", async () => {
     mockPrisma.expertProfile.count.mockResolvedValue(2500);
     mockPrisma.expertProfile.findFirst.mockResolvedValue({
       id: "cp-pivot",
@@ -195,8 +195,8 @@ describe("rotation", () => {
     ]);
   });
 
-  it("reads every plan of each selected consultant, so a group is never split", async () => {
-    // A tiny budget (one page of consultants): the two plans still go together.
+  it("reads every plan of each selected expert, so a group is never split", async () => {
+    // A tiny budget (one page of experts): the two plans still go together.
     mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
     vi.useFakeTimers({
       now: new Date("2026-03-09T10:00:00.000Z"),

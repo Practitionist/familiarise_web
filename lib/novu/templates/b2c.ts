@@ -228,7 +228,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.NEW_BOOKING_REQUEST,
     name: "New booking request",
     description:
-      "The consultant, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place.",
+      "The expert, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
@@ -243,7 +243,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.PAYMENT_LINK,
     name: "Payment due",
     description:
-      "The consultee, when an approved booking awaits payment or is nudged.",
+      "The learner, when an approved booking awaits payment or is nudged.",
     category: "PAYMENTS",
     inApp: {
       subject:
@@ -277,7 +277,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.REFUND_REQUESTED,
     name: "Refund requested",
-    description: "The consultant and ops, when a refund is raised.",
+    description: "The expert and ops, when a refund is raised.",
     category: "PAYMENTS",
     inApp: {
       subject: "Refund requested",
@@ -312,7 +312,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.EARNINGS_AVAILABLE,
     name: "Earnings available",
     description:
-      "The consultant, at most once a day, when held earnings become available.",
+      "The expert, at most once a day, when held earnings become available.",
     category: "PAYMENTS",
     inApp: {
       subject: "Earnings available",
@@ -323,7 +323,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.PAYOUT_PROCESSED,
     name: "Payout sent",
-    description: "The consultant, when a payout leaves for their bank.",
+    description: "The expert, when a payout leaves for their bank.",
     category: "PAYMENTS",
     inApp: {
       subject: "Payout sent",
@@ -335,7 +335,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.PAYOUT_FAILED,
     name: "Payout failed",
     description:
-      "The consultant, when a payout fails or is reversed (earnings return to READY for the next batch).",
+      "The expert, when a payout fails or is reversed (earnings return to READY for the next batch).",
     category: "PAYMENTS",
     inApp: {
       subject:
@@ -348,7 +348,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.PAYOUT_CLAWBACK,
     name: "Payout adjustment",
     description:
-      "The consultant, when a refund or chargeback after a payout raises what they owe back, or a payout deducts, releases or cancels it.",
+      "The expert, when a refund or chargeback after a payout raises what they owe back, or a payout deducts, releases or cancels it.",
     category: "PAYMENTS",
     inApp: {
       subject:
@@ -360,7 +360,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_CREATED,
     name: "Dispute opened",
-    description: "The consultant and ops, when a chargeback is raised.",
+    description: "The expert and ops, when a chargeback is raised.",
     category: "PAYMENTS",
     inApp: {
       subject: "Payment dispute",
@@ -382,7 +382,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_RESOLVED,
     name: "Dispute resolved",
-    description: "The consultant and ops, when the gateway closes a dispute.",
+    description: "The expert and ops, when the gateway closes a dispute.",
     category: "PAYMENTS",
     inApp: {
       subject: "Dispute resolved",
@@ -429,7 +429,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.SUBSCRIPTION_STARTED,
     name: "Mentorship started",
-    description: "The consultee, once the mentorship is approved and paid.",
+    description: "The learner, once the mentorship is approved and paid.",
     category: "MENTORSHIPS",
     inApp: {
       subject: "Mentorship active",
@@ -453,7 +453,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.SUBSCRIPTION_RENEWED,
     name: "Mentorship cycle done",
     description:
-      "The consultee, when the verdict on a plan's last scheduled session leaves a next batch to book.",
+      "The learner, when the verdict on a plan's last scheduled session leaves a next batch to book.",
     category: "MENTORSHIPS",
     inApp: {
       subject: "Next sessions coming",
@@ -630,7 +630,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.NEW_REVIEW_RECEIVED,
     name: "New review",
-    description: "The consultant, when a review is published.",
+    description: "The expert, when a review is published.",
     category: "FEEDBACK",
     inApp: {
       subject: "New review",
@@ -681,7 +681,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.VERIFICATION_STATUS_CHANGED,
     name: "Verification status",
     description:
-      "The consultant. `status` is VERIFIED, REJECTED or NEEDS_INFO (a request for more information).",
+      "The expert. `status` is VERIFIED, REJECTED or NEEDS_INFO (a request for more information).",
     category: null,
     required: true,
     inApp: {
@@ -874,7 +874,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DOCUMENT_REVIEWED,
     name: "Document reviewed",
-    description: "The uploader, when the consultant records a decision.",
+    description: "The uploader, when the expert records a decision.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Document reviewed",
@@ -887,7 +887,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.COLLABORATOR_INVITED,
     name: "Collaborator invited",
-    description: "The invited consultant.",
+    description: "The invited expert.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Collaboration invite",
@@ -898,7 +898,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.COLLABORATOR_TERMS_CHANGED,
     name: "Collaborator invitation terms changed",
-    description: "The invited consultant, when a pending invitation is edited.",
+    description: "The invited expert, when a pending invitation is edited.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Invitation terms changed",
@@ -909,7 +909,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.COLLABORATOR_INVITE_EXPIRING,
     name: "Collaborator invite expiring",
-    description: "The invited consultant, once, before the invitation lapses.",
+    description: "The invited expert, once, before the invitation lapses.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Invitation lapses soon",
@@ -932,7 +932,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.COLLABORATOR_REMOVED,
     name: "Collaborator removed",
     description:
-      "The consultant whose invitation was withdrawn or whose place on the team was ended.",
+      "The expert whose invitation was withdrawn or whose place on the team was ended.",
     category: "APPOINTMENTS",
     inApp: {
       subject:

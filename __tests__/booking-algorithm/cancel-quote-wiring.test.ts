@@ -1,13 +1,13 @@
 /**
- * The cancellation quote has to reach the consultee, and it has to give up.
+ * The cancellation quote has to reach the learner, and it has to give up.
  *
- * R13 — `CancelConfirmationDialog` only fetches the quote when it is handed an
- * `appointmentId`. The consultant adapter passed one from the start; the
- * consultee adapter never did, so `previewEnabled` was false for the exact side
+ * `CancelConfirmationDialog` only fetches the quote when it is handed an
+ * `appointmentId`. The expert adapter passed one from the start; the
+ * learner adapter never did, so `previewEnabled` was false for the exact side
  * of the booking whose money the quote describes, and every learner saw the
  * generic policy sentence instead of their number.
  *
- * R18 — the fetch had no deadline, and the confirm button is disabled while it
+ * The fetch had no deadline, and the confirm button is disabled while it
  * loads. A hung preview therefore locked someone out of cancelling their own
  * booking behind a spinner that never stopped.
  *
@@ -42,14 +42,14 @@ function cancelDialogProps(source: string): string {
   return source.slice(start, end);
 }
 
-describe("R13 — the consultee adapter forwards appointmentId to the quote", () => {
+describe("R13 — the learner adapter forwards appointmentId to the quote", () => {
   it("passes activeVm.appointmentId, so previewEnabled can be true", () => {
     expect(cancelDialogProps(consulteeAdapter)).toContain(
       "appointmentId={activeVm.appointmentId}",
     );
   });
 
-  it("matches the consultant adapter, which never had the gap", () => {
+  it("matches the expert adapter, which never had the gap", () => {
     expect(cancelDialogProps(consultantAdapter)).toContain(
       "appointmentId={activeVm.appointmentId}",
     );
@@ -78,8 +78,8 @@ describe("R18 — the quote gives up rather than spinning forever", () => {
   });
 });
 
-describe("the consultant cancels someone else's booking", () => {
-  it("the consultant adapter opens the dialog as the consultant", () => {
+describe("the expert cancels someone else's booking", () => {
+  it("the expert adapter opens the dialog as the expert", () => {
     expect(cancelDialogProps(consultantAdapter)).toContain(
       'viewerRole="consultant"',
     );

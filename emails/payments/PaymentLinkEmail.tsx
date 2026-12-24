@@ -35,7 +35,7 @@ interface PaymentLinkEmailProps {
 
 export const PaymentLinkEmail = ({
   name = "Valued User",
-  consultantName = "Expert Consultant",
+  consultantName = "Sample Expert",
   appointmentType = "consultation",
   amount = 100,
   currency = "USD",

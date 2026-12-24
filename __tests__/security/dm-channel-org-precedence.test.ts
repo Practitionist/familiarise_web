@@ -120,7 +120,7 @@ describe("no site re-types the precedence chain", () => {
     ["chat desired state", "lib/stream/chat-channel/desired-state.ts"],
     ["search", "app/api/stream/channels/search-appointments/route.ts"],
   ])("%s reads the one wrapper, not a list", (_label, rel) => {
-    // #1554 — a subscription is ONE appointment. The old `take: 1` over a
+    // a mentorship is ONE appointment. The old `take: 1` over a
     // filtered, ordered list was how two callers could see two rows; a site
     // that grows a plural read back reopens that divergence one layer down.
     const src = read(rel);

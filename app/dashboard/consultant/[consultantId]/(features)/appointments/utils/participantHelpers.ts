@@ -2,7 +2,7 @@ import { TAppointment } from "@/types/appointment";
 
 /**
  * The roster page for a webinar or class appointment, or null for any other
- * type: consultations and subscriptions are 1-on-1 and have no roster.
+ * type: consultations and mentorships are 1-on-1 and have no roster.
  */
 export const getParticipantManagementUrl = (
   appointment: TAppointment,

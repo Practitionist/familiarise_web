@@ -23,7 +23,7 @@ import { personalPlanOf } from "./personal-plans";
 
 /**
  * Erasure of the files a user's profile names: avatar and display image,
- * consultant cover and intro video, certificate files, verification documents, blog submissions,
+ * expert cover and intro video, certificate files, verification documents, blog submissions,
  * the covers of their own plans and products, the materials of plans that leave
  * with the user and the files of their 1:1 bookings, with any staged upload for
  * the same folders. Every key carries its

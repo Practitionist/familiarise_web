@@ -228,7 +228,7 @@ async function quoteIndividualBooking(
     currency: SETTLEMENT_CURRENCY,
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     // Only true when proration actually moves the number — an untouched
-    // subscription refunds off the whole price, like every other booking.
+    // mentorship refunds off the whole price, like every other booking.
     // Keyed on the same two numbers the base is: any session that is no
     // longer live has already shrunk the quote, whether or not it COMPLETED.
     prorated: quote.prorated,

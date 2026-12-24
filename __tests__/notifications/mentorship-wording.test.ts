@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-/** A person never reads "subscription" for a mentorship in a bell, an email or a setting. */
+/** A person never reads "mentorship" for a mentorship in a bell, an email or a setting. */
 
 // The templates reach prisma for recipient timezones; nothing here does.
 vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));

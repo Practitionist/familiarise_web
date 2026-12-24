@@ -434,7 +434,7 @@ describe("nothing irreversible starts once the checks' 12 s have passed", () => 
     expect(await outcome(consultationCheckout())).toEqual(STOPPED_CLEAN);
   });
 
-  it("a subscription whose admission reads cross the deadline mints no order", async () => {
+  it("a mentorship whose admission reads cross the deadline mints no order", async () => {
     stages(EARLY);
     delays.admission = 600;
     expect(await outcome(subscriptionCheckout())).toEqual(STOPPED_CLEAN);
@@ -518,7 +518,7 @@ describe("a lock wait the deadline cuts short", async () => {
       ([name]) => name === "checkout.conflict",
     ).length;
 
-  /** The consultee tier as a slow Redis call leaves it: cut at `at`, answering its busy error. */
+  /** The learner tier as a slow Redis call leaves it: cut at `at`, answering its busy error. */
   function consulteeTierRefusedAt(
     at: (budget: { deadlineAt: number }) => number,
   ) {

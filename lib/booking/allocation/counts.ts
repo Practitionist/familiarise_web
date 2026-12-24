@@ -59,7 +59,7 @@ export function isLiveConfirmedOccurrence(
 }
 
 /**
- * #1766 — a subscription with held (confirmed, live) sessions and no
+ * a mentorship with held (confirmed, live) sessions and no
  * reschedule in flight is placing its NEXT CYCLE: additive, never a replan.
  */
 export function isSubscriptionTopUp(
@@ -136,7 +136,7 @@ function classSaveRefusal(args: {
 }
 
 /**
- * The session count a top-up reports against. A subscription owes
+ * The session count a top-up reports against. A mentorship owes
  * held + `nextBatch` (#1766, one cycle at a time); a class still owes the
  * plan's whole total (#1206).
  */
@@ -202,7 +202,7 @@ export function assertPickedSessionCount(args: {
  *
  * These are the identity of the reschedule, and the only safe key for finding
  * what the initiator asked for. `RescheduleRequest.appointmentId` is NOT: the
- * consultee's reschedule URL resolves to the booking's next actionable
+ * learner's reschedule URL resolves to the booking's next actionable
  * session (map-consultee's nextActionableChild) while the picker deliberately
  * offers every session of the program, so on a multi-session booking the row
  * is written against one appointment and the released slots land on another.
@@ -253,7 +253,7 @@ export function resolveAllocationModeAndPastSlots(
   if (topUp === true) {
     if (!isRecurringEventType(eventType)) {
       throw new AllocationValidationError(
-        "topUp applies to subscriptions and classes only; a single-session event has nothing to top up.",
+        "topUp applies to mentorships and classes only; a single-session event has nothing to top up.",
       );
     }
     if (isReschedule) {

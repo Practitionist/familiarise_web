@@ -589,7 +589,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
       });
   });
 
-  it("nets PAID-out consultant earnings and reverses their TDS", async () => {
+  it("nets PAID-out expert earnings and reverses their TDS", async () => {
     tx.payment.findUniqueOrThrow.mockResolvedValue({
       ...freeCreditSettlement(),
       earnings: [
@@ -650,7 +650,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
           orgPayout: { status: "COMPLETED", clawbackInitiatedAt: null },
         },
       ],
-      // No consultant side — org-collaborator-only settlement.
+      // No expert side — org-collaborator-only settlement.
       earnings: [],
     });
     // The org rail writes through the shared CAS primitive, which uses
@@ -830,9 +830,9 @@ it("returns only missed, unmade sessions to a live credit seat", async () => {
   ).rejects.toMatchObject({ code: "AMOUNT_EXCEEDS_REFUNDABLE" });
 });
 
-// A cancelled credit-funded subscription gets back only its undelivered
+// A cancelled credit-funded mentorship gets back only its undelivered
 // sessions, at the credit over the plan's sessions; a live plan gets nothing.
-it("returns the undelivered sessions of a cancelled credit-funded subscription", async () => {
+it("returns the undelivered sessions of a cancelled credit-funded mentorship", async () => {
   const subPayment = {
     id: PAYMENT_ID,
     userId: "user-1",

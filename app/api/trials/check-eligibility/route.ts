@@ -15,11 +15,11 @@ import {
 
 /**
  * GET /api/trials/check-eligibility
- * Check if a consultee is eligible to request a trial for a specific consultant
+ * Check if a learner is eligible to request a trial for a specific expert
  *
  * Query params:
- * - learnerProfileId: The consultee's profile ID
- * - consultantProfileId: The consultant's profile ID
+ * - learnerProfileId: The learner's profile ID
+ * - consultantProfileId: The expert's profile ID
  * - subscriptionPlanId: Optional - check if specific plan has trial enabled
  */
 export async function GET(request: NextRequest) {
@@ -94,7 +94,7 @@ export async function GET(request: NextRequest) {
       // The plan page's rule: an organisation's members see its organisation-only plans.
       if (!plan || !(await canViewPlanDetail(plan, session))) {
         return NextResponse.json(
-          { error: "Subscription plan not found" },
+          { error: "Mentorship plan not found" },
           { status: 404 },
         );
       }
@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
       planNotPublished = planSaleRefusal(plan) !== null;
     }
 
-    // Get all plans with trial enabled for this consultant
+    // Get all plans with trial enabled for this expert
     const plansWithTrialEnabled = await prisma.mentorshipPlan.findMany({
       where: {
         expertProfileId: consultantProfileId,
@@ -128,7 +128,7 @@ export async function GET(request: NextRequest) {
     let reason: string | null = null;
     if (blockingTrial) {
       reason =
-        "You have already requested or completed a trial with this consultant";
+        "You have already requested or completed a trial with this expert";
     } else if (planNotPublished) {
       reason = "This plan isn't available to book right now.";
     } else if (!planTrialEnabled) {

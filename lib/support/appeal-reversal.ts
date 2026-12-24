@@ -8,7 +8,7 @@ import type { Tx } from "@/lib/prisma";
 import { recomputeConsultantRating } from "@/lib/reviews";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 
-/** A restored review names its consultant so the caller can purge public review caches. */
+/** A restored review names its expert so the caller can purge public review caches. */
 type ReversalResult =
   { ok: false; error: string } | { ok: true; expertProfileId?: string };
 

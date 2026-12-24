@@ -5,7 +5,7 @@
  *
  * One component serves both, because `SubscriptionContentSchema` is literally
  * `ClassContentSchema` with the parent key swapped — yet the two dialogs built
- * separate editors, and the subscription one quietly lacked `outcomes` and a
+ * separate editors, and the mentorship one quietly lacked `outcomes` and a
  * resource URL. Sharing it is what stops that happening again.
  */
 

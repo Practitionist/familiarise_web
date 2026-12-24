@@ -107,7 +107,7 @@ export function pendingPaymentsQuery(consulteeId: string) {
  * an approved, unpaid request is AWAITING_PAYMENT and its action is "Pay ₹X".
  */
 function rowPresentation(payment: PendingPayment, viewerZone: string) {
-  // The wire label "subscription" is the MENTORSHIP appointment type.
+  // The wire label "mentorship" is the MENTORSHIP appointment type.
   const appointmentType =
     payment.type === "subscription" ? "MENTORSHIP" : payment.type.toUpperCase();
   return deriveBookingPresentation(
@@ -240,7 +240,7 @@ interface PendingPaymentsWidgetProps {
 /**
  * Sidebar widget showing pending payments.
  * Shows two types:
- * 1. Approval-pending: consultant approved, awaiting checkout (shows "Pay Now")
+ * 1. Approval-pending: expert approved, awaiting checkout (shows "Pay Now")
  * 2. Gateway-pending: an open gateway order not yet paid (shows "Awaiting payment")
  */
 export function PendingPaymentsWidget({

@@ -3,7 +3,7 @@
  */
 
 /**
- * The admin subscriptions filters and stat counts bucket a row with no stored
+ * The admin mentorships filters and stat counts bucket a row with no stored
  * plan end by its derived end, the same end the list renders for it.
  */
 

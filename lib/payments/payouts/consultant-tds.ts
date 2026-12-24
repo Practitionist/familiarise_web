@@ -94,7 +94,7 @@ export function mostOwnTdsPaise(
 }
 
 /**
- * Plans a consultant payout's TDS: the threshold due from the engine, plus any
+ * Plans an expert payout's TDS: the threshold due from the engine, plus any
  * carry owed by earlier payouts, settled against what this payout can absorb.
  */
 export async function planConsultantPayoutTds(

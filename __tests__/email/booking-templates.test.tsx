@@ -5,7 +5,7 @@
 /**
  * #1653 — the six booking templates render inside the shared layout with
  * their subject-relevant interpolations and their CTA href in the HTML:
- * consultee versus consultant for booked, PROPOSED versus MOVED for
+ * learner versus expert for booked, PROPOSED versus MOVED for
  * rescheduled, the join CTA for the reminder, and the two trial states.
  */
 
@@ -30,7 +30,7 @@ async function html(element: React.ReactElement): Promise<string> {
   return renderToStaticMarkup(element);
 }
 
-it("booked: consultee reads confirmed, consultant reads new booking", async () => {
+it("booked: learner reads confirmed, expert reads new booking", async () => {
   const base = {
     recipientName: "Asha",
     planTitle: "Interview prep",
@@ -159,7 +159,7 @@ it("reminder: joins when a join link is known, else views the booking", async ()
   expect(without).toContain(`href="${dashboardUrl}"`);
 });
 
-it("new request: names the consultee, the time and the deadline", async () => {
+it("new request: names the learner, the time and the deadline", async () => {
   const out = await html(
     <NewBookingRequestEmail
       consultantName="Ravi"

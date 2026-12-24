@@ -111,7 +111,7 @@ const CreateOrganizationWizard = dynamic(
 interface OnboardingStepContext {
   formData: Partial<OnboardingFormData>;
   userId?: string;
-  /** Add mode: an onboarded account adding a consultant identity (PR-6). */
+  /** Add mode: an onboarded account adding an expert identity (PR-6). */
   addIdentity?: boolean;
   onNext: (data: Partial<OnboardingFormData>) => Promise<void>;
   onBack: () => void;
@@ -169,9 +169,9 @@ const personalInfoStep: OnboardingStep = {
  *
  * LEARNER is deliberately two screens (#onboarding-ux): demand-side users
  * reach marketplace value with one form + consent. Profile enrichment
- * (career stage, goals, about-me) is deferred to the consultee dashboard's
+ * (career stage, goals, about-me) is deferred to the learner dashboard's
  * Settings tab and the lazy `ensureConsulteeProfile` path — the server payload
- * schema already treats every consultee profile field as optional.
+ * schema already treats every learner profile field as optional.
  */
 const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
   EXPERT: [
@@ -318,7 +318,7 @@ function resolveRegistryPath(path: unknown): OnboardingPathKey {
 
 /** Debounce for step-transition saves (coalesces rapid Next/Back clicks). */
 const DRAFT_SAVE_DEBOUNCE_MS = 800;
-/** Debounce for field-level saves on the long consultant steps. */
+/** Debounce for field-level saves on the long expert steps. */
 const FIELD_AUTOSAVE_DEBOUNCE_MS = 2000;
 /** One retry before giving up on loading the draft for this visit. */
 const DRAFT_LOAD_RETRY_MS = 1500;
@@ -380,7 +380,7 @@ function signOutToSignin() {
 }
 
 interface OnboardingWizardProps {
-  /** Add mode: an onboarded learner / org operator adding a consultant
+  /** Add mode: an onboarded learner / org operator adding an expert
    *  identity. Computed by the server page from the live session. */
   addIdentity: boolean;
   /** The guard sent an onboarded user whose path profile is missing. */

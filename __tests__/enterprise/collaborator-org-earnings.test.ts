@@ -8,7 +8,7 @@
  * After the primary expert's OrganizationEarnings row is created,
  * `createEarningsFromPayment` loops every ACCEPTED collaborator and
  * creates a SEPARATE OrganizationEarnings row for each one whose
- * consultant profile has an active EXPERT membership at a HOST org.
+ * expert profile has an active EXPERT membership at a HOST org.
  *
  * Independent collaborators (no HOST membership) get NO row — their
  * share is only on `ConsultantEarnings`.
@@ -228,7 +228,7 @@ function setMembershipMap(
   );
 }
 
-/** Standard rate card: 10% platform / 5% org / 85% consultant. */
+/** Standard rate card: 10% platform / 5% org / 85% expert. */
 function setStandardRateCard() {
   mockedResolveRateCard.mockImplementation((async (
     _tx: unknown,

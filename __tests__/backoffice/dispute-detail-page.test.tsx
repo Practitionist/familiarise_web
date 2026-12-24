@@ -313,7 +313,7 @@ describe("notes and deadline", () => {
     expect(text.match(/Respond by/g)).toHaveLength(1);
   });
 
-  it("uses no Stripe, Payment Intent, door or Consultant wording", async () => {
+  it("uses no Stripe, Payment Intent, door or Expert wording", async () => {
     renderDispute(detail());
     await screen.findByRole("heading", { level: 1 });
     const text = document.body.textContent ?? "";

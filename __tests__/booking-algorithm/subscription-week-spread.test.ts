@@ -1,5 +1,5 @@
 /**
- * Auto placement spreads a subscription's sessions across its plan week: with
+ * Auto placement spreads a mentorship's sessions across its plan week: with
  * every day open, 3 a week lands on alternate days (Mon/Wed/Fri), not on the
  * first three days in a row. When the week cannot keep a free day between
  * sessions, packing still places every session.

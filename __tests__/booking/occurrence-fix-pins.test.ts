@@ -142,7 +142,7 @@ describe("#788 → #1320 — mergeConsecutiveSlots merges across rows and keeps 
     expect(merged[0].endsAt).toBe("2026-06-26T16:00:00.000Z");
     // The first row's id stays for compatibility; the mis-bind #788 feared is
     // harmless now that checkout validates the window against the union of
-    // the consultant's rows, and the full set is available to any reader.
+    // the expert's rows, and the full set is available to any reader.
     expect(merged[0].availabilityWindowId).toBe("row-A");
     expect(merged[0].availabilityWindowIds).toEqual(["row-A", "row-B"]);
   });
@@ -295,7 +295,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
   });
 
-  it("blocks a capture when the payer booked another consultant for the same time during the hold", async () => {
+  it("blocks a capture when the payer booked another expert for the same time during the hold", async () => {
     const m = mockTx({ conflict: false });
     // Only the payer's own seat matches: their other booking at this time.
     m.conflictFindFirst.mockImplementation(

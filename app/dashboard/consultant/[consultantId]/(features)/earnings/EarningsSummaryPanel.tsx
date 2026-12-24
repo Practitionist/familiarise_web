@@ -38,7 +38,7 @@ export function EarningsSummaryPanel({
   const { data: session, isPending: isSessionPending } = useSession();
   // The route is session-scoped while the server seed is keyed by the URL's
   // consultantId (see AnalyticsPanel): a privileged viewer's refetch would
-  // fetch THEIR earnings under this consultant's key, so refetching is gated.
+  // fetch THEIR earnings under this expert's key, so refetching is gated.
   const isOwnDashboard =
     (session?.user as { expertProfileId?: string } | undefined)
       ?.expertProfileId === consultantId;

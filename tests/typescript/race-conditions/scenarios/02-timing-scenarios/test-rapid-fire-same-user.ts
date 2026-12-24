@@ -56,7 +56,7 @@ async function runTest() {
     "Rapid Requests": config.concurrentUsers,
     "User ID": userId,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts (same user)`,
   });
 

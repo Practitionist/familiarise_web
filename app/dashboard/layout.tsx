@@ -14,7 +14,7 @@ import { selectFallbackOrgMembership } from "@/lib/labels/org-labels";
 /**
  * Seeds the query that both personal dashboard layouts gate their render on.
  *
- * The consultant and consultee layouts are client components that return a
+ * The expert and learner layouts are client components that return a
  * shell skeleton instead of `children` whenever their queries are loading —
  * always true during SSR, because nothing prefetched them. So no dashboard
  * markup reached the HTML at all: measured on #1103, the server response had
@@ -30,12 +30,12 @@ import { selectFallbackOrgMembership } from "@/lib/labels/org-labels";
  *  - This layout already resolves the session, and `user-details` is keyed on
  *    the SESSION user — never the profile id in the URL, which belongs to
  *    someone else when an ADMIN/STAFF inspects a dashboard.
- *  - The consultant read carries public/private access levels, #726
+ *  - The expert read carries public/private access levels, #726
  *    plan-visibility filtering and PII narrowing. Re-deriving that for a
  *    prefetch is how the #946 leak happened; this is the viewer's own row.
  *
- * Living here rather than in a per-profile server layout covers consultant and
- * consultee with one seed, and avoids splitting either client layout into a
+ * Living here rather than in a per-profile server layout covers expert and
+ * learner with one seed, and avoids splitting either client layout into a
  * separate shell file — SonarCloud counts a renamed file as wholly new code and
  * then flags the long-standing duplication between the two layouts as new.
  *

@@ -4,7 +4,7 @@
 
 // Invariant: the nav badge, Home's Needs-you strip and the personal NeedsYou
 // context are one number, countRequestsToAnswer: real PENDING consultations and
-// live PENDING subscriptions (a trial never waits on the expert), never a checkout in flight.
+// live PENDING mentorships (a trial never waits on the expert), never a checkout in flight.
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/auth-helpers", () => ({
@@ -95,7 +95,7 @@ describe("one requests-to-answer number", () => {
     });
   });
 
-  it("every subscription count reads live rows only", async () => {
+  it("every mentorship count reads live rows only", async () => {
     await getNeedsYouSummary("u-1", "cp-1");
     for (const [{ where }] of m.mentorship.count.mock.calls) {
       expect(where.deletedAt).toBeNull();

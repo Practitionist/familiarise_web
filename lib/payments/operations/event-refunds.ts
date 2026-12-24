@@ -1452,7 +1452,7 @@ export async function stampClassEndRefundsOwed(
  * class/webinar (#1003).
  *
  * The participant-removal endpoints moved the roster and left the money alone:
- * a consultant could pull a paying attendee out of an event and keep the fee,
+ * an expert could pull a paying attendee out of an event and keep the fee,
  * with no refund, no earnings reversal and no notice to the attendee. The
  * moderation bulk-cancel has always refunded a removed attendee in full; the
  * interactive endpoints were the outlier.
@@ -1480,7 +1480,7 @@ export async function refundRemovedAttendeeSeat(args: {
   attendeeUserId: string;
   initiatedByUserId: string | null;
   /**
-   * Defaults to organiser (full tier). Pass `"attendee"` for consultee
+   * Defaults to organiser (full tier). Pass `"attendee"` for learner
    * self-leave so notice-window tiers apply.
    */
   initiatedBy?: "organiser" | "attendee";

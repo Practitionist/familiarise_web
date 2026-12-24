@@ -19,8 +19,8 @@ import {
 } from "@/schemas/stream-search";
 
 /**
- * Search consultees of the current consultant
- * Returns only users who have an active relationship with the consultant
+ * Search learners of the current expert
+ * Returns only users who have an active relationship with the expert
  */
 export async function GET(req: NextRequest) {
   try {
@@ -35,12 +35,12 @@ export async function GET(req: NextRequest) {
 
     // Capability, not PlatformRole (#org-appts): gate on owning a consultantProfile.
     // An org EXPERT (whose top-level role may be LEARNER) legitimately searches
-    // the consultees they're delivering to; the old `role !== "CONSULTANT"` half
+    // the learners they're delivering to; the old `role !== "EXPERT"` half
     // wrongly blocked them. The query is already scoped to their own profile id.
     // consultantProfileId is already on the session (customSession) — no re-query.
     if (!session.user.expertProfileId) {
       return NextResponse.json(
-        { error: "Only consultants can search consultees" },
+        { error: "Only experts can search learners" },
         { status: 403 },
       );
     }
@@ -67,10 +67,10 @@ export async function GET(req: NextRequest) {
       "classPlan",
     );
 
-    // Get all consultees from different relationship types
+    // Get all learners from different relationship types
     const results: ConsulteeSearchResult[] = [];
     // Seeded with the caller as well as the caller-supplied exclusions. A user
-    // holding BOTH profiles — a consultant who also books sessions — appears in
+    // holding BOTH profiles — an expert who also books sessions — appears in
     // their own relationship queries the moment they are `requestedBy` on one of
     // their own plans or share a slot on their own event, and the only previous
     // filter was `excludeIds` from the query string plus the dialog's existing
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
       { id: "asc" as const },
     ];
 
-    // 1. Get consultees from active consultations
+    // 1. Get learners from active consultations
     const consultations = await prisma.consultation.findMany({
       where: {
         consultationPlan: {
@@ -142,7 +142,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 2. Get consultees from active subscriptions
+    // 2. Get learners from active mentorships
     const subscriptions = await prisma.mentorship.findMany({
       where: {
         mentorshipPlan: {
@@ -301,9 +301,9 @@ export async function GET(req: NextRequest) {
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "stream" } },
     );
-    console.error("Error searching consultees:", error);
+    console.error("Error searching learners:", error);
     return NextResponse.json(
-      { error: "Failed to search consultees" },
+      { error: "Failed to search learners" },
       { status: 500 },
     );
   }

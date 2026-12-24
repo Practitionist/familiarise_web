@@ -7,7 +7,7 @@
  *
  * An approval-pending item's charge was fixed onto its Payment row when the
  * pay-link was minted; the plan's price stays mutable underneath. Quoting the
- * plan meant a consultant who repriced after accepting turned this widget
+ * plan meant an expert who repriced after accepting turned this widget
  * into a number the gateway would not honour. Mirrors #1180's rule on the
  * trial checkout page: frozen payment first, plan only as the pre-mint quote.
  */
@@ -136,7 +136,7 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     expect(items.find((i) => i.id === "cons-2")?.amountPaise).toBe(400_000);
   });
 
-  it("an approval-pending subscription shows its appointment's frozen amount and currency", async () => {
+  it("an approval-pending mentorship shows its appointment's frozen amount and currency", async () => {
     mockedSubscriptions.mockResolvedValue([
       {
         id: "sub-1",

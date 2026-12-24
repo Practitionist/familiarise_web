@@ -64,7 +64,7 @@ export interface OrgActorDetailProps {
     paid?: boolean;
     /** Sessions parked for ops. */
     parkedSessions?: number;
-    /** A subscription's plan end has passed. */
+    /** A mentorship's plan end has passed. */
     planEnded?: boolean;
     /** A one-session booking whose session was voided. */
     missed?: { outcome: string | null };

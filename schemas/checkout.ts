@@ -153,8 +153,8 @@ export const checkoutSchema = z
     //   INVOICE   → deferred billing; line item lands on next invoice.
     //   PROJECT   → reserved for v2.
     organizationId: idSchema.optional(),
-    // #1743 — optional renewal link to an APPROVED or COMPLETED subscription
-    // for the same plan and consultee.
+    // optional renewal link to an APPROVED or COMPLETED mentorship
+    // for the same plan and learner.
     renewsSubscriptionId: idSchema.optional(),
     // The total the page showed next to Pay; a higher fresh price is refused with the new total.
     shownTotalPaise: z.number().int().nonnegative().optional(),
@@ -192,7 +192,7 @@ export const checkoutSchema = z
       const hasSlotData = data.startsAt && data.endsAt;
       // #1766 — the server derives the window (first cycle) from the start;
       // `schedulingPeriodEndsAt` stays accepted for old clients and is ignored.
-      // #1743 — a renewal anchors its start to the prior subscription's end.
+      // a renewal anchors its start to the prior mentorship's end.
       const hasSchedulingPeriod =
         !!data.schedulingPeriodStartsAt || !!data.renewsSubscriptionId;
 
@@ -201,7 +201,7 @@ export const checkoutSchema = z
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           message:
-            "Subscription requires either slot timing or a scheduling start",
+            "Mentorship requires either slot timing or a scheduling start",
           path: ["startsAt"],
         });
       }
@@ -214,7 +214,7 @@ export const checkoutSchema = z
       ) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: "Subscription with slots requires slot availability ID",
+          message: "Mentorship with slots requires slot availability ID",
           path: ["availabilityWindowWeeklyId"],
         });
       }

@@ -86,8 +86,8 @@ vi.mock("../../../lib/rate-limit", async () =>
 );
 
 /**
- * The Redis slot tier and the consultee key have lapsed: every batch and every
- * consultee grant is given, renewed and released, so one learner's two
+ * The Redis slot tier and the learner key have lapsed: every batch and every
+ * learner grant is given, renewed and released, so one learner's two
  * bookings reach their transactions together.
  */
 vi.mock("../../../utils/appointmentlock", async () => {

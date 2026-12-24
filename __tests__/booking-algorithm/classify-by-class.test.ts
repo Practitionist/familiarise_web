@@ -81,7 +81,7 @@ describe("classifyError — by class, not substring", () => {
 
   it.each([
     ["auto-allocate busy", new AutoAllocateBusyError()],
-    ["consultee busy", new ConsulteeBookingBusyError()],
+    ["learner busy", new ConsulteeBookingBusyError()],
     ["appointment busy", new AppointmentBusyError("appt-1")],
     ["raw contention", new LockContentionError("slot-booking:x", 3)],
   ])("maps %s to 409 LOCK_CONTENTION", (_label, error) => {

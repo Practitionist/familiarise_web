@@ -50,7 +50,7 @@ async function runTest() {
     Scenario: "🐛 ORIGINAL BUG REPRODUCTION",
     Users: "Shubham Kumar and test_user (simulated)",
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Bug Description": "Both users got the same slot before the fix",
     "Expected with Fix": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });

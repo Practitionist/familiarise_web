@@ -15,7 +15,7 @@ export async function GET() {
     const expertProfileId = session.user.expertProfileId;
     if (!expertProfileId) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404 },
       );
     }

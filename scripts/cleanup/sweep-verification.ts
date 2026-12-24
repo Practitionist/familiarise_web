@@ -8,7 +8,7 @@
  *   3. NEEDS_INFO requests unanswered for 7 days — one reminder email, stamped
  *      on `reminderSentAt` so it never repeats.
  *   4. NEEDS_INFO requests unanswered for 14 days — closed as REJECTED with a
- *      reason the consultant can act on; profile follows; decision email.
+ *      reason the expert can act on; profile follows; decision email.
  *   5. Blog submission files nobody submitted, and declined blog submissions with
  *      their files, on the same two windows as 1 and 2.
  *
@@ -365,7 +365,7 @@ async function closeStale(now: Date, errors: string[]): Promise<number> {
         return { bell, email };
       });
       if (!done) continue;
-      // No public-surface purge: a NEEDS_INFO consultant was never listed.
+      // No public-surface purge: a NEEDS_INFO expert was never listed.
       if (done.bell.success && done.bell.staged) {
         await attemptTrigger(done.bell.staged);
       }

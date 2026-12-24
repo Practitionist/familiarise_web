@@ -272,7 +272,7 @@ describe("readAllocationRequest slot payload", () => {
   });
 
   it("misses cleanly when the id lives under the other product (canonical redirect relies on this)", async () => {
-    // A consultation id queried as a subscription: the page tries the named
+    // A consultation id queried as a mentorship: the page tries the named
     // table first, then the other one, redirecting to ?type=<correct> — so
     // the miss must be a null, never a throw or a wrong-typed row.
     const subscriptionFindUnique = prisma.mentorship.findUnique as Mock;
@@ -287,10 +287,10 @@ describe("readAllocationRequest slot payload", () => {
   });
 });
 
-// #1766 — the subscription checkout page sends a START only; the window is
+// the mentorship checkout page sends a START only; the window is
 // the first cycle and the server derives it, so no client end travels.
-describe("subscription checkout payload", () => {
-  it("subscription payload carries start only", () => {
+describe("mentorship checkout payload", () => {
+  it("mentorship payload carries start only", () => {
     const start = "2026-03-02T09:00:00.000Z";
     const payload = createCheckoutData({
       appointmentType: "MENTORSHIP",
@@ -308,7 +308,7 @@ describe("subscription checkout payload", () => {
 // #1766 — the allocate page's window is the CURRENT CYCLE and its heading
 // reads the entitlement; the reader derives both from the row's frozen
 // `sessionsTotal`, the plan and the wrapper's rows.
-describe("readAllocationRequest subscription entitlement", () => {
+describe("readAllocationRequest mentorship entitlement", () => {
   const findUnique = prisma.mentorship.findUnique as Mock;
   const NOW = new Date("2026-03-02T09:00:00.000Z");
 

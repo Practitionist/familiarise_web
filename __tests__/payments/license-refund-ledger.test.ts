@@ -10,7 +10,7 @@
  * money moves. So the refund cascade's `legAmounts` — which filters
  * `amountPaise > 0` — came back empty, `fundingTotal` was 0, and the whole
  * double-entry block was skipped. Steps 6 and 7 had already incremented the
- * consultant's and the org's refunded share and flipped them REFUNDED.
+ * expert's and the org's refunded share and flipped them REFUNDED.
  *
  * The booking journal DOES post for these: with no funding debit it debits
  * DISCOUNT for the gross and credits the payables and the platform fee
@@ -41,7 +41,7 @@ const CONSULTANT = "cp-1";
 const ORG = "org-1";
 
 /**
- * ₹10,000 licence booking. Consultant keeps 7,000, the host org 2,000, the
+ * ₹10,000 licence booking. Expert keeps 7,000, the host org 2,000, the
  * platform 1,000. Its taxAmountPaise is 0: the licence invoice books the GST.
  */
 const GROSS = 1_000_000;
@@ -215,8 +215,8 @@ describe("a full refund of a LICENSE-funded booking", () => {
   });
 });
 
-describe("a refund of a LICENSE-funded booking whose consultant was already paid", () => {
-  it("raises the consultant's receivable for the paid share, net of TDS, and keeps the organisation's refund audit entry", async () => {
+describe("a refund of a LICENSE-funded booking whose expert was already paid", () => {
+  it("raises the expert's receivable for the paid share, net of TDS, and keeps the organisation's refund audit entry", async () => {
     // The ₹7,000 share left in a COMPLETED payout that withheld ₹700.
     payment = paymentRow({
       earnings: [

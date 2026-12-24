@@ -2,7 +2,7 @@
  * @vitest-environment node
  */
 /**
- * The availability read is keyed per consultee, so two buyers never share an
+ * The availability read is keyed per learner, so two buyers never share an
  * answer that carries one buyer's own busy times.
  */
 import { describe, expect, it } from "vitest";

@@ -92,7 +92,7 @@ it("links the host of an organisation's booking to the booking, and tells only t
   expect(byRole.consultant.paidBy).toBeUndefined();
 });
 
-it("tells only the expert when a subscription is bought before any session", async () => {
+it("tells only the expert when a mentorship is bought before any session", async () => {
   const subscription = {
     ...orgConsultation,
     id: "appt-sub",

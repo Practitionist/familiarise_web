@@ -402,7 +402,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     ]);
   });
 
-  it("deletes a minutes-old intro video and cover copy of an erased consultant", async () => {
+  it("deletes a minutes-old intro video and cover copy of an erased expert", async () => {
     const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
     const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
@@ -663,7 +663,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     );
   });
 
-  it("keeps an erased consultant's intro video its own row still names", async () => {
+  it("keeps an erased expert's intro video its own row still names", async () => {
     const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
     const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [

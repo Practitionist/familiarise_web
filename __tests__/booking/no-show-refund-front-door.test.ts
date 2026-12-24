@@ -3,7 +3,7 @@
  */
 
 /**
- * The consultant no-show detector proposes and moves no money: it parks each
+ * The expert no-show detector proposes and moves no money: it parks each
  * judged session UNVERIFIED with its verdict. The claim that runs once the
  * HOST_ABSENT verdict is confirmed refunds through the booking front door,
  * never the raw gateway path, and does not skip a credit-funded booking.
@@ -208,8 +208,8 @@ import {
 } from "../fixtures/no-show-occurrence";
 
 /**
- * A candidate the job will classify as a real no-show: the consultee
- * attended, the consultant did not.
+ * A candidate the job will classify as a real no-show: the learner
+ * attended, the expert did not.
  */
 function noShowCandidate(payment: {
   id: string;
@@ -323,7 +323,7 @@ function twoProposedSessions() {
   return row;
 }
 
-describe("consultant no-show refunds", () => {
+describe("expert no-show refunds", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     (prisma.consultation.findMany as Mock).mockResolvedValue([]);
@@ -988,7 +988,7 @@ describe("consultant no-show refunds", () => {
     expectNoShowSkipped(result);
   });
 
-  it("leaves a session the consultant actually attended alone", async () => {
+  it("leaves a session the expert actually attended alone", async () => {
     const attended = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     attended.appointment.occurrences[0].meeting.stays.push({
       userId: CONSULTANT_USER,
@@ -1003,8 +1003,8 @@ describe("consultant no-show refunds", () => {
     expectNoShowSkipped(result);
   });
 
-  it("is not a no-show when the consultant joined only after the booked end, during the rejoin grace", async () => {
-    // The learner waited the whole hour; the consultant arrived at 11:05, inside the rejoin grace.
+  it("is not a no-show when the expert joined only after the booked end, during the rejoin grace", async () => {
+    // The learner waited the whole hour; the expert arrived at 11:05, inside the rejoin grace.
     const late = noShowCandidate({ id: "pay-1", amountPaise: 150000 });
     late.appointment.occurrences[0].meeting.stays.push({
       userId: CONSULTANT_USER,

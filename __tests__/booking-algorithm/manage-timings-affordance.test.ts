@@ -1,11 +1,11 @@
 /**
- * The three time-change affordances on the consultant's appointment menu.
+ * The three time-change affordances on the expert's appointment menu.
  *
  * Manage Timings writes new times straight onto the calendar with no notice
  * requirement and no acceptance from anyone, so it may only be offered where
  * nobody else has committed to a time. Where somebody has, the negotiated
  * Reschedule takes its place — the two are alternatives, and offering both
- * would hand a consultant a way around the proposal (#1082).
+ * would hand an expert a way around the proposal.
  *
  * A webinar or class is re-planned only while no seat is live. Once a seat is
  * sold, a webinar moves by Re-time (attendees are told and may leave in full)
@@ -49,7 +49,7 @@ function offered(kind: AppointmentKind, slots: TestSlot[], liveSeats = 0) {
   };
 }
 
-/** All three menu gates together, which is how a consultant actually meets them. */
+/** All three menu gates together, which is how an expert actually meets them. */
 function menu(kind: AppointmentKind, slots: TestSlot[], liveSeats = 0) {
   return {
     ...offered(kind, slots, liveSeats),
@@ -100,7 +100,7 @@ describe("allowsManageTimings", () => {
 
   it("keeps Timings on a consultation whose slots are still tentative", () => {
     // Nothing has been placed — the request is awaiting allocation, so the
-    // consultee holds no time yet.
+    // learner holds no time yet.
     expect(offered("CONSULTATION", tentative)).toEqual({
       timings: true,
       reschedule: false,
@@ -123,7 +123,7 @@ describe("allowsManageTimings", () => {
     });
   });
 
-  it("replaces Timings with Reschedule on a confirmed subscription session", () => {
+  it("replaces Timings with Reschedule on a confirmed mentorship session", () => {
     expect(
       offered("MENTORSHIP", [
         {
@@ -141,9 +141,9 @@ describe("allowsManageTimings", () => {
   });
 
   it("refuses Timings on a confirmed trial", () => {
-    // A trial is 1:1 and the consultant allocates the time, but the slot is
-    // created non-tentative and the consultee is notified of it — so it is a
-    // commitment by the same test as a consultation. The consultant's menu
+    // A trial is 1:1 and the expert allocates the time, but the slot is
+    // created non-tentative and the learner is notified of it — so it is a
+    // commitment by the same test as a consultation. The expert's menu
     // offers a trial neither action today, because the reschedule API has no
     // TRIAL branch; that gap predates this and is out of scope.
     expect(allowsManageTimings("TRIAL", confirmed, 0)).toBe(false);
@@ -181,7 +181,7 @@ describe("allowsManageTimings", () => {
   it("offers neither only while a proposal is already live", () => {
     // The one deliberate gap: a released slot awaiting a new time IS the open
     // reschedule, so Reschedule would earn a 409 and Timings would write
-    // straight over the proposal the consultee is still answering.
+    // straight over the proposal the learner is still answering.
     const inFlight: TestSlot[] = [
       {
         startsAt: inHours(72),
@@ -204,7 +204,7 @@ describe("allowsManageTimings", () => {
   it("refuses Timings when a LATER session is still committed", () => {
     // The reverse of the case above, and the one that actually bit: a partial
     // reschedule releases one session of a multi-session booking, so the
-    // earliest slot is the released one while the consultee still holds a
+    // earliest slot is the released one while the learner still holds a
     // confirmed time afterwards. Reading only slots[0] saw "tentative" and
     // handed back the unilateral surface.
     const releasedFirst: TestSlot[] = [
@@ -327,8 +327,8 @@ describe("upcomingOccurrences", () => {
   });
 
   it("keeps Timings on a program whose remaining sessions are unallocated", () => {
-    // A subscription part-way through: past sessions are confirmed, but the
-    // consultee holds no future time. Deciding on the raw list would read the
+    // A mentorship part-way through: past sessions are confirmed, but the
+    // learner holds no future time. Deciding on the raw list would read the
     // finished session as a commitment and hide the action.
     const slots = [
       {

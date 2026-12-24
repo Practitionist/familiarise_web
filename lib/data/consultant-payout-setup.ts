@@ -1,5 +1,5 @@
 /**
- * The consultant "Get paid" read (#1675 PR-Y2): payout accounts, tax info and
+ * The expert "Get paid" read: payout accounts, tax info and
  * the requirements derived from them. The RSC page seeds it and the
  * `/api/consultant/payout-setup` route answers the client refetch with the
  * same function, so the two can never drift.
@@ -23,7 +23,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { EarningStatus, type Prisma } from "@prisma/client";
 
 /**
- * What is read of the consultant's own payout account to build their view. The bank's registered
+ * What is read of the expert's own payout account to build their view. The bank's registered
  * name, the score and the ₹1 proof are read only so `expertAccountView` can word the account's
  * state; they never reach the expert. Never the RazorpayX contact or fund account ids either.
  */

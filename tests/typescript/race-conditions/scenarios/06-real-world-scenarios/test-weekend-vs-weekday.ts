@@ -60,7 +60,7 @@ async function runTest() {
     "Weekday Slot": new Date(weekdaySlot).toLocaleString() + " (Monday)",
     "Weekend Slot": new Date(weekendSlot).toLocaleString() + " (Saturday)",
     "Users per Slot": 3,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `2 successes (1 per slot type), 4 conflicts`,
   });
 

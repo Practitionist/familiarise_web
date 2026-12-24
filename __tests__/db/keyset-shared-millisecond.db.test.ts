@@ -63,7 +63,7 @@ async function seedRequests() {
   return { host, plan, ids };
 }
 
-describe("consultant appointments: Load older continues inside a shared millisecond", () => {
+describe("expert appointments: Load older continues inside a shared millisecond", () => {
   it("returns every older row after a cursor inside a shared millisecond", async () => {
     const { host, ids: consultationIds } = await seedRequests();
     const suffix = randomUUID();

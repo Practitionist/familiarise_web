@@ -132,7 +132,7 @@ describe("a pending move is filed by who answers next", () => {
   });
 });
 
-describe("a per-session move on a subscription", () => {
+describe("a per-session move on a mentorship", () => {
   const occ = (i: number, completionStatus: string, isTentative = false) =>
     ({
       occurrenceId: `occ-${i}`,

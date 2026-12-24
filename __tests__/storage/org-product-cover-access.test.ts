@@ -7,7 +7,7 @@
  * `POST /api/uploads/image/upload-url` and `/commit` (target PLAN_COVER) and
  * `DELETE /api/plans/image`, with the real `canManagePlanImage` and
  * `requireOrgAccess`: an organisation's product takes a catalog manager of
- * that organisation only; a consultant's product takes its consultant only.
+ * that organisation only; an expert's product takes its expert only.
  * A member without `catalog.manage`, another organisation's manager and a
  * stranger are refused before anything is minted, written or removed.
  */
@@ -181,8 +181,8 @@ describe("an organisation's product cover", () => {
   );
 });
 
-describe("a consultant's product cover (unchanged)", () => {
-  it("its consultant uploads, replaces and removes it", async () => {
+describe("an expert's product cover (unchanged)", () => {
+  it("its expert uploads, replaces and removes it", async () => {
     mockActor = ACTORS.consultantOwner;
     expect(await doors("dp_cp")).toEqual([200, 200, 200]);
   });

@@ -33,13 +33,13 @@ function consentHrefFor(user: Record<string, unknown> | null): unknown {
 }
 
 describe("useHandleApiError consent link", () => {
-  it("links a consultee to their own Account data-consent section", () => {
+  it("links a learner to their own Account data-consent section", () => {
     expect(consentHrefFor({ role: "LEARNER", learnerProfileId: "e1" })).toBe(
       "/dashboard/consultee/e1/settings/account#data-consent",
     );
   });
 
-  it("links a consultant to their own Account data-consent section", () => {
+  it("links an expert to their own Account data-consent section", () => {
     expect(consentHrefFor({ role: "CONSULTANT", expertProfileId: "c1" })).toBe(
       "/dashboard/consultant/c1/settings/account#data-consent",
     );

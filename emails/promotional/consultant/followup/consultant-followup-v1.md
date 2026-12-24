@@ -1,4 +1,4 @@
-# Consultant Follow-Up - Version 1
+# Expert Follow-Up - Version 1
 
 ## 3-Day Follow-Up | Soft Reminder Tone
 
@@ -16,18 +16,18 @@
 
 Hi [Consultant Name],
 
-I sent you an email a few days ago about **Familiarise**, our new platform for consultants to manage their entire practice in one place.
+I sent you an email a few days ago about **Familiarise**, our new platform for experts to manage their entire practice in one place.
 
-I wanted to follow up because we're actively onboarding our first consultants this week, and I'd love to have you as part of our early community.
+I wanted to follow up because we're actively onboarding our first experts this week, and I'd love to have you as part of our early community.
 
 **Quick recap:**
 
-- All-in-one platform for consultations, subscriptions, webinars, and classes
+- All-in-one platform for consultations, mentorships, webinars, and classes
 - Free access during our launch phase
 - Direct input into what we build next
 - No platform fees eating into your revenue
 
-**Being transparent:** We're in active development and refining our booking algorithm based on real consultant feedback. You might encounter minor issues, but we fix them fast and keep you in the loop.
+**Being transparent:** We're in active development and refining our booking algorithm based on real expert feedback. You might encounter minor issues, but we fix them fast and keep you in the loop.
 
 Is this something that could help grow your consulting practice? Even if you just want to explore and give feedback, that would be incredibly valuable to us.
 
@@ -56,5 +56,5 @@ P.S. - If now isn't the right time, no worries. Just let me know if you'd like m
 ### Best For:
 
 - Non-responders to initial email
-- Consultants who opened but didn't click
+- Experts who opened but didn't click
 - Gentle nudge without pressure

@@ -132,7 +132,7 @@ export async function createAppointmentFromWebhook(
         JSON.stringify({
           event: "legacy_subscription_creation",
           warning:
-            "Creating subscription via webhook - expected only for old payments",
+            "Creating mentorship via webhook - expected only for old payments",
           paymentId: payment.id,
           planId,
           timestamp: new Date().toISOString(),
@@ -204,7 +204,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
   const consultantUserId = plan?.expertProfile?.userId;
   if (!plan || !consultantUserId) {
     throw new Error(
-      "Consultation plan has no consultant user; cannot create booking",
+      "Consultation plan has no expert user; cannot create booking",
     );
   }
 
@@ -271,7 +271,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
       expertProfile: { select: { user: { select: { timezone: true } } } },
     },
   });
-  if (!plan) throw new Error("Subscription plan not found");
+  if (!plan) throw new Error("Mentorship plan not found");
 
   const schedulingTimezone = resolveSchedulingTimezone(
     plan.expertProfile?.user?.timezone,

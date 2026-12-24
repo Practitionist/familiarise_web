@@ -5,7 +5,7 @@
  * seat is assigned so historical bookings and utilization records are never
  * retroactively repriced. To amend a locked program's commercial terms, callers
  * supersede it: this route atomically clones the program, its typed config
- * (`LicensedSeatConfig` or `CreditPoolConfig`), and its curated consultant
+ * (`LicensedSeatConfig` or `CreditPoolConfig`), and its curated expert
  * allowlist with the amended fields, migrates active seat assignments to the
  * successor program without net-changing `BillingSubscription.activeSeatCount`,
  * and retires (`CANCELLED` + `archivedAt`) the superseded program.

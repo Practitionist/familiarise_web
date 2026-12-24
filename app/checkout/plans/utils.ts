@@ -350,10 +350,10 @@ export function createHandleCheckoutSuccess(
         successTitle: "✅ Class Booked Successfully!",
       },
       MENTORSHIP: {
-        dev: "Your subscription has been activated. Check your dashboard for details.",
-        mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
-        prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",
-        successTitle: "✅ Subscription Activated Successfully!",
+        dev: "Your mentorship has been activated. Check your dashboard for details.",
+        mock: "Mock payment processed. Your mentorship has been activated. Check your dashboard for details.",
+        prod: "Redirecting to secure payment gateway. Complete your payment to activate the mentorship.",
+        successTitle: "✅ Mentorship Activated Successfully!",
       },
       // #1429 — TRIAL is the fifth AppointmentsType and now reaches the
       // branded checkout like the other four, so the lookup below must resolve

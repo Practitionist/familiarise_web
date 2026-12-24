@@ -76,7 +76,7 @@ const AWAITING_PLACEMENT = {
 };
 
 /**
- * Count a consultant's bookings and co-hosted sessions under `rule`. The
+ * Count an expert's bookings and co-hosted sessions under `rule`. The
  * switch pre-flight and the settings save's in-transaction re-check both call
  * it with `scheduleSwitch`, so they agree. A caller that adds its own
  * time-bounded count passes its `now`, so both read one clock.
@@ -216,8 +216,8 @@ export async function checkActiveAppointments(
             "consultations with a session ahead or still to be placed",
           ],
           subscriptions: [
-            "subscription with a session ahead or still to be placed",
-            "subscriptions with a session ahead or still to be placed",
+            "mentorship with a session ahead or still to be placed",
+            "mentorships with a session ahead or still to be placed",
           ],
           classes: [
             "class with a session ahead or still to be scheduled",
@@ -226,7 +226,7 @@ export async function checkActiveAppointments(
         }
       : {
           consultations: ["pending consultation", "pending consultations"],
-          subscriptions: ["active subscription", "active subscriptions"],
+          subscriptions: ["active mentorship", "active mentorships"],
           classes: ["upcoming class", "upcoming classes"],
         };
   const counted: [number, Words][] = [

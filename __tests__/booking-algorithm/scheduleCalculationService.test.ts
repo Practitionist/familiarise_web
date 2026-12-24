@@ -109,7 +109,7 @@ describe("ScheduleCalculationService.countWeeks", () => {
     expect(ScheduleCalculationService.countWeeks(start, end)).toBe(1);
   });
 
-  it("should count exactly 4 weeks for a typical month subscription", () => {
+  it("should count exactly 4 weeks for a typical month mentorship", () => {
     // Sun Jan 5 to Sat Jan 25 → 3 complete weeks, ends before 4th Sunday
     const start = new Date("2025-01-05"); // Sunday
     const end = new Date("2025-01-25"); // Saturday (week of Sun Jan 19)
@@ -370,7 +370,7 @@ describe("ScheduleCalculationService.calculateRequiredSlots", () => {
           schedulingPeriodEndsAt: new Date("2025-01-31"),
           sessionsPerWeek: 2,
         }),
-      ).toThrow("Subscription session duration is required");
+      ).toThrow("Mentorship session duration is required");
     });
   });
 
@@ -610,7 +610,7 @@ describe("ScheduleCalculationService.calculateProgress", () => {
     expect(result.remaining).toBe(0);
   });
 
-  it("should throw for subscription without required config", () => {
+  it("should throw for mentorship without required config", () => {
     expect(() =>
       ScheduleCalculationService.calculateProgress([], "subscription", {
         sessionDurationInHours: 1,
@@ -618,7 +618,7 @@ describe("ScheduleCalculationService.calculateProgress", () => {
     ).toThrow("Start date, end date, and calls per week are required");
   });
 
-  it("should count completed calls for subscription", () => {
+  it("should count completed calls for mentorship", () => {
     // 2 consecutive slots = 1 complete call for 1hr session
     const slots = [
       {

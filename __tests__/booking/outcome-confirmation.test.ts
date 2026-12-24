@@ -208,7 +208,7 @@ describe("the predicates", () => {
     );
   });
 
-  it("an unconfirmed learner absence holds its booking's earnings, a subscription's included", () => {
+  it("an unconfirmed learner absence holds its booking's earnings, a mentorship's included", () => {
     const open = verdict("a");
     expect(matchesWhere(open, UNCONFIRMED_LEARNER_ABSENT)).toBe(true);
     expect(
@@ -1003,7 +1003,7 @@ function proposal(id: string, overrides: Row = {}): Row {
   );
 }
 
-describe("a proposed consultant no-show", () => {
+describe("a proposed expert no-show", () => {
   it("is claimed at the window close on strong, silent evidence, with the pass's own guard", async () => {
     occurrences.rows.push(proposal("a"));
     const run = await confirmClosedOutcomes(NOW, () => false);
@@ -1071,7 +1071,7 @@ describe("a proposed consultant no-show", () => {
     ).toEqual(["agreed"]);
   });
 
-  it("is never claimed when the consultant disputes it, or on weak evidence", async () => {
+  it("is never claimed when the expert disputes it, or on weak evidence", async () => {
     occurrences.rows.push(
       proposal("disputed", {
         supportCases: [filed("provider_attended", "hannah")],

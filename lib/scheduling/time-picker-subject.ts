@@ -16,8 +16,8 @@ import {
 /**
  * Turns one appointment into everything a reschedule page needs.
  *
- * The consultee's route carries `[consulteeId]` and `[appointmentId]` and
- * nothing else, so the consultant whose grid the picker draws has to be
+ * The learner's route carries `[consulteeId]` and `[appointmentId]` and
+ * nothing else, so the expert whose grid the picker draws has to be
  * resolved from the booking — this is where that happens, server-side, before
  * anything reaches the client.
  */
@@ -31,9 +31,9 @@ export interface RescheduleSubject {
   title: string;
   /** Drives copy and the reschedule endpoint's `?type=` discriminator. */
   typeLabel: BookingTypeLabel;
-  /** Owner of the grid — the answer the consultee's route params cannot give. */
+  /** Owner of the grid — the answer the learner's route params cannot give. */
   expertProfileId: string;
-  /** The booking's consultee, for the page's ownership check. */
+  /** The booking's learner, for the page's ownership check. */
   learnerProfileId?: string;
   consulteeUserId?: string;
   /** Counterpart names for the page header — already on the plan/requestedBy
@@ -45,7 +45,7 @@ export interface RescheduleSubject {
 /** Slots that a reschedule could still act on: ahead of now, not a tombstone, and not already dead. */
 function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
   const { appointment } = detail;
-  // #1554 — programme-wide is the wrapper's own rows: a subscription or class
+  // programme-wide is the wrapper's own rows: a mentorship or class
   // is one Appointment carrying every session.
   const now = Date.now();
   return (
@@ -94,9 +94,9 @@ function soldPlanFields(appointment: TAppointmentDetail["appointment"]) {
 }
 
 /**
- * Consultant, consultee, session length and copy for one booking.
+ * Expert, learner, session length and copy for one booking.
  *
- * Returns null when the booking has no consultant to draw a grid for, which
+ * Returns null when the booking has no expert to draw a grid for, which
  * the caller should treat as a 404 rather than render an empty calendar.
  */
 export function buildRescheduleSubject(
@@ -159,7 +159,7 @@ export function buildRescheduleSubject(
           eventType: "subscription",
           eventId: subscription?.id ?? undefined,
           // The plan's scheduling period and cadence. Omitting these drew an
-          // unclamped grid: the consultee could pick a time outside the
+          // unclamped grid: the learner could pick a time outside the
           // period they bought, and only found out at submit, where the API
           // rejects it. The allocate subject has always passed them.
           allowedStart: subscription?.schedulingPeriodStartsAt
@@ -242,7 +242,7 @@ export function buildRescheduleSubject(
     subject: {
       expertProfileId: resolved.expertProfileId,
       // Real eventType + eventId so fetchEventSlots paints "This booking" /
-      // "Being moved". Availability still comes from the consultant grid; the
+      // "Being moved". Availability still comes from the expert grid; the
       // reschedule submit goes to the appointment reschedule API, not allocate.
       eventType: resolved.eventType ?? "consultation",
       eventId: resolved.eventId,

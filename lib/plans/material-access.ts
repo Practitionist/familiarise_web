@@ -54,7 +54,7 @@ function paidSeatWhere(userId?: string) {
   };
 }
 
-/** A trial is the plan's front door: once its call is confirmed or held, the consultee reads what a subscriber does. */
+/** A trial is the plan's front door: once its call is confirmed or held, the learner reads what a subscriber does. */
 function heldTrialWhere(userId?: string) {
   return {
     ...(userId ? { learnerProfile: { userId } } : {}),

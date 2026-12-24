@@ -272,7 +272,7 @@ function CheckoutHeader({
         </Avatar>
         <div className="min-w-0">
           <div className="font-semibold truncate">
-            {user?.name || "Consultant Name"}
+            {user?.name || "Expert Name"}
           </div>
           <div className="text-sm text-muted-foreground truncate">
             {header.headline}

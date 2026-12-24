@@ -176,7 +176,7 @@ function settlement(earnings: Earn[]) {
   };
 }
 
-/** ₹800 consultant share, ₹300 already clawed back by an earlier reversal. */
+/** ₹800 expert share, ₹300 already clawed back by an earlier reversal. */
 function partlyReversedEarning(): Earn {
   return {
     id: "ce-1",

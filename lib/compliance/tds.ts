@@ -24,9 +24,9 @@
  * ───────────────────────────────────────────────────────────────────────────
  * #778 §E — CONSOLIDATION TARGET (v1; CA-gated)
  *
- * This is the single TDS engine of record. The parallel consultant pipeline
+ * This is the single TDS engine of record. The parallel expert pipeline
  * `lib/payments/tax/tds-service.ts` (194J/₹50K) is slated for deprecation —
- * see its header for the step-by-step plan. When consultant payouts route here:
+ * see its header for the step-by-step plan. When expert payouts route here:
  *   - `ConsultantTaxInfo.taxEntityType` (#778 §D; canonical since the
  *     BLOCKER-0 dedup, #1230) selects the threshold/section for the
  *     residual 194J/194C cases (entity-type-aware withholding). Null until
@@ -37,7 +37,7 @@
  *     bare negative `TDSRecord`.
  *   - Confirm every withholding posts to the TDS_PAYABLE ledger account.
  *
- * Blocked on written CA confirmation of 194-O precedence for consultant
+ * Blocked on written CA confirmation of 194-O precedence for expert
  * payouts. Until then both engines run; default conservative.
  * ───────────────────────────────────────────────────────────────────────────
  */
@@ -256,7 +256,7 @@ function computeTdsPaiseFromBps(
 }
 
 /**
- * Compute TDS for a payout to a consultant. Pure function — no side
+ * Compute TDS for a payout to an expert. Pure function — no side
  * effects, no DB reads. Caller passes whether a PAN is on file
  * (and optionally a DB-resolved `ResolvedTdsRate` from `resolveEffectiveTdsRate`).
  */

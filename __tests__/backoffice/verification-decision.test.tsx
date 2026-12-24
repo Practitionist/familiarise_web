@@ -202,7 +202,7 @@ describe("an application's page", () => {
     );
   });
 
-  it("never says Consultant, and its breadcrumb links back to Verification with the list's filters", () => {
+  it("never says Expert, and its breadcrumb links back to Verification with the list's filters", () => {
     renderApplication({ search: "status=NEEDS_INFO&q=aarav&page=2" });
     const crumbs = within(
       screen.getByRole("navigation", { name: "Breadcrumb" }),

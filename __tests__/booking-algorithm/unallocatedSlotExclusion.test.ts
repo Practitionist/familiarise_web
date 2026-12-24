@@ -29,7 +29,7 @@ import { AppointmentStatus, TrialStatus } from "@prisma/client";
 // ═══════════════════════════════════════════════════════════════════════════════
 
 describe("buildOccupiedAppointmentFilter", () => {
-  // Consultation, subscription, webinar, class, a draft webinar and a draft class through their confirmed sessions, trial.
+  // Consultation, mentorship, webinar, class, a draft webinar and a draft class through their confirmed sessions, trial.
   it("should return 8 filter entries, the extra sessions seventh and the trial last", () => {
     const filters = buildOccupiedAppointmentFilter("cp-001");
     expect(filters).toHaveLength(8);
@@ -75,7 +75,7 @@ describe("buildOccupiedAppointmentFilter", () => {
     });
   });
 
-  it("should include subscription filter with correct statuses", () => {
+  it("should include mentorship filter with correct statuses", () => {
     expect(buildOccupiedAppointmentFilter("cp-001")[1]).toMatchObject({
       mentorship: {
         status: { in: OCCUPIED_REQUEST_STATUSES },

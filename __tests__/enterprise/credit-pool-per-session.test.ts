@@ -3,7 +3,7 @@
  */
 
 /**
- * A CREDIT_POOL subscription meters every allocation batch per session, each
+ * A CREDIT_POOL mentorship meters every allocation batch per session, each
  * over-cap batch carries its own OverageEvent, and a re-bought seat's refund
  * reverses only that sale. Runs the real metering, settlement and reversal
  * code against an in-memory stand-in for the rows they touch.
@@ -115,7 +115,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       s.meter[k] = stepped(s.meter[k], data[k]);
   };
 
-  // The parent payment's one consultant earning, waiting out its hold.
+  // The parent payment's one expert earning, waiting out its hold.
   const holds = createEarningsHoldStore();
   holds.consultant.push({
     id: "ce-1",
@@ -368,7 +368,7 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
   return { s, tx, allocate, holds };
 }
 
-describe("a CREDIT_POOL subscription meters each batch per session", () => {
+describe("a CREDIT_POOL mentorship meters each batch per session", () => {
   it("meters one session on the first allocation and passes a per-session cap", async () => {
     const w = world(
       {

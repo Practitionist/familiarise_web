@@ -18,7 +18,7 @@ describe("PUT /api/user/[id] cannot escalate privilege", () => {
 
   it("never writes role or email", () => {
     // The auth check admits a user editing THEMSELVES, and `role` used to flow
-    // from the body straight into the update — so any consultee could PUT
+    // from the body straight into the update — so any learner could PUT
     // their own id with {"role":"ADMIN"}. An email rewrite skipped
     // verification. Neither is read from the body any more.
     const put = src
@@ -46,7 +46,7 @@ describe("POST /api/user is gone", () => {
   });
 });
 
-describe("consultant statutory PII is never returned by a bare include", () => {
+describe("expert statutory PII is never returned by a bare include", () => {
   // ExpertProfile carries udyamNumber, MSME status and residency. A Prisma
   // `include:` returns all of them; only a
   // `select:` allowlist keeps them out. This is the #946 bug class.
@@ -89,7 +89,7 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     "app/api/plans/subscriptions/[subscriptionPlanId]/route.ts",
   ];
 
-  it.each(PLAN_READS)("%s GET projects the consultant", (rel) => {
+  it.each(PLAN_READS)("%s GET projects the expert", (rel) => {
     const src = read(rel)
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");

@@ -123,7 +123,7 @@ async function authorizeOwner(
   return owner;
 }
 
-/** The hours a consultant read carries, enough to name them with a digest. */
+/** The hours an expert read carries, enough to name them with a digest. */
 interface DigestSource {
   scheduleType: AvailabilityDigestInput["scheduleType"];
   user: { timezone: string | null } | null;
@@ -172,7 +172,7 @@ export async function GET(
     // Check if user is authenticated (for own profile access)
     const session = await getSession();
 
-    // First, get basic consultant info to check access
+    // First, get basic expert info to check access
     const basicConsultant = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
@@ -182,10 +182,7 @@ export async function GET(
     });
 
     if (!basicConsultant) {
-      return NextResponse.json(
-        { error: "Consultant not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
 
     // Determine access level
@@ -195,17 +192,14 @@ export async function GET(
 
     // Block public access to unverified profiles
     if (!isVerified && !isOwnProfile && !isAdmin) {
-      return NextResponse.json(
-        { error: "Consultant not found" },
-        { status: 404 },
-      );
+      return NextResponse.json({ error: "Expert not found" }, { status: 404 });
     }
 
     // Determine which user fields to include based on access level
     const isPrivilegedAccess = isOwnProfile || isAdmin;
 
     // #726 — public viewers must not see ORG_ONLY plans surfaced via the
-    // consultant detail page. Privileged viewers (the consultant
+    // expert detail page. Privileged viewers (the expert
     // themselves + ADMIN) see everything; the public include narrows
     // to PUBLIC + ORG_AND_PUBLIC.
     const planVisibilityFilter:
@@ -213,13 +207,13 @@ export async function GET(
       isPrivilegedAccess
         ? undefined
         : { visibility: { in: ["PUBLIC", "ORG_AND_PUBLIC"] } };
-    // #1527 Q4 — 1:1 and subscription plans also hide drafts (and archived
+    // 1:1 and mentorship plans also hide drafts (and archived
     // rows) from the public include.
     const oneOnOnePlanFilter = isPrivilegedAccess
       ? undefined
       : oneOnOnePlanDiscoverableWhere();
 
-    // Fetch consultant with appropriate user data
+    // Fetch expert with appropriate user data
     const consultant = await prisma.expertProfile.findUnique({
       relationLoadStrategy: "join",
       where: { id },
@@ -420,7 +414,7 @@ export async function PUT(
       });
       if (!existingConsultant) {
         return NextResponse.json(
-          { error: "Consultant not found" },
+          { error: "Expert not found" },
           { status: 404 },
         );
       }
@@ -487,7 +481,7 @@ export async function PUT(
           throw error;
         }
         // dayOfWeekforStartTimeInUTC is the wire name the settings form still
-        // sends; what it carries is the consultant's LOCAL day.
+        // sends; what it carries is the expert's LOCAL day.
         const zoneRefusal = weeklyZoneRefusal(rowTimezone);
         if (zoneRefusal) {
           return NextResponse.json(
@@ -763,7 +757,7 @@ export async function DELETE(
 
     const { id } = await params;
 
-    // Verify the caller owns this consultant profile
+    // Verify the caller owns this expert profile
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const ownerCheck = await prisma.expertProfile.findUnique({
       where: { id },
@@ -794,7 +788,7 @@ export async function DELETE(
       return NextResponse.json(
         {
           error:
-            "Cannot delete consultant profile while active or upcoming appointments exist.",
+            "Cannot delete expert profile while active or upcoming appointments exist.",
           code: "ACTIVE_APPOINTMENTS_BLOCK_DELETE",
           details: active.details,
         },
@@ -827,7 +821,7 @@ export async function DELETE(
       // bookable; plans stay (historical bookings reference them) but the
       // browse/checkout surfaces filter deletedAt profiles out.
       // #1580 — the collaborations go with the profile: a deactivated
-      // consultant must not keep a share on every future settlement.
+      // expert must not keep a share on every future settlement.
       const collaborationsRemoved = await prisma.$transaction(async (tx) => {
         await tx.availabilityWindowWeekly.deleteMany({
           where: { expertProfileId: id },
@@ -850,7 +844,7 @@ export async function DELETE(
       // The profile has just left the public surfaces, its quoted reviews included.
       purgeReviewSurfaces(id);
       return NextResponse.json({
-        message: "Consultant deactivated (financial history retained)",
+        message: "Expert deactivated (financial history retained)",
         softDeleted: true,
       });
     }
@@ -913,7 +907,7 @@ export async function DELETE(
     }
     await afterCollaborationEnded(hardRemoved, "consultant.delete");
     purgeReviewSurfaces(id);
-    return NextResponse.json({ message: "Consultant deleted successfully" });
+    return NextResponse.json({ message: "Expert deleted successfully" });
   } catch (error) {
     if (isMembershipRestrictError(error)) return profileInMembershipResponse();
     return apiError({ tag: "[Consultant.DELETE]", error, subsystem: "auth" });

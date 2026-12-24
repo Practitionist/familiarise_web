@@ -23,7 +23,7 @@ const SavedPlanSchema = z.object({
 
 export class ConsultationService {
   /**
-   * Check if a consultation plan title already exists for a consultant
+   * Check if a consultation plan title already exists for an expert
    */
   static async checkDuplicateTitle(
     title: string,
@@ -59,7 +59,7 @@ export class ConsultationService {
   }
 
   /**
-   * Fetch consultation plans for a consultant
+   * Fetch consultation plans for an expert
    * API returns topics as string[] - no transformation needed
    */
   static async fetchConsultationPlans(

@@ -3,11 +3,11 @@
  */
 
 /**
- * `lapseApprovedRequest` serves BOTH the lapsed window and the consultant's
+ * `lapseApprovedRequest` serves BOTH the lapsed window and the expert's
  * Withdraw through one body, so the terminal word has to be threaded through
  * rather than hardcoded.
  *
- * A window that ran out is EXPIRED. A consultant deliberately taking back a live,
+ * A window that ran out is EXPIRED. An expert deliberately taking back a live,
  * still-payable approval is a party with standing ending a booking — CANCELLED.
  * Reporting the second as EXPIRED put the badge "Expired" on the buyer's request
  * while the notice it had just sent said "The expert withdrew the approval", which

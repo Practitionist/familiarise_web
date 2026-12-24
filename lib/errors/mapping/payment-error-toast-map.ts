@@ -116,8 +116,7 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
   },
   [ErrorTypes.CONSENT_WITHDRAWN]: {
     title: "This expert has paused bookings",
-    description:
-      "This consultant has paused bookings; your card was not charged.",
+    description: "This expert has paused bookings; your card was not charged.",
   },
   // #1407 — the fix is an admin action on the organisation, not a retry, so the
   // copy names it rather than inviting the buyer to try again.

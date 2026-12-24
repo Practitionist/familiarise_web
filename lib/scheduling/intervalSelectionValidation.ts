@@ -607,7 +607,7 @@ export function validateSubscriptionSlots(
 
   if (maxTotalCalls && totalConfirmedCalls > maxTotalCalls) {
     totalCallsValid = false;
-    totalCallsError = `Maximum ${maxTotalCalls} sessions allowed for this subscription. Currently have ${totalConfirmedCalls} confirmed.`;
+    totalCallsError = `Maximum ${maxTotalCalls} sessions allowed for this mentorship. Currently have ${totalConfirmedCalls} confirmed.`;
   }
 
   return {
@@ -622,7 +622,7 @@ export function validateSubscriptionSlots(
 }
 
 /**
- * Basic count bounds: max hard error, min soft warning. Subscriptions count
+ * Basic count bounds: max hard error, min soft warning. Mentorships count
  * complete calls; other types count raw slots.
  */
 function validateSelectionCounts(
@@ -641,14 +641,14 @@ function validateSelectionCounts(
     if (completeCalls > limits.totalSessions) {
       result.isValid = false;
       result.errors.push(
-        `Maximum ${limits.totalSessions} calls allowed for this subscription (${completeCalls} complete calls selected)`,
+        `Maximum ${limits.totalSessions} calls allowed for this mentorship (${completeCalls} complete calls selected)`,
       );
     }
 
     const requiredCalls = Math.ceil(limits.minSlots / limits.slotsPerSession);
     if (completeCalls < requiredCalls) {
       result.warnings.push(
-        `Need ${requiredCalls - completeCalls} more calls for this subscription (${completeCalls}/${requiredCalls} complete calls selected)`,
+        `Need ${requiredCalls - completeCalls} more calls for this mentorship (${completeCalls}/${requiredCalls} complete calls selected)`,
       );
     }
     return;
@@ -798,7 +798,7 @@ function validateConsultationSelection(
   }
 }
 
-/** Soft weekly-spread warning for a subscription; a class may meet more often than its plan. */
+/** Soft weekly-spread warning for a mentorship; a class may meet more often than its plan. */
 function warnOnWeeklyDistribution(
   slots: CalendarInterval[],
   eventType: ClientEventType,

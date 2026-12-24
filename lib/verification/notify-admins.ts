@@ -1,5 +1,5 @@
 /**
- * Stage the "new consultant application" bells for every ADMIN/STAFF user
+ * Stage the "new expert application" bells for every ADMIN/STAFF user
  * (outbox rows only) and hand back what `after()` should attempt. Shared by
  * the settings submit, the resubmit and the onboarding completion so the
  * three fire the same notice to the same roster.

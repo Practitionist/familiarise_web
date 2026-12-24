@@ -113,7 +113,7 @@ export function ExpertPricing({
           title: plan.title,
           description: plan.subtitle
             ? `${length} · ${plan.subtitle}`
-            : `${length} subscription`,
+            : `${length} mentorship`,
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,

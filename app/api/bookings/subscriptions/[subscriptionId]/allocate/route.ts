@@ -1,5 +1,5 @@
 /**
- * Subscription Slot Allocation API Route — resolves the segment param and delegates
+ * Mentorship Slot Allocation API Route — resolves the segment param and delegates
  * to the shared handler in lib/scheduling/allocate-route.ts.
  */
 

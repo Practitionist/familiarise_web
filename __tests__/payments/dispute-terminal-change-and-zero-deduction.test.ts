@@ -484,7 +484,7 @@ function earning(
   };
 }
 
-/** A ₹6,000 subscription payment with four PENDING shares. */
+/** A ₹6,000 mentorship payment with four PENDING shares. */
 function seedSubscription(): void {
   seedPayment("pay_sub", 600_000);
   for (let i = 1; i <= 4; i++) {

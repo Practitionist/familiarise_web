@@ -2,7 +2,7 @@
  * The allocator takes the slot atoms of every time it places, after its search
  * and never waiting: a held time is excluded and searched around (at most
  * twice, inside one shared search budget), then the answer is a retryable
- * ALLOCATION_RACE. The consultee lock is held only from the batch to the
+ * ALLOCATION_RACE. The learner lock is held only from the batch to the
  * write, never across a search, and the batch is released after the write.
  */
 import {
@@ -166,7 +166,7 @@ beforeEach(() => {
     .mockResolvedValue([T2, halfHour(T2)]);
 });
 
-it("takes the atoms of the chosen times after the search and the consultee lock", async () => {
+it("takes the atoms of the chosen times after the search and the learner lock", async () => {
   tryLock.mockResolvedValueOnce({ ok: true, grant: [{ key: "k" }] });
 
   const result = await autoAllocate("consultation", "cons-1");
@@ -217,7 +217,7 @@ it("answers a retryable ALLOCATION_RACE after two re-searches, never a partial",
   expect(unlockSlotInterval).not.toHaveBeenCalled();
 });
 
-it("gives the consultee lock back before it re-searches", async () => {
+it("gives the learner lock back before it re-searches", async () => {
   tryLock
     .mockResolvedValueOnce(heldAt(T1))
     .mockResolvedValueOnce({ ok: true, grant: [{ key: "k2" }] });

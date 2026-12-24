@@ -17,7 +17,7 @@
  *   files, verification documents, departing plans' materials) → deleted;
  *   see ./profile-files.ts
  *   LearnerProfile.goals → NULL
- *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
+ *   Trial.notes and Consultation.requestNotes the learner wrote → NULL
  *
  *   BetterAuth Session + Account rows → hard-deleted (forces sign-out
  *   across every device immediately; SSO accounts are dropped too).
@@ -1598,7 +1598,7 @@ export async function scrubUser(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
     );
 
-    // An erased consultant leaves every team, as a banned one does. Their
+    // An erased expert leaves every team, as a banned one does. Their
     // access is recorded in the outbox when the scrub has one; otherwise each
     // ending writes the collaborator intent.
     const endedCollaborations = await endCollaborationsForUser(tx, userId, {

@@ -41,7 +41,7 @@ interface ProfileFormData {
 
 /**
  * Settings › Learning profile (#1527 §14): the learner fields that used to be
- * the whole consultee Settings page. Account and Notifications are their own
+ * the whole learner Settings page. Account and Notifications are their own
  * sections now, so this form no longer claims to manage the account.
  */
 export default function LearningProfileForm({
@@ -175,7 +175,7 @@ export default function LearningProfileForm({
       if (!profileResponse.ok) throw new Error("Failed to update profile");
 
       // Save education and work experience via the user's onboarding endpoint
-      // Get userId from consultee data
+      // Get userId from learner data
       const userId = consulteeData?.user?.id;
       if (userId) {
         const bgResponse = await fetchWithReauth(`/api/user/${userId}`, {

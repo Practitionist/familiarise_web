@@ -4,7 +4,7 @@
 
 /**
  * A publicly CDN-cached list must name every query key it reads in
- * `Netlify-Vary`, or Netlify serves one consultant's reviews for another.
+ * `Netlify-Vary`, or Netlify serves one expert's reviews for another.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";

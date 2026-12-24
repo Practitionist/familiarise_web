@@ -1,18 +1,18 @@
 /**
  * Earnings Service
- * Manages consultant and organization earnings from payments.
+ * Manages expert and organization earnings from payments.
  *
  * For HOST / HYBRID orgs, implements a 3-way revenue split:
  *   Payment (100%) = Platform fee (configurable, default 10%)
  *                   + Org retain (configurable, default 5%)
- *                   + Consultant payout (configurable, default 85%)
+ *                   + Expert payout (configurable, default 85%)
  *
  * The split is controlled by the org's active `RateCard` row and can be
  * overridden per-membership via `OrgMembership.rateCardOverrideId`.
  *
- * When `OrgMembership.payoutRecipient = ORGANIZATION`, the consultant's share
- * is redirected to the org (internal / salaried consultant case) and the
- * consultant's personal payout for that booking is zero.
+ * When `OrgMembership.payoutRecipient = ORGANIZATION`, the expert's share
+ * is redirected to the org (internal / salaried expert case) and the
+ * expert's personal payout for that booking is zero.
  */
 
 import { reportSentryError } from "@/lib/observability/report";
@@ -71,7 +71,7 @@ export interface EarningsSummary {
   pendingTrustEarnings: number;
 }
 
-/** Resolved 3-way split for a canHost=true org consultant */
+/** Resolved 3-way split for a canHost=true org expert */
 interface OrgEarningsSplit {
   organizationId: string;
   rateCardIdApplied: string | null;
@@ -80,7 +80,7 @@ interface OrgEarningsSplit {
   expertBps: number;
   platformFeePaise: number; // in paise
   orgShare: number; // in paise (org retains this)
-  expertSharePaise: number; // in paise (goes to consultant, or 0 if internal)
+  expertSharePaise: number; // in paise (goes to expert, or 0 if internal)
   payoutRecipient: "SELF" | "ORGANIZATION";
 }
 
@@ -189,9 +189,9 @@ import {
 } from "@/lib/booking/entitlement";
 
 /**
- * #1766 — the cycle shape a subscription's earnings are split into: one
+ * the cycle shape a mentorship's earnings are split into: one
  * PENDING tranche per cycle, stamped by the completion path when the cycle's
- * last session completes. Null for anything that is not a subscription with
+ * last session completes. Null for anything that is not a mentorship with
  * a plan, so the caller falls back to the single whole-purchase row.
  */
 async function resolveSubscriptionTranches(
@@ -289,13 +289,13 @@ async function resolveSettlementContractId(
 }
 
 /**
- * Determine if a consultant's payment should use a 3-way org split.
+ * Determine if an expert's payment should use a 3-way org split.
  *
- * Returns an OrgEarningsSplit if the consultant is an active EXPERT
- * membership at a canHost org. Returns null for independent consultants
+ * Returns an OrgEarningsSplit if the expert is an active EXPERT
+ * membership at a canHost org. Returns null for independent experts
  * or when the HOST-orgs feature flag is off.
  *
- * For multi-org consultants the OWNING org wins when the plan has one — an
+ * For multi-org experts the OWNING org wins when the plan has one — an
  * org that publishes a plan through its catalog is the seller, so it must be
  * the org that gets paid for it. Without that, an expert who is EXPERT at two
  * host orgs sends Org B's catalog revenue to Org A purely because they joined
@@ -313,7 +313,7 @@ async function resolveOrgSplit(
   /** Point in time at which the rate card is resolved. Default = now(),
    *  but callers processing a historical payment MUST pass
    *  `payment.createdAt` — otherwise a retroactive rate bump on the org
-   *  would silently rewrite what the consultant was owed for bookings
+   *  would silently rewrite what the expert was owed for bookings
    *  made before the bump. */
   at: Date = new Date(),
   /** The booked plan, when it is one of the two org-ownable kinds. Read
@@ -331,7 +331,7 @@ async function resolveOrgSplit(
 ): Promise<OrgEarningsSplit | null> {
   if (!ENABLE_HOST_ORGS) return null;
 
-  // Only Webinar and Class can be org-owned — Consultation and Subscription
+  // Only Webinar and Class can be org-owned — Consultation and Mentorship
   // require a consultantProfileId, so an org can never solely own one.
   const ownerOrgId = await resolveScopeOrganizationId(tx, plan);
 
@@ -355,7 +355,7 @@ async function resolveOrgSplit(
           include: { organization: { select: { id: true } } },
         })
       : null) ??
-    // Fallback: oldest membership wins, so multi-org consultants selling their
+    // Fallback: oldest membership wins, so multi-org experts selling their
     // OWN plans route deterministically to the same org.
     (await tx.orgMembership.findFirst({
       where: {
@@ -419,7 +419,7 @@ async function resolveOrgSplit(
   };
 
   if (payoutRecipient === "ORGANIZATION") {
-    // Internal/salaried consultant: org absorbs the consultant slice, so the
+    // Internal/salaried expert: org absorbs the expert slice, so the
     // persisted bps say so too (#1584 P1-EC01 — the snapshot was self-inconsistent).
     return {
       ...base,
@@ -725,8 +725,8 @@ export async function resolvePaymentForEarnings(
 }
 
 /**
- * #1758 — Pre-transaction planner that reads rate card, consultant profile,
- * collaborator splits, trust-park status, subscription tranches, and payment
+ * Pre-transaction planner that reads rate card, expert profile,
+ * collaborator splits, trust-park status, mentorship tranches, and payment
  * legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
  * write ConsultantEarnings + OrganizationEarnings + the `booking:<paymentId>`
  * journal atomically alongside appointment confirmation without ballooning
@@ -1515,7 +1515,7 @@ async function createPrimaryAndCollabOrgEarnings(
         },
       });
       console.log(
-        `Org earnings created for ${p.orgSplit.organizationId} (${p.role}): org=${p.orgSplit.orgShare / 100} consultant=${p.orgSplit.expertSharePaise / 100} from payment ${paymentId}`,
+        `Org earnings created for ${p.orgSplit.organizationId} (${p.role}): org=${p.orgSplit.orgShare / 100} expert=${p.orgSplit.expertSharePaise / 100} from payment ${paymentId}`,
       );
     }
     return;
@@ -1542,7 +1542,7 @@ async function createPrimaryAndCollabOrgEarnings(
       },
     });
     console.log(
-      `Org earnings created for ${orgSplit.organizationId}: org=${orgSplit.orgShare / 100} consultant=${orgSplit.expertSharePaise / 100} (recipient=${orgSplit.payoutRecipient}) from payment ${paymentId}`,
+      `Org earnings created for ${orgSplit.organizationId}: org=${orgSplit.orgShare / 100} expert=${orgSplit.expertSharePaise / 100} (recipient=${orgSplit.payoutRecipient}) from payment ${paymentId}`,
     );
   } else if (orgSplit?.orgShare === 0) {
     console.log(
@@ -2092,7 +2092,7 @@ async function executeEarningsCreationInTx(
     preplanned && sameSplits(preplanned.splits, splits) ? preplanned : null;
   if (missingOwnerOrg) {
     console.warn(
-      `No consultant profile or owner organization found for payment ${payment.id}. Skipping earnings creation.`,
+      `No expert profile or owner organization found for payment ${payment.id}. Skipping earnings creation.`,
     );
     return null;
   }
@@ -2212,14 +2212,14 @@ export async function createEarningsFromPayment(
     appointmentType,
     payment.appointment,
   );
-  // An organisation's own digital product has no consultant and no plan; it settles to the organisation alone.
+  // An organisation's own digital product has no expert and no plan; it settles to the organisation alone.
   const orgOwnedProduct =
     appointmentType === "DIGITAL_PRODUCT" &&
     !consultantProfileId &&
     Boolean(payment.appointment?.organizationId);
   if (!consultantProfileId && !planType && !orgOwnedProduct) {
     console.warn(
-      `No consultant profile found for payment ${payment.id}. Skipping earnings creation.`,
+      `No expert profile found for payment ${payment.id}. Skipping earnings creation.`,
     );
     return null;
   }
@@ -2294,7 +2294,7 @@ export async function createEarningsFromPayment(
 // Serializable) and the dead copy is deleted rather than kept as a trap.
 
 /**
- * Get consultant earnings summary.
+ * Get expert earnings summary.
  *
  * `organizationId` is an OPTIONAL view-scope filter (#org-appts #1024):
  * omitted (`undefined`) = no filter, identical to pre-#1024 behavior, for
@@ -2386,7 +2386,7 @@ export async function getConsultantEarningsSummary(
 }
 
 /**
- * Get consultant earnings with pagination and filters.
+ * Get expert earnings with pagination and filters.
  *
  * `organizationId` is an OPTIONAL view-scope filter (#org-appts #1024):
  * omitted (`undefined`) = no filter, identical to pre-#1024 behavior, for

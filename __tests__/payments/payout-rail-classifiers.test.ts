@@ -5,7 +5,7 @@
 /**
  * Both payout rails classify each gateway answer alike. One status read is
  * classified once, by `classifyPayoutStatusRead`; the real stuck-payout job
- * then hands the consultant payout and the organisation payout the same
+ * then hands the expert payout and the organisation payout the same
  * class. A create error is classified once, by `classifyGatewaySubmissionError`,
  * and each rail's send path goes through it and through `decidePayoutSend`.
  */
@@ -44,7 +44,7 @@ vi.mock("../../lib/payments/payouts", () => ({
   handlePayoutWebhook: (...a: unknown[]) => handlePayoutWebhook(...a),
   applyOrgGatewayStatus: (...a: unknown[]) => applyOrgGatewayStatus(...a),
 }));
-// The consultant park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
+// The expert park writes through a transaction these doubles do not model; the retry-ceiling suite covers it.
 vi.mock("../../lib/payments/payouts/payout-service", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/payout-service")
@@ -152,7 +152,7 @@ beforeEach(() => {
 });
 
 it.each(ANSWERS)(
-  "%s: the consultant and the organisation payout get the same class",
+  "%s: the expert and the organisation payout get the same class",
   async (_label, response, kind) => {
     (global as unknown as { fetch: Mock }).fetch = vi
       .fn()
@@ -160,7 +160,7 @@ it.each(ANSWERS)(
 
     await handleStuckPayouts();
 
-    // A hold moves neither payout; an in-flight read leaves the consultant row as it is.
+    // A hold moves neither payout; an in-flight read leaves the expert row as it is.
     const orgCall = ["op_1", expect.objectContaining({ kind })];
     expect(applyOrgGatewayStatus.mock.calls).toEqual(
       kind === "HOLD" ? [] : [orgCall],

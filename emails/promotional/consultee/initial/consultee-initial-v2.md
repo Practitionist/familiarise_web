@@ -1,4 +1,4 @@
-# Consultee Initial Outreach - Version 2
+# Learner Initial Outreach - Version 2
 
 ## Educational Angle | Focus: Learning Journey
 

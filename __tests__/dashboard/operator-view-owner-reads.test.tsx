@@ -125,7 +125,7 @@ const lowSessionSubscription = {
   renewal: null,
   mentorshipPlan: {
     id: "plan_1",
-    title: "Basic Subscription",
+    title: "Basic Mentorship",
     totalSessions: 1,
     expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
@@ -137,7 +137,7 @@ describe("learner Home renewal card", () => {
     [true, 1],
     [false, 0],
   ])(
-    "offers Renew subscription only when the viewer owns the profile (owner: %s)",
+    "offers Renew mentorship only when the viewer owns the profile (owner: %s)",
     (viewerOwnsProfile, shown) => {
       render(
         <QueryClientProvider client={new QueryClient()}>
@@ -153,7 +153,7 @@ describe("learner Home renewal card", () => {
           />
         </QueryClientProvider>,
       );
-      expect(screen.queryAllByText("Renew subscription")).toHaveLength(shown);
+      expect(screen.queryAllByText("Renew mentorship")).toHaveLength(shown);
     },
   );
 });

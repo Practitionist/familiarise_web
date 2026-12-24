@@ -1,5 +1,5 @@
 /**
- * D8/D9 — the consultee returns one live subscription session to the plan.
+ * D8/D9 — the learner returns one live mentorship session to the plan.
  *
  * The session is released through the CAS helper to CANCELLED without a
  * tombstone (it stays countable, frees the expert's time and its ordinal), the

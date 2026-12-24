@@ -12,17 +12,15 @@ import {
 } from "./plan-content";
 
 export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
-  console.log(
-    `Creating subscription plans for ${consultants.length} consultants...`,
-  );
+  console.log(`Creating mentorship plans for ${consultants.length} experts...`);
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
     if (!consultant.expertProfile) {
-      console.warn(`Skipping consultant ${consultant.id} - no profile found`);
+      console.warn(`Skipping expert ${consultant.id} - no profile found`);
       continue;
     }
     // Trials are paid by default (₹100–₹200); the first couple of
-    // consultants keep a free basic trial to exercise the ₹0 path.
+    // experts keep a free basic trial to exercise the ₹0 path.
     const basicTrialPriceInPaise =
       i < 2 ? 0 : faker.number.int({ min: 100, max: 150 }) * 100;
     const extendedTrialPriceInPaise =
@@ -32,7 +30,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
         data: [
           {
             expertProfileId: consultant.expertProfile.id,
-            title: "Basic Subscription",
+            title: "Basic Mentorship",
             description:
               "Perfect for beginners. Get 1 call per week for 1 month to establish foundational knowledge and skills.",
             durationInMonths: 1,
@@ -65,7 +63,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
           },
           {
             expertProfileId: consultant.expertProfile.id,
-            title: "Extended Subscription",
+            title: "Extended Mentorship",
             description:
               "Comprehensive learning program with 2 calls per week for 6 months. Ideal for intermediate learners seeking deeper expertise.",
             durationInMonths: 6,
@@ -100,7 +98,7 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
           },
           {
             expertProfileId: consultant.expertProfile.id,
-            title: "Comprehensive Subscription",
+            title: "Comprehensive Mentorship",
             description:
               "Intensive program with 3 calls per week for 12 months. Designed for advanced learners and professionals seeking mastery.",
             durationInMonths: 12,
@@ -173,12 +171,12 @@ export async function createSubscriptionPlans(consultants: UserWithProfiles[]) {
       }
     } catch (error) {
       console.error(
-        `Failed to create subscription plans for consultant ${consultant.id}:`,
+        `Failed to create mentorship plans for expert ${consultant.id}:`,
         error,
       );
     }
     if ((i + 1) % 10 === 0 || i === consultants.length - 1) {
-      console.log(`Created subscription plans for ${i + 1} consultants`);
+      console.log(`Created mentorship plans for ${i + 1} experts`);
     }
   }
 }

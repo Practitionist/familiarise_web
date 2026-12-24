@@ -71,7 +71,7 @@ export async function deleteExistingAppointments(
     const deletedAppointmentIds: string[] = [];
     // The learners seated on the appointments being emptied. A group event's
     // enrolment lives only on AppointmentParticipant and createAppointments
-    // seats just the consultant, so reconnectEnrolledUsers re-seats these.
+    // seats just the expert, so reconnectEnrolledUsers re-seats these.
     const enrolledUserIdSet = new Set<string>();
     const freed: { ordinal: number; startsAt: Date; endsAt: Date }[] = [];
     for (const appointment of appointments) {

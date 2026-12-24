@@ -1,7 +1,7 @@
 /**
  * POST /api/consultant/payout-accounts/freeze — sent by the confirm page the
  * payout-account change email links to. Freezes every payout account of the
- * signed-in consultant; mint refuses a frozen default and only an admin lifts it.
+ * signed-in expert; mint refuses a frozen default and only an admin lifts it.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
   });
   if (!profile) {
     return NextResponse.json(
-      { error: "Consultant profile not found" },
+      { error: "Expert profile not found" },
       { status: 404 },
     );
   }
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
   await recordSystemEventSafe({
     category: "PAYOUT",
     severity: "WARN",
-    message: `PAYOUT_ACCOUNT_FROZEN_BY_PAYEE: consultant ${profile.id} froze payouts from the bank-change email`,
+    message: `PAYOUT_ACCOUNT_FROZEN_BY_PAYEE: expert ${profile.id} froze payouts from the bank-change email`,
     context: { consultantProfileId: profile.id, accounts: frozen.count },
   });
 

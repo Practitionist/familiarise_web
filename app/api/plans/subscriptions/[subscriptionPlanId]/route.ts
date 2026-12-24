@@ -98,7 +98,7 @@ export async function GET(
     // A draft or archived plan is readable by its author only.
     if (!(await canViewPlanById(subscriptionPlan))) {
       return NextResponse.json(
-        { error: "Subscription plan not found" },
+        { error: "Mentorship plan not found" },
         { status: 404 },
       );
     }
@@ -125,7 +125,7 @@ export async function GET(
     if (error instanceof SessionLookupFailedError) {
       return sessionLookupFailedResponse();
     }
-    return planRouteFailure(error, "subscription plan", "fetching");
+    return planRouteFailure(error, "mentorship plan", "fetching");
   }
 }
 
@@ -134,7 +134,7 @@ const openEdit = (
   verb: "update" | "delete",
 ) =>
   openPlanEdit({
-    noun: "subscription plan",
+    noun: "mentorship plan",
     verb,
     planId: params.then((p) => p.subscriptionPlanId),
     load: (id) =>
@@ -175,7 +175,7 @@ export async function PUT(
 
     const validatedData = validationResult.data;
 
-    // Terms edits re-derive the plan's totals; sold subscriptions keep theirs.
+    // Terms edits re-derive the plan's totals; sold mentorships keep theirs.
     const termsChange =
       validatedData.sessionsPerWeek !== undefined ||
       validatedData.durationInMonths !== undefined ||
@@ -292,7 +292,7 @@ export async function PUT(
       };
     }
 
-    // Handle subscription contents (roadmap) if provided
+    // Handle mentorship contents (roadmap) if provided
     const subscriptionContents = body.mentorshipContents as
       | Array<{
           id?: string;
@@ -312,7 +312,7 @@ export async function PUT(
       validatedData.trialPricePaise !== undefined &&
       validatedData.trialPricePaise !== existingPlan.trialPricePaise;
 
-    // Use transaction to ensure atomicity when updating subscription contents
+    // Use transaction to ensure atomicity when updating mentorship contents
     // This prevents data loss if the update fails after deleting old contents
     const subscriptionPlan = await prisma.$transaction(async (tx) => {
       // Save only against the price and terms this edit was validated on.
@@ -413,7 +413,7 @@ export async function PUT(
     });
 
     await purgePlanSurfaces(existingPlan);
-    // Sold subscriptions keep their frozen terms; say how many the edit spared.
+    // Sold mentorships keep their frozen terms; say how many the edit spared.
     const activeClients = await activeClientCount(prisma, subscriptionPlanId);
     return NextResponse.json(
       {
@@ -433,13 +433,13 @@ export async function PUT(
         { status: 409 },
       );
     }
-    return planRouteFailure(error, "subscription plan", "updating");
+    return planRouteFailure(error, "mentorship plan", "updating");
   }
 }
 
 /**
- * Sole-owner archive/restore (#1494) — a consultant stops selling a
- * subscription offering without the org-catalog bulk-archive path.
+ * Sole-owner archive/restore — an expert stops selling a
+ * mentorship offering without the org-catalog bulk-archive path.
  */
 export async function PATCH(
   request: NextRequest,
@@ -466,7 +466,7 @@ export async function PATCH(
       include: { expertProfile: PROFILE_OWNER_SELECT },
     });
     const owned = planOwnedByUser(found, {
-      noun: "subscription plan",
+      noun: "mentorship plan",
       verb: "update",
       userId: session.user.id,
       ownerUserId: (plan) => plan.expertProfile.userId,
@@ -499,7 +499,7 @@ export async function PATCH(
       { status: 200 },
     );
   } catch (error) {
-    return planRouteFailure(error, "subscription plan", "archiving");
+    return planRouteFailure(error, "mentorship plan", "archiving");
   }
 }
 
@@ -540,7 +540,7 @@ export async function DELETE(
     );
     if (!subscriptionPlan) {
       return NextResponse.json(
-        { error: "Subscription plan not found" },
+        { error: "Mentorship plan not found" },
         { status: 404 },
       );
     }
@@ -555,6 +555,6 @@ export async function DELETE(
     if (refusal) {
       return NextResponse.json(refusal.body, { status: refusal.status });
     }
-    return planRouteFailure(error, "subscription plan", "deleting");
+    return planRouteFailure(error, "mentorship plan", "deleting");
   }
 }

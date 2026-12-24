@@ -730,7 +730,7 @@ export function stageRequestExpiringEmail(args: RequestExpiringEmailArgs) {
 export interface UnplacedWeekNudgeEmailArgs {
   expertProfileId: string;
   consultantUserId: string;
-  /** The consultant's local day: one reminder per consultant per day. */
+  /** The expert's local day: one reminder per expert per day. */
   localDay: string;
   weeks: {
     consulteeName: string;
@@ -1200,7 +1200,7 @@ export const prepareAppointmentCompletedEmails =
     buildAppointmentCompletedEmail,
   );
 
-// ── Trial & Subscription lifecycle ──────────────────────────────────────────
+// ── Trial & Mentorship lifecycle ──────────────────────────────────────────
 
 export interface TrialLifecycleEmailArgs {
   trialId: string;

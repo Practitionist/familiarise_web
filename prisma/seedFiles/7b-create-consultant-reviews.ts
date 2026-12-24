@@ -12,7 +12,7 @@ import { UserWithProfiles } from "./1a-create-users";
 import { buildSeedPaymentLegs } from "./8b-create-payments";
 
 /**
- * One public review per (consultant, consultee) pair for 1:1 work and per
+ * One public review per (expert, learner) pair for 1:1 work and per
  * attendee per run for group work, plus one private CSAT row per held call.
  * Most group reviewers get their own paid seat, so some plan scores publish.
  * Ends by running the production recompute. Owns its tables: re-running replaces them.
@@ -58,7 +58,7 @@ type HeldSlot = {
   seatPricePaise: number | null;
 };
 
-// Every past, uncancelled slot with the consultee who held it — the same shape
+// Every past, uncancelled slot with the learner who held it — the same shape
 // `heldSlot` in lib/reviews.ts admits, minus the attendance arm that #1543 says
 // never fires.
 async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
@@ -128,7 +128,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           endsAt: true,
         },
       },
-      // #1554 — the roster is AppointmentParticipant; the consultant's own row
+      // the roster is AppointmentParticipant; the expert's own row
       // is filtered out below.
       participants: {
         where: { status: { in: ["HELD", "CONFIRMED", "ATTENDED"] } },
@@ -149,7 +149,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
       a.class?.classPlan?.expertProfileId ??
       null;
     if (!consultantProfileId) continue;
-    // The roster holds the consultant too; `appointmentRaterRole` ranks them
+    // The roster holds the expert too; `appointmentRaterRole` ranks them
     // PROVIDER, never LEARNER.
     const consultantUserId =
       a.consultation?.consultationPlan?.expertProfile?.userId ??
@@ -325,7 +325,7 @@ async function createAppointmentFeedback(held: HeldSlot[]): Promise<number> {
 }
 
 export async function createConsultantReviews(consultants: UserWithProfiles[]) {
-  console.log(`Creating consultant reviews and per-call feedback...`);
+  console.log(`Creating expert reviews and per-call feedback...`);
   const now = new Date();
 
   // #1551 — revisions are immutable while their review exists (the
@@ -354,7 +354,7 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   const reviews = await createReviews(held);
   const feedback = await createAppointmentFeedback(held);
   console.log(
-    `Created ${reviews} consultant reviews and ${feedback} feedback rows from ${held.length} held slots across ${consultants.length} consultants`,
+    `Created ${reviews} expert reviews and ${feedback} feedback rows from ${held.length} held slots across ${consultants.length} experts`,
   );
 
   const result = await recomputeAllConsultantRatings({ now });

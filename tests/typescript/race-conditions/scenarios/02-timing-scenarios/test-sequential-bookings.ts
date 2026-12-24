@@ -56,7 +56,7 @@ async function runTest() {
     Category: config.category,
     "Sequential Users": config.concurrentUsers,
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts (sequential execution)`,
   });
 

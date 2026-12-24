@@ -3,14 +3,14 @@
  */
 
 /**
- * The automatic consultant clawback for a lost dispute on a PAID earning
+ * The automatic expert clawback for a lost dispute on a PAID earning
  * (`CONSULTANT_CLAWBACK` in `lib/payments/operations/reversal-engine.ts`).
  *
  * Pins the four properties the gap report calls out:
  *
  *   1. it posts exactly ONE balanced journal, and the journal is a receivable
  *      (`Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`) rather than the org
- *      rail's `Dr CASH / Cr ORG_PAYABLE` — the consultant rail has no
+ *      rail's `Dr CASH / Cr ORG_PAYABLE` — the expert rail has no
  *      reverse-transfer, so a CASH debit would assert money the platform does
  *      not hold;
  *   2. it is idempotent — a second delivery of the same (refund, payout) posts
@@ -107,7 +107,7 @@ function makeTx(overrides: { alreadyPosted?: boolean; payout?: unknown } = {}) {
             ? overrides.payout
             : { id: "cpay-1", clawbackInitiatedAt: null },
         ),
-      // W1a — the counter that keeps `ConsultantPayout` in step with its
+      // The counter that keeps `ConsultantPayout` in step with its
       // journal, mirroring `reversePayoutClawback` for the org pair. Without
       // it the outstanding recovery is only a ledger balance, with no counter
       // for the reconciler to compare the journal against.
@@ -180,7 +180,7 @@ describe("applyReversal — CONSULTANT_CLAWBACK: the posting itself", () => {
     });
 
     // Scoping: the account resolves to a deterministic id unique per
-    // consultant, and NOT to the org-scoped id `getOrgReceivables` reads — so
+    // expert, and NOT to the org-scoped id `getOrgReceivables` reads — so
     // the receivable never leaks into an org's receivables page.
     expect(ledgerAccountId(debit.account)).toBe(
       "EXPERT_RECEIVABLE|_|cp_xyz|INR",

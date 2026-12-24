@@ -3,7 +3,7 @@
  */
 
 /**
- * The consultee's "your cycle is done" bell and required email are staged in
+ * The learner's "your cycle is done" bell and required email are staged in
  * the settling transaction when the last live occurrence is decided with
  * entitlement left; the bell is keyed on the cycle, so a second pass over the
  * same state reuses its outbox row.

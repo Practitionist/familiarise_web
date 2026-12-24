@@ -89,7 +89,7 @@ const ID = "0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d";
 
 beforeEach(() => vi.clearAllMocks());
 
-describe("booking consultant projection (behavioural)", () => {
+describe("booking expert projection (behavioural)", () => {
   it("consultation detail GET uses HOST_PROFILE_SELECT", async () => {
     mockConsultationFind.mockResolvedValue({
       consultationPlan: { expertProfile: { id: "cp" } },
@@ -106,7 +106,7 @@ describe("booking consultant projection (behavioural)", () => {
     );
   });
 
-  it("subscription detail GET uses HOST_PROFILE_SELECT", async () => {
+  it("mentorship detail GET uses HOST_PROFILE_SELECT", async () => {
     mockSubscriptionFind.mockResolvedValue({
       mentorshipPlan: { expertProfile: { id: "cp" } },
     });
@@ -148,7 +148,7 @@ describe("booking consultant projection (behavioural)", () => {
   });
 });
 
-describe("booking consultant projection (source)", () => {
+describe("booking expert projection (source)", () => {
   const ROUTES = [
     [
       "app/api/bookings/consultations/[consultationId]/route.ts",

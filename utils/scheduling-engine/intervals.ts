@@ -577,7 +577,7 @@ export function mergeConsecutiveSlots(
     // #1320 — merge ACROSS availability rows. #788 forbade this because
     // checkout validated the whole window against the one row id the merged
     // slot carried; checkout now validates against the union of the
-    // consultant's rows, so a window spanning "3:30–4:30" + "4:30–5:30" is
+    // expert's rows, so a window spanning "3:30–4:30" + "4:30–5:30" is
     // bookable exactly as the expert-page grid draws it. The first row's id
     // stays on the slot for compatibility; every covering id rides along.
     if (isConsecutive && bothAvailable) {

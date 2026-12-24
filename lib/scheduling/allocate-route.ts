@@ -1,6 +1,6 @@
 /**
  * The one allocate handler behind the four PATCH routes
- * (`/api/bookings/{consultations,subscriptions,webinars,classes}/[id]/allocate`).
+ * (`/api/bookings/{consultations,mentorships,webinars,classes}/[id]/allocate`).
  * Each route resolves its own typed segment param and delegates here, so the
  * auth → limiter → Zod → allocate() → typed-error contract is written
  * once and every event type answers the same shape.
@@ -55,7 +55,7 @@ const LOG_LABEL: Record<EventType, string> = {
 
 /**
  * The operator row for an allocation made by staff or a host-org operator,
- * written in the allocation's transaction; the plan's own consultant needs none.
+ * written in the allocation's transaction; the plan's own expert needs none.
  */
 async function operatorAuditFor(
   user: { id: string; role?: string | null },
@@ -130,7 +130,7 @@ export async function handleAllocate(
     const malformed = refuseMalformedEventId(eventId);
     if (malformed) return malformed;
 
-    // Verify caller is a participant (consultant or consultee) or ADMIN/STAFF
+    // Verify caller is a participant (expert or learner) or ADMIN/STAFF
     const authzError = await authorizeEventAccess(
       authResult.session,
       eventType,
@@ -139,7 +139,7 @@ export async function handleAllocate(
     );
     if (authzError) return authzError;
 
-    // Allocation is a host-side act; the consultee answers through reschedule.
+    // Allocation is a host-side act; the learner answers through reschedule.
     const hostActor = await resolveEventHostActor(
       authResult.session,
       eventType,
@@ -249,7 +249,7 @@ export async function handleAllocate(
             // structured code to render a cause-specific toast instead of
             // guessing from the raw message string.
             errorCode: result.errorCode,
-            // #1206 — a SLOT_SHORTAGE the consultant could still act on: the
+            // a SLOT_SHORTAGE the expert could still act on: the
             // client offers "allocate N now, the rest later" instead of a
             // dead end.
             placeableSessions: result.placeableSessions,

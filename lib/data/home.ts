@@ -201,7 +201,7 @@ export const getHomeStats = unstable_cache(
             select: { publishedRating: true, ratedReviewerCount: true },
           }),
         // Meetings actually held. The unit is the SLOT: an Appointment carries
-        // no status of its own and a subscription spans many meetings.
+        // no status of its own and a mentorship spans many meetings.
         () =>
           prisma.appointmentOccurrence.count({
             where: SOLD_SESSIONS_HELD_WHERE,

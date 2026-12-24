@@ -147,7 +147,7 @@ vi.mock("../../lib/prisma", () => {
         return { count: 1 };
       }),
     },
-    // The week-reminder scan sizes its consultant rotation first.
+    // The week-reminder scan sizes its expert rotation first.
     expertProfile: {
       count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([]),
@@ -427,7 +427,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it("keeps stale approved subscriptions with no appointment in the expiry cohort", async () => {
+it("keeps stale approved mentorships with no appointment in the expiry cohort", async () => {
   mockFresh = [];
   const subscriptionId = "approved-without-appointment";
   mockApprovedUnallocated = [subscriptionId];
@@ -477,7 +477,7 @@ const expiryArms = [
     },
   },
   {
-    arm: "approved unallocated subscription",
+    arm: "approved unallocated mentorship",
     entityId: "approved-1",
     expiredId: "approved-1",
     paymentId: "pay-approved-1",

@@ -1,7 +1,7 @@
 /**
- * Tests for calculateSessionProgress — consultant session count / progress.
+ * Tests for calculateSessionProgress — expert session count / progress.
  *
- * #1554 — a subscription is ONE Appointment whose live occurrence rows are its
+ * a mentorship is ONE Appointment whose live occurrence rows are its
  * sessions, so the count is over rows, and a wrapper with no rows yet (the
  * checkout placeholder before allocation) contributes zero sessions.
  */
@@ -76,10 +76,10 @@ describe("calculateSessionProgress", () => {
   });
 });
 
-// #1766 — with the wrapper's subscription present, the total is the frozen
+// with the wrapper's mentorship present, the total is the frozen
 // entitlement and "completed" the delivered rows, not the allocated-so-far
 // count: a 12-plan with cycle one done reads 4 of 12, never 4 of 4.
-describe("calculateSessionProgress with the subscription's entitlement", () => {
+describe("calculateSessionProgress with the mentorship's entitlement", () => {
   const ref = new Date("2025-06-01T00:00:00Z");
 
   it("reads total from sessionsTotal and completed from delivered rows", () => {

@@ -10,7 +10,7 @@ export interface OfferingStat {
   planType: OfferingPlanType;
   planId: string;
   title: string;
-  /** Confirmed 1:1 or subscription bookings, or live seats on group events. */
+  /** Confirmed 1:1 or mentorship bookings, or live seats on group events. */
   bookings: number;
   /** The owner's share, net of refunds, in paise. */
   earningsPaise: number;

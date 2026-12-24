@@ -1,12 +1,12 @@
 /**
- * Test: 2 Users Booking Different Slots (Same Consultant)
+ * Test: 2 Users Booking Different Slots (Same Expert)
  * Category: 01 - Concurrent Access Patterns
  *
- * Scenario: Two users book different time slots for the same consultant simultaneously
+ * Scenario: Two users book different time slots for the same expert simultaneously
  * Expected: Both users succeed (201), no conflicts
  *
  * This test validates that slot-level locking allows concurrent bookings
- * for different slots with the same consultant (good concurrency).
+ * for different slots with the same expert (good concurrency).
  */
 
 import {
@@ -34,7 +34,7 @@ async function runTest() {
   resetBookingRegistry();
 
   const config: TestConfig = {
-    testName: "2 Users Booking Different Slots (Same Consultant)",
+    testName: "2 Users Booking Different Slots (Same Expert)",
     category: "01-concurrent-access",
     concurrentUsers: 2,
     slotTime: "multiple",
@@ -57,7 +57,7 @@ async function runTest() {
     "Concurrent Users": config.concurrentUsers,
     "Slot 1 Time": new Date(slot1.start).toLocaleString(),
     "Slot 2 Time": new Date(slot2.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} successes, ${config.expectedConflicts} conflicts`,
   });
 

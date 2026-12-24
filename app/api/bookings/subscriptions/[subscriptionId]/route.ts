@@ -161,7 +161,7 @@ export async function GET(
       subscriptionData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
-        "You can only view subscriptions you are a participant in",
+        "You can only view mentorships you are a participant in",
       );
     }
 
@@ -178,7 +178,7 @@ export async function GET(
       error.code === "P2025"
     ) {
       return NextResponse.json(
-        { error: "Subscription not found" },
+        { error: "Mentorship not found" },
         { status: 404 },
       );
     }
@@ -186,9 +186,9 @@ export async function GET(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "bookings" } },
     );
-    console.error("Error fetching subscription:", error);
+    console.error("Error fetching mentorship:", error);
     return NextResponse.json(
-      { error: "An error occurred while fetching the subscription" },
+      { error: "An error occurred while fetching the mentorship" },
       { status: 500 },
     );
   }
@@ -255,7 +255,7 @@ export async function PATCH(
     const malformedId = refuseMalformedEventId(subscriptionId);
     if (malformedId) return malformedId;
 
-    // First fetch the subscription to validate it exists and get all necessary data
+    // First fetch the mentorship to validate it exists and get all necessary data
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
     const existingSubscription = await prisma.mentorship.findUnique({
       where: { id: subscriptionId },
@@ -276,7 +276,7 @@ export async function PATCH(
 
     if (!existingSubscription) {
       return NextResponse.json(
-        { error: "Subscription not found" },
+        { error: "Mentorship not found" },
         { status: 404 },
       );
     }
@@ -292,7 +292,7 @@ export async function PATCH(
       existingSubscription.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
       return forbiddenResponse(
-        "You can only modify subscriptions you are a participant in",
+        "You can only modify mentorships you are a participant in",
       );
     }
 
@@ -305,14 +305,14 @@ export async function PATCH(
 
     if (!existingSubscription.mentorshipPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid subscription: missing consultant information" },
+        { error: "Invalid mentorship: missing expert information" },
         { status: 400 },
       );
     }
 
     if (!existingSubscription.requestedBy?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid subscription: missing requestedBy information" },
+        { error: "Invalid mentorship: missing requestedBy information" },
         { status: 400 },
       );
     }
@@ -397,7 +397,7 @@ export async function PATCH(
             });
 
             if (!currentSubscription) {
-              throw new Error("Subscription not found");
+              throw new Error("Mentorship not found");
             }
 
             // IDEMPOTENCY: Check if already in target state or processing
@@ -499,7 +499,7 @@ export async function PATCH(
               }
               // Confirm existing tentative sessions. RESCHEDULED rows keep their
               // ORIGINAL startsAt; flipping them re-confirms the time the
-              // consultee asked to leave (#1169 PR 2).
+              // learner asked to leave.
               if (subscription.appointment) {
                 await assertHeldTimesStillFree(tx, subscription.appointment.id);
                 await tx.appointmentOccurrence.updateMany({
@@ -567,7 +567,7 @@ export async function PATCH(
 
       // #1004 — a rejected request that was already paid for has to give the
       // money back. Direct checkout captures BEFORE the request exists, so the
-      // consultant is declining a booking the buyer has already paid; REJECTED
+      // expert is declining a booking the buyer has already paid; REJECTED
       // is terminal and the cancel route refuses it, so this is the only exit.
       // Runs after the transition commits — the allowed-from guard on that
       // transition is what makes it at-most-once.
@@ -643,11 +643,11 @@ export async function PATCH(
       { tags: { subsystem: "bookings" } },
     );
     console.error(
-      "Error updating subscription:",
+      "Error updating mentorship:",
       error instanceof Error ? error.message : "Unknown error",
     );
     return NextResponse.json(
-      { error: "An error occurred while updating subscription" },
+      { error: "An error occurred while updating mentorship" },
       { status: 500 },
     );
   }

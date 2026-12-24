@@ -84,7 +84,7 @@ export async function expireUnpaidTrials(opts?: {
 const BATCH_SIZE = 500;
 const MAX_BATCHES_PER_RUN = 4;
 
-/** What the tombstone and the consultee notice need, read with the cohort. */
+/** What the tombstone and the learner notice need, read with the cohort. */
 const EXPIRY_SELECT = {
   id: true,
   appointmentId: true,

@@ -16,10 +16,10 @@
  *                      → BillingAccount(WALLET) with WalletEntry ledger
  *                        + Program(CREDIT_POOL)
  *                        + OrganizationPayoutAccount + RateCard
- *                        + 3 internal consultants (payoutRecipient=ORGANIZATION)
- *                        + 2 external consultants (payoutRecipient=SELF)
+ *                        + 3 internal experts (payoutRecipient=ORGANIZATION)
+ *                        + 2 external experts (payoutRecipient=SELF)
  *
- *   4. Rahul           canSponsor=false, canHost=true   (solo consultant)
+ *   4. Rahul           canSponsor=false, canHost=true   (solo expert)
  *                      → personal org, depth=0, no contracts
  *
  * Plus ancillary rows:
@@ -195,7 +195,7 @@ export async function createOrganizations(
     );
   }
 
-  // Partition users: first 6 learners, next 5 consultants, etc.
+  // Partition users: first 6 learners, next 5 experts, etc.
   const consultees = users
     .filter((u) => u.learnerProfile)
     .slice(0, Math.min(users.length, 15));
@@ -211,7 +211,7 @@ export async function createOrganizations(
 
   if (consultees.length < 8 || consultants.length < 5) {
     console.warn(
-      "[15a] Skipping enterprise seed — need ≥8 consultees + ≥5 consultants; got",
+      "[15a] Skipping enterprise seed — need ≥8 learners + ≥5 experts; got",
       consultees.length,
       consultants.length,
     );
@@ -219,11 +219,11 @@ export async function createOrganizations(
   }
 
   // --------------------------------------------------------------------- WIPRO
-  // consultees[7] is the dedicated org owner; consultees[0..2] are learners
+  // learners[7] is the dedicated org owner; learners[0..2] are learners
   await seedWipro(consultees.slice(0, 3), consultees[7]);
 
   // ------------------------------------------------------------------ LEARNPRO
-  // consultants[11] is the dedicated LearnPro owner; fallback to consultants[5]
+  // experts[11] is the dedicated LearnPro owner; fallback to experts[5]
   await seedLearnPro(
     consultants[11] ?? consultants[5],
     consultants.slice(0, 5),
@@ -569,12 +569,12 @@ async function seedLearnPro(
       // roles, not just learners.
       category: "MEMBER",
       action: "MEMBER_ADDED",
-      description: `${agencyConsultants.length} consultants added to LearnPro panel`,
+      description: `${agencyConsultants.length} experts added to LearnPro panel`,
     },
   });
 
   console.log(
-    `[15a]   ✓ LearnPro (HOST): ${agencyConsultants.length} consultants, RateCard 10/10/80`,
+    `[15a]   ✓ LearnPro (HOST): ${agencyConsultants.length} experts, RateCard 10/10/80`,
   );
 }
 
@@ -752,7 +752,7 @@ async function seedIit(params: {
     });
   }
 
-  // External consultants (payoutRecipient=SELF)
+  // External experts (payoutRecipient=SELF)
   for (const ext of params.externalConsultants) {
     if (!ext.expertProfile) continue;
     await prisma.orgMembership.create({
@@ -813,7 +813,7 @@ async function seedIit(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Shape 4: Rahul (solo consultant) — personal org, canHost=true only
+// Shape 4: Rahul (solo expert) — personal org, canHost=true only
 // ---------------------------------------------------------------------------
 
 async function seedSoloConsultant(user: UserWithProfiles) {
@@ -844,7 +844,7 @@ async function seedSoloConsultant(user: UserWithProfiles) {
     },
   });
 
-  console.log(`[15a]   ✓ Solo consultant org: ${org.name}`);
+  console.log(`[15a]   ✓ Solo expert org: ${org.name}`);
 }
 
 // ---------------------------------------------------------------------------

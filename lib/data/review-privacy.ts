@@ -22,7 +22,7 @@ interface AnonymisableReview {
    */
   learnerProfileId?: string;
   /**
-   * Provenance. Harmless to a stranger, decisive to the reviewed consultant:
+   * Provenance. Harmless to a stranger, decisive to the reviewed expert:
    * they know their own appointment ids, so this names the reviewer to the one
    * party the flag exists to withhold them from.
    */

@@ -51,7 +51,7 @@ describe("requested-slot verdicts", () => {
     expect(verdictFor(requested[2], null)).toEqual({ kind: "checking" });
   });
 
-  it("links the consultant's own conflicting booking and never names a party", () => {
+  it("links the expert's own conflicting booking and never names a party", () => {
     const own = {
       ...result,
       conflicts: [

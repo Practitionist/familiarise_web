@@ -105,9 +105,9 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
 /**
  * One org appointment. Three views, checked in order (#1527 §7.3):
  *
- *   1. The attendee — the full consultee detail, as before.
+ *   1. The attendee — the full learner detail, as before.
  *   2. The deliverer — experts used to 404 on sessions they delivered; they
- *      now get the consultant detail, kept inside the org dashboard.
+ *      now get the expert detail, kept inside the org dashboard.
  *   3. Operators — `operations.read` sees the ADR 20 metadata the Everyone list
  *      shows; the funding org's payer-side actors may also cancel or ask to
  *      reschedule a 1:1 booking from it (`canActForOrg`), and the organisation
@@ -168,8 +168,8 @@ export default async function OrgAppointmentDetailPage({
     notFound();
   }
 
-  // 1. The caller is on it. Mirrors the consultee detail page's participation
-  // test: requester, trial consultee, or a live seat holder (#1554).
+  // 1. The caller is on it. Mirrors the learner detail page's participation
+  // test: requester, trial learner, or a live seat holder.
   const owns =
     profile !== null &&
     (appointment.consultation?.requestedBy?.id === profile.id ||
@@ -189,7 +189,7 @@ export default async function OrgAppointmentDetailPage({
     );
   }
 
-  // 2. The caller delivers it (plan consultant or accepted collaborator).
+  // 2. The caller delivers it (plan expert or accepted collaborator).
   if (expertProfile && appointmentViewerSides(userId, detail).asConsultant) {
     return (
       <SwitchableZoneProvider zone={viewerZone.zone}>

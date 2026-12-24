@@ -336,7 +336,7 @@ const NOT_INVITABLE = "This expert cannot be invited right now.";
 export type InviteCollaboratorArgs = CollaborationTerms & {
   ref: PlanRef;
   expertProfileId: string;
-  /** The inviter's own consultant profile; null for an organisation operator who has none. */
+  /** The inviter's own expert profile; null for an organisation operator who has none. */
   invitedByProfileId: string | null;
 };
 

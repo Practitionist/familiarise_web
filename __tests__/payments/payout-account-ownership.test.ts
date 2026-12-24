@@ -82,7 +82,7 @@ describe.each([
     const res = await call();
 
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "Consultant profile not found" });
+    expect(await res.json()).toEqual({ error: "Expert profile not found" });
     expect(mockFindAccount).not.toHaveBeenCalled();
   });
 

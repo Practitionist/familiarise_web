@@ -25,12 +25,12 @@ import { RescheduleClient } from "./RescheduleClient";
 import { TrialRescheduleClient } from "./TrialRescheduleClient";
 
 /**
- * The consultant's reschedule surface.
+ * The expert's reschedule surface.
  *
- * Required, not extra. The consultant's appointments rows used to open the
- * consultee's dialog; the consultee ROUTE checks
- * `requirePersonalProfileAccess("consultee", …)`, which a consultant fails —
- * so this is what keeps consultants able to reschedule once that dialog is
+ * Required, not extra. The expert's appointments rows used to open the
+ * learner's dialog; the learner ROUTE checks
+ * `requirePersonalProfileAccess("learner", …)`, which an expert fails —
+ * so this is what keeps experts able to reschedule once that dialog is
  * gone. Same picker, same policy shape, different auth and copy.
  */
 type PageProps = {

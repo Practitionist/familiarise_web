@@ -11,12 +11,12 @@ import type { BookingTypeLabel } from "@/lib/scheduling/time-picker-subject";
 import { useSetBreadcrumbLabel } from "@/components/dashboard/breadcrumb-override";
 
 /**
- * The consultant half of the reschedule page.
+ * The expert half of the reschedule page.
  *
- * It exists because the consultant's appointments surface used to mount the
- * LEARNER's dialog. Sending it to the consultee route instead would 403 on
- * that route's `requirePersonalProfileAccess("consultee", …)`, so retiring the
- * dialog without this would leave consultants unable to reschedule at all.
+ * It exists because the expert's appointments surface used to mount the
+ * LEARNER's dialog. Sending it to the learner route instead would 403 on
+ * that route's `requirePersonalProfileAccess("learner", …)`, so retiring the
+ * dialog without this would leave experts unable to reschedule at all.
  */
 export function RescheduleClient({
   consultantId,

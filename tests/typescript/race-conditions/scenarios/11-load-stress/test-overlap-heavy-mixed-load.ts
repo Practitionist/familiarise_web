@@ -2,7 +2,7 @@
  * Test: Overlap-Heavy Mixed Load
  * Category: 11 - Load and Stress
  *
- * Scenario: 30 consultees spread across 10 one-hour intervals that start every
+ * Scenario: 30 learners spread across 10 one-hour intervals that start every
  * 12 minutes inside a single three-hour window, so most pairs overlap and most
  * starts sit off the half-hour grid.
  * Expected: Whoever wins, no two bookings share a 30-minute atom, and nothing
@@ -77,7 +77,7 @@ async function runTest() {
   logTestStart(TEST_NAME, {
     Category: CATEGORY,
     "Concurrent Users": assignments.length,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Window: `${window.label} (${atomIsos(window).length} atoms)`,
     Intervals: `${INTERVAL_COUNT} × ${INTERVAL_MINUTES}min, every ${INTERVAL_STEP_MINUTES}min`,
     "Expected Outcome":

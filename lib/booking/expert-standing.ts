@@ -75,7 +75,7 @@ export async function holdOrgPlanHostInTx(
 /** The refusal copy each checkout type answers with. */
 export const CHECKOUT_LABEL: Record<string, string> = {
   CONSULTATION: "This consultation",
-  MENTORSHIP: "This subscription",
+  MENTORSHIP: "This mentorship",
   WEBINAR: "This webinar",
   CLASS: "This class",
 };

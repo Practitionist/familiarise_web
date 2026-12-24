@@ -147,7 +147,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         },
       } as unknown as AppointmentVM;
 
-      // APPROVED is in DM_ELIGIBLE_STATUSES for both consultee and consultant
+      // APPROVED is in DM_ELIGIBLE_STATUSES for both learner and expert
       const consulteeDmItems = chatAffordancesForVm({
         vm: baseConsultationVm,
         messagesBasePath: "/dashboard/consultee/ce-1/messages",
@@ -157,7 +157,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(consulteeDmItems).toEqual([
         expect.objectContaining({
           key: "message",
-          label: "Message Consultant",
+          label: "Message Expert",
           href: "/dashboard/consultee/ce-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultant-1",
         }),
       ]);
@@ -171,7 +171,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       expect(consultantDmItems).toEqual([
         expect.objectContaining({
           key: "message",
-          label: "Message Consultee",
+          label: "Message Learner",
           href: "/dashboard/consultant/cp-1/messages?contextAppointmentId=apt-1&counterpartyUserId=u-consultee-1",
         }),
       ]);
@@ -190,7 +190,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
         }),
       ).toEqual([]);
 
-      // Group webinar in SCHEDULED status offers Webinar chat + Message Consultant when host userId is resolved
+      // Group webinar in SCHEDULED status offers Webinar chat + Message Expert when host userId is resolved
       const webinarVm = {
         id: "vm-web-1",
         appointmentId: "apt-web-1",
@@ -216,7 +216,7 @@ describe("Recordings Library & Contextual Appointment Chat", () => {
       });
       expect(webinarItems.map((i) => i.label)).toEqual([
         "Webinar chat",
-        "Message Consultant",
+        "Message Expert",
       ]);
 
       // Trial bookings never emit direct chat or event chat items

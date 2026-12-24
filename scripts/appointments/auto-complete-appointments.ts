@@ -13,7 +13,7 @@
  * Registered in lib/cron/cleanup-registry.ts; the ticker runs it every 30 minutes.
  *
  * One consultation it deliberately does not complete: a paid session the
- * consultant never joined belongs to `detect-consultant-no-shows` (:57), which
+ * expert never joined belongs to `detect-consultant-no-shows` (:57), which
  * cancels and refunds it. Both jobs classify presence through
  * `lib/booking/session-outcome.ts` so their candidate sets partition instead of
  * racing (#1504, #1569).
@@ -814,7 +814,7 @@ async function completeConsultations(
 }
 
 /**
- * Auto-complete subscriptions that have ended (all sessions done)
+ * Auto-complete mentorships that have ended (all sessions done)
  */
 async function completeSubscriptions(
   maxParents: number,
@@ -829,7 +829,7 @@ async function completeSubscriptions(
     Date.now() - COMPLETION_BUFFER_HOURS * 60 * 60 * 1000,
   );
 
-  // Find APPROVED or SCHEDULED subscriptions where all slots have ended
+  // Find APPROVED or SCHEDULED mentorships where all slots have ended
   const subscriptionsToComplete = await prisma.mentorship.findMany({
     orderBy: { updatedAt: "asc" },
     take: maxParents,
@@ -870,7 +870,7 @@ async function completeSubscriptions(
   });
 
   console.log(
-    `Found ${subscriptionsToComplete.length} subscriptions to auto-complete`,
+    `Found ${subscriptionsToComplete.length} mentorships to auto-complete`,
   );
 
   for (const subscription of subscriptionsToComplete) {
@@ -887,7 +887,7 @@ async function completeSubscriptions(
       });
       if (entitlement.remaining > 0) {
         console.log(
-          `   ⏭️ Subscription ${subscription.id} has ${entitlement.remaining} session(s) left — next cycle pending`,
+          `   ⏭️ Mentorship ${subscription.id} has ${entitlement.remaining} session(s) left — next cycle pending`,
         );
         continue;
       }
@@ -896,7 +896,7 @@ async function completeSubscriptions(
       const latestEnd: Date | null =
         subscription.appointment?.occurrences[0]?.endsAt ?? null;
 
-      console.log(`\nCompleting subscription ${subscription.id}`);
+      console.log(`\nCompleting mentorship ${subscription.id}`);
       console.log(`   Title: ${subscription.mentorshipPlan.title}`);
       console.log(`   Previous status: ${subscription.status}`);
       console.log(
@@ -976,7 +976,7 @@ async function completeSubscriptions(
           { deferAttempt: true },
         ).catch((error) => {
           console.error(
-            `[auto-complete] Failed to send subscription completion notification:`,
+            `[auto-complete] Failed to send mentorship completion notification:`,
             error,
           );
           return [];
@@ -996,7 +996,7 @@ async function completeSubscriptions(
         );
       }
     } catch (error) {
-      const msg = `Failed to complete subscription ${subscription.id}: ${error}`;
+      const msg = `Failed to complete mentorship ${subscription.id}: ${error}`;
       console.error(`   ❌ ${msg}`);
       errors.push(msg);
     }
@@ -1068,7 +1068,7 @@ async function completeTrials(
       const lastSlot = trial.appointment?.occurrences[0];
       console.log(`\nCompleting trial ${trial.id}`);
       console.log(`   Plan: ${trial.mentorshipPlan.title}`);
-      console.log(`   Consultee: ${trial.learnerProfile.user.name}`);
+      console.log(`   Learner: ${trial.learnerProfile.user.name}`);
       console.log(`   Previous status: ${trial.status}`);
       console.log(
         `   Last slot ended: ${lastSlot?.endsAt?.toISOString() || "Unknown"}`,
@@ -1164,7 +1164,7 @@ function tallyDecision(tally: SlotTally, decision: SlotDecision): void {
 }
 
 /**
- * Recompute `ConsultantProfile.learnersHelpedCount` for every consultant whose
+ * Recompute `ConsultantProfile.learnersHelpedCount` for every expert whose
  * session this pass actually decided.
  *
  * The stat is a stored column (see lib/profiles/mentees-helped.ts for the
@@ -1180,14 +1180,14 @@ function tallyDecision(tally: SlotTally, decision: SlotDecision): void {
  *
  * Best-effort and never fatal. A failure here must not take down a pass that has
  * already moved real statuses; the column is idempotent, so the next pass for
- * that consultant repairs it.
+ * that expert repairs it.
  *
  * Cost: one indexed `userId IN (…)` read plus five small indexed aggregates per
- * consultant, and it is skipped entirely when the pass decided nothing — which
+ * expert, and it is skipped entirely when the pass decided nothing — which
  * is the steady state once the backlog is drained, and the case the 20 s Netlify
  * tick budget is most sensitive to. It runs AFTER the outcome loop, so the work
  * that does decide rows is never behind it. No per-run cap: a cap that deferred
- * a consultant would leave their column permanently stale once their sessions
+ * an expert would leave their column permanently stale once their sessions
  * stopped, which is worse than the queries it saved.
  */
 async function settleMenteesHelped(
@@ -1548,7 +1548,7 @@ async function autoCompleteAppointmentsUnlocked(
     checkpoint = confirms.checkpoint;
     allErrors.push(...confirms.errors);
     console.log(
-      `   Negative verdicts: ${confirms.confirmed} confirmed (${confirms.claimed} consultant no-shows claimed), ${confirms.weak} weak, ${confirms.disputed} disputed and ${confirms.declined} declined no-shows left for ops`,
+      `   Negative verdicts: ${confirms.confirmed} confirmed (${confirms.claimed} expert no-shows claimed), ${confirms.weak} weak, ${confirms.disputed} disputed and ${confirms.declined} declined no-shows left for ops`,
     );
     rounds = await drainRounds(
       { maxParents, maxSlotOutcomes, pastDeadline, slotsPastDeadline },
@@ -1612,7 +1612,7 @@ async function autoCompleteAppointmentsUnlocked(
   console.log(`   Webinars completed: ${completed("webinars")}`);
   console.log(`   Classes completed: ${completed("classes")}`);
   console.log(`   Consultations completed: ${completed("consultations")}`);
-  console.log(`   Subscriptions completed: ${completed("subscriptions")}`);
+  console.log(`   Mentorships completed: ${completed("subscriptions")}`);
   console.log(`   Trials completed: ${completed("trials")}`);
 
   if (allErrors.length > 0) {

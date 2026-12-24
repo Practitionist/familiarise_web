@@ -73,7 +73,7 @@ export function classifyError(error: unknown): {
   ) {
     return { errorCode: error.code, httpStatus: error.httpStatus };
   }
-  // #836 — consultee cancelled (or request expired) while the consultant
+  // #836 — learner cancelled (or request expired) while the expert
   // was allocating; the whole allocation tx rolled back.
   if (error instanceof IllegalTransitionError) {
     return { errorCode: "ILLEGAL_TRANSITION", httpStatus: error.httpStatus };

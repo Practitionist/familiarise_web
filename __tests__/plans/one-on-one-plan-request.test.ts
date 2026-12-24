@@ -72,7 +72,7 @@ describe("readOneOnOnePlanList", () => {
     });
   });
 
-  it("gives a viewer who does not own the consultantId the discovery filter of that consultant", async () => {
+  it("gives a viewer who does not own the consultantId the discovery filter of that expert", async () => {
     mockGetSession.mockResolvedValue({ user: { expertProfileId: "cp-2" } });
     const out = await read("consultantId=cp-1");
     expect(out.where).toEqual({ expertProfileId: "cp-1", ...DISCOVERABLE });
@@ -133,7 +133,7 @@ describe("openOneOnOnePlanCreate", () => {
     expect(malformed.json.code).toBe("MALFORMED_JSON");
     expect(missing).toEqual({
       status: 400,
-      json: { error: "Consultant profile ID is required" },
+      json: { error: "Expert profile ID is required" },
     });
     expect(mockFindProfile).not.toHaveBeenCalled();
   });

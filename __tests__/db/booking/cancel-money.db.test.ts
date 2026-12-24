@@ -96,7 +96,7 @@ describe("the cancel window on real rows", () => {
     expect(refundDoor.refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("refuses a held session even with a long-notice consultee reschedule on record", async () => {
+  it("refuses a held session even with a long-notice learner reschedule on record", async () => {
     const startsAt = new Date(Date.now() - 3 * HOUR_MS);
     const { booking, buyer } = await seedPaid(
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

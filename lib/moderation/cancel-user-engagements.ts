@@ -13,7 +13,7 @@
  *
  * #1846 SM-B14 — each engagement's writes run under its appointment lock, the
  * atom the cancel, reschedule and withdraw routes take, so a ban cannot
- * interleave with a consultee's cancel or a consultant's accept. A held lock
+ * interleave with a learner's cancel or an expert's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
@@ -246,7 +246,7 @@ export async function cancelFutureEngagementsForUser(
   return summary;
 }
 
-// Engagements where the target is the buyer (consultee): exclusive
+// Engagements where the target is the buyer (learner): exclusive
 // consultations/subscriptions they own, plus group events they merely attend.
 // A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsulteeWork(
@@ -309,7 +309,7 @@ async function collectConsulteeWork(
   return work;
 }
 
-// Engagements the target hosts (consultant): exclusive engagements plus whole
+// Engagements the target hosts (expert): exclusive engagements plus whole
 // group events they run — every attendee is refunded when these cancel.
 // A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsultantWork(
@@ -743,7 +743,7 @@ const GROUP_EVENT_REFUND_REASON = STAFF_CANCEL_REFUND_REASON.MODERATION;
 /**
  * Tombstone the engagement's live slots. Since #1694 the overlap constraint
  * exempts only `deletedAt IS NOT NULL`, so a CANCELLED row without the
- * tombstone stayed armed and phantom-blocked the consultant's time.
+ * tombstone stayed armed and phantom-blocked the expert's time.
  */
 async function releaseEngagementOccurrences(
   tx: Pick<Tx, "appointmentOccurrence" | "bookingStatusHistory">,
@@ -957,7 +957,7 @@ async function casCancelGroupEvent(
  * THE FULL REFUND IS A DELIBERATE CHOICE, NOT THE CORRECT ARITHMETIC. Netting a
  * seat to `amount − unit × deliveredHeld` is the right answer; returning the
  * whole balance because the read failed is the second-best one, and it costs the
- * consultant the share for every session actually taught. It is taken anyway
+ * expert the share for every session actually taught. It is taken anyway
  * because the alternatives are worse: this runs once, inside a staff-triggered
  * moderation action, so deferring the event loses the cancellation AND the
  * refunds, and refunding nothing strands an innocent attendee's money on a
@@ -1009,7 +1009,7 @@ async function readClassSeriesLedgers(
         reason,
         // What the caller does with this `null`, stated on the durable row: the
         // refund that follows is every seat at its FULL balance, not the
-        // pro-rata net. A reader reconciling the consultant's earnings needs to
+        // pro-rata net. A reader reconciling the expert's earnings needs to
         // know which of the two they are looking at.
         fallbackRefundBasis:
           "full balance for every seat (pro-rata netting skipped)",
@@ -1270,7 +1270,7 @@ async function stampKeptTranches(
     await recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",
-      summary: `Failed to stamp subscription tranches after a moderation cancel for payment ${paymentId}`,
+      summary: `Failed to stamp mentorship tranches after a moderation cancel for payment ${paymentId}`,
       err: error,
       context: { paymentId },
     });

@@ -1,4 +1,4 @@
-// REQUESTED mode: confirms the consultee's stored times under the same lock
+// REQUESTED mode: confirms the learner's stored times under the same lock
 // envelope as AUTO and MANUAL.
 
 import prisma from "@/lib/prisma";
@@ -72,21 +72,21 @@ import {
 } from "@/lib/booking/allocation/budget";
 
 /**
- * REQUESTED SLOTS: Use pre-selected slots from consultee
+ * REQUESTED SLOTS: Use pre-selected slots from learner
  *
  * WORKFLOW:
- * 1. Consultee submits consultation/subscription request with preferred time slots
+ * 1. Learner submits consultation/subscription request with preferred time slots
  * 2. System creates tentative appointments with those slots
- * 3. Consultant reviews and clicks "Use Requested Slots"
+ * 3. Expert reviews and clicks "Use Requested Slots"
  * 4. This method validates and approves those pre-created appointments
  *
  * CRITICAL VERIFICATION:
- * We must verify appointments were actually created by the consultee.
- * Without this check, a consultant could approve a request that has
+ * We must verify appointments were actually created by the learner.
+ * Without this check, an expert could approve a request that has
  * no appointments, resulting in an APPROVED status with no bookings.
  *
  * POSSIBLE FAILURE SCENARIOS:
- * - Consultee abandoned request before creating appointments
+ * - Learner abandoned request before creating appointments
  * - Appointments were deleted by another process
  * - Database transaction failed partially
  * - Frontend didn't submit appointments correctly
@@ -135,12 +135,12 @@ export async function useRequestedSlots(
     allocatorLockWait(deadline),
   );
 
-  // Serialize on the consultee too: the GiST overlap guard is consultant-keyed,
+  // Serialize on the learner too: the GiST overlap guard is consultant-keyed,
   // so it cannot see a cross-consultant double-booking. The key is held from
   // the batch to the commit, and the in-transaction recheck reads the
-  // consultee's calendar under it, so two allocations for one consultee under
-  // different consultants never both commit; the reads and validation before
-  // it do not hold the buyer's own checkout up. Order: consultant → consultee → batch.
+  // learner's calendar under it, so two allocations for one learner under
+  // different experts never both commit; the reads and validation before
+  // it do not hold the buyer's own checkout up. Order: expert → learner → batch.
   let consulteeLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
 
@@ -211,7 +211,7 @@ export async function useRequestedSlots(
     // reschedule route only flips isTentative/completionStatus, it never
     // writes a new one. fetchEventData derives requestedSlots from those
     // same rows, so "use the requested times" here would silently re-confirm
-    // exactly the times the consultee asked to move. Refuse; the consultant
+    // exactly the times the learner asked to move. Refuse; the expert
     // must allocate (auto or manual) instead.
     const rescheduledSlots = existingAppointments.flatMap((appointment) =>
       appointment.occurrences.filter(isReleasedForReschedule),
@@ -232,7 +232,7 @@ export async function useRequestedSlots(
     // (#1071). 76 of 87 production consultations are a single 60-minute
     // row, so a one-hour booking offered two atoms and answered "1", and
     // approving it was impossible: the message read "Found 1 slots but 2
-    // requested" and the consultant had no action that could fix it.
+    // requested" and the expert had no action that could fix it.
     //
     // Both sides are atom COVERAGE now: `fetchEventData` expands each
     // stored row into the atom starts it covers, so normalising only the
@@ -270,7 +270,7 @@ export async function useRequestedSlots(
         // Requested times are held times: checked against published hours
         // when requested, and kept for every approver.
         heldSlotStarts: requestedSlots,
-        // Co-host arm: the consultant's own ACCEPTED seats occupy too.
+        // Co-host arm: the expert's own ACCEPTED seats occupy too.
         expertProfileId: consultantProfileId,
         leadTimeMs,
       },
@@ -297,7 +297,7 @@ export async function useRequestedSlots(
         allocatorLockWait(deadline),
       );
     }
-    // Lock order: consultant → consultee → slot batch over every busy profile.
+    // Lock order: expert → learner → slot batch over every busy profile.
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
@@ -417,7 +417,7 @@ export async function useRequestedSlots(
           throw slotTakenRefusal(recheck.errors);
         }
 
-        // AE-2 (#784) — confirming the consultee's stored times is a time
+        // AE-2 (#784) — confirming the learner's stored times is a time
         // commit like any other, so the co-host guard applies here too. This
         // path has no createAppointments; the isTentative flip below is the
         // write it protects.

@@ -232,7 +232,7 @@ beforeEach(() => {
   counts.organizationInvoice = 0;
 });
 
-describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
+describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
   it("refuses a user with a BATCHED earning with the typed code and never scrubs", async () => {
     counts.expertEarnings = 1;
 
@@ -247,7 +247,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(prisma.erasureRequest.updateMany).not.toHaveBeenCalled();
   });
 
-  it("scrubs a clean user and nulls the consultee's goals in the transaction", async () => {
+  it("scrubs a clean user and nulls the learner's goals in the transaction", async () => {
     const res = await post();
 
     expect(res.status).toBe(200);

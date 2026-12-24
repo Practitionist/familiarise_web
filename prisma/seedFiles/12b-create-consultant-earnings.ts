@@ -32,7 +32,7 @@ type PaymentWithAppointment = Prisma.Result<
 >;
 
 /**
- * Extract consultant profile ID from payment's appointment
+ * Extract expert profile ID from payment's appointment
  */
 function getConsultantProfileIdFromPayment(
   payment: PaymentWithAppointment,
@@ -40,7 +40,7 @@ function getConsultantProfileIdFromPayment(
   const appointment = payment.appointment;
   if (!appointment) return null;
 
-  // Check each appointment type and get the consultant from the plan
+  // Check each appointment type and get the expert from the plan
   if (appointment.consultation?.consultationPlan) {
     return appointment.consultation.consultationPlan.expertProfileId;
   }
@@ -69,7 +69,7 @@ function generatePaidAtDate(holdUntilAt: Date): Date {
 }
 
 export async function createConsultantEarnings(): Promise<void> {
-  console.log("Creating consultant earnings...");
+  console.log("Creating expert earnings...");
 
   // Get SUCCEEDED payments without existing earnings records
   const succeededPayments = await prisma.payment.findMany({
@@ -97,12 +97,12 @@ export async function createConsultantEarnings(): Promise<void> {
 
   for (const payment of succeededPayments) {
     try {
-      // Get consultant profile ID from the payment's appointment
+      // Get expert profile ID from the payment's appointment
       const consultantProfileId = getConsultantProfileIdFromPayment(payment);
 
       if (!consultantProfileId) {
         console.warn(
-          `Could not find consultant for payment ${payment.id}, skipping`,
+          `Could not find expert for payment ${payment.id}, skipping`,
         );
         skipped++;
         continue;

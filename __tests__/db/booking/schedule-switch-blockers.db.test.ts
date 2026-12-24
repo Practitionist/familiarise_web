@@ -119,7 +119,7 @@ describe("the Weekly/Custom switch", () => {
     const host = await seedHost();
     await seedPaidSubscription(host, await seedConsultee(), futureAt(1, 0));
     expect((await bothReads(host)).details).toBe(
-      "1 subscription with a session ahead or still to be placed",
+      "1 mentorship with a session ahead or still to be placed",
     );
   });
 

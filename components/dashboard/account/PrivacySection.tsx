@@ -162,7 +162,7 @@ export function DeleteAccountSection() {
           <ul className="list-disc pl-4 space-y-1">
             <li>
               <strong>Before you delete:</strong> Any active upcoming bookings,
-              pending consultant payouts, unsettled earnings, or open payment
+              pending expert payouts, unsettled earnings, or open payment
               disputes must be completed or settled first.
             </li>
             <li>

@@ -1,5 +1,5 @@
 /**
- * OPERATOR holds over every unpaid earning of one payment, consultant and
+ * OPERATOR holds over every unpaid earning of one payment, expert and
  * organisation, keyed on the ops item a person answers: they end only when
  * that item is answered, never through the plain release door.
  */

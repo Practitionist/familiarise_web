@@ -31,9 +31,7 @@ import { useSession } from "@/lib/auth-client";
 import { useServerSessionFacts } from "@/components/dashboard/ServerUserId";
 
 export type Scope =
-  | { kind: "personal" }
-  | { kind: "org"; orgId: string }
-  | { kind: "all" };
+  { kind: "personal" } | { kind: "org"; orgId: string } | { kind: "all" };
 
 export interface UseOrgScopeResult {
   scope: Scope;
@@ -69,7 +67,7 @@ export interface UseOrgScopeOptions {
    *     items surface without a manual toggle.
    *   - "all" — land on the union view (personal + every org). Only
    *     safe on pages that hit `allowAllForOwner: true` routes (see
-   *     lib/api/scope/parse.ts) — e.g. the consultee appointments
+   *     lib/api/scope/parse.ts) — e.g. the learner appointments
    *     page, where seeing the full picture by default is the most
    *     useful landing state.
    *   - "personal" — B2C only, even for org members. For surfaces that

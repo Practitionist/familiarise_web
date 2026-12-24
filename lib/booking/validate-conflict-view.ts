@@ -7,7 +7,7 @@ type ConflictEntry = SlotConflictResult["conflicts"][number];
 
 /** Who is busy at a conflicting time, as a validate route reports it. */
 export const CONFLICT_WITH = {
-  /** The viewing consultant's own booking. */
+  /** The viewing expert's own booking. */
   you: "you",
   /** The client already has a session elsewhere. */
   client: "your client",
@@ -17,7 +17,7 @@ export const CONFLICT_WITH = {
 
 /**
  * What a validate route says about a conflicting booking: the time, never
- * whose booking it is. The event's own consultant learns whether the clash is
+ * whose booking it is. The event's own expert learns whether the clash is
  * on their calendar (and gets the link to their own booking) or their client's;
  * anyone else (an org admin, staff) only that the time is booked.
  */

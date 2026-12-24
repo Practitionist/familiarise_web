@@ -111,7 +111,7 @@ const mockAuditCreate = vi.hoisted(() =>
     return {};
   }),
 );
-/** No consultant payout carries the gateway id an operator names, unless a test says so. */
+/** No expert payout carries the gateway id an operator names, unless a test says so. */
 const mockConsultantPayoutFindFirst = vi.hoisted(() =>
   vi.fn(async (_a: { where: Where }): Promise<Row | null> => null),
 );
@@ -893,7 +893,7 @@ describe("an operator resolves a parked organisation payout", () => {
     },
   );
 
-  it("paid: refuses a gateway payout already bound to a consultant payout, and writes nothing", async () => {
+  it("paid: refuses a gateway payout already bound to an expert payout, and writes nothing", async () => {
     const payout = await parked();
     process.env.RAZORPAYX_KEY_ID = "kx";
     process.env.RAZORPAYX_KEY_SECRET = "sx";

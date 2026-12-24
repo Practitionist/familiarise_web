@@ -217,7 +217,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     expect(sumBy(arg, "EXPERT_PAYABLE", "DEBIT")).toBe(9000);
     expect(sumBy(arg, "PLATFORM_FEE", "DEBIT")).toBe(1800);
     expect(sumBy(arg, "GST_PAYABLE", "DEBIT")).toBe(1200);
-    // Consultant scope preserved.
+    // Expert scope preserved.
     expect(
       arg.postings.find((p) => p.account.kind === "EXPERT_PAYABLE")?.account
         .expertProfileId,

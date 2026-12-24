@@ -33,7 +33,7 @@ export const revalidate = 300;
 // renders a dynamic segment dynamically unless generateStaticParams exists, and
 // silently ignores the interval. The empty array is the documented "all paths at
 // runtime" shape — nothing is prerendered during `next build`, which is what we
-// want here twice over: consultant cardinality is unbounded (prerendering every
+// want here twice over: expert cardinality is unbounded (prerendering every
 // profile would bloat the build) and it keeps these reads off the build-time
 // cross-region pooler connect (#932). dynamicParams defaults to true, so a slug
 // not in the array still renders on demand rather than 404ing.

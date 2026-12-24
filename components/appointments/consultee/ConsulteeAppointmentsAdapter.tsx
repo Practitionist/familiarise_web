@@ -190,7 +190,7 @@ export function messageLabel(
 ): string {
   const trimmed = name?.trim();
   if (trimmed) return `Message ${trimmed}`;
-  return role === "consultant" ? "Message Consultee" : "Message Consultant";
+  return role === "consultant" ? "Message Learner" : "Message Expert";
 }
 
 export function eventChannelIdOf(vm: AppointmentVM): string | null {
@@ -280,10 +280,10 @@ export function chatAffordancesForVm(options: {
 /**
  * The open reschedule proposal on this row, and which appointment carries it.
  *
- * Scans the anchor AND the group children: a subscription row anchors on its
+ * Scans the anchor AND the group children: a mentorship row anchors on its
  * next actionable child while the proposal may sit on another. The cast is the
  * `sourceId` idiom — `TAppointment` predates the `rescheduleRequests` include
- * the consultee reads now carry. #1163
+ * the learner reads now carry.
  */
 function rowProposalTarget(
   vm: AppointmentVM,
@@ -463,7 +463,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
     const mayReschedule = Boolean(
       consulteeMayReschedule(vm.kind) &&
       vm.appointmentId &&
-      // The reschedule page lives under this route's consultee; off that route
+      // The reschedule page lives under this route's learner; off that route
       // there is no id to send them to.
       consulteeId &&
       !inactive &&
@@ -776,9 +776,9 @@ export function useConsulteeAppointmentsAdapter(options?: {
           isLoading={actions.isLoading || actionLoading}
           isPendingPayment={isPendingPayment}
           mode={dialogMode}
-          // R13 — without this the quote is disabled for every consultee, which
+          // R13 — without this the quote is disabled for every learner, which
           // is the one side of the booking whose money the quote is about. The
-          // consultant adapter has always passed it.
+          // expert adapter has always passed it.
           appointmentId={activeVm.appointmentId}
           // #1846 — a trial quotes through its own preview, which prices the
           // trial's payment; the appointment preview has no trial arm.

@@ -1,5 +1,5 @@
 // One call's contiguous 30-minute block from a row, scored by the
-// consultee's stated preference.
+// learner's stated preference.
 
 import { ScheduleType } from "@prisma/client";
 import {

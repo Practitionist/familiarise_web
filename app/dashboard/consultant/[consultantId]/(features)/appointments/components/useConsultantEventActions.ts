@@ -42,7 +42,7 @@ import { invalidateAvailability } from "@/lib/scheduling/use-availability-window
 interface UseConsultantEventActionsOptions {
   consultantId: string;
   appointmentId?: string;
-  /** Kept for call-site parity with consultee actions / reschedule modal. */
+  /** Kept for call-site parity with learner actions / reschedule modal. */
   rawOccurrences: OccurrenceLike[];
   title: string;
   type: "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial";
@@ -101,8 +101,8 @@ function cancelRefundSentence(body: unknown): string {
 }
 
 /**
- * Cancel / reschedule mutations for the consultant appointments surface.
- * Mirrors consultee `useEventActions` against the same APIs, with consultant
+ * Cancel / reschedule mutations for the expert appointments surface.
+ * Mirrors learner `useEventActions` against the same APIs, with expert
  * query-cache invalidation.
  */
 export function useConsultantEventActions({
@@ -136,9 +136,9 @@ export function useConsultantEventActions({
   /**
    * Release sessions, optionally naming the times to replace them with.
    *
-   * A consultant proposal never auto-confirms — publishing availability is
+   * An expert proposal never auto-confirms — publishing availability is
    * standing consent to be booked inside it, but merely being free is not
-   * consent to be moved — so these times are always an offer to the consultee.
+   * consent to be moved — so these times are always an offer to the learner.
    * Resolves true only when the release landed, which is what lets the
    * reschedule page navigate on success and stay put on failure.
    */
@@ -221,7 +221,7 @@ export function useConsultantEventActions({
         );
         return false;
       }
-      // The same refusal the consultee page sees (FAMILIARISE_WEB-2Z): shown,
+      // The same refusal the learner page sees (FAMILIARISE_WEB-2Z): shown,
       // not captured.
       if (!isExpectedRefusal(error)) {
         Sentry.captureException(

@@ -1,5 +1,5 @@
 /**
- * Payout recovery on real Postgres. A staged consultant payout the gateway
+ * Payout recovery on real Postgres. A staged expert payout the gateway
  * never received is sent again in place and is parked for an operator at the
  * ceiling, who fails it or binds the gateway's payout id; a status read that proves nothing leaves the row and its
  * earnings where they are; an organisation payout follows the same retry and
@@ -659,7 +659,7 @@ describe("the first send's destination is recorded on the payout", () => {
     return gatewayPayoutId;
   };
 
-  describe("the consultant rail", () => {
+  describe("the expert rail", () => {
     async function sentAndParked() {
       const { host, buyer, account } = await seedPayee();
       const earning = await seedReadyEarning(

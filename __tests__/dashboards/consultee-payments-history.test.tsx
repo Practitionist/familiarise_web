@@ -3,7 +3,7 @@
  */
 
 /**
- * #1675 X5 — the consultee payment history renders one money line and one
+ * the learner payment history renders one money line and one
  * badge per row from `derivePaymentPresentation`, never a raw enum. A paid
  * and a refunded row name their rail; a sponsored row shows the organisation
  * and no amount.

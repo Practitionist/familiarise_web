@@ -31,7 +31,7 @@ interface PaymentSuccessEmailProps {
 
 export const PaymentSuccessEmail = ({
   name = "Valued User",
-  consultantName = "Expert Consultant",
+  consultantName = "Sample Expert",
   appointmentType = "consultation",
   amount = 100,
   currency = "USD",
@@ -78,7 +78,7 @@ export const PaymentSuccessEmail = ({
                     </td>
                   </tr>
                   <tr>
-                    <td style={detailLabel}>Consultant:</td>
+                    <td style={detailLabel}>Expert:</td>
                     <td style={detailValue}>{consultantName}</td>
                   </tr>
                   {paymentReference && (

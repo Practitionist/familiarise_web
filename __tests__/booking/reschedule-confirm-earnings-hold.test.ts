@@ -244,7 +244,7 @@ const settled = {
 };
 
 describe("a confirmed reschedule releases the reallocation buffer", () => {
-  it("auto-confirm: PENDING consultant and organisation holds become new end + 48 h; settled rows keep theirs", async () => {
+  it("auto-confirm: PENDING expert and organisation holds become new end + 48 h; settled rows keep theirs", async () => {
     mockRequestFindUnique.mockResolvedValue({
       id: "req-1",
       appointmentId: "appt-1",

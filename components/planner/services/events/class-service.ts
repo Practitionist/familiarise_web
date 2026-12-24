@@ -15,7 +15,7 @@ import { ClassRequestBody, ClassContentInput } from "../types";
 
 export class ClassService {
   /**
-   * Check if a class title already exists for a consultant
+   * Check if a class title already exists for an expert
    */
   static async checkDuplicateTitle(
     title: string,
@@ -50,7 +50,7 @@ export class ClassService {
   }
 
   /**
-   * Fetch classes for a consultant
+   * Fetch classes for an expert
    * API returns topics as string[] - no transformation needed
    */
   static async fetchClasses(

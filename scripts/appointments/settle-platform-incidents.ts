@@ -173,7 +173,7 @@ async function reportRecentClaims(
       await reportStandingFinding({
         key: `settle-platform-incidents:no-show-claimed:${incident.id}`,
         ids: claimed,
-        message: `${claimed.length} consultant no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
+        message: `${claimed.length} expert no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
       });
     }
   }

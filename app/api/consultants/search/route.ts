@@ -86,9 +86,9 @@ export async function GET(req: NextRequest) {
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "consultants" } },
     );
-    console.error("Error searching consultants:", error);
+    console.error("Error searching experts:", error);
     return NextResponse.json(
-      { error: "Failed to search consultants" },
+      { error: "Failed to search experts" },
       { status: 500 },
     );
   }

@@ -46,7 +46,7 @@ export class AllocationRaceError extends AllocationConflictError {
 
 /**
  * Every profile an allocation makes busy: the host, each ACCEPTED co-host of a
- * webinar/class plan, and the consultee's own profile when they are an expert
+ * webinar/class plan, and the learner's own profile when they are an expert
  * too (their own calendar is their buyer-side calendar).
  */
 export async function allocationBatchProfiles(args: {

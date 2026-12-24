@@ -15,7 +15,7 @@ const DAY = z.enum([
   "SUNDAY",
 ]);
 
-// The wire names say UTC; the days they carry are the consultant's local days.
+// The wire names say UTC; the days they carry are the expert's local days.
 const weeklySlotSchema = z.object({
   dayOfWeekforStartTimeInUTC: DAY,
   dayOfWeekforEndTimeInUTC: DAY,

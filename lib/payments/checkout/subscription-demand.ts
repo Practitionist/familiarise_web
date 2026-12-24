@@ -1,4 +1,4 @@
-// A subscription purchase's resolved terms and the bounds on it (the buyer's
+// A mentorship purchase's resolved terms and the bounds on it (the buyer's
 // own live plan, the expert's demand), shared by the pre-release check and the
 // authoritative check in the commit.
 
@@ -51,7 +51,7 @@ export async function resolveSubscriptionPurchase(
   });
 
   if (!plan) {
-    throw new Error("Subscription plan not found");
+    throw new Error("Mentorship plan not found");
   }
 
   const priorSubscription = await resolvePriorSubscriptionForRenewal(
@@ -169,7 +169,7 @@ function planHeldMessage(
 }
 
 /**
- * Refuses a buyer whose live subscription to this plan still has sessions to
+ * Refuses a buyer whose live mentorship to this plan still has sessions to
  * schedule (409 `SUBSCRIPTION_ALREADY_ACTIVE`); a spent one, or the one being
  * renewed or replaced, lets the plan be bought again.
  */

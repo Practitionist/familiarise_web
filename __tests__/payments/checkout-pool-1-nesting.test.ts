@@ -159,7 +159,7 @@ describe("#1421 checkout does not starve the single-connection pool", () => {
     expect(mockGlobalTouches).toEqual([]);
   });
 
-  it("still blocks a consultant who withdrew session-delivery consent", async () => {
+  it("still blocks an expert who withdrew session-delivery consent", async () => {
     mockTxClient.consentArtifact.findFirst.mockResolvedValue(
       null as unknown as { id: string },
     );

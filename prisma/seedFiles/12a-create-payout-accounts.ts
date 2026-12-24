@@ -107,7 +107,7 @@ function generatePayoutAccountData(
 export async function createPayoutAccounts(): Promise<void> {
   console.log("Creating payout accounts...");
 
-  // Get all consultants with their profiles
+  // Get all experts with their profiles
   const consultants = await prisma.user.findMany({
     where: {
       expertProfile: {
@@ -126,11 +126,11 @@ export async function createPayoutAccounts(): Promise<void> {
   });
 
   if (consultants.length === 0) {
-    console.warn("No consultants found for payout account creation");
+    console.warn("No experts found for payout account creation");
     return;
   }
 
-  console.log(`Found ${consultants.length} consultants`);
+  console.log(`Found ${consultants.length} experts`);
 
   let totalCreated = 0;
   const payoutAccountsToCreate: PayoutAccountData[] = [];
@@ -141,7 +141,7 @@ export async function createPayoutAccounts(): Promise<void> {
     const consultantProfileId = consultant.expertProfile.id;
     const consultantName = consultant.name || "Account Holder";
 
-    // Determine number of accounts for this consultant (1-3)
+    // Determine number of accounts for this expert (1-3)
     const numAccounts = faker.number.int({
       min: MIN_ACCOUNTS_PER_CONSULTANT,
       max: MAX_ACCOUNTS_PER_CONSULTANT,

@@ -1,5 +1,5 @@
 /**
- * A paid subscription's period allocation racing three consultee checkouts on
+ * A paid mentorship's period allocation racing three learner checkouts on
  * the same expert inside that period. Whatever the interleaving:
  *  - no two occupying rows of the host overlap;
  *  - the allocator re-searches around times a checkout holds;
@@ -206,7 +206,7 @@ async function placedStarts(subscriptionId: string): Promise<number[]> {
   return rows.map((r) => r.startsAt.getTime());
 }
 
-describe("subscription period allocation × 3 consultee checkouts", () => {
+describe("mentorship period allocation × 3 learner checkouts", () => {
   it("allocator holding its picks first: buyers on picked times are refused before paying, the third commits", async () => {
     const host = await seedHost();
     await publishMornings(host, [3, 4, 5, 6]);

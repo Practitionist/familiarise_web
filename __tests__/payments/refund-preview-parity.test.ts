@@ -93,7 +93,7 @@ const txStub = await vi.hoisted(async () => {
       findUnique: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(0),
     },
-    // A subscription cancel stamps the undelivered earnings tranches.
+    // A mentorship cancel stamps the undelivered earnings tranches.
     expertEarnings: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -101,7 +101,7 @@ const txStub = await vi.hoisted(async () => {
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
     organizationEarnings: { findMany: vi.fn().mockResolvedValue([]) },
     bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
-    // No session of the subscription was refunded on its own.
+    // No session of the mentorship was refunded on its own.
     refund: { findMany: vi.fn().mockResolvedValue([]) },
     // The cancel notices read each recipient's timezone on the transaction; none is stored here.
     user: { findMany: vi.fn().mockResolvedValue([]) },
@@ -163,7 +163,7 @@ vi.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
     rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
     dispute: { findFirst: vi.fn().mockResolvedValue(null) },
-    // The consultant is an active expert of the plan's host organisation.
+    // The expert is an active expert of the plan's host organisation.
     orgMembership: {
       findUnique: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(1),
@@ -243,7 +243,7 @@ const OPERATOR_USER = "operator-1";
 /**
  * Both routes read the appointment through their own select, so the stub
  * answers a superset: `requestedBy` carries both the preview's `userId` and the
- * cancel route's nested `user.id`, and likewise for the consultant profile.
+ * cancel route's nested `user.id`, and likewise for the expert profile.
  */
 function appointmentRow(kind: "consultation" | "subscription") {
   const expertProfile = {
@@ -576,7 +576,7 @@ const CASES: Case[] = [
     actor: "consultee",
   },
   {
-    name: "a subscription half consumed prorates the base",
+    name: "a mentorship half consumed prorates the base",
     kind: "subscription",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480],
@@ -585,7 +585,7 @@ const CASES: Case[] = [
     actor: "consultee",
   },
   {
-    name: "a subscription prorating to an indivisible base rounds down",
+    name: "a mentorship prorating to an indivisible base rounds down",
     kind: "subscription",
     policy: STRICT_POLICY,
     liveSlotHours: [96, 200],
@@ -594,7 +594,7 @@ const CASES: Case[] = [
     actor: "consultee",
   },
   {
-    name: "a prorated subscription also clamped by a prior refund",
+    name: "a prorated mentorship also clamped by a prior refund",
     kind: "subscription",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
@@ -604,7 +604,7 @@ const CASES: Case[] = [
     actor: "consultee",
   },
   {
-    name: "a subscription with every session still owed refunds the whole price",
+    name: "a mentorship with every session still owed refunds the whole price",
     kind: "subscription",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480, 600],
@@ -743,8 +743,8 @@ describe("the cancel preview quotes what the cancel actually pays", () => {
 });
 
 describe("the quote's own numbers hold up", () => {
-  it("prorates a half-consumed subscription and says so", async () => {
-    const c = CASES.find((x) => x.name.startsWith("a subscription half"))!;
+  it("prorates a half-consumed mentorship and says so", async () => {
+    const c = CASES.find((x) => x.name.startsWith("a mentorship half"))!;
     const { preview } = await quoteThenCancel(c);
 
     // Three of six sessions still owed, 100% tier: ₹9,000 × 3/6.
@@ -753,10 +753,8 @@ describe("the quote's own numbers hold up", () => {
     expect(preview.estimatedRefundPaise).toBe(450_000);
   });
 
-  it("does not call a fully undelivered subscription prorated", async () => {
-    const c = CASES.find((x) =>
-      x.name.startsWith("a subscription with every"),
-    )!;
+  it("does not call a fully undelivered mentorship prorated", async () => {
+    const c = CASES.find((x) => x.name.startsWith("a mentorship with every"))!;
     const { preview } = await quoteThenCancel(c);
 
     expect(preview.prorated).toBe(false);
@@ -1069,7 +1067,7 @@ describe("preview and POST share one cancel actor", () => {
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("a host-org operator is quoted and charged at the consultant tier", async () => {
+  it("a host-org operator is quoted and charged at the expert tier", async () => {
     prismaMock.orgMembership.findUnique.mockResolvedValue({
       status: "ACTIVE",
       role: "OWNER",
@@ -1138,9 +1136,9 @@ describe("the cancel window refuses at both doors", () => {
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("the consultant cannot cancel a held session either", async () => {
+  it("the expert cannot cancel a held session either", async () => {
     const { cancelRes, cancelled } = await quoteThenCancel({
-      name: "consultant after delivery",
+      name: "expert after delivery",
       kind: "consultation",
       policy: DEFAULT_POLICY,
       liveSlotHours: [],
@@ -1211,14 +1209,14 @@ describe("the cancel owns the refund it drives", () => {
     txStub.payment.findUnique.mockResolvedValue(null);
   });
 
-  it("stamps a zero-refund subscription's tranches inside the cancel transaction", async () => {
+  it("stamps a zero-refund mentorship's tranches inside the cancel transaction", async () => {
     let stampedInTx = false;
     txStub.expertEarnings.findMany.mockImplementationOnce(async () => {
       stampedInTx = !txCommitted;
       return [];
     });
     const { cancelRes, cancelled } = await quoteThenCancel({
-      name: "subscription inside the zero tier",
+      name: "mentorship inside the zero tier",
       kind: "subscription",
       policy: DEFAULT_POLICY,
       liveSlotHours: [1],

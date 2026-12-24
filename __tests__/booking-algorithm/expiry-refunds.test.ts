@@ -4,7 +4,7 @@
 /**
  * PR 2c money fix — the expiry sweep must refund SUCCEEDED payments of
  * expired engagements through the booking front door, and drain the immortal
- * APPROVED-unallocated subscription cohort (audit gaps #1 + #3).
+ * APPROVED-unallocated mentorship cohort (audit gaps #1 + #3).
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -180,7 +180,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     (prisma.appointment.findMany as Mock).mockResolvedValue([]);
   });
 
-  it("refunds SUCCEEDED payments of expired PENDING subscriptions via the front door", async () => {
+  it("refunds SUCCEEDED payments of expired PENDING mentorships via the front door", async () => {
     const richRow = {
       id: "sub-1",
       requestedAt: new Date("2026-01-01"),
@@ -307,7 +307,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
   /**
    * #1423 — the PENDING arm re-ran the 30-day predicate in the write instead
    * of naming the rows it had read, so the expired set and the refunded set
-   * could diverge: a subscription that crossed the cutoff between the two
+   * could diverge: a mentorship that crossed the cutoff between the two
    * statements was expired without a refund and without an audit row, and the
    * next run (which reads PENDING only) never saw it again.
    */
@@ -377,7 +377,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
 });
 
 /**
- * #1775 C-3 — a paid plan the consultant never allocated within 48 h of the
+ * a paid plan the expert never allocated within 48 h of the
  * capture expires (UNALLOCATED_48H) and is refunded in full. The mocked read
  * honours the cohort's live-session and capture-clock predicates.
  */

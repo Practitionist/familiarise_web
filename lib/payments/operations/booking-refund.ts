@@ -7,7 +7,7 @@
  * cancellation died on UNKNOWN_GATEWAY in Phase 2 — before the cascade ran —
  * and the caller swallowed it as "refunded 0". Nothing was reversed: the org
  * wallet was never credited back, the invoice accrual never netted down, the
- * program engagement never returned to the cap, the consultant's earnings
+ * program engagement never returned to the cap, the expert's earnings
  * stayed payable and no ledger entry was written.
  *
  * `refundWholeEventPayments` already splits the two rails for class/webinar
@@ -651,7 +651,7 @@ async function refundFreeCreditPayment(
 }
 
 /**
- * #1771 K-5 — return N sessions of a credit-funded class seat or subscription.
+ * return N sessions of a credit-funded class seat or mentorship.
  * The credits rail restores whole or not at all, so an ops partial return is
  * its own door: N × the booking's credit unit (capped at what is still
  * consumed), a ₹0 Refund row under the caller's key, and the booking journal
@@ -693,7 +693,7 @@ export async function restoreSessionCredits(input: {
     (!payment.appointment?.classId && !payment.appointment?.mentorshipId)
   ) {
     throw new RefundValidationError(
-      "This payment is not for a class seat or a subscription, so it has no session credits to restore.",
+      "This payment is not for a class seat or a mentorship, so it has no session credits to restore.",
       "NOT_SESSION_CREDIT",
       { paymentId: input.paymentId },
     );
@@ -937,7 +937,7 @@ async function classSeatCreditBounds(
 }
 
 /**
- * A subscription: the unit is the credit over the plan's sessions, and only a
+ * A mentorship: the unit is the credit over the plan's sessions, and only a
  * plan that ended (cancelled or run out) gets its undelivered sessions back.
  */
 async function subscriptionCreditBounds(
@@ -1080,7 +1080,7 @@ function returnablePaise(
  * side-charges, so there is no Step-7.6 credit-back; its consumer invoice is
  * reversed by a credit note for the same share of the credit-funded value.
  *
- * No-op when no earnings rows exist: without them neither did the consultant
+ * No-op when no earnings rows exist: without them neither did the expert
  * pipeline nor the booking journal run, so there is nothing to invert —
  * posting anyway would credit PLATFORM_PROMO against a debit that never
  * happened.
@@ -1192,7 +1192,7 @@ async function reverseFreeCreditSettlement(
   )
     return;
 
-  // Consultant earnings net in full via the shared CAS writer.
+  // Expert earnings net in full via the shared CAS writer.
   // `appliedByEarning` is what each row ACTUALLY absorbed (<= request); the TDS
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
@@ -1258,7 +1258,7 @@ async function reverseFreeCreditSettlement(
     reason: `credit-funded refund (${input.refundId})`,
   });
 
-  // Org earnings (the consultant's host org / collaborator orgs — not a
+  // Org earnings (the expert's host org / collaborator orgs — not a
   // sponsor; referral credits never fund org-sponsored checkouts). Mirrors
   // cascade Step 7 including the COMPLETED-payout clawback record.
   //
@@ -1266,7 +1266,7 @@ async function reverseFreeCreditSettlement(
   const appliedByOrgEarning = new Map<string, number>();
   for (const orgEarn of payment.organizationEarnings) {
     const orgDelta = stage(orgEarn.orgSharePaise, orgEarn.refundedAmountPaise);
-    // #CASC — same shared CAS writer as the consultant rows (org column names);
+    // #CASC — same shared CAS writer as the expert rows (org column names);
     // it asserts the transition itself before writing.
     const orgReversal = await applyCappedOrgEarningReversal(
       tx,

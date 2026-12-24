@@ -1,5 +1,5 @@
 /**
- * #1675 — the consultee's lapsed pay-links, the pure half. `expireLapsedPayLink`
+ * the learner's lapsed pay-links, the pure half. `expireLapsedPayLink`
  * (and the 7 d fallback in expire-stale-requests) moves an unpaid request from
  * APPROVED_PENDING_PAYMENT to EXPIRED with no reason on the history row, so
  * the lapse is told apart from the other EXPIRED edges (PENDING → EXPIRED when
@@ -21,7 +21,7 @@ export interface LapsedPayLink {
   consultantName: string;
   /** ISO — the EXPIRED history row's clock, i.e. when the link lapsed. */
   expiredAt: string;
-  /** The consultant's booking page, the existing REQUEST-mode entry. */
+  /** The expert's booking page, the existing REQUEST-mode entry. */
   requestAgainHref: string;
 }
 

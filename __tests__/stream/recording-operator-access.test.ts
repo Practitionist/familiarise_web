@@ -142,7 +142,7 @@ const sessionFor = (role: string) => ({
   user: {
     id: `user-${role.toLowerCase()}`,
     role,
-    // No consultant profile and no seat: every ownership and entitlement
+    // No expert profile and no seat: every ownership and entitlement
     // path below the operator branch must fail.
     expertProfileId: null,
     learnerProfileId: null,
@@ -262,7 +262,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(mockedBestUrl).not.toHaveBeenCalled();
   });
 
-  it("still refuses an unrelated consultee", async () => {
+  it("still refuses an unrelated learner", async () => {
     // The guard against "fixed it by opening it to everyone".
     const { res } = await callAs("LEARNER");
     expect(res.status).toBe(403);

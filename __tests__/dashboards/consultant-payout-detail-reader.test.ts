@@ -3,8 +3,8 @@
  */
 
 /**
- * The payout detail read binds the payout and its earnings to the consultant
- * profile in the WHERE: another consultant's payout never comes back.
+ * The payout detail read binds the payout and its earnings to the expert
+ * profile in the WHERE: another expert's payout never comes back.
  */
 
 import { expect, it, vi } from "vitest";
@@ -124,7 +124,7 @@ it("returns the owner's payout with its UTR and linked earnings", async () => {
   });
 });
 
-it("never returns another consultant's payout", async () => {
+it("never returns another expert's payout", async () => {
   const out = await readConsultantPayoutDetail({
     payoutId: "po-1",
     expertProfileId: "cp-intruder",

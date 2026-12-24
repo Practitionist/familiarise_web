@@ -35,7 +35,7 @@ export async function POST() {
     });
     if (!profile) {
       return NextResponse.json(
-        { error: "Consultant profile not found" },
+        { error: "Expert profile not found" },
         { status: 404, headers: NO_STORE },
       );
     }

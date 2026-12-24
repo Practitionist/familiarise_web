@@ -26,7 +26,7 @@ export type TClassWithPlan = TClass & {
   appointment: TAppointment[];
 };
 
-// Trial session type for consultee dashboard
+// Trial session type for learner dashboard
 export type TTrialWithPlan = {
   id: string;
   status: string;
@@ -191,7 +191,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         const normalizedErr = err instanceof Error ? err : new Error(message);
         setError(normalizedErr);
         // Falls through to an empty-list render otherwise — indistinguishable
-        // from "this consultee genuinely has no bookings" without this.
+        // from "this learner genuinely has no bookings" without this.
         reportSentryError(normalizedErr, { subsystem: "client" });
         toast({
           title: "Error fetching events",
@@ -215,15 +215,15 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
 
 // --- Public API (signatures unchanged) ---
 
-/** Fetch events for a consultee profile */
+/** Fetch events for a learner profile */
 export const useEvents = (learnerProfileId: string) =>
   useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
-/** Fetch events for a consultee profile */
+/** Fetch events for a learner profile */
 export const useEventsByConsultee = (learnerProfileId: string) =>
   useEventsInternal({ type: "consultee", profileId: learnerProfileId });
 
-/** Fetch events for a consultant profile */
+/** Fetch events for an expert profile */
 export const useEventsByConsultant = (expertProfileId: string) =>
   useEventsInternal({ type: "consultant", profileId: expertProfileId });
 

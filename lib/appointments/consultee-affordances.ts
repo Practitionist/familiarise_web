@@ -1,5 +1,5 @@
 /**
- * #1005 — which consultee overflow actions are honest for each appointment kind.
+ * which learner overflow actions are honest for each appointment kind.
  *
  * Server routes already 403 impossible actions; the UI must not offer them.
  */
@@ -72,7 +72,7 @@ type AppointmentWithProposals =
  * The open proposal on a row, and WHICH appointment carries it.
  *
  * The reads already narrow `rescheduleRequests` to open statuses and take one,
- * so presence is the whole test. The id matters because a subscription row
+ * so presence is the whole test. The id matters because a mentorship row
  * anchors on its next actionable child while the proposal may sit on another
  * child — navigating to the anchor would land on a detail page with no card.
  */

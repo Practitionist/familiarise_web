@@ -301,7 +301,7 @@ export const ClassContentSchema = z.object({
   classPlanId: z.string().optional(),
 });
 
-// Subscription roadmap entries carry the same shape; only the owning FK differs.
+// Mentorship roadmap entries carry the same shape; only the owning FK differs.
 export const SubscriptionContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
@@ -453,7 +453,7 @@ const BaseEventPlanSchema = z.object({
   learningOutcomes: learningOutcomesSchema,
   topics: topicsSchema,
 
-  // Make consultant fields optional and nullable
+  // Make expert fields optional and nullable
   expertProfileId: z.string().optional().nullable(),
   expertProfile: z.any().optional().nullable(),
 
@@ -502,7 +502,7 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   // #1071 — planner CRUD now expands each session into N×30min atoms via
   // `getSlotsPerCall` (= ceil(hours/0.5)). WebinarPlan already refined to
   // 30-minute steps; ClassPlan only had min/max, so a 0.75h class silently
-  // became 2×30 = 60min on the consultant's calendar. Reject at the schema
+  // became 2×30 = 60min on the expert's calendar. Reject at the schema
   // rather than clamping the last atom (non-30 ends break allocator parity).
   sessionDurationInHours: z
     .number()

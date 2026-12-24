@@ -231,7 +231,7 @@ describe("UnifiedCalendar focus effect", () => {
     expect(weekGrid(host).scrollTop).toBe(EXPECTED_SCROLL_ROW * ROW_HEIGHT);
   });
 
-  it("never re-aims the grid once the consultant has scrolled away", () => {
+  it("never re-aims the grid once the expert has scrolled away", () => {
     render();
     const grid = weekGrid(host);
     grid.scrollTop = 900;
@@ -251,7 +251,7 @@ describe("UnifiedCalendar focus effect", () => {
 
   it("anchors a period target on first published availability, not midnight", () => {
     // Midnight on the target day carries no time of day; 09:00 is where the
-    // consultant's grid actually has something in it.
+    // expert's grid actually has something in it.
     const start = new Date(2030, 7, 1, 0, 0, 0, 0);
     setCalendarData({
       availableSlots: [{ startTime: new Date(2030, 7, 3, 9, 0, 0, 0) }],
@@ -348,7 +348,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     expect(exactMatches).toHaveLength(0);
   });
 
-  it("leads a fresh subscription with what fits this cycle, not the plan's lifetime total", () => {
+  it("leads a fresh mentorship with what fits this cycle, not the plan's lifetime total", () => {
     // #1766 — the heading reads the row's frozen entitlement through the one
     // helper: a 3-a-week plan's first cycle takes 3, whatever the total is.
     setCalendarData({
@@ -405,10 +405,10 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   });
 });
 
-// #1775 PR-B — a subscription's week grid starts on its cycle's start day;
+// A mentorship's week grid starts on its cycle's start day;
 // everything else keeps the Sunday the quota bucketing is pinned to.
 describe("weekStartFor (#1775)", () => {
-  it("subscription with a Wednesday cycle start → 3; consultation → 0", () => {
+  it("mentorship with a Wednesday cycle start → 3; consultation → 0", () => {
     const wednesday = new Date(2026, 8, 23, 9, 0, 0); // 2026-09-23 is a Wednesday
     expect(
       weekStartFor({

@@ -14,8 +14,8 @@
  *  - the appointment is tombstoned, never deleted, and its slots go with it
  *  - a paid trial refunds through the shared policy engine
  *  - a free trial mints no refund at all
- *  - consultant-initiated cancellation uses the consultant tier, not the
- *    time-based one the consultee gets
+ *  - consultant-initiated cancellation uses the expert tier, not the
+ *    time-based one the learner gets
  *  - a gateway failure leaves the cancellation standing rather than throwing
  */
 
@@ -276,9 +276,9 @@ describe("refundCancelledTrial", () => {
     expect(mockRefundPayment).not.toHaveBeenCalled();
   });
 
-  it("gives the consultant tier when the consultant cancels, however late", async () => {
+  it("gives the expert tier when the expert cancels, however late", async () => {
     mockPaymentFindFirst.mockResolvedValue(paidTrial);
-    // One hour out — a consultee cancelling this late gets nothing back.
+    // One hour out — a learner cancelling this late gets nothing back.
     mockAppointmentFindUnique.mockResolvedValue(appointmentStartingInHours(1));
     mockRefundPayment.mockResolvedValue({ amountRefundedPaise: 100_000 });
 

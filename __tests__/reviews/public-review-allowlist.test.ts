@@ -9,7 +9,7 @@
  * scalar, and the nested `learnerProfile` had the same shape — so a named
  * reviewer's `aboutMe`, `goals`, `careerStage`, `skillsToDevelop`,
  * `budgetPreference` and `billingStateCode` were serialised into the landing
- * page's RSC payload. 124 of 142 consultee profiles have `goals` filled in.
+ * page's RSC payload. 124 of 142 learner profiles have `goals` filled in.
  *
  * The failure mode this pins is not that leak, which is fixed, but the NEXT one:
  * with a bare include, every column added to `ConsultantReview` becomes public by
@@ -49,7 +49,7 @@ const MUST_NOT_BE_PUBLIC = [
   // Moderation tombstone. Public reads filter on it in the WHERE instead, so it
   // never needs to be selected to be honoured.
   "deletedAt",
-  // Moves when the CONSULTANT replies, so it cannot be read as "the review
+  // Moves when the EXPERT replies, so it cannot be read as "the review
   // changed" — that is exactly the confusion `editedAt` exists to remove.
   "updatedAt",
   // An enumerable id for the reviewer. Nothing renders it, and its only use is

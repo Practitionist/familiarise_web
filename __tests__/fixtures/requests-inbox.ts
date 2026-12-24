@@ -1,6 +1,6 @@
 /**
  * The Requests inbox fixture: one PENDING consultation, one
- * APPROVED_PENDING_PAYMENT consultation, one next-cycle subscription and one
+ * APPROVED_PENDING_PAYMENT consultation, one next-cycle mentorship and one
  * AWAITING_PAYMENT trial, plus a where-aware prisma mock that serves them.
  * Shared by the read pin (.test.ts) and the render pin (.test.tsx).
  */

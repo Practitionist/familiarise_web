@@ -2,7 +2,7 @@
  * Test: Single-Atom Storm
  * Category: 11 - Load and Stress
  *
- * Scenario: 50 consultees hit the same 30-minute slot at the same instant.
+ * Scenario: 50 learners hit the same 30-minute slot at the same instant.
  * Expected: Exactly 1 booking, 49 conflicts, 0 errors, and no atom key left
  * behind once the storm drains.
  *
@@ -55,7 +55,7 @@ async function runTest() {
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": CONCURRENT_USERS,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     Slot: `${slot.label} (1 atom)`,
     "Expected Outcome": `1 booking, ${CONCURRENT_USERS - 1} conflicts`,
   });

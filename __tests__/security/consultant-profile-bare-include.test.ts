@@ -67,7 +67,7 @@ function queryText(source: string): string {
     .replace(/_count\s*:\s*\{\s*select\s*:\s*\{[^{}]*\},?\s*\}/g, "");
 }
 
-describe("consultant profile bare includes", () => {
+describe("expert profile bare includes", () => {
   it("matches the reviewed list exactly", () => {
     const found: Record<string, number> = {};
     for (const file of SCAN_ROOTS.flatMap((dir) =>

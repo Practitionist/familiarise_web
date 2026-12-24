@@ -21,7 +21,7 @@ export default function ConsultantDashboardError({
       entityKey="consultantId"
       entityId={params?.consultantId ?? "unknown"}
       title="Something went wrong in your dashboard"
-      devFallbackMessage="An unexpected error occurred while loading the consultant dashboard."
+      devFallbackMessage="An unexpected error occurred while loading the expert dashboard."
       escape={{ href: "/dashboard", label: "Back to dashboard" }}
     />
   );

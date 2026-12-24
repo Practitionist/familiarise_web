@@ -1,6 +1,6 @@
 /**
- * Consultee mapper: TConsulteeEventsResponse (the 5-type grouped union from
- * readConsulteeEvents) → AppointmentVM[]. Subscriptions and classes collapse
+ * Learner mapper: TConsulteeEventsResponse (the 5-type grouped union from
+ * readConsulteeEvents) → AppointmentVM[]. Mentorships and classes collapse
  * to ONE group row each; their per-session detail lives in vm.occurrences.
  */
 
@@ -62,7 +62,7 @@ function person(
   user: { name?: string | null; image?: string | null } | null | undefined,
 ): PersonVM {
   return {
-    name: user?.name ?? "Unknown Consultant",
+    name: user?.name ?? "Unknown Expert",
     image: user?.image ?? null,
   };
 }
@@ -79,7 +79,7 @@ function collaborators(
 }
 
 /**
- * Future/ongoing slots in the shape the existing consultee action hook
+ * Future/ongoing slots in the shape the existing learner action hook
  * (useEventActions) receives — mirrors utils/scheduleHelpers.getActualSlots:
  * keep slots whose end + rejoin grace window hasn't passed, sorted ascending.
  */
@@ -152,7 +152,7 @@ function mapSubscription(
   now: Date,
   viewerId?: string | null,
 ): AppointmentVM {
-  // #1554 — one wrapper per subscription, N occurrences.
+  // one wrapper per mentorship, N occurrences.
   const target = s.appointment ?? undefined;
   const occurrences = occurrencesOfAppointment(target);
   const status = normalizeStatus(s.status?.toString());

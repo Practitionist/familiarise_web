@@ -180,7 +180,7 @@ export interface BookingRefundQuoteInput {
   slotsTotal: number;
   /** Sessions still owed to the buyer — the proration numerator. */
   sessionsRemaining: number;
-  /** Only a subscription prorates; every other booking refunds off the whole price. */
+  /** Only a mentorship prorates; every other booking refunds off the whole price. */
   isSubscription: boolean;
   isConsultantInitiated: boolean;
   /** #1500 — the whole booking was paid with referral/free credit (`free_`, amount 0). */
@@ -190,7 +190,7 @@ export interface BookingRefundQuoteInput {
   /** Gross less anything already given back. */
   refundablePaise: number;
   /**
-   * #1766 — the plan entitlement a subscription was sold as. Null or absent
+   * the plan entitlement a mentorship was sold as. Null or absent
    * means the plan is unknown (a pre-Z2 row) and the quote falls back to the
    * allocated-slot proration above.
    */
@@ -202,11 +202,11 @@ export interface BookingRefundQuoteInput {
   /** One entry per session priced at a notice tier. */
   scheduledStarts?: ScheduledStart[];
   /**
-   * Subscriptions only: what single sessions of this payment already got back
+   * Mentorships only: what single sessions of this payment already got back
    * (a voided session refunded one unit), netted so no session refunds twice.
    */
   alreadyRefundedPaise?: number;
-  /** Subscriptions only: sessions a platform problem voided and no refund paid by name; the ones the plan has not made up come back in full. */
+  /** Mentorships only: sessions a platform problem voided and no refund paid by name; the ones the plan has not made up come back in full. */
   outageVoids?: number;
   /** The instant the notice is measured from; defaults to now. */
   nowMs?: number;
@@ -239,7 +239,7 @@ export interface BookingRefundQuote {
   /** #1500 — the credit is restored whole rather than at the tier percentage. */
   creditRestoresInFull: boolean;
   /**
-   * A credit-funded subscription with sessions delivered: the credits rail
+   * A credit-funded mentorship with sessions delivered: the credits rail
    * restores whole or not at all, so the undelivered share goes to a human.
    */
   creditReturnNeedsReview: boolean;
@@ -412,7 +412,7 @@ export function quoteClassSeatRefund(input: {
 }
 
 /**
- * #1766 — the subscription arm: refund the UNUSED entitlement against the
+ * the mentorship arm: refund the UNUSED entitlement against the
  * plan, not against the sessions that happened to be allocated.
  *
  * Progressive allocation means a 144-session plan may hold six slots when it

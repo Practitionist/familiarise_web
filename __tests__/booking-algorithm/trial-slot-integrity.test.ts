@@ -155,7 +155,7 @@ describe("trial time writer source contract", () => {
     expect(checkSource).toContain("consulteeHasOverlappingSession(");
   });
 
-  it("takes the consultee lock before the slot lock (checkout's global order)", () => {
+  it("takes the learner lock before the slot lock (checkout's global order)", () => {
     const consulteeAt = writerSource.search(/await lockConsulteeBooking\(/);
     const slotAt = writerSource.search(/await lockSlotBatch\(/);
     expect(consulteeAt).toBeGreaterThan(-1);

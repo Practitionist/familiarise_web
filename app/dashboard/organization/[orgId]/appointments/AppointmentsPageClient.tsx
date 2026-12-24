@@ -70,7 +70,7 @@ export interface AppointmentRow {
   _count?: { payments?: number };
   /** Sessions parked for ops (stamped by the list read). */
   parkedSessions?: number;
-  /** A subscription's plan end has passed (stamped by the list read). */
+  /** A mentorship's plan end has passed (stamped by the list read). */
   planEnded?: boolean;
   rescheduleRequests?: {
     initiatorRole: string;

@@ -71,7 +71,7 @@ const findAvailableSlots = (
     consulteeUserId,
   );
 
-/** A consultant offering one weekly window, expressed in UTC minutes. */
+/** An expert offering one weekly window, expressed in UTC minutes. */
 function weeklyConsultant(
   rows: Array<{ day: DayOfWeek; startUtc: number; endUtc: number }>,
 ): ConsultantAllocationData {

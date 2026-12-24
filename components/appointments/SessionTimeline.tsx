@@ -23,7 +23,7 @@ import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /**
  * Per-session timeline for multi-session (and one-off) appointments.
- * Generalized from the consultee card timeline to consume OccurrenceVM[].
+ * Generalized from the learner card timeline to consume OccurrenceVM[].
  *
  * One OccurrenceVM is one row. It used to re-group by owning appointment,
  * because the mappers emitted a VM per 30-minute slot row — but that rule was
@@ -83,7 +83,7 @@ interface SessionTimelineProps {
   showHeld?: boolean;
   /** Payment.expiresAt for the hold backing the tentative session(s). */
   holdDeadline?: Date | null;
-  /** Absent ⇒ held rows show "awaiting payment" with no action (consultant view). */
+  /** Absent ⇒ held rows show "awaiting payment" with no action (expert view). */
   onCompletePayment?: () => void;
   /**
    * #1675 — schedule words for a held row ("Held · 4d", "Held · link sent").
@@ -261,7 +261,7 @@ export function SessionTimeline({
     [occurrences],
   );
   // #1428 — tentative sessions used to be dropped outright here, so a
-  // consultee holding reserved slots with a live payment deadline saw
+  // learner holding reserved slots with a live payment deadline saw
   // nothing at all. Kept as its own list (never mixed into `groups`) so the
   // held row's countdown/CTA styling doesn't leak into the confirmed rules.
   const tentative = useMemo(

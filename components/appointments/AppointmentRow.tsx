@@ -39,7 +39,7 @@ interface AppointmentRowProps {
   sponsoredLabel?: string | null;
   onOpen?: (vm: AppointmentVM) => void;
   highlighted?: boolean;
-  /** Consultant Requests URL: pre-confirmation rows link there (#1527). */
+  /** Expert Requests URL: pre-confirmation rows link there. */
   requestsHref?: string;
   registerRef?: (el: HTMLDivElement | null) => void;
 }

@@ -58,7 +58,7 @@ async function runTest() {
     "PST Time": `${pstTime.toLocaleTimeString()} (10:00 AM)`,
     "IST Time": `${istTime.toLocaleTimeString()} (11:30 PM)`,
     "Concurrent Users": config.concurrentUsers,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
 

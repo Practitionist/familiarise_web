@@ -1,4 +1,4 @@
-// AUTO mode. Owns its whole envelope: consultant then consultee lock, reads
+// AUTO mode. Owns its whole envelope: expert then learner lock, reads
 // and search outside the write transaction, the short write, then release.
 
 import prisma from "@/lib/prisma";
@@ -151,7 +151,7 @@ export async function autoAllocate(
   if (!consultantProfileId) {
     return {
       success: false,
-      error: `${eventType} not found or has no consultant`,
+      error: `${eventType} not found or has no expert`,
       errorCode: "NOT_FOUND",
       httpStatus: 400,
     };
@@ -165,7 +165,7 @@ export async function autoAllocate(
     ALLOCATION_GRANT_TTL_MS,
     allocatorLockWait(deadline),
   );
-  // Lock order: consultant → consultee → slot batch. The consultee key (one
+  // Lock order: expert → learner → slot batch. The learner key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is never refused while a
   // search (first or re-search) runs.
@@ -187,7 +187,7 @@ export async function autoAllocate(
 
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
-    // #1766 — a subscription decides after its rows are read: with held
+    // a mentorship decides after its rows are read: with held
     // sessions the next cycle appends, so the flag is ignored there.
     if (mustBeUnscheduled(eventType, initialAllocation)) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
@@ -290,7 +290,7 @@ export async function autoAllocate(
     }
     /**
      * The answer a top-up gives when it writes nothing — the plan is already
-     * whole, or the consultant's availability still has no room for the rest.
+     * whole, or the expert's availability still has no room for the rest.
      * `placedSessions` is this run's placements, hence 0; the notification
      * suppressor fires on `noChange` before any template can read it.
      */
@@ -312,7 +312,7 @@ export async function autoAllocate(
     };
 
     // Guard: reject re-allocation when event is already fully scheduled.
-    // Applies to all event types (webinar, class, subscription) to prevent
+    // Applies to all event types (webinar, class, mentorship) to prevent
     // concurrent auto-allocate calls from creating duplicate session sets.
     // For in-progress reallocation (recurring only), only count FUTURE confirmed slots.
     if (!isReschedule && existingNonTentativeSlotCount > 0) {
@@ -412,7 +412,7 @@ export async function autoAllocate(
     const preference = await findAllocationPreference(releasedOccurrenceIds);
 
     // Every profile these times make busy (host, ACCEPTED co-hosts, an expert
-    // consultee's own calendar), locked as one atomic batch after the search.
+    // learner's own calendar), locked as one atomic batch after the search.
     const batchProfiles = await allocationBatchProfiles({
       eventType,
       planId,
@@ -481,7 +481,7 @@ export async function autoAllocate(
         // search could place NOTHING. For the hourly top-up sweep that is the
         // ordinary answer ("still no room"), not a refusal worth reporting; a
         // top-up WITHOUT allowPartial keeps the typed SLOT_SHORTAGE so the
-        // consultant's dialog can still offer to place what fits.
+        // expert's dialog can still offer to place what fits.
         if (isTopUp && allowPartial && error instanceof SlotShortageError) {
           return topUpNoChange();
         }
@@ -504,11 +504,11 @@ export async function autoAllocate(
         consultant,
         config,
         appointmentIdsToExclude,
-        // #676 AE-1 — also check the consultee's calendar
+        // #676 AE-1 — also check the learner's calendar
         {
           consulteeUserId,
           excludeOccurrenceIds: occurrenceIdsToExclude,
-          // Co-host arm: the consultant's own ACCEPTED seats occupy too.
+          // Co-host arm: the expert's own ACCEPTED seats occupy too.
           expertProfileId: consultantProfileId,
           leadTimeMs,
         },
@@ -549,14 +549,14 @@ export async function autoAllocate(
       heldSlotStarts.push(...heldSlotStartsOf(batch.heldKeys));
     }
 
-    // #1206 — whole sessions, the unit the consultant and the consultee both
+    // whole sessions, the unit the expert and the learner both
     // read. `findAvailableSlots` only ever emits complete sessions, so both
     // divisions are exact. A partial run leaves the request APPROVED with
     // fewer sessions than the plan; the shortfall is derived here and at
     // read time, never stored.
     //
     // A top-up reports against the PLAN rather than against this run,
-    // because that is what the consultee's notice has to say: the sessions
+    // because that is what the learner's notice has to say: the sessions
     // already on their calendar count as scheduled, and the shortfall is
     // what is left after this run adds to them.
     const alreadyScheduledSessions = isTopUp
@@ -674,7 +674,7 @@ export async function autoAllocate(
           // A group event's learners live ONLY on the slot↔user M2M, and the
           // ids normally come out of the rows the delete freed. With nothing
           // freed, read them off the surviving sessions instead, or the new
-          // ones would have no attendees. A subscription's consultee is
+          // ones would have no attendees. A mentorship's learner is
           // connected by createAppointments, so it needs no such read.
           if (eventType === "class") {
             enrolledUserIds = await collectEventParticipantIds(
@@ -784,7 +784,7 @@ export async function autoAllocate(
           deletedAppointmentIds, // AE-4
           stagedNotices,
           datesSet: await stageDatesSet(tx, eventType, appointments[0]),
-          // #1206 — the counts the toast, the consultee notice and the
+          // the counts the toast, the learner notice and the
           // hourly retry sweep all read.
           ...(partialPlacement
             ? {

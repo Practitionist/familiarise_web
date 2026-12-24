@@ -22,7 +22,7 @@ import { CatalogClient } from "./CatalogClient";
  *
  * Only Webinar and Class appear here. `ConsultationPlan` and `SubscriptionPlan`
  * require a `consultantProfileId` in the schema, so an org can never solely own
- * one — those stay on the consultant's own Sell pages with the org as a tag.
+ * one — those stay on the expert's own Sell pages with the org as a tag.
  */
 export default async function OrgCatalogPage({
   params,
@@ -100,7 +100,7 @@ export default async function OrgCatalogPage({
 }
 
 function readExperts(orgId: string) {
-  // The pickable deliverers. An org plan with no consultant behind it is not
+  // The pickable deliverers. An org plan with no expert behind it is not
   // bookable, so the form requires one and the API re-checks the membership —
   // this list is convenience, not authorization.
   return prisma.orgMembership.findMany({

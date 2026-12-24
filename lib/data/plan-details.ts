@@ -204,14 +204,14 @@ function firstStart(cls: {
 export const getClassPlanDetail = cache(fetchClassPlanDetail);
 
 // ---------------------------------------------------------------------------
-// Subscription plan detail
+// Mentorship plan detail
 // ---------------------------------------------------------------------------
 
 /**
- * Owner select shared by the subscription and consultation fetchers.
+ * Owner select shared by the mentorship and consultation fetchers.
  *
  * Both are 1:1 products whose owner relation is REQUIRED (unlike webinar and
- * class, where an org can own a plan with no consultant), so neither needs the
+ * class, where an org can own a plan with no expert), so neither needs the
  * nullable-owner branch the other two carry.
  */
 const planOwnerSelect = {

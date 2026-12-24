@@ -210,7 +210,7 @@ it.each([
   },
 );
 
-it("never reaches an organisation's products: every product filter is on the consultant owner", async () => {
+it("never reaches an organisation's products: every product filter is on the expert owner", async () => {
   await scrubDigitalProductsTx(db as unknown as Tx, "u_member", now);
   await purge("u_member");
 

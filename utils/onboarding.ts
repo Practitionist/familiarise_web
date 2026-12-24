@@ -44,7 +44,7 @@ export const AchievementCreateInputSchema = z.object({
   achievementType: z.nativeEnum(AchievementType).default(AchievementType.OTHER),
 });
 
-// Scalar consultant fields — picked from the single source of truth
+// Scalar expert fields — picked from the single source of truth
 const consultantScalarFields = ConsultantProfileSchema.pick({
   description: true,
   experience: true,
@@ -108,7 +108,7 @@ export const BaseConsultantProfileCreateInputSchema =
 // The wizard's "at least one window" rule lived only in the client; the
 // server now refuses an EXPERT payload whose chosen schedule type carries no
 // windows (the same rule the settings PUT and lib/scheduling/availability-contract
-// enforce), so a direct caller cannot onboard an unbookable consultant.
+// enforce), so a direct caller cannot onboard an unbookable expert.
 export const ConsultantProfileCreateObjectSchema = z.object({
   create: BaseConsultantProfileCreateInputSchema.superRefine((data, ctx) => {
     const weekly = data.availabilityWindowsWeekly?.create?.length ?? 0;
@@ -263,7 +263,7 @@ export const PersonalInfoAndRoleFormSchema = z.object({
   bio: z.string().max(160).optional(),
 });
 
-// Consultant form: scalar fields from source + frontend relational fields + stricter description
+// Expert form: scalar fields from source + frontend relational fields + stricter description
 export const ConsultantProfileFormSchema = consultantScalarFields.extend({
   // Re-stated to add the required-ness, so the cap inherited from
   // ConsultantProfileSchema has to be re-stated with it.
@@ -304,7 +304,7 @@ const sharedFormFields = PersonalInfoAndRoleFormSchema.extend({
 
 const consultantFormFields = sharedFormFields.extend({
   path: z.literal(OnboardingPath.EXPERT),
-  // Consultant profile fields (from single source)
+  // Expert profile fields (from single source)
   ...consultantScalarFields.shape,
   // Loosened to optional for progressive step state; the cap still applies.
   description: z
@@ -427,7 +427,7 @@ function pickUserFields(formData: OnboardingFormData) {
 /** Transform frontend domain/relations to Prisma connect syntax */
 function buildConsultantServerProfile(formData: OnboardingFormData) {
   if (!formData.domain?.id) {
-    throw new Error("Domain is required for consultant profile");
+    throw new Error("Domain is required for expert profile");
   }
   return {
     description: formData.description,

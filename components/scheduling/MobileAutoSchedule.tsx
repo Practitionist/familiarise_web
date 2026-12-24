@@ -23,7 +23,7 @@ function sessionsToPlace(entitlement: SubscriptionEntitlement): number {
 
 /**
  * The phone's allocation door: the server places this booking's open sessions
- * in the consultant's published hours (the same auto mode as the desktop
+ * in the expert's published hours (the same auto mode as the desktop
  * button), so a reminder tapped on a phone is not a dead end. When only some of
  * them fit it asks before placing any, as the grid does.
  */

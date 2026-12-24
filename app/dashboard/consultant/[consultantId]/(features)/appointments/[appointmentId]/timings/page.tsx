@@ -92,9 +92,9 @@ export default async function ManageTimingsPage({
   const target = await loadTarget(appointmentId);
   if (!target) notFound();
 
-  // The route's consultant must be the plan's own expert; a co-host is not.
-  // Binds the offering to the URL's consultant; the guard above binds that
-  // consultant to the session.
+  // The route's expert must be the plan's own expert; a co-host is not.
+  // Binds the offering to the URL's expert; the guard above binds that
+  // expert to the session.
   if (!target.planOwnerIds.includes(consultantId)) notFound();
 
   if (target.door === "allocate") {

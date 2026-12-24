@@ -1,8 +1,8 @@
 /**
- * Test: Multiple Consultations with Same Consultant
+ * Test: Multiple Consultations with Same Expert
  * Category: 06 - Real-world Scenarios
  *
- * Scenario: Same user trying to book multiple slots with same consultant
+ * Scenario: Same user trying to book multiple slots with same expert
  * Expected: All bookings should succeed (different slots)
  *
  * This test simulates a user booking multiple sessions.
@@ -33,7 +33,7 @@ async function runTest() {
   resetBookingRegistry();
 
   const config: TestConfig = {
-    testName: "Multiple Consultations with Same Consultant",
+    testName: "Multiple Consultations with Same Expert",
     category: "06-real-world-scenarios",
     concurrentUsers: 4,
     slotTime: "multiple",
@@ -55,11 +55,11 @@ async function runTest() {
 
   logTestStart(config.testName, {
     Category: config.category,
-    Scenario: "User booking multiple sessions with same consultant",
+    Scenario: "User booking multiple sessions with same expert",
     "User ID": userId,
     Slots: "4 different time slots",
     Times: `${new Date(slot1.start).toLocaleTimeString()}, ${new Date(slot2.start).toLocaleTimeString()}, ${new Date(slot3.start).toLocaleTimeString()}, ${new Date(slot4.start).toLocaleTimeString()}`,
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome": `${config.expectedSuccesses} successes (all slots available)`,
   });
 
@@ -80,7 +80,7 @@ async function runTest() {
   console.log(`\n📊 Multi-Consultation Booking:`);
   console.log(`   User: ${userId}`);
   console.log(`   Slots Booked: ${report.summary.successes}/4`);
-  console.log(`   Consultant: ${consultantId}`);
+  console.log(`   Expert: ${consultantId}`);
   console.log(`   Total Booking Time: ${duration}ms`);
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");

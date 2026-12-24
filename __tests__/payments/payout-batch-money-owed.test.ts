@@ -216,7 +216,7 @@ beforeEach(() => {
   );
 });
 
-it("the consultant batch pays the clean earning and leaves each money-owed one READY", async () => {
+it("the expert batch pays the clean earning and leaves each money-owed one READY", async () => {
   const run = await createPayoutBatch();
 
   expect(run).toMatchObject({ minted: 1, failed: 0 });

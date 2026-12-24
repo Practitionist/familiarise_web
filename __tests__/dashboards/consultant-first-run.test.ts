@@ -120,7 +120,7 @@ describe("firstRunProfileSelect", () => {
     });
   });
 
-  it("counts only discoverable 1:1 and subscription plans, so a draft stays out", () => {
+  it("counts only discoverable 1:1 and mentorship plans, so a draft stays out", () => {
     expect(c.consultationPlans.where).toEqual(oneOnOnePlanDiscoverableWhere());
     expect(c.mentorshipPlans.where).toEqual(oneOnOnePlanDiscoverableWhere());
     expect(oneOnOnePlanDiscoverableWhere().status).toBe("PUBLISHED");

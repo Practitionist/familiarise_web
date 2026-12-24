@@ -11,7 +11,7 @@ import type { TAppointment } from "@/types/appointment";
 
 const NOW = new Date("2026-10-08T07:00:00Z");
 
-describe("Consultant group-event counterpart resolution", () => {
+describe("Expert group-event counterpart resolution", () => {
   it("resolves host WEBINAR and CLASS counterparts to Registered attendees / Enrolled learners instead of host's own name", () => {
     const webinarAppointment = {
       id: "appt_webinar_1",
@@ -175,7 +175,7 @@ describe("Consultant group-event counterpart resolution", () => {
     expect(getConsumeeName(collabWebinar, "cp_owner")).toBeNull();
   });
 
-  it("retains in-progress sessions in getUpcomingAppointments so Consultant Home renders 'Session in progress'", () => {
+  it("retains in-progress sessions in getUpcomingAppointments so Expert Home renders 'Session in progress'", () => {
     const runningWebinar = {
       id: "appt_running_webinar",
       appointmentType: "WEBINAR",

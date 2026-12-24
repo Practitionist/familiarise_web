@@ -61,7 +61,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
     });
   });
 
-  describe("Consultee Home event-processor", () => {
+  describe("Learner Home event-processor", () => {
     const baseNow = new Date("2026-08-01T10:15:00.000Z");
 
     it("includes Trial sessions in processAllEvents and keeps in-progress sessions in getUpcomingEvents", () => {
@@ -275,7 +275,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
     });
   });
 
-  describe("Consultant Trial helpers and VM mapping", () => {
+  describe("Expert Trial helpers and VM mapping", () => {
     it("populates raw.appointment on mapped trials and resolves TRIAL helper fields", () => {
       const vms = mapConsultantAppointments(
         {

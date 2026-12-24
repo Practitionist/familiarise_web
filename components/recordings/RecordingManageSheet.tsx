@@ -25,7 +25,7 @@ export interface ManagedRecordingData {
   title: string;
   /** "Only you and the attendee", "Attendees of this run", … */
   whoCanWatch: string;
-  /** "Kept until 9 Jan 2027", "Kept while the subscription is active", … */
+  /** "Kept until 9 Jan 2027", "Kept while the mentorship is active", … */
   keptUntil: string | null;
   /** Webinars only: whether other runs' attendees may catch up from it. */
   sharedAcrossRuns: boolean | null;

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Writing a review from the CONSULTANT's profile, which is where the
+ * Writing a review from the EXPERT's profile, which is where the
  * review lives and where you read the others.
  *
  * A client island on purpose. The expert profile is statically cached (ISR plus

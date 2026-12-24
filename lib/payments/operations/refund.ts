@@ -1911,7 +1911,7 @@ async function reverseSettledRefund(
     // zero (the contract absorbs the cost, so no money moves per booking), yet
     // `Payment.amountPaise` is the full price. So `legAmounts` comes back empty,
     // `fundingTotal` is 0, and this whole block used to be skipped — while
-    // Steps 6 and 7 above had already reversed the consultant's and the org's
+    // Steps 6 and 7 above had already reversed the expert's and the org's
     // share. The booking journal DID post for these: with no funding debit it
     // debits DISCOUNT for the gross and credits the payables and GST
     // (earnings-service.ts). Leaving the reversal unposted stranded those

@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
     !validRequestStatuses.includes(subscriptionStatus)
   ) {
     return NextResponse.json(
-      { error: "Invalid subscription status" },
+      { error: "Invalid mentorship status" },
       { status: 400 },
     );
   }
@@ -118,7 +118,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // #674 personal-vs-org scope filter. The leak this closes: a consultant
+  // #674 personal-vs-org scope filter. The leak this closes: an expert
   // who hosts under Acme + Zeta would see appointments from both orgs in
   // a single "Appointments" tab regardless of which org context the
   // dashboard had selected. Filter via the denormalized

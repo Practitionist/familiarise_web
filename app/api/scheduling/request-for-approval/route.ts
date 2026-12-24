@@ -317,7 +317,7 @@ export async function POST(req: NextRequest) {
     const endTime = new Date(endsAt);
 
     // Lazy-create LearnerProfile on first consumer action — org-workspace
-    // operators and consultants who book approvals will otherwise 404 here.
+    // operators and experts who book approvals will otherwise 404 here.
     await ensureConsulteeProfile(prisma, session.user.id);
     const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { userId: session.user.id },
@@ -327,12 +327,12 @@ export async function POST(req: NextRequest) {
 
     if (!learnerProfile) {
       return NextResponse.json(
-        { error: "Consultee profile not found" },
+        { error: "Learner profile not found" },
         { status: 404 },
       );
     }
 
-    // Verify the consultation plan exists and belongs to the consultant
+    // Verify the consultation plan exists and belongs to the expert
     const consultationPlan = await prisma.consultationPlan.findFirst({
       where: {
         id: consultationPlanId,
@@ -434,13 +434,13 @@ export async function POST(req: NextRequest) {
     // new id, and the picked time is checked against the published hours below.
 
     // DISTRIBUTED LOCKS: serialize on the LEARNER first, then the slot
-    // atoms. Order matters: direct checkout takes consultee → slot atoms
+    // atoms. Order matters: direct checkout takes learner → slot atoms
     // (lib/payments/checkout/orchestrate.ts), so this route must use the same
-    // order — the reverse would let a checkout holding the consultee lock
-    // wait on atoms this route holds while it waits on the consultee lock
-    // (classic ABBA). The consultee arm is the piece the audit flagged (B8a):
+    // order — the reverse would let a checkout holding the learner lock
+    // wait on atoms this route holds while it waits on the learner lock
+    // (classic ABBA). The learner arm is the piece the audit flagged (B8a):
     // without it the same user could race this route against their own
-    // checkout on a DIFFERENT consultant and double-book themselves — the
+    // checkout on a DIFFERENT expert and double-book themselves — the
     // GiST guard is consultant-keyed and cannot see it.
     let requestCapLock: Awaited<ReturnType<typeof lockRequestCap>> | null =
       null;
@@ -452,7 +452,7 @@ export async function POST(req: NextRequest) {
       Awaited<ReturnType<typeof prisma.consultation.create>> | undefined;
 
     try {
-      // Lock order: request cap (consultant tier) → consultee → slot batch.
+      // Lock order: request cap (expert tier) → learner → slot batch.
       // The cap's count and the insert below both run under it.
       // One deadline for all three tiers: a wait on one is not available to the next.
       const lockBudget = requestLockBudget();
@@ -467,7 +467,7 @@ export async function POST(req: NextRequest) {
         lockBudget,
       );
 
-      // Under the consultee lock, so a concurrent same-key retry sees the first commit.
+      // Under the learner lock, so a concurrent same-key retry sees the first commit.
       const replayedInLock = await replayRequest(
         idempotencyKey,
         session.user.id,
@@ -476,8 +476,8 @@ export async function POST(req: NextRequest) {
       if (replayedInLock) return replayedInLock;
 
       // Anti-scalper cap (booking-journey audit B1): every PENDING request
-      // holds a tentative slot that blocks the consultant's calendar. The
-      // count runs INSIDE the consultee lock — outside it, two concurrent
+      // holds a tentative slot that blocks the expert's calendar. The
+      // count runs INSIDE the learner lock — outside it, two concurrent
       // submits both read n<3 and both insert, landing at 4+ active holds
       // (CodeRabbit triage on the TOCTOU).
       const activeRequests = await countActiveConsultationRequests(
@@ -564,7 +564,7 @@ export async function POST(req: NextRequest) {
           consultantUserId: consultationPlan.expertProfile.user.id,
           consultantName:
             consultationPlan.expertProfile.user.name || "Consultant",
-          consulteeName: learnerProfile.user.name || "A consultee",
+          consulteeName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
           startsAt: startTime,
@@ -844,7 +844,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // The consultee key's busy answer is mapped by the outer handler.
+        // The learner key's busy answer is mapped by the outer handler.
         if (lockError instanceof ConsulteeBookingBusyError) throw lockError;
 
         Sentry.captureException(

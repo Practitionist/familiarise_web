@@ -65,7 +65,7 @@ async function clearTentativeOnSuccessfulPayments(): Promise<{
   // The completion from-set is the point: a partial reschedule releases a slot
   // as isTentative=true / completionStatus=RESCHEDULED while leaving the parent
   // APPROVED, so the parent-status guard below does not see it. Stamping such a
-  // slot confirmed blocks the consultant's calendar for a session nobody will
+  // slot confirmed blocks the expert's calendar for a session nobody will
   // deliver. CANCELLED is excluded for the same reason.
   const CLEARABLE_COMPLETION_STATUSES: OccurrenceCompletionStatus[] = [
     OccurrenceCompletionStatus.SCHEDULED,
@@ -241,7 +241,7 @@ function readDoubleBookingPage(
     // FIX #625: Include all 5 appointment types (not just consultation/subscription)
     // so webinar and class overlaps are also detected. Note: trial sessions
     // typically lack SUCCEEDED payments, so they won't match this query's
-    // payment filter — their inclusion here is for consultant resolution only.
+    // payment filter — their inclusion here is for expert resolution only.
     include: {
       appointment: {
         include: {
@@ -376,7 +376,7 @@ async function detectDoubleBookings(now: Date): Promise<{
 
     console.log(`Checking ${confirmedSlots.length} confirmed future slots`);
 
-    // Group slots by consultant
+    // Group slots by expert
     const slotsByConsultant = new Map<
       string,
       Array<{
@@ -388,7 +388,7 @@ async function detectDoubleBookings(now: Date): Promise<{
     >();
 
     for (const slot of confirmedSlots) {
-      // FIX #625: Resolve consultant from all 5 appointment types
+      // Resolve expert from all 5 appointment types
       const {
         consultation,
         mentorship: subscription,
@@ -420,7 +420,7 @@ async function detectDoubleBookings(now: Date): Promise<{
       });
     }
 
-    // Check for overlaps within each consultant's slots
+    // Check for overlaps within each expert's slots
     for (const [consultantId, slots] of Array.from(
       slotsByConsultant.entries(),
     )) {
@@ -464,7 +464,7 @@ async function detectDoubleBookings(now: Date): Promise<{
           if (!alreadyRecorded) {
             await recordSystemErrorSafe({
               category: "BOOKING",
-              summary: `double-booking detected for consultant ${current.expertProfileId}`,
+              summary: `double-booking detected for expert ${current.expertProfileId}`,
               err: new Error(
                 `Overlapping occurrences ${current.slot.id} / ${next.slot.id}`,
               ),
@@ -484,7 +484,7 @@ async function detectDoubleBookings(now: Date): Promise<{
           }
 
           console.log(`\n🚨 DOUBLE BOOKING DETECTED:`);
-          console.log(`   Consultant: ${current.consultantName}`);
+          console.log(`   Expert: ${current.consultantName}`);
           console.log(
             `   Slot 1: ${current.slot.id} (${current.slot.startsAt.toISOString()} - ${current.slot.endsAt.toISOString()})`,
           );

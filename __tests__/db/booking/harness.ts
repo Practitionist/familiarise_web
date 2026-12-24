@@ -66,7 +66,7 @@ type HoldShape = {
 };
 
 /**
- * One consultation (or subscription) with one occurrence on the host's
+ * One consultation (or mentorship) with one occurrence on the host's
  * calendar, both parties seated, and an optional payment.
  */
 export async function seedOneToOne(
@@ -205,7 +205,7 @@ export async function seedOneToOne(
 }
 
 /**
- * A paid subscription (by default 2 sessions a week for a month) whose first
+ * A paid mentorship (by default 2 sessions a week for a month) whose first
  * cycle is not placed yet: the plan, the wrapper with both participants, and
  * a captured card payment.
  */

@@ -509,7 +509,7 @@ export async function rebookIncidentRemedy(args: {
   const slotProfileIds = [ctx.expertProfileId, buyerProfile?.id].filter(
     (id, i, all): id is string => !!id && all.indexOf(id) === i,
   );
-  // Global lock order: appointment, then consultee, then one all-or-nothing slot batch.
+  // Global lock order: appointment, then learner, then one all-or-nothing slot batch.
   // One deadline for all three tiers: a wait on one is not available to the next.
   const lockBudget = requestLockBudget();
   const committed = await withAppointmentLock(

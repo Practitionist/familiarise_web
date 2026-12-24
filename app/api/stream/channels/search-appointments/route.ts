@@ -187,7 +187,7 @@ function classMatch(
 
 /**
  * The OTHER party, relative to whoever is signed in. Labelling every row with the
- * consultant named the viewer on a consultant's own dashboard.
+ * expert named the viewer on an expert's own dashboard.
  */
 function resolveCounterparty(
   viewerUserId: string,
@@ -437,7 +437,7 @@ export async function GET(request: NextRequest) {
           },
         },
         requestedBy: { select: { user: PARTY_USER_SELECT } },
-        // One wrapper per subscription carries the org tag and every session.
+        // One wrapper per mentorship carries the org tag and every session.
         appointment: { select: { organizationId: true, occurrences } },
       },
       orderBy: newestFirst,

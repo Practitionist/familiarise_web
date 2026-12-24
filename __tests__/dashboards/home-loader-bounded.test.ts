@@ -2,9 +2,9 @@
  * @vitest-environment node
  */
 
-// Invariant: the consultant Home read fetches only what Home renders, keeps at
+// Invariant: the expert Home read fetches only what Home renders, keeps at
 // most poolLimit() reads in flight (1 on a one-connection pool), and draws
-// "this month" on the consultant's own clock.
+// "this month" on the expert's own clock.
 
 import {
   afterAll,
@@ -131,7 +131,7 @@ afterAll(() => {
   process.env.PG_POOL_MAX = ORIGINAL_POOL;
 });
 
-describe("consultant Home loader", () => {
+describe("expert Home loader", () => {
   it("returns exactly the fields Home renders", async () => {
     const payload = await getConsultantDashboard("cp-1", NOW);
     expect(Object.keys(payload).sort()).toEqual([
@@ -182,7 +182,7 @@ describe("consultant Home loader", () => {
     expect(peak).toBe(1);
   });
 
-  it("counts this month's sessions from the 1st in the consultant's zone", async () => {
+  it("counts this month's sessions from the 1st in the expert's zone", async () => {
     const payload = await getConsultantDashboard("cp-1", NOW);
     const monthCall = m.appointmentOccurrence.count.mock.calls.find(
       ([args]) => args.where.startsAt,

@@ -276,18 +276,13 @@ describe("a renewal's start", () => {
     ["is on another plan", { mentorshipPlanId: "plan-2" }],
     ["has not run yet", { status: "PENDING" }],
     ["was deleted", { deletedAt: new Date() }],
-  ])(
-    "answers like no renewal for a subscription that %s",
-    async (_why, over) => {
-      db.mentorship.findUnique.mockResolvedValue(prior(over));
-      const body = await (
-        await read(`?renewsSubscriptionId=${PRIOR_ID}`)
-      ).json();
-      expect(body.renewalStartsAt).toBeNull();
-    },
-  );
+  ])("answers like no renewal for a mentorship that %s", async (_why, over) => {
+    db.mentorship.findUnique.mockResolvedValue(prior(over));
+    const body = await (await read(`?renewsSubscriptionId=${PRIOR_ID}`)).json();
+    expect(body.renewalStartsAt).toBeNull();
+  });
 
-  it("answers like no renewal once the subscription has a live renewal, which checkout refuses", async () => {
+  it("answers like no renewal once the mentorship has a live renewal, which checkout refuses", async () => {
     db.mentorship.findUnique.mockResolvedValue(
       prior({ renewal: { status: "APPROVED", deletedAt: null } }),
     );

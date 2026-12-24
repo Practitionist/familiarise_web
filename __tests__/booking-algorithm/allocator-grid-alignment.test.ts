@@ -135,7 +135,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("a consultant's published grid is the allocator's grid", () => {
+describe("an expert's published grid is the allocator's grid", () => {
   async function allocateWithCustomRow(iso: string, hours: number) {
     mockTx.consultation.findUnique.mockResolvedValue(
       consultationWithRow(customRow(iso, hours)),

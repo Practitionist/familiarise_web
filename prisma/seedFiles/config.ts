@@ -56,7 +56,7 @@ export interface VolumeConfig {
      * Subscription-originated OPEN proposals. Was `counteredSubscription`, which
      * seeded `RescheduleRequestStatus.COUNTERED` rows — a state no production
      * path writes, so the seed was the only producer of a status the UI offered
-     * an Accept for. The cohort is kept (a subscription proposal is worth having
+     * an Accept for. The cohort is kept (a mentorship proposal is worth having
      * in a dev database) and re-pointed at the only open status.
      */
     openSubscription: number;
@@ -64,7 +64,7 @@ export interface VolumeConfig {
   };
   // Phase 7: Engagement
   newsletterMailingListMembers: number;
-  reviewsPercentage: number; // % of consultants that get reviews
+  reviewsPercentage: number; // % of experts that get reviews
   // Phase 8: Payments
   discountCodes: number;
   payments: number;
@@ -437,8 +437,8 @@ export function printConfigSummary(): void {
   console.log("=".repeat(60));
   console.log("Volume Configuration:");
   console.log(`  Users: ${totalUsers} total`);
-  console.log(`    - Consultants: ${volumes.users.consultants}`);
-  console.log(`    - Consultees: ${volumes.users.consultees}`);
+  console.log(`    - Experts: ${volumes.users.consultants}`);
+  console.log(`    - Learners: ${volumes.users.consultees}`);
   // #1927 — the two counts are conditional, and saying so is the point. A
   // seed that silently produced zero privileged accounts once made "why can't
   // I get into the console" a ten-minute question, and a seed that produced
@@ -452,7 +452,7 @@ export function printConfigSummary(): void {
   );
   console.log(`  Appointments: ${totalAppointments} total`);
   console.log(`    - Consultation: ${volumes.appointments.consultation}`);
-  console.log(`    - Subscription: ${volumes.appointments.subscription}`);
+  console.log(`    - Mentorship: ${volumes.appointments.subscription}`);
   console.log(`    - Webinar: ${volumes.appointments.webinar}`);
   console.log(`    - Class: ${volumes.appointments.class}`);
   console.log(
@@ -460,7 +460,7 @@ export function printConfigSummary(): void {
   );
   const proposals = volumes.rescheduleProposals;
   console.log(
-    `  Reschedule proposals: ${proposals.openConsultation} consultation + ${proposals.openSubscription} subscription open, ${proposals.resolved} resolved`,
+    `  Reschedule proposals: ${proposals.openConsultation} consultation + ${proposals.openSubscription} mentorship open, ${proposals.resolved} resolved`,
   );
   console.log(`  Payments: ${volumes.payments}`);
   console.log(`  Topics: ${volumes.topics}`);

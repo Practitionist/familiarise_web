@@ -116,7 +116,7 @@ const consultantRows = [
   },
 ] as unknown as TAppointment[];
 
-describe("consultant list mapper", () => {
+describe("expert list mapper", () => {
   it("maps impossible rows without throwing and draws only real sessions", () => {
     const vms = mapConsultantAppointments(
       { appointments: consultantRows, consultantId: CONSULTANT },
@@ -140,7 +140,7 @@ describe("consultant list mapper", () => {
   }, 15_000);
 });
 
-describe("consultee list mapper", () => {
+describe("learner list mapper", () => {
   it("maps impossible rows without throwing", () => {
     const data = {
       consultations: [
@@ -255,7 +255,7 @@ describe("detail mapper and presentation input", () => {
     ]);
   });
 
-  it("a subscription with no plan and no sessions maps to a placeholder", () => {
+  it("a mentorship with no plan and no sessions maps to a placeholder", () => {
     const detail = detailOf({
       id: "appt-planless",
       appointmentType: "MENTORSHIP",

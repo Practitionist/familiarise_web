@@ -102,16 +102,16 @@ export interface AllocationRequest {
   initialAllocation?: boolean;
   /** #1012 — reschedule stale-tab precondition. */
   expectedTentativeSlotCount?: number;
-  /** #1206 — the consultant's explicit "place what fits now". Only ever sent
+  /** the expert's explicit "place what fits now". Only ever sent
    * on the second attempt, after the server has said how many sessions fit. */
   allowPartial?: boolean;
-  /** #1766 — sent when the subscription already holds sessions; the server
+  /** sent when the mentorship already holds sessions; the server
    * derives the same answer and appends the next cycle either way. */
   topUp?: boolean;
   /**
-   * The consultant explicitly accepting the stored times as-is. Honoured
-   * server-side only for the event's consultant or a privileged caller —
-   * a consultee cannot assert times outside someone else's schedule.
+   * The expert explicitly accepting the stored times as-is. Honoured
+   * server-side only for the event's expert or a privileged caller —
+   * a learner cannot assert times outside someone else's schedule.
    */
   override?: boolean;
   /** The zone the page shows times in, for a refusal that names one. */
@@ -164,7 +164,7 @@ export interface AllocationCallOptions {
   allowPartial?: boolean;
   /** #1766 — the event already holds sessions; append the next cycle. */
   topUp?: boolean;
-  /** The consultant explicitly accepting the stored times as-is. */
+  /** The expert explicitly accepting the stored times as-is. */
   override?: boolean;
   /** The zone the page shows times in, for a refusal that names one. */
   displayZone?: string;
@@ -181,7 +181,7 @@ export interface ValidationResponse {
 /**
  * A fetch that threw never got an HTTP answer, so the outcome is unknown:
  * the request may have landed. Browser error text ("Failed to fetch",
- * "Load failed") names nothing the consultant can act on and is Sentry's.
+ * "Load failed") names nothing the expert can act on and is Sentry's.
  */
 export const REQUEST_INDETERMINATE_ERROR =
   "Couldn't reach the server — check your connection, then look for the times before retrying.";
@@ -215,9 +215,9 @@ export function isNetworkFailure(error: unknown): boolean {
  * and related operations. This is a pure API client with no business logic.
  *
  * Features:
- * - Slot allocation for consultations, subscriptions, webinars, classes
+ * - Slot allocation for consultations, mentorships, webinars, classes
  * - Slot validation with conflict and availability checking
- * - Consultant data and availability fetching
+ * - Expert data and availability fetching
  * - Appointment querying
  * - Consistent error handling and response format
  *
@@ -233,7 +233,7 @@ export function isNetworkFailure(error: unknown): boolean {
  *
  * // Validate slots
  * const validation = await AllocationService.validateSlots(
- *   "subscription",
+ *   "mentorship",
  *   subscriptionId,
  *   slots
  * );
@@ -317,7 +317,7 @@ export class AllocationService {
           errorCode: data.errorCode ?? codeOf(data),
           takenSlotStarts: takenSlotStartsOf(data),
           httpStatus: response.status,
-          // #1206 — a shortage the consultant can still act on.
+          // a shortage the expert can still act on.
           placeableSessions: data.placeableSessions,
           requiredSessions: data.requiredSessions,
         };
@@ -424,7 +424,7 @@ export class AllocationService {
   }
 
   /**
-   * Validates slots for subscriptions
+   * Validates slots for mentorships
    */
   static async validateSubscriptionSlots(
     subscriptionId: string,
@@ -434,7 +434,7 @@ export class AllocationService {
       `/api/bookings/subscriptions/${subscriptionId}/validate`,
       slots,
       "subscription",
-      "Failed to validate subscription slots",
+      "Failed to validate mentorship slots",
     );
   }
 
@@ -569,7 +569,7 @@ export class AllocationService {
   }
 
   /**
-   * Fetches consultant data
+   * Fetches expert data
    */
   static async fetchConsultantData(consultantId: string) {
     try {
@@ -578,8 +578,8 @@ export class AllocationService {
       if (!response.ok) {
         // Carry the status onto the thrown Error (message/instanceof
         // unchanged) so the catch below can tell a 4xx business answer
-        // (consultant not found/forbidden) from a real 5xx/network fault.
-        throw Object.assign(new Error("Failed to fetch consultant data"), {
+        // (expert not found/forbidden) from a real 5xx/network fault.
+        throw Object.assign(new Error("Failed to fetch expert data"), {
           httpStatus: response.status,
         });
       }
@@ -587,7 +587,7 @@ export class AllocationService {
       const { data } = await response.json();
       return data;
     } catch (error) {
-      console.error("Error fetching consultant data:", error);
+      console.error("Error fetching expert data:", error);
       const httpStatus =
         error && typeof error === "object" && "httpStatus" in error
           ? (error as { httpStatus?: number }).httpStatus
@@ -605,7 +605,7 @@ export class AllocationService {
   }
 
   /**
-   * Fetches consultant availability slots (weekly and custom)
+   * Fetches expert availability slots (weekly and custom)
    */
   private static buildAvailabilitySlotsUrl(
     consultantId: string,
@@ -671,7 +671,7 @@ export class AllocationService {
     includeAppointmentDetails?: boolean,
     /**
      * Whose calendar is being booked. The allocator counts this user's bookings
-     * with ANY consultant as occupied, so without it the grid paints cells green
+     * with ANY expert as occupied, so without it the grid paints cells green
      * that allocation then rejects. The route re-checks that the caller may read
      * this user's calendar.
      */
@@ -681,7 +681,7 @@ export class AllocationService {
      * answers `private, max-age=30`, which is right for navigation and polling
      * and wrong immediately after a mutation: the
      * post-allocation refetch would be served the pre-allocation body and the
-     * consultant would not see the slots they just booked.
+     * expert would not see the slots they just booked.
      */
     bypassHttpCache?: boolean,
     /**
@@ -693,13 +693,13 @@ export class AllocationService {
      */
     ifNoneMatch?: string | null,
     /**
-     * Webinar/class context folds in ACCEPTED co-hosts; a subscription id adds
+     * Webinar/class context folds in ACCEPTED co-hosts; a mentorship id adds
      * the plan's weekly/day limit overlay.
      */
     options?: AvailabilityContext,
   ) {
     if (!consultantId) {
-      throw new Error("Consultant ID is required");
+      throw new Error("Expert ID is required");
     }
 
     try {

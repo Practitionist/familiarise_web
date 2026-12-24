@@ -71,7 +71,7 @@ export const EMPTY_STATE: Record<InboxType, { title: string; body: string }> = {
     body: "New requests land here the moment someone asks for a session.",
   },
   subscription: {
-    title: "No subscription requests",
+    title: "No mentorship requests",
     body: "New plans, pay links and cycles to schedule land here.",
   },
   trial: {
@@ -167,7 +167,7 @@ const CODE_SENTENCE: Record<string, string> = {
   // here. Each arrived as a bracketed/raw server string, which is both ugly and
   // a lie: the sentence beside the code is the actionable half and the code is
   // the durable one. Registered rather than left to the regex fallback so a
-  // reworded server message cannot change what the consultant is told.
+  // reworded server message cannot change what the expert is told.
   //
   // The reschedule family: a second reschedule click, a proposal that closed
   // while they were choosing, or the notice window. The last one is not a

@@ -4,9 +4,9 @@
 
 /**
  * #1675 / #1586 P1-J07/J08 / #1527 W2 — one rendering pin per role page. The
- * consultant's REQUESTED page offers Approve/Decline in the needs-you slot,
+ * expert's REQUESTED page offers Approve/Decline in the needs-you slot,
  * never says "awaiting payment" on a session row, and draws no progress bar;
- * the consultee's AWAITING_PAYMENT page offers "Pay ₹X" with a countdown.
+ * the learner's AWAITING_PAYMENT page offers "Pay ₹X" with a countdown.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -76,7 +76,7 @@ let viewerId = vi.hoisted(() => "u-ethan");
 
 const user = (id: string, name: string) => ({ id, name, image: null });
 
-/** A six-session REQUEST-mode subscription, Rachel → Ethan. */
+/** A six-session REQUEST-mode mentorship, Rachel → Ethan. */
 function subscriptionDetail(over: {
   status: string;
   payments?: TAppointmentDetail["appointment"]["payments"];
@@ -115,7 +115,7 @@ function subscriptionDetail(over: {
             : null,
         mentorshipPlan: {
           id: "plan-1",
-          title: "Comprehensive Subscription",
+          title: "Comprehensive Mentorship",
           pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
@@ -175,7 +175,7 @@ function render(role: "consultee" | "consultant", operatorView = false) {
   );
 }
 
-describe("consultant · REQUESTED subscription", () => {
+describe("expert · REQUESTED mentorship", () => {
   it("Approve/Decline own the slot; no money word on a session row; no progress bar; no Cancel", () => {
     viewerId = "u-ethan";
     currentDetail = subscriptionDetail({ status: "PENDING" });
@@ -184,7 +184,7 @@ describe("consultant · REQUESTED subscription", () => {
     expect(html).toContain("Rachel Anderson is waiting for your answer.");
     expect(html).toContain(">Approve<");
     expect(html).toContain("Decline…");
-    // A PENDING subscription holds for 30 d (expire-stale-requests.ts).
+    // A PENDING mentorship holds for 30 d (expire-stale-requests.ts).
     expect(html).toMatch(/Held · 2\dd/);
     expect(html).toContain("Sessions · 6 held");
     expect(html).toContain(
@@ -197,7 +197,7 @@ describe("consultant · REQUESTED subscription", () => {
   });
 });
 
-describe("consultee · AWAITING_PAYMENT subscription", () => {
+describe("learner · AWAITING_PAYMENT mentorship", () => {
   it("Pay ₹X with the GST split, the deadline and a countdown", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({
@@ -250,7 +250,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
   });
 });
 
-describe("consultee · REQUESTED subscription (#1675 owner decision 2026-09-20)", () => {
+describe("learner · REQUESTED mentorship (#1675 owner decision 2026-09-20)", () => {
   it("says the wait in the reason line, draws no action banner, and puts Withdraw after Get help", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "PENDING" });
@@ -268,7 +268,7 @@ describe("consultee · REQUESTED subscription (#1675 owner decision 2026-09-20)"
   });
 });
 
-describe("consultee · COMPLETED subscription", () => {
+describe("learner · COMPLETED mentorship", () => {
   it("offers the review form in the page, never a link to the public profile", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "COMPLETED" });
@@ -281,7 +281,7 @@ describe("consultee · COMPLETED subscription", () => {
         track: "ONE_TO_ONE",
         ratingUnitId: null,
         appointmentType: "MENTORSHIP",
-        title: "Comprehensive Subscription",
+        title: "Comprehensive Mentorship",
         heldAt: new Date(NOW - DAY).toISOString(),
         reviewed: false,
         profileIsPublic: true,
@@ -335,7 +335,7 @@ function confirmedOneOfFour(): TAppointmentDetail {
   return paid;
 }
 
-describe("consultee · CONFIRMED subscription, one of four allocated (#1766)", () => {
+describe("learner · CONFIRMED mentorship, one of four allocated (#1766)", () => {
   it("shows the entitlement count once in the header and no second bar", () => {
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
@@ -360,7 +360,7 @@ describe("the next-session card at 390 px", () => {
   });
 });
 
-describe("consultant · paid subscription with no session scheduled yet", () => {
+describe("expert · paid mentorship with no session scheduled yet", () => {
   it("counts down the time to schedule, never a held slot", () => {
     viewerId = "u-ethan";
     currentDetail = subscriptionDetail({
@@ -436,7 +436,7 @@ function headerText(html: string) {
     .trim();
 }
 
-describe("consultant · hosted webinar header", () => {
+describe("expert · hosted webinar header", () => {
   it("never reads 'with Registered attendees'; a 1:1 keeps the learner's name", () => {
     viewerId = "u-ethan";
     currentDetail = hostedWebinarDetail();
@@ -532,7 +532,7 @@ function endedConsultationDetail(): TAppointmentDetail {
   } as unknown as TAppointmentDetail;
 }
 
-describe("consultee · a consultation whose one session has ended", () => {
+describe("learner · a consultation whose one session has ended", () => {
   it("offers that session's report in the header, with no Sessions card to carry it", () => {
     viewerId = "u-rachel";
     currentDetail = endedConsultationDetail();
@@ -542,7 +542,7 @@ describe("consultee · a consultation whose one session has ended", () => {
   });
 });
 
-describe("consultee · a cancelled plan that never had a session", () => {
+describe("learner · a cancelled plan that never had a session", () => {
   it("says the booking has ended, not that sessions are still to be scheduled", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "CANCELLED", sessions: 0 });

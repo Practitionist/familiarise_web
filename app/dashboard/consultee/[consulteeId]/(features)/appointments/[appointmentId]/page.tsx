@@ -41,9 +41,9 @@ export default async function AppointmentDetailPage({
   ]);
   if (!detail || !profile) notFound();
 
-  // Ownership: the route's consultee must be a party to this appointment
-  // (requester, trial consultee, or slot participant). This binds the
-  // appointment to the URL's consultee; binding that consultee to the SESSION
+  // Ownership: the route's learner must be a party to this appointment
+  // (requester, trial learner, or slot participant). This binds the
+  // appointment to the URL's learner; binding that learner to the SESSION
   // is the guard above — it used to cite the dashboard layout, which is a
   // client component and so had already been overtaken by this render.
   const { appointment } = detail;

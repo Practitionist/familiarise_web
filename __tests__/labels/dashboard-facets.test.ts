@@ -22,7 +22,7 @@ const keys = (input: DashboardFacetInput) => {
 
 // #1527 Q1 — the switcher's facet groups per identity mix.
 describe("resolveDashboardFacets", () => {
-  it("consultee only: Learner, can become an expert", () => {
+  it("learner only: Learner, can become an expert", () => {
     expect(
       keys({ ...base, learnerProfileId: "ce-1", canBecomeExpert: true }),
     ).toEqual({
@@ -34,7 +34,7 @@ describe("resolveDashboardFacets", () => {
     });
   });
 
-  it("consultant only: Expert, nothing to add", () => {
+  it("expert only: Expert, nothing to add", () => {
     expect(keys({ ...base, role: "USER", expertProfileId: "cp-1" })).toEqual({
       you: ["Expert"],
       organizations: [],
@@ -44,7 +44,7 @@ describe("resolveDashboardFacets", () => {
     });
   });
 
-  it("consultant who also booked: Expert and Learner", () => {
+  it("expert who also booked: Expert and Learner", () => {
     const f = resolveDashboardFacets({
       ...base,
       role: "USER",

@@ -57,13 +57,13 @@ export async function GET(request: NextRequest) {
 
     return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
-    console.error("Error fetching subscription plans:", error);
+    console.error("Error fetching mentorship plans:", error);
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "bookings" } },
     );
     return NextResponse.json(
-      { error: "An error occurred while fetching subscription plans" },
+      { error: "An error occurred while fetching mentorship plans" },
       { status: 500 },
     );
   }
@@ -140,7 +140,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Handle subscription contents (roadmap)
+    // Handle mentorship contents (roadmap)
     const subscriptionContents = planData.mentorshipContents as
       | Array<{
           title: string;
@@ -217,13 +217,13 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const refusal = planEditRefusal(error);
     if (refusal) return refusal;
-    console.error("Error creating subscription plan:", error);
+    console.error("Error creating mentorship plan:", error);
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
       { tags: { subsystem: "bookings" } },
     );
     return NextResponse.json(
-      { error: "An error occurred while creating the subscription plan" },
+      { error: "An error occurred while creating the mentorship plan" },
       { status: 500 },
     );
   }

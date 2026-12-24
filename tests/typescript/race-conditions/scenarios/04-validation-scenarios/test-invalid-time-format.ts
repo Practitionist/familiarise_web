@@ -63,7 +63,7 @@ async function runTest() {
   logTestStart(config.testName, {
     Category: config.category,
     "Test Cases": "Invalid date string, empty, malformed ISO",
-    "Consultant ID": consultantId,
+    "Expert ID": consultantId,
     "Expected Outcome":
       "All 3 refused (unparseable time = zero lock atoms, fail closed)",
   });

@@ -150,7 +150,7 @@ export interface ReferralsPageProps {
    */
   persona: Persona;
   /**
-   * Where the tree already lists credits (the consultee's Billing › Credits);
+   * Where the tree already lists credits (the learner's Billing › Credits);
    * when set, this page links there instead of repeating the credit history.
    */
   creditsHref?: string;

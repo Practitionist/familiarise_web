@@ -108,7 +108,7 @@ describe("dashboard shell overflow contract", () => {
       // <input> with position:absolute and no offsets inside a <form>; with an
       // unpositioned <main> it anchors to the document at its UNSCROLLED
       // static position and grows the document past the shell — the dead
-      // white over-scroll on the consultant settings page.
+      // white over-scroll on the expert settings page.
       expect(scrollMains[0]).toMatch(/\brelative\b/);
       // Flex chain between shell and main must allow shrinking.
       expect(src).toContain("min-h-0");

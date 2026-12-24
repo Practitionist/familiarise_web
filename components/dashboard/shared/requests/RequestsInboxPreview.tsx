@@ -50,7 +50,7 @@ export function ownMoveWaitingLine(row: {
     : null;
 }
 
-/** The one line under the name: the cycle words for a subscription, else when it was asked. */
+/** The one line under the name: the cycle words for a mentorship, else when it was asked. */
 function previewLine(row: InboxRowInput, zone: string): string {
   const ownMove = ownMoveWaitingLine(row);
   if (ownMove) return ownMove;
@@ -100,7 +100,7 @@ async function fetchPreviewTab(
 
 /**
  * Home's Requests card: the first five requests to answer, priority order, no
- * actions ("Open Requests" is the action). The subscription tab is read when
+ * actions ("Open Requests" is the action). The mentorship tab is read when
  * the inbox counts rows on it, so a paid plan waiting for times is listed.
  */
 export function RequestsInboxPreview({

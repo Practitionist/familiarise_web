@@ -40,7 +40,7 @@ export function isWithinAvailability(
   // CUSTOM schedule: the candidate's own atom must fit inside ONE published
   // range. That used to be a linear `.some()` with two `new Date()` per row per
   // call, run once per candidate start × row × day of the window — the reason a
-  // consultant with a few hundred published rows could push this past the edge
+  // expert with a few hundred published rows could push this past the edge
   // ceiling. The merged index is built once per allocation (below) and then
   // binary-searched, which is exactly equivalent: a contiguous atom lies inside
   // a union of ranges if and only if it lies inside one connected component.
@@ -50,7 +50,7 @@ export function isWithinAvailability(
   );
 }
 
-/** The consultant's projectable weekly rows; refused ones are reported by the caller. */
+/** The expert's projectable weekly rows; refused ones are reported by the caller. */
 export function projectableWeeklyRows(
   consultant: ConsultantAllocationData,
 ): ProjectableWeeklyRow[] {
@@ -68,7 +68,7 @@ export function weeklyAvailabilityCoverage(
 }
 
 /**
- * The consultant's custom rows as one merged interval list, built on first use
+ * The expert's custom rows as one merged interval list, built on first use
  * and then carried on the walk. A walk without a context (a direct unit call)
  * builds it per call, which is what the test that calls the predicate directly
  * asserts about.
@@ -162,7 +162,7 @@ export function candidateStartsInRow(
 /**
  * #1194 — one breadcrumb + one structured warning per truncated row, so a
  * SLOT_SHORTAGE that was really a scan ceiling is attributable to a
- * consultant and an event instead of being indistinguishable from a genuinely
+ * expert and an event instead of being indistinguishable from a genuinely
  * full calendar.
  */
 export function reportRowWalkTruncated(

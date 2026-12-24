@@ -147,13 +147,13 @@ describe("attribution rides the row", () => {
       where: { id: "c1" },
       to: "APPROVED",
       actorUserId: "u1",
-      reason: "consultant approved",
+      reason: "expert approved",
       organizationId: "org1",
       appointmentId: "a1",
     });
     expect(create.mock.calls[0][0].data).toMatchObject({
       actorUserId: "u1",
-      reason: "consultant approved",
+      reason: "expert approved",
       organizationId: "org1",
       appointmentId: "a1",
     });

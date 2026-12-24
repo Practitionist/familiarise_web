@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 
-/** A record that is missing, or belongs to another consultant, lands here instead of crashing. */
+/** A record that is missing, or belongs to another expert, lands here instead of crashing. */
 export default function ConsultantNotFound() {
   return (
     <main className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center gap-4 px-4 text-center">

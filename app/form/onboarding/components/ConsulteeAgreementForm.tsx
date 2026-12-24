@@ -22,7 +22,7 @@ interface Props {
   onNext: (data: ConsulteeFormData) => void;
   onBack: () => void;
   formData: ConsulteeFormData;
-  /** A final submit is in flight (consultee path). */
+  /** A final submit is in flight (learner path). */
   isSubmitting?: boolean;
 }
 

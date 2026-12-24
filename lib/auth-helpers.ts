@@ -450,7 +450,7 @@ function checkOrgCapabilityGates(
   }
   if (opts.canHost === true && !org.canHost) {
     return NextResponse.json(
-      { error: "This organization does not host consultants" },
+      { error: "This organization does not host experts" },
       { status: 404 },
     );
   }
@@ -622,9 +622,9 @@ async function findEventPlanOwner(
 }
 
 /**
- * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant (on an
+ * Host-side actor for an event: ADMIN/STAFF, the plan's own expert (on an
  * organisation's plan, only while its active expert), or an operator of the
- * plan's host org; `null` for anyone else, the consultee included.
+ * plan's host org; `null` for anyone else, the learner included.
  * `asParty` judges only the party identity, so a privileged non-party is `null`.
  */
 export async function resolveEventHostActor(

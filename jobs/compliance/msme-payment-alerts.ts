@@ -86,7 +86,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
     }),
   ]);
 
-  // Normalize to one shape (org id vs consultant id → `ownerId`) so the
+  // Normalize to one shape (org id vs expert id → `ownerId`) so the
   // email/log treat both uniformly.
   const atRiskRows = [
     ...orgRows.map((r) => ({

@@ -89,7 +89,7 @@ export async function softCancelTrialAppointment(
  * The same retirement on the caller's transaction, so a caller that moves the
  * trial's status can commit the tombstone with it (#1846 SM-D2): split across
  * two transactions, a crash in between left a CANCELLED trial whose session
- * still occupied the consultant's calendar. Returns the sessions it released.
+ * still occupied the expert's calendar. Returns the sessions it released.
  */
 export async function softCancelTrialAppointmentInTx(
   tx: Pick<

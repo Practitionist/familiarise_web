@@ -335,7 +335,7 @@ async function loseFirstSendThenRetryInPlace(
   expect(mockAfterGate).toBeNull();
 }
 
-describe("the consultant rail", () => {
+describe("the expert rail", () => {
   async function seedBatched() {
     const host = await seedHost();
     const buyer = await seedConsultee();

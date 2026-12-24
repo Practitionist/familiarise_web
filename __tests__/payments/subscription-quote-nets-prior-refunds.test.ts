@@ -3,7 +3,7 @@
  */
 
 /**
- * A subscription cancel must not pay twice for a session already refunded on
+ * A mentorship cancel must not pay twice for a session already refunded on
  * its own (a void settled one unit, an incident refund).
  */
 import { describe, expect, it, vi } from "vitest";
@@ -20,7 +20,7 @@ import type { Tx } from "@/lib/prisma";
 const HOUR = 3_600_000;
 const GROSS = 1_000_000;
 
-describe("subscription quote nets per-session refunds already paid", () => {
+describe("mentorship quote nets per-session refunds already paid", () => {
   it("returns ₹7,000 for 7 undelivered sessions when a void was already refunded ₹1,000", () => {
     // 10 sessions, 2 delivered, session 3 voided and refunded one unit,
     // 7 never scheduled.
@@ -65,7 +65,7 @@ describe("subscription quote nets per-session refunds already paid", () => {
     expect(quote.refundPaise).toBe(GROSS);
   });
 
-  it("the refund context reads the per-session refunds of the subscription's payment", async () => {
+  it("the refund context reads the per-session refunds of the mentorship's payment", async () => {
     const refund = (over: object) => ({
       dedupeKey: null,
       status: "SUCCEEDED",
@@ -142,7 +142,7 @@ describe("subscription quote nets per-session refunds already paid", () => {
   });
 });
 
-describe("a credit-funded subscription cancelled after delivery", () => {
+describe("a credit-funded mentorship cancelled after delivery", () => {
   const base = {
     policy: null,
     hoursUntilNextSession: null,

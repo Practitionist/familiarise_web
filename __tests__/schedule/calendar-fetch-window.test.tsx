@@ -6,7 +6,7 @@
 // in that range disappeared too — which is what ruled out a per-week cap or a
 // disabled state as the cause. One week further on, `endDate` fell before
 // `startDate`, the server had nothing to return, and the entire grid blanked
-// until the consultant pressed `‹`.
+// until the expert pressed `‹`.
 //
 // These assertions are on the ARGUMENTS of the fetch, deliberately: the bug was
 // never in how a slot renders, so nothing about the rendered grid could have

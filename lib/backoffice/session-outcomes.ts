@@ -1145,7 +1145,7 @@ export async function confirmSessionOutcome(
   };
 }
 
-/** A consultant no-show proposal: confirming it runs the no-show claim in the door's transaction, the refund after the commit. */
+/** An expert no-show proposal: confirming it runs the no-show claim in the door's transaction, the refund after the commit. */
 async function confirmNoShowProposal(
   tx: Tx,
   occurrenceId: string,

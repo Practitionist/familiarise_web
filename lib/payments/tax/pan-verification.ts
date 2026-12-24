@@ -21,7 +21,7 @@ export function personNamesMatch(
   return left !== "" && left === normalisePersonName(b);
 }
 
-/** The bank-registered holder name on the consultant's verified payout account, default first. */
+/** The bank-registered holder name on the expert's verified payout account, default first. */
 export async function verifiedPayoutHolderName(
   db: PrismaLike,
   consultantProfileId: string,

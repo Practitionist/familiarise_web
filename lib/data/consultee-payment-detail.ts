@@ -3,7 +3,7 @@
  * timeline with arrival times, the receipt, the tax invoice and any credit
  * notes, and the booking it paid for.
  *
- * Payer check: the row must belong to the user who owns this consultee
+ * Payer check: the row must belong to the user who owns this learner
  * profile (and be a top-level charge, not a co-pay line). Anything else reads
  * as "not found" — never "not yours", which would confirm the id exists. The
  * page binds the profile to the session first (requirePersonalProfileAccess).

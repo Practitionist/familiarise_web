@@ -28,8 +28,8 @@ import { fetchEventData } from "@/lib/booking/allocation/event-data";
 import type { PrismaLike } from "@/lib/prisma";
 import type { EventType } from "@/utils/scheduling-engine/types";
 
-// Minimal consultant profile so fetchEventData resolves past its
-// "consultant profile not found" guard — the tests only assert organizationId.
+// Minimal expert profile so fetchEventData resolves past its
+// "expert profile not found" guard — the tests only assert organizationId.
 const CONSULTANT = {
   user: { id: "consultant-1", timezone: null },
   scheduleType: "WEEKLY",

@@ -2,7 +2,7 @@
  * Start Recording API Route
  * POST /api/stream/recordings/start
  *
- * Starts recording for a video call. Only consultants can start recordings.
+ * Starts recording for a video call. Only experts can start recordings.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
 
     const { meetingId } = await parseJsonBody(req, startRecordingSchema);
 
-    // Verify the meeting session exists and belongs to consultant's appointment
+    // Verify the meeting session exists and belongs to expert's appointment
     const meeting = await prisma.meeting.findUnique({
       relationLoadStrategy: "join",
       where: { id: meetingId },
@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
 
     if (!meeting) return fileApiError("NOT_FOUND");
 
-    // Look up consultant profile for the logged-in user
+    // Look up expert profile for the logged-in user
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
@@ -205,7 +205,7 @@ export async function POST(req: NextRequest) {
 
     const normalizedMeeting = normalizeTrialMeeting(meeting);
 
-    // Verify the consultant owns this appointment using helper function
+    // Verify the expert owns this appointment using helper function
     const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
       normalizedMeeting,
       expertProfile?.id,

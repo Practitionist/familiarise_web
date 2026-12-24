@@ -50,12 +50,12 @@ export async function handleConsultationCheckout(
   // A switch flipped while the order was minted refuses here; the abort tombstones that order.
   assertExpertTakesDirectCheckout("CONSULTATION", plan.expertProfile);
 
-  // userId is the consultee's user ID (passed by caller — no extra DB lookup needed)
+  // userId is the learner's user ID (passed by caller — no extra DB lookup needed)
   const consultantUserId = plan.expertProfile.user.id;
   const consulteeUserId = userId;
 
   // Validate slot availability
-  // FIX: Pass consultant user ID to filter by consultant
+  // FIX: Pass expert user ID to filter by expert
   // #1463 — the buyer's User id, which is what `Payment.userId` holds.
   await validateSlotAvailability(
     tx,

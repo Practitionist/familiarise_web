@@ -77,12 +77,12 @@ function confirmationText(data: {
   isMockPayment?: boolean;
 }): string {
   if (data.isZeroAmountPayment) {
-    return "Nothing to pay. Your subscription is now active.";
+    return "Nothing to pay. Your mentorship is now active.";
   }
   if (data.isMockPayment) {
-    return "Mock payment processed. Your subscription is now active. Check your dashboard for details.";
+    return "Mock payment processed. Your mentorship is now active. Check your dashboard for details.";
   }
-  return "Your subscription is now active. Check your dashboard for details.";
+  return "Your mentorship is now active. Check your dashboard for details.";
 }
 
 export function useSubscriptionCheckout(
@@ -112,7 +112,7 @@ export function useSubscriptionCheckout(
       }
       const data = await response.json();
       if (!data.data.expertProfile?.user) {
-        throw new Error("Consultant details not found");
+        throw new Error("Expert details not found");
       }
       return data;
     },
@@ -131,7 +131,7 @@ export function useSubscriptionCheckout(
   // Derive a default start when the buyer arrives without one (the plan-detail
   // "Subscribe" link is bare), so the payment controls always render. Only the
   // START travels: the window is the first cycle and the server derives it in
-  // the consultant's zone; a client end is ignored there, so none is minted.
+  // the expert's zone; a client end is ignored there, so none is minted.
   const effectiveSearchParams = useMemo((): SubscriptionSearchParams | null => {
     if (!validatedSearchParams) return null;
     const { schedulingPeriodEndsAt: _ignored, ...rest } = validatedSearchParams;
@@ -236,11 +236,11 @@ export function useSubscriptionCheckout(
 
   const preflight = useCallback(() => {
     if (!effectiveSearchParams) {
-      throw new Error("Invalid subscription parameters");
+      throw new Error("Invalid mentorship parameters");
     }
-    if (!planData?.data?.id) throw new Error("Subscription plan not found");
+    if (!planData?.data?.id) throw new Error("Mentorship plan not found");
     if (!effectiveSearchParams.schedulingPeriodStartsAt) {
-      throw new Error("A start date is required for subscriptions");
+      throw new Error("A start date is required for mentorships");
     }
     // The first cycle the buyer was shown must not have fully elapsed.
     if (cycleEnd && cycleEnd.getTime() < Date.now()) {
@@ -282,7 +282,7 @@ export function useSubscriptionCheckout(
       typeLabel: "Subscription",
       title: plan?.title || "Monthly Plan",
     },
-    detailsTitle: "Subscription Details",
+    detailsTitle: "Mentorship Details",
     detailsBanner:
       isRenewal ||
       feasibility?.notice ||
@@ -292,8 +292,8 @@ export function useSubscriptionCheckout(
         <div className="space-y-2">
           {effectiveSearchParams?.renewsSubscriptionId && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
-              Renewing your existing subscription — your new period will start
-              immediately after your current subscription ends
+              Renewing your existing mentorship — your new period will start
+              immediately after your current mentorship ends
             </div>
           )}
           {feasibility?.fullyBooked ? (
@@ -376,7 +376,7 @@ export function useSubscriptionCheckout(
     ),
     groupDisclosure: false,
     basePricePaise: plan?.pricePaise || 0,
-    pricingTitle: "Subscription Pricing",
+    pricingTitle: "Mentorship Pricing",
     feeLabel: planPriceLabel(plan ?? {}),
     includes: planIncludes(plan?.whatsIncluded, [
       `${totalSessions} total sessions (${planTotalHours({ totalSessions, sessionDurationInHours })} hours)`,
@@ -417,7 +417,7 @@ export function useSubscriptionCheckout(
     soldOutLabel: subscriptionCheckoutBlockedLabel(feasibility),
     mockFlow: {
       kind: "direct",
-      successTitle: "✅ Subscription Activated Successfully!",
+      successTitle: "✅ Mentorship Activated Successfully!",
       confirmation: confirmationText,
     },
     preflight,

@@ -25,9 +25,7 @@ export const fetchConsultantDetails = async (
 ): Promise<TConsultantProfile> => {
   const response = await fetch(`/api/user/consultants/${consultantId}`);
   if (!response.ok)
-    throw new Error(
-      `Failed to fetch consultant details: ${response.statusText}`,
-    );
+    throw new Error(`Failed to fetch expert details: ${response.statusText}`);
   const consultantData: { data: TConsultantProfile } = await response.json();
   return consultantData.data;
 };
@@ -37,9 +35,7 @@ export const fetchConsulteeDetails = async (
 ): Promise<TConsulteeProfile> => {
   const response = await fetch(`/api/user/consultees/${consulteeId}`);
   if (!response.ok)
-    throw new Error(
-      `Failed to fetch consultee details: ${response.statusText}`,
-    );
+    throw new Error(`Failed to fetch learner details: ${response.statusText}`);
   const consulteeData: { data: TConsulteeProfile } = await response.json();
   return consulteeData.data;
 };

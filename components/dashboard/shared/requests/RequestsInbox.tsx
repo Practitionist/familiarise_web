@@ -193,7 +193,7 @@ function useInboxUrlState(landingType: InboxType | undefined) {
 }
 
 /**
- * The consultant Requests inbox: type tabs, chips, sort and deadline buckets
+ * The expert Requests inbox: type tabs, chips, sort and deadline buckets
  * over `readRequestsInbox`, every word from the presentation layer, one
  * primary action per row. State lives in the URL; the RSC page seeds the
  * query and this component keeps it fresh (30 s stale, cache-first: no

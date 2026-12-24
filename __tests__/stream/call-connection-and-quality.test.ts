@@ -106,7 +106,7 @@ describe("incoming video quality maps to what the SFU is asked for", () => {
     applyIncomingVideoSetting(asCall(call), "auto");
 
     // Re-enabling is what undoes both a previous "audio only" and a previous
-    // manual cap — the SDK clears the subscription overrides on enable.
+    // manual cap — the SDK clears the mentorship overrides on enable.
     expect(call.setIncomingVideoEnabled).toHaveBeenCalledWith(true);
     expect(call.setPreferredIncomingVideoResolution).not.toHaveBeenCalled();
   });
