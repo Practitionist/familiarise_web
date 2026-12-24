@@ -24,7 +24,7 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
 export async function recordSubscriptionAllocationCap(
   tx: Tx,
   subscriptionId: string,
-  consulteeUserId: string,
+  learnerUserId: string,
   newOccurrenceIds: string[],
 ): Promise<PendingOverageNotification | null> {
   // Find the original signup Payment via the purchase wrapper (#1554).
@@ -60,7 +60,7 @@ export async function recordSubscriptionAllocationCap(
   const membership = await tx.orgMembership.findUnique({
     where: {
       userId_organizationId: {
-        userId: consulteeUserId,
+        userId: learnerUserId,
         organizationId: orgPayment.organizationId,
       },
     },
@@ -162,7 +162,7 @@ export async function recordSubscriptionAllocationCap(
     existingUtil,
     idsToDebit,
     utilResult,
-    consulteeUserId,
+    learnerUserId,
   });
 }
 
@@ -260,7 +260,7 @@ async function settleSubscriptionAllocationOverage(params: {
   existingUtil: { id: string } | null;
   idsToDebit: string[];
   utilResult: Awaited<ReturnType<typeof recordBookingUtilization>>;
-  consulteeUserId: string;
+  learnerUserId: string;
 }): Promise<PendingOverageNotification | null> {
   const {
     tx,
@@ -271,7 +271,7 @@ async function settleSubscriptionAllocationOverage(params: {
     existingUtil,
     idsToDebit,
     utilResult,
-    consulteeUserId,
+    learnerUserId,
   } = params;
   if (!orgPayment.organizationId) return null;
 
@@ -321,7 +321,7 @@ async function settleSubscriptionAllocationOverage(params: {
     },
     bookingPricePaise: overageBookingPricePaise,
     paymentId: orgPayment.id,
-    userId: consulteeUserId,
+    userId: learnerUserId,
     organizationId: orgPayment.organizationId,
     paymentGateway: orgPayment.paymentGateway ?? "RAZORPAY",
     isLazyAllocation: existingUtil !== null,

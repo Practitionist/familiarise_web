@@ -10,13 +10,7 @@ import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import {
-  gate,
-  HOUR_MS,
-  seedConsultee,
-  seedHost,
-  seedOneToOne,
-} from "./harness";
+import { gate, HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/novu", async () =>
   (
@@ -144,7 +138,7 @@ import { autoCompleteAppointments } from "../../../scripts/appointments/auto-com
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import redis from "../../../lib/redis";
 import { readBookingOps } from "../../../lib/backoffice/booking-ops-read";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
 import { readConsultantAppointmentsPage } from "../../../lib/data/consultant-appointments";
 import {
   readAppointmentDetail,
@@ -158,7 +152,7 @@ import { listAppointmentsScoped } from "../../../lib/api/scope/list-appointments
 import { getStaffAppointments } from "../../../lib/data/staff-appointments";
 import { readCaseBooking } from "../../../lib/support/case-workspace";
 import { caseBookingStatus } from "../../../lib/support/case-booking-status";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
 import { mapConsultantAppointments } from "../../../lib/appointments/map-consultant";
 import { mapAppointmentDetail } from "../../../lib/appointments/map-detail";
 import { toPresentationInput } from "../../../lib/appointments/presentation-input";
@@ -268,7 +262,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const seeded = await seedOneToOne(
       "consultation",
       await seedHost(),
-      await seedConsultee(),
+      await seedLearner(),
       pastWindow(),
       {
         status: "APPROVED",
@@ -287,7 +281,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
   },
   async subscription() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const now = Date.now();
     const plan = await prisma.mentorshipPlan.create({
       data: {
@@ -332,7 +326,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
   },
   async trial() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const plan = await prisma.mentorshipPlan.create({
       data: {
         title: "Parked trial plan",
@@ -547,7 +541,7 @@ async function parkedConsultation(
   paid: boolean,
 ) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const window = {
     startsAt: new Date(Date.now() - 3 * DAY_MS),
     endsAt: new Date(Date.now() - 3 * DAY_MS + HOUR_MS),
@@ -568,7 +562,7 @@ async function parkedConsultation(
 /** A paid plan with two parked past sessions; a live one still has a session ahead. */
 async function parkedPlan(planEnded: boolean) {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const start = Date.now() - 4 * DAY_MS;
   const seeded = await seedOneToOne(
     "subscription",
@@ -622,8 +616,8 @@ async function labelsEverywhere(
   b: Awaited<ReturnType<typeof parkedConsultation>>,
 ) {
   const now = new Date();
-  const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(b.learner.learnerProfileId, {
+  const learnerRow = mapLearnerEvents(
+    await readLearnerEvents(b.learner.learnerProfileId, {
       kind: "personal",
     }),
     now,
@@ -652,7 +646,7 @@ async function labelsEverywhere(
     "LEARNER",
     { viewerZone: "UTC" },
   );
-  const { vm: pageVm } = mapAppointmentDetail(detail, "consultee", now);
+  const { vm: pageVm } = mapAppointmentDetail(detail, "learner", now);
   const listed = await listAppointmentsScoped({
     scope: { kind: "personal" },
     userId: b.learner.userId,
@@ -687,18 +681,18 @@ async function labelsEverywhere(
   });
   return {
     learnerList:
-      learnerRow && appointmentStatusChip(learnerRow, "consultee").label,
+      learnerRow && appointmentStatusChip(learnerRow, "learner").label,
     expertList:
       expertRow && appointmentStatusChip(expertRow, "consultant").label,
     page: page.bookingState.label,
-    pageChip: appointmentStatusChip(pageVm, "consultee").label,
+    pageChip: appointmentStatusChip(pageVm, "learner").label,
     orgList: orgRow && rowStatus(orgRow as unknown as AppointmentRow).label,
     orgDetail: orgDetail?.label,
     staffList: staff && staffStatus(staff).label,
     caseDrawer: caseRow && caseBookingStatus(caseRow)?.label,
     nextAction: page.nextAction.kind,
     lines: {
-      learnerList: learnerRow && appointmentStatusLine(learnerRow, "consultee"),
+      learnerList: learnerRow && appointmentStatusLine(learnerRow, "learner"),
       page: page.bookingState.why,
       staffDrawer: staff && staffStatusLine(staff),
       orgDetail: orgDetail?.line,

@@ -272,8 +272,8 @@ export async function mintApprovalPaymentAfterCommit(args: {
       await lapseTooCloseApproval({
         kind: args.kind,
         id: row.id,
-        consulteeUserId: row.requestedBy.user.id,
-        consulteeName: row.requestedBy.user.name,
+        learnerUserId: row.requestedBy.user.id,
+        learnerName: row.requestedBy.user.name,
         consultantName: plan.expertProfile.user.name,
         planTitle: plan.title,
         organizationId: row.appointment?.organizationId ?? null,

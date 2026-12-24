@@ -73,7 +73,7 @@ export function ClassExtraSessions({
   appointmentId: string;
   classId: string;
   expertProfileId: string | null;
-  role: "consultant" | "consultee";
+  role: "consultant" | "learner";
   /** The viewer acts for the class's host, not a co-host. */
   canManage: boolean;
   joinWindowMs?: number;

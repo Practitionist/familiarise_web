@@ -17,7 +17,7 @@ import { redirect } from "next/navigation";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { getSession } from "@/lib/auth-server";
 
-export type PersonalProfileKind = "consultee" | "consultant";
+export type PersonalProfileKind = "learner" | "consultant";
 
 export interface PersonalProfileAccess {
   userId: string;
@@ -48,7 +48,7 @@ export async function requirePersonalProfileAccess(
     learnerProfileId,
     expertProfileId: consultantProfileId,
   } = session.user;
-  const owned = kind === "consultee" ? learnerProfileId : consultantProfileId;
+  const owned = kind === "learner" ? learnerProfileId : consultantProfileId;
 
   if (owned === profileId) {
     return { userId: session.user.id, isInspecting: false };
@@ -70,7 +70,7 @@ export async function viewerOwnsPersonalProfile(
   const session = await getSession();
   if (!session?.user?.id || session.user.banned === true) return false;
   const owned =
-    kind === "consultee"
+    kind === "learner"
       ? session.user.learnerProfileId
       : session.user.expertProfileId;
   return Boolean(owned) && owned === profileId;

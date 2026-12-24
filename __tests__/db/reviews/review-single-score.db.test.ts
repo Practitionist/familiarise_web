@@ -22,7 +22,7 @@ import {
   futureAt,
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -310,7 +310,7 @@ async function paidClients(n: number) {
   for (let i = 0; i < n; i++) {
     const startsAt = futureAt(3 + i, 9);
     const window = { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) };
-    const client = await seedConsultee();
+    const client = await seedLearner();
     const booking = await seedOneToOne("consultation", host, client, window, {
       status: "APPROVED",
       isTentative: false,

@@ -1,0 +1,210 @@
+import { cache } from "react";
+import { bookingSettled } from "@/lib/booking/settled";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
+import { DashboardViewportFill } from "@/components/dashboard/DashboardViewportFill";
+import { PanelHeader } from "@/components/dashboard/PageScaffold";
+import { OperatorOpsHint } from "@/components/appointments/OperatorOpsHint";
+import prisma from "@/lib/prisma";
+import {
+  canAccessAppointment,
+  readAppointmentDetail,
+} from "@/lib/data/appointment-detail";
+import { getSession } from "@/lib/auth-server";
+import {
+  requirePersonalProfileAccess,
+  viewerOwnsPersonalProfile,
+} from "@/lib/auth/personal-dashboard-access";
+import { operatorOpsHref } from "@/lib/backoffice/booking-href";
+import { safeReturnTo } from "@/lib/navigation/safe-path";
+import { buildRescheduleSubject } from "@/lib/scheduling/time-picker-subject";
+import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
+
+import { RescheduleClient } from "./RescheduleClient";
+import { TrialRescheduleClient } from "./TrialRescheduleClient";
+
+/**
+ * The learner's reschedule surface.
+ *
+ * A page rather than the dialog it replaces: every defect found reviewing that
+ * dialog — labels overflowing their column, a legend that would not fit, a
+ * selection lost on reload — traced back to width. The route also gives the
+ * flow a URL, so "pick a new time" in a notification can link straight here.
+ */
+type PageProps = {
+  params: Promise<{ learnerId: string; appointmentId: string }>;
+  // `string[]` is not hypothetical: a repeated ?returnTo= arrives as an array.
+  searchParams: Promise<{ returnTo?: string | string[] }>;
+};
+
+// React.cache so generateMetadata() and the page body share one query per request.
+const loadDetail = cache(readAppointmentDetail);
+const loadLearnerUserId = cache(async (learnerId: string) =>
+  prisma.learnerProfile.findUnique({
+    where: { id: learnerId },
+    select: { userId: true },
+  }),
+);
+
+/**
+ * Binds the appointment to the URL's learner. Mirrors the detail page.
+ *
+ * Shared with generateMetadata deliberately: metadata runs BEFORE the body's
+ * guards and is not covered by them, so without this the page `<title>` named
+ * the offering and the expert for any appointment id a signed-in user
+ * cared to try.
+ */
+function learnerOwns(
+  appointment: NonNullable<
+    Awaited<ReturnType<typeof loadDetail>>
+  >["appointment"],
+  learnerId: string,
+  userId: string,
+): boolean {
+  return (
+    appointment.consultation?.requestedBy?.id === learnerId ||
+    appointment.mentorship?.requestedBy?.id === learnerId ||
+    appointment.trial?.learnerProfile?.id === learnerId ||
+    appointment.participants.some((seat) => seat.userId === userId)
+  );
+}
+
+/**
+ * Names the booking, not the task. "Reschedule" on a backgrounded tab does not
+ * say which of a learner's sessions is being moved.
+ */
+export async function generateMetadata({
+  params,
+}: Readonly<PageProps>): Promise<Metadata> {
+  const { learnerId, appointmentId } = await params;
+  const generic = { title: "Reschedule — Familiarise" };
+  // Bound to the viewer before any read: a non-owner learns nothing.
+  if (!(await viewerOwnsPersonalProfile("learner", learnerId))) {
+    return generic;
+  }
+  const [detail, profile] = await Promise.all([
+    loadDetail(appointmentId).catch(() => null),
+    loadLearnerUserId(learnerId).catch(() => null),
+  ]);
+  if (!detail || !profile) return generic;
+  if (!learnerOwns(detail.appointment, learnerId, profile.userId)) {
+    return generic;
+  }
+
+  const resolved = buildRescheduleSubject(detail);
+  if (!resolved) return generic;
+
+  const who = resolved.consultantName ? ` with ${resolved.consultantName}` : "";
+  return { title: `Reschedule: ${resolved.title}${who} — Familiarise` };
+}
+
+export default async function RescheduleAppointmentPage({
+  params,
+  searchParams,
+}: Readonly<PageProps>) {
+  const { learnerId, appointmentId } = await params;
+  const { returnTo } = await searchParams;
+  // Enforced here rather than in the layout: the layout is a client component,
+  // so its check runs only after this server render has already streamed.
+  const access = await requirePersonalProfileAccess("learner", learnerId);
+
+  const [detail, profile] = await Promise.all([
+    loadDetail(appointmentId),
+    loadLearnerUserId(learnerId),
+  ]);
+  if (!detail || !profile) notFound();
+
+  // Binds the appointment to the URL's learner; binding that learner to
+  // the SESSION is the guard above.
+  if (!learnerOwns(detail.appointment, learnerId, profile.userId)) {
+    notFound();
+  }
+
+  // Org detail pages send ?returnTo= so finishing lands back in the org
+  // context; safeReturnTo() decides it by parsing, so it is never off-site.
+  const backHref = safeReturnTo(
+    returnTo,
+    `/dashboard/consultee/${learnerId}/appointments`,
+  );
+  const opsHref = access.isInspecting
+    ? operatorOpsHref(
+        (await getSession())?.user,
+        canAccessAppointment(access.userId, detail),
+        appointmentId,
+      )
+    : null;
+
+  // A trial is one session: the buyer's slot list picks its one new window.
+  const trial = detail.appointment.trial;
+  if (detail.appointment.appointmentType === "TRIAL" && trial) {
+    const consultantName = trial.mentorshipPlan.expertProfile?.user?.name;
+    return (
+      <DashboardViewportFill className="gap-4">
+        <div className="shrink-0">
+          <PanelHeader
+            description={
+              consultantName
+                ? `Choose a new time for your trial with ${consultantName}`
+                : "Choose a new time for your trial"
+            }
+          />
+        </div>
+        {opsHref ? (
+          <OperatorOpsHint href={opsHref} />
+        ) : (
+          <TrialRescheduleClient
+            appointmentId={appointmentId}
+            consultantId={trial.mentorshipPlan.expertProfileId}
+            trialDurationMinutes={
+              bookedSessionMinutes(detail.appointment.occurrences) ??
+              trial.mentorshipPlan.trialDurationMinutes
+            }
+            title={trial.mentorshipPlan.title}
+            backHref={backHref}
+          />
+        )}
+      </DashboardViewportFill>
+    );
+  }
+
+  // The picker draws the EXPERT's availability, and this route's params
+  // carry no expert — so it is resolved from the booking, here, rather
+  // than shipped to the client to look up.
+  const resolved = buildRescheduleSubject(detail);
+  if (!resolved) notFound();
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* The BOOKING now lives in the breadcrumb (RescheduleClient sets it via
+          useSetBreadcrumbLabel); every reschedule page used to render an
+          identical "Reschedule" heading, so the consultee could not tell
+          which session they were moving (#1064). */}
+      <div className="shrink-0">
+        <PanelHeader
+          description={
+            resolved.consultantName
+              ? `Choose a new time for your ${resolved.typeLabel.toLowerCase()} with ${resolved.consultantName}`
+              : `Choose a new time for your ${resolved.typeLabel.toLowerCase()}`
+          }
+        />
+      </div>
+
+      {opsHref ? (
+        <OperatorOpsHint href={opsHref} />
+      ) : (
+        <RescheduleClient
+          appointmentId={appointmentId}
+          title={resolved.title}
+          typeLabel={resolved.typeLabel}
+          subject={resolved.subject}
+          backHref={backHref}
+          settled={await bookingSettled(prisma, {
+            consultationId: detail.appointment.consultation?.id,
+            mentorshipId: detail.appointment.mentorship?.id,
+          })}
+        />
+      )}
+    </div>
+  );
+}

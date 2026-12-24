@@ -21,7 +21,7 @@ export interface GoViewer {
 /** The viewer's side of one appointment; null when unknown or not a party. */
 export interface GoParticipation {
   asConsultant: boolean;
-  asConsultee: boolean;
+  asLearner: boolean;
   /** The appointment's organisation; its active members open the booking there. */
   organizationId: string | null;
 }
@@ -143,7 +143,7 @@ export function resolveGoHref(
       const href = expertHref(viewer, path);
       if (href) return href;
     }
-    if (participation.asConsultee) {
+    if (participation.asLearner) {
       const href = clientHref(viewer, path);
       if (href) return href;
     }

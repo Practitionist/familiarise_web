@@ -22,8 +22,8 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: vi.fn(async () => null),
   requestApprovalLimiter: {},
 }));
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: vi.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
 const mockLockSlotBooking = vi.hoisted(() =>
   vi.fn(async function () {
@@ -43,10 +43,10 @@ vi.mock("../../utils/appointmentlock", async () => ({
   ).lockDoubles(),
   lockSlotBatch: (...a: unknown[]) => mockLockSlotBooking(...(a as [])),
   unlockSlotInterval: vi.fn(async () => undefined),
-  lockConsulteeBooking: vi.fn(async function () {
-    return { key: "consultee" };
+  lockLearnerBooking: vi.fn(async function () {
+    return { key: "learner" };
   }),
-  unlockConsulteeBooking: vi.fn(async () => undefined),
+  unlockLearnerBooking: vi.fn(async () => undefined),
   lockRequestCap: (...a: unknown[]) => mockLockRequestCap(...(a as [])),
   unlockRequestCap: vi.fn(async () => undefined),
   BookingLockUnavailableError: class extends Error {},

@@ -21,7 +21,7 @@ import type { AppointmentsType, RescheduleInitiatorRole } from "@prisma/client";
 import type { RescheduleOutcomeFields } from "@/lib/novu/workflows";
 import {
   CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
 import type { AppointmentKind } from "@/lib/appointments/view-model";
@@ -87,7 +87,7 @@ const HOUR_MS = 3_600_000;
  * so the original opens to both sides exactly as it would have.
  */
 export const SHORT_NOTICE_ANSWER_BY_MS = Math.max(
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   CONSULTANT_JOIN_WINDOW_MS,
 );
 

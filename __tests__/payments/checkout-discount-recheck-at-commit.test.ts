@@ -23,7 +23,7 @@ vi.mock("../../lib/prisma", async () =>
     )
   ).prismaOnPricingTx(),
 );
-vi.mock("../../lib/profiles/ensure-consultee-profile", async () =>
+vi.mock("../../lib/profiles/ensure-learner-profile", async () =>
   (
     await vi.importActual<typeof import("../fixtures/noop-module")>(
       "../fixtures/noop-module",

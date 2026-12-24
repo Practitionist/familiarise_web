@@ -128,7 +128,7 @@ vi.mock("../../utils/appointmentlock", async () => ({
   BookingLockUnavailableError: class extends Error {},
   EventFullError: class extends Error {},
   EventCheckoutBusyError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
+  LearnerBookingBusyError: class extends Error {},
   SlotLockError: class extends Error {},
   CHECKOUT_LOCK_TTL_MS: {
     CONSULTATION: 60_000,
@@ -151,7 +151,7 @@ vi.mock("../../utils/appointmentlock", async () => ({
     };
   }),
   unlockEventCheckout: vi.fn(async () => undefined),
-  lockConsulteeBooking: vi.fn(async function () {
+  lockLearnerBooking: vi.fn(async function () {
     return {
       key: "consultee-booking",
       value: "v",
@@ -160,7 +160,7 @@ vi.mock("../../utils/appointmentlock", async () => ({
       client: {},
     };
   }),
-  unlockConsulteeBooking: vi.fn(async () => undefined),
+  unlockLearnerBooking: vi.fn(async () => undefined),
   extendLock: vi.fn(async () => true),
   extendSlotInterval: vi.fn(async () => true),
   slotGrantEntries: vi.fn(() => []),
@@ -184,9 +184,9 @@ vi.mock("../../lib/booking/pending-payment-expiry", async () => ({
   >("../../lib/booking/pending-payment-expiry")),
   cancelGatewayOrders: vi.fn(async () => undefined),
 }));
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
   __esModule: true,
-  ensureConsulteeProfile: vi.fn(),
+  ensureLearnerProfile: vi.fn(),
 }));
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
@@ -310,7 +310,7 @@ import {
   resolvePaymentForEarnings,
 } from "../../lib/payments/payouts";
 import {
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockEventCheckout,
 } from "../../utils/appointmentlock";
 import { handleCheckout } from "../../lib/payments/checkout";
@@ -574,7 +574,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
 
     // Early return still releases both locks via the finally block.
     expect(unlockEventCheckout).toHaveBeenCalled();
-    expect(unlockConsulteeBooking).toHaveBeenCalled();
+    expect(unlockLearnerBooking).toHaveBeenCalled();
   });
 
   it.each([

@@ -342,7 +342,7 @@ export async function resolveBookingRefundContext(
   // The notice the client gave when they released a session caps its notice.
   const floors =
     row && outstanding.length > 0
-      ? await consulteeReleaseNoticeFloors(db, row.id)
+      ? await learnerReleaseNoticeFloors(db, row.id)
       : new Map<number, number>();
   // A released session whose time has passed was never given a new one: it
   // counts as full notice, unless the client released it themselves.
@@ -510,7 +510,7 @@ export async function readCancelWindowState(
  * it moved it, read from the release records on its reschedule requests: the
  * original start against the instant of the release.
  */
-async function consulteeReleaseNoticeFloors(
+async function learnerReleaseNoticeFloors(
   db: Db | Tx,
   appointmentId: string,
 ): Promise<Map<number, number>> {

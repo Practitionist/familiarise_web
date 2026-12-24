@@ -10,8 +10,8 @@ import {
 import {
   processAllEvents,
   getUpcomingEvents,
-} from "@/app/dashboard/consultee/[consulteeId]/(features)/home/event-processor";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+} from "@/app/dashboard/consultee/[learnerId]/(features)/home/event-processor";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   getAppointmentLifecycleStatus,
   mapConsultantAppointments,
@@ -178,9 +178,9 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
     });
   });
 
-  describe("mapConsulteeEvents — dead occurrences & trial payment URL", () => {
+  describe("mapLearnerEvents — dead occurrences & trial payment URL", () => {
     it("filters dead occurrences from rawOccurrences and populates pendingPaymentUrl on AWAITING_PAYMENT trials", () => {
-      const vms = mapConsulteeEvents(
+      const vms = mapLearnerEvents(
         {
           consultations: [
             {

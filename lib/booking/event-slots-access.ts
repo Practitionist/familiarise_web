@@ -133,9 +133,9 @@ export async function canReadEventSlots(params: {
   // The event id AND-narrows the read, so nothing beyond that booking leaks.
   const parties = await eventParties(params.eventIds);
   if (!parties) return false;
-  const isRequestingConsultee =
+  const isRequestingLearner =
     !!user.learnerProfileId && parties.requestedById === user.learnerProfileId;
-  if (isRequestingConsultee) return true;
+  if (isRequestingLearner) return true;
   if (!user.expertProfileId || parties.expertProfileId !== user.expertProfileId)
     return false;
   // On an organisation's webinar or class plan the named expert delivers only

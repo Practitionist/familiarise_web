@@ -40,16 +40,16 @@ async function ownOpenOrderTarget(
         },
       },
     });
-    const consultee = await tx.learnerProfile.findUnique({
+    const learner = await tx.learnerProfile.findUnique({
       where: { userId },
       select: { id: true },
     });
-    if (!plan || !consultee) return null;
+    if (!plan || !learner) return null;
     try {
       period = await resolveSubscriptionCheckoutPeriod(tx, {
         schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
         renewsSubscriptionId: input.renewsSubscriptionId,
-        learnerProfileId: consultee.id,
+        learnerProfileId: learner.id,
         plan,
         schedulingTimezone: resolveSchedulingTimezone(
           plan.expertProfile?.user?.timezone,

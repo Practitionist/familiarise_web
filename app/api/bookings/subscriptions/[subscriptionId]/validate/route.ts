@@ -133,7 +133,7 @@ export async function POST(
         prisma,
         { mentorshipId: subscriptionId },
       );
-      const consulteeUserId = subscription.requestedBy?.user?.id;
+      const learnerUserId = subscription.requestedBy?.user?.id;
 
       // Mentorship rules (the current cycle's window and cap, the plan total);
       // the cycle window is also the period the business validation clamps to.
@@ -173,7 +173,7 @@ export async function POST(
         },
         [],
         {
-          consulteeUserId,
+          learnerUserId,
           excludeOccurrenceIds,
           expertProfileId: subscriptionPlan.expertProfileId,
         },

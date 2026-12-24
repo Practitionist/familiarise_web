@@ -161,7 +161,7 @@ function stored(
 
 async function page(
   row: Row,
-  role: "consultant" | "consultee",
+  role: "consultant" | "learner",
   consultantId = expert.id,
 ) {
   detailWorld.stored = row;
@@ -234,7 +234,7 @@ describe("a class whose live sessions are all over, with a make-up owed", () => 
   });
 
   it("offers the learner no host action", async () => {
-    const html = await page(stored([delivered, owed]), "consultee");
+    const html = await page(stored([delivered, owed]), "learner");
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
   });
@@ -254,7 +254,7 @@ describe("a cancelled class", () => {
 
 describe("a learner whose cancelled session has a make-up ahead", () => {
   it("is offered the refund in place of the make-up", async () => {
-    const html = await page(stored([delivered, owed, makeUp]), "consultee");
+    const html = await page(stored([delivered, owed, makeUp]), "learner");
     expect(html).toContain(LEARNER_REFUND);
   });
 });
@@ -263,7 +263,7 @@ describe("a learner whose seat has nothing to refund for a session", () => {
   const seat = (order: Row) =>
     page(
       stored([delivered, owed, makeUp], "SCHEDULED", true, order),
-      "consultee",
+      "learner",
     );
 
   it("a free seat of a zero-priced class is told of the make-up and offered no refund", async () => {
@@ -287,7 +287,7 @@ describe("a learner whose seat has nothing to refund for a session", () => {
 });
 
 describe("a class's session numbers on the booking page", () => {
-  it.each(["consultant", "consultee"] as const)(
+  it.each(["consultant", "learner"] as const)(
     "gives the %s's schedule each session's stored number and marks the make-up",
     async (role) => {
       // By date the make-up is third and the last session fourth.

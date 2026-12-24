@@ -9,7 +9,7 @@
 import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { sessionUser } from "./harness-edges";
 import {
   bellRows,
@@ -73,7 +73,7 @@ const pastWindow = () => {
 /** A 1:1 booking whose one session was delivered three hours ago. */
 async function deliveredOneToOne(kind: "consultation" | "subscription") {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(kind, host, learner, pastWindow(), {
     status: "APPROVED",
     isTentative: false,
@@ -86,7 +86,7 @@ async function deliveredOneToOne(kind: "consultation" | "subscription") {
 /** A scheduled trial whose session was delivered three hours ago. */
 async function deliveredTrial() {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial plan",

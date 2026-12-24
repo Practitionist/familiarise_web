@@ -242,9 +242,9 @@ import { notifyAppointmentCancelled } from "@/lib/novu";
 const HOUR = 3_600_000;
 const APPT = "appt-1";
 const CONSULTANT_USER = "consultant-1";
-const CONSULTEE_USER = "consultee-1";
+const LEARNER_USER = "consultee-1";
 const CONSULTANT_PROFILE = "cp-1";
-const CONSULTEE_PROFILE = "ce-1";
+const LEARNER_PROFILE = "ce-1";
 
 /** ₹5,000. */
 const GROSS = 500_000;
@@ -276,13 +276,13 @@ function consultationAppointment() {
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
     consultation: {
       id: "cons-1",
-      requestedById: CONSULTEE_PROFILE,
+      requestedById: LEARNER_PROFILE,
       consultationPlan: {
         title: "Strategy call",
         expertProfileId: CONSULTANT_PROFILE,
         expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
-      requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
+      requestedBy: { user: { id: LEARNER_USER, name: "Ada" } },
     },
     mentorship: null,
     webinar: null,
@@ -299,13 +299,13 @@ function subscriptionAppointment() {
     consultation: null,
     mentorship: {
       id: "sub-1",
-      requestedById: CONSULTEE_PROFILE,
+      requestedById: LEARNER_PROFILE,
       mentorshipPlan: {
         title: "Monthly plan",
         expertProfileId: CONSULTANT_PROFILE,
         expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
-      requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
+      requestedBy: { user: { id: LEARNER_USER, name: "Ada" } },
     },
   };
 }
@@ -403,7 +403,7 @@ function bookingRows(opts: {
   ];
 }
 
-function sessionAs(role: "consultant" | "consultee" | "admin") {
+function sessionAs(role: "consultant" | "learner" | "admin") {
   if (role === "admin") {
     return {
       user: {
@@ -426,10 +426,10 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
             learnerProfileId: null,
           }
         : {
-            id: CONSULTEE_USER,
+            id: LEARNER_USER,
             name: "Ada",
             expertProfileId: null,
-            learnerProfileId: CONSULTEE_PROFILE,
+            learnerProfileId: LEARNER_PROFILE,
           },
   };
 }
@@ -466,7 +466,7 @@ beforeEach(() => {
 
 describe("a learner cancelling a paid consultation gets their money back", () => {
   it("refunds the full amount five days out", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -494,7 +494,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
   });
 
   it("applies the mid-tier inside the day", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [6] }),
@@ -511,7 +511,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
   });
 
   it("refunds nothing inside the final two hours", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
@@ -532,7 +532,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
   });
 
   it("clamps to what is still refundable after an earlier partial refund", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
@@ -660,14 +660,14 @@ describe("a platform cancellation is not the buyer's choice", () => {
       required: { kind: "CANCELLED_BY_STAFF", recipients },
     });
     expect(recipients).toEqual(
-      expect.arrayContaining([CONSULTANT_USER, CONSULTEE_USER]),
+      expect.arrayContaining([CONSULTANT_USER, LEARNER_USER]),
     );
   });
 
   it("a staff member cancelling their own booking stays behind their switches", async () => {
     mockGetSession.mockResolvedValue({
       user: {
-        ...sessionAs("consultee").user,
+        ...sessionAs("learner").user,
         role: "ADMIN",
         twoFactorEnabled: true,
       },
@@ -702,7 +702,7 @@ describe("a platform cancellation is not the buyer's choice", () => {
 
 describe("subscriptions", () => {
   it("refunds an untouched plan on the next session's tier", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [72, 96, 120] }),
@@ -718,7 +718,7 @@ describe("subscriptions", () => {
   });
 
   it("refunds a paid but never-allocated plan in full", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () => bookingRows({}));
 
@@ -739,7 +739,7 @@ describe("subscriptions", () => {
     // the remaining sessions while returning nothing. #1006 replaced the
     // escalation with the linear rule: the base is the undelivered share, and
     // the frozen policy tier applies to that base.
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ completedSlotHours: [-48], liveSlotHours: [72, 96] }),
@@ -768,7 +768,7 @@ describe("subscriptions", () => {
     // A session cancelled earlier still belongs to the plan the buyer bought.
     // Summing only completed + live drops it out of the denominator, and the
     // remaining share is then measured against a plan that has shrunk.
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
@@ -798,7 +798,7 @@ describe("subscriptions", () => {
     // UNVERIFIED is "past, no Meeting row" — an offline session that most
     // likely happened. It is neither COMPLETED nor live, so a completed+live
     // denominator made a 30%-consumed plan score 7/7 and refund the whole price.
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
@@ -821,7 +821,7 @@ describe("subscriptions", () => {
   it("leaves a session awaiting review as it is when the plan is cancelled", async () => {
     // The quote counted it delivered; cancelling it would take it off the
     // review list before anyone decided whether it took place.
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
@@ -855,7 +855,7 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
   };
 
   it("restores in full and reports what came back, not a hardcoded zero", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120], ...freeFunded }),
@@ -882,7 +882,7 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
   });
 
   it("restores a credit-funded booking in full inside a partial window (#1500)", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     // Inside the day: the 50% rung. A credit cannot be halved — the rail refuses a
     // partial amount — so the product rule is to restore it whole. This case used
@@ -933,7 +933,7 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
   });
 
   it("restores nothing inside the zero tier, exactly as a card would (#1500)", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     // One hour out: the 0% rung. All-or-nothing follows the ladder, so a late
     // cancel bites a credit buyer as it bites a card buyer.
@@ -953,7 +953,7 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
   });
 
   it("surfaces a failed restoration rather than reporting it as refunded", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120], ...freeFunded }),
@@ -1100,7 +1100,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
 
 describe("failure modes leave the cancellation standing", () => {
   it("reports a failed refund rather than swallowing it", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1130,7 +1130,7 @@ describe("failure modes leave the cancellation standing", () => {
   });
 
   it("out of time once committed: the stamped marker is left to the sweep and the answer is PENDING, never a failure", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1162,7 +1162,7 @@ describe("failure modes leave the cancellation standing", () => {
   });
 
   it("answers PENDING when the gateway threw but the Refund row stays PENDING (#1775 P-3)", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1182,7 +1182,7 @@ describe("failure modes leave the cancellation standing", () => {
   });
 
   it("distinguishes an exhausted balance from a failure", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({
@@ -1203,7 +1203,7 @@ describe("failure modes leave the cancellation standing", () => {
   });
 
   it("mints no refund for a free booking", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120], noPayment: true }),
@@ -1217,7 +1217,7 @@ describe("failure modes leave the cancellation standing", () => {
   });
 
   it("quotes from a read taken inside the lock, on the transaction client (#1695)", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1239,7 +1239,7 @@ describe("failure modes leave the cancellation standing", () => {
   });
 
   it("does not refund when the cancel loses its CAS race", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1258,7 +1258,7 @@ describe("failure modes leave the cancellation standing", () => {
 
 describe("the refund is bound to the click", () => {
   beforeEach(() => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1356,7 +1356,7 @@ describe("the refund is bound to the click", () => {
       txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
       mockConsultationFindUnique.mockResolvedValue({
         status: "CANCELLED",
-        cancelledById: CONSULTEE_USER,
+        cancelledById: LEARNER_USER,
         cancelledAt: new Date(),
         cancellationReason: null,
       });
@@ -1396,7 +1396,7 @@ describe("the refund is bound to the click", () => {
  */
 describe("a cancel leaves an audit trail", () => {
   it("records the request move and every slot it moved, tombstone included", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
@@ -1421,7 +1421,7 @@ describe("a cancel leaves an audit trail", () => {
         entityId: "cons-1",
         fromStatus: "APPROVED",
         toStatus: "CANCELLED",
-        actorUserId: CONSULTEE_USER,
+        actorUserId: LEARNER_USER,
         reason: "SCHEDULE_CONFLICT",
         appointmentId: APPT,
       }),
@@ -1441,7 +1441,7 @@ describe("a cancel leaves an audit trail", () => {
   });
 
   it("keeps the 409 contract when the request has already moved", async () => {
-    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),

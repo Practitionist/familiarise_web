@@ -202,7 +202,7 @@ import { createRunFailureReporter } from "../../lib/observability/run-failures";
 import { SWEEP_START_DEADLINE_MS } from "../../lib/cron/run-deadline";
 import {
   CONSULTANT_USER,
-  CONSULTEE_USER,
+  LEARNER_USER,
   noShowOccurrence,
   rebookedOccurrences,
 } from "../fixtures/no-show-occurrence";
@@ -226,7 +226,7 @@ function noShowCandidate(payment: {
         user: { name: "Consultant" },
       },
     },
-    requestedBy: { userId: CONSULTEE_USER, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER_USER, user: { name: "Learner" } },
     appointment: {
       id: "apt-1",
       payments: [
@@ -278,7 +278,7 @@ function proposedClaimRow(payment: { id: string }) {
         user: { name: "Consultant" },
       },
     },
-    requestedBy: { userId: CONSULTEE_USER, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER_USER, user: { name: "Learner" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -294,7 +294,7 @@ function proposedClaimRow(payment: { id: string }) {
           outcome: "HOST_ABSENT",
           outcomeConfirmedAt: null,
           seatsSettledAt: null,
-          meeting: { presences: [{ userId: CONSULTEE_USER }] },
+          meeting: { presences: [{ userId: LEARNER_USER }] },
         },
       ],
     },

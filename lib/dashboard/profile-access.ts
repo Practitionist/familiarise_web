@@ -10,7 +10,7 @@ const consultantProfileExists = cache(async (id: string) => {
   return row !== null;
 });
 
-const consulteeProfileExists = cache(async (id: string) => {
+const learnerProfileExists = cache(async (id: string) => {
   const row = await prisma.learnerProfile.findUnique({
     where: { id },
     select: { id: true },
@@ -26,7 +26,7 @@ type Viewer = {
 
 /** False for a missing profile, or for someone else's unless the viewer is an operator. Owners and strangers cost no query. */
 export async function viewerMayOpenProfile(
-  kind: "consultant" | "consultee",
+  kind: "consultant" | "learner",
   profileId: string,
   viewer: Viewer,
 ): Promise<boolean> {
@@ -36,5 +36,5 @@ export async function viewerMayOpenProfile(
   if (!isBackofficeRole(viewer.role)) return false;
   return kind === "consultant"
     ? consultantProfileExists(profileId)
-    : consulteeProfileExists(profileId);
+    : learnerProfileExists(profileId);
 }

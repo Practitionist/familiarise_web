@@ -109,15 +109,15 @@ export async function handleSubscriptionCheckout(
   });
   // #1319 A9 — the placeholder has no slots yet, but the buyer is a
   // participant of the engagement from the moment they hold it.
-  const consulteeUser = await tx.learnerProfile.findUnique({
+  const learnerUser = await tx.learnerProfile.findUnique({
     where: { id: learnerProfileId },
     select: { userId: true },
   });
-  if (consulteeUser) {
+  if (learnerUser) {
     await recordParticipants(
       tx,
       appointment.id,
-      [{ userId: consulteeUser.userId, role: "LEARNER" }],
+      [{ userId: learnerUser.userId, role: "LEARNER" }],
       { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },
     );
   }
@@ -130,7 +130,7 @@ export async function handleSubscriptionCheckout(
     AppointmentStatus.PENDING,
     {
       appointmentId: appointment.id,
-      actorUserId: consulteeUser?.userId ?? null,
+      actorUserId: learnerUser?.userId ?? null,
       organizationId,
     },
   );

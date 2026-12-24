@@ -92,19 +92,15 @@ describe("Expert group-event counterpart resolution", () => {
       "consultant",
       NOW,
     );
-    const consulteeDetail = mapAppointmentDetail(
-      detailPayload,
-      "consultee",
-      NOW,
-    );
+    const learnerDetail = mapAppointmentDetail(detailPayload, "learner", NOW);
 
     expect(consultantDetail.vm.counterpart.name).toBe("Registered attendees");
-    expect(consulteeDetail.vm.counterpart.name).toBe("Aarav Anderson");
+    expect(learnerDetail.vm.counterpart.name).toBe("Aarav Anderson");
     // The host's audience is a label the header and cancel dialog never address.
     expect(webinarVm?.counterpart.audience).toBe(true);
     expect(classVm?.counterpart.audience).toBe(true);
     expect(consultantDetail.vm.counterpart.audience).toBe(true);
-    expect(consulteeDetail.vm.counterpart.audience).toBeUndefined();
+    expect(learnerDetail.vm.counterpart.audience).toBeUndefined();
   });
 
   it("preserves plan owner name as counterpart when viewing as a collaborator", () => {

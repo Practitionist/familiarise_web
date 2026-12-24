@@ -12,7 +12,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -333,7 +333,7 @@ it("a stale tab is told its hours changed before any refusal about what it sends
   await seedOneToOne(
     "consultation",
     host,
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt: day, endsAt: new Date(day.getTime() + HOUR_MS) },
     { status: "APPROVED", isTentative: false },
   );

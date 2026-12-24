@@ -283,7 +283,7 @@ export async function authorizeBlogFile(
       // Never opened inline: the link always downloads.
       previewable: false,
       viewerIsUploader: isOwner,
-      viewerRole: isOwner ? "consultant" : "consultee",
+      viewerRole: isOwner ? "consultant" : "learner",
       appointmentId: null,
     },
   };

@@ -105,10 +105,10 @@ describe("fall-through 2 — the learner events read", () => {
         trial: { findMany },
       },
     }));
-    const { readConsulteeEvents } =
-      await import("../../lib/data/consultee-events-read");
+    const { readLearnerEvents } =
+      await import("../../lib/data/learner-events-read");
 
-    await readConsulteeEvents("consultee-1", resolveAsLearner());
+    await readLearnerEvents("consultee-1", resolveAsLearner());
 
     // Five reads, every one carrying the org pin somewhere in its where.
     expect(findMany).toHaveBeenCalledTimes(5);

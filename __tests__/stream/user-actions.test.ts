@@ -348,7 +348,7 @@ describe("User Actions", () => {
           id,
           name: id,
           image: null,
-          role: "CONSULTEE",
+          role: "LEARNER",
         })),
       );
       const { upsertUsersToStream } =

@@ -21,7 +21,7 @@ vi.mock("../../lib/auth-client", () => ({
 import {
   chatAffordancesForVm,
   messageLabel,
-} from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+} from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { AppointmentSheet } from "@/components/appointments/AppointmentSheet";
 
 const classVm = {
@@ -59,7 +59,7 @@ const affordances = () =>
   chatAffordancesForVm({
     vm: classVm,
     messagesBasePath: "/dashboard/consultee/ce-1/messages",
-    role: "consultee",
+    role: "learner",
     push: mockPush,
   });
 
@@ -86,7 +86,7 @@ it("opens the chat sheet from the quick view instead of navigating", () => {
       onOpenChange={vi.fn()}
       onOpenChat={onOpenChat}
       adapter={{
-        role: "consultee",
+        role: "learner",
         detailHref: () => null,
         primaryAction: () => ({ kind: "view", label: "View" }),
         overflowItems: () => items,
@@ -112,6 +112,6 @@ it("opens the chat sheet from the quick view instead of navigating", () => {
 it("names the other person on the DM action, falling back to the role", () => {
   expect(affordances()[1].chat?.title).toBe("Message Liam Anderson");
   expect(messageLabel("  Priya ", "consultant")).toBe("Message Priya");
-  expect(messageLabel(null, "consultee")).toBe("Message Expert");
+  expect(messageLabel(null, "learner")).toBe("Message Expert");
   expect(messageLabel(" ", "consultant")).toBe("Message Learner");
 });

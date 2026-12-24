@@ -79,7 +79,7 @@ function withoutProfileFacts<
   return profile;
 }
 
-const consulteeProfileSelect = {
+const learnerProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
 } as const;
 
@@ -209,7 +209,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           mentorshipPlan: {
             include: { expertProfile: hostProfileSelect },
           },
-          requestedBy: consulteeProfileSelect,
+          requestedBy: learnerProfileSelect,
         },
       },
       webinar: {
@@ -234,7 +234,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       trial: {
         include: {
-          learnerProfile: consulteeProfileSelect,
+          learnerProfile: learnerProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
           expertProfile: consultantProfileSelect,
           mentorshipPlan: {
@@ -485,9 +485,9 @@ export function appointmentRaterRole(
   userId: string,
   detail: TAppointmentDetail,
 ): AppointmentFeedbackRole | null {
-  const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
+  const { learnerUserIds, consultantUserIds } = participantUserIds(detail);
   if (consultantUserIds.includes(userId)) return "PROVIDER";
-  if (consulteeUserIds.includes(userId)) return "LEARNER";
+  if (learnerUserIds.includes(userId)) return "LEARNER";
   return null;
 }
 
@@ -495,11 +495,11 @@ export function appointmentRaterRole(
 export function appointmentViewerSides(
   userId: string,
   detail: TAppointmentDetail,
-): { asConsultant: boolean; asConsultee: boolean } {
-  const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
+): { asConsultant: boolean; asLearner: boolean } {
+  const { learnerUserIds, consultantUserIds } = participantUserIds(detail);
   return {
     asConsultant: consultantUserIds.includes(userId),
-    asConsultee: consulteeUserIds.includes(userId),
+    asLearner: learnerUserIds.includes(userId),
   };
 }
 
@@ -507,8 +507,8 @@ export function canAccessAppointment(
   userId: string,
   detail: TAppointmentDetail,
 ): boolean {
-  const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
-  return [...consulteeUserIds, ...consultantUserIds].includes(userId);
+  const { learnerUserIds, consultantUserIds } = participantUserIds(detail);
+  return [...learnerUserIds, ...consultantUserIds].includes(userId);
 }
 
 /** An accepted presenter on the webinar or class plan. */
@@ -642,7 +642,7 @@ function withoutReceipt(p: PaymentDisplayRow): PaymentDisplayRow {
 
 function participantUserIds(detail: TAppointmentDetail) {
   const { appointment } = detail;
-  const consulteeUserIds = [
+  const learnerUserIds = [
     appointment.consultation?.requestedBy?.userId,
     appointment.mentorship?.requestedBy?.userId,
     appointment.trial?.learnerProfile?.userId,
@@ -661,6 +661,6 @@ function participantUserIds(detail: TAppointmentDetail) {
       (c) => c.expertProfile?.userId,
     ),
   ];
-  return { consulteeUserIds, consultantUserIds };
+  return { learnerUserIds, consultantUserIds };
 }
 export type TDetailAppointment = TAppointmentDetail["appointment"];

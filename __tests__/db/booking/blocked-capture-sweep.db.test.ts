@@ -9,7 +9,7 @@ import {
   futureAt,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -32,11 +32,11 @@ it("tombstones the loser's hold in the capture commit and the sweep leaves it al
   const host = await seedHost();
   const startsAt = futureAt(9, 11);
   const window = { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) };
-  await seedOneToOne("subscription", host, await seedConsultee(), window, {
+  await seedOneToOne("subscription", host, await seedLearner(), window, {
     status: "APPROVED",
     isTentative: false,
   });
-  const loser = await seedConsultee();
+  const loser = await seedLearner();
   const hold = await seedOneToOne("consultation", host, loser, window, {
     status: "APPROVED_PENDING_PAYMENT",
     bookingSource: "REQUEST_SUBMITTED",

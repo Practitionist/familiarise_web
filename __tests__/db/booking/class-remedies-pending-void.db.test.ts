@@ -42,7 +42,7 @@ import {
   confirmSessionOutcome,
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import {
   hostCancels,
   seatClassBuyer,
@@ -123,7 +123,7 @@ const relabelHeld = async (voidId: string) =>
   overturnSessionOutcome({
     occurrenceId: voidId,
     outcome: "HELD",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
 const seatStatus = async (appointmentId: string, userId: string) =>

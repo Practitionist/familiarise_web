@@ -196,7 +196,7 @@ export async function createOrganizations(
   }
 
   // Partition users: first 6 learners, next 5 experts, etc.
-  const consultees = users
+  const learners = users
     .filter((u) => u.learnerProfile)
     .slice(0, Math.min(users.length, 15));
   const consultants = users
@@ -209,10 +209,10 @@ export async function createOrganizations(
   // the enterprise org count guard so partial seeds still get consent rows).
   await seedConsentArtifacts(users);
 
-  if (consultees.length < 8 || consultants.length < 5) {
+  if (learners.length < 8 || consultants.length < 5) {
     console.warn(
       "[15a] Skipping enterprise seed — need ≥8 learners + ≥5 experts; got",
-      consultees.length,
+      learners.length,
       consultants.length,
     );
     return;
@@ -220,7 +220,7 @@ export async function createOrganizations(
 
   // --------------------------------------------------------------------- WIPRO
   // learners[7] is the dedicated org owner; learners[0..2] are learners
-  await seedWipro(consultees.slice(0, 3), consultees[7]);
+  await seedWipro(learners.slice(0, 3), learners[7]);
 
   // ------------------------------------------------------------------ LEARNPRO
   // experts[11] is the dedicated LearnPro owner; fallback to experts[5]
@@ -234,7 +234,7 @@ export async function createOrganizations(
     owner: consultants[10] ?? consultants[5], // dedicated org owner; fallback to first professor
     internalProfessors: consultants.slice(5, 7),
     externalConsultants: consultants.slice(7, 10),
-    students: consultees.slice(3, 7),
+    students: learners.slice(3, 7),
   });
 
   // ---------------------------------------------------------------- RAHUL SOLO

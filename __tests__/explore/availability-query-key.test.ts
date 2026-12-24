@@ -8,8 +8,8 @@
 import { describe, expect, it } from "vitest";
 import { availabilityQueryKey } from "@/lib/scheduling/use-availability-window";
 
-describe("availabilityQueryKey consulteeUserId scoping", () => {
-  it("omits consulteeUserId when not provided and appends it when provided", () => {
+describe("availabilityQueryKey learnerUserId scoping", () => {
+  it("omits learnerUserId when not provided and appends it when provided", () => {
     const start = new Date("2026-10-20T00:00:00.000Z");
     const end = new Date("2026-10-26T23:59:59.999Z");
 

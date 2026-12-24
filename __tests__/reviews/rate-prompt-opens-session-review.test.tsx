@@ -27,7 +27,7 @@ vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: mockSessionUser }, isPending: false }),
 }));
 
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
+import HomeTab from "../../app/dashboard/consultee/[learnerId]/(features)/home/HomeTab";
 
 // The reviewable-sessions route's row for a held session with an expert whose profile is not public.
 const reviewable: ReviewableSession = {
@@ -91,7 +91,7 @@ function renderHome() {
           classes: [],
           trials: [],
         }}
-        consulteeId="ce_daniel"
+        learnerId="ce_daniel"
         viewerZone={{ zone: "Asia/Kolkata", own: true }}
       />
     </QueryClientProvider>,

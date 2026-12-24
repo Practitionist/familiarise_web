@@ -114,7 +114,7 @@ interface ConsultationPricingToggleProps {
   /** The zone every time in the dialog is drawn in, with its device-zone switch. */
   displayZone: DisplayZone;
   /** The signed-in buyer, so their own busy times read taken. */
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** Set when the page is entered after a taken-time refusal; the next read skips the cache. */
   bypassRef?: MutableRefObject<boolean>;
   onRefreshSlots?: () => void;
@@ -284,7 +284,7 @@ export default function ConsultationPricingToggle({
   handleConsultationBooking,
   displayZone,
   consultantDetails,
-  consulteeUserId,
+  learnerUserId,
   bypassRef,
   onRefreshSlots,
   onDurationChange,
@@ -808,7 +808,7 @@ export default function ConsultationPricingToggle({
                             audience="buyer"
                             purpose={requestMode ? "request" : "book"}
                             settled={Number(option.pricePaise ?? 0) <= 0}
-                            consulteeUserId={consulteeUserId}
+                            learnerUserId={learnerUserId}
                             heldStarts={heldStarts}
                             notifyPlan={{
                               planKind: "CONSULTATION",

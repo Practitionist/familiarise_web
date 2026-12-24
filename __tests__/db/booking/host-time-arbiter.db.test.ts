@@ -22,11 +22,11 @@ import {
   gate,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import {
@@ -114,15 +114,15 @@ vi.mock("../../../utils/appointmentlock", async () => {
     extendSlotInterval: async () => true,
     unlockSlotInterval: async () => undefined,
     unlockSlotBooking: async () => undefined,
-    lockConsulteeBooking: async (userId: string) => ({
+    lockLearnerBooking: async (userId: string) => ({
       key: `${LEARNER}${userId}`,
       value: "lapsed",
       ttl: 60_000,
       acquiredAt: Date.now(),
       client: {},
     }),
-    renewConsulteeBooking: async () => undefined,
-    unlockConsulteeBooking: async () => undefined,
+    renewLearnerBooking: async () => undefined,
+    unlockLearnerBooking: async () => undefined,
     extendLock: async (
       lock: Parameters<typeof actual.extendLock>[0],
       ttl?: number,
@@ -304,7 +304,7 @@ function occupyingAt(host: SeededHost, startsAt: Date) {
   });
 }
 
-function checkout(planId: string, startsAt: Date, buyer: SeededConsultee) {
+function checkout(planId: string, startsAt: Date, buyer: SeededLearner) {
   return handleCheckout(
     consultationCheckout(planId, startsAt, `arbiter-${randomUUID()}`),
     buyer.userId,
@@ -378,7 +378,7 @@ describe("checkout × request-for-approval on an expert who hosts one and reques
 describe("checkout × reschedule acceptance on one host", () => {
   /** A paid consultation released for a move, with the learner's proposal of `newStart` open. */
   async function seedOpenProposal(host: SeededHost, newStart: Date) {
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const oldStart = futureAt(9, 6);
     const booking = await seedOneToOne(
       "consultation",
@@ -538,7 +538,7 @@ describe("allocator × class creation on one host", () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const startsAt = futureAt(10, 14);
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     expect((await create(host, startsAt, "DRAFT")).status).toBe(201);
     const second = await create(host, startsAt, "DRAFT");
@@ -565,7 +565,7 @@ describe("allocator × class creation on one host", () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const startsAt = futureAt(10, 10);
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const [allocation, created] = await race(
       allocatorGate,
@@ -585,7 +585,7 @@ describe("allocator × class creation on one host", () => {
     const host = await seedHost();
     await publishEveryHour(host);
     const startsAt = futureAt(10, 12);
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
 
     const [created, allocation] = await race(
       classGate,

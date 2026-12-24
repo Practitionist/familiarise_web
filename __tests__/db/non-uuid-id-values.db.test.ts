@@ -20,7 +20,7 @@ import { handlePayoutWebhook } from "../../lib/payments/payouts/payout-service";
 import { readAvailabilityGridMarker } from "../../lib/scheduling/availabilityGridMarker";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
@@ -39,12 +39,12 @@ it("the availability grid of a signed-out visitor, who names no learner and no e
 
 it("a room rebuilt under a new call id still opens by it", async () => {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + HOUR_MS);
   const { occurrenceId } = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     { status: "APPROVED", isTentative: false },
   );

@@ -18,7 +18,7 @@ import {
 } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 vi.mock("../../../lib/redis", async () => ({
@@ -126,7 +126,7 @@ openPayoutControlsForSuite();
 
 async function seedPayee() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const account = await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
@@ -447,7 +447,7 @@ describe("the organisation rail", () => {
     status: "PROCESSING" | "COMPLETED";
     retryCount?: number;
   }) {
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const org = await prisma.organization.create({
       data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
     });
@@ -764,7 +764,7 @@ describe("the first send's destination is recorded on the payout", () => {
 
   describe("the organisation rail", () => {
     async function sentAndParked() {
-      const buyer = await seedConsultee();
+      const buyer = await seedLearner();
       const org = await prisma.organization.create({
         data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
         select: { id: true },

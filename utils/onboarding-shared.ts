@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type {
   ConsultantProfileCreateData,
-  ConsulteeProfileCreateData,
+  LearnerProfileCreateData,
 } from "./onboarding";
 import type { OnboardingData } from "./onboarding";
 import {
@@ -60,7 +60,7 @@ export function buildConsultantScalarData(data: ConsultantProfileCreateData) {
 }
 
 /** Build the scalar data for a learner profile upsert */
-export function buildConsulteeScalarData(data: ConsulteeProfileCreateData) {
+export function buildLearnerScalarData(data: LearnerProfileCreateData) {
   // Defensive: goals is typed as string after Zod validation, but older clients
   // may send string[] — the Array.isArray guard handles that safely at runtime.
   const goals = Array.isArray(data.goals)

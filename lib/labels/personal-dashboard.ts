@@ -19,7 +19,7 @@ import { humanizeEnum } from "@/lib/ui/tone";
  */
 export const PERSONAL_SIDE_LABEL = {
   consultant: "Expert",
-  consultee: "Learner",
+  learner: "Learner",
 } as const;
 
 /** The persona words end users read. */
@@ -174,7 +174,7 @@ export function resolveDashboardFacets(
     you.push({
       kind: "client",
       key: "client",
-      label: PERSONAL_SIDE_LABEL.consultee,
+      label: PERSONAL_SIDE_LABEL.learner,
       sublabel: "Your bookings & learning",
       href: `/dashboard/consultee/${input.learnerProfileId}/home`,
     });

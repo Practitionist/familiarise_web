@@ -51,8 +51,8 @@ import {
   shownSeatQuote,
   type SeatLeaveOutcome,
 } from "@/lib/appointments/seat-leave-requote";
-import { SeatRefundLine } from "@/components/appointments/consultee/CancelConfirmationDialog";
-import { useSeatLeavePreview } from "@/components/appointments/consultee/useSeatLeavePreview";
+import { SeatRefundLine } from "@/components/appointments/learner/CancelConfirmationDialog";
+import { useSeatLeavePreview } from "@/components/appointments/learner/useSeatLeavePreview";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /** The expert's answer to a request, wired to the Requests page's mutations. */

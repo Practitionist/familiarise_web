@@ -27,7 +27,7 @@ import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
 import {
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -953,7 +953,7 @@ describe("the customer's case page shows the case's refund", () => {
     paymentIntent?: string;
   }) {
     const staff = await seedUser("STAFF");
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const { appointmentId, payment } = await seedOneToOne(
       "consultation",
       await seedHost(),

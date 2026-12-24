@@ -37,7 +37,7 @@ import {
 } from "@/lib/backoffice/capability";
 import { buildBackofficeDashboardNav } from "@/lib/dashboard/nav/backoffice";
 import { buildConsultantNav } from "@/lib/dashboard/nav/consultant";
-import { buildConsulteeNav } from "@/lib/dashboard/nav/consultee";
+import { buildLearnerNav } from "@/lib/dashboard/nav/learner";
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { buildWorkspaceNav } from "@/lib/dashboard/nav/workspace";
 import { flattenNav, type DashboardNav } from "@/lib/dashboard/nav/types";
@@ -100,11 +100,7 @@ describe("personal + workspace nav targets resolve", () => {
       buildConsultantNav("cp-1"),
       "consultant/[consultantId]/(features)",
     ],
-    [
-      "consultee",
-      buildConsulteeNav("ce-1"),
-      "consultee/[consulteeId]/(features)",
-    ],
+    ["learner", buildLearnerNav("ce-1"), "consultee/[learnerId]/(features)"],
     [
       "org-workspace",
       buildWorkspaceNav("ow-1"),
@@ -122,7 +118,7 @@ describe("personal + workspace nav targets resolve", () => {
   });
 
   it("the Library is a phone tab for learners and a top-level item for experts", () => {
-    const learner = buildConsulteeNav("ce-1");
+    const learner = buildLearnerNav("ce-1");
     expect(learner.mobileTabs).toEqual([
       "home",
       "appointments",
@@ -165,7 +161,7 @@ describe("personal + workspace nav targets resolve", () => {
         join(process.cwd(), "app/explore/experts/[consultantId]/page.tsx"),
       ),
     ).toBe(true);
-    expect(buildConsulteeNav("ce-1").pinnedCta?.href).toBe("/explore/experts");
+    expect(buildLearnerNav("ce-1").pinnedCta?.href).toBe("/explore/experts");
     // The header Help menu's Support requests rows are the viewer's
     // own page; the back office has only the public Help Center.
     expect(
@@ -176,7 +172,7 @@ describe("personal + workspace nav targets resolve", () => {
     );
     const helpPages = [
       buildConsultantNav("cp-1").support?.requestsHref,
-      buildConsulteeNav("ce-1").support?.requestsHref,
+      buildLearnerNav("ce-1").support?.requestsHref,
       buildWorkspaceNav("ow-1").support?.requestsHref,
       "/support",
     ].map((href) =>
@@ -187,7 +183,7 @@ describe("personal + workspace nav targets resolve", () => {
         )
         .replace(
           "/dashboard/consultee/ce-1",
-          "dashboard/consultee/[consulteeId]/(features)",
+          "dashboard/consultee/[learnerId]/(features)",
         )
         .replace(
           "/dashboard/org-workspace/ow-1",
@@ -377,7 +373,7 @@ describe("no redundant group nesting", () => {
     ["admin", buildBackofficeNav(backofficeCap("admin"))],
     ["staff", buildBackofficeNav(backofficeCap("staff"))],
     ["consultant", buildConsultantNav("cp-1").groups],
-    ["consultee", buildConsulteeNav("ce-1").groups],
+    ["learner", buildLearnerNav("ce-1").groups],
     [
       "organization",
       buildOrganizationNav({
@@ -404,7 +400,7 @@ describe("no redundant group nesting", () => {
 describe("where Settings lives", () => {
   it.each([
     ["consultant", buildConsultantNav("cp-1"), "Settings & help"],
-    ["consultee", buildConsulteeNav("ce-1"), "Operations"],
+    ["learner", buildLearnerNav("ce-1"), "Operations"],
     ["workspace", buildWorkspaceNav("ow-1"), "Operations"],
   ] as const)("%s exposes Settings once under %s", (_name, nav, label) => {
     expect(

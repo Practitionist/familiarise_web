@@ -129,7 +129,7 @@ export async function generateMetadata({
     return { title: "Allocate slots — Familiarise" };
   }
 
-  const who = request.consulteeName ? ` · ${request.consulteeName}` : "";
+  const who = request.learnerName ? ` · ${request.learnerName}` : "";
   return { title: `Allocate: ${request.title}${who} — Familiarise` };
 }
 
@@ -311,10 +311,10 @@ export default async function AllocateSlotsPage({
           expertProfileId: consultantId,
           eventType: request.eventType,
           eventId: request.id,
-          counterpartUserId: request.consulteeUserId,
+          counterpartUserId: request.learnerUserId,
           // Who the task is for — rendered into the picker's hint line now
           // that the page carries no separate heading for it.
-          consulteeName: request.consulteeName,
+          learnerName: request.learnerName,
           durationInHours: request.durationInHours,
           sessionDurationInHours: request.sessionDurationInHours,
           sessionsPerWeek: request.sessionsPerWeek,

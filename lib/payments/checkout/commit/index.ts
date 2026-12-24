@@ -10,8 +10,8 @@ import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/c
 import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
 import { findSelfHoldAppointmentIds } from "@/lib/payments/checkout/self-hold";
 import {
-  assertConsulteeHasNoOverlappingSession,
-  consulteeOverlapError,
+  assertLearnerHasNoOverlappingSession,
+  learnerOverlapError,
 } from "@/lib/payments/checkout/occupancy-validate";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
@@ -85,7 +85,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           tx,
           hostTimeEntries,
           (held) =>
-            held.learnerUserId ? consulteeOverlapError() : new SlotTakenError(),
+            held.learnerUserId ? learnerOverlapError() : new SlotTakenError(),
           learnerTimes,
         );
         // Every attempt re-reads the expert's standing with the write: a reject
@@ -158,7 +158,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         // buyer's calendar inside the commit that writes the hold.
         const assertBuyerSlotFree = async () => {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
             windows: [
               {
@@ -223,7 +223,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               skipPayment,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            await assertConsulteeHasNoOverlappingSession(tx, {
+            await assertLearnerHasNoOverlappingSession(tx, {
               userId,
               windows: seatSessionsToClear(
                 webinarResult.appointment?.occurrences ?? [],
@@ -251,7 +251,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               classSessionsQuoted,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            await assertConsulteeHasNoOverlappingSession(tx, {
+            await assertLearnerHasNoOverlappingSession(tx, {
               userId,
               windows: seatSessionsToClear(
                 classResult.appointment?.occurrences ?? [],

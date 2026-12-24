@@ -83,7 +83,7 @@ import {
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
 import { isLiveSession, missedAt } from "@/lib/booking/misses";
-import { findConsulteeOverlaps } from "@/lib/payments/checkout/occupancy-validate";
+import { findLearnerOverlaps } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
   recordSystemErrorSafe,
@@ -186,8 +186,8 @@ import {
 } from "./staged-emails";
 import {
   attemptStagedRequestExpired,
-  notifyConsulteeRequestExpired,
-  stageConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
+  stageLearnerRequestExpired,
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
@@ -1788,7 +1788,7 @@ export async function handlePaymentSuccess(
               dateTime: firstSlot.startsAt.toISOString(),
               appointmentType: metadata.appointmentType,
               consultantName: consultantNameForNotif,
-              consulteeName: userName || "User",
+              learnerName: userName || "User",
               planTitle: resolvedPlanTitle,
               dashboardUrl,
             }),
@@ -2328,7 +2328,7 @@ async function heldSeatRefusal(
   ) {
     return "the hold lapsed and the event has no place left";
   }
-  const clashes = await findConsulteeOverlaps(tx, {
+  const clashes = await findLearnerOverlaps(tx, {
     userId: args.userId,
     windows: sessions.filter(
       (s) =>
@@ -3183,8 +3183,8 @@ async function loadStartedBeforePaymentNotice(
     },
   });
   const request = row?.consultation ?? row?.mentorship;
-  const consultee = request?.requestedBy?.user;
-  if (!row || !request || !consultee) return null;
+  const learner = request?.requestedBy?.user;
+  if (!row || !request || !learner) return null;
   const plan =
     "consultationPlan" in request
       ? request.consultationPlan
@@ -3192,8 +3192,8 @@ async function loadStartedBeforePaymentNotice(
   return {
     appointmentId,
     organizationId: row.organizationId,
-    consulteeUserId: consultee.id,
-    consulteeName: consultee.name ?? "Consultee",
+    learnerUserId: learner.id,
+    learnerName: learner.name ?? "Learner",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ?? (row.consultation ? "Consultation" : "Mentorship"),
@@ -3216,9 +3216,7 @@ async function stageStartedBeforePaymentNotice(
   await tx.$executeRaw`SAVEPOINT sp_started_notice`;
   try {
     const notice = await loadStartedBeforePaymentNotice(tx, appointmentId);
-    const staged = notice
-      ? await stageConsulteeRequestExpired(tx, notice)
-      : null;
+    const staged = notice ? await stageLearnerRequestExpired(tx, notice) : null;
     await tx.$executeRaw`RELEASE SAVEPOINT sp_started_notice`;
     return staged;
   } catch (error) {
@@ -3260,16 +3258,16 @@ async function stageTrialPaidAfterStartNotice(
       return null;
     }
     const consultant = trial.expertProfile.user;
-    const consultee = trial.learnerProfile.user;
-    const userIds = [consultant.id, consultee.id];
+    const learner = trial.learnerProfile.user;
+    const userIds = [consultant.id, learner.id];
     const consultantName = consultant.name || "Consultant";
-    const consulteeName = consultee.name || "User";
+    const learnerName = learner.name || "User";
     const dashboardUrl = goHref("auto", "appointments");
     const bells = await notifyTrialCancelled(
       userIds,
       {
         consultantName,
-        consulteeName,
+        learnerName,
         planTitle: trial.mentorshipPlan.title,
         status: TrialStatus.CANCELLED,
         dashboardUrl,
@@ -3280,13 +3278,13 @@ async function stageTrialPaidAfterStartNotice(
     const emails = await stageTrialLifecycleEmail(tx, {
       trialId,
       userIds,
-      attendeeUserIds: [consultee.id],
+      attendeeUserIds: [learner.id],
       kind: "TRIAL_CANCELLED",
       planTitle: trial.mentorshipPlan.title,
       consultantUserId: consultant.id,
-      consulteeUserId: consultee.id,
+      learnerUserId: learner.id,
       consultantName,
-      consulteeName,
+      learnerName,
       dashboardUrl,
     });
     await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_started_notice`;
@@ -3312,7 +3310,7 @@ async function notifyStartedBeforePayment(
 ): Promise<void> {
   try {
     const notice = await loadStartedBeforePaymentNotice(prisma, appointmentId);
-    if (notice) await notifyConsulteeRequestExpired(notice);
+    if (notice) await notifyLearnerRequestExpired(notice);
   } catch (error) {
     reportSentryError(error, {
       subsystem: "payments",

@@ -49,7 +49,7 @@ describe("bookings with no live session", () => {
           kind: "CONSULTATION",
           now: NOW,
         },
-        "consultee",
+        "learner",
       ),
     ).toEqual({
       bucket: "needsAction",
@@ -58,7 +58,7 @@ describe("bookings with no live session", () => {
     expect(
       deriveBucket(
         { status: "APPROVED", occurrences: [], kind: "CONSULTATION", now: NOW },
-        "consultee",
+        "learner",
       ).needsActionReason,
     ).toBe("NEEDS_RESCHEDULING");
   });

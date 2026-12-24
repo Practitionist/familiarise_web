@@ -450,7 +450,7 @@ export function TimePicker({
       consultantId={subject.expertProfileId}
       eventType={subject.eventType}
       eventId={subject.eventId}
-      consulteeUserId={subject.counterpartUserId}
+      learnerUserId={subject.counterpartUserId}
       mode={policy.calendarMode}
       showConsultantLegend={showConsultantLegend}
       sessionDurationInHours={subject.sessionDurationInHours}
@@ -536,7 +536,7 @@ export function TimePicker({
         <MobileDayListPicker
           className="min-h-0 flex-1"
           consultantId={subject.expertProfileId}
-          consulteeUserId={subject.counterpartUserId}
+          learnerUserId={subject.counterpartUserId}
           mentorshipId={
             subject.eventType === "subscription" ? subject.eventId : undefined
           }
@@ -584,8 +584,8 @@ export function TimePicker({
           </span>
         )}
         {/* The allocate page has no separate heading, so the hint names the client. */}
-        {policy.kind === "ALLOCATE" && subject.consulteeName
-          ? `Choose the times for ${subject.consulteeName}'s booking. Green is free for both of you; anything else is already taken.`
+        {policy.kind === "ALLOCATE" && subject.learnerName
+          ? `Choose the times for ${subject.learnerName}'s booking. Green is free for both of you; anything else is already taken.`
           : movingShortNotice && policy.shortNoticeHint
             ? policy.shortNoticeHint
             : policy.pickerHint}

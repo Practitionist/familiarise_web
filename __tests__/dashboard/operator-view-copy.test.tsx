@@ -111,7 +111,7 @@ describe("an expert's settings hub", () => {
 
 describe("a learner's appointments list in operator view", () => {
   const adapter = {
-    role: "consultee",
+    role: "learner",
     renderDialogs: () => null,
   } as unknown as AppointmentActionAdapter;
   const zone = { zone: "Asia/Kolkata" } as never;

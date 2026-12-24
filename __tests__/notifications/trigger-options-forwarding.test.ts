@@ -73,7 +73,7 @@ const payload = {
   dateTime: "2026-12-01T10:00:00.000Z",
   appointmentType: "CONSULTATION",
   consultantName: "Arjun",
-  consulteeName: "Riya",
+  learnerName: "Riya",
   planTitle: "Intro call",
   dashboardUrl: "/dashboard/appointments",
 };

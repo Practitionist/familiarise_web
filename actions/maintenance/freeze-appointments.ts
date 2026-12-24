@@ -64,7 +64,7 @@ function buildCancellationNotification(params: {
   learnerIds: string[];
   planTitle: string;
   dateTime: string;
-  consulteeName?: string;
+  learnerName?: string;
   /** The class's extra sessions end with it. */
   hadExtras?: boolean;
 }): NotificationPayload | null {
@@ -86,7 +86,7 @@ function buildCancellationNotification(params: {
       ),
       appointmentType: params.appointmentType,
       consultantName: params.consultantUser?.name || "Consultant",
-      consulteeName: params.consulteeName || "Participants",
+      learnerName: params.learnerName || "Participants",
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
@@ -322,7 +322,7 @@ async function freezeConsultation(
         : [],
       planTitle: consultation.consultationPlan?.title || "Consultation",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: consultation.requestedBy?.user?.name || "User",
+      learnerName: consultation.requestedBy?.user?.name || "User",
     }),
   );
 }
@@ -363,7 +363,7 @@ async function freezeSubscription(
         : [],
       planTitle: subscription.mentorshipPlan?.title || "Subscription",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: subscription.requestedBy?.user?.name || "User",
+      learnerName: subscription.requestedBy?.user?.name || "User",
     }),
   );
   return effects;
@@ -483,7 +483,7 @@ async function freezeTrial(
         : [],
       planTitle: trial.mentorshipPlan?.title || "Trial Session",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: trial.learnerProfile?.user?.name || "User",
+      learnerName: trial.learnerProfile?.user?.name || "User",
     }),
   );
   // #1074 — tombstone via the trials-domain helper AFTER the tx; it owns the

@@ -316,7 +316,7 @@ function atomRows(count: number) {
 /** The two 1:1 sides, as the notification readers see them. */
 function consultationSide() {
   return {
-    requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
+    requestedBy: { user: { id: INITIATOR, name: "Learner" } },
     consultationPlan: {
       title: "Plan",
       expertProfile: { user: { id: CONSULTANT, name: "Consultant" } },
@@ -377,7 +377,7 @@ function seed(
         consultation: consultationId ? consultationSide() : null,
         mentorship: subscriptionId
           ? {
-              requestedBy: { user: { id: INITIATOR, name: "Consultee" } },
+              requestedBy: { user: { id: INITIATOR, name: "Learner" } },
               mentorshipPlan: {
                 title: "Plan",
                 expertProfile: {

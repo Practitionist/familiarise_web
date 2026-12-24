@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
 } from "./harness";
@@ -23,7 +23,7 @@ const DAY_MS = 24 * HOUR_MS;
 /** A live two-cycle plan, one session a cycle: the first delivered, the second scheduled next week. */
 async function seedTwoCyclePlan() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
   const { mentorshipId: subscriptionId, appointmentId } =
     await seedPaidSubscription(host, buyer, periodStart, {

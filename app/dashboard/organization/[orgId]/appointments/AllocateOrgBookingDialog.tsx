@@ -218,7 +218,7 @@ export function AllocateOrgBookingDialog({
                 <Label>Session times</Label>
                 <SingleTimePicker
                   consultantId={consultantProfileId}
-                  consulteeUserId={learnerUserId ?? undefined}
+                  learnerUserId={learnerUserId ?? undefined}
                   sessionMinutes={sessionMinutes}
                   zone={zone}
                   theme="light"

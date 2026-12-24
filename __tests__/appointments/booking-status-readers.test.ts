@@ -58,18 +58,18 @@ vi.mock("@/lib/enterprise/related-party", () => ({
 }));
 
 import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { listAppointmentsScoped } from "@/lib/api/scope/list-appointments";
 import { getStaffAppointments } from "@/lib/data/staff-appointments";
 import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   appointmentStatusChip,
   appointmentStatusLine,
 } from "@/lib/appointments/occurrences";
-import { openProposalTarget } from "@/lib/appointments/consultee-affordances";
-import { processAllEvents } from "@/app/dashboard/consultee/[consulteeId]/(features)/home/event-processor";
+import { openProposalTarget } from "@/lib/appointments/learner-affordances";
+import { processAllEvents } from "@/app/dashboard/consultee/[learnerId]/(features)/home/event-processor";
 import {
   rowStatus,
   type AppointmentRow,
@@ -101,8 +101,8 @@ async function expertVm(status: string, pay: Pay, moving = false) {
 async function learnerVms(seed: () => void) {
   reset();
   seed();
-  const events = await readConsulteeEvents("cee-1", { kind: "personal" });
-  return { events, vms: mapConsulteeEvents(events, NOW) };
+  const events = await readLearnerEvents("cee-1", { kind: "personal" });
+  return { events, vms: mapLearnerEvents(events, NOW) };
 }
 
 async function orgRow(seed: Row) {
@@ -128,7 +128,7 @@ describe("a pay-first 1:1 reads the same word through each list's real reader", 
       const { consultation, appointment } = storedConsultation(status, pay);
       mockRows.consultation = [{ ...consultation, appointment }];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe(word);
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe(word);
   });
 
   it("a paid plan waiting for its times is Confirmed and waits on the expert, never a Pay task", async () => {
@@ -137,7 +137,7 @@ describe("a pay-first 1:1 reads the same word through each list's real reader", 
         storedPaidPlanAwaitingTimes();
       mockRows.subscription = [{ ...subscription, appointment }];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Confirmed");
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe("Confirmed");
     expect(vms[0].needsActionReason).not.toBe("PAY_NOW");
     expect(vms[0].bucket).toBe("waiting");
   });
@@ -166,7 +166,7 @@ describe("a seat the host removed reads once, with no next session", () => {
     expect(vm.bucket).toBe("cancelled");
     expect(vm.nextAt).toBeNull();
     // The sheet prints the status line only when it differs from the row's meta.
-    expect(appointmentStatusLine(vm, "consultee")).toBe(vm.meta);
+    expect(appointmentStatusLine(vm, "learner")).toBe(vm.meta);
   });
 });
 
@@ -175,7 +175,7 @@ describe("a learner's webinar seat follows its own payment, on the list and on H
     const { events, vms } = await learnerVms(() => {
       mockRows.webinar = [storedSeat("live")];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe(
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe(
       "Awaiting payment",
     );
     expect(vms[0]).toMatchObject({
@@ -195,7 +195,7 @@ describe("a learner's webinar seat follows its own payment, on the list and on H
     const { events, vms } = await learnerVms(() => {
       mockRows.webinar = [storedSeat("lapsed")];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Cancelled");
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe("Cancelled");
     expect(vms[0].bucket).toBe("cancelled");
     expect(processAllEvents(events, NOW)).toHaveLength(0);
   });
@@ -204,7 +204,7 @@ describe("a learner's webinar seat follows its own payment, on the list and on H
     const { events, vms } = await learnerVms(() => {
       mockRows.webinar = [storedSeat("paid")];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Registered");
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe("Registered");
     expect(processAllEvents(events, NOW)[0]).toMatchObject({
       bookingStatus: "CONFIRMED",
     });
@@ -259,7 +259,7 @@ describe("a trial's own pay window decides its row", () => {
     const live = await learnerVms(() => {
       mockRows.trial = [storedTrial(true)];
     });
-    expect(appointmentStatusChip(live.vms[0], "consultee").label).toBe(
+    expect(appointmentStatusChip(live.vms[0], "learner").label).toBe(
       "Awaiting payment",
     );
     expect(live.vms[0].needsActionReason).toBe("PAY_NOW");
@@ -268,7 +268,7 @@ describe("a trial's own pay window decides its row", () => {
       mockRows.trial = [storedTrial(false)];
     });
     const [vm] = lapsed.vms;
-    expect(appointmentStatusChip(vm, "consultee").label).toBe("Cancelled");
+    expect(appointmentStatusChip(vm, "learner").label).toBe("Cancelled");
     expect(vm.bucket).toBe("cancelled");
     expect(vm.pendingPaymentUrl).toBeNull();
     expect(processAllEvents(lapsed.events, NOW)).toHaveLength(0);
@@ -294,7 +294,7 @@ describe("a learner's lapsed seat stays Cancelled after the host completes the e
     const { vms } = await learnerVms(() => {
       mockRows.webinar = [{ ...storedSeat("lapsed"), status: "COMPLETED" }];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Cancelled");
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe("Cancelled");
     expect(vms[0].bucket).toBe("cancelled");
   });
 
@@ -334,7 +334,7 @@ describe("sweep: the viewer's own facts before the host's or the clock's shortcu
     const { vms } = await learnerVms(() => {
       mockRows.webinar = [{ ...storedSeat("live"), status: "COMPLETED" }];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Cancelled");
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe("Cancelled");
     expect(vms[0].bucket).toBe("cancelled");
   });
 
@@ -370,7 +370,7 @@ describe("a move past its deadline reads as the original on every list, before a
       const { consultation, appointment } = storedLapsedMove();
       mockRows.consultation = [{ ...consultation, appointment }];
     });
-    expect(appointmentStatusChip(vms[0], "consultee").label).toBe("Confirmed");
+    expect(appointmentStatusChip(vms[0], "learner").label).toBe("Confirmed");
     expect(vms[0].reschedule).toBeFalsy();
     expect(vms[0].bucket).not.toBe("needsAction");
     expect(

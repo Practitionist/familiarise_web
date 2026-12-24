@@ -36,8 +36,8 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: vi.fn(async () => null),
   requestApprovalLimiter: {},
 }));
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: vi.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
 const mockLockSlotBooking = vi.hoisted(() =>
   vi.fn(async function (..._args: unknown[]) {
@@ -53,10 +53,10 @@ const mockLockRequestCap = vi.hoisted(() =>
     };
   }),
 );
-const mockLockConsulteeBooking = vi.hoisted(() =>
+const mockLockLearnerBooking = vi.hoisted(() =>
   vi.fn(async function (..._args: unknown[]) {
     return {
-      key: "consultee",
+      key: "learner",
     };
   }),
 );
@@ -67,16 +67,15 @@ const MOCK_LOCK_BUDGET = vi.hoisted(() => ({ deadlineAt: 1 }));
 vi.mock("../../utils/appointmentlock", () => ({
   lockSlotBatch: (...a: unknown[]) => mockLockSlotBooking(...(a as [])),
   unlockSlotInterval: vi.fn(async () => undefined),
-  lockConsulteeBooking: (...a: unknown[]) =>
-    mockLockConsulteeBooking(...(a as [])),
-  unlockConsulteeBooking: vi.fn(async () => undefined),
-  renewConsulteeBooking: vi.fn(async () => undefined),
+  lockLearnerBooking: (...a: unknown[]) => mockLockLearnerBooking(...(a as [])),
+  unlockLearnerBooking: vi.fn(async () => undefined),
+  renewLearnerBooking: vi.fn(async () => undefined),
   lockRequestCap: (...a: unknown[]) => mockLockRequestCap(...(a as [])),
   renewRequestCap: (...a: unknown[]) => mockRenewRequestCap(...(a as [])),
   unlockRequestCap: vi.fn(async () => undefined),
   requestLockBudget: () => MOCK_LOCK_BUDGET,
   BookingLockUnavailableError: class extends Error {},
-  ConsulteeBookingBusyError: class ConsulteeBookingBusyError extends Error {},
+  LearnerBookingBusyError: class LearnerBookingBusyError extends Error {},
   LockContentionError: class extends Error {},
   RequestCapBusyError: class extends Error {
     readonly httpStatus = 409;
@@ -448,7 +447,7 @@ describe("request-for-approval lock tiers", () => {
       undefined,
       MOCK_LOCK_BUDGET,
     ]);
-    expect(mockLockConsulteeBooking.mock.calls[0][2]).toBe(MOCK_LOCK_BUDGET);
+    expect(mockLockLearnerBooking.mock.calls[0][2]).toBe(MOCK_LOCK_BUDGET);
     expect(mockLockSlotBooking.mock.calls[0][2]).toBe(MOCK_LOCK_BUDGET);
   });
 
@@ -463,11 +462,9 @@ describe("request-for-approval lock tiers", () => {
   });
 
   it("a learner key held by another booking → 409 with a retry, never a 500", async () => {
-    const { ConsulteeBookingBusyError } =
+    const { LearnerBookingBusyError } =
       await import("../../utils/appointmentlock");
-    mockLockConsulteeBooking.mockRejectedValueOnce(
-      new ConsulteeBookingBusyError(),
-    );
+    mockLockLearnerBooking.mockRejectedValueOnce(new LearnerBookingBusyError());
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).retryAfter).toBe(30);

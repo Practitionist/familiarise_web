@@ -12,7 +12,7 @@ import { accountSettingsLinks } from "@/components/dashboard/DashboardShellParts
 import { buildWorkspaceNav } from "@/lib/dashboard/nav/workspace";
 import { buildBackofficeDashboardNav } from "@/lib/dashboard/nav/backoffice";
 import { buildConsultantNav } from "@/lib/dashboard/nav/consultant";
-import { buildConsulteeNav } from "@/lib/dashboard/nav/consultee";
+import { buildLearnerNav } from "@/lib/dashboard/nav/learner";
 import { buildFindIndex, filterFind } from "@/lib/dashboard/nav/find-index";
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { flattenNav } from "@/lib/dashboard/nav/types";
@@ -180,7 +180,7 @@ describe("Find index", () => {
   });
 
   it("a learner's Library is listed once, and ebooks find it", () => {
-    const nav = buildConsulteeNav("ce-1");
+    const nav = buildLearnerNav("ce-1");
     const account = accountSettingsLinks({
       name: null,
       image: null,
@@ -194,7 +194,7 @@ describe("Find index", () => {
   });
 
   it("a learner's credits find Billing, where the credit history lives", () => {
-    const index = buildFindIndex({ nav: buildConsulteeNav("ce-1") });
+    const index = buildFindIndex({ nav: buildLearnerNav("ce-1") });
     const hits = filterFind(index, "credits").map((e) => e.href);
     expect(hits).toContain("/dashboard/consultee/ce-1/payments");
     expect(hits).toContain("/dashboard/consultee/ce-1/referrals");

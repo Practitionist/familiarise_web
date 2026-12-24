@@ -408,8 +408,8 @@ export async function settleSubscriptionCycle(
     return none;
   }
 
-  const consulteeUserId = sub.requestedBy?.userId;
-  if (!consulteeUserId) return none;
+  const learnerUserId = sub.requestedBy?.userId;
+  if (!learnerUserId) return none;
   // The 1-based plan week of the last decided session: one cycle, and one renewal notice, per plan week. A voided
   // session counts, so its void and the void's undoing claim the same week.
   const lastDecided = wrapper.occurrences
@@ -439,7 +439,7 @@ export async function settleSubscriptionCycle(
     data: {
       scope: CYCLE_NOTICE_SCOPE,
       key: cycleKey,
-      userId: consulteeUserId,
+      userId: learnerUserId,
       requestHash: cycleKey,
       completedAt: args.now,
       expiresAt: new Date(
@@ -456,7 +456,7 @@ export async function settleSubscriptionCycle(
   // Staged on `tx` only, so an unconfigured Novu raises nothing here; the caller attempts it after commit.
   const bell = await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
-    recipients: [consulteeUserId],
+    recipients: [learnerUserId],
     payload: {
       ...notificationScope(wrapper.organizationId, wrapper.organization?.name),
       subscriptionId: sub.id,
@@ -470,7 +470,7 @@ export async function settleSubscriptionCycle(
   });
   const emails = await stageSubscriptionLifecycleEmailOrAbort(tx, {
     subscriptionId: sub.id,
-    userIds: [consulteeUserId],
+    userIds: [learnerUserId],
     kind: "SUBSCRIPTION_RENEWED",
     planTitle: sub.mentorshipPlan.title,
     consultantName,

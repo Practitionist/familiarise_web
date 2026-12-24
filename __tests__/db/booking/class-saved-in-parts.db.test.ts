@@ -22,7 +22,7 @@ import {
   futureAt,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   seedPaidSubscription,
@@ -334,12 +334,12 @@ describe("a re-plan keeps the booking row", () => {
 
   it("a free request answered by hand is confirmed on its own booking row, and the seats it held are confirmed with it", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const requested = futureAt(5, 9);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt: requested, endsAt: new Date(requested.getTime() + HOUR_MS) },
       {
         status: "PENDING",
@@ -396,12 +396,12 @@ describe("a re-plan keeps the booking row", () => {
 
   it("an unpaid request answered by hand with a different time keeps its booking row and its seats", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const requested = futureAt(5, 9);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt: requested, endsAt: new Date(requested.getTime() + HOUR_MS) },
       {
         status: "PENDING",
@@ -483,7 +483,7 @@ describe("a draft class's saved sessions hold the host's time", () => {
     });
     const sub = await seedPaidSubscription(
       host,
-      await seedConsultee(),
+      await seedLearner(),
       futureAt(3, 0),
       { sessionsPerWeek: 1, totalSessions: 4 },
     );

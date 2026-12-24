@@ -81,7 +81,7 @@ vi.mock("@/lib/stream-utils", () => ({ bookingOrgId: vi.fn() }));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 
 /** The currency each payment of `rows` carries, read off the JSON as a client would. */
 const currencies = (payments: unknown[] | undefined) =>
@@ -112,7 +112,7 @@ it("the learner's events name INR on each booking kind's payment", async () => {
   ];
   mockRows.mentorship = [{ ...plan.mentorship, appointment: plan.appointment }];
   mockRows.webinar = [storedSeat("paid")];
-  const events = await readConsulteeEvents("cee-1", { kind: "personal" });
+  const events = await readLearnerEvents("cee-1", { kind: "personal" });
   for (const list of [
     events.consultations,
     events.subscriptions,

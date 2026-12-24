@@ -92,7 +92,7 @@ type SlotTimingWithOverlap = TIntervalTiming & {
 
 // #1164 — browser-only cache for the polling grid. `private`, not the sibling's
 // `public, s-maxage`: the same URL answers differently by session (the
-// includeAppointmentDetails/consulteeUserId gates below), so a shared cache
+// includeAppointmentDetails/learnerUserId gates below), so a shared cache
 // would cross identities. Bounded staleness is safe — allocation re-validates
 // server-side — and the one caller that must never see it, the post-allocation
 // refetch, asks for `cache: "no-store"` (AllocationService, #1164).
@@ -203,7 +203,7 @@ function isOwnLiveSession(o: {
 async function isOrgAdminOfConsultant(
   userId: string,
   consultantId: string,
-  consulteeUserId?: string,
+  learnerUserId?: string,
 ): Promise<boolean> {
   const expertMember = {
     orgMemberships: {
@@ -221,13 +221,13 @@ async function isOrgAdminOfConsultant(
       role: {
         in: rolesWithOrgPermission("appointments.allocate.calendarRead"),
       },
-      organization: consulteeUserId
+      organization: learnerUserId
         ? {
             AND: [
               expertMember,
               {
                 orgMemberships: {
-                  some: { userId: consulteeUserId, status: "ACTIVE" },
+                  some: { userId: learnerUserId, status: "ACTIVE" },
                 },
               },
             ],
@@ -264,7 +264,7 @@ export async function GET(
     // ownership check, so their response is byte-identical to before.
     const includeAppointmentDetailsRequested =
       searchParams.get("includeAppointmentDetails") === "true";
-    const requestedConsulteeUserId = searchParams.get("consulteeUserId");
+    const requestedLearnerUserId = searchParams.get("learnerUserId");
     const webinarId = searchParams.get("webinarId");
     const classId = searchParams.get("classId");
     // A picker that lets the host go outside their own hours must still know
@@ -301,7 +301,7 @@ export async function GET(
     // on the public path, where none of these parameters is present.
     const session =
       includeAppointmentDetailsRequested ||
-      requestedConsulteeUserId ||
+      requestedLearnerUserId ||
       requestedSubscriptionId ||
       freesOwnSessions
         ? await getSession()
@@ -374,14 +374,14 @@ export async function GET(
     // Gated because this route is otherwise PUBLIC: an ungated parameter would
     // be a busy/free oracle for any user id. You may ask about yourself, or the
     // expert (and staff) may ask about a learner booking with them.
-    let consulteeUserId: string | null = null;
-    if (requestedConsulteeUserId) {
+    let learnerUserId: string | null = null;
+    if (requestedLearnerUserId) {
       // The org-admin arm belongs here too. This parameter only marks cells
       // BUSY — it carries no titles or names — so it is metadata, which ADR 20
       // does allow an org to see, and allocation is wrong without it: the grid
       // would paint cells green that validation then rejects. It answers only
       // for a learner in the admin's own org.
-      const isSelf = session?.user?.id === requestedConsulteeUserId;
+      const isSelf = session?.user?.id === requestedLearnerUserId;
       // Role gates must read fresh even on the cached path: the cached
       // session can lag a demotion or ban by ~5 min (#1807), and this branch
       // authorizes a cross-user oracle. The extra read runs only here — self
@@ -400,7 +400,7 @@ export async function GET(
           (await isOrgAdminOfConsultant(
             session.user.id,
             consultantId,
-            requestedConsulteeUserId,
+            requestedLearnerUserId,
           ))
         )
       ) {
@@ -409,7 +409,7 @@ export async function GET(
           { status: 403 },
         );
       }
-      consulteeUserId = requestedConsulteeUserId;
+      learnerUserId = requestedLearnerUserId;
     }
 
     if (!startDateInUtc || !endDateInUtc) {
@@ -515,17 +515,17 @@ export async function GET(
       });
       if (!subscription || !session?.user?.id) return quotaRefused();
       const callerId = session.user.id;
-      const subscriptionConsulteeId = subscription.requestedBy.userId;
-      const isSubscriptionConsultee = callerId === subscriptionConsulteeId;
+      const subscriptionLearnerId = subscription.requestedBy.userId;
+      const isSubscriptionLearner = callerId === subscriptionLearnerId;
       // Fresh role, as in the learner gate: the cached session can lag a demotion.
       const mayReadQuota =
-        isSubscriptionConsultee ||
+        isSubscriptionLearner ||
         isOwningConsultant ||
         isPrivileged((await getSession())?.user?.role) ||
         (await isOrgAdminOfConsultant(
           callerId,
           consultantId,
-          subscriptionConsulteeId,
+          subscriptionLearnerId,
         ));
       if (!mayReadQuota) return quotaRefused();
 
@@ -675,7 +675,7 @@ export async function GET(
     const marker = await readAvailabilityGridMarker(
       prisma,
       consultantId,
-      consulteeUserId,
+      learnerUserId,
       { startsAt: startDate, endsAt: endDate },
       { webinarId, classId },
     );
@@ -690,7 +690,7 @@ export async function GET(
           endIso: endDate.toISOString(),
           timezone,
           includeAppointmentDetails,
-          consulteeUserId,
+          learnerUserId,
           webinarId,
           classId,
           leadBucket: leadTimeBucket(now.getTime(), leadMs),
@@ -876,20 +876,20 @@ export async function GET(
     //
     // A learner who is an expert is busy on their own calendar too (hosted
     // sessions, accepted co-host seats), as checkout reads them.
-    const learnerProfile = consulteeUserId
+    const learnerProfile = learnerUserId
       ? await prisma.expertProfile.findUnique({
-          where: { userId: consulteeUserId },
+          where: { userId: learnerUserId },
           select: { id: true },
         })
       : null;
-    const consulteeOccupancy = consulteeUserId
+    const learnerOccupancy = learnerUserId
       ? prisma.appointment.findMany({
           relationLoadStrategy: "join",
           where: {
             AND: [
               buildConsultantOccupancyWhere(
                 learnerProfile?.id,
-                consulteeUserId,
+                learnerUserId,
                 now,
               ),
               slotsInWindow,
@@ -974,7 +974,7 @@ export async function GET(
             payments: { select: { expiresAt: true, paymentStatus: true } },
           },
         }),
-        consulteeOccupancy,
+        learnerOccupancy,
         coHostOccupancy,
       ]);
       detailAppointments = fetched.filter((appt) =>
@@ -998,7 +998,7 @@ export async function GET(
             ...LIVE_OCCUPANCY_SELECT,
           },
         }),
-        consulteeOccupancy,
+        learnerOccupancy,
         coHostOccupancy,
       ]);
       rawSlotsOfAppointment = appointments
@@ -1010,14 +1010,14 @@ export async function GET(
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
     const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
-    if (consulteeUserId || coHostProfiles.length > 0) {
-      const [consulteeAppointments, coHostAppointments] = await Promise.all([
-        consulteeOccupancy,
+    if (learnerUserId || coHostProfiles.length > 0) {
+      const [learnerAppointments, coHostAppointments] = await Promise.all([
+        learnerOccupancy,
         coHostOccupancy,
       ]);
 
       const seen = new Set(rawSlotsOfAppointment.map((s) => s.id));
-      for (const appt of [...consulteeAppointments, ...coHostAppointments]) {
+      for (const appt of [...learnerAppointments, ...coHostAppointments]) {
         if (!isOccupiedByLiveAppointment(appt, occupancyNow)) continue;
         for (const slot of appt.occurrences) {
           if (!seen.has(slot.id)) {

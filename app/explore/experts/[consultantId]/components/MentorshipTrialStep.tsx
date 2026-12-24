@@ -273,7 +273,7 @@ export function MentorshipTrialStep({
               audience="buyer"
               purpose="request"
               settled={!isPaidTrial}
-              consulteeUserId={session.user.id}
+              learnerUserId={session.user.id}
               value={pick}
               onChange={setPick}
             />

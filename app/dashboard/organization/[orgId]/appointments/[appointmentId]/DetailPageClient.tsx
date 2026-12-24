@@ -4,8 +4,8 @@ import { useMemo } from "react";
 
 import { AppointmentDetailClient } from "@/components/appointments/detail/AppointmentDetailClient";
 import { readOnlyAdapter } from "@/lib/appointments/adapter";
-import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
-import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
+import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
+import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 
 /**
  * Detail view for one of the member's own org-funded sessions.
@@ -26,9 +26,9 @@ import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
  * Reschedule still deep-links to the personal learner reschedule heatmap
  * (no org-native picker yet), but carries a `returnTo` back to THIS page so
  * finishing or abandoning the flow no longer ejects the member into the
- * personal dashboard (#1166). `consulteeId` is passed from the SSR page
+ * personal dashboard (#1166). `learnerId` is passed from the SSR page
  * (already loaded for the participation check) because this URL has `orgId`,
- * not `consulteeId`.
+ * not `learnerId`.
  *
  * `role="learner"` because this page is the ATTENDING side. An EXPERT
  * delivering org sessions manages them from Requests and their own tree; the
@@ -38,17 +38,17 @@ import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 export default function DetailPageClient({
   orgId,
   appointmentId,
-  consulteeId,
+  learnerId,
   readOnly = false,
 }: Readonly<{
   orgId: string;
   appointmentId: string;
-  consulteeId: string;
+  learnerId: string;
   /** SUSPENDED membership: view and Join only (#1527 decision 6). */
   readOnly?: boolean;
 }>) {
-  const base = useConsulteeAppointmentsAdapter({
-    consulteeId,
+  const base = useLearnerAppointmentsAdapter({
+    learnerId,
     rescheduleReturnTo: `/dashboard/organization/${orgId}/appointments/${appointmentId}`,
   });
 
@@ -64,11 +64,11 @@ export default function DetailPageClient({
   return (
     <AppointmentDetailClient
       appointmentId={appointmentId}
-      role="consultee"
+      role="learner"
       adapter={adapter}
       backHref={`/dashboard/organization/${orgId}/appointments`}
       supportRequestsBase={`/dashboard/organization/${orgId}/support/requests`}
-      joinWindowMs={CONSULTEE_JOIN_WINDOW_MS}
+      joinWindowMs={LEARNER_JOIN_WINDOW_MS}
       // The org page admits only the booking's own learner or expert.
       operatorView={false}
       resourceHrefs={{

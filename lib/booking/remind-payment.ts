@@ -132,8 +132,8 @@ export async function remindApprovedPayment(args: {
   if (!payment || !row.appointment || !row.pendingPaymentUrl) {
     throw notAwaitingPayment(args.id);
   }
-  const consultee = row.requestedBy?.user;
-  if (!consultee?.email) throw notAwaitingPayment(args.id);
+  const learner = row.requestedBy?.user;
+  if (!learner?.email) throw notAwaitingPayment(args.id);
 
   // Once per 24 h, measured from the last manual reminder's own outbox row
   // (state-as-outbox, ADR 27): the Upstash window reports `reset` on the UTC
@@ -171,7 +171,7 @@ export async function remindApprovedPayment(args: {
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(
     PaymentLinkEmail({
-      name: consultee.name ?? "User",
+      name: learner.name ?? "User",
       consultantName,
       appointmentType: "consultation",
       amount: payment.amountPaise,
@@ -184,7 +184,7 @@ export async function remindApprovedPayment(args: {
   );
   const message = {
     from: SENDERS.payments,
-    to: consultee.email,
+    to: learner.email,
     subject: `Reminder: payment due - Consultation with ${consultantName}`,
     ...rendered,
   };
@@ -195,7 +195,7 @@ export async function remindApprovedPayment(args: {
     }),
     Promise.resolve(
       notifyPaymentLink(
-        consultee.id,
+        learner.id,
         {
           ...notificationScope(
             row.appointment.organizationId,

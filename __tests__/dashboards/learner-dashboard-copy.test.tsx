@@ -15,9 +15,9 @@ vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { PendingPaymentsWidget } from "@/app/dashboard/consultee/[consulteeId]/(features)/home/PendingPaymentsWidget";
+import { PendingPaymentsWidget } from "@/app/dashboard/consultee/[learnerId]/(features)/home/PendingPaymentsWidget";
 import { ReferralsPage } from "@/components/dashboard/shared/ReferralsPage";
-import { UnpaidRequestedBookingControls } from "@/app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/DetailPageClient";
+import { UnpaidRequestedBookingControls } from "@/app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 
 function withClient(node: React.ReactNode) {
   const client = new QueryClient({
@@ -66,7 +66,7 @@ describe("Billing: Needs you rows", () => {
     });
     return render(
       <QueryClientProvider client={client}>
-        <PendingPaymentsWidget consulteeId="c-1" />
+        <PendingPaymentsWidget learnerId="c-1" />
       </QueryClientProvider>,
     );
   };

@@ -613,7 +613,7 @@ export class AllocationService {
     endDate: Date,
     timezone?: string,
     includeAppointmentDetails?: boolean,
-    consulteeUserId?: string,
+    learnerUserId?: string,
     options?: AvailabilityContext,
   ): string {
     const tz =
@@ -630,8 +630,8 @@ export class AllocationService {
     if (includeAppointmentDetails) {
       params.set("includeAppointmentDetails", "true");
     }
-    if (consulteeUserId) {
-      params.set("consulteeUserId", consulteeUserId);
+    if (learnerUserId) {
+      params.set("learnerUserId", learnerUserId);
     }
     if (options?.webinarId) {
       params.set("webinarId", options.webinarId);
@@ -675,7 +675,7 @@ export class AllocationService {
      * that allocation then rejects. The route re-checks that the caller may read
      * this user's calendar.
      */
-    consulteeUserId?: string,
+    learnerUserId?: string,
     /**
      * #1164 — skip the browser's HTTP cache for this request. The route now
      * answers `private, max-age=30`, which is right for navigation and polling
@@ -709,7 +709,7 @@ export class AllocationService {
         endDate,
         timezone,
         includeAppointmentDetails,
-        consulteeUserId,
+        learnerUserId,
         options,
       );
       // Sending a conditional header makes fetch treat the request as

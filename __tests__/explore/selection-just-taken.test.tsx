@@ -45,7 +45,7 @@ vi.mock("@/hooks/use-toast", () => ({
 }));
 let mockSession: { user: { id: string; role: string } } | null = vi.hoisted(
   () => ({
-    user: { id: "buyer-1", role: "consultee" },
+    user: { id: "buyer-1", role: "learner" },
   }),
 );
 vi.mock("@/lib/auth-client", () => ({
@@ -162,7 +162,7 @@ beforeAll(() => {
 beforeEach(() => {
   mockReadAt = 0;
   mockSearch = new URLSearchParams();
-  mockSession = { user: { id: "buyer-1", role: "consultee" } };
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
   mockStoredIntent = null;
   mockPush.mockReset();
   window.history.replaceState(null, "", "/");
@@ -309,7 +309,7 @@ it.each([
     if (sessionArrivesLate) mockSession = null;
     const { rerender } = render(<Dialog />);
     if (sessionArrivesLate) {
-      mockSession = { user: { id: "buyer-1", role: "consultee" } };
+      mockSession = { user: { id: "buyer-1", role: "learner" } };
       act(() => rerender(<Dialog />));
     }
     expect(screen.getByRole("heading", { name: /^Book B$/ })).toBeVisible();
@@ -331,7 +331,7 @@ function returnFromSignIn(unmount: () => void, mode: BookingMode) {
   unmount();
   window.history.replaceState(null, "", callback.pathname + callback.search);
   mockSearch = callback.searchParams;
-  mockSession = { user: { id: "buyer-1", role: "consultee" } };
+  mockSession = { user: { id: "buyer-1", role: "learner" } };
   render(<Dialog mode={mode} />);
 }
 

@@ -26,7 +26,7 @@ function workspaceUrl(
     appointmentId: booking.id,
     organizationId: booking.organizationId,
     personal: {
-      kind: recipient === "learner" ? "consultee" : "consultant",
+      kind: recipient === "learner" ? "learner" : "consultant",
       profileId: person.profileId,
     },
     threadRootId,
@@ -81,7 +81,7 @@ export async function stageDocumentAdded(
       isThreaded: document.rootDocumentId !== null,
       versionNo: document.versionNo,
       consultantName: booking.expert.name,
-      consulteeName: booking.learner.name,
+      learnerName: booking.learner.name,
       dashboardUrl,
     },
     { tx },

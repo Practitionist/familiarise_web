@@ -156,16 +156,16 @@ export async function GET(
       !!subscriptionData.mentorshipPlan?.expertProfile?.id &&
       subscriptionData.mentorshipPlan.expertProfile.id ===
         session.user.expertProfileId;
-    const isConsultee =
+    const isLearner =
       !!subscriptionData.requestedById &&
       subscriptionData.requestedById === session.user.learnerProfileId;
-    if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
+    if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
       return forbiddenResponse(
         "You can only view mentorships you are a participant in",
       );
     }
 
-    const data = isStaffNonParty(session.user.role, isConsultant || isConsultee)
+    const data = isStaffNonParty(session.user.role, isConsultant || isLearner)
       ? {
           ...subscriptionData,
           requestedBy: publicRequester(subscriptionData.requestedBy),
@@ -287,10 +287,10 @@ export async function PATCH(
       existingSubscription.mentorshipPlan,
       session.user.expertProfileId,
     );
-    const isConsultee =
+    const isLearner =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;
-    if (!isPrivileged(session.user.role) && !isConsultant && !isConsultee) {
+    if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
       return forbiddenResponse(
         "You can only modify mentorships you are a participant in",
       );
@@ -299,7 +299,7 @@ export async function PATCH(
     // An operator who is not a party answers requests only through the staff door.
     const doorRefusal = platformCancelDoorRefusal(request, {
       privileged: isPrivileged(session.user.role),
-      party: isConsultant || isConsultee,
+      party: isConsultant || isLearner,
     });
     if (doorRefusal) return doorRefusal;
 

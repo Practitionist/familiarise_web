@@ -150,7 +150,7 @@ describe("refundReasonLabel", () => {
 });
 
 describe("the sentence for sessions a platform problem took", () => {
-  const reason = cancelRefundReason(62.5, "consultee", {
+  const reason = cancelRefundReason(62.5, "learner", {
     sessions: 1,
     refundPaise: 250_000,
   });
@@ -170,14 +170,14 @@ describe("the sentence for sessions a platform problem took", () => {
   it("the reason gives the share the refund comes to, never as the policy's own percentage", () => {
     // A 0% tier: the whole 33.33% is the session our own problem took.
     expect(
-      cancelRefundReason(33.33, "consultee", {
+      cancelRefundReason(33.33, "learner", {
         sessions: 1,
         refundPaise: 100_000,
       }),
     ).toBe(
       "cancellation (33.33% of the unused sessions' price, ₹1000.00 with 1 lost to a platform problem in full, consultee-initiated)",
     );
-    expect(cancelRefundReason(50, "consultee")).toBe(
+    expect(cancelRefundReason(50, "learner")).toBe(
       "cancellation (50% per booking-time policy, consultee-initiated)",
     );
   });

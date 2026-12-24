@@ -121,7 +121,7 @@ function consultantSession() {
   });
 }
 
-function consulteeSession() {
+function learnerSession() {
   return makeSession({
     id: "consultee-user",
     role: "USER",
@@ -434,7 +434,7 @@ describe("authorizeEventAccess", () => {
       });
 
       const result = await authorizeEventAccess(
-        consulteeSession(),
+        learnerSession(),
         "consultation",
         "cons-1",
         "GET",
@@ -464,7 +464,7 @@ describe("authorizeEventAccess", () => {
       (prisma.consultation.findUnique as Mock).mockResolvedValue(null);
 
       const result = await authorizeEventAccess(
-        consulteeSession(),
+        learnerSession(),
         "consultation",
         "nonexistent",
         "GET",
@@ -499,7 +499,7 @@ describe("authorizeEventAccess", () => {
       });
 
       const result = await authorizeEventAccess(
-        consulteeSession(),
+        learnerSession(),
         "subscription",
         "sub-1",
         "GET",
@@ -595,7 +595,7 @@ describe("authorizeEventAccess", () => {
       });
 
       const result = await authorizeEventAccess(
-        consulteeSession(),
+        learnerSession(),
         "webinar",
         "web-1",
         "GET",
@@ -643,7 +643,7 @@ describe("authorizeEventAccess", () => {
       });
 
       const result = await authorizeEventAccess(
-        consulteeSession(),
+        learnerSession(),
         "class",
         "cls-1",
         "GET",
@@ -830,7 +830,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
 
         expect(
           await authorizeEventAccess(
-            consulteeSession(),
+            learnerSession(),
             eventType,
             "event-1",
             "GET",
@@ -839,7 +839,7 @@ describe("resolveEventHostActor on a plan's named expert", () => {
         expect(activeExpertCount).not.toHaveBeenCalled();
         expect(membership).not.toHaveBeenCalled();
         expect(
-          await resolveEventHostActor(consulteeSession(), eventType, "event-1"),
+          await resolveEventHostActor(learnerSession(), eventType, "event-1"),
         ).toBeNull();
       });
     },
@@ -959,7 +959,7 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should allow learner to reschedule own consultation", async () => {
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     const mockTx = makeMockTx(makeConsultationAppointment());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
@@ -1105,7 +1105,7 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should reject learner from rescheduling webinar (consultant-only)", async () => {
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     const mockTx = makeMockTx(makeWebinarAppointment());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
@@ -1118,7 +1118,7 @@ describe("Reschedule Route — Authorization", () => {
   });
 
   it("should reject learner from rescheduling class (consultant-only)", async () => {
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     const mockTx = makeMockTx(makeClassAppointment());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
@@ -1255,7 +1255,7 @@ describe("Cancel Route — Authorization", () => {
   );
 
   it("should allow learner to cancel own consultation", async () => {
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
     );
@@ -1310,7 +1310,7 @@ describe("Cancel Route — Authorization", () => {
   );
 
   it("should reject learner from cancelling webinar (consultant-only)", async () => {
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
     );

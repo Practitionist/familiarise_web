@@ -165,7 +165,7 @@ export async function GET(req: NextRequest) {
         name: user.name,
         role: user.role,
         isConsultant: !!user.expertProfileId,
-        isConsultee: !!user.learnerProfileId,
+        isLearner: !!user.learnerProfileId,
       },
       stream: {
         channelCount: channels.length,

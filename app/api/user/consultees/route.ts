@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
 
     // ADMIN reads the whole learner record; STAFF read the shared
     // public-field selection, as on the single-learner read.
-    const consultees =
+    const learners =
       session.user.role === "ADMIN"
         ? await prisma.learnerProfile.findMany({
             include: {
@@ -57,7 +57,7 @@ export async function GET(request: NextRequest) {
             take: limit,
           });
 
-    return NextResponse.json(consultees, { status: 200 });
+    return NextResponse.json(learners, { status: 200 });
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

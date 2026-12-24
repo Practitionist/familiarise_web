@@ -49,7 +49,7 @@ export async function createAppointments(
   eventId: string,
   slots: Date[],
   consultantUserId: string,
-  consulteeUserId?: string,
+  learnerUserId?: string,
   config?: EventConfig,
   // #768 Comment 5 — slots created here inherit the org context
   // resolved by fetchEventData. MENTORSHIP pulls from the placeholder
@@ -240,10 +240,10 @@ export async function createAppointments(
     await recordParticipants(
       tx,
       wrapper.id,
-      consulteeUserId
+      learnerUserId
         ? [
             { userId: consultantUserId, role: "EXPERT" },
-            { userId: consulteeUserId, role: "LEARNER" },
+            { userId: learnerUserId, role: "LEARNER" },
           ]
         : [{ userId: consultantUserId, role: "EXPERT" }],
       { organizationId: organizationId ?? null, status: "CONFIRMED" },
@@ -288,13 +288,11 @@ export async function createAppointments(
   // booking wasn't org-sponsored (no organizationId on the original
   // Payment) we skip silently.
   const overageNotice =
-    eventType === "subscription" &&
-    consulteeUserId &&
-    newOccurrenceIds.length > 0
+    eventType === "subscription" && learnerUserId && newOccurrenceIds.length > 0
       ? await recordSubscriptionAllocationCap(
           tx,
           eventId,
-          consulteeUserId,
+          learnerUserId,
           newOccurrenceIds,
         )
       : null;

@@ -359,7 +359,7 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNSCHEDULED_SUBSCRIPTION_REASON: undefined,
   UNANSWERED_REQUEST_REASON: undefined,
-  notifyConsulteeRequestExpired: (...args: unknown[]) =>
+  notifyLearnerRequestExpired: (...args: unknown[]) =>
     mockExpiredNotice(...args),
 }));
 vi.mock("../../lib/booking/backup-interest", () => ({

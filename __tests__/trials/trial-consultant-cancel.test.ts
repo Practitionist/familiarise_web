@@ -143,8 +143,8 @@ vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: async (_id: string, fn: () => unknown) => fn(),
   lockSlotBatch: vi.fn(),
   unlockSlotBooking: vi.fn(),
-  lockConsulteeBooking: vi.fn(),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
   BookingLockUnavailableError: class extends Error {},
   AppointmentBusyError: class extends Error {},
 }));
@@ -338,7 +338,7 @@ describe("the learner's refund bell", () => {
 
     expect(refundedBell()).toHaveBeenCalledTimes(1);
     expect(refundedBell().mock.calls[0][1]).toMatchObject({
-      consulteeUserId: "u-learner",
+      learnerUserId: "u-learner",
       required: "REFUND_FROM_HOST_CANCEL",
       amountPaise: 50_000,
     });

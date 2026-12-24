@@ -10,7 +10,7 @@
  * these tests guarantee that minimal payload still passes the client form
  * schema, the server payload schema, and produces an empty-but-valid
  * LearnerProfile create (the dashboard Settings tab + lazy
- * ensureConsulteeProfile own enrichment afterwards).
+ * ensureLearnerProfile own enrichment afterwards).
  *
  * Pure modules only — no Prisma or server-only imports here.
  */
@@ -26,7 +26,7 @@ import {
   shouldSubmitVerification,
 } from "../../utils/onboarding-shared";
 
-const MINIMAL_CONSULTEE_FORM = {
+const MINIMAL_LEARNER_FORM = {
   path: "LEARNER" as const,
   name: "Ada Lovelace",
   email: "ada@example.com",
@@ -38,7 +38,7 @@ const MINIMAL_CONSULTEE_FORM = {
 describe("reduced 2-screen learner flow", () => {
   it("accepts a form with only step-0 fields plus consent", () => {
     const parsed = OnboardingFormDataSchema.safeParse({
-      ...MINIMAL_CONSULTEE_FORM,
+      ...MINIMAL_LEARNER_FORM,
       termsAccepted: true,
       privacyAccepted: true,
     });
@@ -47,7 +47,7 @@ describe("reduced 2-screen learner flow", () => {
 
   it("transforms the minimal form into a server-valid payload with an empty profile create", () => {
     const formData = OnboardingFormDataSchema.parse({
-      ...MINIMAL_CONSULTEE_FORM,
+      ...MINIMAL_LEARNER_FORM,
       termsAccepted: true,
       privacyAccepted: true,
     });
@@ -76,7 +76,7 @@ describe("reduced 2-screen learner flow", () => {
   });
 
   it("refuses a server payload without consent, routed to the agreement field", () => {
-    const formData = OnboardingFormDataSchema.parse(MINIMAL_CONSULTEE_FORM);
+    const formData = OnboardingFormDataSchema.parse(MINIMAL_LEARNER_FORM);
     const validated = validateOnboardingData(
       transformOnboardingFormToServerData(formData),
     );
@@ -88,7 +88,7 @@ describe("reduced 2-screen learner flow", () => {
   });
 
   it("refuses a client-forged consent timestamp in place of the literal", () => {
-    const formData = OnboardingFormDataSchema.parse(MINIMAL_CONSULTEE_FORM);
+    const formData = OnboardingFormDataSchema.parse(MINIMAL_LEARNER_FORM);
     const forged = {
       ...transformOnboardingFormToServerData(formData),
       termsAccepted: undefined,
@@ -101,7 +101,7 @@ describe("reduced 2-screen learner flow", () => {
 
   it("still rejects a learner form missing the age gate", () => {
     const parsed = OnboardingFormDataSchema.safeParse({
-      ...MINIMAL_CONSULTEE_FORM,
+      ...MINIMAL_LEARNER_FORM,
       dateOfBirth: undefined,
     });
     expect(parsed.success).toBe(false);

@@ -15,7 +15,7 @@ import {
 import { resolveBookingRefundContext } from "../../../lib/booking/cancellation-scope";
 import { quoteBookingRefund } from "../../../lib/payments/operations/cancellation-policy";
 import { caseVersion, rowId, seedCase, seedUser } from "../seed";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 import { refundDoor } from "./harness-edges";
 import { seedCardPayment } from "./harness-plans";
 
@@ -50,7 +50,7 @@ const PRICE = 100_000; // 4 sessions at ₹250
 /** A 4-session plan with 2 delivered, a paid card payment and a case on it. */
 async function seedPlanCase() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const plan = await prisma.mentorshipPlan.create({
     data: {

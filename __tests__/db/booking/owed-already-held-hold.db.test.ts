@@ -12,7 +12,7 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 vi.mock("../../../lib/payments/payouts/earnings-holds", async () => {
   const actual = await vi.importActual<
@@ -38,7 +38,7 @@ async function seedHeldPayment(
   opts: { heldPaise?: number | null } = {},
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   // The first door's marker; the key is unique across payments.
   const heldKey = `occ:${randomUUID()}:pay:held`;
   const org = await prisma.organization.create({

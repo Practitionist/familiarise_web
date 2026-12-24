@@ -33,7 +33,7 @@ import {
   isInactiveStatus,
 } from "@/lib/appointments/status";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import { rescheduleStatusOk } from "@/lib/appointments/consultee-affordances";
+import { rescheduleStatusOk } from "@/lib/appointments/learner-affordances";
 import type { ConsultantTrialLike } from "@/lib/appointments/map-consultant";
 import { useLazyJoinMeeting } from "@/hooks/scheduling/useLazyJoinMeeting";
 import { useNowTick } from "@/hooks/use-now-tick";
@@ -42,12 +42,12 @@ import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 import { getParticipantManagementUrl } from "./utils/participantHelpers";
 import { PRESENTER_ROLES } from "@/lib/collaborators/roles";
 import { useConsultantEventActions } from "./components/useConsultantEventActions";
-import { CancelConfirmationDialog } from "@/components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "@/components/appointments/learner/CancelConfirmationDialog";
 import {
   chatAffordancesForVm,
   consultantUserIdOf,
-  consulteeUserIdOf,
-} from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
+  learnerUserIdOf,
+} from "@/components/appointments/learner/LearnerAppointmentsAdapter";
 import { OPS_HINT_LABEL } from "@/components/appointments/OperatorOpsHint";
 import { RetimeDialog } from "@/components/appointments/RetimeDialog";
 
@@ -205,7 +205,7 @@ export function useConsultantAppointmentsAdapter(
     Boolean(
       viewer &&
       ((viewer.expertProfileId && viewer.expertProfileId === consultantId) ||
-        [consultantUserIdOf(vm), consulteeUserIdOf(vm)].includes(viewer.id)),
+        [consultantUserIdOf(vm), learnerUserIdOf(vm)].includes(viewer.id)),
     );
 
   const typeLabel = activeVm

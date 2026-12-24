@@ -64,7 +64,7 @@ const params = <K extends string>(key: K) => ({
 
 const learner: Caller = {
   id: "u1",
-  role: "CONSULTEE",
+  role: "LEARNER",
   learnerProfileId: "ce1",
 };
 const expert: Caller = {

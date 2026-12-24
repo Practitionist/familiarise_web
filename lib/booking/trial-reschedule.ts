@@ -14,7 +14,7 @@ import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   withAppointmentLock,
   type ApprovalLock,
 } from "@/utils/appointmentlock";
@@ -197,14 +197,14 @@ export async function confirmTrialProposal(args: {
     return { confirmed: false, reason: "TOO_CLOSE_TO_START" };
   }
 
-  const consulteeUserId = trial.learnerProfile.userId;
+  const learnerUserId = trial.learnerProfile.userId;
   const move = async (): Promise<MoveOutcome> => {
     const buyerProfile = await prisma.expertProfile.findUnique({
-      where: { userId: consulteeUserId },
+      where: { userId: learnerUserId },
       select: { id: true },
     });
     const release = await lockTrialPick({
-      consulteeUserId,
+      learnerUserId,
       expertProfileId: trial.expertProfileId,
       buyerConsultantProfileId: buyerProfile?.id,
       startsAt: window.startsAt,
@@ -215,7 +215,7 @@ export async function confirmTrialProposal(args: {
         await lockTrialPickInTx(
           tx,
           {
-            consulteeUserId,
+            learnerUserId,
             expertProfileId: trial.expertProfileId,
             buyerConsultantProfileId: buyerProfile?.id,
             startsAt: window.startsAt,
@@ -255,7 +255,7 @@ export async function confirmTrialProposal(args: {
         const refusal = await trialWindowRefusal(tx, {
           expertProfileId: trial.expertProfileId,
           consultantUserId: trial.expertProfile.userId,
-          consulteeUserId,
+          learnerUserId,
           startsAt: window.startsAt,
           endsAt: window.endsAt,
           selfHoldAppointmentIds: [request.appointmentId],
@@ -328,7 +328,7 @@ export async function confirmTrialProposal(args: {
     if (
       error instanceof SlotLockError ||
       error instanceof AppointmentBusyError ||
-      error instanceof ConsulteeBookingBusyError
+      error instanceof LearnerBookingBusyError
     ) {
       return { confirmed: false, reason: "APPOINTMENT_BUSY" };
     }
@@ -384,7 +384,7 @@ async function stageTrialMovedBells(
   const first = released.success ? released.data[0] : undefined;
   if (!first) return null;
   const mover = args.moverId ?? detail.initiatedById;
-  const userIds = [parties.consultantUser.id, parties.consulteeUser.id].filter(
+  const userIds = [parties.consultantUser.id, parties.learnerUser.id].filter(
     (id, i, all) => id !== mover && all.indexOf(id) === i,
   );
   if (userIds.length === 0) return null;
@@ -397,7 +397,7 @@ async function stageTrialMovedBells(
       appointmentId: appt.id,
       appointmentType: appt.appointmentType,
       consultantName: parties.consultantUser.name || "Consultant",
-      consulteeName: parties.consulteeUser.name || "Consultee",
+      learnerName: parties.learnerUser.name || "Learner",
       planTitle: parties.planTitle,
       dashboardUrl,
       outcome: "MOVED",

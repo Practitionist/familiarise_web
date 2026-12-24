@@ -12,11 +12,11 @@ import {
   createPayoutBatch,
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
-import { seedConsultee, seedHost } from "./harness";
+import { seedLearner, seedHost } from "./harness";
 
 export async function seedPayee() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const account = await seedVerifiedAccount(host.expertProfileId);
   return { host, buyer, account };
 }

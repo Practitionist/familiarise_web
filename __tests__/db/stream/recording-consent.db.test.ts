@@ -29,7 +29,7 @@ import { getMockRedis } from "../../../lib/redis-mock";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "../booking/harness";
@@ -220,7 +220,7 @@ async function teamMember(planId: string, role: TeamRole) {
 }
 
 async function learnerOn(appointmentId: string, organizationId?: string) {
-  const { userId } = await seedConsultee();
+  const { userId } = await seedLearner();
   await prisma.appointmentParticipant.create({
     data: {
       appointmentId,
@@ -257,7 +257,7 @@ async function recordableWebinar() {
 it("a 1:1 is recorded only on the organisation-funded learner's own yes to the current notice, and a no stops it", async () => {
   const org = await seedOrg();
   const host = await seedHost();
-  const client = await seedConsultee();
+  const client = await seedLearner();
   const startsAt = inFiveMinutes();
   const booking = await seedOneToOne(
     "consultation",
@@ -569,7 +569,7 @@ it("the second host of a 1:1 is asked, and their no mutes them without discardin
   const org = await seedOrg();
   const owner = await seedHost();
   const assigned = await seedHost();
-  const client = await seedConsultee();
+  const client = await seedLearner();
   const startsAt = inFiveMinutes();
   const booking = await seedOneToOne(
     "consultation",
@@ -680,7 +680,7 @@ it("an extra session of a recorded class is not recorded, so nobody is asked and
 });
 
 it("whose yes an extra session of a mentorship would need is read from the mentorship", async () => {
-  const [host, client] = [await seedHost(), await seedConsultee()];
+  const [host, client] = [await seedHost(), await seedLearner()];
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const { appointmentId } = await seedOneToOne(
     "subscription",
@@ -762,7 +762,7 @@ it("a co-host or speaker the organisation has suspended holds up no recording, i
 /** A 1:1 whose learner has allowed the recording that now runs. */
 async function recordedOneToOne({ record = true } = {}) {
   const host = await seedHost();
-  const client = await seedConsultee();
+  const client = await seedLearner();
   const startsAt = inFiveMinutes();
   const booking = await seedOneToOne(
     "consultation",

@@ -10,7 +10,7 @@ interface NextAvailableInput {
   now: Date;
   timezone: string;
   zoneReady: boolean;
-  consulteeUserId: string | undefined;
+  learnerUserId: string | undefined;
   durationInHours: number;
 }
 
@@ -25,7 +25,7 @@ export function useNextAvailableLabel({
   now,
   timezone,
   zoneReady,
-  consulteeUserId,
+  learnerUserId,
   durationInHours,
 }: NextAvailableInput): string | null {
   const nowMs = now.getTime();
@@ -33,7 +33,7 @@ export function useNextAvailableLabel({
     consultantId,
     monthStart: new Date(today.getFullYear(), today.getMonth(), 1),
     timezone: zoneReady ? timezone : null,
-    consulteeUserId,
+    learnerUserId,
   });
   const inThisMonth = useMemo(
     () =>
@@ -48,7 +48,7 @@ export function useNextAvailableLabel({
     consultantId,
     monthStart: new Date(today.getFullYear(), today.getMonth() + 1, 1),
     timezone: needNextMonth ? timezone : null,
-    consulteeUserId,
+    learnerUserId,
   });
   const inNextMonth = useMemo(
     () =>

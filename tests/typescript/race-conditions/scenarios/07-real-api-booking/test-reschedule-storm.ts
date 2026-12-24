@@ -29,10 +29,10 @@ async function run() {
     where: { status: "PUBLISHED" },
     select: { id: true, expertProfileId: true },
   });
-  const consultee = await prisma.learnerProfile.findFirst({
+  const learner = await prisma.learnerProfile.findFirst({
     select: { id: true },
   });
-  if (!plan || !consultee) {
+  if (!plan || !learner) {
     console.log(
       "⏭️  SKIP — no published consultation plan or learner in seed data",
     );
@@ -43,7 +43,7 @@ async function run() {
   const created = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: consultee.id,
+      requestedById: learner.id,
       status: "PENDING",
       appointment: {
         create: {

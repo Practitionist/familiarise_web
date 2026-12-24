@@ -42,7 +42,7 @@ export const ORG_ERROR_COPY: Record<string, string> = {
   // Learner. The target must already have a consumer-side identity on
   // Familiarise (most users do by default, but consultant-only or SSO-
   // provisioned accounts may not).
-  NOT_A_CONSULTEE:
+  NOT_A_LEARNER:
     "This person doesn't have a learner profile on Familiarise yet. They need to sign up or finish setting up their account before they can be added as a Learner.",
   LEARNER_REQUIRES_CANSPONSOR:
     "Learners can only be added to organisations that sponsor sessions. Turn on sponsorship under Settings → Capabilities first.",

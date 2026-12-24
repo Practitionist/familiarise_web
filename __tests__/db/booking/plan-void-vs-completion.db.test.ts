@@ -10,7 +10,7 @@ import prisma from "../../../lib/prisma";
 import {
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
   untilLockWaiter,
@@ -37,7 +37,7 @@ async function seedPlan(shape: {
   stampedThrough: number;
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
   const { mentorshipId: subscriptionId, appointmentId } =
     await seedPaidSubscription(host, buyer, periodStart, {

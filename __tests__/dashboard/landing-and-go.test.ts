@@ -99,9 +99,9 @@ describe("resolveGoHref", () => {
     const path = ["appointments", "a1"];
     const side = (
       asConsultant: boolean,
-      asConsultee: boolean,
+      asLearner: boolean,
       organizationId: string | null = "o2",
-    ) => ({ asConsultant, asConsultee, organizationId });
+    ) => ({ asConsultant, asLearner, organizationId });
     expect(resolveGoHref("auto", path, dual, side(false, true))).toBe(
       "/dashboard/consultee/ce-1/appointments/a1",
     );
@@ -114,9 +114,9 @@ describe("resolveGoHref", () => {
   });
 
   it("auto opens a booking of the viewer's organisation there, whichever side they are on", () => {
-    const side = (asConsultant: boolean, asConsultee: boolean) => ({
+    const side = (asConsultant: boolean, asLearner: boolean) => ({
       asConsultant,
-      asConsultee,
+      asLearner,
       organizationId: "o1",
     });
     for (const sides of [

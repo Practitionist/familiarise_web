@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { AppointmentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 
 vi.mock("../../../lib/novu", async () =>
   (
@@ -73,7 +73,7 @@ async function seedPlan(opts: {
   planEndsAt: Date;
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const plan = await prisma.mentorshipPlan.create({
     data: {
@@ -371,7 +371,7 @@ describe("plan-end settlement and an unconfirmed void", () => {
     expect(await unsettledVoids(plan.appointmentId)).toBe(1);
     expect(refundsFor(plan.paymentId)).toEqual([]);
 
-    const ops = await seedConsultee();
+    const ops = await seedLearner();
     await prisma.$transaction((tx) =>
       setSessionOutcome(tx, {
         occurrenceId: voidId,

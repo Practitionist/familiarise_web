@@ -19,7 +19,7 @@ import {
 } from "./booking/harness-earning-reversal";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
 } from "./booking/harness";
@@ -138,7 +138,7 @@ it("groups a class and a mentorship by booking, part and state in one statement"
     );
   }
 
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const plan = await seedPaidSubscription(host, buyer, now, {
     sessionsPerWeek: 1,
     totalSessions: 4,
@@ -238,7 +238,7 @@ it("groups a class and a mentorship by booking, part and state in one statement"
 it("keeps an earning paid long ago while its refund is recent", async () => {
   const now = new Date();
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const plan = await seedPaidSubscription(host, buyer, now, {
     sessionsPerWeek: 1,
     totalSessions: 3,

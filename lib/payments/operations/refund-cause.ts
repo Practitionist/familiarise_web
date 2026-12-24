@@ -7,7 +7,7 @@ import type {
  * Refund reasons keep the cancellation cause, which every later refund notice reads back.
  * `organisation` is the one that owns the plan, cancelling for the host's side.
  */
-export type CancelSide = "consultant" | "consultee" | "organisation" | "staff";
+export type CancelSide = "consultant" | "learner" | "organisation" | "staff";
 
 const HOST_SIDE_CANCEL = /, (consultant|organisation)-initiated\)$/;
 

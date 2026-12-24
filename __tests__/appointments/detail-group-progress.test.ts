@@ -63,7 +63,7 @@ const detail = {
 } as unknown as TAppointmentDetail;
 
 it("counts live calls only, the same way the list's group card does", () => {
-  const { vm } = mapAppointmentDetail(detail, "consultee", NOW);
+  const { vm } = mapAppointmentDetail(detail, "learner", NOW);
   expect(vm.group).toEqual({ total: 4, completed: 2 });
 });
 
@@ -94,6 +94,6 @@ it("reads the entitlement for a fresh mentorship: 0 of 12", () => {
       },
     },
   } as unknown as TAppointmentDetail;
-  const { vm } = mapAppointmentDetail(fresh, "consultee", NOW);
+  const { vm } = mapAppointmentDetail(fresh, "learner", NOW);
   expect(vm.group).toEqual({ total: 12, completed: 0 });
 });

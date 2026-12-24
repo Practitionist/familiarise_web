@@ -76,7 +76,7 @@ export async function stageSubscriptionStartedTx(
       subscriptionId: args.mentorshipId,
       planTitle: args.planTitle,
       consultantName: args.consultantName,
-      consulteeName: args.learnerName ?? undefined,
+      learnerName: args.learnerName ?? undefined,
       dashboardUrl: email.dashboardUrl,
       ...notificationScope(args.organizationId),
     },

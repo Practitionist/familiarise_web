@@ -14,9 +14,9 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  lockConsulteeBooking,
-  renewConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  renewLearnerBooking,
+  unlockLearnerBooking,
   tryLockSlotBatch,
   unlockSlotInterval,
   type ApprovalLock,
@@ -50,7 +50,7 @@ import {
   validationRefusal,
 } from "@/lib/booking/allocation/refusal-copy";
 import {
-  getConsulteeUserId,
+  getLearnerUserId,
   getEventRelationField,
   getConsultantProfileId,
 } from "@/lib/booking/allocation/identity";
@@ -169,10 +169,10 @@ export async function autoAllocate(
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is never refused while a
   // search (first or re-search) runs.
-  let consulteeLock: ApprovalLock | null = null;
+  let learnerLock: ApprovalLock | null = null;
   let slotGrant: SlotBatchGrant | null = null;
   try {
-    const consulteeLockUserId = await getConsulteeUserId(eventType, eventId);
+    const learnerLockUserId = await getLearnerUserId(eventType, eventId);
 
     // #837 TOCTOU — the pre-lock replay check can miss a concurrent first
     // submit that stamped its key while we waited on the lock. Re-check now
@@ -207,7 +207,7 @@ export async function autoAllocate(
     const {
       consultant,
       config,
-      consulteeUserId,
+      learnerUserId,
       organizationId,
       planId,
       settled,
@@ -417,7 +417,7 @@ export async function autoAllocate(
       eventType,
       planId,
       expertProfileId: consultantProfileId,
-      consulteeUserId,
+      learnerUserId,
     });
     // The plan has a co-host exactly when the batch of a webinar or class holds
     // a second profile, so a plan without one reads nothing more.
@@ -463,7 +463,7 @@ export async function autoAllocate(
           config,
           appointmentIdsToExclude,
           existingAppointments,
-          consulteeUserId, // #898 — pick slots free for the consultee too
+          learnerUserId, // #898 — pick slots free for the consultee too
           consultantProfileId,
           preference,
           eventId, // #1194 — names the event in the row-truncation warning
@@ -506,7 +506,7 @@ export async function autoAllocate(
         appointmentIdsToExclude,
         // #676 AE-1 — also check the learner's calendar
         {
-          consulteeUserId,
+          learnerUserId,
           excludeOccurrenceIds: occurrenceIdsToExclude,
           // Co-host arm: the expert's own ACCEPTED seats occupy too.
           expertProfileId: consultantProfileId,
@@ -524,9 +524,9 @@ export async function autoAllocate(
         throw validationRefusal(validation.errors);
       }
 
-      if (consulteeLockUserId) {
-        consulteeLock = await lockConsulteeBooking(
-          consulteeLockUserId,
+      if (learnerLockUserId) {
+        learnerLock = await lockLearnerBooking(
+          learnerLockUserId,
           ALLOCATION_GRANT_TTL_MS,
           allocatorLockWait(deadline),
         );
@@ -540,9 +540,9 @@ export async function autoAllocate(
         slotGrant = batch.grant;
         break;
       }
-      if (consulteeLock) {
-        await unlockConsulteeBooking(consulteeLock);
-        consulteeLock = null;
+      if (learnerLock) {
+        await unlockLearnerBooking(learnerLock);
+        learnerLock = null;
       }
       if (research >= MAX_ALLOCATION_RESEARCHES || searchBudget.exhausted())
         throw new AllocationRaceError();
@@ -580,7 +580,7 @@ export async function autoAllocate(
           tx,
           selectedSlots,
           batchProfiles,
-          consulteeUserId,
+          learnerUserId,
           () => new AllocationRaceError(),
         );
         // #1692 — per-event serialisation first, so every re-check below
@@ -623,7 +623,7 @@ export async function autoAllocate(
           selectedSlots,
           consultant.userId,
           appointmentIdsToExclude,
-          consulteeUserId,
+          learnerUserId,
           occurrenceIdsToExclude,
           consultantProfileId,
         );
@@ -706,7 +706,7 @@ export async function autoAllocate(
           eventId,
           selectedSlots,
           consultant.userId,
-          consulteeUserId,
+          learnerUserId,
           config,
           organizationId,
           reusableAppointmentId, // #898 — REUSE preserved 1:1 appointment
@@ -800,14 +800,14 @@ export async function autoAllocate(
         budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
+          await renewLearnerBooking(learnerLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },
     );
   } finally {
     if (slotGrant) await unlockSlotInterval(slotGrant);
-    if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) await unlockLearnerBooking(learnerLock);
     await unlockAutoAllocate(lock);
   }
 }

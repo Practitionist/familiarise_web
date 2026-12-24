@@ -53,7 +53,7 @@ export async function allocationBatchProfiles(args: {
   eventType: EventType;
   planId: string | null | undefined;
   expertProfileId: string;
-  consulteeUserId: string | null | undefined;
+  learnerUserId: string | null | undefined;
 }): Promise<string[]> {
   const profiles = new Set<string>([args.expertProfileId]);
   if (
@@ -66,9 +66,9 @@ export async function allocationBatchProfiles(args: {
     );
     for (const id of cohosts) profiles.add(id);
   }
-  if (args.consulteeUserId) {
+  if (args.learnerUserId) {
     const self = await prisma.expertProfile.findUnique({
-      where: { userId: args.consulteeUserId },
+      where: { userId: args.learnerUserId },
       select: { id: true },
     });
     if (self) profiles.add(self.id);

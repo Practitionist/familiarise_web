@@ -74,7 +74,7 @@ vi.mock("../../utils/appointmentlock", () => ({
   BookingLockUnavailableError: class extends Error {},
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: (...a: unknown[]) => mockNotifyExpired(...a),
+  notifyLearnerRequestExpired: (...a: unknown[]) => mockNotifyExpired(...a),
 }));
 vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: mockSession }),

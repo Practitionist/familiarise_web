@@ -226,7 +226,7 @@ async function stageDeclineNotice(
         : {}),
       appointmentType: request.appointmentType,
       consultantName: request.consultantName,
-      consulteeName: request.buyerName || "Consultee",
+      learnerName: request.buyerName || "Learner",
       planTitle: request.planTitle,
       ...(request.startsAt ? { dateTime: request.startsAt.toISOString() } : {}),
       dashboardUrl: buyerBookingsHref(request.organizationId),

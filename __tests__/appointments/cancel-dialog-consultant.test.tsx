@@ -3,7 +3,7 @@ import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { CancelConfirmationDialog } from "../../components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "../../components/appointments/learner/CancelConfirmationDialog";
 import { EXPERT_CANCEL_RELIABILITY_LINE } from "../../lib/booking/expert-reliability-rules";
 import { FREE_BOOKING_REFUND_LINE } from "../../lib/appointments/payment-display";
 

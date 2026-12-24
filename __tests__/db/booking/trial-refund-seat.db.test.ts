@@ -14,7 +14,7 @@ import {
   settleRefundSeatTx,
 } from "../../../lib/payments/operations/refund-seat";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour, seedPaidTrialHold } from "./harness-host";
 import { seedHeldSeat, seedSeatBuyer, seedWebinar } from "./harness-seats";
 
@@ -120,13 +120,13 @@ describe("a captured 1:1 booking's seats", () => {
 
   it("a request-mode consultation links both seats at capture", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const startsAt = new Date(Math.ceil(Date.now() / HOUR_MS) * HOUR_MS);
     startsAt.setTime(startsAt.getTime() + 4 * HOUR_MS);
     const request = await seedOneToOne(
       "consultation",
       host,
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "APPROVED_PENDING_PAYMENT",

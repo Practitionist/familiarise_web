@@ -53,7 +53,7 @@ const pdf: AuthorizedFile = {
   mimeType: "application/pdf",
   previewable: true,
   viewerIsUploader: false,
-  viewerRole: "consultee",
+  viewerRole: "learner",
   appointmentId: "apt-1",
 };
 

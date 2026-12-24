@@ -131,7 +131,7 @@ export function ExpertProfileClient({
   const timezone = displayZone.zone;
   const now = useNowTick(60_000);
 
-  const consulteeUserId =
+  const learnerUserId =
     session?.user?.id && session.user.id !== consultantDetails.userId
       ? session.user.id
       : undefined;
@@ -148,7 +148,7 @@ export function ExpertProfileClient({
     now,
     timezone,
     zoneReady,
-    consulteeUserId,
+    learnerUserId,
     durationInHours: selectedDuration,
   });
 
@@ -360,7 +360,7 @@ export function ExpertProfileClient({
               handleConsultationBooking={handleConsultationBooking}
               handleSubscriptionBooking={handleSubscriptionBooking}
               displayZone={displayZone}
-              consulteeUserId={consulteeUserId}
+              learnerUserId={learnerUserId}
               bypassRef={bypassCacheOnce}
               autoOpenTrial={autoOpenTrial}
               onRefreshSlots={refreshSlots}

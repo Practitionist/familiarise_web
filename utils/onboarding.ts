@@ -15,7 +15,7 @@ import {
   WeeklySlotSchema,
   CustomSlotSchema,
   ConsultantProfileSchema,
-  ConsulteeProfileSchema,
+  LearnerProfileSchema,
   WorkExperienceSchema,
   EducationSchema,
   CertificationSchema,
@@ -128,10 +128,10 @@ export const ConsultantProfileCreateObjectSchema = z.object({
   }),
 });
 
-export const BaseConsulteeProfileCreateInputSchema = ConsulteeProfileSchema;
+export const BaseLearnerProfileCreateInputSchema = LearnerProfileSchema;
 
-export const ConsulteeProfileCreateObjectSchema = z.object({
-  create: BaseConsulteeProfileCreateInputSchema,
+export const LearnerProfileCreateObjectSchema = z.object({
+  create: BaseLearnerProfileCreateInputSchema,
 });
 
 // ============================================================================
@@ -239,7 +239,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("path", [
   OnboardingSubmitBaseSchema.extend({
     path: z.literal(OnboardingPath.LEARNER),
     expertProfile: z.undefined().optional(),
-    learnerProfile: ConsulteeProfileCreateObjectSchema,
+    learnerProfile: LearnerProfileCreateObjectSchema,
   }),
 ]);
 
@@ -340,9 +340,9 @@ const consultantFormFields = sharedFormFields.extend({
   certificationsList: z.array(CertificationSchema).optional(),
 });
 
-const consulteeFormFields = sharedFormFields.extend({
+const learnerFormFields = sharedFormFields.extend({
   path: z.literal(OnboardingPath.LEARNER),
-  ...ConsulteeProfileSchema.shape,
+  ...LearnerProfileSchema.shape,
 });
 
 // The ORGANISATION path collects personal info + agreement here; the create-org
@@ -355,7 +355,7 @@ const orgWorkspaceFormFields = sharedFormFields.extend({
 // z.union from matching the wrong schema and stripping path-specific fields
 export const OnboardingFormDataSchema = z.discriminatedUnion("path", [
   consultantFormFields,
-  consulteeFormFields,
+  learnerFormFields,
   orgWorkspaceFormFields,
 ]);
 
@@ -375,8 +375,8 @@ export type OnboardingSubmitPayload = WithConsentBooleans<OnboardingData>;
 export type ConsultantProfileCreateData = z.infer<
   typeof BaseConsultantProfileCreateInputSchema
 >;
-export type ConsulteeProfileCreateData = z.infer<
-  typeof BaseConsulteeProfileCreateInputSchema
+export type LearnerProfileCreateData = z.infer<
+  typeof BaseLearnerProfileCreateInputSchema
 >;
 
 // OnboardingFormData — flat type with all possible fields (for page-level form state).
@@ -387,7 +387,7 @@ export type OnboardingFormData = Omit<
   z.infer<typeof consultantFormFields>,
   "path"
 > &
-  Partial<Omit<z.infer<typeof consulteeFormFields>, "path">> &
+  Partial<Omit<z.infer<typeof learnerFormFields>, "path">> &
   Partial<Omit<z.infer<typeof orgWorkspaceFormFields>, "path">> & {
     path: OnboardingPath;
   };

@@ -15,7 +15,7 @@ import {
   SETTLE_MEETING_SELECT,
   settleOccurrenceAttendance,
 } from "../../../lib/meetings/settle-attendance";
-import { seedConsultee } from "../booking/harness";
+import { seedLearner } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
 import { fakeStream, type FakeSession } from "./harness-stream";
 import {
@@ -204,7 +204,7 @@ it("a webinar whose first session's joins no webhook ever saw, and whose second 
     where: { appointmentId: webinar.appointmentId },
     select: { id: true },
   });
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const streamCallId = `occurrence-${occurrence.id}`;
   // Session A's end was stamped after session B had begun; no presence row exists.
   await prisma.meeting.create({

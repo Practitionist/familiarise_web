@@ -103,7 +103,7 @@ const subscription = {
       availabilityWindowsCustom: [],
     },
   },
-  requestedBy: { user: { id: "consultee-1", name: "Consultee" } },
+  requestedBy: { user: { id: "consultee-1", name: "Learner" } },
   appointment: wrapper,
 };
 

@@ -19,13 +19,10 @@ vi.mock("@/lib/auth-guard", () => ({
 vi.mock("@/lib/dashboard/profile-access", () => ({
   viewerMayOpenProfile: async () => true,
 }));
-vi.mock(
-  "@/app/dashboard/consultee/[consulteeId]/ConsulteeDashboardLayout",
-  () => ({
-    __esModule: true,
-    default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  }),
-);
+vi.mock("@/app/dashboard/consultee/[learnerId]/LearnerDashboardLayout", () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 vi.mock(
   "@/app/dashboard/consultant/[consultantId]/ConsultantDashboardLayout",
   () => ({
@@ -34,7 +31,7 @@ vi.mock(
   }),
 );
 
-import ConsulteeLayout from "@/app/dashboard/consultee/[consulteeId]/layout";
+import LearnerLayout from "@/app/dashboard/consultee/[learnerId]/layout";
 import ConsultantLayout from "@/app/dashboard/consultant/[consultantId]/layout";
 import { SupportBubble } from "@/components/support/SupportBubble";
 import { describeWait } from "@/components/support/useSupportThread";
@@ -63,7 +60,7 @@ function ChatSheet() {
 }
 
 it.each([
-  ["consultee", ConsulteeLayout, { consulteeId: "ce-1" }],
+  ["learner", LearnerLayout, { learnerId: "ce-1" }],
   ["consultant", ConsultantLayout, { consultantId: "cp-1" }],
 ] as const)(
   "the %s layout prints the profile zone on a chat sheet under TZ=UTC",

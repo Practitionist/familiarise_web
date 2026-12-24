@@ -633,7 +633,7 @@ function buildCallCustom(args: {
   );
 
   const consultantUserId = profile?.hostUserIds[0] ?? null;
-  const consulteeUserId = profile?.guestUserIds[0] ?? null;
+  const learnerUserId = profile?.guestUserIds[0] ?? null;
   const hostUserIds = profile?.hostControlUserIds ?? [];
 
   return {
@@ -655,7 +655,7 @@ function buildCallCustom(args: {
       : {}),
     ...(consultantUserId ? { consultantUserId } : {}),
     ...(hostUserIds.length > 0 ? { hostUserIds } : {}),
-    ...(consulteeUserId ? { consulteeUserId } : {}),
+    ...(learnerUserId ? { learnerUserId } : {}),
     ...(profile
       ? {
           sessionStartsAt: profile.startsAt.toISOString(),

@@ -58,7 +58,7 @@ export type TTrialWithPlan = {
 // --- Internal types ---
 
 type TEventQueryMode =
-  | { type: "consultee"; profileId: string }
+  | { type: "learner"; profileId: string }
   | { type: "consultant"; profileId: string }
   | { type: "user"; userId: string };
 
@@ -217,11 +217,11 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
 
 /** Fetch events for a learner profile */
 export const useEvents = (learnerProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
+  useEventsInternal({ type: "learner", profileId: learnerProfileId });
 
 /** Fetch events for a learner profile */
-export const useEventsByConsultee = (learnerProfileId: string) =>
-  useEventsInternal({ type: "consultee", profileId: learnerProfileId });
+export const useEventsByLearner = (learnerProfileId: string) =>
+  useEventsInternal({ type: "learner", profileId: learnerProfileId });
 
 /** Fetch events for an expert profile */
 export const useEventsByConsultant = (expertProfileId: string) =>

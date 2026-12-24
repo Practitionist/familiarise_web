@@ -329,7 +329,7 @@ export async function returnSessionToPlan(args: {
           }
 
           const expert = sub.mentorshipPlan.expertProfile?.user;
-          const consulteeName = sub.requestedBy?.user?.name ?? "Your client";
+          const learnerName = sub.requestedBy?.user?.name ?? "Your client";
           const reason =
             "they returned it to their plan, so it can be booked again";
           const dashboardUrl = goHref("expert", "requests");
@@ -347,8 +347,8 @@ export async function returnSessionToPlan(args: {
                 appointmentType: "mentorship session",
                 planTitle: sub.mentorshipPlan.title,
                 consultantName: expert.name ?? "Consultant",
-                consulteeName,
-                cancelledBy: consulteeName,
+                learnerName,
+                cancelledBy: learnerName,
                 reason,
                 dateTime: formatNotificationDateTime(occ.startsAt, zone),
                 dashboardUrl,
@@ -360,7 +360,7 @@ export async function returnSessionToPlan(args: {
               userIds: [expert.id],
               attendeeUserIds: [],
               startsAt: occ.startsAt,
-              cancelledBy: consulteeName,
+              cancelledBy: learnerName,
               reason,
               dashboardUrl,
             });

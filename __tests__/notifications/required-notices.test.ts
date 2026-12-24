@@ -111,7 +111,7 @@ describe("the bell gate", () => {
           ...notificationScope(null),
           appointmentType: "CONSULTATION",
           consultantName: "Expert",
-          consulteeName: "Buyer",
+          learnerName: "Buyer",
           planTitle: "Plan",
           dashboardUrl: "/dashboard",
           cancelledBy: "consultant",
@@ -153,7 +153,7 @@ describe("refund cause", () => {
     expect(refundNoticeKind(cancelRefundReason(100, "consultant"))).toBe(
       "REFUND_FROM_HOST_CANCEL",
     );
-    expect(refundNoticeKind(cancelRefundReason(50, "consultee"))).toBeNull();
+    expect(refundNoticeKind(cancelRefundReason(50, "learner"))).toBeNull();
     expect(
       refundNoticeKind(wholeEventCancelRefundReason("class", "host ill")),
     ).toBe("REFUND_FROM_HOST_CANCEL");
@@ -198,7 +198,7 @@ describe("refund cause", () => {
       "REFUND_FROM_STAFF_CANCEL",
     );
     expect(
-      refundNoticeKind(trialCancelRefundReason("consultee", tier)),
+      refundNoticeKind(trialCancelRefundReason("learner", tier)),
     ).toBeNull();
   });
 });
@@ -224,7 +224,7 @@ describe("copy", () => {
         ...notificationScope(null),
         appointmentType: "CONSULTATION",
         consultantName: "Expert",
-        consulteeName: "Buyer",
+        learnerName: "Buyer",
         planTitle: "Plan",
         dashboardUrl: "/dashboard",
         outcome: "PROPOSED",
@@ -252,7 +252,7 @@ describe("credit-funded refunds keep their cause", () => {
       "REFUND_FROM_STAFF_CANCEL",
     );
     expect(
-      refundNoticeKind(creditCancelRefundReason(50, "consultee")),
+      refundNoticeKind(creditCancelRefundReason(50, "learner")),
     ).toBeNull();
   });
 });

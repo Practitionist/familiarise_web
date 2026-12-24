@@ -119,9 +119,9 @@ export async function GET(
     const isConsultant =
       !!consultantProfileId &&
       consultantProfileId === session.user.expertProfileId;
-    const isConsultee =
+    const isLearner =
       !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isConsultant || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -277,10 +277,10 @@ export async function PATCH(
       existingConsultation.consultationPlan,
       session.user.expertProfileId,
     );
-    const isConsultee =
+    const isLearner =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isConsultant || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(

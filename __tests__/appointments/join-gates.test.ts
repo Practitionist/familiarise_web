@@ -28,7 +28,7 @@ import path from "path";
 
 import {
   CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getJoinableOccurrence,
   getOccurrenceVMJoinState,
   isOccurrenceOver,
@@ -119,13 +119,13 @@ describe("#1270 — an expert needs a CONFIRMED booking, not just an open window
     expect(consultantMayJoin("SCHEDULED", at("09:47"))).toBe(true);
     expect(
       getJoinableOccurrence(oneHour(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("09:47"),
       })?.id,
     ).toBe("A");
     expect(
       getJoinableOccurrence(oneHour(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("09:44"),
       }),
     ).toBeNull();
@@ -136,7 +136,7 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
   it("is joinable mid-session while the call is still open", () => {
     expect(
       getOccurrenceVMJoinState(session(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("10:20"),
       }),
     ).toBe("joinable");
@@ -150,7 +150,7 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
     for (const now of ["10:11", "10:25", "10:45", "10:59"]) {
       expect(
         getOccurrenceVMJoinState(ended, {
-          joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+          joinWindowMs: LEARNER_JOIN_WINDOW_MS,
           now: at(now),
         }),
       ).toBe("ended");
@@ -182,13 +182,13 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
   it("counts down before the window opens and ends after the session", () => {
     expect(
       getOccurrenceVMJoinState(session(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("09:00"),
       }),
     ).toBe("countdown");
     expect(
       getOccurrenceVMJoinState(session(), {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("11:30"),
       }),
     ).toBe("ended");
@@ -202,7 +202,7 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
     ]) {
       expect(
         getOccurrenceVMJoinState(session(extra), {
-          joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+          joinWindowMs: LEARNER_JOIN_WINDOW_MS,
           now: at("10:20"),
         }),
       ).toBe("disabled");
@@ -214,13 +214,13 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
 
     expect(
       getOccurrenceVMJoinState(open, {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("10:45"),
       }),
     ).toBe("joinable");
     expect(
       getOccurrenceVMJoinState(open, {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("11:01"),
       }),
     ).toBe("ended");
@@ -282,10 +282,10 @@ describe("#1270 — the surfaces are wired to those predicates", () => {
 
 describe("#1270 — there is one join window per role, imported everywhere", () => {
   const surfaces = [
-    "app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab.tsx",
+    "app/dashboard/consultee/[learnerId]/(features)/home/HomeTab.tsx",
     "components/planner/components/EventManagementDashboard.tsx",
     "components/appointments/SessionTimeline.tsx",
-    "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+    "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
     "app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter.tsx",
     "lib/data/org-member-program.ts",
     "lib/data/org-member-arrangement.ts",
@@ -294,7 +294,7 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
   it("declares the window nowhere but lib/appointments/occurrences.ts", () => {
     for (const rel of surfaces) {
       const src = read(rel);
-      expect(src).toMatch(/(CONSULTEE|CONSULTANT)_JOIN_WINDOW_MS/);
+      expect(src).toMatch(/(LEARNER|CONSULTANT)_JOIN_WINDOW_MS/);
       // Every local re-declaration this replaced was one of these literals.
       expect(src).not.toMatch(/=\s*1[05]\s*\*\s*60\s*\*\s*1000/);
     }
@@ -302,7 +302,7 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
 
   it("gives hosts and learners a unified 15-minute join window", () => {
     expect(CONSULTANT_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
-    expect(CONSULTEE_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
+    expect(LEARNER_JOIN_WINDOW_MS).toBe(15 * 60 * 1000);
     // The planner is a host surface and used to hold its own 10-minute copy.
     expect(
       read("components/planner/components/EventManagementDashboard.tsx"),
@@ -312,10 +312,10 @@ describe("#1270 — there is one join window per role, imported everywhere", () 
 
 describe("#1270 — the learner adapter joins through the shared hook", () => {
   const adapter = read(
-    "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+    "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
   );
   const eventActions = read(
-    "components/appointments/consultee/useEventActions.tsx",
+    "components/appointments/learner/useEventActions.tsx",
   );
 
   it("awaits the video client instead of reading it synchronously", () => {

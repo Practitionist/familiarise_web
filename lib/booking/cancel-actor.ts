@@ -47,7 +47,7 @@ export type CancelActor = {
   /** The buyer of a 1:1 booking, held to the suspended-member refusal. */
   isLearner: boolean;
   consultantUserId: string | null;
-  consulteeUserId: string | null;
+  learnerUserId: string | null;
   hostProfileId: string | null;
   /** Not the buyer's choice: the expert, a platform admin or a host-org operator. */
   isConsultantInitiated: boolean;
@@ -101,7 +101,7 @@ export async function resolveCancelActor(
   const plan = planOf(appointment);
   const request = appointment.consultation ?? appointment.mentorship ?? null;
   const consultantUserId = plan?.expertProfile?.user.id ?? null;
-  const consulteeUserId = request?.requestedBy.user.id ?? null;
+  const learnerUserId = request?.requestedBy.user.id ?? null;
   const hostProfileId = plan?.expertProfileId ?? null;
 
   const isHostOrgOperator = await isHostOrgOperatorOf(
@@ -128,7 +128,7 @@ export async function resolveCancelActor(
       ? await resolveOrgActor(user.id, appointment, "cancel")
       : null;
 
-  const isBuyer = user.id === consulteeUserId;
+  const isBuyer = user.id === learnerUserId;
   // True also after they left the plan's organisation; alone it sets only the refund tier.
   const isNamedOnPlan = !!user.expertProfileId && consultantUserId === user.id;
   return {
@@ -139,7 +139,7 @@ export async function resolveCancelActor(
     authorized: isParticipant || isPrivilegedUser || orgActor !== null,
     isLearner,
     consultantUserId,
-    consulteeUserId,
+    learnerUserId,
     hostProfileId,
     // Party rules beat operator rules: an operator who bought the booking
     // cancels at the buyer's tier.

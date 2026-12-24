@@ -5,12 +5,12 @@ import {
 import { LegalLink } from "./LegalLink";
 
 const DETAILS = {
-  consultee: "your learning preferences",
+  learner: "your learning preferences",
   consultant: "your professional profile",
 } as const;
 
 const PURPOSES = {
-  consultee: [
+  learner: [
     "run your account and sign you in",
     "book and manage your sessions",
     "run video calls and chat (via GetStream)",

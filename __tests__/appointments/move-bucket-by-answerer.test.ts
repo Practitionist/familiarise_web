@@ -5,10 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { deriveBucket, listedAt } from "@/lib/appointments/bucket";
 import type { OccurrenceVM } from "@/lib/appointments/view-model";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date();
 const DAY = 86_400_000;
@@ -72,10 +72,10 @@ const appointment = (initiatorRole: "EXPERT" | "LEARNER") => ({
 });
 
 const learnerRow = (by: "EXPERT" | "LEARNER", viewerId?: string) =>
-  mapConsulteeEvents(
+  mapLearnerEvents(
     {
       consultations: [{ ...consultation, appointment: appointment(by) }],
-    } as unknown as TConsulteeEventsResponse,
+    } as unknown as TLearnerEventsResponse,
     NOW,
     "Asia/Kolkata",
     viewerId,
@@ -154,8 +154,8 @@ describe("a per-session move on a mentorship", () => {
   it.each([
     ["consultant", true],
     ["consultant", false],
-    ["consultee", true],
-    ["consultee", false],
+    ["learner", true],
+    ["learner", false],
   ] as const)(
     "stays in Upcoming for the %s whoever proposed it (mine=%s)",
     (viewer, moveMine) => {

@@ -61,8 +61,8 @@ vi.mock("../../lib/auth-helpers", async () => ({
 vi.mock("../../lib/booking/active-appointments", () => ({
   checkActiveAppointments: async () => ({ hasActive: false, details: [] }),
 }));
-vi.mock("../../app/api/user/consultants/utils/consultee-bookings", () => ({
-  checkConsulteeActiveBookings: async () => ({
+vi.mock("../../app/api/user/consultants/utils/learner-bookings", () => ({
+  checkLearnerActiveBookings: async () => ({
     hasActive: false,
     details: [],
   }),

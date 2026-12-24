@@ -184,13 +184,13 @@ const TABLE: [
 describe("deriveBookingPresentation — the eight booking states", () => {
   it.each(TABLE)(
     "%s",
-    (state, over, moneyKind, consultantNext, consulteeNext, row, label) => {
+    (state, over, moneyKind, consultantNext, learnerNext, row, label) => {
       const input = base(over);
       const asConsultant = deriveBookingPresentation(input, "EXPERT", {
         viewerZone: "UTC",
         now: NOW,
       });
-      const asConsultee = deriveBookingPresentation(input, "LEARNER", {
+      const asLearner = deriveBookingPresentation(input, "LEARNER", {
         viewerZone: "UTC",
         now: NOW,
       });
@@ -198,7 +198,7 @@ describe("deriveBookingPresentation — the eight booking states", () => {
       expect(asConsultant.bookingState.label).toBe(label);
       expect(asConsultant.moneyState.state).toBe(moneyKind);
       expect(asConsultant.nextAction.kind).toBe(consultantNext);
-      expect(asConsultee.nextAction.kind).toBe(consulteeNext);
+      expect(asLearner.nextAction.kind).toBe(learnerNext);
       const rowLabel = input.occurrences[0]
         ? asConsultant.sessionRowLabel(input.occurrences[0])
         : "";

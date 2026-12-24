@@ -21,8 +21,8 @@ import {
 import { makeQueryClient } from "@/providers/ReactQueryProvider";
 import { advance, returnToTab } from "../fixtures/query-refresh-clock";
 import { AWAITING_PAYMENT_POLL_MS } from "@/lib/dashboard/pay-prompt-refresh";
-import { pendingPaymentsQuery } from "@/app/dashboard/consultee/[consulteeId]/(features)/home/PendingPaymentsWidget";
-import { NeedsYouBand } from "@/app/dashboard/consultee/[consulteeId]/(features)/payments/NeedsYouBand";
+import { pendingPaymentsQuery } from "@/app/dashboard/consultee/[learnerId]/(features)/home/PendingPaymentsWidget";
+import { NeedsYouBand } from "@/app/dashboard/consultee/[learnerId]/(features)/payments/NeedsYouBand";
 import { approvalPaymentsQuery } from "@/components/dashboard/shared/AwaitingPaymentPanel";
 
 const pendingRow = {
@@ -51,8 +51,8 @@ const approvalRow = (isExpired: boolean) => ({
   type: "consultation",
   title: "Career chat",
   consultantName: "Asha Rao",
-  consulteeName: "Charlotte",
-  consulteeEmail: "c@x.test",
+  learnerName: "Charlotte",
+  learnerEmail: "c@x.test",
   amountPaise: 150_000,
   currency: "INR",
   paymentUrl: "/pay/pay-1",
@@ -150,7 +150,7 @@ describe("the learner's pending payments", () => {
     const client = await mountWith(
       key,
       pendingPayload([pendingRow]),
-      <NeedsYouBand consulteeId="c-1" />,
+      <NeedsYouBand learnerId="c-1" />,
     );
     // One interval timer runs per observer, so only one of the two may poll.
     const query = client.getQueryCache().find({ queryKey: key })!;

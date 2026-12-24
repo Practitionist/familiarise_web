@@ -172,13 +172,13 @@ export async function requireBackofficeSurface(
 export function checkOwnership(
   session: Session,
   resourceOwnerId: string | null | undefined,
-  profileType: "consultant" | "consultee" | "staff" | "admin",
+  profileType: "consultant" | "learner" | "staff" | "admin",
 ): boolean {
   if (!resourceOwnerId) return false;
 
   const profileKeyMap = {
     consultant: "expertProfileId",
-    consultee: "learnerProfileId",
+    learner: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
   } as const;

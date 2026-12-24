@@ -73,7 +73,7 @@ it("no mentorship or trial email says it", () => {
       dashboardUrl,
     }),
     React.createElement(TrialScheduledEmail, {
-      role: "consultee",
+      role: "learner",
       recipientName: "Asha",
       otherPartyName: "Ravi",
       planTitle,

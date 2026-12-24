@@ -27,7 +27,7 @@ import {
   bookingListOrgFilter,
   resolveCallerScope,
 } from "@/lib/api/scope/caller-scope";
-import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
+import { openLearnerRead } from "@/lib/api/scope/learner-access";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -202,11 +202,11 @@ describe("readEventListQuery", () => {
   });
 });
 
-describe("openConsulteeRead", () => {
+describe("openLearnerRead", () => {
   const open = (
-    consulteeId: string,
-    user: Parameters<typeof openConsulteeRead>[0]["user"],
-  ) => openConsulteeRead({ consulteeId, user, deniedMessage: "Not yours" });
+    learnerId: string,
+    user: Parameters<typeof openLearnerRead>[0]["user"],
+  ) => openLearnerRead({ learnerId, user, deniedMessage: "Not yours" });
 
   it("refuses a learner reading someone else's profile before it reads anything", async () => {
     const out = await open("ce-2", {

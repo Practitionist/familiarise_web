@@ -180,7 +180,7 @@ vi.mock("../../lib/prisma", () => {
         }),
       },
       learnerProfile: {
-        // By user: ensureConsulteeProfile's read; by id: the route's own read.
+        // By user: ensureLearnerProfile's read; by id: the route's own read.
         findUnique: vi.fn(
           async ({ where }: { where: { userId?: string; id?: string } }) => {
             if (where.userId) {

@@ -140,9 +140,7 @@ function subscriptionDetail(over: {
   } as unknown as TAppointmentDetail;
 }
 
-const adapter = (
-  role: "consultee" | "consultant",
-): AppointmentActionAdapter => ({
+const adapter = (role: "learner" | "consultant"): AppointmentActionAdapter => ({
   role,
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
@@ -157,7 +155,7 @@ const adapter = (
   renderDialogs: () => null,
 });
 
-function render(role: "consultee" | "consultant", operatorView = false) {
+function render(role: "learner" | "consultant", operatorView = false) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
@@ -224,7 +222,7 @@ describe("learner · AWAITING_PAYMENT mentorship", () => {
         },
       ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
-    const html = render("consultee");
+    const html = render("learner");
     expect(html).toContain("Awaiting payment");
     expect(html).toContain("Pay ₹7,080.00 (₹6,000.00 + 18% GST) by ");
     expect(html).toContain("to keep your 6 held slots.");
@@ -254,7 +252,7 @@ describe("learner · REQUESTED mentorship (#1675 owner decision 2026-09-20)", ()
   it("says the wait in the reason line, draws no action banner, and puts Withdraw after Get help", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "PENDING" });
-    const html = render("consultee");
+    const html = render("learner");
     // A wait is not an action: the badge's reason line says it, the banner stays away.
     expect(html).toContain("Waiting for Ethan to answer (within 48 hours).");
     expect(html).not.toContain('aria-label="Needs you"');
@@ -288,7 +286,7 @@ describe("learner · COMPLETED mentorship", () => {
         existingReview: null,
       },
     ];
-    const html = render("consultee");
+    const html = render("learner");
     currentReviewable = [];
     expect(html).toContain('id="review"');
     expect(html).toContain("Write a review of Ethan");
@@ -340,7 +338,7 @@ describe("learner · CONFIRMED mentorship, one of four allocated (#1766)", () =>
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
 
-    const html = render("consultee");
+    const html = render("learner");
 
     expect(html).not.toContain("0 of 1");
     expect(html.split("1 of 4 sessions scheduled")).toHaveLength(2);
@@ -352,7 +350,7 @@ describe("the next-session card at 390 px", () => {
   it("gives the time column a base width, so the countdown and Join wrap below it instead of squeezing it", () => {
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
-    const html = render("consultee");
+    const html = render("learner");
     const card = html.match(
       /<div class="mt-5 flex flex-wrap items-center gap-4 rounded-xl[^"]*">.*?<div class="([^"]*)"><p class="text-xs font-medium text-muted-foreground">/,
     );
@@ -458,15 +456,15 @@ describe("Resources card: which reads the page sends", () => {
     viewerId = "u-rachel";
     mockResourcesWithheld.length = 0;
     currentDetail = paid();
-    render("consultee");
+    render("learner");
     const closed = paid();
     (closed.appointment as Record<string, unknown>).deletedAt = new Date(NOW);
     currentDetail = closed;
-    render("consultee");
+    render("learner");
     render("consultant");
     viewerId = "u-staff";
     currentDetail = paid();
-    render("consultee", true);
+    render("learner", true);
     expect(mockResourcesWithheld).toEqual([
       null,
       "closed",
@@ -536,7 +534,7 @@ describe("learner · a consultation whose one session has ended", () => {
   it("offers that session's report in the header, with no Sessions card to carry it", () => {
     viewerId = "u-rachel";
     currentDetail = endedConsultationDetail();
-    const html = render("consultee");
+    const html = render("learner");
     expect(html).not.toContain(">Sessions<");
     expect(html).toContain("Report a problem with this session");
   });
@@ -546,7 +544,7 @@ describe("learner · a cancelled plan that never had a session", () => {
   it("says the booking has ended, not that sessions are still to be scheduled", () => {
     viewerId = "u-rachel";
     currentDetail = subscriptionDetail({ status: "CANCELLED", sessions: 0 });
-    const html = render("consultee");
+    const html = render("learner");
     expect(html).toContain("This booking has ended, so it has no sessions.");
     expect(html).not.toContain("No sessions scheduled yet.");
   });

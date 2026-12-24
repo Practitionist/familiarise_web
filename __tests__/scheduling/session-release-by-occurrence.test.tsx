@@ -35,7 +35,7 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
 import { groupReleasableSessions } from "@/components/scheduling/SessionReleasePicker";
 import { TimePicker } from "@/components/scheduling/TimePicker";
 import {
-  rescheduleConsulteePolicy,
+  rescheduleLearnerPolicy,
   rescheduleConsultantPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
@@ -100,7 +100,7 @@ describe("TimePicker for a mentorship reschedule", () => {
     setViewport(true);
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy(
+        policy={rescheduleLearnerPolicy(
           { onSubmit: vi.fn() },
           { settled: true },
         )}
@@ -126,7 +126,7 @@ describe("TimePicker for a mentorship reschedule", () => {
     const onSubmit = vi.fn();
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy({ onSubmit }, { settled: true })}
+        policy={rescheduleLearnerPolicy({ onSubmit }, { settled: true })}
         subject={subject}
         viewerZone="Asia/Kolkata"
       />,
@@ -150,7 +150,7 @@ describe("TimePicker for a mentorship reschedule", () => {
     setViewport(false);
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy(
+        policy={rescheduleLearnerPolicy(
           { onSubmit: vi.fn() },
           { settled: true },
         )}
@@ -184,8 +184,8 @@ describe("TimePicker for a mentorship reschedule", () => {
 
 describe("the reschedule grid offers only what the route accepts", () => {
   it.each([
-    ["learner", rescheduleConsulteePolicy, true],
-    ["learner", rescheduleConsulteePolicy, false],
+    ["learner", rescheduleLearnerPolicy, true],
+    ["learner", rescheduleLearnerPolicy, false],
     ["expert", rescheduleConsultantPolicy, true],
     ["expert", rescheduleConsultantPolicy, false],
   ] as const)(
@@ -203,7 +203,7 @@ describe("the reschedule grid offers only what the route accepts", () => {
 
 describe("the reschedule pages agree with the server inside 24 hours", () => {
   it.each([
-    ["learner", rescheduleConsulteePolicy],
+    ["learner", rescheduleLearnerPolicy],
     ["expert", rescheduleConsultantPolicy],
   ])(
     "the %s may pick a session and a new time under 24 hours away",

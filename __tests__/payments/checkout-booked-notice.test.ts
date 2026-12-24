@@ -126,7 +126,7 @@ it("with no preparation, stages the booked bell and emails on the commit's trans
   });
   expect(mockBooked).toHaveBeenCalledWith(
     ["u-1", "host-1"],
-    expect.objectContaining({ appointmentId: "appt-1", consulteeName: "Riya" }),
+    expect.objectContaining({ appointmentId: "appt-1", learnerName: "Riya" }),
     "seat-registered:part-1:hist-join-1",
     expect.objectContaining({ tx: commitTx }),
   );
@@ -212,7 +212,7 @@ describe("a consultation confirmed at checkout", () => {
       consultationTx,
       expect.objectContaining({
         appointmentId: "appt-c",
-        consulteeName: "Riya",
+        learnerName: "Riya",
         consultantUserId: "host-1",
       }),
       undefined,
@@ -222,7 +222,7 @@ describe("a consultation confirmed at checkout", () => {
       expect.objectContaining({
         appointmentId: "appt-c",
         appointmentType: "CONSULTATION",
-        consulteeName: "Riya",
+        learnerName: "Riya",
       }),
       "checkout-booked:pay-1",
       expect.objectContaining({ tx: consultationTx }),
@@ -309,7 +309,7 @@ describe("a mentorship confirmed at checkout", () => {
       expect.objectContaining({
         appointmentId: "appt-s",
         subscribed: true,
-        consulteeName: "Riya",
+        learnerName: "Riya",
         planTitle: "Weekly coaching",
       }),
       "subscription-bought:pay-1",

@@ -8,7 +8,7 @@ import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 
-import { CancelConfirmationDialog } from "@/components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "@/components/appointments/learner/CancelConfirmationDialog";
 
 const LINE =
   "If this booking is refunded in full, you can no longer watch its recordings.";

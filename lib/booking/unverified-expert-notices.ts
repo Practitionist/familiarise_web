@@ -179,7 +179,7 @@ async function stageLearnerNotice(
       [sale.learnerUserId],
       {
         consultantName: sale.expertName,
-        consulteeName: sale.learnerName,
+        learnerName: sale.learnerName,
         planTitle: sale.planTitle,
         status: "CANCELLED",
         dateTime: sale.startsAt?.toISOString(),
@@ -196,7 +196,7 @@ async function stageLearnerNotice(
       kind: "TRIAL_CANCELLED",
       planTitle: sale.planTitle,
       consultantName: sale.expertName,
-      consulteeName: sale.learnerName,
+      learnerName: sale.learnerName,
       startsAt: sale.startsAt ?? undefined,
       dashboardUrl,
     });
@@ -209,7 +209,7 @@ async function stageLearnerNotice(
       ...endedBookingOf(sale),
       organizationId: sale.organizationId,
       consultantName: sale.expertName,
-      consulteeName: sale.learnerName,
+      learnerName: sale.learnerName,
       planTitle: sale.planTitle,
       appointmentType: sale.appointmentType,
       startsAt: sale.startsAt,

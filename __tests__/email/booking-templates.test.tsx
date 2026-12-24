@@ -39,13 +39,13 @@ it("booked: learner reads confirmed, expert reads new booking", async () => {
     dashboardUrl,
     unsubscribeUrl,
   };
-  const consultee = await html(
-    <AppointmentBookedEmail {...base} role="consultee" otherPartyName="Ravi" />,
+  const learner = await html(
+    <AppointmentBookedEmail {...base} role="learner" otherPartyName="Ravi" />,
   );
-  expect(consultee).toContain("Your consultation with Ravi is confirmed");
-  expect(consultee).toContain(when);
-  expect(consultee).toContain(`href="${dashboardUrl}"`);
-  expect(consultee).toContain(`href="${unsubscribeUrl}"`);
+  expect(learner).toContain("Your consultation with Ravi is confirmed");
+  expect(learner).toContain(when);
+  expect(learner).toContain(`href="${dashboardUrl}"`);
+  expect(learner).toContain(`href="${unsubscribeUrl}"`);
 
   const consultant = await html(
     <AppointmentBookedEmail
@@ -67,7 +67,7 @@ it("booked: an organisation-funded learner reads who paid; a new mentorship asks
   const paid = await html(
     <AppointmentBookedEmail
       {...base}
-      role="consultee"
+      role="learner"
       otherPartyName="Ravi"
       startsAtText={when}
       paidBy="Acme Corp"
@@ -163,7 +163,7 @@ it("new request: names the learner, the time and the deadline", async () => {
   const out = await html(
     <NewBookingRequestEmail
       consultantName="Ravi"
-      consulteeName="Asha"
+      learnerName="Asha"
       planTitle="Interview prep"
       appointmentType="consultation"
       requestedAtText={when}
@@ -180,7 +180,7 @@ it("new request: names the learner, the time and the deadline", async () => {
 
 it("trial: confirmed versus held until payment completes", async () => {
   const base = {
-    role: "consultee" as const,
+    role: "learner" as const,
     recipientName: "Asha",
     otherPartyName: "Ravi",
     planTitle: "Interview prep",

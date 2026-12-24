@@ -63,7 +63,7 @@ function consultation(opts: {
   id: string;
   title?: string;
   consultant: Person;
-  consultee: Person;
+  learner: Person;
   startsAt?: Date;
   createdAt?: Date;
 }) {
@@ -78,7 +78,7 @@ function consultation(opts: {
         user: person(opts.consultant),
       },
     },
-    requestedBy: { user: person(opts.consultee) },
+    requestedBy: { user: person(opts.learner) },
     appointment: {
       organizationId: null,
       occurrences: opts.startsAt ? [{ startsAt: opts.startsAt }] : [],
@@ -292,7 +292,7 @@ describe("the rows it returns", () => {
       consultation({
         id: "c1",
         consultant,
-        consultee: VIEWER,
+        learner: VIEWER,
         startsAt: new Date("2026-11-03T09:00:00Z"),
       }),
     ]);
@@ -310,13 +310,13 @@ describe("the rows it returns", () => {
   });
 
   it("shows an expert the learner's email only when the email is what matched", async () => {
-    const consultee = {
+    const learner = {
       id: "asha",
       name: "Asha Rao",
       email: "asha.rao@mail.io",
     };
     mockConsultations.mockResolvedValue([
-      consultation({ id: "c1", consultant: VIEWER, consultee }),
+      consultation({ id: "c1", consultant: VIEWER, learner }),
     ]);
 
     const byEmail = (await search({ q: "mail.io" })).body;
@@ -335,7 +335,7 @@ describe("the rows it returns", () => {
           name: "Karen Anderson",
           email: "karen@secret.io",
         },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
     ]);
     const { body } = await search({ q: "secret.io" });
@@ -376,11 +376,11 @@ describe("the rows it returns", () => {
 
   it("skips a legacy self-booked row instead of failing the search", async () => {
     mockConsultations.mockResolvedValue([
-      consultation({ id: "self", consultant: VIEWER, consultee: VIEWER }),
+      consultation({ id: "self", consultant: VIEWER, learner: VIEWER }),
       consultation({
         id: "ok",
         consultant: { id: "karen", name: "Karen Anderson" },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
     ]);
     const { status, body } = await search({ q: "karen" });
@@ -396,12 +396,12 @@ describe("ranking and the cap", () => {
       consultation({
         id: "f",
         consultant: { id: "frank", name: "Frank Lee" },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
       consultation({
         id: "r",
         consultant: { id: "rahul", name: "Rahul Das" },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
     ]);
     const { body } = await search({ q: "ra" });
@@ -413,12 +413,12 @@ describe("ranking and the cap", () => {
       consultation({
         id: "a",
         consultant: { id: "a", name: "Aaron" },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
       consultation({
         id: "z",
         consultant: { id: "z", name: "Zoya" },
-        consultee: VIEWER,
+        learner: VIEWER,
         startsAt: new Date("2026-11-03T09:00:00Z"),
       }),
     ]);
@@ -434,13 +434,13 @@ describe("ranking and the cap", () => {
           id: `k${i}`,
           title: `Plan ${i}`,
           consultant: karen,
-          consultee: VIEWER,
+          learner: VIEWER,
         }),
       ),
       consultation({
         id: "liam",
         consultant: { id: "liam", name: "Liam Anderson" },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
     ]);
     const { body } = await search({ q: "anderson" });
@@ -458,7 +458,7 @@ describe("ranking and the cap", () => {
             id: `p${i}`,
             name: `Person ${String(i).padStart(2, "0")}`,
           },
-          consultee: VIEWER,
+          learner: VIEWER,
         }),
       ),
     );
@@ -472,7 +472,7 @@ describe("people mode (the New message picker)", () => {
     consultation({
       id,
       consultant: { id: `p-${id}`, name },
-      consultee: VIEWER,
+      learner: VIEWER,
     });
 
   it("lists connections with no text, from bookings only and never events", async () => {
@@ -524,7 +524,7 @@ describe("people mode (the New message picker)", () => {
       consultation({
         id: "c1",
         consultant: VIEWER,
-        consultee: { id: "asha", name: null, email: "asha@mail.io" },
+        learner: { id: "asha", name: null, email: "asha@mail.io" },
       }),
     ]);
     const { body } = await search({ mode: "people" });
@@ -557,7 +557,7 @@ describe("people mode (the New message picker)", () => {
             id: `p${i}`,
             name: `Person ${String(i).padStart(2, "0")}`,
           },
-          consultee: VIEWER,
+          learner: VIEWER,
           createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
         }),
       ),
@@ -579,13 +579,13 @@ describe("people mode (the New message picker)", () => {
       consultation({
         id: "old",
         consultant: { id: "a", name: "Rahul Das" },
-        consultee: VIEWER,
+        learner: VIEWER,
         createdAt: new Date("2020-01-01T00:00:00Z"),
       }),
       consultation({
         id: "new",
         consultant: { id: "b", name: "Frank Lee" },
-        consultee: VIEWER,
+        learner: VIEWER,
         createdAt: new Date("2026-06-01T00:00:00Z"),
       }),
     ]);

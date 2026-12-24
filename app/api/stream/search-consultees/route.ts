@@ -14,8 +14,8 @@ import {
 import { buildBookingOrgScopeWhere } from "@/lib/stream/event-channel-service";
 // See schemas/stream-search.ts for why the shape does not live here.
 import {
-  ConsulteeSearchResultSchema,
-  type ConsulteeSearchResult,
+  LearnerSearchResultSchema,
+  type LearnerSearchResult,
 } from "@/schemas/stream-search";
 
 /**
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
     );
 
     // Get all learners from different relationship types
-    const results: ConsulteeSearchResult[] = [];
+    const results: LearnerSearchResult[] = [];
     // Seeded with the caller as well as the caller-supplied exclusions. A user
     // holding BOTH profiles — an expert who also books sessions — appears in
     // their own relationship queries the moment they are `requestedBy` on one of
@@ -123,20 +123,20 @@ export async function GET(req: NextRequest) {
     });
 
     for (const consultation of consultations) {
-      const consulteeUser = consultation.requestedBy?.user;
+      const learnerUser = consultation.requestedBy?.user;
       if (
-        consulteeUser &&
-        !seenUserIds.has(consulteeUser.id) &&
+        learnerUser &&
+        !seenUserIds.has(learnerUser.id) &&
         (searchTerm === "" ||
-          consulteeUser.name?.toLowerCase().includes(searchTerm) ||
-          consulteeUser.email?.toLowerCase().includes(searchTerm))
+          learnerUser.name?.toLowerCase().includes(searchTerm) ||
+          learnerUser.email?.toLowerCase().includes(searchTerm))
       ) {
-        seenUserIds.add(consulteeUser.id);
+        seenUserIds.add(learnerUser.id);
         results.push({
-          id: consulteeUser.id,
-          name: consulteeUser.name,
-          email: consulteeUser.email,
-          image: consulteeUser.image,
+          id: learnerUser.id,
+          name: learnerUser.name,
+          email: learnerUser.email,
+          image: learnerUser.image,
           relationshipType: "consultation",
         });
       }
@@ -174,20 +174,20 @@ export async function GET(req: NextRequest) {
     });
 
     for (const subscription of subscriptions) {
-      const consulteeUser = subscription.requestedBy?.user;
+      const learnerUser = subscription.requestedBy?.user;
       if (
-        consulteeUser &&
-        !seenUserIds.has(consulteeUser.id) &&
+        learnerUser &&
+        !seenUserIds.has(learnerUser.id) &&
         (searchTerm === "" ||
-          consulteeUser.name?.toLowerCase().includes(searchTerm) ||
-          consulteeUser.email?.toLowerCase().includes(searchTerm))
+          learnerUser.name?.toLowerCase().includes(searchTerm) ||
+          learnerUser.email?.toLowerCase().includes(searchTerm))
       ) {
-        seenUserIds.add(consulteeUser.id);
+        seenUserIds.add(learnerUser.id);
         results.push({
-          id: consulteeUser.id,
-          name: consulteeUser.name,
-          email: consulteeUser.email,
-          image: consulteeUser.image,
+          id: learnerUser.id,
+          name: learnerUser.name,
+          email: learnerUser.email,
+          image: learnerUser.image,
           relationshipType: "subscription",
         });
       }
@@ -291,9 +291,7 @@ export async function GET(req: NextRequest) {
     // a drift in this handler fails here rather than showing up as a blank row.
     return NextResponse.json({
       success: true,
-      consultees: ConsulteeSearchResultSchema.array().parse(
-        results.slice(0, 50),
-      ),
+      learners: LearnerSearchResultSchema.array().parse(results.slice(0, 50)),
       total: results.length,
     });
   } catch (error) {

@@ -16,7 +16,7 @@ import {
 /**
  * Turns one appointment into everything a reschedule page needs.
  *
- * The learner's route carries `[consulteeId]` and `[appointmentId]` and
+ * The learner's route carries `[learnerId]` and `[appointmentId]` and
  * nothing else, so the expert whose grid the picker draws has to be
  * resolved from the booking — this is where that happens, server-side, before
  * anything reaches the client.
@@ -35,11 +35,11 @@ export interface RescheduleSubject {
   expertProfileId: string;
   /** The booking's learner, for the page's ownership check. */
   learnerProfileId?: string;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** Counterpart names for the page header — already on the plan/requestedBy
    * includes `readAppointmentDetail` selects, so no second query. */
   consultantName?: string;
-  consulteeName?: string;
+  learnerName?: string;
 }
 
 /** Slots that a reschedule could still act on: ahead of now, not a tombstone, and not already dead. */
@@ -107,9 +107,9 @@ export function buildRescheduleSubject(
   const resolved = ((): {
     expertProfileId?: string;
     learnerProfileId?: string;
-    consulteeUserId?: string;
+    learnerUserId?: string;
     consultantName?: string;
-    consulteeName?: string;
+    learnerName?: string;
     title: string;
     typeLabel: BookingTypeLabel;
     sessionDurationInHours?: number;
@@ -134,9 +134,9 @@ export function buildRescheduleSubject(
         return {
           expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.consultation?.requestedBy?.id,
-          consulteeUserId: appointment.consultation?.requestedBy?.userId,
+          learnerUserId: appointment.consultation?.requestedBy?.userId,
           consultantName: plan?.expertProfile?.user?.name,
-          consulteeName: appointment.consultation?.requestedBy?.user?.name,
+          learnerName: appointment.consultation?.requestedBy?.user?.name,
           title: plan?.title ?? "Consultation",
           typeLabel: "Consultation",
           sessionDurationInHours:
@@ -151,9 +151,9 @@ export function buildRescheduleSubject(
         return {
           expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: subscription?.requestedBy?.id,
-          consulteeUserId: subscription?.requestedBy?.userId,
+          learnerUserId: subscription?.requestedBy?.userId,
           consultantName: plan?.expertProfile?.user?.name,
-          consulteeName: subscription?.requestedBy?.user?.name,
+          learnerName: subscription?.requestedBy?.user?.name,
           title: plan?.title ?? "Subscription",
           typeLabel: "Subscription",
           eventType: "subscription",
@@ -212,9 +212,9 @@ export function buildRescheduleSubject(
         return {
           expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.trial?.learnerProfile?.id,
-          consulteeUserId: appointment.trial?.learnerProfile?.userId,
+          learnerUserId: appointment.trial?.learnerProfile?.userId,
           consultantName: plan?.expertProfile?.user?.name,
-          consulteeName: appointment.trial?.learnerProfile?.user?.name,
+          learnerName: appointment.trial?.learnerProfile?.user?.name,
           title: plan?.title ?? "Trial session",
           typeLabel: "Trial",
           sessionDurationInHours: plan?.sessionDurationInHours,
@@ -236,9 +236,9 @@ export function buildRescheduleSubject(
     typeLabel: resolved.typeLabel,
     expertProfileId: resolved.expertProfileId,
     learnerProfileId: resolved.learnerProfileId,
-    consulteeUserId: resolved.consulteeUserId,
+    learnerUserId: resolved.learnerUserId,
     consultantName: resolved.consultantName,
-    consulteeName: resolved.consulteeName,
+    learnerName: resolved.learnerName,
     subject: {
       expertProfileId: resolved.expertProfileId,
       // Real eventType + eventId so fetchEventSlots paints "This booking" /
@@ -246,7 +246,7 @@ export function buildRescheduleSubject(
       // reschedule submit goes to the appointment reschedule API, not allocate.
       eventType: resolved.eventType ?? "consultation",
       eventId: resolved.eventId,
-      counterpartUserId: resolved.consulteeUserId,
+      counterpartUserId: resolved.learnerUserId,
       // Both, deliberately: the grid reads `durationInHours` for the
       // consultation shape it is drawing and `sessionDurationInHours` for the
       // block size, and for a session being MOVED those are the same number.

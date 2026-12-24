@@ -56,7 +56,7 @@ export async function generateMetadata({
   const resolved = owned && detail ? buildRescheduleSubject(detail) : null;
   if (!resolved) return { title: "Reschedule — Familiarise" };
 
-  const who = resolved.consulteeName ? ` · ${resolved.consulteeName}` : "";
+  const who = resolved.learnerName ? ` · ${resolved.learnerName}` : "";
   return { title: `Reschedule: ${resolved.title}${who} — Familiarise` };
 }
 
@@ -89,14 +89,14 @@ export default async function ConsultantReschedulePage({
   // A trial is one session: the trial picker proposes its one new window.
   const trial = appointment.trial;
   if (appointment.appointmentType === "TRIAL" && trial) {
-    const consulteeName = trial.learnerProfile?.user?.name ?? undefined;
+    const learnerName = trial.learnerProfile?.user?.name ?? undefined;
     return (
       <DashboardViewportFill className="gap-4">
         <div className="shrink-0">
           <PanelHeader
             description={
-              consulteeName
-                ? `Propose a new trial time for ${consulteeName}`
+              learnerName
+                ? `Propose a new trial time for ${learnerName}`
                 : "Propose a new trial time"
             }
           />
@@ -107,8 +107,8 @@ export default async function ConsultantReschedulePage({
           <TrialRescheduleClient
             consultantId={consultantId}
             appointmentId={appointmentId}
-            consulteeUserId={trial.learnerProfile.userId}
-            consulteeName={consulteeName}
+            learnerUserId={trial.learnerProfile.userId}
+            learnerName={learnerName}
             trialDurationMinutes={
               bookedSessionMinutes(appointment.occurrences) ??
               trial.mentorshipPlan.trialDurationMinutes
@@ -131,8 +131,8 @@ export default async function ConsultantReschedulePage({
       <div className="shrink-0">
         <PanelHeader
           description={
-            resolved.consulteeName
-              ? `Propose a new time for ${resolved.consulteeName}`
+            resolved.learnerName
+              ? `Propose a new time for ${resolved.learnerName}`
               : "Propose a new time"
           }
         />

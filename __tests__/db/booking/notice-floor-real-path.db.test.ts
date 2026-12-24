@@ -10,7 +10,7 @@ import "./harness-cancel-route";
 import { sessionUser } from "./harness-session";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour } from "./harness-host";
 
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
@@ -59,7 +59,7 @@ const post = (
 describe("reschedule notice floor, end to end", () => {
   it("prices the cancel of a moved session at the notice the move gave", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await publishEveryHour(host);
     const startsAt = hoursAhead(30);
     const booking = await seedOneToOne(

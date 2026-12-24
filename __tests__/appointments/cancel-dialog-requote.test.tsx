@@ -3,7 +3,7 @@ import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { CancelConfirmationDialog } from "../../components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "../../components/appointments/learner/CancelConfirmationDialog";
 import {
   applyRefundRequote,
   cancelPreviewQueryKey,
@@ -264,7 +264,7 @@ describe("a cancel with no quote loaded", () => {
     );
 
   it.each([
-    ["the learner", "consultee"],
+    ["the learner", "learner"],
     ["the expert", "consultant"],
   ] as const)(
     "gives %s nothing to confirm until Try again loads the figure",

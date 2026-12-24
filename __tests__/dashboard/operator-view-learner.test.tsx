@@ -12,13 +12,13 @@ import type { Prisma, User } from "@prisma/client";
 import type { UserProfileIds } from "@/types/user";
 
 import type { publicProfileUserSelect } from "../../lib/data/consultant-public";
-import type { TConsulteeProfile } from "../../types/consultee";
+import type { TLearnerProfile } from "../../types/learner";
 
 const mockHomeTab = vi.hoisted(() =>
   vi.fn((_props: Record<string, unknown>) => null),
 );
 vi.mock(
-  "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab",
+  "../../app/dashboard/consultee/[learnerId]/(features)/home/HomeTab",
   () => ({
     __esModule: true,
     default: (props: Record<string, unknown>) => mockHomeTab(props),
@@ -40,15 +40,15 @@ vi.mock("../../lib/auth-client", () => ({
 }));
 vi.mock("../../hooks/use-hydrated", () => ({ useHydrated: () => true }));
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ consulteeId: "cp_learner" }),
+  useParams: () => ({ learnerId: "cp_learner" }),
   usePathname: () => mockPathname,
 }));
 
 import { ContextSwitcher } from "../../components/dashboard/ContextSwitcher";
-import HomePageClient from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomePageClient";
-import ConsulteeSettingsLayout from "../../app/dashboard/consultee/[consulteeId]/(features)/settings/layout";
-import { UserProvider } from "../../app/dashboard/consultee/[consulteeId]/UserContext";
-import { createConsulteeQueries } from "../../lib/dashboard-queries";
+import HomePageClient from "../../app/dashboard/consultee/[learnerId]/(features)/home/HomePageClient";
+import LearnerSettingsLayout from "../../app/dashboard/consultee/[learnerId]/(features)/settings/layout";
+import { UserProvider } from "../../app/dashboard/consultee/[learnerId]/UserContext";
+import { createLearnerQueries } from "../../lib/dashboard-queries";
 import {
   personalHomeTitle,
   personalShellPeople,
@@ -107,8 +107,8 @@ describe("viewed learner", () => {
       name: "Patrick Anderson",
       image: "https://img/patrick.png",
     });
-    const fullRead: Pick<TConsulteeProfile, "userId"> & {
-      user: Pick<TConsulteeProfile["user"], "name" | "image">;
+    const fullRead: Pick<TLearnerProfile, "userId"> & {
+      user: Pick<TLearnerProfile["user"], "name" | "image">;
     } = {
       userId: "u_learner",
       user: { name: "Patrick Anderson", image: null },
@@ -151,7 +151,7 @@ describe("HomePageClient in operator view", () => {
     const qc = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });
-    qc.setQueryData(createConsulteeQueries("cp_learner").eventsHome.queryKey, {
+    qc.setQueryData(createLearnerQueries("cp_learner").eventsHome.queryKey, {
       consultations: [],
       subscriptions: [],
     });
@@ -159,7 +159,7 @@ describe("HomePageClient in operator view", () => {
       <QueryClientProvider client={qc}>
         <UserProvider userDetails={operator} learner={learner}>
           <HomePageClient
-            consulteeId="cp_learner"
+            learnerId="cp_learner"
             viewerZone={{ zone: "Asia/Kolkata", own: true }}
           />
         </UserProvider>
@@ -177,9 +177,9 @@ describe("Learner settings for a non-owner", () => {
   function renderSettings(user: User & UserProfileIds) {
     render(
       <UserProvider userDetails={user} learner={learner}>
-        <ConsulteeSettingsLayout>
+        <LearnerSettingsLayout>
           <p>form</p>
-        </ConsulteeSettingsLayout>
+        </LearnerSettingsLayout>
       </UserProvider>,
     );
   }

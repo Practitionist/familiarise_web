@@ -7,10 +7,10 @@ import { expect, it } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-import { NoLongerRegistered } from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/NoLongerRegistered";
+import { NoLongerRegistered } from "../../app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/NoLongerRegistered";
 
 it("offers Appointments and a way to find another event", () => {
-  render(<NoLongerRegistered consulteeId="cp_1" />);
+  render(<NoLongerRegistered learnerId="cp_1" />);
   expect(
     screen.getByRole("heading", {
       name: "You are no longer registered for this event",

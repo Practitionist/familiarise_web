@@ -1,10 +1,10 @@
 /** @vitest-environment node */
 /** Home asks a removed learner for their side while support reviews the removal. */
 import { expect, it } from "vitest";
-import { deriveConsulteeActionItems } from "@/lib/dashboard/action-items";
+import { deriveLearnerActionItems } from "@/lib/dashboard/action-items";
 
 it("lists an open conduct removal case under Needs you, linking the case", () => {
-  const items = deriveConsulteeActionItems({
+  const items = deriveLearnerActionItems({
     pendingPaymentCount: 0,
     upcomingSessions: [],
     basePath: "/dashboard/consultee/ce-1",

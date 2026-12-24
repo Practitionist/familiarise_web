@@ -9,6 +9,6 @@ import { redirect } from "next/navigation";
  * hydrated, and only then navigated. A server redirect resolves it in the
  * response, with no spinner frame and no JS on the critical path.
  */
-export default function ConsulteeDashboardRedirect() {
+export default function LearnerDashboardRedirect() {
   redirect("/dashboard");
 }

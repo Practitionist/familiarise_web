@@ -18,7 +18,7 @@ export interface TrialCancelNotice {
   learnerUserId: string;
   required: RequiredOverride | undefined;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   dashboardUrl: string;
 }
@@ -33,7 +33,7 @@ function emailArgs(n: TrialCancelNotice): TrialLifecycleEmailArgs {
     requiredFor: n.required?.recipients,
     planTitle: n.planTitle,
     consultantName: n.consultantName,
-    consulteeName: n.consulteeName,
+    learnerName: n.learnerName,
     dashboardUrl: n.dashboardUrl,
   };
 }
@@ -60,7 +60,7 @@ export async function stageTrialCancelNotice(
           n.userIds,
           {
             consultantName: n.consultantName,
-            consulteeName: n.consulteeName,
+            learnerName: n.learnerName,
             planTitle: n.planTitle,
             status: "CANCELLED",
             dashboardUrl: n.dashboardUrl,

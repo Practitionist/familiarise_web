@@ -1451,7 +1451,7 @@ async function stagePlanEndedBell(
       appointmentId: sub.appointment?.id,
       appointmentType: "mentorship",
       consultantName: expert.name ?? "Consultant",
-      consulteeName: learner.name ?? "Client",
+      learnerName: learner.name ?? "Client",
       planTitle: sub.mentorshipPlan.title,
       dashboardUrl: notificationHref(organizationId, "appointments"),
     },

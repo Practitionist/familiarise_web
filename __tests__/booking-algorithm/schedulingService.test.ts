@@ -286,7 +286,7 @@ beforeEach(() => {
   prismaDb.webinar.findUnique = mockTx.webinar.findUnique;
   prismaDb.class.findUnique = mockTx.class.findUnique;
 
-  // Default full-event reads so getConsultantProfileId / getConsulteeUserId /
+  // Default full-event reads so getConsultantProfileId / getLearnerUserId /
   // fetchEventData all resolve from one mock (factories carry the scalar
   // consultantProfileId + requestedBy.user.id those pre-fetches read). Tests
   // override per type as needed (including null for not-found cases).
@@ -1323,17 +1323,17 @@ describe("Auto allocation", () => {
     // The LEARNER is already booked (with another expert) every Monday
     // 09:00 in the search window → auto-allocate must skip Monday and pick the
     // mutually-free Tuesday block.
-    const consulteeBusy: unknown[] = [];
+    const learnerBusy: unknown[] = [];
     for (let week = 0; week < 8; week++) {
       const d = new Date("2025-01-06T09:00:00Z");
       d.setUTCDate(d.getUTCDate() + week * 7);
-      consulteeBusy.push({ startsAt: new Date(d) });
+      learnerBusy.push({ startsAt: new Date(d) });
     }
 
     mockTx.appointment.findMany
       .mockResolvedValueOnce([]) // reschedule check
       .mockResolvedValueOnce([]) // expert booked slots — none
-      .mockResolvedValueOnce([{ occurrences: consulteeBusy }]) // #898 consultee-busy query
+      .mockResolvedValueOnce([{ occurrences: learnerBusy }]) // #898 consultee-busy query
       .mockResolvedValue([]); // delete
 
     const result = await allocate({
@@ -1373,11 +1373,11 @@ describe("Auto allocation", () => {
         requestedBy: { user: { id: "consultee-1" } },
       }),
     );
-    const consulteeBusy: { startsAt: Date; endsAt: Date }[] = [];
+    const learnerBusy: { startsAt: Date; endsAt: Date }[] = [];
     for (let week = 0; week < 8; week++) {
       const start = new Date("2025-01-06T09:00:00Z");
       start.setUTCDate(start.getUTCDate() + week * 7);
-      consulteeBusy.push({
+      learnerBusy.push({
         startsAt: new Date(start),
         endsAt: new Date(start.getTime() + 60 * 60 * 1000),
       });
@@ -1385,7 +1385,7 @@ describe("Auto allocation", () => {
     mockTx.appointment.findMany
       .mockResolvedValueOnce([]) // reschedule check
       .mockResolvedValueOnce([]) // expert booked slots — none
-      .mockResolvedValueOnce([{ occurrences: consulteeBusy }]) // consultee-busy
+      .mockResolvedValueOnce([{ occurrences: learnerBusy }]) // consultee-busy
       .mockResolvedValue([]);
 
     const result = await allocate({
@@ -1937,12 +1937,12 @@ describe("fetchEventData - config extraction", () => {
         schedulingPeriodEndsAt: expect.any(Date),
       }),
       expect.any(Array), // appointmentIdsToExclude
-      // #676 AE-1 — consulteeUserId threaded for the conflict scan, now inside
+      // #676 AE-1 — learnerUserId threaded for the conflict scan, now inside
       // the options object that brought validate() back under the param limit.
       // #1554 — a reschedule also names the occurrence rows being replaced.
       // Co-host arm: the expert's own ACCEPTED seats occupy too (AE-2).
       {
-        consulteeUserId: "consultee-1",
+        learnerUserId: "consultee-1",
         excludeOccurrenceIds: [],
         expertProfileId: "consultant-profile-1",
         leadTimeMs: 15 * 60_000,
@@ -1969,12 +1969,12 @@ describe("fetchEventData - config extraction", () => {
       expect.objectContaining({ userId: "consultant-1" }),
       expect.objectContaining({ durationInHours: 1 }),
       expect.any(Array), // appointmentIdsToExclude
-      // consulteeUserId moved into the options object when validate() came back
+      // learnerUserId moved into the options object when validate() came back
       // under the parameter limit. Still undefined here: #676 AE-1 — a group
       // event has no single learner. The co-host arm still applies: the
       // owner expert's own ACCEPTED seats occupy.
       {
-        consulteeUserId: undefined,
+        learnerUserId: undefined,
         excludeOccurrenceIds: [],
         expertProfileId: "consultant-profile-1",
         leadTimeMs: 15 * 60_000,
@@ -2031,11 +2031,11 @@ describe("fetchEventData - config extraction", () => {
         sessionDurationInHours: 1.5,
       }),
       expect.any(Array), // appointmentIdsToExclude
-      // consulteeUserId moved into the options object when validate() came back
+      // learnerUserId moved into the options object when validate() came back
       // under the parameter limit. Still undefined here: #676 AE-1 — a group
       // event has no single learner. The co-host arm still applies.
       {
-        consulteeUserId: undefined,
+        learnerUserId: undefined,
         excludeOccurrenceIds: [],
         expertProfileId: "consultant-profile-1",
         leadTimeMs: 15 * 60_000,
@@ -3375,7 +3375,7 @@ describe.each([
     });
 
   it("takes its grants for the budget plus its margin, ends each lock wait 2 s before the deadline, and sizes the write from what is left", async () => {
-    const { lockAutoAllocate, lockConsulteeBooking } = await lockMocks();
+    const { lockAutoAllocate, lockLearnerBooking } = await lockMocks();
     const waitEndsAt = Date.now() - 5_000 + 20_000;
 
     const result = await allocateWithSpent(5_000);
@@ -3386,7 +3386,7 @@ describe.each([
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: waitEndsAt }),
     );
-    expect(lockConsulteeBooking).toHaveBeenCalledWith(
+    expect(lockLearnerBooking).toHaveBeenCalledWith(
       expect.any(String),
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: waitEndsAt }),
@@ -3500,7 +3500,7 @@ describe("Manual allocation - distributed lock", () => {
   // #898 follow-up — the consultee-scoped lock serializes the consultee-conflict
   // check → write so one person can't be booked across two experts at once.
   it("#898: acquires + releases the learner lock around the allocation", async () => {
-    const { lockConsulteeBooking, unlockConsulteeBooking } = await lockMocks();
+    const { lockLearnerBooking, unlockLearnerBooking } = await lockMocks();
 
     // #908 — pre-fetch + fetchEventData share one base-client read now; one
     // full event carries both consultantProfileId and requestedBy.user.id.
@@ -3515,19 +3515,19 @@ describe("Manual allocation - distributed lock", () => {
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
     });
 
-    expect(lockConsulteeBooking.mock.calls[0][0]).toBe("consultee-9");
-    expect(unlockConsulteeBooking).toHaveBeenCalled();
+    expect(lockLearnerBooking.mock.calls[0][0]).toBe("consultee-9");
+    expect(unlockLearnerBooking).toHaveBeenCalled();
   });
 
   it("#898: fails closed when the learner lock can't be acquired", async () => {
-    const { lockConsulteeBooking, unlockAutoAllocate } = await lockMocks();
+    const { lockLearnerBooking, unlockAutoAllocate } = await lockMocks();
 
     (prisma.consultation.findUnique as Mock).mockResolvedValue({
       consultationPlan: { expertProfileId: "consultant-profile-1" },
       requestedBy: { user: { id: "consultee-9" } },
     });
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    lockConsulteeBooking.mockRejectedValueOnce(
+    lockLearnerBooking.mockRejectedValueOnce(
       new Error(
         "Lock contention: Another booking is in progress for this account.",
       ),

@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 import { staffStatus } from "@/components/dashboard/shared/staff-appointment-status";
 import { bookingStatus } from "@/lib/appointments/booking-status";
 import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { StaffAppointment } from "@/lib/data/staff-appointments-schema";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date();
 const inFifteen = new Date(NOW.getTime() + 15 * 60_000);
@@ -67,7 +67,7 @@ describe("a pay-first hold reads the same word on every surface", () => {
     [
       "the learner's list",
       () => {
-        const [vm] = mapConsulteeEvents(
+        const [vm] = mapLearnerEvents(
           {
             consultations: [
               {
@@ -80,10 +80,10 @@ describe("a pay-first hold reads the same word on every surface", () => {
                 },
               },
             ],
-          } as unknown as TConsulteeEventsResponse,
+          } as unknown as TLearnerEventsResponse,
           NOW,
         );
-        return appointmentStatusChip(vm, "consultee").label;
+        return appointmentStatusChip(vm, "learner").label;
       },
     ],
     [

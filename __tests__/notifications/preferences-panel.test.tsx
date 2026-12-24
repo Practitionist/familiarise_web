@@ -99,7 +99,7 @@ it("saves optimistically, locks only the pending switch, and rolls back on a 500
 
 it.each([
   [
-    "consultee",
+    "learner",
     { role: "LEARNER" },
     ["Bookings & sessions"],
     ["Hold planning reminders", "Billing & payouts"],

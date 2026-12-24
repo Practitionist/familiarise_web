@@ -10,7 +10,7 @@ import {
 } from "@/lib/auth-helpers";
 import { PARTY_USER_SELECT } from "@/lib/booking/list-selects";
 import { publicProfileUserSelect } from "@/lib/data/consultant-public";
-import { checkConsulteeActiveBookings } from "../../consultants/utils/consultee-bookings";
+import { checkLearnerActiveBookings } from "../../consultants/utils/learner-bookings";
 import { readJsonBody } from "@/lib/api/parse";
 import {
   isMembershipRestrictError,
@@ -32,13 +32,13 @@ export async function GET(
 
     // The owner and ADMIN read the whole profile; STAFF read the shared
     // public-field selection; anyone else is refused.
-    const isOwner = checkOwnership(session, id, "consultee");
+    const isOwner = checkOwnership(session, id, "learner");
     const fullRead = isOwner || session.user.role === "ADMIN";
     if (!fullRead && !isPrivileged(session.user.role)) {
       return forbiddenResponse("You can only access your own learner profile");
     }
 
-    const consultee = fullRead
+    const learner = fullRead
       ? await prisma.learnerProfile.findUnique({
           relationLoadStrategy: "join",
           where: { id: id },
@@ -62,14 +62,14 @@ export async function GET(
           },
         });
 
-    if (!consultee) {
+    if (!learner) {
       return NextResponse.json(
         { error: "Learner profile not found" },
         { status: 404 },
       );
     }
 
-    return NextResponse.json({ data: consultee }, { status: 200 });
+    return NextResponse.json({ data: learner }, { status: 200 });
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -104,7 +104,7 @@ export async function PATCH(
     const { id } = resolvedParams;
 
     // The owner only; operators read a learner's profile but never edit it.
-    if (!checkOwnership(session, id, "consultee")) {
+    if (!checkOwnership(session, id, "learner")) {
       return forbiddenResponse("You can only update your own learner profile");
     }
 
@@ -112,18 +112,18 @@ export async function PATCH(
     if (read.error) return read.error;
     const body = read.body;
 
-    const existingConsultee = await prisma.learnerProfile.findUnique({
+    const existingLearner = await prisma.learnerProfile.findUnique({
       where: { id: id },
     });
 
-    if (!existingConsultee) {
+    if (!existingLearner) {
       return NextResponse.json(
         { error: "Learner profile not found for updating" },
         { status: 404 },
       );
     }
 
-    const updatedConsultee = await prisma.learnerProfile.update({
+    const updatedLearner = await prisma.learnerProfile.update({
       where: { id: id },
       data: {
         aboutMe: body.aboutMe,
@@ -143,7 +143,7 @@ export async function PATCH(
       },
     });
 
-    return NextResponse.json(updatedConsultee, { status: 200 });
+    return NextResponse.json(updatedLearner, { status: 200 });
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -193,7 +193,7 @@ export async function DELETE(
       return forbiddenResponse("You can only delete your own learner profile");
     }
 
-    const active = await checkConsulteeActiveBookings(id, owner.userId);
+    const active = await checkLearnerActiveBookings(id, owner.userId);
     if (active.hasActive) {
       return NextResponse.json(
         {

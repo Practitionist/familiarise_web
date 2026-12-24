@@ -47,7 +47,7 @@ import {
   type OccurrenceLike,
 } from "./view-model";
 
-type Role = "consultee" | "consultant";
+type Role = "learner" | "consultant";
 
 function person(
   user: { name?: string | null; image?: string | null } | null | undefined,
@@ -61,7 +61,7 @@ function eventOf(appointment: TDetailAppointment): {
   status: string;
   consultant: PersonVM;
   expertProfileId: string | null;
-  consultee: PersonVM | null;
+  learner: PersonVM | null;
   pendingPaymentUrl: string | null;
   collaborators: AppointmentVM["collaborators"];
 } {
@@ -80,7 +80,7 @@ function eventOf(appointment: TDetailAppointment): {
         "Unknown Expert",
       ),
       expertProfileId: trial.mentorshipPlan?.expertProfile?.id ?? null,
-      consultee: person(trial.learnerProfile?.user, "Unknown User"),
+      learner: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
     };
@@ -94,7 +94,7 @@ function eventOf(appointment: TDetailAppointment): {
         "Unknown Expert",
       ),
       expertProfileId: consultation.consultationPlan?.expertProfile?.id ?? null,
-      consultee: person(consultation.requestedBy?.user, "Unknown User"),
+      learner: person(consultation.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: consultation.pendingPaymentUrl ?? null,
       collaborators: [],
     };
@@ -108,7 +108,7 @@ function eventOf(appointment: TDetailAppointment): {
         "Unknown Expert",
       ),
       expertProfileId: subscription.mentorshipPlan?.expertProfile?.id ?? null,
-      consultee: person(subscription.requestedBy?.user, "Unknown User"),
+      learner: person(subscription.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
       collaborators: [],
     };
@@ -119,7 +119,7 @@ function eventOf(appointment: TDetailAppointment): {
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
     consultant: person(plan?.expertProfile?.user, "Unknown Expert"),
     expertProfileId: plan?.expertProfile?.id ?? plan?.expertProfileId ?? null,
-    consultee: null,
+    learner: null,
     pendingPaymentUrl: null,
     collaborators: (plan?.collaborators ?? []).map((c) => ({
       name: c.expertProfile?.user?.name ?? "Collaborator",
@@ -185,9 +185,9 @@ export function mapAppointmentDetail(
     );
 
   const counterpart =
-    role === "consultee"
+    role === "learner"
       ? facts.consultant
-      : (facts.consultee ??
+      : (facts.learner ??
         (isCollaboratorViewer
           ? facts.consultant
           : {
@@ -220,7 +220,7 @@ export function mapAppointmentDetail(
   // manager, presenter, staff) is matched by user id, and with no id there is none.
   const group = !!appointment.webinar || !!appointment.class;
   const ownSeat =
-    role === "consultee" && group
+    role === "learner" && group
       ? appointment.participants.find(
           (p) =>
             p.role === "LEARNER" &&
@@ -241,7 +241,7 @@ export function mapAppointmentDetail(
         appointment,
       })
     : listStatusFacts(appointment, occurrences, {
-        side: role === "consultee" ? "REQUESTER" : "CONSULTANT",
+        side: role === "learner" ? "REQUESTER" : "CONSULTANT",
       });
   const bucketInput = bucketFactsOf(
     {
@@ -308,7 +308,7 @@ export function mapAppointmentDetail(
       null,
     // A seat's held order is the learner's own; a host never pays one.
     pendingPaymentId:
-      !appointment.trial && (role === "consultee" || !group)
+      !appointment.trial && (role === "learner" || !group)
         ? payablePaymentId(appointment.payments)
         : null,
     collaborators: facts.collaborators,

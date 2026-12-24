@@ -91,7 +91,7 @@ const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
     programs: ["sponsorship", "sponsor", "seats"],
     library: ["purchases", "recordings", "documents", "downloads"],
   },
-  consultee: {
+  learner: {
     payments: ["invoice", "receipts", "charges", "credits"],
   },
 };

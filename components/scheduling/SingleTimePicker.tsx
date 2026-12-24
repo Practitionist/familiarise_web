@@ -79,7 +79,7 @@ export interface SingleTimePickerProps {
   /** Times the moving event's other sessions keep. */
   staying?: readonly { startMs: number; endMs: number }[];
   /** The viewer as a learner, so their own busy times read taken. */
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** The event being placed or moved: a move frees its own sessions. */
   event?: AvailabilityEvent;
   /**
@@ -225,7 +225,7 @@ export function SingleTimePicker({
   fullDays,
   ownHoursOnly,
   staying,
-  consulteeUserId,
+  learnerUserId,
   event,
   heldStarts,
   notifyPlan,
@@ -331,7 +331,7 @@ export function SingleTimePicker({
     consultantId,
     monthStart: month,
     timezone: mounted ? zone : null,
-    consulteeUserId,
+    learnerUserId,
     event,
     lead,
     bypassRef,
@@ -469,7 +469,7 @@ export function SingleTimePicker({
     consultantId,
     monthStart: nextMonthStart,
     timezone: mounted && needNextMonth && canGoForward ? zone : null,
-    consulteeUserId,
+    learnerUserId,
     event,
     lead,
   });

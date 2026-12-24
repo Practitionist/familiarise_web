@@ -5,9 +5,9 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 
@@ -55,8 +55,8 @@ export async function seedConsultationPlan(host: SeededHost, title: string) {
 }
 
 /** A learner who can check out (billing state recorded). */
-export async function seedBuyer(): Promise<SeededConsultee> {
-  const buyer = await seedConsultee();
+export async function seedBuyer(): Promise<SeededLearner> {
+  const buyer = await seedLearner();
   await prisma.learnerProfile.update({
     where: { id: buyer.learnerProfileId },
     data: { billingStateCode: "29" },
@@ -80,7 +80,7 @@ export async function seedPaidTrialHold(
       expertProfileId: host.expertProfileId,
       mentorshipPlanId: subscriptionPlanId,
       organizationId: null,
-      consulteeUserId: buyer.userId,
+      learnerUserId: buyer.userId,
       consultantUserId: host.userId,
       paid: true,
       agreedPricePaise: 20_000,
@@ -160,7 +160,7 @@ export async function seedScheduledFreeTrial(planTitle: string) {
       expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
-      consulteeUserId: buyer.userId,
+      learnerUserId: buyer.userId,
       consultantUserId: host.userId,
       paid: false,
       agreedPricePaise: 0,
@@ -172,15 +172,12 @@ export async function seedScheduledFreeTrial(planTitle: string) {
 }
 
 /** A consultation request awaiting its times (no appointment yet). */
-export async function seedRequest(
-  host: SeededHost,
-  consultee: SeededConsultee,
-) {
+export async function seedRequest(host: SeededHost, learner: SeededLearner) {
   const plan = await seedConsultationPlan(host, "Database tier request");
   const consultation = await prisma.consultation.create({
     data: {
       consultationPlanId: plan.id,
-      requestedById: consultee.learnerProfileId,
+      requestedById: learner.learnerProfileId,
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
     },

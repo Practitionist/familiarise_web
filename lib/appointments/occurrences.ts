@@ -40,7 +40,7 @@ export const SCHEDULING_INTERVAL_MS = 30 * 60 * 1000;
 export const DEFAULT_MEETING_DURATION_MS = 60 * 60 * 1000;
 
 /** Pre-start join window for consultees/attendees (15 minutes, symmetric with hosts and backstage). */
-export const CONSULTEE_JOIN_WINDOW_MS = 15 * 60 * 1000;
+export const LEARNER_JOIN_WINDOW_MS = 15 * 60 * 1000;
 /** Pre-start join window for consultants/hosts (15 minutes). */
 export const CONSULTANT_JOIN_WINDOW_MS = 15 * 60 * 1000;
 /** Post-end rejoin and overrun grace window (30 minutes). */
@@ -402,7 +402,7 @@ export function getOccurrenceJoinState(
   if (isDeadOccurrence(occurrence)) return "disabled";
   if (isDeliberateEnd(occurrence.meeting)) return "ended";
 
-  const joinWindowMs = opts?.joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
+  const joinWindowMs = opts?.joinWindowMs ?? LEARNER_JOIN_WINDOW_MS;
   const rejoinGraceMs =
     opts?.rejoinGraceMs ??
     (occurrence.endsAt !== null && occurrence.endsAt !== undefined
@@ -640,7 +640,7 @@ type ChipVM = Pick<AppointmentVM, "status" | "kind"> &
   >;
 
 /** A list row's status, from the one status function and the facts the row carries. */
-function rowBookingStatus(vm: ChipVM, role: "consultee" | "consultant") {
+function rowBookingStatus(vm: ChipVM, role: "learner" | "consultant") {
   const live = vm.occurrences ? liveOccurrences(vm.occurrences) : null;
   return bookingStatus(
     {
@@ -670,7 +670,7 @@ function rowBookingStatus(vm: ChipVM, role: "consultee" | "consultant") {
 /** The status chip on every appointments surface, from the one status function. */
 export function appointmentStatusChip(
   vm: ChipVM,
-  role: "consultee" | "consultant",
+  role: "learner" | "consultant",
 ): StatusBadgeStyle {
   return bookingStatusBadge(rowBookingStatus(vm, role));
 }
@@ -678,7 +678,7 @@ export function appointmentStatusChip(
 /** The chip's reason line ("Payment was not completed in time."), empty when the word says it all. */
 export function appointmentStatusLine(
   vm: ChipVM,
-  role: "consultee" | "consultant",
+  role: "learner" | "consultant",
 ): string {
   return rowBookingStatus(vm, role).line;
 }

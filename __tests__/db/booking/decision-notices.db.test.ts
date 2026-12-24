@@ -10,11 +10,11 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import { sessionUser } from "./harness-edges";
@@ -130,7 +130,7 @@ async function request(
   payment?: { status: "SUCCEEDED" },
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
     kind,
@@ -386,7 +386,7 @@ describe("a declined request with no session yet", () => {
 describe("a free request the expert approves", () => {
   async function freeRequest(): Promise<{
     host: SeededHost;
-    buyer: SeededConsultee;
+    buyer: SeededLearner;
     appointmentId: string;
     consultationId: string;
   }> {

@@ -17,7 +17,7 @@ import {
   buildOccurrence,
   CONSULTANT_JOIN_WINDOW_MS,
   DEFAULT_MEETING_DURATION_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
   getOccurrenceJoinState,
@@ -103,17 +103,17 @@ describe("two parties in one booking resolve the same room", () => {
       joinWindowMs: CONSULTANT_JOIN_WINDOW_MS,
       now: at("10:05"),
     });
-    const consultee = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+    const learner = getJoinableOccurrence(slots, {
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       now: at("10:25"),
     });
     const lateJoiner = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       now: at("10:35"),
     });
 
     expect(consultant?.id).toBe("A");
-    expect(consultee?.id).toBe("A");
+    expect(learner?.id).toBe("A");
     expect(lateJoiner?.id).toBe("A");
   });
 
@@ -124,7 +124,7 @@ describe("two parties in one booking resolve the same room", () => {
     for (const now of times) {
       expect(
         getJoinableOccurrence(slots, {
-          joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+          joinWindowMs: LEARNER_JOIN_WINDOW_MS,
           now: at(now),
         })?.id,
       ).toBe("A");
@@ -135,7 +135,7 @@ describe("two parties in one booking resolve the same room", () => {
 describe("the join window spans the whole occurrence", () => {
   const joinable = (now: string) =>
     getJoinableOccurrence(oneHour(), {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       now: at(now),
     }) !== null;
 
@@ -160,19 +160,19 @@ describe("the join window spans the whole occurrence", () => {
   it("closes at 11:00 (10:30 + 30m grace) for a 30-minute booking, or 10:31 with rejoinGraceMs: 0", () => {
     const slots = [row("A", "10:00", "10:30")];
     const at1029 = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       now: at("10:29"),
     });
     const at1059 = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       now: at("10:59"),
     });
     const at1100 = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       now: at("11:00"),
     });
     const at1031NoGrace = getJoinableOccurrence(slots, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       rejoinGraceMs: 0,
       now: at("10:31"),
     });
@@ -191,13 +191,13 @@ describe("the join window spans the whole occurrence", () => {
 
     expect(
       getOccurrenceJoinState(slot, {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         now: at("10:45"),
       }),
     ).toBe("joinable");
     expect(
       getOccurrenceJoinState(slot, {
-        joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+        joinWindowMs: LEARNER_JOIN_WINDOW_MS,
         // DEFAULT_MEETING_DURATION_MS is one hour, so the fallback end is 11:00.
         now: at("11:01"),
       }),
@@ -222,7 +222,7 @@ describe("ending the call ends the occurrence", () => {
     for (const now of ["10:25", "10:45", "10:59"]) {
       expect(
         getJoinableOccurrence(slots, {
-          joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+          joinWindowMs: LEARNER_JOIN_WINDOW_MS,
           now: at(now),
         }),
       ).toBeNull();

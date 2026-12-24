@@ -11,7 +11,7 @@ import {
 export interface UnplacedWeeksEmailProps {
   consultantName: string;
   weeks: {
-    consulteeName: string;
+    learnerName: string;
     planTitle: string;
     number: number;
     count: number;
@@ -30,7 +30,7 @@ export default function UnplacedWeeksEmail({
 }: UnplacedWeeksEmailProps) {
   const title =
     weeks.length === 1
-      ? `${weeks[0].consulteeName}'s week ${weeks[0].number} needs session times`
+      ? `${weeks[0].learnerName}'s week ${weeks[0].number} needs session times`
       : `${weeks.length} plans need session times this week`;
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
@@ -42,7 +42,7 @@ export default function UnplacedWeeksEmail({
       {weeks.map((week) => (
         <Section key={week.url} style={buttonContainer}>
           <Text style={paragraph}>
-            <strong>{week.consulteeName}</strong> · {week.planTitle} · week{" "}
+            <strong>{week.learnerName}</strong> · {week.planTitle} · week{" "}
             {week.number} of {week.count} ({week.range}) ·{" "}
             {week.sessions === 1 ? "1 session" : `${week.sessions} sessions`} to
             schedule

@@ -46,7 +46,7 @@ import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId
 const APPOINTMENT_ID = "apt-1";
 const FUTURE = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
-function consulteeSession() {
+function learnerSession() {
   return {
     user: {
       id: "consultee-user",
@@ -176,7 +176,7 @@ describe("reschedule route — preference without times", () => {
     vi.clearAllMocks();
     createdData = null;
     mockTx = makeMockTx();
-    (getSession as Mock).mockResolvedValue(consulteeSession());
+    (getSession as Mock).mockResolvedValue(learnerSession());
     (prisma.$transaction as Mock).mockImplementation(
       async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );

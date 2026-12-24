@@ -86,7 +86,7 @@ function Harness({
   liveSeats = 1,
 }: Readonly<{
   sessions?: ClassSessionRow[];
-  role?: "consultant" | "consultee";
+  role?: "consultant" | "learner";
   liveSeats?: number;
 }>) {
   const moves = useClassSessionMoves({
@@ -269,7 +269,7 @@ describe("when the moved sessions can't be read", () => {
         share: { amountPaise: 100_000, credit: false, taken: null },
       },
     ];
-    show({ role: "consultee" });
+    show({ role: "learner" });
     const retry = await tryAgain();
 
     mockReadFails = false;
@@ -284,7 +284,7 @@ describe("the learner", () => {
     mockMoved = [
       { occurrenceId: "s2", movedFrom: "2099-03-09T06:00:00.000Z", share },
     ];
-    show({ role: "consultee" });
+    show({ role: "learner" });
   };
 
   it("sees the old time and takes the server's figure back after confirming", async () => {

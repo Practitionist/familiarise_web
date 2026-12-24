@@ -226,10 +226,10 @@ export async function PATCH(request: NextRequest) {
       existingConsultation.consultationPlan,
       session.user.expertProfileId,
     );
-    const isConsultee =
+    const isLearner =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isConsultant || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(

@@ -270,7 +270,7 @@ async function cancelOneParked(
   const consultantInitiated =
     row.appointment?.rescheduleRequests[0]?.initiatorRole ===
     RescheduleInitiatorRole.EXPERT;
-  const consulteeUserId = row.requestedBy?.user?.id ?? null;
+  const learnerUserId = row.requestedBy?.user?.id ?? null;
   const consultantUserId =
     row.consultationPlan?.expertProfile?.user?.id ?? null;
   return withAppointmentLock(appointmentId, () =>
@@ -318,7 +318,7 @@ async function cancelOneParked(
             {
               appointmentId,
               organizationId: row.appointment?.organizationId ?? null,
-              consulteeName: row.requestedBy?.user?.name ?? "Consultee",
+              learnerName: row.requestedBy?.user?.name ?? "Learner",
               consultantName:
                 row.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
               planTitle: row.consultationPlan?.title ?? "Consultation",
@@ -327,12 +327,12 @@ async function cancelOneParked(
               reason: PARKED_CONSULTATION_REASON,
             },
             {
-              recipients: [consulteeUserId, consultantUserId].flatMap((id) =>
+              recipients: [learnerUserId, consultantUserId].flatMap((id) =>
                 id ? [id] : [],
               ),
-              attendeeUserIds: consulteeUserId ? [consulteeUserId] : [],
+              attendeeUserIds: learnerUserId ? [learnerUserId] : [],
               refundText: PARKED_REFUND_TEXT,
-              refundUserIds: consulteeUserId ? [consulteeUserId] : [],
+              refundUserIds: learnerUserId ? [learnerUserId] : [],
             },
           );
           return { markers, notice };
@@ -358,9 +358,9 @@ async function oweParkedAccessRevocation(
   row: ParkedRow,
   appointmentId: string,
 ): Promise<void> {
-  const consulteeUserId = row.requestedBy?.user?.id;
-  if (!consulteeUserId) return;
-  await persistSeatRevocation(appointmentId, [consulteeUserId]);
+  const learnerUserId = row.requestedBy?.user?.id;
+  if (!learnerUserId) return;
+  await persistSeatRevocation(appointmentId, [learnerUserId]);
 }
 
 /** Cancels one aged park and returns its markers; a row another writer holds returns none. */

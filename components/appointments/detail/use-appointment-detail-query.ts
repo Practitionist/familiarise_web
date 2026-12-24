@@ -14,7 +14,7 @@ import {
 /** Whether the booking as read is waiting on its payment, the state that puts a pay prompt on screen. */
 export function awaitsPayment(
   detail: TScopedAppointmentDetail | undefined,
-  role: "consultee" | "consultant",
+  role: "learner" | "consultant",
   viewerId: string | null,
 ): boolean {
   if (!detail) return false;
@@ -45,7 +45,7 @@ export function detailAccessLost(error: unknown): boolean {
  */
 export function useAppointmentDetailQuery(
   appointmentId: string,
-  role: "consultee" | "consultant",
+  role: "learner" | "consultant",
   viewerId: string | null,
 ) {
   return useQuery({

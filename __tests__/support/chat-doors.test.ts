@@ -225,7 +225,7 @@ const USERS: Record<string, User> = {
   staff: { id: "u-staff", role: "STAFF", twoFactorEnabled: true },
   admin: { id: "u-admin", role: "ADMIN", twoFactorEnabled: true },
   staffNo2fa: { id: "u-staff2", role: "STAFF", twoFactorEnabled: false },
-  consultee: { id: "u-learner", role: "LEARNER" },
+  learner: { id: "u-learner", role: "LEARNER" },
   consultant: { id: "u-host", role: "CONSULTANT" },
 };
 
@@ -281,7 +281,7 @@ describe("authz", () => {
   it.each([
     ["staff", 201],
     ["admin", 201],
-    ["consultee", 403],
+    ["learner", 403],
     ["consultant", 403],
     ["staffNo2fa", 428],
   ])("OPEN_READ as %s → %s", async (persona, status) => {
@@ -552,7 +552,7 @@ describe("ending grants", () => {
 
 describe("GET status", () => {
   it("is staff-only", async () => {
-    mockAuth.user = USERS.consultee;
+    mockAuth.user = USERS.learner;
     const res = await chatRoute.GET(
       new NextRequest("https://app.test/api/support/cases/case-1/chat"),
       { params: Promise.resolve({ caseId: "case-1" }) },

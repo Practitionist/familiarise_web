@@ -11,7 +11,7 @@ import {
   futureAt,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -79,7 +79,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       { status: "APPROVED", isTentative: false },
     );
@@ -95,7 +95,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -110,7 +110,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     await seedOneToOne(
       "subscription",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       { status: "APPROVED", isTentative: false },
     );
@@ -124,7 +124,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     const confirmed = await seedOneToOne(
       "subscription",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       { status: "APPROVED", isTentative: false },
     );
@@ -132,7 +132,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     const held = await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       hourFrom(startsAt),
       {
         status: "APPROVED_PENDING_PAYMENT",

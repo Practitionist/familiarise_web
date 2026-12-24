@@ -59,11 +59,11 @@ describe("the one status on every surface", () => {
       source: "DIRECT_CHECKOUT",
       now: NOW,
     };
-    expect(deriveBucket({ ...hold, holdOpen: true }, "consultee")).toEqual({
+    expect(deriveBucket({ ...hold, holdOpen: true }, "learner")).toEqual({
       bucket: "needsAction",
       needsActionReason: "PAY_NOW",
     });
-    expect(deriveBucket({ ...hold, holdOpen: false }, "consultee").bucket).toBe(
+    expect(deriveBucket({ ...hold, holdOpen: false }, "learner").bucket).toBe(
       "cancelled",
     );
   });
@@ -81,7 +81,7 @@ describe("the one status on every surface", () => {
             at: NOW,
           },
         },
-        "consultee",
+        "learner",
       ).label,
     ).toBe("Refunded");
   });
@@ -352,9 +352,9 @@ describe("a session parked for ops holds its booking's status", () => {
       occurrences,
       parkedSessions: 1,
     };
-    expect(appointmentStatusChip(row, "consultee").label).toBe("Confirmed");
+    expect(appointmentStatusChip(row, "learner").label).toBe("Confirmed");
     expect(
-      appointmentStatusChip({ ...row, planEnded: true }, "consultee").label,
+      appointmentStatusChip({ ...row, planEnded: true }, "learner").label,
     ).toBe(WAITING);
   });
 
@@ -424,7 +424,7 @@ describe("a session parked for ops holds its booking's status", () => {
     expect(
       appointmentStatusChip(
         { kind: "CONSULTATION", status: "APPROVED", occurrences },
-        "consultee",
+        "learner",
       ).label,
     ).toBe("Confirmed");
     // A confirmed host-absent verdict is a recorded outcome.

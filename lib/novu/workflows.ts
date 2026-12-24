@@ -185,7 +185,7 @@ export type AppointmentPayload = NotificationScope & {
   appointmentType: string;
   appointmentTypeCode?: string;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   dateTime?: string;
   dateTimeIso?: string;
@@ -269,7 +269,7 @@ export type ChatUnreadDigestPayload = NotificationScope & {
 export type AppointmentCancelledPayload = AppointmentPayload & {
   reason: string;
   cancelledBy: string;
-  cancelledByRole?: "consultant" | "consultee" | "system";
+  cancelledByRole?: "consultant" | "learner" | "system";
   /** A host removed this one seat; the event itself goes ahead. */
   seatRemoved?: boolean;
   /** A conduct removal's reason and support case, shown after the removal line. */
@@ -282,7 +282,7 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
 
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
-  cancelledBy: "consultant" | "consultee" | "system";
+  cancelledBy: "consultant" | "learner" | "system";
   seatRemoved?: boolean;
   removalNote?: string;
   declined?: boolean;
@@ -517,7 +517,7 @@ export type ProductReviewReminderPayload = NotificationScope & {
 
 export type TrialPayload = {
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   dateTime?: string;
   dateTimeIso?: string;
@@ -534,7 +534,7 @@ export type SubscriptionPayload = Partial<NotificationScope> & {
   subscriptionId?: string;
   planTitle: string;
   consultantName: string;
-  consulteeName?: string;
+  learnerName?: string;
   dashboardUrl: string;
   remainingSessions?: number;
   nextBatch?: number;
@@ -543,7 +543,7 @@ export type SubscriptionPayload = Partial<NotificationScope> & {
 export type BookingRequestPayload = NotificationScope & {
   /** The consultation or mentorship a personal request bell opens in the expert's inbox. */
   requestId?: string;
-  consulteeName: string;
+  learnerName: string;
   planTitle: string;
   appointmentType: string;
   appointmentTypeCode?: string;
@@ -669,7 +669,7 @@ export type DisputePayload = {
   reason?: string;
   status?: string;
   consultantName?: string;
-  consulteeName?: string;
+  learnerName?: string;
   dashboardUrl: string;
 };
 
@@ -682,7 +682,7 @@ export type RecordingPayload = NotificationScope & {
   appointmentType: string;
   appointmentTypeCode?: string;
   consultantName: string;
-  consulteeName?: string;
+  learnerName?: string;
   dashboardUrl: string;
 };
 
@@ -722,7 +722,7 @@ export type DocumentUploadedPayload = NotificationScope & {
   isThreaded: boolean;
   versionNo: number;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   dashboardUrl: string;
 };
 

@@ -13,7 +13,7 @@
  * before the redirect fired. Reading view-source was the whole exploit.
  *
  * Two of the pages made the assumption explicit, in comments asserting that
- * "the dashboard layout already verifies the session user owns `consulteeId`".
+ * "the dashboard layout already verifies the session user owns `learnerId`".
  * Their own ownership checks bound the appointment to the URL's profile — never
  * that profile to the session.
  *
@@ -27,17 +27,17 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
-const CE = "app/dashboard/consultee/[consulteeId]/(features)";
+const CE = "app/dashboard/consultee/[learnerId]/(features)";
 const CA = "app/dashboard/consultant/[consultantId]/(features)";
 
 /** Every server page that fetches with the profile id from its own URL. */
-const GUARDED_PAGES: Array<[string, "consultee" | "consultant", string]> = [
-  [`${CE}/home/page.tsx`, "consultee", "consulteeId"],
-  [`${CE}/appointments/page.tsx`, "consultee", "consulteeId"],
-  [`${CE}/appointments/[appointmentId]/page.tsx`, "consultee", "consulteeId"],
-  [`${CE}/payments/page.tsx`, "consultee", "consulteeId"],
+const GUARDED_PAGES: Array<[string, "learner" | "consultant", string]> = [
+  [`${CE}/home/page.tsx`, "learner", "learnerId"],
+  [`${CE}/appointments/page.tsx`, "learner", "learnerId"],
+  [`${CE}/appointments/[appointmentId]/page.tsx`, "learner", "learnerId"],
+  [`${CE}/payments/page.tsx`, "learner", "learnerId"],
   // #1527 Q5 — the payment detail page reads one charge by URL id.
-  [`${CE}/payments/[paymentId]/page.tsx`, "consultee", "consulteeId"],
+  [`${CE}/payments/[paymentId]/page.tsx`, "learner", "learnerId"],
   [`${CA}/home/page.tsx`, "consultant", "consultantId"],
   [`${CA}/appointments/page.tsx`, "consultant", "consultantId"],
   // Analytics stopped being its own route when it folded onto Earnings as a
@@ -75,7 +75,7 @@ describe("server pages verify profile ownership before reading", () => {
     const readsAt = [
       "prefetchQuery",
       "readAppointmentDetail(",
-      "readConsulteePaymentDetail(",
+      "readLearnerPaymentDetail(",
     ]
       .map((call) => src.indexOf(call))
       .filter((at) => at > -1);

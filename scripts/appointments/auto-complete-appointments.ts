@@ -701,7 +701,7 @@ async function completeConsultations(
       const lastSlot = consultation.appointment?.occurrences[0];
       const consultantUserId =
         consultation.consultationPlan?.expertProfile?.userId;
-      const consulteeUserId = consultation.requestedBy?.userId;
+      const learnerUserId = consultation.requestedBy?.userId;
       console.log(`\nCompleting consultation ${consultation.id}`);
       console.log(`   Title: ${consultation.consultationPlan.title}`);
       console.log(`   Previous status: ${consultation.status}`);
@@ -726,7 +726,7 @@ async function completeConsultations(
         continue;
       }
 
-      const userIds = [consultantUserId, consulteeUserId].filter(
+      const userIds = [consultantUserId, learnerUserId].filter(
         (id): id is string => !!id,
       );
       const dashboardUrl = consultation.appointment
@@ -737,7 +737,7 @@ async function completeConsultations(
           ? {
               appointmentId: consultation.appointment?.id ?? consultation.id,
               userIds,
-              attendeeUserIds: [consulteeUserId],
+              attendeeUserIds: [learnerUserId],
               planTitle: consultation.consultationPlan.title,
               appointmentType: "Consultation",
               dashboardUrl,
@@ -777,7 +777,7 @@ async function completeConsultations(
             consultantName:
               consultation.consultationPlan?.expertProfile?.user?.name ??
               "Consultant",
-            consulteeName: consultation.requestedBy?.user?.name ?? "Consultee",
+            learnerName: consultation.requestedBy?.user?.name ?? "Learner",
             planTitle: consultation.consultationPlan.title,
             dashboardUrl,
           },
@@ -910,8 +910,8 @@ async function completeSubscriptions(
       const appointmentId = subscription.appointment?.id;
       const consultantUserId =
         subscription.mentorshipPlan?.expertProfile?.userId;
-      const consulteeUserId = subscription.requestedBy?.userId;
-      const userIds = [consultantUserId, consulteeUserId].filter(
+      const learnerUserId = subscription.requestedBy?.userId;
+      const userIds = [consultantUserId, learnerUserId].filter(
         (id): id is string => !!id,
       );
       const dashboardUrl = subscription.appointment
@@ -922,7 +922,7 @@ async function completeSubscriptions(
           ? {
               appointmentId: subscription.appointment?.id ?? subscription.id,
               userIds,
-              attendeeUserIds: [consulteeUserId],
+              attendeeUserIds: [learnerUserId],
               planTitle: subscription.mentorshipPlan.title,
               appointmentType: "Mentorship",
               dashboardUrl,
@@ -969,7 +969,7 @@ async function completeSubscriptions(
             consultantName:
               subscription.mentorshipPlan?.expertProfile?.user?.name ??
               "Consultant",
-            consulteeName: subscription.requestedBy?.user?.name ?? "Consultee",
+            learnerName: subscription.requestedBy?.user?.name ?? "Learner",
             planTitle: subscription.mentorshipPlan.title,
             dashboardUrl,
           },
@@ -1075,16 +1075,16 @@ async function completeTrials(
       );
 
       const consultantUserId = trial.mentorshipPlan?.expertProfile?.userId;
-      const consulteeUserId = trial.learnerProfile?.user?.id;
+      const learnerUserId = trial.learnerProfile?.user?.id;
       const parties: TrialCompletedParties | null =
-        consultantUserId || consulteeUserId
+        consultantUserId || learnerUserId
           ? {
               trialId: trial.id,
               consultantUserId,
-              consulteeUserId,
+              learnerUserId,
               consultantName:
                 trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant",
-              consulteeName: trial.learnerProfile?.user?.name ?? "Consultee",
+              learnerName: trial.learnerProfile?.user?.name ?? "Learner",
               planTitle: trial.mentorshipPlan.title,
               mentorshipPlanId: trial.mentorshipPlanId,
               startsAt: lastSlot?.startsAt ?? null,

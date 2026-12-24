@@ -148,7 +148,7 @@ export interface InboxRowInput {
   /** A mentorship's one counter; drives "Schedule the next N · a of b booked". */
   entitlement: SubscriptionEntitlement | null;
   /** The learner's user id lets the trial picker grey out their busy times. */
-  trial: { durationMinutes: number; consulteeUserId: string } | null;
+  trial: { durationMinutes: number; learnerUserId: string } | null;
   /**
    * The buyer is paying for a direct checkout right now: shown so the held
    * slot makes sense, never answerable and never counted.
@@ -262,7 +262,7 @@ const inboxRowShape = z.object({
     })
     .nullable(),
   trial: z
-    .object({ durationMinutes: z.number(), consulteeUserId: z.string() })
+    .object({ durationMinutes: z.number(), learnerUserId: z.string() })
     .nullable(),
   checkoutHold: z.object({ expiresAt: stampSchema }).nullable(),
   requestedStartPassed: z.boolean(),

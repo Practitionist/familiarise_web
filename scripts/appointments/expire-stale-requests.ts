@@ -52,7 +52,7 @@ import {
   hasAgedParkedConsultation,
 } from "@/lib/booking/parked-consultation-sweep";
 import {
-  notifyConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
   PAY_LINK_LAPSED_REASON,
   UNANSWERED_REQUEST_REASON,
   UNSCHEDULED_SUBSCRIPTION_REASON,
@@ -761,11 +761,11 @@ async function expirePendingConsultations(
         slotsReleased += stagedForOne.released;
         // after the commit: the learner learns nobody answered.
         if (stale.appointment && stale.requestedBy?.user) {
-          await notifyConsulteeRequestExpired({
+          await notifyLearnerRequestExpired({
             appointmentId: stale.appointment.id,
             organizationId: stale.appointment.organizationId,
-            consulteeUserId: stale.requestedBy.user.id,
-            consulteeName: stale.requestedBy.user.name ?? "Consultee",
+            learnerUserId: stale.requestedBy.user.id,
+            learnerName: stale.requestedBy.user.name ?? "Learner",
             consultantName:
               stale.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
             planTitle: stale.consultationPlan?.title ?? "Consultation",
@@ -1059,17 +1059,17 @@ async function releaseStaleRescheduledSlots(
           const sub = wrapper?.mentorship;
           if (!sub) return { moved, bells: [], emails: [] };
           const expert = sub.mentorshipPlan.expertProfile.user;
-          const consultee = sub.requestedBy.user;
+          const learner = sub.requestedBy.user;
           const reason =
             "it was not rebooked within 30 days, so it went back to the plan to be booked again";
           const dashboardUrl = appointmentItemHref(appointmentId);
           const firstStart = rows[0].startsAt;
           const zones = await resolveRecipientTimezones(
-            [expert.id, consultee.id],
+            [expert.id, learner.id],
             tx,
           );
           const bells = [];
-          for (const userId of [expert.id, consultee.id]) {
+          for (const userId of [expert.id, learner.id]) {
             bells.push(
               await stageBell(tx, {
                 workflowId: NOVU_WORKFLOWS.APPOINTMENT_CANCELLED,
@@ -1079,7 +1079,7 @@ async function releaseStaleRescheduledSlots(
                   appointmentType: "mentorship session",
                   planTitle: sub.mentorshipPlan.title,
                   consultantName: expert.name ?? "Consultant",
-                  consulteeName: consultee.name ?? "Client",
+                  learnerName: learner.name ?? "Client",
                   cancelledBy: "Familiarise",
                   reason,
                   dateTime: formatNotificationDateTime(
@@ -1094,8 +1094,8 @@ async function releaseStaleRescheduledSlots(
           }
           const emails = await stageAppointmentCancelledEmail(tx, {
             appointmentId,
-            userIds: [expert.id, consultee.id],
-            attendeeUserIds: [consultee.id],
+            userIds: [expert.id, learner.id],
+            attendeeUserIds: [learner.id],
             startsAt: firstStart,
             cancelledBy: "Familiarise",
             reason,
@@ -1183,13 +1183,13 @@ function expiryNoticeFor(
   plan: ExpiryNoticePlan,
   reason: string,
 ): RequestExpiredNotice | null {
-  const consultee = row.requestedBy?.user;
-  if (!row.appointment || !consultee) return null;
+  const learner = row.requestedBy?.user;
+  if (!row.appointment || !learner) return null;
   return {
     appointmentId: row.appointment.id,
     organizationId: row.appointment.organizationId,
-    consulteeUserId: consultee.id,
-    consulteeName: consultee.name ?? "Consultee",
+    learnerUserId: learner.id,
+    learnerName: learner.name ?? "Learner",
     consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ?? (kind === "consultation" ? "Consultation" : "Mentorship"),
@@ -1307,7 +1307,7 @@ async function expireApprovedUnallocatedSubscriptions(
           subscription.mentorshipPlan,
           UNSCHEDULED_SUBSCRIPTION_REASON,
         );
-        if (notice) await notifyConsulteeRequestExpired(notice);
+        if (notice) await notifyLearnerRequestExpired(notice);
         // Driven in this run whether or not the notice was delivered: the notifier
         // never throws. The committed marker is the refund retry sweep's either way.
         markers.push(...stagedForOne);
@@ -1376,18 +1376,18 @@ async function stageUnallocatedRefundBell(
     appointment: { organizationId: string | null } | null;
   },
 ) {
-  const consulteeId = row.requestedBy?.user.id;
-  if (!consulteeId) return { bell: null, emailArgs: null };
+  const learnerId = row.requestedBy?.user.id;
+  if (!learnerId) return { bell: null, emailArgs: null };
   const dashboardUrl = notificationHref(
     row.appointment?.organizationId,
     "appointments",
   );
   const bell = await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_UNALLOCATED_REFUNDED,
-    recipients: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
+    recipients: [learnerId, row.mentorshipPlan.expertProfile.user.id],
     payload: {
       planTitle: row.mentorshipPlan.title,
-      consulteeName: row.requestedBy?.user.name ?? "The buyer",
+      learnerName: row.requestedBy?.user.name ?? "The buyer",
       dashboardUrl,
     },
     dedupeKey: `sub-unalloc:${row.id}`,
@@ -1396,13 +1396,13 @@ async function stageUnallocatedRefundBell(
     bell,
     emailArgs: {
       appointmentId: row.id,
-      userIds: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
-      attendeeUserIds: [consulteeId],
+      userIds: [learnerId, row.mentorshipPlan.expertProfile.user.id],
+      attendeeUserIds: [learnerId],
       cancelledBy: "Familiarise",
       reason:
         "Mentorship was not scheduled within 48 hours of payment and is being refunded in full.",
       refundText: "A full refund is being processed.",
-      refundUserIds: [consulteeId],
+      refundUserIds: [learnerId],
       dashboardUrl,
     },
   };
@@ -2001,7 +2001,7 @@ async function nudgeUnscheduledSubscriptions(
       const appointment = sub.appointment;
       if (!appointment) continue;
       try {
-        const consulteeName = sub.requestedBy.user.name ?? "A learner";
+        const learnerName = sub.requestedBy.user.name ?? "A learner";
         const planTitle = sub.mentorshipPlan.title;
         const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
@@ -2011,7 +2011,7 @@ async function nudgeUnscheduledSubscriptions(
               consultantUserId,
               {
                 ...notificationScope(appointment.organizationId),
-                consulteeName,
+                learnerName,
                 planTitle,
                 appointmentType: "MENTORSHIP",
                 dashboardUrl: timingsUrl,
@@ -2029,7 +2029,7 @@ async function nudgeUnscheduledSubscriptions(
           const mailed = await stageUnscheduledSubscriptionNudgeEmail({
             subscriptionId: sub.id,
             consultantUserId,
-            consulteeName,
+            learnerName,
             planTitle,
             nudgeHours: stage,
             refundAt,
@@ -2182,7 +2182,7 @@ async function alertExpiringRequests(
       const emailDone = emailStaged.has(requestExpiringEntityRef(x.c.id));
       if (bellDone && emailDone) continue;
       try {
-        const consulteeName = x.c.requestedBy.user.name ?? "A learner";
+        const learnerName = x.c.requestedBy.user.name ?? "A learner";
         const planTitle = x.c.consultationPlan.title;
         const reviewUrl = notificationHref(
           x.c.appointment?.organizationId,
@@ -2195,7 +2195,7 @@ async function alertExpiringRequests(
               x.consultantUserId,
               {
                 ...notificationScope(x.c.appointment?.organizationId),
-                consulteeName,
+                learnerName,
                 planTitle,
                 appointmentType: "CONSULTATION",
                 dashboardUrl: reviewUrl,
@@ -2212,7 +2212,7 @@ async function alertExpiringRequests(
           const mailed = await stageRequestExpiringEmail({
             consultationId: x.c.id,
             consultantUserId: x.consultantUserId,
-            consulteeName,
+            learnerName,
             planTitle,
             expiresAt: x.expiresAt,
             reviewUrl,
@@ -2334,7 +2334,7 @@ async function expirePaymentPendingRequests(
           consultation.consultationPlan,
           PAY_LINK_LAPSED_REASON,
         );
-        if (notice) await notifyConsulteeRequestExpired(notice);
+        if (notice) await notifyLearnerRequestExpired(notice);
       } catch (error) {
         // One row's failure is its own: the rows after it still run.
         run.failures.add("expire-payment-pending-consultation", error, {
@@ -2392,7 +2392,7 @@ async function expirePaymentPendingRequests(
           subscription.mentorshipPlan,
           PAY_LINK_LAPSED_REASON,
         );
-        if (notice) await notifyConsulteeRequestExpired(notice);
+        if (notice) await notifyLearnerRequestExpired(notice);
       } catch (error) {
         // One row's failure is its own: the rows after it still run.
         run.failures.add("expire-payment-pending-subscription", error, {

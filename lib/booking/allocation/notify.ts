@@ -78,9 +78,9 @@ export async function stageAllocationNotices(
     userIds: string[];
     // the partial notice goes to these only; the expert was
     // already shown the shortfall and confirmed it.
-    consulteeUserIds: string[];
+    learnerUserIds: string[];
     consultantName: string;
-    consulteeName: string;
+    learnerName: string;
     planTitle: string;
     firstStart: Date | null;
     organizationId: string | null;
@@ -126,10 +126,10 @@ export async function stageAllocationNotices(
         row.consultationPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
-      consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
+      learnerUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
         row.consultationPlan.expertProfile.user.name || "Consultant",
-      consulteeName: row.requestedBy.user.name || "Consultee",
+      learnerName: row.requestedBy.user.name || "Learner",
       planTitle: row.consultationPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
       organizationId: row.appointment.organizationId,
@@ -181,10 +181,10 @@ export async function stageAllocationNotices(
         row.mentorshipPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
-      consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
+      learnerUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
         row.mentorshipPlan.expertProfile.user.name || "Consultant",
-      consulteeName: row.requestedBy.user.name || "Consultee",
+      learnerName: row.requestedBy.user.name || "Learner",
       planTitle: row.mentorshipPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
       organizationId: row.appointment.organizationId,
@@ -239,9 +239,9 @@ export async function stageAllocationNotices(
         [hostUser.id, ...userMap.keys()],
         await collaboratorUserIds("webinar", plan.id, tx),
       ),
-      consulteeUserIds: [...userMap.keys()],
+      learnerUserIds: [...userMap.keys()],
       consultantName: hostUser.name || "Consultant",
-      consulteeName:
+      learnerName:
         userMap.size === 1
           ? [...userMap.values()][0]
           : `${userMap.size} attendees`,
@@ -304,9 +304,9 @@ export async function stageAllocationNotices(
         [host.id, ...userMap.keys()],
         await collaboratorUserIds("class", plan.id, tx),
       ),
-      consulteeUserIds: [...userMap.keys()],
+      learnerUserIds: [...userMap.keys()],
       consultantName: host.name || "Consultant",
-      consulteeName:
+      learnerName:
         userMap.size === 1
           ? [...userMap.values()][0]
           : `${userMap.size} attendees`,
@@ -325,7 +325,7 @@ export async function stageAllocationNotices(
     dateTime: context.firstStart?.toISOString(),
     appointmentType: eventType === "subscription" ? "MENTORSHIP" : eventType,
     consultantName: context.consultantName,
-    consulteeName: context.consulteeName,
+    learnerName: context.learnerName,
     planTitle: context.planTitle,
     dashboardUrl: notificationHref(context.organizationId, "appointments"),
   };
@@ -345,10 +345,10 @@ export async function stageAllocationNotices(
   // #1206 — a second, separate notice rather than a flag on the booking one:
   // the times that WERE placed are a real booking and read as one, and the
   // thing the learner has to be told is what happened to the rest.
-  if (partial?.partial && context.consulteeUserIds.length > 0) {
+  if (partial?.partial && context.learnerUserIds.length > 0) {
     results.push(
       ...(await notifyAppointmentPartiallyScheduled(
-        context.consulteeUserIds,
+        context.learnerUserIds,
         {
           ...payload,
           placedSessions: partial.placedSessions ?? 0,
@@ -379,8 +379,8 @@ async function firstPlacementConfirmation(
   tx: Tx,
   eventType: EventType,
   context: {
-    consulteeUserIds: string[];
-    consulteeName: string;
+    learnerUserIds: string[];
+    learnerName: string;
     consultantName: string;
     planTitle: string;
     firstStart: Date | null;
@@ -391,7 +391,7 @@ async function firstPlacementConfirmation(
 ): Promise<NonNullable<StagedNotificationBundle["emails"]>> {
   // A 1:1 or plan has one buyer; a webinar or class seat was confirmed at checkout.
   const oneBuyer = eventType === "consultation" || eventType === "subscription";
-  const [buyer] = context.consulteeUserIds;
+  const [buyer] = context.learnerUserIds;
   const { appointmentId, firstStart } = context;
   if (!oneBuyer || !buyer || !appointmentId || !firstStart) return [];
   if (placedIds.length === 0) return [];
@@ -412,9 +412,9 @@ async function firstPlacementConfirmation(
     await import("@/lib/email/senders/booking");
   const rows = await stageAppointmentBookedEmail(tx, {
     appointmentId,
-    consulteeUserId: buyer,
+    learnerUserId: buyer,
     consultantUserId: null,
-    consulteeName: context.consulteeName,
+    learnerName: context.learnerName,
     consultantName: context.consultantName,
     planTitle: context.planTitle,
     appointmentType:

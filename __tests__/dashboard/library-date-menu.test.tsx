@@ -51,11 +51,7 @@ it("writes both days of a preset in one update", () => {
   act(() =>
     root.render(
       <QueryClientProvider client={client}>
-        <PersonalLibrary
-          tree="consultee"
-          profileId="c1"
-          artifact="recordings"
-        />
+        <PersonalLibrary tree="learner" profileId="c1" artifact="recordings" />
       </QueryClientProvider>,
     ),
   );

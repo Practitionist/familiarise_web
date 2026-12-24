@@ -42,9 +42,9 @@ vi.mock("../../lib/appointments/report-anomalies", () => ({
   scheduleAnomalyReport: () => undefined,
 }));
 
-import HomeTab from "@/app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
-import { ConsulteeExtraActions } from "@/app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/DetailPageClient";
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import HomeTab from "@/app/dashboard/consultee/[learnerId]/(features)/home/HomeTab";
+import { LearnerExtraActions } from "@/app/dashboard/consultee/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 
@@ -144,14 +144,14 @@ beforeEach(() => {
 });
 
 it("learner Home offers no low-session renewal with 2 of 4 held", async () => {
-  const eventsData = await readConsulteeEvents("ce_1", { kind: "all" });
+  const eventsData = await readLearnerEvents("ce_1", { kind: "all" });
   render(
     <QueryClientProvider client={new QueryClient()}>
       <HomeTab
         learner={{ userId: "u_l", name: "Daniel", image: null }}
         viewerOwnsProfile
         eventsData={eventsData}
-        consulteeId="ce_1"
+        learnerId="ce_1"
         viewerZone={{ zone: "Asia/Kolkata", own: true }}
       />
     </QueryClientProvider>,
@@ -164,12 +164,12 @@ it("learner Home offers no low-session renewal with 2 of 4 held", async () => {
 it("the learner's booking page keeps the plain Renew button with 2 of 4 held", async () => {
   const detail = await readAppointmentDetail("appt_1");
   if (!detail) throw new Error("no detail");
-  const { vm } = mapAppointmentDetail(detail, "consultee");
+  const { vm } = mapAppointmentDetail(detail, "learner");
   expect(vm.group).toEqual({ total: 4, completed: 2 });
   render(
-    <ConsulteeExtraActions
+    <LearnerExtraActions
       vm={vm}
-      consulteeId="ce_1"
+      learnerId="ce_1"
       appointmentId="appt_1"
       hasOverflowMessageAction
       openChat={vi.fn()}

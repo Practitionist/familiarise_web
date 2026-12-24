@@ -23,8 +23,8 @@ vi.mock("@/lib/auth-helpers", () => ({
 vi.mock("@/lib/data/lapsed-pay-links", () => ({
   readLapsedPayLinks: async () => [],
 }));
-vi.mock("@/lib/data/consultee-payments", () => ({
-  readConsulteeFailedRefunds: async () => [],
+vi.mock("@/lib/data/learner-payments", () => ({
+  readLearnerFailedRefunds: async () => [],
 }));
 vi.mock("@/lib/prisma", () => ({
   default: {
@@ -38,7 +38,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { GET } from "@/app/api/dashboard/consultee/[consulteeId]/pending-payments/route";
+import { GET } from "@/app/api/dashboard/consultee/[learnerId]/pending-payments/route";
 
 const HOUR = 60 * 60 * 1000;
 const updatedAt = new Date(Date.now() - HOUR);
@@ -75,7 +75,7 @@ const approved = (id: string, plan: object) => ({
 
 async function read() {
   const res = await GET(new Request("http://localhost/api"), {
-    params: Promise.resolve({ consulteeId: "learner-1" }),
+    params: Promise.resolve({ learnerId: "learner-1" }),
   });
   return res.json();
 }

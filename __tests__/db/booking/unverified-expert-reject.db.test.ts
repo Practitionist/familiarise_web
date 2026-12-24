@@ -13,7 +13,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -226,7 +226,7 @@ function rejectInput(host: SeededHost, staffUserId: string) {
 
 /** The reject, as the action route runs it: the transaction, then phase 2. */
 async function reject(host: SeededHost) {
-  const staff = await seedConsultee();
+  const staff = await seedLearner();
   const input = rejectInput(host, staff.userId);
   const transactional = await prisma.$transaction(
     (tx) => applyTransactionalEffects(tx, input),
@@ -238,12 +238,12 @@ async function reject(host: SeededHost) {
 
 /** An approved request whose pay link is still open, its checkout having spent credit, a code and an engagement. */
 async function liveLink(host: SeededHost) {
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(4, 10);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -262,11 +262,11 @@ async function liveLink(host: SeededHost) {
     data: { isMockPayment: false },
   });
   const consumption = await seedCheckoutConsumption(
-    consultee.userId,
+    learner.userId,
     request.payment!.id,
     PRICE_PAISE,
   );
-  return { consultee, request, consumption };
+  return { learner, request, consumption };
 }
 
 async function unpaidTrialHold(host: SeededHost) {
@@ -347,7 +347,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       seenAt.reread = await statusOf.consultation(link.request.consultationId!);
       return { kind: "empty", onlyFailed: false };
     });
-    const requester = await seedConsultee();
+    const requester = await seedLearner();
     const request = await seedOneToOne(
       "consultation",
       host,
@@ -360,7 +360,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       },
     );
     const hold = await unpaidTrialHold(host);
-    const paidBuyer = await seedConsultee();
+    const paidBuyer = await seedLearner();
     const paid = await seedOneToOne(
       "consultation",
       host,
@@ -372,7 +372,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    const planBuyer = await seedConsultee();
+    const planBuyer = await seedLearner();
     const boughtPlan = await seedOneToOne(
       "subscription",
       host,
@@ -463,11 +463,11 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     );
     expect(noticed).toContain("TRIAL_CANCELLED");
     expect(mockReport.message).not.toHaveBeenCalled();
-    expect(await bellPayloads(link.consultee.userId)).toContain(
+    expect(await bellPayloads(link.learner.userId)).toContain(
       CLOSED_AFTER_ORDER,
     );
     expect(await bellPayloads(requester.userId)).toContain(CLOSED_NO_ORDER);
-    for (const learner of [link.consultee.userId, requester.userId]) {
+    for (const learner of [link.learner.userId, requester.userId]) {
       expect(await bellPayloads(learner)).not.toMatch(/reject|verif/i);
     }
   }, 60_000);
@@ -478,7 +478,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     await reject(host);
     // The pay page no longer opens the order.
     expect(
-      await resolvePayPage(link.request.payment!.id, link.consultee.userId),
+      await resolvePayPage(link.request.payment!.id, link.learner.userId),
     ).toMatchObject({ kind: "unpayable", message: PAY_PAGE_AFTER_ORDER });
 
     const outcome = await handlePaymentSuccess(
@@ -497,7 +497,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     // A recorded capture on the closed booking is a refund, never a paid booking.
     expect(await statusOf.payment(link.request.payment!.id)).toBe("SUCCEEDED");
     expect(
-      await resolvePayPage(link.request.payment!.id, link.consultee.userId),
+      await resolvePayPage(link.request.payment!.id, link.learner.userId),
     ).toMatchObject({ kind: "unpayable", message: PAY_PAGE_AFTER_ORDER });
   }, 60_000);
 
@@ -516,7 +516,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       });
 
       expect(
-        await resolvePayPage(link.request.payment!.id, link.consultee.userId),
+        await resolvePayPage(link.request.payment!.id, link.learner.userId),
       ).toMatchObject({
         kind: "unpayable",
         message:
@@ -655,7 +655,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
 
     const outcome = await endUnverifiedExpertSales({
       expertProfileId: host.expertProfileId,
-      actorUserId: link.consultee.userId,
+      actorUserId: link.learner.userId,
     });
 
     expect(outcome).toMatchObject({ skipped: true, payLinksClosed: 0 });
@@ -671,7 +671,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     await rejectedAs(host);
     const args = {
       expertProfileId: host.expertProfileId,
-      actorUserId: link.consultee.userId,
+      actorUserId: link.learner.userId,
     };
 
     const outOfTime = await endUnverifiedExpertSales({
@@ -692,7 +692,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     await rejectedAs(host);
     const args = {
       expertProfileId: host.expertProfileId,
-      actorUserId: link.consultee.userId,
+      actorUserId: link.learner.userId,
     };
     mockStaging.fail = true;
 
@@ -709,7 +709,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     expect(await statusOf.consultation(link.request.consultationId!)).toBe(
       "EXPIRED",
     );
-    expect(await bellPayloads(link.consultee.userId)).toContain(
+    expect(await bellPayloads(link.learner.userId)).toContain(
       CLOSED_AFTER_ORDER,
     );
   }, 60_000);
@@ -724,7 +724,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const ended = await prisma.$transaction((tx) =>
       endUnpaidSalesInTx(tx, {
         expertProfileId: host.expertProfileId,
-        actorUserId: link.consultee.userId,
+        actorUserId: link.learner.userId,
         cleared: new Map([[paymentId, `premint_${randomUUID()}`]]),
         asked: new Set([paymentId]),
       }),
@@ -736,8 +736,8 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
 
   it("records the retry marker in the reject's own transaction", async () => {
     const host = await seedHost();
-    const staff = await seedConsultee();
-    const reporter = await seedConsultee();
+    const staff = await seedLearner();
+    const reporter = await seedLearner();
     const report = await prisma.moderationReport.create({
       data: {
         type: "PROFILE",
@@ -812,7 +812,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
 
   it("links a closed request to its booking, or to the bookings list when it never had one", async () => {
     const host = await seedHost();
-    const booked = await seedConsultee();
+    const booked = await seedLearner();
     const request = await seedOneToOne(
       "consultation",
       host,
@@ -824,7 +824,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         isTentative: true,
       },
     );
-    const unbooked = await seedConsultee();
+    const unbooked = await seedLearner();
     const { consultationId } = await seedRequest(host, unbooked);
 
     await reject(host);
@@ -874,7 +874,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     // The released seat puts its holder on neither side of the booking.
     expect(
       await readGoParticipation(buyer.userId, webinar.appointmentId),
-    ).toMatchObject({ asConsultant: false, asConsultee: false });
+    ).toMatchObject({ asConsultant: false, asLearner: false });
     const list = {
       href: expect.stringMatching(/\/dashboard\/go\/client\/appointments$/),
       about: `appointment:${webinar.appointmentId}`,
@@ -888,8 +888,8 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
   it("refuses to approve an unpaid request for an unverified expert, and still places a paid one", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
-    const unpaid = await seedRequest(host, await seedConsultee());
-    const paidRequester = await seedConsultee();
+    const unpaid = await seedRequest(host, await seedLearner());
+    const paidRequester = await seedLearner();
     const paid = await seedOneToOne(
       "consultation",
       host,
@@ -931,7 +931,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
   it("refuses to approve an unpaid request for a deleted expert whose status still reads VERIFIED", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
-    const unpaid = await seedRequest(host, await seedConsultee());
+    const unpaid = await seedRequest(host, await seedLearner());
     await prisma.expertProfile.update({
       where: { id: host.expertProfileId },
       data: { deletedAt: new Date() },
@@ -955,8 +955,8 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
   describe("when the ending fails after the reject commits", () => {
     /** A committed reject whose phase 2 never ended the sales, as the action row records it. */
     async function failedEnding(host: SeededHost, ageMinutes?: number) {
-      const reporter = await seedConsultee();
-      const staff = await seedConsultee();
+      const reporter = await seedLearner();
+      const staff = await seedLearner();
       const report = await prisma.moderationReport.create({
         data: {
           type: "PROFILE",
@@ -996,7 +996,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       const request = await seedOneToOne(
         "consultation",
         host,
-        await seedConsultee(),
+        await seedLearner(),
         { startsAt: futureAt(6, 14), endsAt: futureAt(6, 15) },
         {
           status: "PENDING",
@@ -1028,7 +1028,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       const request = await seedOneToOne(
         "consultation",
         host,
-        await seedConsultee(),
+        await seedLearner(),
         { startsAt: futureAt(6, 16), endsAt: futureAt(6, 17) },
         {
           status: "PENDING",

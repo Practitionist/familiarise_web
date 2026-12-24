@@ -105,14 +105,14 @@ it("is not owed for a next week opened early, nor for a full week", () => {
 });
 
 it("one sentence per expert, however many plans are due", () => {
-  expect(
-    weekSummary([{ consulteeName: "Priya", number: 5, sessions: 2 }]),
-  ).toBe("Priya's week 5 (2 sessions) still needs session times.");
+  expect(weekSummary([{ learnerName: "Priya", number: 5, sessions: 2 }])).toBe(
+    "Priya's week 5 (2 sessions) still needs session times.",
+  );
   expect(
     weekSummary([
-      { consulteeName: "Priya", number: 5, sessions: 1 },
-      { consulteeName: "Arjun", number: 2, sessions: 3 },
-      { consulteeName: "Meera", number: 9, sessions: 2 },
+      { learnerName: "Priya", number: 5, sessions: 1 },
+      { learnerName: "Arjun", number: 2, sessions: 3 },
+      { learnerName: "Meera", number: 9, sessions: 2 },
     ]),
   ).toBe(
     "Priya's week 5 (1 session) and 2 more plans need session times this week.",

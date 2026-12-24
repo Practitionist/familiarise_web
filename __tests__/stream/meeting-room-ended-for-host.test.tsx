@@ -28,7 +28,7 @@ let callSettings: Record<string, unknown> | undefined;
 const custom: Record<string, unknown> = vi.hoisted(() => ({
   hostUserIds: ["owner", "co-host"],
   consultantUserId: "owner",
-  consulteeUserId: "guest",
+  learnerUserId: "guest",
   sessionStartsAt: "2026-09-12T17:54:26.718Z",
   sessionEndsAt: "2026-09-12T18:54:26.718Z",
   appointmentType: "WEBINAR",

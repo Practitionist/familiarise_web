@@ -4,7 +4,7 @@
  */
 
 export const CONSULTANT_USER = "user-consultant";
-export const CONSULTEE_USER = "user-consultee";
+export const LEARNER_USER = "user-consultee";
 
 type Presence = { userId: string; joinedAt: Date; leftAt: Date };
 
@@ -45,7 +45,7 @@ function baseMeeting(): Meeting {
     attendanceSettledAt: null,
     stays: [
       {
-        userId: CONSULTEE_USER,
+        userId: LEARNER_USER,
         joinedAt: new Date("2026-09-01T10:00:00Z"),
         leftAt: new Date("2026-09-01T11:00:00Z"),
       },
@@ -90,7 +90,7 @@ export function rebookedOccurrences(): NoShowOccurrence[] {
         streamCallId: "slot-new",
         stays: [
           {
-            userId: CONSULTEE_USER,
+            userId: LEARNER_USER,
             joinedAt: new Date("2026-09-08T10:00:00Z"),
             leftAt: new Date("2026-09-08T11:00:00Z"),
           },

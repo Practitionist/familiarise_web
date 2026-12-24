@@ -159,7 +159,7 @@ async function handleMockPaymentCaptured(
   const metadata: Record<string, string> = {
     appointmentId: payment.appointmentId || "",
     appointmentType: payment.appointment?.appointmentType || "CONSULTATION",
-    // #1439 — the schema's key is `userId`; under `consulteeId` every replay
+    // #1439 — the schema's key is `userId`; under `learnerId` every replay
     // failed validation and took the manual-recovery branch instead of
     // confirming the booking.
     userId: payment.userId || "",

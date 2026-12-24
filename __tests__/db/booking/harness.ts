@@ -39,12 +39,12 @@ export async function seedHost() {
 }
 export type SeededHost = Awaited<ReturnType<typeof seedHost>>;
 
-export async function seedConsultee() {
+export async function seedLearner() {
   const { userId } = await seedUser("USER", "learner");
   const profile = await prisma.learnerProfile.create({ data: { userId } });
   return { userId, learnerProfileId: profile.id };
 }
-export type SeededConsultee = Awaited<ReturnType<typeof seedConsultee>>;
+export type SeededLearner = Awaited<ReturnType<typeof seedLearner>>;
 
 /** A dual-role user: an expert who also books other experts as a client. */
 export async function seedDualRole() {
@@ -72,7 +72,7 @@ type HoldShape = {
 export async function seedOneToOne(
   kind: "consultation" | "subscription",
   host: SeededHost,
-  consultee: SeededConsultee,
+  learner: SeededLearner,
   window: { startsAt: Date; endsAt: Date },
   shape: HoldShape,
 ) {
@@ -92,7 +92,7 @@ export async function seedOneToOne(
     const row = await prisma.consultation.create({
       data: {
         consultationPlanId: plan.id,
-        requestedById: consultee.learnerProfileId,
+        requestedById: learner.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
       },
@@ -110,7 +110,7 @@ export async function seedOneToOne(
     const row = await prisma.mentorship.create({
       data: {
         mentorshipPlanId: plan.id,
-        requestedById: consultee.learnerProfileId,
+        requestedById: learner.learnerProfileId,
         status: shape.status,
         bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: new Date(window.startsAt.getTime() - HOUR_MS),
@@ -158,7 +158,7 @@ export async function seedOneToOne(
       },
       {
         appointmentId: appointment.id,
-        userId: consultee.userId,
+        userId: learner.userId,
         role: "LEARNER",
         status: seat,
         createdAt: bookedAt,
@@ -174,7 +174,7 @@ export async function seedOneToOne(
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: shape.payment.status,
-          userId: consultee.userId,
+          userId: learner.userId,
           appointmentId: appointment.id,
           isMockPayment: true,
           // The legs trigger needs the funding split in the same commit.
@@ -196,7 +196,7 @@ export async function seedOneToOne(
     /** The metadata the gateway order carries, as the capture reads it. */
     captureMetadata: {
       appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
-      userId: consultee.userId,
+      userId: learner.userId,
       planId,
       startsAt: window.startsAt.toISOString(),
       endsAt: window.endsAt.toISOString(),
@@ -211,7 +211,7 @@ export async function seedOneToOne(
  */
 export async function seedPaidSubscription(
   host: SeededHost,
-  subscriber: SeededConsultee,
+  subscriber: SeededLearner,
   periodStart: Date,
   shape: {
     sessionsPerWeek?: number;
@@ -293,7 +293,7 @@ export async function seedApprovedPlan(
 ) {
   const { sessionsPerWeek = 1, totalSessions = 2 } = shape;
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const { mentorshipId, appointmentId } = await seedPaidSubscription(
     host,
     buyer,

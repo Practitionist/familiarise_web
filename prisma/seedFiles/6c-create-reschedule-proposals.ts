@@ -53,7 +53,7 @@ const REASONS = [
 type Candidate = {
   appointmentId: string;
   organizationId: string | null;
-  consulteeUserId: string;
+  learnerUserId: string;
   consultantUserId: string;
   slots: { id: string; startsAt: Date; endsAt: Date }[];
 };
@@ -134,17 +134,17 @@ async function loadConsultationCandidates(
   });
 
   return appointments.flatMap((appointment) => {
-    const consulteeUserId = appointment.consultation?.requestedBy.userId;
+    const learnerUserId = appointment.consultation?.requestedBy.userId;
     const consultantUserId =
       appointment.consultation?.consultationPlan.expertProfile.userId;
-    if (!consulteeUserId || !consultantUserId) return [];
+    if (!learnerUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
     return [
       {
         appointmentId: appointment.id,
         organizationId: appointment.organizationId,
-        consulteeUserId,
+        learnerUserId,
         consultantUserId,
         // A consultation is one session, so the whole booking moves.
         slots: appointment.occurrences.slice(0, 1),
@@ -188,17 +188,17 @@ async function loadSubscriptionCandidates(
   });
 
   return appointments.flatMap((appointment) => {
-    const consulteeUserId = appointment.mentorship?.requestedBy.userId;
+    const learnerUserId = appointment.mentorship?.requestedBy.userId;
     const consultantUserId =
       appointment.mentorship?.mentorshipPlan.expertProfile.userId;
-    if (!consulteeUserId || !consultantUserId) return [];
+    if (!learnerUserId || !consultantUserId) return [];
     if (appointment.occurrences.length === 0) return [];
 
     return [
       {
         appointmentId: appointment.id,
         organizationId: appointment.organizationId,
-        consulteeUserId,
+        learnerUserId,
         consultantUserId,
         // A mentorship moves individual sessions, not the whole plan.
         slots: appointment.occurrences.slice(
@@ -235,7 +235,7 @@ async function openProposal(
 
   const initiatedById =
     args.initiatorRole === "LEARNER"
-      ? candidate.consulteeUserId
+      ? candidate.learnerUserId
       : candidate.consultantUserId;
 
   const openingRound = proposeReplacements(
@@ -303,7 +303,7 @@ async function resolvedProposal(
     status === "DECLINED" ? "EXPERT" : "LEARNER";
   const initiatedById =
     initiatorRole === "LEARNER"
-      ? candidate.consulteeUserId
+      ? candidate.learnerUserId
       : candidate.consultantUserId;
 
   const proposed =
@@ -319,7 +319,7 @@ async function resolvedProposal(
 
   // An EXPIRED request was answered by the clock, not a person, so it has no
   // resolver; a DECLINED one was answered by the side that did not open it.
-  const resolvedById = status === "DECLINED" ? candidate.consulteeUserId : null;
+  const resolvedById = status === "DECLINED" ? candidate.learnerUserId : null;
   const resolvedAt =
     status === "EXPIRED"
       ? new Date(createdAt.getTime() + 72 * HOUR_MS)

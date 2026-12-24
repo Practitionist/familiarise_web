@@ -483,7 +483,7 @@ export interface UnifiedCalendarProps {
   /** Mentorships and classes: each session's length. */
   sessionDurationInHours?: number;
   /** The learner whose other bookings read busy; allocation rejects those. */
-  consulteeUserId?: string;
+  learnerUserId?: string;
   mode: "view" | "select" | "allocate";
   onSlotsSelected?: (slots: CalendarInterval[]) => void;
   onAllocationComplete?: (result: AllocationResponse) => void;
@@ -627,7 +627,7 @@ export function UnifiedCalendar({
   eventId,
   durationInMonths,
   sessionsPerWeek,
-  consulteeUserId,
+  learnerUserId,
   mode = "view",
   onSlotsSelected,
   onAllocationComplete,
@@ -736,7 +736,7 @@ export function UnifiedCalendar({
     mode,
     allowedStart,
     allowedEnd,
-    consulteeUserId,
+    learnerUserId,
     gridZone,
     weekStartsOn,
     releasingOccurrenceIds,

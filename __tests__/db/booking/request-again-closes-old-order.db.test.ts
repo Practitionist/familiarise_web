@@ -16,7 +16,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -124,11 +124,11 @@ async function lapsedApproval(
 ) {
   const startsAt = futureAt(4, 10);
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -143,11 +143,11 @@ async function lapsedApproval(
     },
   );
   const consumption = await seedCheckoutConsumption(
-    consultee.userId,
+    learner.userId,
     request.payment!.id,
     PRICE_PAISE,
   );
-  return { host, consultee, request, consumption };
+  return { host, learner, request, consumption };
 }
 
 const click = (appointmentId: string, userId: string) =>
@@ -186,14 +186,14 @@ describe("Request again closes the old order first", () => {
   });
 
   it("closes the open order and returns what its checkout consumed, once", async () => {
-    const { consultee, request, consumption } = await lapsedApproval();
+    const { learner, request, consumption } = await lapsedApproval();
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: true, closed: 1 });
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: true, closed: 0 });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: true, closed: 1 },
+    );
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: true, closed: 0 },
+    );
 
     expect(await paymentStatus(request.payment!.id)).toBe("EXPIRED");
     expect(await consultationStatus(request.consultationId!)).toBe("EXPIRED");
@@ -211,13 +211,13 @@ describe("Request again closes the old order first", () => {
     expect(edge).toEqual({
       fromStatus: "APPROVED_PENDING_PAYMENT",
       reason: "REQUESTED_AGAIN",
-      actorUserId: consultee.userId,
+      actorUserId: learner.userId,
     });
   });
 
   it("a late capture after the click is refunded and never confirms the old booking", async () => {
-    const { consultee, request } = await lapsedApproval();
-    await click(request.appointmentId, consultee.userId);
+    const { learner, request } = await lapsedApproval();
+    await click(request.appointmentId, learner.userId);
 
     expect(await capture(request)).toBe("captured_after_release");
 
@@ -226,19 +226,19 @@ describe("Request again closes the old order first", () => {
       expect.objectContaining({ paymentId: request.payment!.id }),
     );
     // The refunded capture is not a confirmed booking, so a later click still goes through.
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: true, closed: 0 });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: true, closed: 0 },
+    );
   });
 
   it("a capture that won first refuses the click, and nothing is closed", async () => {
-    const { consultee, request, consumption } = await lapsedApproval();
+    const { learner, request, consumption } = await lapsedApproval();
     await capture(request);
     expect(await consultationStatus(request.consultationId!)).toBe("APPROVED");
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: false, code: "ALREADY_PAID" });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: false, code: "ALREADY_PAID" },
+    );
 
     expect(await paymentStatus(request.payment!.id)).toBe("SUCCEEDED");
     expect(await consultationStatus(request.consultationId!)).toBe("APPROVED");
@@ -246,10 +246,10 @@ describe("Request again closes the old order first", () => {
   });
 
   it("a click racing a capture either closes the order or is refused, never both", async () => {
-    const { consultee, request } = await lapsedApproval();
+    const { learner, request } = await lapsedApproval();
 
     const [clicked, captured] = await Promise.all([
-      click(request.appointmentId, consultee.userId),
+      click(request.appointmentId, learner.userId),
       capture(request),
     ]);
 
@@ -276,7 +276,7 @@ describe("Request again closes the old order first", () => {
   });
 
   it("a capture kept after a partial refund still refuses the click", async () => {
-    const { consultee, request } = await lapsedApproval();
+    const { learner, request } = await lapsedApproval();
     await capture(request);
     await prisma.refund.create({
       data: {
@@ -288,23 +288,23 @@ describe("Request again closes the old order first", () => {
       },
     });
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: false, code: "ALREADY_PAID" });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: false, code: "ALREADY_PAID" },
+    );
     expect(await consultationStatus(request.consultationId!)).toBe("APPROVED");
   });
 
   it("a capture the gateway holds but the app has not recorded closes nothing", async () => {
-    const { consultee, request, consumption } = await lapsedApproval();
+    const { learner, request, consumption } = await lapsedApproval();
     await prisma.payment.update({
       where: { id: request.payment!.id },
       data: { isMockPayment: false },
     });
     mockGateway.cancelRazorpayOrder.mockResolvedValueOnce("has_live_payment");
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: false, code: "PAYMENT_IN_PROGRESS" });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: false, code: "PAYMENT_IN_PROGRESS" },
+    );
 
     expect(mockGateway.cancelRazorpayOrder).toHaveBeenCalledWith(
       request.payment!.paymentIntent,
@@ -318,7 +318,7 @@ describe("Request again closes the old order first", () => {
   });
 
   it("a capture that lands between the check and the commit is refunded once", async () => {
-    const { consultee, request } = await lapsedApproval();
+    const { learner, request } = await lapsedApproval();
     await prisma.payment.update({
       where: { id: request.payment!.id },
       data: { isMockPayment: false },
@@ -330,9 +330,9 @@ describe("Request again closes the old order first", () => {
       amountPaise: PRICE_PAISE,
     });
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: true, closed: 1 });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: true, closed: 1 },
+    );
 
     expect(mockGateway.readRazorpayOrderHolding).toHaveBeenCalledWith(
       request.payment!.paymentIntent,
@@ -354,7 +354,7 @@ describe("Request again closes the old order first", () => {
   });
 
   it("a re-check the gateway cannot answer keeps the close and reports once", async () => {
-    const { consultee, request } = await lapsedApproval();
+    const { learner, request } = await lapsedApproval();
     await prisma.payment.update({
       where: { id: request.payment!.id },
       data: { isMockPayment: false },
@@ -363,9 +363,9 @@ describe("Request again closes the old order first", () => {
       new Error("gateway down"),
     );
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: true, closed: 1 });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: true, closed: 1 },
+    );
 
     expect(await paymentStatus(request.payment!.id)).toBe("EXPIRED");
     expect(await consultationStatus(request.consultationId!)).toBe("EXPIRED");
@@ -377,7 +377,7 @@ describe("Request again closes the old order first", () => {
   });
 
   it("a stale click leaves an open move and its order alone", async () => {
-    const { host, consultee, request, consumption } = await lapsedApproval();
+    const { host, learner, request, consumption } = await lapsedApproval();
     // The committed state the move route writes from a lapsed approval.
     await prisma.consultation.update({
       where: { id: request.consultationId! },
@@ -399,9 +399,9 @@ describe("Request again closes the old order first", () => {
       },
     });
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: false, code: "NOT_CLOSABLE" });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: false, code: "NOT_CLOSABLE" },
+    );
 
     expect(await paymentStatus(request.payment!.id)).toBe("PENDING");
     expect(await consumedBy(consumption)).toEqual(STILL_SPENT);
@@ -419,7 +419,7 @@ describe("Request again closes the old order first", () => {
 
   it("a stranger is told not found even while the booking is locked", async () => {
     const { request } = await lapsedApproval();
-    const stranger = await seedConsultee();
+    const stranger = await seedLearner();
     mockLock.busy = true;
 
     await expect(
@@ -428,14 +428,14 @@ describe("Request again closes the old order first", () => {
   });
 
   it("refuses a window that is still open, and a booking that is not the caller's", async () => {
-    const { consultee, request, consumption } = await lapsedApproval({
+    const { learner, request, consumption } = await lapsedApproval({
       expiresAt: new Date(Date.now() + 30 * 60_000),
     });
-    const stranger = await seedConsultee();
+    const stranger = await seedLearner();
 
-    await expect(
-      click(request.appointmentId, consultee.userId),
-    ).resolves.toEqual({ ok: false, code: "PAY_WINDOW_OPEN" });
+    await expect(click(request.appointmentId, learner.userId)).resolves.toEqual(
+      { ok: false, code: "PAY_WINDOW_OPEN" },
+    );
     await expect(
       click(request.appointmentId, stranger.userId),
     ).resolves.toEqual({ ok: false, code: "NOT_FOUND" });
@@ -446,11 +446,11 @@ describe("Request again closes the old order first", () => {
 
   it("a pay-first hold expires like the abandoned-payment pass expires it", async () => {
     const startsAt = futureAt(4, 12);
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const hold = await seedOneToOne(
       "consultation",
       await seedHost(),
-      consultee,
+      learner,
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
       {
         status: "PENDING",
@@ -463,7 +463,7 @@ describe("Request again closes the old order first", () => {
       },
     );
 
-    await expect(click(hold.appointmentId, consultee.userId)).resolves.toEqual({
+    await expect(click(hold.appointmentId, learner.userId)).resolves.toEqual({
       ok: true,
       closed: 1,
     });
@@ -476,7 +476,7 @@ describe("Request again closes the old order first", () => {
     });
     expect(appointment.deletedAt).not.toBeNull();
     const seat = await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId: hold.appointmentId, userId: consultee.userId },
+      where: { appointmentId: hold.appointmentId, userId: learner.userId },
       select: { status: true },
     });
     expect(seat.status).toBe("CANCELLED");
@@ -505,7 +505,7 @@ describe("Request again closes the old order first", () => {
       new Date(Date.now() - 60_000),
     );
 
-    const waiting = await seedConsultee();
+    const waiting = await seedLearner();
     const interest = await prisma.windowBackupInterest.create({
       data: {
         expertProfileId: host.expertProfileId,

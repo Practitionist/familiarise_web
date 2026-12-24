@@ -20,7 +20,7 @@ import {
   transitionMembership,
   transitionOrganization,
 } from "../../lib/enterprise/transitions";
-import { seedConsultee } from "./booking/harness";
+import { seedLearner } from "./booking/harness";
 import { learnerSeat } from "./seed";
 
 const TX = { timeout: 20_000 } as const;
@@ -63,7 +63,7 @@ async function seedSellingProduct(pricePaise: number) {
       verifiedAt: new Date(),
     },
   });
-  const { userId: buyerId } = await seedConsultee();
+  const { userId: buyerId } = await seedLearner();
   return { orgId: org.id, productId: product.id, buyerId };
 }
 

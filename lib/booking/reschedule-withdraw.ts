@@ -18,7 +18,7 @@ import { EMAIL_BUDGET_MS } from "@/lib/email";
 import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
 import {
   actsForRescheduleSide,
-  consulteeUserIdOf,
+  learnerUserIdOf,
   isSuspendedLearnerOf,
   RESCHEDULE_SIDE_APPOINTMENT_SELECT,
 } from "@/lib/booking/reschedule-side";
@@ -104,7 +104,7 @@ export async function rescheduleWithdrawAuthority(
   );
   const sidePartyUserId =
     open.initiatorRole === "LEARNER"
-      ? consulteeUserIdOf(open.appointment)
+      ? learnerUserIdOf(open.appointment)
       : (open.appointment.consultation?.consultationPlan.expertProfile.userId ??
         open.appointment.mentorship?.mentorshipPlan.expertProfile.userId);
   const sameSideActor =

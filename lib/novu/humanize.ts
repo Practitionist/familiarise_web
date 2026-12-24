@@ -142,14 +142,14 @@ export function formatNotificationAmountBare(
  * fallbacks for a record whose name is missing (#536).
  */
 export function cancelledByLabel(
-  cancelledBy: "consultant" | "consultee" | "system",
-  names: { consultantName?: string | null; consulteeName?: string | null },
+  cancelledBy: "consultant" | "learner" | "system",
+  names: { consultantName?: string | null; learnerName?: string | null },
 ): string {
   if (cancelledBy === "consultant") {
     return names.consultantName?.trim() || "Your expert";
   }
-  if (cancelledBy === "consultee") {
-    return names.consulteeName?.trim() || "The participant";
+  if (cancelledBy === "learner") {
+    return names.learnerName?.trim() || "The participant";
   }
   return "The platform";
 }

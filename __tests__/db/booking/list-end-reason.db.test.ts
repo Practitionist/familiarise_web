@@ -6,16 +6,16 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import { readConsulteeEvents } from "../../../lib/data/consultee-events-read";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
 import { getConsultantAppointments } from "../../../lib/data/consultant-appointments";
-import { mapConsulteeEvents } from "../../../lib/appointments/map-consultee";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
 import { mapConsultantAppointments } from "../../../lib/appointments/map-consultant";
 import { appointmentStatusLine } from "../../../lib/appointments/occurrences";
 import { lapseApprovedRequest } from "../../../lib/booking/lapse-approved-request";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -56,12 +56,12 @@ async function seed(shape: {
   payment: "PENDING" | "EXPIRED";
 }) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(4, 13);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     {
       status: shape.status,
@@ -70,13 +70,13 @@ async function seed(shape: {
       payment: { status: shape.payment, expiresAt: ago(60_000) },
     },
   );
-  return { host, consultee, request };
+  return { host, learner, request };
 }
 
 async function lines(s: Awaited<ReturnType<typeof seed>>) {
   const now = new Date();
-  const learnerRow = mapConsulteeEvents(
-    await readConsulteeEvents(s.consultee.learnerProfileId, {
+  const learnerRow = mapLearnerEvents(
+    await readLearnerEvents(s.learner.learnerProfileId, {
       kind: "personal",
     }),
     now,
@@ -90,7 +90,7 @@ async function lines(s: Awaited<ReturnType<typeof seed>>) {
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
   return {
-    learner: learnerRow && appointmentStatusLine(learnerRow, "consultee"),
+    learner: learnerRow && appointmentStatusLine(learnerRow, "learner"),
     expert: expertRow && appointmentStatusLine(expertRow, "consultant"),
   };
 }
@@ -131,7 +131,7 @@ describe("a list row's end reason", () => {
     await expect(
       closeOrderForRequestAgain({
         appointmentId: s.request.appointmentId,
-        userId: s.consultee.userId,
+        userId: s.learner.userId,
       }),
     ).resolves.toEqual({ ok: true, closed: 1 });
     expect(await lines(s)).toEqual({

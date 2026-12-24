@@ -87,10 +87,10 @@ import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
-  MAX_CONSULTEE_RESCHEDULES,
+  MAX_LEARNER_RESCHEDULES,
   expertProposalRefusedMessage,
   expertRescheduleCapMessage,
-  consulteeCapReached,
+  learnerCapReached,
   expertCapReached,
   priorReschedules as priorRescheduleCount,
   trialCapReached,
@@ -153,10 +153,10 @@ function trialTakenStarts(
 }
 
 function roleOf(
-  isConsultee: boolean,
+  isLearner: boolean,
   isConsultant: boolean,
 ): RescheduleInitiatorRole | null {
-  if (isConsultee) return "LEARNER";
+  if (isLearner) return "LEARNER";
   if (isConsultant) return "EXPERT";
   return null;
 }
@@ -436,11 +436,11 @@ async function requestReschedule(
                 appointment.consultation.consultationPlan,
                 consultantProfileId,
               )) || isHostOrgOperator;
-            const isConsultee =
+            const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.consultation.requestedById;
-            isParticipant = isConsultant || isConsultee;
-            initiatorRole = roleOf(isConsultee, isConsultant);
+            isParticipant = isConsultant || isLearner;
+            initiatorRole = roleOf(isLearner, isConsultant);
           } else if (appointment.mentorship) {
             const isConsultant =
               (await isNamedExpertOfPlan(
@@ -448,11 +448,11 @@ async function requestReschedule(
                 appointment.mentorship.mentorshipPlan,
                 consultantProfileId,
               )) || isHostOrgOperator;
-            const isConsultee =
+            const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.mentorship.requestedById;
-            isParticipant = isConsultant || isConsultee;
-            initiatorRole = roleOf(isConsultee, isConsultant);
+            isParticipant = isConsultant || isLearner;
+            initiatorRole = roleOf(isLearner, isConsultant);
           } else if (appointment.webinar) {
             const webinarConsultantId =
               appointment.webinar.webinarPlan?.expertProfileId;
@@ -475,11 +475,11 @@ async function requestReschedule(
               trialPlanOf(appointment.trial),
               consultantProfileId,
             );
-            const isConsultee =
+            const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.trial.learnerProfileId;
-            isParticipant = isConsultant || isConsultee;
-            initiatorRole = roleOf(isConsultee, isConsultant);
+            isParticipant = isConsultant || isLearner;
+            initiatorRole = roleOf(isLearner, isConsultant);
             if (!initiatorRole) {
               throw Object.assign(
                 new Error(
@@ -779,11 +779,11 @@ async function requestReschedule(
             }
             if (
               initiatorRole === "LEARNER" &&
-              consulteeCapReached(prior, ordinals)
+              learnerCapReached(prior, ordinals)
             ) {
               throw Object.assign(
                 new Error(
-                  `You can move each session at most ${MAX_CONSULTEE_RESCHEDULES} times.`,
+                  `You can move each session at most ${MAX_LEARNER_RESCHEDULES} times.`,
                 ),
                 { httpStatus: 422, code: "MAX_RESCHEDULES_EXCEEDED" },
               );
@@ -1360,7 +1360,7 @@ async function requestReschedule(
                   : {}),
                 appointmentType,
                 consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
-                consulteeName: requestedBy?.user?.name ?? "Participant",
+                learnerName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,
                   appointmentType,

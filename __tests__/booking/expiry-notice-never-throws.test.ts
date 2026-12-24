@@ -34,16 +34,16 @@ vi.mock("@/lib/email/send-to-recipients", () => ({
 }));
 
 import {
-  notifyConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
   UNANSWERED_REQUEST_REASON,
 } from "@/lib/booking/expiry-notices";
 
 const notice = {
   appointmentId: "apt-1",
   organizationId: null,
-  consulteeUserId: "user-1",
+  learnerUserId: "user-1",
   consultantName: "Expert",
-  consulteeName: "Learner",
+  learnerName: "Learner",
   planTitle: "Plan",
   appointmentType: "CONSULTATION" as const,
   startsAt: null,
@@ -56,5 +56,5 @@ it.each([
 ])("resolves when %s cannot be sent", async (_label, send) => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   send.mockRejectedValueOnce(new Error("provider down"));
-  await expect(notifyConsulteeRequestExpired(notice)).resolves.toBeUndefined();
+  await expect(notifyLearnerRequestExpired(notice)).resolves.toBeUndefined();
 });

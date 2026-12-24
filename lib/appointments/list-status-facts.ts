@@ -5,7 +5,7 @@ import {
 } from "@/lib/booking/entitlement";
 
 import type { BucketInput } from "./bucket";
-import { openProposalTarget } from "./consultee-affordances";
+import { openProposalTarget } from "./learner-affordances";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";

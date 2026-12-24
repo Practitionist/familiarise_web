@@ -21,8 +21,8 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
 }));
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: vi.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
 
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";

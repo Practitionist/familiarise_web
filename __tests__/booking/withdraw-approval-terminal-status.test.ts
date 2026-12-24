@@ -178,7 +178,7 @@ describe("POST …/withdraw-approval answers the status it wrote", () => {
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "a-1",
-        consulteeUserId: "u-buyer",
+        learnerUserId: "u-buyer",
         reason: expect.stringContaining("withdrew the approval"),
       }),
     );

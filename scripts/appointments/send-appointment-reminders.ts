@@ -125,7 +125,7 @@ interface PreparedSlotReminder {
   appointmentType: string;
   planTitle: string;
   consultantName: string;
-  consulteeName: string;
+  learnerName: string;
   consultantUserId?: string;
   collabIds: string[];
   uniqueUserIds: string[];
@@ -404,7 +404,7 @@ function prepareSlotReminder(
   let appointmentType = "consultation";
   let planTitle = "";
   let consultantName = "Consultant";
-  let consulteeName = "Consultee";
+  let learnerName = "Learner";
   let consultantUserId: string | undefined;
   let collabIds: string[] = [];
   const userIds: string[] = [];
@@ -415,7 +415,7 @@ function prepareSlotReminder(
     consultantName =
       apt.consultation.consultationPlan?.expertProfile?.user?.name ??
       "Consultant";
-    consulteeName = apt.consultation.requestedBy?.user?.name ?? "Consultee";
+    learnerName = apt.consultation.requestedBy?.user?.name ?? "Learner";
     const cId = apt.consultation.consultationPlan?.expertProfile?.userId;
     const eId = apt.consultation.requestedBy?.userId;
     consultantUserId = cId;
@@ -426,7 +426,7 @@ function prepareSlotReminder(
     planTitle = apt.mentorship.mentorshipPlan?.title ?? "Mentorship";
     consultantName =
       apt.mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.mentorship.requestedBy?.user?.name ?? "Consultee";
+    learnerName = apt.mentorship.requestedBy?.user?.name ?? "Learner";
     const cId = apt.mentorship.mentorshipPlan?.expertProfile?.userId;
     const eId = apt.mentorship.requestedBy?.userId;
     consultantUserId = cId;
@@ -465,7 +465,7 @@ function prepareSlotReminder(
     planTitle = apt.trial.mentorshipPlan?.title ?? "Trial";
     consultantName =
       apt.trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.trial.learnerProfile?.user?.name ?? "Consultee";
+    learnerName = apt.trial.learnerProfile?.user?.name ?? "Learner";
     const cId = apt.trial.mentorshipPlan?.expertProfile?.userId;
     const eId = apt.trial.learnerProfile?.userId;
     consultantUserId = cId;
@@ -484,7 +484,7 @@ function prepareSlotReminder(
     appointmentType,
     planTitle,
     consultantName,
-    consulteeName,
+    learnerName,
     consultantUserId,
     collabIds,
     uniqueUserIds,
@@ -700,7 +700,7 @@ async function remindPage(
         appointmentId: item.appointmentId,
         appointmentType: item.appointmentType,
         consultantName: item.consultantName,
-        consulteeName: item.consulteeName,
+        learnerName: item.learnerName,
         planTitle: formattedPlanTitle,
         dateTime: item.startsAt.toISOString(),
         dashboardUrl,
@@ -714,7 +714,7 @@ async function remindPage(
         windowLabel,
         consultantUserId: item.consultantUserId,
         consultantName: item.consultantName,
-        consulteeName: item.consulteeName,
+        learnerName: item.learnerName,
         planTitle: formattedPlanTitle,
         appointmentType: item.appointmentType,
         startsAt: item.startsAt,

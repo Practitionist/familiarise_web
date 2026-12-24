@@ -8,15 +8,15 @@ import { AppointmentStatus, type Prisma } from "@prisma/client";
 import {
   lockSlotBatch,
   unlockSlotInterval,
-  lockConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  unlockLearnerBooking,
   lockRequestCap,
   unlockRequestCap,
-  renewConsulteeBooking,
+  renewLearnerBooking,
   renewRequestCap,
   requestLockBudget,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   LockContentionError,
   RequestCapBusyError,
   type SlotBatchGrant,
@@ -45,7 +45,7 @@ import {
   RequestIdempotencyKeySchema,
 } from "@/schemas/slots";
 import { requestApprovalLimiter, applyRateLimit } from "@/lib/rate-limit";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import {
   MAX_ACTIVE_REQUESTS_PER_USER,
   REQUEST_CAP_REACHED,
@@ -318,7 +318,7 @@ export async function POST(req: NextRequest) {
 
     // Lazy-create LearnerProfile on first consumer action — org-workspace
     // operators and experts who book approvals will otherwise 404 here.
-    await ensureConsulteeProfile(prisma, session.user.id);
+    await ensureLearnerProfile(prisma, session.user.id);
     const learnerProfile = await prisma.learnerProfile.findUnique({
       where: { userId: session.user.id },
       // The name the expert's notice shows.
@@ -444,7 +444,7 @@ export async function POST(req: NextRequest) {
     // GiST guard is consultant-keyed and cannot see it.
     let requestCapLock: Awaited<ReturnType<typeof lockRequestCap>> | null =
       null;
-    let consulteeLock: Awaited<ReturnType<typeof lockConsulteeBooking>> | null =
+    let learnerLock: Awaited<ReturnType<typeof lockLearnerBooking>> | null =
       null;
     let lock: SlotBatchGrant | undefined;
     let stagedNotices: StagedRequestNotices | undefined;
@@ -461,7 +461,7 @@ export async function POST(req: NextRequest) {
         undefined,
         lockBudget,
       );
-      consulteeLock = await lockConsulteeBooking(
+      learnerLock = await lockLearnerBooking(
         session.user.id,
         undefined,
         lockBudget,
@@ -564,7 +564,7 @@ export async function POST(req: NextRequest) {
           consultantUserId: consultationPlan.expertProfile.user.id,
           consultantName:
             consultationPlan.expertProfile.user.name || "Consultant",
-          consulteeName: learnerProfile.user.name || "A learner",
+          learnerName: learnerProfile.user.name || "A learner",
           planTitle: consultationPlan.title,
           organizationId: organizationId ?? null,
           startsAt: startTime,
@@ -574,7 +574,7 @@ export async function POST(req: NextRequest) {
 
         // Re-armed for this one attempt; a grant that is no longer ours writes nothing.
         await renewRequestCap(requestCapLock);
-        await renewConsulteeBooking(consulteeLock);
+        await renewLearnerBooking(learnerLock);
         const requested = await prisma.$transaction(
           async (tx) => {
             // The database arbitrates the window before any row is locked or read.
@@ -845,7 +845,7 @@ export async function POST(req: NextRequest) {
         }
 
         // The learner key's busy answer is mapped by the outer handler.
-        if (lockError instanceof ConsulteeBookingBusyError) throw lockError;
+        if (lockError instanceof LearnerBookingBusyError) throw lockError;
 
         Sentry.captureException(
           lockError instanceof Error ? lockError : new Error(String(lockError)),
@@ -869,8 +869,8 @@ export async function POST(req: NextRequest) {
       }
     } finally {
       // Release in reverse acquisition order.
-      if (consulteeLock) {
-        await unlockConsulteeBooking(consulteeLock);
+      if (learnerLock) {
+        await unlockLearnerBooking(learnerLock);
       }
       if (requestCapLock) {
         await unlockRequestCap(requestCapLock);
@@ -920,7 +920,7 @@ export async function POST(req: NextRequest) {
       );
     }
     if (
-      error instanceof ConsulteeBookingBusyError ||
+      error instanceof LearnerBookingBusyError ||
       error instanceof LockContentionError ||
       error instanceof SlotLockError
     ) {

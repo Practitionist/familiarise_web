@@ -68,7 +68,7 @@ import {
   confirmSessionOutcome,
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import {
   confirmedAt,
   fileReport,
@@ -128,7 +128,7 @@ const DOORS: Record<string, Door> = {
     overturnSessionOutcome({
       occurrenceId,
       outcome: "HOST_ABSENT",
-      actorUserId: (await seedConsultee()).userId,
+      actorUserId: (await seedLearner()).userId,
     }),
 };
 
@@ -267,7 +267,7 @@ it("an operator's later overturn to held leaves the strike and the 7 days, as th
   await overturnSessionOutcome({
     occurrenceId: missed,
     outcome: "HELD",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
   expect(

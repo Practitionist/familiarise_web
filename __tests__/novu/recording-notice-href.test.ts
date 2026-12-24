@@ -18,7 +18,7 @@ function goTarget(href: string): { facet: string; path: string[] } {
 
 function landing(
   viewer: GoViewer,
-  sides: { asConsultant: boolean; asConsultee: boolean },
+  sides: { asConsultant: boolean; asLearner: boolean },
 ): string {
   const { facet, path } = goTarget(appointmentRecordingsHref(APPOINTMENT));
   return resolveGoHref(facet, path, viewer, {
@@ -27,8 +27,8 @@ function landing(
   });
 }
 
-const HOST = { asConsultant: true, asConsultee: false };
-const ATTENDEE = { asConsultant: false, asConsultee: true };
+const HOST = { asConsultant: true, asLearner: false };
+const ATTENDEE = { asConsultant: false, asLearner: true };
 
 describe("recording notice deep link", () => {
   it("names the booking, not the Library", () => {

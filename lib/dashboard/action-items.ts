@@ -2,7 +2,7 @@ import { caseKeyOf } from "@/lib/support/case-key";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { ActionItem } from "@/lib/enterprise/org-activation";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
   getOccurrenceJoinState,
   liveOccurrencesOf,
@@ -71,7 +71,7 @@ export function imminentSessionItem(
 
   for (const run of liveOccurrencesOf(rows)) {
     const state = getOccurrenceJoinState(run, {
-      joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
+      joinWindowMs: LEARNER_JOIN_WINDOW_MS,
       rejoinGraceMs: REJOIN_GRACE_MS,
       now,
     });
@@ -250,7 +250,7 @@ export function deriveConsultantActionItems({
   return items;
 }
 
-export interface ConsulteeActionInput {
+export interface LearnerActionInput {
   /** Charges the learner still owes — blocks or risks their booking. */
   pendingPaymentCount: number;
   pendingPaymentTotalPaise?: number;
@@ -284,7 +284,7 @@ export interface ConsulteeActionInput {
  * the expert (PENDING_APPROVAL) is deliberately absent: the learner cannot
  * move it, and Appointments › Waiting on expert already lists it.
  */
-export function deriveConsulteeActionItems({
+export function deriveLearnerActionItems({
   pendingPaymentCount,
   pendingPaymentTotalPaise = 0,
   upcomingSessions,
@@ -296,7 +296,7 @@ export function deriveConsulteeActionItems({
   failedRefunds = [],
   removalReviews = [],
   now,
-}: ConsulteeActionInput): ActionItem[] {
+}: LearnerActionInput): ActionItem[] {
   const items: ActionItem[] = [];
 
   for (const review of removalReviews) {

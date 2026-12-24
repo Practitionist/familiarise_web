@@ -24,7 +24,7 @@ import {
   manageTimingsPolicy,
   rebookIncidentPolicy,
   rescheduleConsultantPolicy,
-  rescheduleConsulteePolicy,
+  rescheduleLearnerPolicy,
   type TimePickerPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
@@ -87,7 +87,7 @@ describe("where placing outside the published hours is offered", () => {
   it("no move or rebook offers it", () => {
     expect(
       [
-        rescheduleConsulteePolicy(handlers, { settled: true }),
+        rescheduleLearnerPolicy(handlers, { settled: true }),
         rescheduleConsultantPolicy(handlers, { settled: true }),
         rebookIncidentPolicy(handlers),
         manageTimingsPolicy(handlers),

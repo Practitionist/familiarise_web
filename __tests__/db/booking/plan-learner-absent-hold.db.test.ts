@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 
 const DAY_MS = 24 * HOUR_MS;
 const PRICE = 100_000;
@@ -16,7 +16,7 @@ const PRICE = 100_000;
 /** A live 4-session plan, every session delivered on its own day, the last one learner-absent and unconfirmed; both tranches and the organisation earning are past their holds. */
 async function seedPlanWithLearnerAbsence() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },

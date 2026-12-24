@@ -31,7 +31,7 @@ import {
   settledValues,
 } from "../seed";
 import {
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedPaidSubscription,
   type SeededHost,
@@ -92,25 +92,25 @@ describe("sidecar constraints", () => {
 
   it("keeps sessionsRefunded within the sessions sold and frozen terms positive", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const plan = await seedPlan(host);
     await expect(
-      seedSubscription(plan.id, consultee.learnerProfileId, {
+      seedSubscription(plan.id, learner.learnerProfileId, {
         sessionsTotal: 8,
         sessionsRefunded: 9,
       }),
     ).rejects.toThrow(/subscription_sessions_refunded_range/);
     await expect(
-      seedSubscription(plan.id, consultee.learnerProfileId, {
+      seedSubscription(plan.id, learner.learnerProfileId, {
         sessionsRefunded: -1,
       }),
     ).rejects.toThrow(/subscription_sessions_refunded_range/);
     await expect(
-      seedSubscription(plan.id, consultee.learnerProfileId, {
+      seedSubscription(plan.id, learner.learnerProfileId, {
         sessionsPerWeek: 0,
       }),
     ).rejects.toThrow(/subscription_frozen_terms_positive/);
-    const ok = await seedSubscription(plan.id, consultee.learnerProfileId, {
+    const ok = await seedSubscription(plan.id, learner.learnerProfileId, {
       sessionsTotal: 8,
       sessionsRefunded: 8,
       sessionsPerWeek: 2,
@@ -123,7 +123,7 @@ describe("sidecar constraints", () => {
 describe("frozen purchase terms", () => {
   it("stamps cadence, length, weeks × perWeek and the weeks end at checkout", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const plan = await seedPlan(host, {
       sessionsPerWeek: 3,
       sessionDurationInHours: 1.5,
@@ -155,7 +155,7 @@ describe("frozen purchase terms", () => {
       handleSubscriptionCheckout(
         tx,
         input,
-        consultee.learnerProfileId,
+        learner.learnerProfileId,
         true,
         null,
         policyId,
@@ -175,14 +175,14 @@ describe("frozen purchase terms", () => {
 
   it("a plan edit stamps legacy rows and never moves a sold plan", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const plan = await seedPlan(host, {
       sessionsPerWeek: 2,
       sessionDurationInHours: 1,
       totalSessions: 8,
     });
-    const legacy = await seedSubscription(plan.id, consultee.learnerProfileId);
-    const frozen = await seedSubscription(plan.id, consultee.learnerProfileId, {
+    const legacy = await seedSubscription(plan.id, learner.learnerProfileId);
+    const frozen = await seedSubscription(plan.id, learner.learnerProfileId, {
       sessionsPerWeek: 1,
       sessionMinutes: 30,
       sessionsTotal: 4,
@@ -244,11 +244,11 @@ async function seedPolicy(): Promise<string> {
 describe("sessionsRefunded CAS", () => {
   it("lets one of two racing removals win and refuses the other", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const { mentorshipId: subscriptionId, appointmentId } =
       await seedPaidSubscription(
         host,
-        consultee,
+        learner,
         new Date(Date.now() + 86_400_000),
       );
     const payment = await paymentOf(appointmentId);
@@ -271,11 +271,11 @@ describe("sessionsRefunded CAS", () => {
 
   it("refuses more than the unheld sessions and restores on a void", async () => {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const { mentorshipId: subscriptionId, appointmentId } =
       await seedPaidSubscription(
         host,
-        consultee,
+        learner,
         new Date(Date.now() + 86_400_000),
       );
     const payment = await paymentOf(appointmentId);
@@ -300,15 +300,15 @@ describe("sessionsRefunded CAS", () => {
 describe("support partial refund priced in sessions", () => {
   async function planCase() {
     const host = await seedHost();
-    const consultee = await seedConsultee();
+    const learner = await seedLearner();
     const { mentorshipId: subscriptionId, appointmentId } =
       await seedPaidSubscription(
         host,
-        consultee,
+        learner,
         new Date(Date.now() + 86_400_000),
       );
     const payment = await paymentOf(appointmentId);
-    const supportCase = await seedCase(consultee.userId, {
+    const supportCase = await seedCase(learner.userId, {
       category: "PAYMENT_ISSUE",
       subjects: [
         { subjectType: "PAYMENT", subjectId: payment.id, isPrimary: true },

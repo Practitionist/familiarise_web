@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 
 const sessionUser = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -89,7 +89,7 @@ const post = (
 
 async function paidConsultation(startsAt = hoursAhead(24 * 5)) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const booking = await seedOneToOne(
     "consultation",
     host,
@@ -339,7 +339,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
     ).toEqual([]);
 
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = hoursAhead(24 * 5);
     const unpaid = await seedOneToOne(
       "consultation",
@@ -419,7 +419,7 @@ describe("1:1 reschedule lifecycle on the database", () => {
 describe("a release spanning two plan weeks", () => {
   it("is refused before any confirmed time moves; one week at a time works", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const first = hoursAhead(24 * 3);
     const booking = await seedOneToOne(
       "subscription",

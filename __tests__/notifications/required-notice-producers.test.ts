@@ -189,9 +189,9 @@ const completingTx = {} as Tx;
 const trialParties = {
   trialId: "t1",
   consultantUserId: "e",
-  consulteeUserId: "c",
+  learnerUserId: "c",
   consultantName: "Asha",
-  consulteeName: "Ravi",
+  learnerName: "Ravi",
   planTitle: "Coaching",
   mentorshipPlanId: "plan-1",
   dashboardUrl: "/dashboard/go/auto/appointments",

@@ -67,7 +67,7 @@ async function scheduledPaidTrial() {
       expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       organizationId: null,
-      consulteeUserId: buyer.userId,
+      learnerUserId: buyer.userId,
       consultantUserId: host.userId,
       paid: true,
       agreedPricePaise: 49_900,

@@ -33,7 +33,7 @@ import { cn } from "@/utils/tailwind";
 
 export interface MobileDayListPickerProps {
   consultantId: string;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** The mentorship being moved, so the plan's limits show. */
   mentorshipId?: string;
   /** Sessions being moved; the limit overlay counts them as free. */
@@ -115,7 +115,7 @@ function NoTimesNote({
  */
 export function MobileDayListPicker({
   consultantId,
-  consulteeUserId,
+  learnerUserId,
   mentorshipId: subscriptionId,
   releasingIds,
   dayCap,
@@ -167,7 +167,7 @@ export function MobileDayListPicker({
     startUtc: range.start,
     endUtc: range.end,
     timezone: zone,
-    consulteeUserId,
+    learnerUserId,
     mentorshipId: subscriptionId,
     releasingIds,
     lead,

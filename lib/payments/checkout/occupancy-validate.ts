@@ -365,23 +365,23 @@ export async function validateSlotAvailability(
  * Occupancy is defined by buildOccupiedAppointmentFilter so the answer matches
  * validateNoConflicts exactly — TENTATIVE and CONFIRMED both block.
  */
-export async function assertConsulteeHasNoOverlappingSession(
+export async function assertLearnerHasNoOverlappingSession(
   tx: Tx,
-  args: ConsulteeWindows<SessionWindow>,
+  args: LearnerWindows<SessionWindow>,
 ): Promise<void> {
-  if ((await findConsulteeOverlaps(tx, args)).length > 0) {
-    throw consulteeOverlapError();
+  if ((await findLearnerOverlaps(tx, args)).length > 0) {
+    throw learnerOverlapError();
   }
 }
 
 /** The buyer's own calendar is taken at this time: the checkout's existing refusal. */
-export function consulteeOverlapError(): Error {
+export function learnerOverlapError(): Error {
   return new Error("You already have a session booked during this time.");
 }
 
 type SessionWindow = { startsAt: string | Date; endsAt: string | Date };
 
-type ConsulteeWindows<W extends SessionWindow> = {
+type LearnerWindows<W extends SessionWindow> = {
   userId: string;
   windows: readonly W[];
   /** The buyer's own open order for these windows, or the event being bought. */
@@ -389,22 +389,22 @@ type ConsulteeWindows<W extends SessionWindow> = {
 };
 
 /** Whether the buyer already holds a live session overlapping the window (the predicate above). */
-export async function consulteeHasOverlappingSession(
+export async function learnerHasOverlappingSession(
   tx: Tx,
   {
     startsAt,
     endsAt,
     ...buyer
-  }: SessionWindow & Omit<ConsulteeWindows<SessionWindow>, "windows">,
+  }: SessionWindow & Omit<LearnerWindows<SessionWindow>, "windows">,
 ): Promise<boolean> {
   const windows = [{ startsAt, endsAt }];
-  return (await findConsulteeOverlaps(tx, { ...buyer, windows })).length > 0;
+  return (await findLearnerOverlaps(tx, { ...buyer, windows })).length > 0;
 }
 
 /** The windows that overlap a live session the buyer already holds, in two reads however many are asked. */
-export async function findConsulteeOverlaps<W extends SessionWindow>(
+export async function findLearnerOverlaps<W extends SessionWindow>(
   tx: Tx,
-  { userId, windows, selfHoldAppointmentIds }: ConsulteeWindows<W>,
+  { userId, windows, selfHoldAppointmentIds }: LearnerWindows<W>,
 ): Promise<W[]> {
   if (windows.length === 0) return [];
   // An expert buying from another expert is busy on their own calendar too:

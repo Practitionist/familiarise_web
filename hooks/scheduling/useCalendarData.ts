@@ -55,7 +55,7 @@ export interface UseCalendarDataOptions {
   allowedStart?: Date;
   allowedEnd?: Date;
   /** The user whose calendar is being booked; their other bookings read busy. */
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** The zone the grid is drawn in; cells, the fetch window and `timezone` follow it. */
   gridZone?: string;
   /** The day the week grid starts on; the fetch window follows it. */
@@ -261,7 +261,7 @@ export function useCalendarData(
     autoLoad = true,
     view,
     currentDate,
-    consulteeUserId,
+    learnerUserId,
     includeAppointmentDetails = false,
     weekStartsOn = 0,
     releasingOccurrenceIds,
@@ -437,7 +437,7 @@ export function useCalendarData(
           endDate,
           gridZone,
           includeAppointmentDetails,
-          consulteeUserId,
+          learnerUserId,
           fetchOptions?.fresh,
           availabilityEtagRef.current,
           {
@@ -525,7 +525,7 @@ export function useCalendarData(
       eventId,
       view,
       currentDate,
-      consulteeUserId,
+      learnerUserId,
       includeAppointmentDetails,
       gridZone,
       weekStartsOn,

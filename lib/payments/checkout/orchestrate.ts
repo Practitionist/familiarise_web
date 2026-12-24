@@ -12,8 +12,8 @@ import {
 import { PaymentGateway } from "@prisma/client";
 import {
   requestLockBudget,
-  lockConsulteeBooking,
-  unlockConsulteeBooking,
+  lockLearnerBooking,
+  unlockLearnerBooking,
   unlockRequestCap,
   extendLock,
   extendSlotInterval,
@@ -21,7 +21,7 @@ import {
   unlockSlotInterval,
   CHECKOUT_LOCK_TTL_MS,
   ApprovalLock,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   EventCheckoutBusyError,
   LockContentionError,
   type SlotBatchGrant,
@@ -112,7 +112,7 @@ function isLockTierBusy(error: unknown): boolean {
   return (
     error instanceof LockContentionError ||
     error instanceof EventCheckoutBusyError ||
-    error instanceof ConsulteeBookingBusyError ||
+    error instanceof LearnerBookingBusyError ||
     error instanceof SlotLockError
   );
 }
@@ -179,7 +179,7 @@ export async function handleCheckout(
   let lockType = "";
   // #898 follow-up — tier-2 learner lock (acquired alongside the checkout lock
   // below; see the ordering note at STEP 2).
-  let consulteeLock: ApprovalLock | null = null;
+  let learnerLock: ApprovalLock | null = null;
   // A plan checkout's per-expert key (expert tier: after event checkout, before the learner).
   let planSalesLock: ApprovalLock | null = null;
   // A dual-role seat buyer's own slot atoms (event → learner → slot batch).
@@ -317,7 +317,7 @@ export async function handleCheckout(
           lockBudget,
         ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(
+      learnerLock = await lockLearnerBooking(
         userId,
         undefined,
         lockBudget,
@@ -343,7 +343,7 @@ export async function handleCheckout(
           lockBudget,
         ).catch(outOfTime);
       }
-      consulteeLock = await lockConsulteeBooking(
+      learnerLock = await lockLearnerBooking(
         userId,
         undefined,
         lockBudget,
@@ -571,9 +571,9 @@ export async function handleCheckout(
           "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
         );
       }
-      if (consulteeLock) {
-        const consulteeRenewed = await extendLock(consulteeLock, ttl);
-        if (consulteeRenewed === false) {
+      if (learnerLock) {
+        const learnerRenewed = await extendLock(learnerLock, ttl);
+        if (learnerRenewed === false) {
           throw new Error(
             "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
           );
@@ -797,8 +797,8 @@ export async function handleCheckout(
         // checkout before the gateway round trip, then fill in the order.
         if (lock) await releaseCheckoutLock(lock, lockType);
         lock = null;
-        if (consulteeLock) await unlockConsulteeBooking(consulteeLock);
-        consulteeLock = null;
+        if (learnerLock) await unlockLearnerBooking(learnerLock);
+        learnerLock = null;
         if (buyerSeatGrant) await unlockSlotInterval(buyerSeatGrant);
         buyerSeatGrant = null;
         paymentResponse = await mintPreMintedSeatOrder({
@@ -1166,7 +1166,7 @@ export async function handleCheckout(
     const isModeledLockRace =
       isLockContention ||
       (error instanceof Error && error.message.includes("already in progress"));
-    const isConsulteeDoubleBook =
+    const isLearnerDoubleBook =
       error instanceof Error &&
       error.message.toLowerCase().includes("already have a session booked");
     // #1477 — the inner catch rethrows anything carrying a registered business
@@ -1189,7 +1189,7 @@ export async function handleCheckout(
         subsystem: "payments",
         expected:
           isModeledLockRace ||
-          isConsulteeDoubleBook ||
+          isLearnerDoubleBook ||
           isBusinessRefusal ||
           isKeyCollision ||
           error instanceof SlotTakenError,
@@ -1198,7 +1198,7 @@ export async function handleCheckout(
     // Typed busy errors keep their 409 and retryAfter for the route and the client's retry.
     const isTypedBusy =
       error instanceof EventCheckoutBusyError ||
-      error instanceof ConsulteeBookingBusyError;
+      error instanceof LearnerBookingBusyError;
     if (isLockContention && !isTypedBusy) {
       throw new Error(
         "Another user is currently booking this slot. Please wait a few seconds and try again.",
@@ -1211,8 +1211,8 @@ export async function handleCheckout(
     if (lock) {
       await releaseCheckoutLock(lock, lockType);
     }
-    if (consulteeLock) {
-      await unlockConsulteeBooking(consulteeLock);
+    if (learnerLock) {
+      await unlockLearnerBooking(learnerLock);
     }
     if (planSalesLock) {
       await unlockRequestCap(planSalesLock);

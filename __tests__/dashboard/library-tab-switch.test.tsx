@@ -92,7 +92,7 @@ it("drops the recordings rows while the documents request is pending", async () 
   );
   const view = (artifact: "documents" | "recordings") => (
     <QueryClientProvider client={client}>
-      <PersonalLibrary tree="consultee" profileId="c1" artifact={artifact} />
+      <PersonalLibrary tree="learner" profileId="c1" artifact={artifact} />
     </QueryClientProvider>
   );
 

@@ -92,7 +92,7 @@ function trialCancelOverride(
   side: CancelSide,
   recipients: string[],
 ): RequiredOverride | undefined {
-  if (side === "consultee" || recipients.length === 0) return undefined;
+  if (side === "learner" || recipients.length === 0) return undefined;
   return {
     kind: side === "staff" ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
     recipients,
@@ -344,11 +344,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       // Role-based transition guards
       const isTrialConsultant =
         session.user.expertProfileId === existingTrial.expertProfileId;
-      const isTrialConsultee =
+      const isTrialLearner =
         session.user.learnerProfileId === existingTrial.learnerProfileId;
       const isPrivilegedUser = isPrivileged(session.user.role);
 
-      if (!isTrialConsultant && !isTrialConsultee && !isPrivilegedUser) {
+      if (!isTrialConsultant && !isTrialLearner && !isPrivilegedUser) {
         return NextResponse.json(
           { error: "Not a participant of this trial", code: "FORBIDDEN" },
           { status: 403 },
@@ -358,12 +358,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       // An operator who is not a party moves no trial through this route.
       const doorRefusal = platformCancelDoorRefusal(request, {
         privileged: isPrivilegedUser,
-        party: isTrialConsultant || isTrialConsultee,
+        party: isTrialConsultant || isTrialLearner,
       });
       if (doorRefusal) return doorRefusal;
 
       // Learner can only cancel their trials
-      if (isTrialConsultee && !isTrialConsultant && !isPrivilegedUser) {
+      if (isTrialLearner && !isTrialConsultant && !isPrivilegedUser) {
         if (status !== TrialStatus.CANCELLED) {
           return NextResponse.json(
             {
@@ -421,7 +421,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         const quote = await quoteTrialRefund({
           appointmentId: existingTrial.appointmentId,
           paymentId: existingTrial.paymentId,
-          isConsultantInitiated: !isTrialConsultee,
+          isConsultantInitiated: !isTrialLearner,
         });
         if (quote) {
           return NextResponse.json(
@@ -446,9 +446,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         const parties: TrialCompletedParties = {
           trialId,
           consultantUserId: existingTrial.expertProfile.user.id,
-          consulteeUserId: existingTrial.learnerProfile.user.id,
+          learnerUserId: existingTrial.learnerProfile.user.id,
           consultantName: existingTrial.expertProfile.user.name || "Consultant",
-          consulteeName: existingTrial.learnerProfile.user.name || "User",
+          learnerName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.mentorshipPlan.title,
           mentorshipPlanId: existingTrial.mentorshipPlan.id,
           dashboardUrl: goHref("auto", "appointments"),
@@ -473,11 +473,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           userIds,
           learnerUserId: existingTrial.learnerProfile.user.id,
           required: trialCancelOverride(
-            isTrialConsultee ? "consultee" : expertSide,
+            isTrialLearner ? "learner" : expertSide,
             userIds,
           ),
           consultantName: existingTrial.expertProfile.user.name || "Consultant",
-          consulteeName: existingTrial.learnerProfile.user.name || "User",
+          learnerName: existingTrial.learnerProfile.user.name || "User",
           planTitle: existingTrial.mentorshipPlan.title,
           dashboardUrl: goHref("auto", "appointments"),
         };
@@ -497,7 +497,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           appointmentId: existingTrial.appointmentId,
           paymentId: existingTrial.paymentId,
           // The learner is the only non-privileged actor the guards let through.
-          isConsultantInitiated: !isTrialConsultee,
+          isConsultantInitiated: !isTrialLearner,
         };
       }
 
@@ -873,7 +873,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       learnerUserId: existingTrial.learnerProfile.user.id,
       required: trialCancelOverride(actor.side, noticeUserIds),
       consultantName: existingTrial.expertProfile.user.name || "Consultant",
-      consulteeName: existingTrial.learnerProfile.user.name || "User",
+      learnerName: existingTrial.learnerProfile.user.name || "User",
       planTitle: existingTrial.mentorshipPlan.title,
       dashboardUrl: goHref("auto", "appointments"),
     };
@@ -988,7 +988,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     ) {
       const refundedBell = await stageTrialRefundedBell(prisma, {
         id: trialId,
-        consulteeUserId: existingTrial.learnerProfile.user.id,
+        learnerUserId: existingTrial.learnerProfile.user.id,
         planTitle: existingTrial.mentorshipPlan.title,
         consultantName: existingTrial.expertProfile.user.name,
         required:

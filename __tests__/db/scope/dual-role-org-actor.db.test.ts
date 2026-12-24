@@ -14,7 +14,7 @@ import { recordRelatedPartyBooking } from "../../../lib/enterprise/related-party
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
@@ -33,7 +33,7 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
   // Their own delivered session is NOT a client booking.
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const ownStart = futureAt(3, 14);
   await seedOneToOne(
     "consultation",
@@ -75,7 +75,7 @@ describe("related-party bookings", () => {
 
   it("writes one audit row when the expert owns the paying org, none otherwise", async () => {
     const expert = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const { org, owner } = await seedOrgWithOwner(expert.userId);
     const startsAt = futureAt(4, 10);
     const booking = await seedOneToOne(
@@ -127,7 +127,7 @@ describe("related-party bookings", () => {
   it("flags only org-funded rows an owner delivered", async () => {
     const owner = await seedHost();
     const other = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const { org } = await seedOrgWithOwner(owner.userId);
     const mk = async (host: typeof owner, hour: number, funded: boolean) => {
       const startsAt = futureAt(6, hour);

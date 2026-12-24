@@ -63,7 +63,7 @@ export async function getConsultantProfileId(
  * WEBINAR/CLASS are group events (many attendees) with no single learner to
  * serialize on, so they return null and skip the lock.
  */
-export async function getConsulteeUserId(
+export async function getLearnerUserId(
   eventType: EventType,
   eventId: string,
 ): Promise<string | null> {

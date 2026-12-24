@@ -12,7 +12,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -40,7 +40,7 @@ async function seedPlan(shape: {
   sessionsRefunded?: number;
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const plan = await prisma.mentorshipPlan.create({
     data: {
@@ -281,7 +281,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 describe("a ban on a single-session consultation", () => {
   it("not yet held: refunds in full", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(3, 9);
     const booking = await seedOneToOne(
       "consultation",

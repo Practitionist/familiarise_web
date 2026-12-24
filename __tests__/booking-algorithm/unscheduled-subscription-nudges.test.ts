@@ -54,7 +54,7 @@ vi.mock("../../lib/cron/with-cron-lock", async () => ({
 }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 const mockNudgeBell = vi.hoisted(() =>
   vi.fn(async function () {
@@ -145,7 +145,7 @@ describe("nudgeUnscheduledSubscriptions", () => {
     expect(mockNudgeBell).toHaveBeenCalledWith(
       "u_consultant",
       expect.objectContaining({
-        consulteeName: "Olivia",
+        learnerName: "Olivia",
         planTitle: "Mentorship",
         nudgeHours: 24,
         dashboardUrl: expect.stringMatching(

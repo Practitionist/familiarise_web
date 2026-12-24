@@ -58,7 +58,7 @@ const delivered = [0, 2, 4].map((day) => {
   };
 });
 
-const sub = (id: string, consulteeName: string, startDayOffset = 0) => ({
+const sub = (id: string, learnerName: string, startDayOffset = 0) => ({
   id,
   sessionsTotal: 72,
   sessionsRefunded: 0,
@@ -67,7 +67,7 @@ const sub = (id: string, consulteeName: string, startDayOffset = 0) => ({
   ),
   schedulingTimezone: "Asia/Kolkata",
   planEndsAt: null,
-  requestedBy: { user: { name: consulteeName } },
+  requestedBy: { user: { name: learnerName } },
   mentorshipPlan: {
     title: "Weekly coaching",
     totalSessions: 72,
@@ -122,8 +122,8 @@ it("sends one bell and one email per expert listing every plan due", async () =>
     expertProfileId: "cp-1",
     localDay: "2026-03-09",
     weeks: [
-      { consulteeName: "Priya", number: 2, sessions: 3 },
-      { consulteeName: "Ravi", number: 2, sessions: 3 },
+      { learnerName: "Priya", number: 2, sessions: 3 },
+      { learnerName: "Ravi", number: 2, sessions: 3 },
     ],
   });
 });
@@ -209,8 +209,8 @@ describe("rotation", () => {
       mentorshipPlan: { expertProfileId: { in: ["cp-1"] } },
     });
     expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
-      expect.objectContaining({ consulteeName: "Priya" }),
-      expect.objectContaining({ consulteeName: "Ravi" }),
+      expect.objectContaining({ learnerName: "Priya" }),
+      expect.objectContaining({ learnerName: "Ravi" }),
     ]);
   });
 });
@@ -218,8 +218,8 @@ describe("rotation", () => {
 it("reminds on the week's first day, however the plan was first scheduled", async () => {
   expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(1);
   expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
-    expect.objectContaining({ consulteeName: "Priya" }),
-    expect.objectContaining({ consulteeName: "Ravi" }),
+    expect.objectContaining({ learnerName: "Priya" }),
+    expect.objectContaining({ learnerName: "Ravi" }),
   ]);
 });
 
@@ -233,8 +233,8 @@ it("never sends a reminder at 08:00 that would use up the day's batch", async ()
   expect((await runAt("2026-03-10T08:00:00.000Z")).nudged).toBe(0);
   expect((await runAt("2026-03-10T09:00:00.000Z")).nudged).toBe(1);
   expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
-    expect.objectContaining({ consulteeName: "Priya" }),
-    expect.objectContaining({ consulteeName: "Ravi" }),
+    expect.objectContaining({ learnerName: "Priya" }),
+    expect.objectContaining({ learnerName: "Ravi" }),
   ]);
 });
 

@@ -41,8 +41,8 @@ vi.mock("../../utils/appointmentlock", () => ({
   unlockSlotBooking: vi.fn(),
   lockEventCheckout: vi.fn(),
   unlockEventCheckout: vi.fn(),
-  lockConsulteeBooking: vi.fn(),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
   extendLock: vi.fn(),
   extendSlotInterval: vi.fn(),
 }));

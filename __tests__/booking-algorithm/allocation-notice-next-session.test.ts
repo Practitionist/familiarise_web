@@ -195,7 +195,7 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
         "learner",
         "on-the-team",
       ]);
-      expect(payload.consulteeName).toBe("learner");
+      expect(payload.learnerName).toBe("learner");
       // What happens to the unplaced sessions is the learners' notice alone.
       expect(
         (notifyAppointmentPartiallyScheduled as Mock).mock.calls[0][0],
@@ -254,7 +254,7 @@ describe("a booking paid before its time was set gets its confirmation at the fi
       const [, args] = mockStageBooked.mock.calls[0];
       expect(args).toMatchObject({
         appointmentId: "appt-1",
-        consulteeUserId: "consultee-1",
+        learnerUserId: "consultee-1",
         consultantUserId: null,
         startsAt: OCCURRENCES[3].startsAt,
       });

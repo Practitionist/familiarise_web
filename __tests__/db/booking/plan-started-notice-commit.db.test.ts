@@ -15,11 +15,11 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   seedPaidSubscription,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "./harness";
 import {
@@ -99,7 +99,7 @@ const STARTED_BELL = "subscription-started";
 
 interface Plan {
   host: SeededHost;
-  learner: SeededConsultee;
+  learner: SeededLearner;
   mentorshipId: string;
   appointmentId: string;
 }
@@ -108,7 +108,7 @@ interface Plan {
 async function requestedPlan(organizationId?: string): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
     "subscription",
@@ -139,7 +139,7 @@ async function requestedPlan(organizationId?: string): Promise<Plan> {
 async function unplacedPlan(): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const sub = await seedPaidSubscription(host, learner, futureAt(3, 0), {
     sessionsPerWeek: 1,
     totalSessions: 4,
@@ -574,7 +574,7 @@ describe("what a learner receives over a mentorship's life", () => {
 describe("an organisation-funded plan", () => {
   it("tells only the attending member, required, linked to the organisation's appointments", async () => {
     const org = await seedFundingOrg();
-    const [owner, maintainer] = [await seedConsultee(), await seedConsultee()];
+    const [owner, maintainer] = [await seedLearner(), await seedLearner()];
     await prisma.orgMembership.createMany({
       data: [
         { userId: owner.userId, organizationId: org.id, role: "OWNER" },

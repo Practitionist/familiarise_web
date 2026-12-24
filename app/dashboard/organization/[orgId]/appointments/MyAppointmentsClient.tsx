@@ -10,7 +10,7 @@
  *
  * The Join path mirrors the expert adapter (useLazyJoinMeeting): it reads
  * the already-connected global Stream video client at click time and stamps
- * per-appointment identity (consultantUserId / consulteeUserId) into the call
+ * per-appointment identity (consultantUserId / learnerUserId) into the call
  * so the meeting room derives host/guest from WHICH SIDE the viewer is on —
  * correct even for a dual-profile user booked as a learner into someone
  * else's session.
@@ -27,7 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
   getOccurrenceJoinState,
@@ -100,14 +100,14 @@ interface ResolvedIdentity {
   title: string;
   counterpart: string | null;
   consultantUserId: string | null;
-  consulteeUserId: string | null;
+  learnerUserId: string | null;
 }
 
 /**
  * Resolve the display title + the two identity user-ids from whichever of
  * consultation / mentorship / webinar / class is populated on the row.
  * The counterpart is the OTHER party relative to the viewer: a learner sees the
- * expert, the delivering expert sees the learner. consulteeUserId is
+ * expert, the delivering expert sees the learner. learnerUserId is
  * null for webinar/class (no single requester).
  */
 function resolveIdentity(
@@ -120,20 +120,20 @@ function resolveIdentity(
     requestedBy: RequestedBySide | null,
   ): ResolvedIdentity => {
     const consultantUser = plan?.expertProfile?.user ?? null;
-    const consulteeUser = requestedBy?.user ?? null;
-    const consulteeUserId = consulteeUser?.id ?? null;
+    const learnerUser = requestedBy?.user ?? null;
+    const learnerUserId = learnerUser?.id ?? null;
     // If the viewer is the learner, the counterpart is the expert;
     // otherwise (viewer delivers, or webinar/class with no single requester)
     // it's the learner.
     const counterpart =
-      viewerId === consulteeUserId
+      viewerId === learnerUserId
         ? (consultantUser?.name ?? consultantUser?.email ?? null)
-        : (consulteeUser?.name ?? consulteeUser?.email ?? null);
+        : (learnerUser?.name ?? learnerUser?.email ?? null);
     return {
       title,
       counterpart,
       consultantUserId: consultantUser?.id ?? null,
-      consulteeUserId,
+      learnerUserId,
     };
   };
   if (item.consultation) {
@@ -168,7 +168,7 @@ function resolveIdentity(
     title: "Session",
     counterpart: null,
     consultantUserId: null,
-    consulteeUserId: null,
+    learnerUserId: null,
   };
 }
 
@@ -230,7 +230,7 @@ export function MyAppointmentsClient({
       })),
       organizationId: orgId,
       consultantUserId: identity.consultantUserId,
-      consulteeUserId: identity.consulteeUserId,
+      learnerUserId: identity.learnerUserId,
     };
     const navigating = await joinMeeting(appointment, {
       id: slot.id,
@@ -279,11 +279,11 @@ export function MyAppointmentsClient({
           const confirmed = isConfirmedStatus(bookingStatus);
           const viewerIsConsultant =
             identity.consultantUserId === viewerId ||
-            (identity.consulteeUserId !== null &&
-              identity.consulteeUserId !== viewerId);
+            (identity.learnerUserId !== null &&
+              identity.learnerUserId !== viewerId);
           const joinWindowMs = viewerIsConsultant
             ? CONSULTANT_JOIN_WINDOW_MS
-            : CONSULTEE_JOIN_WINDOW_MS;
+            : LEARNER_JOIN_WINDOW_MS;
           const joinable = confirmed
             ? getJoinableOccurrence(item.occurrences, {
                 joinWindowMs,

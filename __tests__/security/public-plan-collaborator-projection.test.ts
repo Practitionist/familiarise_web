@@ -78,7 +78,7 @@ import {
   fetchClassPlanDetail,
   fetchWebinarPlanDetail,
 } from "@/lib/data/plan-details";
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { GET as listWebinarPlans } from "@/app/api/plans/webinars/route";
 import { GET as listClassPlans } from "@/app/api/plans/classes/route";
 
@@ -169,7 +169,7 @@ describe("public plan reads select an allowlist of collaborator fields", () => {
 
 describe("the learner's events read selects an allowlist of collaborator fields", () => {
   it("for webinars and for classes", async () => {
-    await readConsulteeEvents("consultee_1", { kind: "personal" });
+    await readLearnerEvents("consultee_1", { kind: "personal" });
     expect(collaboratorProjectionOf(webinarFindMany)).toEqual(ALLOWLISTED);
     expect(collaboratorProjectionOf(classFindMany)).toEqual(ALLOWLISTED);
   });

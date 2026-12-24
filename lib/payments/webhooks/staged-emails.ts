@@ -355,10 +355,10 @@ function bookedEmailArgs(
     .filter((id): id is string => Boolean(id));
   return {
     appointmentId: appointment.id,
-    consulteeUserId: payment.userId,
+    learnerUserId: payment.userId,
     consultantUserId: plan?.expertProfile?.user?.id ?? null,
     collaboratorUserIds,
-    consulteeName: payment.user.name || "User",
+    learnerName: payment.user.name || "User",
     consultantName: plan?.expertProfile?.user?.name || "Consultant",
     planTitle,
     appointmentType,
@@ -582,7 +582,7 @@ export async function stageBookedBells(
     appointmentId: appointment.id,
     appointmentType,
     consultantName,
-    consulteeName: payment.user.name || "User",
+    learnerName: payment.user.name || "User",
     planTitle: resolvedPlanTitle,
     dashboardUrl,
   };
