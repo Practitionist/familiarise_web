@@ -33,6 +33,9 @@ interface InstanceRow {
   status?: string | null;
   maxParticipants?: number | null;
   appointment?: {
+    id?: string;
+    /** Seats taken, host excluded. */
+    _count?: { participants?: number };
     occurrences?: Array<{
       startsAt?: string | Date | null;
       completionStatus?: string | null;
@@ -95,6 +98,11 @@ export function wrapPlanAsEvent(
       id,
       instanceId: webinar?.id,
       instanceStatus: webinar?.status ?? null,
+      // Once someone has booked, the booking page moves it, not the editor.
+      soldAppointmentId:
+        (webinar?.appointment?._count?.participants ?? 0) > 0
+          ? (webinar?.appointment?.id ?? null)
+          : null,
       webinarPlan: { ...withEffectiveCapacity(plan, webinar), scheduledAt },
     };
   }

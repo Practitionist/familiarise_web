@@ -26,12 +26,12 @@ These label rules are owned here; 06 (class make-up and pattern rows) references
 
 - A path from Home to the editor at `/dashboard/expert/[cid]/offerings/webinar/new` exists through Sell → Group programs (record the exact entry labels).
 - An unscheduled webinar's Offerings card reads "Not scheduled yet · **Set times**", linking to `/dashboard/expert/[cid]/appointments/unscheduled-webinar-<id>/timings`. In Appointments its primary action is **Set times**.
-- A scheduled unsold webinar offers **Timings** in its Appointments row menu; a sold one offers **Move to a new date** instead (WE-29).
+- A scheduled unsold webinar offers **Set times** in its Appointments row menu; a sold one offers **Move** instead (WE-29).
 
 **Probe further (report anything odd):**
 
 - Is "Set times" the only discovery path for an unscheduled webinar? Home has no "Needs you" item for it (the ADR lists the class one as planned). **MISSED-OPPORTUNITY** if Home is silent while a draft sits unscheduled.
-- Three names for the scheduling surface: "Timings", "Manage timings" (page title), "Set times". Plus "Move to a new date" (menu and refusal copy); "Re-time" survives only in the toast title. Log every name you meet.
+- Three names for the scheduling surface: "Set times", "Manage timings" (page title), "Set times". Plus "Move" (menu and refusal copy); "Re-time" survives only in the toast title. Log every name you meet.
 - Is the event planner page (`…/planner`) still reachable for webinars? If so, does it use the same picker?
 
 ## WE-02 — The picker's layout, labels and zone

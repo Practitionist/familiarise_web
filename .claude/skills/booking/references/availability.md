@@ -412,7 +412,7 @@ The partial-offer dialog offers the partial save for a mentorship and for a
 class. A class saved in part is added to by its next save while it is unsold
 (the allocator derives the add from the sessions it holds; see the booking
 skill's class rows), so the class dialog offers "Schedule N now" and says the
-rest can be added later from Timings and that the class cannot be sold until
+rest can be added later with "Set times" and that the class cannot be sold until
 every session is scheduled (`CLASS_NOT_SCHEDULED` at checkout). The tray's
 "Save N now", a short pick by hand, is offered for a mentorship only. The phone
 button (`MobileAutoSchedule`) exists for a consultation and a mentorship only.
@@ -436,7 +436,7 @@ host's own hours only: an accepted co-host's published hours and busy time are
 checked whether or not it is set. On the grid it is set only by the allocate
 page's "Place outside my hours", which places a 1:1 or a mentorship
 (`TimePickerPolicy.placesOutsideHours`) and sends it only while a pick sits on
-closed time; the grid on Manage timings never offers or sends it, and the
+closed time; the grid behind "Set times" never offers or sends it, and the
 class weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as

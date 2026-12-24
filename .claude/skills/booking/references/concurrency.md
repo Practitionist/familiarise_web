@@ -439,8 +439,8 @@ commits first is always seen. Only a request that itself carries `topUp` skips t
 check and appends sessions; the add the allocator derives for a partly scheduled
 class is refused like a re-plan.
 The move for a sold event is the webinar re-time (`retimeWebinar` in
-`lib/booking/event-retime.ts`, the "Move to a new date" button) or, for a class,
-the series move (`retimeClassSeries`, "Move upcoming sessions"), which carry the
+`lib/booking/event-retime.ts`, the "Move" button) or, for a class,
+the series move (`retimeClassSeries`, "Move"), which carry the
 24-hour notice and the `retimeDeadlineAt` free leave. The series move reads a snapshot
 before its locks and re-reads the class status and its movable sessions inside
 the transaction, refusing with 409 `RETIME_NOT_ALLOWED` when they differ. The host's menu and the timings page apply the same rule

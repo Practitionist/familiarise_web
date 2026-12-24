@@ -1,3 +1,4 @@
+import { orgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import { notFound } from "next/navigation";
 
@@ -259,11 +260,27 @@ export default async function OrgAppointmentDetailPage({
         fundedByOrg,
         onOrgPlan,
       })}
-      canReschedule={
+      reschedule={
         mayReschedule &&
         status !== null &&
         fundedByOrg &&
         RESCHEDULABLE_FROM.includes(status)
+          ? orgRescheduleTarget(
+              appointment.occurrences.filter(
+                (o) => o.completionStatus === "SCHEDULED" && !o.isTentative,
+              ),
+              appointment.mentorship && {
+                sessionsPerWeek:
+                  appointment.mentorship.mentorshipPlan.sessionsPerWeek,
+                durationInMonths:
+                  appointment.mentorship.mentorshipPlan.durationInMonths,
+                schedulingPeriodStartsAt:
+                  appointment.mentorship.schedulingPeriodStartsAt,
+                schedulingTimezone: appointment.mentorship.schedulingTimezone,
+              },
+              new Date(),
+            )
+          : null
       }
       canAllocate={
         mayAllocate &&

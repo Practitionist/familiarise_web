@@ -238,7 +238,7 @@ function ApproveOrDecline({
     setApproving(true);
     try {
       // No override from here: the Requests page's dialog shows the
-      // out-of-hours verdicts and owns "Override and Allocate".
+      // out-of-hours verdicts and owns "Set these times anyway".
       const result = await approveRequestedTimes(
         decision.request,
         attemptKeyRef,
@@ -262,7 +262,7 @@ function ApproveOrDecline({
       if (conflict === "stay-open") {
         toast(
           allocationFailedWithCode(
-            result.error ?? "Failed to allocate slots",
+            result.error ?? "Could not set the times",
             result.errorCode,
             APPROVE_FAILED_TITLE,
           ),
@@ -270,7 +270,7 @@ function ApproveOrDecline({
         return;
       }
       if (!result.success)
-        throw new Error(result.error || "Failed to allocate slots");
+        throw new Error(result.error || "Could not set the times");
       // An unpaid request is approved, not confirmed: the pay order was
       // minted and the client has until the window's end to pay.
       toast(
@@ -293,7 +293,7 @@ function ApproveOrDecline({
       );
       toast(
         allocationFailed(
-          error instanceof Error ? error.message : "Failed to allocate slots",
+          error instanceof Error ? error.message : "Could not set the times",
           APPROVE_FAILED_TITLE,
         ),
       );
@@ -353,7 +353,7 @@ function ApproveOrDecline({
             </Button>
           ) : (
             <Button size="sm" asChild>
-              <Link href={decision.allocateHref}>Approve and set times</Link>
+              <Link href={decision.allocateHref}>Set times</Link>
             </Button>
           )}
           <Button

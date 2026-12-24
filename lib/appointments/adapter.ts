@@ -39,6 +39,8 @@ export interface OverflowItem {
   href?: string;
   destructive?: boolean;
   disabled?: boolean;
+  /** Why it is disabled, shown with it. */
+  blockedBecause?: string;
   /** Set on chat actions: the detail page opens this in a sheet instead of navigating. */
   chat?: AppointmentChatTarget;
 }
@@ -63,6 +65,21 @@ export interface AppointmentActionAdapter {
 
 /** The list's link to a sold class's move; the class's own page has the control itself. */
 export const SERIES_MOVE_KEY = "series-move";
+
+/** An action the viewer may take but not now: greyed, with its reason. */
+export function blockedItem(
+  key: string,
+  label: string,
+  { blockedBecause }: { blockedBecause: string | null },
+): OverflowItem {
+  return {
+    key,
+    label,
+    disabled: true,
+    blockedBecause: blockedBecause ?? undefined,
+    onClick: () => undefined,
+  };
+}
 
 /** What changes a booking comes before what ends it, on the row, the quick view and the page. */
 export function destructiveLast(items: OverflowItem[]): OverflowItem[] {

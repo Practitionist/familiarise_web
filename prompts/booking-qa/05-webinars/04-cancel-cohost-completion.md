@@ -216,7 +216,7 @@ Refund arithmetic in depth (GST credit notes, earnings reversal across collabora
 
 - Both sides got a bell and an email: buyers may leave or wait, the host has until a named time.
 - B2 is refunded in full. The picker offers nothing past 14 days after the confirmation or inside 24 hours, warns on H2's own closed hours and blocks a co-host's.
-- After step 2 the menu reads "Move to a new date", with both moves left. The missed session shows as cancelled.
+- After step 2 the menu reads "Move", with both moves left. The missed session shows as cancelled.
 - B3 is offered a full refund until the new start; B1 gets the ordinary terms.
 - Steps 4 and 5: every seat still held is refunded once, B2 is not refunded again, and running the job twice adds nothing.
 
