@@ -42,6 +42,12 @@ vi.mock("../../hooks/use-toast", () => ({
 const mockPicker: { props: Record<string, unknown> | null } = vi.hoisted(
   () => ({ props: null }),
 );
+vi.mock(
+  "../../components/ui/select",
+  async () => await import("../fixtures/native-select"),
+);
+/** What the picker answers with; one hour each. */
+let mockPick = vi.hoisted(() => "2099-03-11T06:00:00.000Z");
 vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: (props: {
     onChange: (value: { startsAt: string; endsAt: string }) => void;
@@ -52,8 +58,8 @@ vi.mock("../../components/scheduling/SingleTimePicker", () => ({
         type="button"
         onClick={() =>
           props.onChange({
-            startsAt: "2099-03-11T06:00:00.000Z",
-            endsAt: "2099-03-11T07:00:00.000Z",
+            startsAt: mockPick,
+            endsAt: new Date(Date.parse(mockPick) + 3_600_000).toISOString(),
           })
         }
       >
@@ -143,6 +149,7 @@ beforeEach(() => {
   mockFetch.mockClear();
   mockMoved = [];
   mockReadFails = false;
+  mockPick = "2099-03-11T06:00:00.000Z";
 });
 
 describe("the host", () => {
@@ -176,6 +183,77 @@ describe("the host", () => {
     expect(init?.headers).toMatchObject({
       "Idempotency-Key": expect.stringMatching(/^.{10,}$/),
     });
+  });
+
+  it("adds another session to the same move, and sends both in one request", async () => {
+    show();
+    await ready("s2");
+    fireEvent.click(action("s2") as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    const inDialog = (name: string) =>
+      Array.from(dialog.querySelectorAll("button")).find(
+        (b) => (b.getAttribute("aria-label") ?? b.textContent) === name,
+      );
+    // The first session needs its time before another joins.
+    expect(screen.queryByLabelText("Move another session too")).toBeNull();
+    fireEvent.click(inDialog("pick") as HTMLElement);
+
+    const more = screen.getByLabelText("Move another session too");
+    expect(more.textContent).not.toContain("Session 2");
+    fireEvent.change(more, { target: { value: "s3" } });
+    expect(inDialog("Move 2 sessions")).toBeDisabled();
+    // Session 2 is booked at its new time, not at the one it leaves.
+    expect(mockPicker.props?.staying).toEqual([
+      {
+        startMs: Date.parse("2099-03-04T06:00:00.000Z"),
+        endMs: Date.parse("2099-03-04T07:00:00.000Z"),
+      },
+      {
+        startMs: Date.parse("2099-03-11T06:00:00.000Z"),
+        endMs: Date.parse("2099-03-11T07:00:00.000Z"),
+      },
+    ]);
+    mockPick = "2099-03-19T06:00:00.000Z";
+    fireEvent.click(inDialog("pick") as HTMLElement);
+    const summary = screen.getByRole("status").textContent ?? "";
+    expect(summary).toMatch(/Tue 10 Mar.* → Wed 11 Mar/);
+    expect(summary).toMatch(/Wed 18 Mar.* → Thu 19 Mar/);
+    expect(summary).toContain("The other upcoming session keeps its time.");
+
+    fireEvent.click(inDialog("Move 2 sessions") as HTMLElement);
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(JSON.parse(String(posted()[0][1]?.body))).toEqual({
+      moves: [
+        { occurrenceId: "s2", startsAt: "2099-03-11T06:00:00.000Z" },
+        { occurrenceId: "s3", startsAt: "2099-03-19T06:00:00.000Z" },
+      ],
+    });
+  });
+
+  it("offers only sessions that may move, and one can be taken out again", async () => {
+    mockMoved = [
+      {
+        occurrenceId: "s1",
+        movedFrom: "2099-03-03T06:00:00.000Z",
+        share: null,
+      },
+    ];
+    show();
+    await ready("s2");
+    fireEvent.click(action("s2") as HTMLElement);
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByText("pick"));
+    const more = screen.getByLabelText("Move another session too");
+    expect(more.textContent).toContain("Session 3");
+    expect(more.textContent).not.toContain("Session 1");
+    fireEvent.change(more, { target: { value: "s3" } });
+    fireEvent.click(screen.getByLabelText("Keep session 3 where it is"));
+    expect(screen.getByText("Session 2 is on", { exact: false })).toBeTruthy();
+    expect(
+      screen
+        .getAllByText("Move this session")
+        .some((b) => b.closest('[role="dialog"] button:not(:disabled)')),
+    ).toBe(true);
   });
 
   it("lets the picker show times outside the host's own hours, with the class's other sessions as booked", async () => {

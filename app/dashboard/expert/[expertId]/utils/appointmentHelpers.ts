@@ -540,3 +540,19 @@ export const groupRecurringAppointments = (
 
   return groups;
 };
+
+/** A Home row's heading and the line under it. A co-host's row leads with the offering, so two with one host differ. */
+export function homeRowLabels(
+  appointment: TAppointment,
+  expertId: string,
+): { title: string; subtitle: string | null; audience: boolean } {
+  const person = getConsumeeName(appointment, expertId);
+  const offering = getAppointmentTypeAndPlan(appointment);
+  if (person === null) {
+    return { title: offering, subtitle: null, audience: true };
+  }
+  return appointment.appointmentType === "WEBINAR" ||
+    appointment.appointmentType === "CLASS"
+    ? { title: offering, subtitle: `with ${person}`, audience: false }
+    : { title: person, subtitle: offering, audience: false };
+}

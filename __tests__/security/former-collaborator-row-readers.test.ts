@@ -75,7 +75,8 @@ describe("a former collaborator's participant row", () => {
       perPage: 10,
     });
     const predicates = seatPredicates(recordingFindMany.mock.calls[0][0].where);
-    expect(predicates).toHaveLength(2);
+    // The booking's own seats, those of an extra session's class, and the shared runs'.
+    expect(predicates).toHaveLength(3);
     for (const predicate of predicates) {
       expect(predicate).toMatchObject({ role: { not: "COLLABORATOR" } });
     }

@@ -65,20 +65,20 @@ The Allocate Slots dialog sends `initialAllocation: true`, so the server returns
 
 ```mermaid
 flowchart TD
-    A[Error occurs] --> B{400 status?}
-    B -->|Yes| C[Check Zod error message]
-    C --> D{Format error?}
-    D -->|Yes| E[Fix request format: slots must be ISO 8601 strings]
-    D -->|No| F[Business rule violation: read error message]
+ A[Error occurs] --> B{400 status?}
+ B -->|Yes| C[Check Zod error message]
+ C --> D{Format error?}
+ D -->|Yes| E[Fix request format: slots must be ISO 8601 strings]
+ D -->|No| F[Business rule violation: read error message]
 
-    B -->|No| G{404 status?}
-    G -->|Yes| H[Event not found: check ID format UUID/CUID]
+ B -->|No| G{404 status?}
+ G -->|Yes| H[Event not found: check ID format UUID/CUID]
 
-    G -->|No| I{409 status?}
-    I -->|Yes| J[Slot conflict: check existing bookings for time range]
+ G -->|No| I{409 status?}
+ I -->|Yes| J[Slot conflict: check existing bookings for time range]
 
-    I -->|No| K{500 status?}
-    K -->|Yes| L[Check server logs for transaction errors]
+ I -->|No| K{500 status?}
+ K -->|Yes| L[Check server logs for transaction errors]
 ```
 
 **Layer-by-layer approach**:
@@ -133,7 +133,7 @@ The three copies of "validate and replace availability" — the onboarding sync,
 
 ### PR — a group event's money is a status per seat, and an attendee receives only their own rows
 
-`Payment` is unique per attendee and appointment, so a webinar's ten attendees put ten rows on one appointment. The detail read returned all of them to any participant and the shared client listed them as anonymous amounts, which the host read as one payment repeated; nothing on screen showed the other attendees' rows to a learner, but the route and the hydrated first paint carried them. `scopeAppointmentDetail` now filters the rows to the viewer's own unless the viewer is the plan's expert, an accepted collaborator or platform staff, applied by `authorizeAppointment` and by the learner page before it hydrates. The host of a webinar or class sees a summary line and a payment dot on each participant chip, the roster's hard-coded "Registered" column became the seat's payment, and the Documents block renders only for the kinds that support documents. The decision is recorded in `docs/decisions/2026-09-13-appointment-money-is-per-seat.md`.
+`Payment` is unique per attendee and appointment, so a webinar's ten attendees put ten rows on one appointment. The detail read returned all of them to any participant and the shared client listed them as anonymous amounts, which the host read as one payment repeated; nothing on screen showed the other attendees' rows to a learner, but the route and the hydrated first paint carried them. `scopeAppointmentDetail` now filters the rows to the viewer's own unless the viewer is the plan's expert, an accepted collaborator or platform staff, applied by `authorizeAppointment` and by the learner page before it hydrates. The host of a webinar or class sees a summary line and a payment dot on each participant chip, the roster's hard-coded "Registered" column became the seat's payment, and the Documents block renders only for the kinds that support documents. The decision is recorded in `docs/finance/00-overview/02-glossary-and-status-reference.md`.
 
 ### PR — the attendee's money is one line with a receipt and a door, and a sponsored booking shows no amount
 
@@ -141,7 +141,7 @@ The attendee's Payment card now renders one line per charge — amount, status, 
 
 ### PR — a refunded seat reads as refunded, and a seat summary never adds paise of two currencies
 
-`PaymentStatus` has no REFUNDED value, and the detail read carried no refunds, so a webinar seat whose money had gone back still showed "Paid" to the host, still counted as paid, and still added its full amount to "collected". The payment select now carries the succeeded refunds, and `lib/appointments/seat-payments.ts` derives the status a row shows (`paymentDisplayStatus`: REFUNDED when the refunds cover the amount, PARTIALLY_REFUNDED otherwise — the learner Payments API's rule) and what is still held (`netPaise`). The detail page's money line, the seat chips, the seat summary and the roster's status column all read that derived status; the summary counts refunded seats separately and collects net of refunds. The summary also stops summing across currencies: an appointment settles in one currency (ADR 15), so a seat in any other currency is counted, never added. Closes the two open review threads on #1610.
+`PaymentStatus` has no REFUNDED value, and the detail read carried no refunds, so a webinar seat whose money had gone back still showed "Paid" to the host, still counted as paid, and still added its full amount to "collected". The payment select now carries the succeeded refunds, and `lib/appointments/seat-payments.ts` derives the status a row shows (`paymentDisplayStatus`: REFUNDED when the refunds cover the amount, PARTIALLY_REFUNDED otherwise — the learner Payments API's rule) and what is still held (`netPaise`). The detail page's money line, the seat chips, the seat summary and the roster's status column all read that derived status; the summary counts refunded seats separately and collects net of refunds. The summary also stops summing across currencies: an appointment settles in one currency ([gateway and currency](../finance/10-money-in/04-razorpay-gateway-and-currency.md#why-no-row-stores-a-currency-but-every-payload-names-inr)), so a seat in any other currency is counted, never added. Closes the two open review threads on #1610.
 
 ## Changelog: 2026-09-05 — booking closure train
 
@@ -353,7 +353,7 @@ Checkout was metering every booking through the unguarded branch of `recordBooki
 
 Partial allocation (#1206) is the behavioural change in this PR. A plan sells twenty-four sessions; the expert's published availability inside the scheduling period holds seventeen. Until now `findAvailableSlots` threw `SLOT_SHORTAGE`, the write transaction never opened, and a learner who had already paid ended up with zero sessions instead of seventeen, with nothing in the product able to express "book what fits and place the rest later". The allocate routes now accept an `allowPartial` flag, defaulting to false so every existing caller keeps today's refusal, and honour it only for the expert or a privileged caller, because shortening what someone paid for is the schedule owner's decision. Only the recurring event types and only a fresh allocation can be partial: a consultation or a webinar is a single session that either fits or does not, and a reschedule's tentative rows are the sessions being moved, so placing fewer would delete the remainder outright instead of leaving it pending. Nothing is persisted about the shortfall — no column, no status, no schema change — the unplaced sessions are simply not allocated, and the request keeps whatever status the allocation gave it.
 
-The refusal itself now carries the answer to the only question the expert can act on. `SlotShortageError` reports how many whole sessions the search could have placed, the allocate routes forward that count, and the successful result carries `partial`, `placedSessions`, `requiredSessions` and `unplacedSessions`, all derived at the moment of allocation and none of them stored. In the calendar, an auto-allocation that fails for want of availability but could still place something opens a confirm dialog reading "Only N of M sessions fit" instead of the dead-end "Not enough free slots" toast; answering it re-runs auto-allocation with `allowPartial`, and declining leaves the request exactly as it was. A class gets the same offer: its dialog adds that the rest can be added later from Timings and that the class cannot be sold until every session is scheduled, and its next save adds to the sessions placed. A shortage that can place nothing keeps the old toast, because there is no question to ask. The success toast names the counts, since "all sessions have been automatically scheduled" would otherwise be a lie on this path.
+The refusal itself now carries the answer to the only question the expert can act on. `SlotShortageError` reports how many whole sessions the search could have placed, the allocate routes forward that count, and the successful result carries `partial`, `placedSessions`, `requiredSessions` and `unplacedSessions`, all derived at the moment of allocation and none of them stored. In the calendar, an auto-allocation that fails for want of availability but could still place something opens a confirm dialog reading "Only N of M sessions fit" instead of the dead-end "Not enough free slots" toast; answering it re-runs auto-allocation with `allowPartial`, and declining leaves the request exactly as it was. A class gets the same offer: its dialog adds that the rest can be added later from "Set times" and that the class cannot be sold until every session is scheduled, and its next save adds to the sessions placed. A shortage that can place nothing keeps the old toast, because there is no question to ask. The success toast names the counts, since "all sessions have been automatically scheduled" would otherwise be a lie on this path.
 
 The learner is told separately. A new `appointment-partially-scheduled` Novu workflow fires to the learner only, alongside the ordinary booking notice, because the sessions that were placed are a real booking and read as one — what the learner would never otherwise learn is what happened to the rest. The workflow definition must exist in the Novu dashboard under that slug, as with every other workflow in `lib/novu/workflows.ts`.
 

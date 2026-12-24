@@ -4,7 +4,13 @@
  */
 import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // The outside-hours question is not asked here: every time is inside published hours.
@@ -43,7 +49,7 @@ function gridAnswer(url: string) {
   };
 }
 
-function renderScheduler(hasSessions: boolean) {
+function renderScheduler(hasSessions: boolean, ownHoursOnly?: boolean) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -57,6 +63,7 @@ function renderScheduler(hasSessions: boolean) {
         totalSessions={1}
         sessionsPerWeek={1}
         hasSessions={hasSessions}
+        ownHoursOnly={ownHoursOnly}
         onSaved={vi.fn()}
       />
     </QueryClientProvider>,
@@ -147,4 +154,22 @@ it("reads the calendar again when the server refuses the save", async () => {
     expect(screen.getByText("Outside a co-host's hours")).toBeInTheDocument(),
   );
   expect(saveButton()).toBeDisabled();
+});
+
+it("someone acting for the host cannot save a time outside the host's hours; the host can", async () => {
+  // Nothing published at that time: the grid has no cell for it.
+  fetchMock.mockImplementation(async () => ({
+    status: 200,
+    ok: true,
+    headers: { get: () => null },
+    json: async () => ({ data: {} }),
+  }));
+  renderScheduler(false, true);
+  await screen.findByText(/outside the expert's hours/);
+  expect(saveButton()).toBeDisabled();
+  expect(screen.queryByText(/You can still schedule them/)).toBeNull();
+  cleanup();
+  renderScheduler(false);
+  await screen.findByText(/You can still schedule them/);
+  expect(saveButton()).toBeEnabled();
 });

@@ -190,7 +190,7 @@ async function page(
 }
 
 const MAKE_UP = "occ-owed: Schedule make-up";
-const SERIES_MOVE = "Move upcoming sessions";
+const SERIES_MOVE = "Move";
 const LEARNER_REFUND = "Can&#x27;t make it — refund this session";
 
 describe("a class with a session ahead, seen by its host", () => {

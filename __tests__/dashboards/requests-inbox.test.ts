@@ -79,7 +79,7 @@ describe("readRequestsInbox (A-1)", () => {
         viewerZone: "UTC",
         now: NOW,
       }).nextAction,
-    ).toMatchObject({ kind: "ALLOCATE", label: "Schedule cycle 1" });
+    ).toMatchObject({ kind: "ALLOCATE", label: "Set times" });
   });
 
   it("names every kind, derives each deadline and buckets the four rows", async () => {

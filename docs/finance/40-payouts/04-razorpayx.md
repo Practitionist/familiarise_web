@@ -178,7 +178,7 @@ The jobs record the raw answer before `classifyPayoutStatusRead` classifies it, 
 
 ## Where in code
 
-See the source file table above. The ticker jobs that repair a missed webhook are in [expert payouts](03-consultant-payouts.md).
+See the source file table above. The ticker jobs that repair a missed webhook are in [expert payouts](03-expert-payouts.md).
 
 ## Related
 

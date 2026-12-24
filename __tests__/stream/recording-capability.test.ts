@@ -18,7 +18,9 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import {
+  generateRecordingTitle,
   isAppointmentOwner,
   isRecordingEnabledForAppointment,
   resolveAppointmentPlan,
@@ -126,4 +128,30 @@ describe("recording capability covers every appointment kind", () => {
       expect(isRecordingEnabledForAppointment(appointment)).toBe(true);
     }
   });
+});
+
+it.each([true, false])(
+  "an extra session is recorded by its class's setting: %s",
+  (recordingEnabled) => {
+    const extra: AppointmentWithOwnership = withParentPlan({
+      class: null,
+      mentorship: null,
+      extraOf: {
+        class: { classPlan: { expertProfileId: OWNER, recordingEnabled } },
+        mentorship: null,
+      },
+    });
+    expect(isRecordingEnabledForAppointment(extra)).toBe(recordingEnabled);
+    expect(isAppointmentOwner(extra, OWNER)).toBe(true);
+    expect(isAppointmentOwner(extra, OTHER)).toBe(false);
+  },
+);
+
+it("names an extra session in its recording's title", () => {
+  expect(
+    generateRecordingTitle(
+      { class: { classPlan: { title: "Spanish B1" } }, extraOf: {} },
+      new Date("2026-12-20T10:00:00.000Z"),
+    ),
+  ).toBe("Class: Spanish B1 (extra session) - Dec 20, 2026");
 });

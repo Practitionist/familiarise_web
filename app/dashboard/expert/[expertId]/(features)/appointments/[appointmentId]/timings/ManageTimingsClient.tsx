@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TimePicker } from "@/components/scheduling/TimePicker";
+import { MobileSetTimes } from "@/components/scheduling/MobileSetTimes";
 import { ClassPatternScheduler } from "@/components/scheduling/ClassPatternScheduler";
 import {
   manageTimingsPolicy,
@@ -53,11 +54,11 @@ export function ManageTimingsClient({
       ? progress
       : null;
   const opensOnCalendar = partly !== null;
+  // Read once: a rotated phone must not swap the picker and lose its picks.
+  const [narrow, setNarrow] = useState<boolean | null>(null);
   useEffect(() => {
-    // The grid needs a wide screen; a phone keeps the pattern, which works there.
-    if (opensOnCalendar && window.matchMedia("(min-width: 1024px)").matches) {
-      setCalendarView(true);
-    }
+    setNarrow(!window.matchMedia("(min-width: 1024px)").matches);
+    if (opensOnCalendar) setCalendarView(true);
   }, [opensOnCalendar]);
 
   const goBack = () => {
@@ -91,7 +92,7 @@ export function ManageTimingsClient({
       <p className="text-muted-foreground">
         {calendarView
           ? "The scheduled sessions stay. Pick times for the ones still missing."
-          : `Saving a weekly pattern replaces the ${partly.scheduled} sessions already scheduled. The calendar view, on a wider screen, keeps them and adds the rest.`}
+          : `Saving a weekly pattern replaces the ${partly.scheduled} sessions already scheduled. Picking times yourself keeps them and adds the rest.`}
       </p>
     </div>
   );
@@ -137,13 +138,23 @@ export function ManageTimingsClient({
           </Button>
         </div>
       )}
-      <TimePicker
-        className="min-h-0 flex-1"
-        policy={policy}
-        subject={subject}
-        onCancel={goBack}
-        contextChips={contextChips}
-      />
+      {narrow && subject.eventId && (
+        <MobileSetTimes
+          subject={subject}
+          eventId={subject.eventId}
+          zone={viewerZone}
+          onDone={goBack}
+        />
+      )}
+      {narrow === false && (
+        <TimePicker
+          className="min-h-0 flex-1"
+          policy={policy}
+          subject={subject}
+          onCancel={goBack}
+          contextChips={contextChips}
+        />
+      )}
     </div>
   );
 }

@@ -48,6 +48,42 @@ describe("Timings on a trial", () => {
   });
 });
 
+describe("a webinar its host missed", () => {
+  const missed = (confirmedHoursAgo: number, over = {}) => ({
+    ...row(-60, "VOIDED"),
+    outcome: "HOST_ABSENT",
+    outcomeConfirmedAt: new Date(Date.now() - confirmedHoursAgo * 3_600_000),
+    ...over,
+  });
+  const labels = (rows: OccurrenceLike[], over: Partial<AppointmentVM> = {}) =>
+    overflow(
+      vm("WEBINAR", rows, { status: "SCHEDULED", bucket: "past", ...over }),
+    ).map((item) => item.label);
+
+  it("offers its host a new date for 3 days, once", () => {
+    expect(labels([missed(71)])).toContain("Set a new date");
+    expect(labels([missed(73)])).not.toContain("Set a new date");
+    expect(
+      labels([missed(100, { completionStatus: "CANCELLED" }), missed(1)]),
+    ).not.toContain("Set a new date");
+    expect(labels([missed(1)], { collaboratorRole: "CO_HOST" })).not.toContain(
+      "Set a new date",
+    );
+  });
+
+  it("moves like any other webinar once the new date is set", () => {
+    const after = [missed(1, { completionStatus: "CANCELLED" })];
+    const again = vm("WEBINAR", [...after, row(72, "SCHEDULED")], {
+      status: "SCHEDULED",
+      bucket: "upcoming",
+    });
+    again.raw.liveSeats = 2;
+    const shown = overflow(again).map((item) => item.label);
+    expect(shown).toContain("Move");
+    expect(shown).not.toContain("Set a new date");
+  });
+});
+
 /** A published class as the booking page's read returns it to its host. */
 function classDetail(seats: Array<{ role: string }>): TAppointmentDetail {
   return {
@@ -119,7 +155,7 @@ describe("a class's safe scheduling step, ahead of anything that ends it", () =>
     );
     expect(items[0]).toMatchObject({
       key: "timings",
-      label: "Plan remaining 11",
+      label: "Set times",
     });
   });
 
@@ -130,16 +166,10 @@ describe("a class's safe scheduling step, ahead of anything that ends it", () =>
     target.raw.liveSeats = 2;
     const items = overflow(target);
     expect(items.find((i) => i.key === "series-move")).toMatchObject({
-      label: "Move upcoming sessions",
+      label: "Move",
       href: `/dashboard/expert/ca-expert/appointments/${APPT}`,
     });
     expect(items[items.length - 1].destructive).toBe(true);
-  });
-
-  it("offers no move once every session is inside the 24 hours", () => {
-    const target = vm("CLASS", [row(5, "SCHEDULED")], { status: "SCHEDULED" });
-    target.raw.liveSeats = 2;
-    expect(keys(overflow(target))).not.toContain("series-move");
   });
 });
 
@@ -200,7 +230,7 @@ describe("where Timings leads", () => {
   });
 });
 
-describe("Schedule remaining sessions on a mentorship", () => {
+describe("Set times on a mentorship", () => {
   const PLAN = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
   const allocatePage = `/dashboard/expert/ca-expert/requests/${PLAN}/allocate?type=mentorship`;
   /** An approved plan with one confirmed session ahead and room in its open plan week. */
@@ -222,7 +252,7 @@ describe("Schedule remaining sessions on a mentorship", () => {
   it("leads to the plan's allocate page while a session is still upcoming", () => {
     const item = entry(plan());
     expect(item).toMatchObject({
-      label: "Schedule remaining sessions",
+      label: "Set times",
       href: allocatePage,
     });
     item?.onClick();
@@ -261,7 +291,7 @@ describe("Schedule remaining sessions on a mentorship", () => {
     expect(keys(items)).not.toContain("place-remaining");
   });
 
-  it("is not offered beside Place a new time", () => {
+  it("is not offered beside Set times", () => {
     const items = overflow(
       plan(
         { bucket: "needsAction", needsActionReason: "NEEDS_RESCHEDULING" },
@@ -316,5 +346,82 @@ describe("Set times on a group event with no session", () => {
       vm("MENTORSHIP", [], { needsActionReason: "AWAITING_SCHEDULING" }),
     );
     expect(action.kind).not.toBe("schedule");
+  });
+});
+
+describe("a move is shown, or greyed with its reason, and never hidden", () => {
+  const sold = (kind: "WEBINAR" | "CLASS", hoursOut: number, seats = 2) => {
+    const target = vm(kind, [row(hoursOut, "SCHEDULED")], {
+      status: "SCHEDULED",
+    });
+    target.raw.liveSeats = seats;
+    return overflow(target);
+  };
+  const byKey = (items: { key: string }[], key: string) =>
+    items.find((item) => item.key === key);
+
+  it.each([
+    ["WEBINAR", "retime"],
+    ["CLASS", "series-move"],
+  ] as const)("a sold %s has Move while there is time", (kind, key) => {
+    const item = byKey(sold(kind, 72), key);
+    expect(item).toMatchObject({ label: "Move" });
+    expect(item).not.toHaveProperty("disabled", true);
+  });
+
+  it.each([
+    ["WEBINAR", "retime", "Starts in less than 24 hours. Cancel it instead."],
+    [
+      "CLASS",
+      "series-move",
+      "Every session left starts in less than 24 hours. Cancel one and schedule a make-up instead.",
+    ],
+  ] as const)("a sold %s inside 24 hours says why not", (kind, key, reason) => {
+    expect(byKey(sold(kind, 5), key)).toMatchObject({
+      label: "Move",
+      disabled: true,
+      blockedBecause: reason,
+    });
+  });
+
+  it("a trial inside 24 hours says why not", () => {
+    const trial = vm("TRIAL", [row(5, "SCHEDULED")], { status: "SCHEDULED" });
+    trial.raw.source = { id: "t-1", appointment: trial.raw.appointment };
+    expect(byKey(overflow(trial), "reschedule")).toMatchObject({
+      label: "Reschedule",
+      disabled: true,
+      blockedBecause: "Starts in less than 24 hours. Cancel it instead.",
+    });
+  });
+
+  it("an unsold webinar has one door", () => {
+    const items = sold("WEBINAR", 72, 0);
+    expect(byKey(items, "timings")).toMatchObject({ label: "Set times" });
+    expect(byKey(items, "retime")).toBeUndefined();
+  });
+
+  it("offers no move once nothing is ahead", () => {
+    expect(byKey(sold("WEBINAR", -5), "retime")).toBeUndefined();
+  });
+});
+
+describe("a group event that lost every session", () => {
+  it("opens its times, not support, while nobody has bought", () => {
+    const target = vm("CLASS", [], {
+      status: "SCHEDULED",
+      bucket: "needsAction",
+      needsActionReason: "NEEDS_RESCHEDULING",
+    });
+    const adapter = renderHook(
+      () => useExpertAppointmentsAdapter("ca-expert"),
+      { wrapper: QueryWrapper },
+    ).result.current;
+    expect(adapter.primaryAction(target)).toMatchObject({
+      label: "Set times",
+      href: `/dashboard/expert/ca-expert/appointments/${APPT}/timings`,
+    });
+    expect(adapter.overflowItems(target).map((i) => i.label)).not.toContain(
+      "Contact support",
+    );
   });
 });

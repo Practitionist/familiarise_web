@@ -9,6 +9,7 @@ import { AUTH_SECRET } from "./local-env";
 import {
   APPROVED_PLAN,
   ASKING_LEARNER,
+  BUYING_LEARNER,
   CLASS_HOST,
   CLASS_LEARNER,
   DECLINED_PLAN,
@@ -26,10 +27,12 @@ import {
   NOTICES_LEARNER,
   ORG_OWNER,
   ORGANISATION,
+  PAID_EXPERT,
   PAID_PLAN,
   PASSWORD,
   PROFILE_EXPERT,
   PROFILE_PLAN,
+  REFUNDABLE_PLAN,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
   TRIAL_EXPERT,
@@ -263,6 +266,7 @@ export async function seed(db: PrismaClient): Promise<void> {
     CLASS_LEARNER,
     INVITEE,
     ASKING_LEARNER,
+    BUYING_LEARNER,
   ]) {
     await learner(who);
   }
@@ -284,6 +288,9 @@ export async function seed(db: PrismaClient): Promise<void> {
   await verifiedExpert(db, EXPERT, passwordHash, domain.id, [
     PAID_PLAN,
     FREE_PLAN,
+  ]);
+  await verifiedExpert(db, PAID_EXPERT, passwordHash, domain.id, [
+    REFUNDABLE_PLAN,
   ]);
   await verifiedExpert(db, MOVING_EXPERT, passwordHash, domain.id, [
     MOVABLE_PLAN,

@@ -142,7 +142,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 **Steps:**
 
-1. As H2, re-time it with **Move to a new date** to a Free start ≥ 24 h away.
+1. As H2, re-time it with **Move** to a Free start ≥ 24 h away.
 2. N-1 for the webinar's appointment.
 
 **Expect:** `APPOINTMENT_RESCHEDULED` `outcome MOVED` rows, one per zone group: IST (B1), GMT or GMT+1 (B2), GMT+11 or GMT+10 (DR). Each `oldDateTime`, `newDateTime` and `leaveBy` is in that group's zone. Body: "Your webinar for <title> moved from <old> to <new>. … Can't make it? Leave with a full refund until <leaveBy>."

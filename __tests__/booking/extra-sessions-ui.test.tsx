@@ -1,5 +1,5 @@
 /**
- * "Extra sessions" on a sold class: the host sees what is used, adds one after reading what it means, and cancels one
+ * "Extra sessions" on a sold class or mentorship: the host sees what is used, adds one after reading what it means, and cancels one
  * still ahead; a learner sees when it is and joins it from the same page.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +58,7 @@ vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   },
 }));
 
-import { ClassExtraSessions } from "../../components/appointments/detail/ClassExtraSessions";
+import { ExtraSessions } from "../../components/appointments/detail/ExtraSessions";
 
 const extra = (ordinal: number, startsAt: string, cancelled = false) => ({
   id: `extra-${ordinal}`,
@@ -67,6 +67,7 @@ const extra = (ordinal: number, startsAt: string, cancelled = false) => ({
   startsAt,
   endsAt: new Date(Date.parse(startsAt) + HOUR).toISOString(),
   cancelled,
+  hasRecording: false,
 });
 const AHEAD = "2099-03-10T06:00:00.000Z";
 const answer = (extras: unknown[], over = {}) => ({
@@ -78,19 +79,24 @@ const answer = (extras: unknown[], over = {}) => ({
   ...over,
 });
 
-const show = (role: "expert" | "learner", canAdd = true) =>
+const show = (
+  role: "expert" | "learner",
+  canAdd = true,
+  classId: string | null = "class-1",
+) =>
   render(
     <QueryClientProvider
       client={
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ClassExtraSessions
+      <ExtraSessions
         appointmentId="apt-1"
-        classId="class-1"
+        classId={classId}
         expertProfileId="profile-1"
         role={role}
         canManage={canAdd}
+        recordingsHref={(id) => `/bookings/${id}/recordings`}
       />
     </QueryClientProvider>,
   );
@@ -199,6 +205,33 @@ describe("the host", () => {
   });
 });
 
+describe("the expert of a mentorship", () => {
+  it("adds one told that it is for their learner and counts from the plan's end, and the grid names no class", async () => {
+    show("expert", true, null);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add an extra session" }),
+    );
+    fireEvent.click(await screen.findByText("pick"));
+    expect(mock.picker).toMatchObject({ ownHoursOnly: true });
+    expect(mock.picker?.event).toBeUndefined();
+    const dialog = screen.getByRole("dialog").textContent;
+    expect(dialog).toMatch(/for your learner/);
+    expect(dialog).toMatch(/14 days after the plan ends/);
+    expect(dialog).toMatch(/Your learner is told now/);
+    expect(dialog).not.toMatch(/class/);
+  });
+
+  it("reads a plan's own words when all are used and on a cancel", async () => {
+    mock.answer = answer([extra(1, AHEAD)], { used: 4 });
+    show("expert", true, null);
+    expect(await screen.findByText(/A plan gets one/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Extra 1" }));
+    const dialog = (await screen.findByRole("alertdialog")).textContent;
+    expect(dialog).toMatch(/Your learner is told/);
+    expect(dialog).toMatch(/The plan itself goes ahead/);
+  });
+});
+
 describe("a learner", () => {
   it("sees each extra with its time, a cancelled one as cancelled, and no host controls", async () => {
     mock.answer = answer([extra(1, AHEAD, true), extra(2, AHEAD)]);
@@ -239,3 +272,18 @@ it("says so with a retry when the extras can't be read, and offers no add", asyn
     screen.queryByRole("button", { name: "Add an extra session" }),
   ).toBeNull();
 });
+
+it.each(["expert", "learner"] as const)(
+  "links the %s to the recording of an extra that has one they may see",
+  async (role) => {
+    mock.answer = answer([
+      { ...extra(1, "2020-03-10T06:00:00.000Z"), hasRecording: true },
+      extra(2, "2020-03-12T06:00:00.000Z"),
+    ]);
+    show(role);
+    const links = await screen.findAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/bookings/extra-1/recordings",
+    ]);
+  },
+);

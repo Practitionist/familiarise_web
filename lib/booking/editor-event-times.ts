@@ -29,10 +29,9 @@ import {
   resolveViewerZone,
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
-import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 
 import { BookingRuleError } from "./booking-rule-error";
-import { recordParticipants } from "./participants";
+import { liveLearnerSeat, recordParticipants } from "./participants";
 
 interface EditorTimes {
   planType: "WEBINAR" | "CLASS";
@@ -147,23 +146,18 @@ export async function assertStillDraft(
   }
 }
 
-/** Refuses with `message` once a learner holds a seat or a live payment on the booking. */
-async function assertNobodyBooked(
+/**
+ * Whether someone has a seat on the event: what locks its times, here as in the
+ * allocator. A payment whose buyer has left locks nothing.
+ */
+export async function hasLearnerSeat(
   tx: Tx,
   appointmentId: string,
-  message: string,
-): Promise<void> {
-  const payments = await tx.payment.count({
-    where: { appointmentId, paymentStatus: { notIn: ["FAILED", "EXPIRED"] } },
-  });
+): Promise<boolean> {
   const seats = await tx.appointmentParticipant.count({
-    where: {
-      appointmentId,
-      role: "LEARNER",
-      ...seatHoldingParticipant(new Date()),
-    },
+    where: { ...liveLearnerSeat(), appointmentId },
   });
-  if (payments > 0 || seats > 0) throw new ScheduleLockedError(message);
+  return seats > 0;
 }
 
 /**
@@ -177,7 +171,9 @@ export async function releaseDraftSessions(
   appointmentId: string,
   lockedMessage: string,
 ): Promise<void> {
-  await assertNobodyBooked(tx, appointmentId, lockedMessage);
+  if (await hasLearnerSeat(tx, appointmentId)) {
+    throw new ScheduleLockedError(lockedMessage);
+  }
   const live = {
     appointmentId,
     ...liveOccurrenceWhere,
@@ -188,7 +184,7 @@ export async function releaseDraftSessions(
   if ((await tx.appointmentOccurrence.count({ where: live })) > 0) {
     throw new ScheduleLockedError(SESSION_ALREADY_HELD_MESSAGE);
   }
-  // The next save from Timings is a new batch, never a replay of the replaced one.
+  // The next save from Set times is a new batch, never a replay of the replaced one.
   await tx.appointment.updateMany({
     where: { id: appointmentId },
     data: { allocationIdempotencyKey: null },

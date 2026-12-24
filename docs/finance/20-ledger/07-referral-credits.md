@@ -1,121 +1,131 @@
 ---
 title: Referral credits and the ledger
 type: explanation
-audience: engineers changing referral rewards, checkout credits or the reconciler
+audience: engineers changing referral rewards, checkout credits or the auditor
 status: live
-last-reviewed: 2026-11-08
+last-reviewed: 2026-12-24
 ---
 
 # Referral credits and the ledger
 
-A referral credit is a promotional balance in rupees that the platform grants, most often to a referrer whose friend completed a first paid booking. It is not cash, it cannot be withdrawn or transferred, and it can only reduce what the holder pays on a later order. This page explains the life of a credit, how checkout spends it, and the journal lines that keep the platform's promise to the holder visible as a liability. The programme itself (codes, caps, rewards) is in the referral docs; this page covers the money.
+A referral credit is a promotional balance in rupees. It is not cash, cannot be withdrawn or transferred, and only reduces what its holder pays later. Because the platform owes it until it is used, a spendable credit is a liability in the journal.
 
 ## 1. Where credits come from
 
-`ReferralCredit.source` is a `CreditSource` (`REFERRAL_BONUS`, `REFEREE_BONUS`, `PROMOTION`, `COMPENSATION`, `MANUAL`). Only `REFERRAL_BONUS` is created by the referral programme itself, at the capture of the referee's first paid booking; it starts `PENDING` at the configured reward. `COMPENSATION` and `MANUAL` credits are issued by an administrator through `POST /api/admin/referrals/credits`, spendable at once and counted in the liability the moment they are issued. `REFEREE_BONUS` and `PROMOTION` exist as enum values and filter options but nothing creates them; the referee's reward is a discount, not a credit. A referral can produce at most one `REFERRAL_BONUS` credit for its referrer (`@@unique([userId, referralId, source])`).
+- **The referral programme** creates one `REFERRAL_BONUS` credit for the referrer, `PENDING`, when the referee's first paid marketplace booking is captured. The referee's reward is a discount, booked on the sale's `DISCOUNT` line, and a referred expert's sale earns fee waivers instead.
+- **An administrator** issues `COMPENSATION` or `MANUAL` credit through `POST /api/admin/referrals/credits`. It is spendable and in the liability at once.
 
 ## 2. Lifecycle
 
-`ReferralCredit.state` is `ReferralCreditState`: `PENDING` (not spendable), `VESTED` (spendable), `EXPIRED` (a lapsed balance, breakage posted) and `VOID` (qualification failed, or an operator reversed it).
+Only `VESTED` credit can be spent.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PENDING: first paid booking of the referee captured
-  PENDING --> VESTED: vest sweep passes every check
-  PENDING --> VOID: referral voided
-  VOID --> PENDING: same referral reopened and qualifies again
-  VESTED --> EXPIRED: expiry passes, breakage posted
-  VESTED --> VOID: operator reversal or lost chargeback
+  accTitle: ReferralCreditState
+  accDescr: A programme credit waits as pending and either vests or is voided. A vested credit expires, or is reversed by an admin or a lost chargeback. An administrator's credit starts vested.
+  [*] --> PENDING: capture
+  [*] --> VESTED: admin issue
+  PENDING --> VESTED: vest sweep
+  PENDING --> VOID: void, reopen
+  VOID --> PENDING: qualifies again
+  VESTED --> EXPIRED: breakage job
+  VESTED --> VOID: reversal
 ```
 
-`vest-referral-credits` (`lib/referrals/vesting.ts`, a 30-minute sweep) vests a credit once the booked session was delivered and its earnings hold has passed, no refund is pending or succeeded, no dispute is live or lost, the programme caps and the monthly budget allow it, and the referrer's own checks pass. Any failing check voids the referral with a reason (`REFUNDED`, `CHARGEBACK`, `SESSION_NOT_DELIVERED`, `WINDOW_LAPSED`, `SELF_DEALING`, `SHARED_PAYER`, `CODE_CAP_REACHED`, `REFERRER_YEARLY_CAP`, `KYC_NOT_COMPLETED`). A referral that trips a review rule is held instead, and its credit stays `PENDING` until an ADMIN releases the referral (the next sweep then decides it as usual) or voids it (reason `REVIEW_REJECTED`, credit `VOID`). On vest the credit gets an expiry `creditExpiryDays` away (90 by default). A `PENDING` credit holds nothing in the ledger. A `VOID` credit that never vested, was never reversed and was never used can be revived to `PENDING` when the same referral is reopened.
+`vest-referral-credits` (`lib/referrals/vesting.ts`, every 30 minutes) decides each qualifying referral:
 
-Two database checks protect the balance: `referral_credit_balance_consistent` requires `remainingAmount = amount − usedAmount` with all three non-negative (the column names; the model fields are `amountPaise`, `usedAmountPaise` and `remainingAmountPaise`), and `referral_credit_usage_nonnegative` keeps every usage amount non-negative.
+| Outcome    | When                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Vest**   | the session was delivered, its earnings hold has passed, and every check below passes                                        |
+| **Wait**   | a refund is pending, a dispute is live, the programme is off, or the weekly cap or monthly budget is used up                 |
+| **Hold**   | a review rule trips; an ADMIN releases or voids it                                                                           |
+| **Reopen** | the expert or the platform refunded a buyer's booking, so the referee may qualify again                                      |
+| **Void**   | the buyer's own refund, a lost dispute, no delivery in the window, self-dealing, a shared payer, or a lifetime or yearly cap |
 
-## 3. Spending a credit at checkout
+A `VOID` credit returns to `PENDING` only if it never vested, was never reversed and was never used. A vested credit expires `creditExpiryDays` later. A `PENDING` credit holds nothing in the ledger.
 
-The buyer opts in by sending `useReferralCredits`. `deriveCheckoutAmount` then applies credits last, against the tax-inclusive total (see [checkout and pricing](../10-money-in/01-checkout-and-pricing.md#2-how-the-amount-is-derived)), only when that total is at least ₹500 (`MIN_CREDIT_REDEMPTION_PAISE`, 50,000 paise) and capped at `floor(list × creditCapBps / 10,000)` less any welcome discount.
+## 3. Spending at checkout
 
-`applyCreditsToPayment` (`lib/referrals/service.ts`) draws soonest-expiring credits first. Each draw is a CAS requiring the credit to be `VESTED`, to hold at least the draw and to be unexpired. If a credit changed since the price was computed, the draw updates zero rows and checkout fails with the retryable 409 `CREDIT_SHORTFALL` so the buyer is re-priced rather than undercharged. A credit that the buyer's own unpaid order for the same item already holds counts as available again when that order is reused or superseded (`releasableHeldCreditsPaise`; see [checkout and pricing](../10-money-in/01-checkout-and-pricing.md#what-a-reload-or-second-tab-counts)); the CAS above still decides at commit, and if the open order was paid meanwhile the new attempt gets `CREDIT_SHORTFALL`. Each draw writes a `ReferralCreditUsage` row, and one `REFERRAL_CREDIT` payment leg records the total, with `sourceRef` pointing at the first usage row. That leg is excluded from the funding-leg sum because `Payment.amountPaise` already excludes the credit ([payment legs](03-payment-legs.md)).
+The buyer opts in. Credit applies last, to the tax-inclusive total, only when that total is at least ₹500.00 (`MIN_CREDIT_REDEMPTION_PAISE`), and within both the programme's cap and the [profitability floor](../10-money-in/01-checkout-and-pricing.md#the-profitability-floor).
+
+`applyCreditsToPayment` (`lib/referrals/service.ts`) draws the soonest-expiring credit first, each draw conditional on the credit still being `VESTED`, unexpired and large enough. A credit that changed since the price was computed fails the checkout with a retryable 409 `CREDIT_SHORTFALL`. Each draw writes a `ReferralCreditUsage` row, and one `REFERRAL_CREDIT` [leg](03-payment-legs.md) records the total. Credit held by the buyer's own unpaid order for the same item counts as available when that order [is reused or replaced](../10-money-in/06-holds-retries-and-deadlines.md#what-a-reload-or-second-tab-counts).
 
 ## 4. The journal
 
-Each movement of a vested balance is a balanced two-line `REFERRAL_CREDIT` transaction with its own idempotency key.
+Each movement is a two-line `REFERRAL_CREDIT` journal. "Raise" is Dr `PLATFORM_PROMO` / Cr `REFERRAL_CREDIT_LIABILITY`; "lower" is the reverse. Draws, restores and releases post only for a credit whose `vestedAt` is set.
 
-| Event                  | Debit                       | Credit                      | Idempotency key                               |
-| ---------------------- | --------------------------- | --------------------------- | --------------------------------------------- |
-| Vest                   | `PLATFORM_PROMO`            | `REFERRAL_CREDIT_LIABILITY` | `referral-vest:<creditId>`                    |
-| Redemption draw        | `REFERRAL_CREDIT_LIABILITY` | `PLATFORM_PROMO`            | `referral-redeem:<usageId>`                   |
-| Restore after a refund | `PLATFORM_PROMO`            | `REFERRAL_CREDIT_LIABILITY` | `referral-restore:<usageId>:<restored total>` |
-| Breakage at expiry     | `REFERRAL_CREDIT_LIABILITY` | `PLATFORM_PROMO`            | `referral-breakage:<creditId>`                |
-| Operator reversal      | `REFERRAL_CREDIT_LIABILITY` | `PLATFORM_PROMO`            | `referral-reverse:<creditId>`                 |
-| Lost chargeback void   | `REFERRAL_CREDIT_LIABILITY` | `PLATFORM_PROMO`            | `referral-reverse:<creditId>`                 |
-| Operator issue         | `PLATFORM_PROMO`            | `REFERRAL_CREDIT_LIABILITY` | `referral-issue:<creditId>`                   |
+| Event                             | Liability | Key                                           |
+| --------------------------------- | --------- | --------------------------------------------- |
+| Vest                              | raise     | `referral-vest:<creditId>`                    |
+| Admin issue                       | raise     | `referral-issue:<creditId>`                   |
+| Draw at checkout                  | lower     | `referral-redeem:<usageId>`                   |
+| Restore                           | raise     | `referral-restore:<usageId>:<restored total>` |
+| Expiry (breakage)                 | lower     | `referral-breakage:<creditId>`                |
+| Admin reversal or lost chargeback | lower     | `referral-reverse:<creditId>`                 |
 
-In plain words: the platform books the cost of a reward when the credit becomes spendable and owes the holder that amount until they use it. Using it pays the debt down, and a balance that expires unused is released as breakage. Draws, restores and breakage post only when the credit's `vestedAt` is set, which means the vest journal posted the liability.
+**Example.** Charlotte referred Priya. On Monday 11 January 2027 at 09:00 IST her ₹500.00 reward vests, and the liability is 50,000 paise. She then books Hannah's ₹2,000.00 session with a 10 % code, where the floor leaves ₹116.45 for credit.
 
-The booking itself separately debits `PLATFORM_PROMO` for the `REFERRAL_CREDIT` leg when the sale is confirmed, which offsets the redemption draw's credit to `PLATFORM_PROMO`; the reward's cost stays recognised once, at vest. The welcome discount has no ledger line of its own: it is a discount before tax, so it lowers revenue at the sale, and the platform's take funds it.
+| Journal                                   | `PLATFORM_PROMO` | Liability after |
+| ----------------------------------------- | ---------------- | --------------: |
+| `referral-vest:`                          | debit 50,000     |          50,000 |
+| `referral-redeem:`                        | credit 11,645    |          38,355 |
+| `booking:`, for the `REFERRAL_CREDIT` leg | debit 11,645     |          38,355 |
 
-### Worked example
-
-Priya Anderson refers Charlotte Brown, and Charlotte's first paid booking is delivered and past its hold, so the sweep vests Priya's credit of ₹500 (50,000 paise) on Monday 26 October 2026 at 09:00 IST. It posts `referral-vest:<creditId>` with `Dr PLATFORM_PROMO 50,000 / Cr REFERRAL_CREDIT_LIABILITY 50,000`, and the liability shows ₹500. Later Priya books a ₹2,000 session with a 10 % code and spends ₹400 of the credit:
-
-- `referral-redeem:<usageId>`: `Dr REFERRAL_CREDIT_LIABILITY 40,000 / Cr PLATFORM_PROMO 40,000`. The liability falls to 10,000.
-- When her payment is confirmed, `booking:<paymentId>` debits `PLATFORM_PROMO 40,000` for the credit leg, together with `GATEWAY_CLEARING 172,400` and `DISCOUNT 20,000`, so the net promotion cost over the credit's life is one 50,000 reward of which 40,000 was used.
-- If the booking is later fully refunded, `reverseCreditsForPayment` restores the ₹400 and posts `referral-restore:<usageId>:40000` (`Dr PLATFORM_PROMO / Cr REFERRAL_CREDIT_LIABILITY`), and the liability is back to 50,000.
+The booking's debit offsets the draw's credit, so the reward's cost stays recognised once, at vest.
 
 ## 5. Refunds and restoring credits
 
-When a payment that used credits is refunded, cancelled or ends unpaid (the buyer's cancel, a superseded order, the abandoned sweep, a payment failure, the reconcile, an expert declining the request, an approved request that lapses or is withdrawn before it is paid, or an approval that re-mints the order at the full price, which also returns the order's code use), `reverseCreditsForPayment` returns the value through the `ReferralCreditUsage` rows. A full refund restores everything. A partial refund restores in proportion to the cumulative refunded amount, so rounding never drifts across several partial refunds. A credit that had already lapsed (state `EXPIRED`, or `expiresAt` in the past) stays spent when the buyer cancels or an order ends unpaid, because those calls carry no seller-caused refund. Only a refund the expert, ops or the platform raised restores it: on the same row with its expiry extended to at least 30 days when the state is still `VESTED`, or as a new credit when the state is `EXPIRED`. A credit-funded class seat, whose refund rows are for ₹0, uses `restoreCreditsForPaymentUpTo`, which restores up to a stated amount, oldest usage first. It never deletes the usage row. It decrements the row's `amountPaise` and raises its `restoredAmountPaise` by the value restored, so the row reaches `amountPaise` 0 only after the full remaining value is back. For example, a 10,000-paise (₹100.00) usage that gives back 4,000 paise (₹40.00) keeps `amountPaise` 6,000 and `restoredAmountPaise` 4,000. The helper does not write `originalAmountPaise`, so every later return is measured against the same basis.
+`reverseCreditsForPayment` returns credit when a payment is refunded or ends unpaid. A full refund returns all of it. A partial one returns the same proportion as the cumulative refunded amount, measured against the usage's `originalAmountPaise`, which a restore never rewrites, so rounding does not drift. Who caused it decides what a lapsed credit gets.
 
-What a restore is worth depends on who caused the refund, read from the refund row's `metadata.initiatedByUserId` through `refundInitiatedByBuyer` (the buyer's own id, or an unreadable value, counts as a buyer cancel).
+```mermaid
+flowchart TB
+  accTitle: Where restored credit goes
+  accDescr: A lapsed credit stays spent on a buyer cancel. A reversed credit takes the value back but stays unspendable. An expired one returns as a new credit, and any other returns to its balance.
+  L{"Lapsed, and the<br/>buyer caused it?"}
+  LOST["Stays spent"]
+  R{"Credit already<br/>reversed?"}
+  DEAD["Value recorded,<br/>never spendable"]
+  E{"State EXPIRED?"}
+  NEW["New VESTED credit,<br/>valid 30 days"]
+  SAME["Back on the<br/>same credit"]
+  L -->|"yes"| LOST
+  L -->|"no"| R
+  R -->|"yes"| DEAD
+  R -->|"no"| E
+  E -->|"yes"| NEW
+  E -->|"no"| SAME
+```
 
-- If the expert or the platform caused it, the restored credit is valid for at least 30 more days, even if its original expiry has passed.
-- If the buyer cancelled, the credit keeps its original expiry, and if that has already passed the credit is lost.
-
-A live credit has its `expiresAt` extended in place by a conditional update. An `EXPIRED` credit is never revived: its row shrinks by the restored amount, and a new `VESTED` credit carries the value with a 30-day expiry, the vest journal when the original was vested, and `sourceCreditId` pointing at the original. A failed checkout's restore follows the buyer rule.
+- The cause is read from the refund row's `metadata.initiatedByUserId`. The buyer's own id, or an unreadable value, counts as a buyer cancel, and so does an order that simply ended unpaid.
+- A seller-caused refund leaves the returned value spendable for at least 30 days, extending the expiry if needed.
+- The new credit records its origin in `sourceCreditId`.
+- A class seat paid with credit alone has ₹0 refund rows, so `restoreCreditsForPaymentUpTo` returns a stated amount, oldest draw first, and keeps the usage rows.
 
 ## 6. A lost chargeback after vest
 
-A chargeback that the platform loses on the friend's qualifying payment means the reward was earned on money that came back. `settleLostDispute` (`app/api/webhooks/utils.ts`) calls `voidVestedReferralRewards` (`lib/referrals/credit-reversal.ts`) in the same transaction as the dispute verdict, so the webhook and the reconcile-disputes poll both apply it.
+If the platform loses a chargeback on the referee's qualifying payment, the reward was earned on money that came back. `settleLostDispute` calls `voidVestedReferralRewards` in the verdict's own transaction. The referrer's bonus credit, and every credit restored from it, loses its unused balance, and a `VESTED` one becomes `VOID`. The used part stands as a promotion cost, and any fee waivers from that referral end.
 
-For every `VESTED` referral the payment qualified (a learner's and an expert's referral can share one payment), the referrer's `REFERRAL_BONUS` credit, and every credit restored from it, goes through `reverseCreditBalance`, the same service the operator reversal route uses. One conditional update on the credit's state and balance sets `amountPaise` to `usedAmountPaise`, `remainingAmountPaise` to 0, the state to `VOID` and the reversal stamps (`reversedBy` is `system:chargeback`, `reversedReason` names the dispute). The unspent balance leaves the liability under `referral-reverse:<creditId>`. The spent part is absorbed: the purchases it paid for stand, and the platform keeps that part as a promotion cost.
-
-For example, a ₹300 credit (30,000 paise) of which ₹120 was spent is voided for 18,000 paise: `Dr REFERRAL_CREDIT_LIABILITY 18,000 / Cr PLATFORM_PROMO 18,000`. The credit row ends at `amountPaise = usedAmountPaise = 12,000`, `remainingAmountPaise = 0`. A second delivery of the same verdict finds `reversedAt` set and posts nothing.
-
-Three cases keep the clawback from being undone later.
-
-- A credit with nothing left to void, because it is spent, reserved by an unpaid checkout or `EXPIRED`, is still stamped as reversed by the same conditional update, and a `VESTED` one moves to `VOID`. Nothing is posted, because no liability remains on it.
-- A restore that targets a reversed credit, such as the failed checkout that had reserved the bonus, puts the value back on that row by a conditional update. The row is `VOID` or `EXPIRED`, so the value is recorded there but is never spendable, and the liability is not raised again.
-- A credit restored from an `EXPIRED` one records it in `sourceCreditId`. The settlement follows that chain through every generation, so the value a seller-caused refund moved to a new credit is reversed with its origin. A credit whose balance moved during the settlement aborts the transaction, so the webhook event is retried later rather than settled with the credit still live.
+For the credit above, `referral-reverse:` lowers the liability by 38,355, and the row ends with `amountPaise` 11,645 and nothing remaining. A spent, reserved or expired credit with nothing to void is still stamped reversed, so a later restore stays unspendable. A second delivery of the verdict finds it already reversed. A balance that moves during the settlement aborts it, so the webhook is retried.
 
 ## 7. Expiry and breakage
 
-Spending ignores a credit the instant its date passes. The `expire-referral-credits` job, which runs on the first of each month inside its ticker window, later moves each one to `EXPIRED` by a conditional update that checks the balance has not changed, and posts the breakage entry for the unused remainder. A credit with a zero balance expires without posting anything.
+Checkout ignores a credit once its date passes. `expire-referral-credits` runs on the first of each month, moves it to `EXPIRED` and releases the unused balance. Both referral jobs are held while maintenance is `DEGRADED`.
 
-## 8. Invariants
+## 8. Rules and their enforcers
 
-| Rule                                                        | Enforcer                                                                                                 | Test                                            | Repair                            |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | --------------------------------- |
-| A credit balance is consistent                              | `referral_credit_balance_consistent` CHECK                                                               | none (database)                                 | None; uncommittable               |
-| A credit is drawn only while spendable                      | CAS on `state = VESTED`, `remainingAmountPaise >= use`, unexpired in `applyCreditsToPayment`             | `__tests__/referrals/referral-v2-money.test.ts` | `CREDIT_SHORTFALL` re-price       |
-| The liability account equals the vested, unredeemed balance | Detected by the reconciler step `stepReferralCreditLiability`, finding `REFERRAL_CREDIT_LIABILITY_DRIFT` | `__tests__/referrals/referral-v2-money.test.ts` | Correcting journal by an operator |
+| Rule                                              | Enforcer                                                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Remaining equals amount less used, never negative | checks `referral_credit_balance_consistent`, `referral_credit_usage_nonnegative`                             |
+| A credit is drawn only while spendable            | the conditional update in `applyCreditsToPayment`                                                            |
+| One bonus credit per referrer and referral        | unique `[userId, referralId, source]`                                                                        |
+| The liability equals vested unused credit         | the auditor, [`REFERRAL_CREDIT_LIABILITY_DRIFT`](06-integrity-and-reconciliation.md#what-the-auditor-checks) |
 
-The liability invariant spans the credit table and the journal, which no single Postgres constraint can, so the reconciler is the right enforcer.
+Tests: `__tests__/referrals/referral-v2-money.test.ts`, `__tests__/referrals/chargeback-voids-referral-credit.test.ts`.
 
 ## Where in code
 
-- `lib/referrals/service.ts`: `applyCreditsToPayment`, `reverseCreditsForPayment`, `restoreCreditsForPaymentUpTo`, the journal moves.
-- `lib/referrals/vesting.ts`: vest and breakage.
-- `lib/referrals/promo-math.ts`: the welcome discount and credit cap maths.
-- `lib/referrals/credit-reversal.ts`: `reverseCreditBalance` and `voidVestedReferralRewards`, the reversal shared by the operator route and the lost chargeback.
-- `app/api/admin/referrals/credits/route.ts` and `[creditId]/reverse/route.ts`: operator issue and reversal.
-- `scripts/reconcile/reconcile-ledgers.ts`: `stepReferralCreditLiability`.
-
-## Related
-
-- [Payment legs](03-payment-legs.md), [postings](04-postings.md), [chart of accounts](02-chart-of-accounts.md).
+`lib/referrals/capture.ts`, `lib/referrals/vesting.ts`, `lib/referrals/service.ts`, `lib/referrals/credit-reversal.ts`, `app/api/admin/referrals/credits/route.ts`
 
 ## Deprecated & Superseded Approaches
 
-The first version gave a credit its full value at capture and had no `state` column: a credit was active when it had a balance and an unexpired date, expiry was only a read-time filter, and nothing was posted to the ledger on issue, so cost appeared only at redemption and there was no liability and no breakage. Delete any code that infers status from `remainingAmountPaise` and `usedAt` instead of `state`, any `usedOnPaymentId` field (usage is `ReferralCreditUsage`), and any expectation that a refund deletes usage rows after a partial restore. A six-month expiry, flat ₹500 and ₹200 reward amounts and a plain first-in-first-out example belonged to the earlier credit guide. A pre-existing description of the operator reversal as `Dr PLATFORM_FEE / Cr PLATFORM_PROMO` was wrong; the reversal debits the liability.
+A credit once had no `state` and posted nothing until it was spent, so there was no liability and no breakage. Delete code that infers status from `remainingAmountPaise` and `usedAt`, or that expects a `usedOnPaymentId` field.

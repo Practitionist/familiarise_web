@@ -267,7 +267,10 @@ describe("OrgActorDetail", () => {
       sessions: [],
     },
     canCancel: true,
-    canReschedule: true,
+    reschedule: {
+      sessions: [{ id: "s-1", startsAt: new Date("2030-01-07T10:00:00.000Z") }],
+      blockedBecause: null,
+    },
     isMentorship: false,
   };
 

@@ -33,7 +33,7 @@ import {
   getAppointmentStatus,
   getAppointmentTypeAndPlan,
   getConsumeeImage,
-  getConsumeeName,
+  homeRowLabels,
   getStartTime,
   getNextUpcomingSlotTime,
   groupRecurringAppointments,
@@ -224,6 +224,7 @@ export function HomeTab({
         documentsAwaitingReview: needsYou?.documentsAwaitingReview ?? 0,
         rescheduleReplies: needsYou?.rescheduleReplies ?? [],
         owedMakeUps: needsYou?.owedMakeUps ?? [],
+        missedWebinars: needsYou?.missedWebinars ?? [],
         collabInvites: needsYou?.collabInvites ?? 0,
         reviewsToReply: needsYou?.reviewsToReply ?? 0,
         upcomingSessions: allUpcomingAppointments.flatMap((a) =>
@@ -281,9 +282,10 @@ export function HomeTab({
                 {todayAppointments.length > 0 ? (
                   <div className="divide-y divide-zinc-100">
                     {todayAppointments.map((appointment) => {
-                      const userName = getConsumeeName(appointment, expertId);
-                      const typeAndPlan =
-                        getAppointmentTypeAndPlan(appointment);
+                      const { title, subtitle, audience } = homeRowLabels(
+                        appointment,
+                        expertId,
+                      );
                       const startTime = getStartTime(appointment);
                       const joinableSlot = getJoinableOccurrence(
                         appointment.occurrences ?? [],
@@ -311,9 +313,9 @@ export function HomeTab({
                         >
                           <CounterpartAvatar
                             counterpart={{
-                              name: userName ?? typeAndPlan,
+                              name: title,
                               image: getConsumeeImage(appointment),
-                              audience: userName === null,
+                              audience,
                             }}
                             className="h-10 w-10 flex-shrink-0 ring-2 ring-white shadow-sm"
                             fallbackClassName="bg-zinc-100 text-zinc-600 font-medium text-sm"
@@ -322,7 +324,7 @@ export function HomeTab({
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <h3 className="font-medium text-zinc-900 truncate text-sm">
-                                {userName ?? typeAndPlan}
+                                {title}
                               </h3>
                               {(() => {
                                 const sponsoringOrgName =
@@ -356,9 +358,9 @@ export function HomeTab({
                               })()}
                             </div>
                             {/* A host's own webinar or class is titled by its plan, with no audience to name. */}
-                            {userName !== null && (
+                            {subtitle && (
                               <p className="text-xs text-zinc-500 truncate">
-                                {typeAndPlan}
+                                {subtitle}
                               </p>
                             )}
                           </div>
@@ -499,12 +501,10 @@ export function HomeTab({
                         groupKey.startsWith("mentorship-") ||
                         groupKey.startsWith("class-");
                       const firstAppointment = groupAppointments[0];
-                      const userName = getConsumeeName(
+                      const { title, subtitle, audience } = homeRowLabels(
                         firstAppointment,
                         expertId,
                       );
-                      const title =
-                        userName ?? getAppointmentTypeAndPlan(firstAppointment);
                       const startTime = isRecurring
                         ? getNextUpcomingSlotTime(firstAppointment)
                         : getStartTime(firstAppointment);
@@ -526,7 +526,7 @@ export function HomeTab({
                             counterpart={{
                               name: title,
                               image: getConsumeeImage(firstAppointment),
-                              audience: userName === null,
+                              audience,
                             }}
                             className="h-10 w-10"
                             fallbackClassName="bg-zinc-100 text-zinc-600 text-sm"
@@ -573,6 +573,11 @@ export function HomeTab({
                                 </span>
                               )}
                             </div>
+                            {subtitle && (
+                              <p className="text-xs text-zinc-500 truncate">
+                                {subtitle}
+                              </p>
+                            )}
                             <p className="text-sm text-zinc-500">
                               {startTime
                                 ? formatForViewer(
