@@ -40,7 +40,7 @@ URL whose host is not `localhost` or `127.0.0.1`.
 
 Each writes a result file to `/tmp/fw-rehearsals` (`REH_OUT` overrides it), and
 the full logs beside it. The shared helpers are in `lib.sh`; the two scenario
-files (`rehearsal-7.scenario.ts`, `rehearsal-8.scenario.ts`) are run by jest
+files (`rehearsal-7.scenario.ts`, `rehearsal-8.scenario.ts`) are run by Vitest
 under the database tier's own guard, and are not named `*.test.ts` so the normal
 test run does not pick them up.
 
@@ -272,9 +272,8 @@ allowed to fail so that the tier could run.
 
 - **Locally**, `06-db-tier.sh history` builds database `ci` on a throwaway cluster
   with `migrate deploy`, runs `scripts/ci/check-db-sidecars.ts` against it, then
-  runs `jest -c jest.db.config.ts --maxWorkers=1 --coverage=false` with a clean
-  environment (`TZ=UTC`, `CI=true`, a dummy auth secret and only the two database
-  URLs), through `scripts/dev/heavy.sh`.
+  runs `vitest run -c vitest.db.config.mts` with a clean environment (`TZ=UTC`,
+  `CI=true`, a dummy auth secret and only the two database URLs), through `scripts/dev/heavy.sh`.
 - **On GitHub, without the local lock (what was done).** On the scratch branch, `ci.yaml` is
   edited in three places: the step "Push schema + sidecars" runs
   `prisma migrate deploy` instead of `db push` and the sidecars, and the sidecar
@@ -298,7 +297,7 @@ Redis is not part of the migration) and chat channels.
   payment is captured through `handlePaymentSuccess`. The capture posts one
   `BOOKING` ledger transaction: debits 100,000 (`GATEWAY_CLEARING`), credits
   100,000 (`EXPERT_PAYABLE` and `PLATFORM_FEE`). The learner then cancels through
-  the real route, with six days' notice: 200, `refundPct` 100, the real
+  the real route, confirming the refund the preview shows, with six days' notice: 200, `refundPct` 100, the real
   `refundBookingPayment` and `refundPayment` run, one gateway call, one `Refund` row
   `SUCCEEDED` for 100,000, and a `REFUND` ledger transaction of 100,000 each way
   that reverses the booking. The expert's earning ends `REFUNDED`.
@@ -309,7 +308,7 @@ Redis is not part of the migration) and chat channels.
   `COMPLETED` settles it. The payout ends `COMPLETED`, the earning `PAID`, and a
   `PAYOUT` ledger transaction of 80,000 each way moves `EXPERT_PAYABLE` to `CASH`
   and `TDS_PAYABLE`.
-- **The ledger.** After both: 3 transactions and 9 entries; no transaction with
+- **The ledger.** After both: 4 transactions and 12 entries; no transaction with
   debits different from credits; total debits minus total credits 0. The balance
   trigger refuses an unbalanced posting (`unbalanced by 100 paise`), and an `UPDATE`
   on a ledger entry is refused (`is immutable`), so the sidecar triggers work on the
