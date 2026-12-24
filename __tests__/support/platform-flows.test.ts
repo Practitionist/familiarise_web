@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * reason→issueType taxonomy mapping, and priority policy. No DB.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   platformFlowsForContext,
   platformFlowForId,

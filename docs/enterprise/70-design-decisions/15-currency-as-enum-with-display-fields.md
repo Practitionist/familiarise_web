@@ -14,7 +14,7 @@ last-reviewed: 2026-12-06
 
 ADR 02 fixed money as integer paise, and the v3 audit (#781 §A) converted the
 `currency` column on every money-bearing row — `Payment`, `Refund`, `Dispute`,
-`ConsultantEarnings`, `OrganizationEarnings`, the payout rows, and the plan
+`ExpertEarnings`, `OrganizationEarnings`, the payout rows, and the plan
 `priceCurrency` fields — from a free-text string to the four-value `Currency`
 enum (`INR`, `USD`, `EUR`, `GBP`). A productionization review reopened the
 question: should the settlement column instead be a free-text `String` guarded
@@ -62,7 +62,7 @@ review. Ledger accounts must never be keyed by a row's settlement currency:
 postings (both the settlement and the reversal legs) were forwarding
 `payout.currency` into the account reference, which would have orphaned INR
 paise in a foreign-labelled account the moment a non-INR payout existed. That
-is fixed, and the consultant-payout postings — which already omitted currency —
+is fixed, and the expert-payout postings — which already omitted currency —
 remain the reference pattern.
 
 ## Deprecated & Superseded Approaches

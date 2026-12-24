@@ -29,12 +29,12 @@ export const DELETE = withOpsAction(
         reportId: body.reportId,
       });
       return {
-        target: { kind: "ConsultantReview", id: reviewId },
+        target: { kind: "ExpertReview", id: reviewId },
         before: taken.before,
         after: { removedBy: "MODERATION" },
         response: {
           success: true,
-          message: "Review removed and consultant rating recalculated",
+          message: "Review removed and expert rating recalculated",
         },
         afterCommit: () => {
           purgeReviewSurfaces(taken.expertProfileId);

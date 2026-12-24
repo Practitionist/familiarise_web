@@ -1,7 +1,8 @@
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -23,7 +24,7 @@ const duplicates = [
 ];
 
 it("lets staff pick the target and never claims a merge", () => {
-  const onConfirm = jest.fn();
+  const onConfirm = vi.fn();
   function Harness() {
     const [target, setTarget] = React.useState<string | null>("a");
     return (

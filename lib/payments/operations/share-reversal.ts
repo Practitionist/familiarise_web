@@ -13,10 +13,10 @@ import {
 } from "@/lib/payments/payouts/earning-reversal-cas";
 import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import {
-  accumulatePaidConsultantClawback,
-  applyPaidConsultantClawbacks,
-  type PendingConsultantClawback,
-} from "@/lib/payments/payouts/paid-consultant-clawback";
+  accumulatePaidExpertClawback,
+  applyPaidExpertClawbacks,
+  type PendingExpertClawback,
+} from "@/lib/payments/payouts/paid-expert-clawback";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { prorate } from "@/lib/payments/utils/money";
 import { clawBackCompletedOrgPayout } from "./reversal-engine";
@@ -73,9 +73,9 @@ export async function reverseShares(
     Math.max(0, prorate(total, reversedPaise, payment.amountPaise) - reversed);
 
   // -----------------------------------------------------------------------
-  // Step 6: ConsultantEarnings reversal.
+  // Step 6: ExpertEarnings reversal.
   // -----------------------------------------------------------------------
-  // A subscription's rows are one tranche per cycle, and the refund
+  // A mentorship's rows are one tranche per cycle, and the refund
   // is the UNDELIVERED sessions, so the clawback (one proportion of the
   // summed share) is consumed newest-tranche-first rather than pro rata per
   // row. Rows with no ordinal keep the per-row proportion below; the ledger
@@ -97,13 +97,13 @@ export async function reverseShares(
       ? shareReversal(earnings.expertSharePaise, earnings.refundedSharePaise)
       : (trancheAbsorb.get(earnings.id) ?? 0);
 
-  let consultantEarningsReversed = 0;
+  let expertEarningsReversed = 0;
   // What each row ACTUALLY absorbed, by earning id (absent = 0). Step 9's
   // debits and the TDS filing read this, never `reversalOf(row)`: booking the
   // request is the EARNINGS_LEDGER_DRIFT that reconcile-ledgers raises.
   const appliedByEarning = new Map<string, number>();
   let clawbackInitiated = false;
-  const consultantClawbacks = new Map<string, PendingConsultantClawback>();
+  const expertClawbacks = new Map<string, PendingExpertClawback>();
   for (const earnings of payment.earnings) {
     const shareReversal = reversalOf(earnings);
     if (shareReversal <= 0) continue;
@@ -126,7 +126,7 @@ export async function reverseShares(
           `(${reversal.refundedSharePaise}/${earnings.expertSharePaise}).`,
       );
     }
-    if (reversal.reversedPaise > 0) consultantEarningsReversed++;
+    if (reversal.reversedPaise > 0) expertEarningsReversed++;
 
     // A share already paid out gives back the tax its payout withheld on it, so the quarterly return nets out.
     const tdsBack =
@@ -143,9 +143,9 @@ export async function reverseShares(
         : null;
 
     // Decided from the earning and its payout alone: whoever funded the
-    // payment, a share already paid out is owed back by the consultant.
-    accumulatePaidConsultantClawback(
-      consultantClawbacks,
+    // payment, a share already paid out is owed back by the expert.
+    accumulatePaidExpertClawback(
+      expertClawbacks,
       earnings,
       reversal.reversedPaise,
       tdsBack?.reversedPaise ?? 0,
@@ -153,21 +153,21 @@ export async function reverseShares(
   }
 
   if (
-    await applyPaidConsultantClawbacks(tx, consultantClawbacks, {
+    await applyPaidExpertClawbacks(tx, expertClawbacks, {
       refundId: by.key,
       reason: by.reason,
-      onApplied: async (consultantPayoutId, claw) => {
+      onApplied: async (expertPayoutId, claw) => {
         await recordSystemEventSafe({
           db: tx,
           organizationId: null,
           category: "PAYOUT",
           severity: "WARN",
-          message: `Consultant payout clawback initiated: ${claw.netAmountPaise} paise from payout ${consultantPayoutId}`,
+          message: `Expert payout clawback initiated: ${claw.netAmountPaise} paise from payout ${expertPayoutId}`,
           context: {
             paymentId: payment.id,
             refundId: by.key,
-            consultantPayoutId,
-            consultantProfileId: claw.expertProfileId,
+            expertPayoutId,
+            expertProfileId: claw.expertProfileId,
             clawbackPaise: claw.netAmountPaise,
           },
         });
@@ -182,7 +182,7 @@ export async function reverseShares(
   // -----------------------------------------------------------------------
   let organizationEarningsReversed = 0;
   // Only an organisation payout clawback writes the organisation's own audit
-  // row; a consultant clawback does not stand in for it.
+  // row; an expert clawback does not stand in for it.
   let orgClawbackAudited = false;
   // What each ORG row ACTUALLY absorbed, keyed by earning id — the org twin of
   // `appliedByEarning` above, for the identical reason.
@@ -247,7 +247,7 @@ export async function reverseShares(
     /** What each expert's and organisation's earning gave back, by id; absent means 0. */
     appliedByEarning,
     appliedByOrgEarning,
-    consultantEarningsReversed,
+    expertEarningsReversed,
     organizationEarningsReversed,
     clawbackInitiated,
     /** An organisation payout clawback wrote the organisation's audit row. */

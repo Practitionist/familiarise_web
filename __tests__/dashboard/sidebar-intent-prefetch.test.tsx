@@ -3,20 +3,27 @@
  * hover, focus or touch fires one `router.prefetch` per href, and a link never
  * prefetches by being visible.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { Inbox, MessageSquare, Calendar } from "lucide-react";
 
-const mockPrefetch = jest.fn();
-jest.mock("next/navigation", () => ({
+const mockPrefetch = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ prefetch: mockPrefetch }),
 }));
-jest.mock("next/link", () => jest.requireActual("../fixtures/still-next-link"));
-jest.mock("@/components/dashboard/DashboardShellParts", () => ({
+vi.mock(
+  "next/link",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/still-next-link")>(
+      "../fixtures/still-next-link",
+    ),
+);
+vi.mock("@/components/dashboard/DashboardShellParts", () => ({
   HELP_CENTER_HREF: "/help",
   HeaderCta: () => null,
 }));
-jest.mock("@/components/dashboard/FindDialog", () => ({
+vi.mock("@/components/dashboard/FindDialog", () => ({
   FindButton: () => null,
 }));
 
@@ -36,7 +43,7 @@ const GROUPS: CollapsibleSidebarGroup[] = [
   },
 ];
 
-const base = "/dashboard/consultee/c1";
+const base = "/dashboard/learner/c1";
 
 function Sidebar({ collapsed = false }: Readonly<{ collapsed?: boolean }>) {
   return (

@@ -2,6 +2,7 @@
  * This booking's sessions outside the published hours, as the tray lists them:
  * whole sessions, this booking's only, and only time that has not ended.
  */
+import { describe, expect, it } from "vitest";
 import {
   describeAtom,
   ownSessionsNeedingAttention,

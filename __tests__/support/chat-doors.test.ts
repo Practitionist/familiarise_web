@@ -1,29 +1,32 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  setUser: jest.fn(),
-  setTag: jest.fn(),
-  setTags: jest.fn(),
-  setContext: jest.fn(),
-  addBreadcrumb: jest.fn(),
-  metrics: { count: jest.fn(), distribution: jest.fn() },
-  logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  setUser: vi.fn(),
+  setTag: vi.fn(),
+  setTags: vi.fn(),
+  setContext: vi.fn(),
+  addBreadcrumb: vi.fn(),
+  metrics: { count: vi.fn(), distribution: vi.fn() },
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
-jest.mock("next/headers", () => ({
+vi.mock("next/headers", () => ({
   __esModule: true,
   headers: async () => new Headers(),
   cookies: async () => ({ get: () => undefined }),
 }));
 
 type User = { id: string; role: string; twoFactorEnabled?: boolean };
-const mockAuth: { user: User | null; sessionCreatedAt: Date } = {
-  user: null,
-  sessionCreatedAt: new Date(),
-};
-jest.mock("../../lib/auth-server", () => ({
+const mockAuth: { user: User | null; sessionCreatedAt: Date } = vi.hoisted(
+  () => ({
+    user: null,
+    sessionCreatedAt: new Date(),
+  }),
+);
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: async ({ allowUnenrolledOperator = false } = {}) => {
     const user = mockAuth.user;
@@ -47,35 +50,41 @@ jest.mock("../../lib/auth-server", () => ({
   },
 }));
 
-jest.mock("../../lib/meetings/mirror-room-chat", () => ({
+vi.mock("../../lib/meetings/mirror-room-chat", () => ({
   __esModule: true,
-  resolveCanonicalMeetingChannel: jest.fn(async () => ({
-    channelType: "team",
-    channelId: "webinar-web-1",
-  })),
+  resolveCanonicalMeetingChannel: vi.fn(async function () {
+    return {
+      channelType: "team",
+      channelId: "webinar-web-1",
+    };
+  }),
 }));
-jest.mock("../../lib/stream/support-intervention", () => ({
+vi.mock("../../lib/stream/support-intervention", () => ({
   __esModule: true,
-  probeSupportChannel: jest.fn(async () => ({ exists: true, frozen: false })),
-  joinIntervention: jest.fn(async () => "joined"),
-  leaveIntervention: jest.fn(async () => "left"),
+  probeSupportChannel: vi.fn(async function () {
+    return { exists: true, frozen: false };
+  }),
+  joinIntervention: vi.fn(async () => "joined"),
+  leaveIntervention: vi.fn(async () => "left"),
 }));
-jest.mock("../../lib/stream/support-boundary", () => ({
+vi.mock("../../lib/stream/support-boundary", () => ({
   __esModule: true,
-  syncSupportBoundary: jest.fn(async () => "locked"),
+  syncSupportBoundary: vi.fn(async () => "locked"),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   __esModule: true,
-  stageBell: jest.fn(async (_tx: unknown, args: { dedupeKey: string }) => ({
-    id: args.dedupeKey,
-  })),
+  stageBell: vi.fn(async function (_tx: unknown, args: { dedupeKey: string }) {
+    return {
+      id: args.dedupeKey,
+    };
+  }),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-const mockAfter: (() => unknown)[] = [];
-jest.mock("../../lib/api/after-safe", () => ({
+const mockAfter: (() => unknown)[] = vi.hoisted(() => []);
+vi.mock("../../lib/api/after-safe", () => ({
   __esModule: true,
   scheduleAfter: (task: () => unknown) => {
     mockAfter.push(task);
@@ -90,22 +99,30 @@ const mockState: {
   createError: unknown;
   writes: string[];
   grant: Row | null;
-} = { case: {}, overdue: false, createError: null, writes: [], grant: null };
+} = vi.hoisted(() => ({
+  case: {},
+  overdue: false,
+  createError: null,
+  writes: [],
+  grant: null,
+}));
 
-const mockDb = {
-  supportCase: { findUnique: jest.fn(async () => mockState.case) },
+const mockDb = vi.hoisted(() => ({
+  supportCase: { findUnique: vi.fn(async () => mockState.case) },
   appointment: {
-    findFirst: jest.fn(async () => ({
-      id: "appt-1",
-      createdAt: new Date("2026-10-01T00:00:00Z"),
-      appointmentType: "WEBINAR",
-      organizationId: "org-sponsor",
-      consultation: null,
-      mentorship: null,
-      webinar: { id: "web-1", webinarPlan: { organizationId: null } },
-      class: null,
-    })),
-    findMany: jest.fn(async () => [
+    findFirst: vi.fn(async function () {
+      return {
+        id: "appt-1",
+        createdAt: new Date("2026-10-01T00:00:00Z"),
+        appointmentType: "WEBINAR",
+        organizationId: "org-sponsor",
+        consultation: null,
+        mentorship: null,
+        webinar: { id: "web-1", webinarPlan: { organizationId: null } },
+        class: null,
+      };
+    }),
+    findMany: vi.fn(async () => [
       {
         id: "appt-1",
         participants: [{ userId: "u-host" }],
@@ -120,23 +137,23 @@ const mockDb = {
     ]),
   },
   appointmentParticipant: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       { userId: "u-learner" },
       { userId: "u-peer" },
     ]),
   },
-  expertProfile: { findMany: jest.fn(async () => []) },
+  expertProfile: { findMany: vi.fn(async () => []) },
   supportCaseEvidenceRequest: {
-    findFirst: jest.fn(async () => (mockState.overdue ? { id: "ev-1" } : null)),
+    findFirst: vi.fn(async () => (mockState.overdue ? { id: "ev-1" } : null)),
   },
   supportCaseChatAccess: {
-    findMany: jest.fn(async () => []),
-    findFirst: jest.fn(async () => mockState.grant),
-    updateMany: jest.fn(async () => {
+    findMany: vi.fn(async () => []),
+    findFirst: vi.fn(async () => mockState.grant),
+    updateMany: vi.fn(async () => {
       mockState.writes.push("grant.end");
       return { count: 1 };
     }),
-    create: jest.fn(async (args: { data: Row }) => {
+    create: vi.fn(async (args: { data: Row }) => {
       if (mockState.createError) throw mockState.createError;
       mockState.writes.push("grant.create");
       return {
@@ -151,31 +168,31 @@ const mockDb = {
     }),
   },
   supportCaseEvent: {
-    create: jest.fn(async (args: { data: Row }) => {
+    create: vi.fn(async (args: { data: Row }) => {
       mockState.writes.push(`event.${String(args.data.kind)}`);
       return {};
     }),
   },
   orgAuditLog: {
-    create: jest.fn(async (args: { data: Row }) => {
+    create: vi.fn(async (args: { data: Row }) => {
       mockState.writes.push(`orgAudit.${String(args.data.organizationId)}`);
       return {};
     }),
   },
   opsActionLog: {
-    create: jest.fn(async () => {
+    create: vi.fn(async () => {
       mockState.writes.push("opsAction");
       return { id: "ops" };
     }),
   },
   user: {
-    findMany: jest.fn(async (args: { where: { id: { in: string[] } } }) =>
+    findMany: vi.fn(async (args: { where: { id: { in: string[] } } }) =>
       args.where.id.in.map((id) => ({ id })),
     ),
   },
-  orgMembership: { findMany: jest.fn(async () => []) },
-};
-jest.mock("../../lib/prisma", () => ({
+  orgMembership: { findMany: vi.fn(async () => []) },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -202,14 +219,14 @@ import {
 import { syncSupportBoundary } from "../../lib/stream/support-boundary";
 
 const callOrder = (fn: unknown) =>
-  jest.mocked(fn as jest.Mock).mock.invocationCallOrder[0];
+  vi.mocked(fn as Mock, { deep: true }).mock.invocationCallOrder[0];
 
 const USERS: Record<string, User> = {
   staff: { id: "u-staff", role: "STAFF", twoFactorEnabled: true },
   admin: { id: "u-admin", role: "ADMIN", twoFactorEnabled: true },
   staffNo2fa: { id: "u-staff2", role: "STAFF", twoFactorEnabled: false },
-  consultee: { id: "u-learner", role: "LEARNER" },
-  consultant: { id: "u-host", role: "CONSULTANT" },
+  learner: { id: "u-learner", role: "LEARNER" },
+  expert: { id: "u-host", role: "EXPERT" },
 };
 
 function post(body: Row) {
@@ -235,7 +252,7 @@ const INTERVENE = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAfter.length = 0;
   mockAuth.user = USERS.staff;
   mockAuth.sessionCreatedAt = new Date();
@@ -264,8 +281,8 @@ describe("authz", () => {
   it.each([
     ["staff", 201],
     ["admin", 201],
-    ["consultee", 403],
-    ["consultant", 403],
+    ["learner", 403],
+    ["expert", 403],
     ["staffNo2fa", 428],
   ])("OPEN_READ as %s → %s", async (persona, status) => {
     mockAuth.user = USERS[persona];
@@ -373,9 +390,10 @@ describe("OPEN_READ", () => {
 
 describe("START_INTERVENTION", () => {
   it("refuses a frozen channel before opening the grant", async () => {
-    jest
-      .mocked(probeSupportChannel)
-      .mockResolvedValueOnce({ exists: true, frozen: true });
+    vi.mocked(probeSupportChannel, { deep: true }).mockResolvedValueOnce({
+      exists: true,
+      frozen: true,
+    });
     const res = await post(INTERVENE);
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: "CHANNEL_FROZEN" });
@@ -383,7 +401,9 @@ describe("START_INTERVENTION", () => {
   });
 
   it("refuses a channel that was never started", async () => {
-    jest.mocked(probeSupportChannel).mockResolvedValueOnce({ exists: false });
+    vi.mocked(probeSupportChannel, { deep: true }).mockResolvedValueOnce({
+      exists: false,
+    });
     const res = await post(INTERVENE);
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ code: "CHAT_NOT_FOUND" });
@@ -532,7 +552,7 @@ describe("ending grants", () => {
 
 describe("GET status", () => {
   it("is staff-only", async () => {
-    mockAuth.user = USERS.consultee;
+    mockAuth.user = USERS.learner;
     const res = await chatRoute.GET(
       new NextRequest("https://app.test/api/support/cases/case-1/chat"),
       { params: Promise.resolve({ caseId: "case-1" }) },

@@ -98,7 +98,7 @@ export function VerificationDecision({
   const list = useVerificationList();
   const [verdicts, setVerdicts] = useState<DocumentVerdicts>({});
 
-  const applicant = application.consultant;
+  const applicant = application.expert;
   const decisions = openDecisions(application.status);
 
   // The next pending row after this one; else any other pending row; else the list.

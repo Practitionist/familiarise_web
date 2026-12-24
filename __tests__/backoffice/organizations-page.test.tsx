@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -8,6 +8,15 @@
  * action rows with why each is there and the SSO approval sent from the row.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -18,24 +27,23 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
   usePathname: () => "/dashboard/admin/organizations",
   useSearchParams: () => mockSearch,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockReauthFetch = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockReauthFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockReauthFetch(...args),
 }));
-jest.mock(
-  "../../components/dashboard/backoffice/organizations/LeadsTab",
-  () => ({ LeadsTab: () => <div>The lead pipeline</div> }),
-);
+vi.mock("../../components/dashboard/backoffice/organizations/LeadsTab", () => ({
+  LeadsTab: () => <div>The lead pipeline</div>,
+}));
 
 import OrganizationsPageClient from "../../app/dashboard/(backoffice)/[tree]/organizations/OrganizationsPageClient";
 import { BackofficeCapabilityProvider } from "../../components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -101,7 +109,7 @@ const originalFetch = global.fetch;
 let listRequests: URL[] = [];
 function serve(rows: unknown[]) {
   listRequests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     listRequests.push(new URL(String(input), "http://test"));
     return {
       ok: true,
@@ -137,7 +145,7 @@ const headers = async () =>
   (await table()).getAllByRole("columnheader").map((th) => th.textContent);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serve([base]);
 });
 afterEach(() => {
@@ -192,7 +200,7 @@ describe("the tabs", () => {
   });
 
   it("puts the chosen tab in the URL, and no query for All", () => {
-    const replaceState = jest.spyOn(window.history, "replaceState");
+    const replaceState = vi.spyOn(window.history, "replaceState");
     const first = renderPage();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Needs action" }));
     expect(replaceState).toHaveBeenLastCalledWith(

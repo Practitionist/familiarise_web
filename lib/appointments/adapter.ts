@@ -44,7 +44,7 @@ export interface OverflowItem {
 }
 
 export interface AppointmentActionAdapter {
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   /** Detail-page route for the row, or null when none exists (Sheet-only rows). */
   detailHref(vm: AppointmentVM): string | null;
   /** The single context-aware button rendered inline on the row. */

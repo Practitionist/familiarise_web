@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,20 +9,21 @@
  * client learns its own enrolment.
  */
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { appointmentParticipant: { findMany: jest.fn() } },
+  default: { appointmentParticipant: { findMany: vi.fn() } },
 }));
 
 import prisma from "@/lib/prisma";
 import { GET } from "@/app/api/participants/event-seats/route";
 
-const findMany = prisma.appointmentParticipant.findMany as jest.Mock;
+const findMany = prisma.appointmentParticipant.findMany as Mock;
 
 beforeEach(() => {
   findMany.mockReset();
@@ -41,7 +42,7 @@ describe("GET /api/participants/event-seats", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it("asks only for the caller's own live consultee seats", async () => {
+  it("asks only for the caller's own live learner seats", async () => {
     mockRequireApiAuth.mockResolvedValue({ session: { user: { id: "u-1" } } });
     findMany.mockResolvedValue([]);
     await GET();

@@ -4,20 +4,29 @@
  * `plan-no-show:` marker is kept, so Set outcome on an old void records no
  * second strike and sends nothing.
  */
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-// React Email's renderer needs ESM dynamic import, which jest lacks; the staged row is what is pinned.
-jest.mock("../../../lib/email/render", () => ({
+// The staged row is what is pinned, not the rendered email.
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-// The reviewed notice is not this suite's subject, and its renderer needs --experimental-vm-modules under Jest.
-jest.mock("../../../lib/booking/outcome-notices", () => ({
-  ...jest.requireActual("../../../lib/booking/outcome-notices"),
+// The reviewed notice is not this suite's subject.
+vi.mock("../../../lib/booking/outcome-notices", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/outcome-notices")
+  >("../../../lib/booking/outcome-notices")),
   prepareReviewedOutcomeNotices: async () => null,
 }));
 
@@ -27,7 +36,7 @@ import {
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
 import { pruneSystemEvents } from "../../../lib/observability/system-event-retention";
-import { HOUR_MS, seedConsultee } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { settledRoomWithStay } from "./harness-verdicts";
 import { planAfter, seedLivePlan } from "./harness-plan-sessions";
 
@@ -40,7 +49,7 @@ const ruleAbsent = async (occurrenceId: string) =>
   overturnSessionOutcome({
     occurrenceId,
     outcome: "HOST_ABSENT",
-    actorUserId: (await seedConsultee()).userId,
+    actorUserId: (await seedLearner()).userId,
   });
 
 /** The operator's Confirm of the session. */
@@ -76,8 +85,8 @@ describe("the once-only marker outlives the event purge", () => {
       await confirmAbsent(id);
     }
     expect((await planAfter(plan)).strikes).toEqual([
-      "CONSULTANT_NO_SHOW",
-      "CONSULTANT_NO_SHOW",
+      "EXPERT_NO_SHOW",
+      "EXPERT_NO_SHOW",
     ]);
     const age = async (occurrenceId: string, days: number) => {
       const createdAt = new Date(Date.now() - days * DAY_MS);

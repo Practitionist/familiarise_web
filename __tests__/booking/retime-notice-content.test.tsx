@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,11 +7,12 @@
  * name the free full-refund deadline, and an attendee already busy at the new
  * time is told so first.
  */
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Liquid } from "liquidjs";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { NOVU_WORKFLOW_TEMPLATES } from "@/lib/novu/templates";

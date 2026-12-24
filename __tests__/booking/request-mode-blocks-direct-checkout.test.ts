@@ -1,10 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a review-first expert (bookingMode REQUEST) sells no direct 1:1 checkout, on any rail;
 // plans, webinars and classes keep selling.
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../booking-algorithm/setup";
 import {
   buildCheckoutInput,
@@ -74,7 +83,7 @@ beforeEach(() => {
   createPaymentIntent.mockReset();
   silenceConsole();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it.each([
   ["paid", undefined, {}, {}],
@@ -186,10 +195,11 @@ describe.each([
 });
 
 // The database's locks are the commit's first statement; a held atom is the checkout's own refusal.
-describe("a 1:1 checkout that meets a held time in the database", () => {
-  const { lockHostTimeInTx } = jest.requireMock(
-    "../../lib/booking/allocation/host-time-locks",
-  ) as { lockHostTimeInTx: jest.Mock };
+describe("a 1:1 checkout that meets a held time in the database", async () => {
+  const { lockHostTimeInTx } =
+    (await import("../../lib/booking/allocation/host-time-locks")) as unknown as {
+      lockHostTimeInTx: Mock;
+    };
 
   function stageBookable() {
     const plan = planFor("INSTANT");

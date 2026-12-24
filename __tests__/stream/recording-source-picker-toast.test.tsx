@@ -2,18 +2,19 @@
  * Saving the recording source confirms with a toast; a failed save still
  * shows its error toast and no confirmation.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 import { RecordingSourcePicker } from "@/components/recordings/RecordingSourcePicker";
 
 function renderWith(patchStatus: number) {
-  global.fetch = jest.fn(async (_url: string, init?: RequestInit) =>
+  global.fetch = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "PATCH"
       ? {
           ok: patchStatus < 400,

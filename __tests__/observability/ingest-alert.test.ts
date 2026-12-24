@@ -1,18 +1,21 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The canary pages outside Sentry: an email through `deliver()` and an
  * error-level Better Stack line, with a remedy chosen per verdict.
  */
 
-jest.mock("../../lib/email/deliver", () => ({
-  deliver: jest.fn(async () => ({ success: true, data: {}, staged: true })),
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/email/deliver", () => ({
+  deliver: vi.fn(async function () {
+    return { success: true, data: {}, staged: true };
+  }),
 }));
-jest.mock("../../lib/observability/betterstack-telemetry", () => ({
-  emitTelemetryLog: jest.fn(async () => undefined),
+vi.mock("../../lib/observability/betterstack-telemetry", () => ({
+  emitTelemetryLog: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/ops-chat", () => ({
-  postOpsChat: jest.fn(async () => false),
+vi.mock("../../lib/observability/ops-chat", () => ({
+  postOpsChat: vi.fn(async () => false),
 }));
 
 import { deliver } from "../../lib/email/deliver";
@@ -34,7 +37,7 @@ const QUOTA: IngestCheck = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   delete process.env.OBSERVABILITY_ALERT_EMAIL;
 });
 
@@ -42,7 +45,7 @@ it("emails the ops override and logs an error line for Better Stack", async () =
   process.env.OBSERVABILITY_ALERT_EMAIL = "ops@example.test";
   await expect(sendSentryIngestAlert(QUOTA)).resolves.toBe(true);
 
-  const [message, emailType] = (deliver as jest.Mock).mock.calls[0];
+  const [message, emailType] = (deliver as Mock).mock.calls[0];
   expect((message as { to: string }).to).toBe("ops@example.test");
   expect(emailType).toBe("sentry-ingest-canary");
   expect(emitTelemetryLog).toHaveBeenCalledWith(

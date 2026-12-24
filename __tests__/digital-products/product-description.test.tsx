@@ -4,6 +4,7 @@
  * else reaches the page: no script, no event handler, no image, no other
  * link scheme. A description written before formatting existed reads the same.
  */
+import { describe, expect, it } from "vitest";
 import "../fixtures/text-encoding";
 import { renderToStaticMarkup } from "react-dom/server";
 

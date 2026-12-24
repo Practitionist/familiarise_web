@@ -622,7 +622,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           webinarsCompleted: r.webinarsCompleted,
           classesCompleted: r.classesCompleted,
           consultationsCompleted: r.consultationsCompleted,
-          subscriptionsCompleted: r.subscriptionsCompleted,
+          mentorshipsCompleted: r.mentorshipsCompleted,
           trialsCompleted: r.trialsCompleted,
           sessionsCompleted: r.sessionsCompleted,
           sessionsVoided: r.sessionsVoided,
@@ -639,7 +639,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.webinarsCompleted +
             r.classesCompleted +
             r.consultationsCompleted +
-            r.subscriptionsCompleted +
+            r.mentorshipsCompleted +
             r.trialsCompleted +
             r.sessionsCompleted +
             r.sessionsVoided +
@@ -688,7 +688,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "create-payout-batch": {
     meta: {
       title: "Create payout batch",
-      description: "Mint the weekly consultant and organisation payout batch",
+      description: "Mint the weekly expert and organisation payout batch",
       operatorDescription:
         "Creates the weekly payouts for experts and organisations",
       category: "Payouts",
@@ -714,7 +714,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           batchId: r.batchId,
-          consultantPayoutsMinted: r.consultantPayoutsMinted,
+          expertPayoutsMinted: r.expertPayoutsMinted,
           orgPayoutsCreated: r.org.payoutsCreated,
           failed: r.failed,
           remaining: r.remaining,
@@ -722,17 +722,17 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         }),
         status: (r) => statusFor(r, r.failed > 0),
         items: (r) => ({
-          processed: r.consultantPayoutsMinted + r.org.payoutsCreated,
+          processed: r.expertPayoutsMinted + r.org.payoutsCreated,
         }),
         failureMessage: "Failed to create payout batch",
       }),
   },
 
-  // @cleanup-twin detect-consultant-no-shows
-  "detect-consultant-no-shows": {
+  // @cleanup-twin detect-expert-no-shows
+  "detect-expert-no-shows": {
     meta: {
       title: "Detect expert no-shows",
-      description: "Propose a no-show on sessions the consultant never joined",
+      description: "Propose a no-show on sessions the expert never joined",
       operatorDescription:
         "Flags sessions the expert never joined as a possible no-show",
       category: "Appointments",
@@ -740,18 +740,18 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       hasWork: async (db, now, outOfTime) => {
-        const { hasConsultantNoShowWork } =
-          await import("@/scripts/appointments/detect-consultant-no-shows");
-        return hasConsultantNoShowWork(db, now, outOfTime);
+        const { hasExpertNoShowWork } =
+          await import("@/scripts/appointments/detect-expert-no-shows");
+        return hasExpertNoShowWork(db, now, outOfTime);
       },
     },
     build: () =>
       cleanupRoute({
-        job: "detect-consultant-no-shows",
+        job: "detect-expert-no-shows",
         run: async (req, { startedAt }) => {
-          const { detectConsultantNoShows } =
-            await import("@/scripts/appointments/detect-consultant-no-shows");
-          return detectConsultantNoShows({
+          const { detectExpertNoShows } =
+            await import("@/scripts/appointments/detect-expert-no-shows");
+          return detectExpertNoShows({
             maxCandidates: parseLimitParamOrDefault(
               req,
               MAX_NO_SHOW_CANDIDATES,
@@ -764,7 +764,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           unsettled: r.unsettled,
         }),
         items: (r) => ({ processed: r.detected }),
-        failureMessage: "Failed to detect consultant no-shows",
+        failureMessage: "Failed to detect expert no-shows",
       }),
   },
 
@@ -1068,8 +1068,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           consultationsExpired: r.consultationsExpired,
           parkedConsultationsCancelled: r.parkedConsultationsCancelled,
-          subscriptionsExpired: r.subscriptionsExpired,
-          subscriptionNudgesSent: r.subscriptionNudgesSent,
+          mentorshipsExpired: r.mentorshipsExpired,
+          mentorshipNudgesSent: r.mentorshipNudgesSent,
           requestExpiryAlertsSent: r.requestExpiryAlertsSent,
           paymentPendingExpired: r.paymentPendingExpired,
           unallocatedHasMore: r.unallocatedHasMore,
@@ -1079,7 +1079,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed:
             r.consultationsExpired +
             r.parkedConsultationsCancelled +
-            r.subscriptionsExpired +
+            r.mentorshipsExpired +
             r.paymentPendingExpired,
         }),
         failureMessage: "Failed to expire stale requests",
@@ -1449,7 +1449,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Process payouts",
       description:
-        "Disburse approved consultant and organisation payouts through RazorpayX",
+        "Disburse approved expert and organisation payouts through RazorpayX",
       operatorDescription:
         "Sends approved payouts to experts and organisations",
       category: "Payouts",
@@ -2169,9 +2169,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Reconcile pending refunds",
       description:
-        "Sync pending refund status with Razorpay and import gateway refunds the database does not hold",
+        "Sync pending refund status with Razorpay, resend refunds it never received and import ones the database does not hold",
       operatorDescription:
-        "Updates pending refunds from the payment gateway and imports refunds made at the gateway",
+        "Updates pending refunds from the payment gateway, sends again a refund the gateway never received and imports refunds made at the gateway",
       category: "Refunds",
       manualRun: "inline",
     },
@@ -2192,6 +2192,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reconciledCount: r.reconciledCount,
           failedCount: r.failedCount,
           skippedCount: r.skippedCount,
+          resentCount: r.resentCount,
           unknownAtGateway: r.unknownAtGateway,
           redrivenCount: r.redrivenCount,
           redriveFailedCount: r.redriveFailedCount,

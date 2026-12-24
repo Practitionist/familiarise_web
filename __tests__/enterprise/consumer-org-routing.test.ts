@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,19 +16,20 @@
  * mirrors how Next itself surfaces the redirect to the framework.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findUnique: jest.fn() },
+    orgMembership: { findUnique: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(),
 }));
 
-jest.mock("../../lib/labels/personal-dashboard", () => ({
-  resolvePersonalDashboardHref: jest.fn(() => "/dashboard/consultee/c-1/home"),
+vi.mock("../../lib/labels/personal-dashboard", () => ({
+  resolvePersonalDashboardHref: vi.fn(() => "/dashboard/learner/c-1/home"),
 }));
 
 import prisma from "@/lib/prisma";
@@ -37,10 +38,10 @@ import { resolvePersonalDashboardHref } from "@/lib/labels/personal-dashboard";
 import OrgRoot from "@/app/dashboard/organization/[orgId]/page";
 
 const mockedPrisma = prisma as unknown as {
-  orgMembership: { findUnique: jest.Mock };
+  orgMembership: { findUnique: Mock };
 };
-const mockedGetSession = getSession as jest.Mock;
-const mockedResolveHref = resolvePersonalDashboardHref as jest.Mock;
+const mockedGetSession = getSession as Mock;
+const mockedResolveHref = resolvePersonalDashboardHref as Mock;
 
 function makeParams(orgId = "org-1") {
   return { params: Promise.resolve({ orgId }) };
@@ -67,8 +68,8 @@ async function expectRedirect(call: () => Promise<unknown>): Promise<string> {
 
 describe("/dashboard/organization/[orgId] entry-point routing", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    mockedResolveHref.mockReturnValue("/dashboard/consultee/c-1/home");
+    vi.clearAllMocks();
+    mockedResolveHref.mockReturnValue("/dashboard/learner/c-1/home");
   });
 
   it("redirects unauthenticated users to /auth/signin", async () => {
@@ -162,7 +163,7 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce(null);
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
-    expect(path).toBe("/dashboard/consultee/c-1/home");
+    expect(path).toBe("/dashboard/learner/c-1/home");
     expect(mockedResolveHref).toHaveBeenCalled();
   });
 
@@ -190,6 +191,6 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     });
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
-    expect(path).toBe("/dashboard/consultee/c-1/home");
+    expect(path).toBe("/dashboard/learner/c-1/home");
   });
 });

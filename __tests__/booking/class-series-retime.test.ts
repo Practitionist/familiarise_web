@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,40 @@
  * start, a class that isn't published, nothing 24 hours away, or a count that
  * doesn't match the movable sessions.
  */
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    class: { findUnique: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn() },
-    $transaction: jest.fn(),
+    class: { findUnique: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
-  withEventCheckoutLock: jest.fn(),
-  withAppointmentLock: jest.fn(),
+vi.mock("../../utils/appointmentlock", async () => {
+  const tiers = {
+    withEventCheckoutLock: vi.fn(),
+    withAppointmentLock: vi.fn(),
+  };
+  return {
+    ...(
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).lockDoubles(),
+    ...tiers,
+    // The door reads its tiers at once, as the real one gives them.
+    requestLockTiers: () => tiers,
+  };
+});
+vi.mock("../../lib/booking/host-slot-batch", () => ({
+  acceptedCohostProfileIds: vi.fn(async () => []),
+  hostBatchEntries: vi.fn(() => []),
+  lockHostBatchInTx: vi.fn(async () => undefined),
+  lockPlanForMove: vi.fn(async () => undefined),
+  withHostSlotBatch: vi.fn((_entries: unknown, run: () => unknown) => run()),
 }));
-jest.mock("../../lib/booking/host-slot-batch", () => ({
-  acceptedCohostProfileIds: jest.fn(async () => []),
-  hostBatchEntries: jest.fn(() => []),
-  lockHostBatchInTx: jest.fn(async () => undefined),
-  lockPlanForMove: jest.fn(async () => undefined),
-  withHostSlotBatch: jest.fn((_entries: unknown, run: () => unknown) => run()),
-}));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
@@ -40,8 +52,8 @@ import {
 import type { HostedClass } from "@/lib/booking/class-sessions";
 
 const db = prisma as unknown as {
-  class: { findUnique: jest.Mock };
-  appointmentOccurrence: { findMany: jest.Mock };
+  class: { findUnique: Mock };
+  appointmentOccurrence: { findMany: Mock };
 };
 
 const hosted = {
@@ -63,7 +75,7 @@ const onGrid = (hoursAhead: number) =>
   new Date(Math.ceil((Date.now() + hoursAhead * HOUR) / 1_800_000) * 1_800_000);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.class.findUnique.mockResolvedValue({ status: "SCHEDULED" });
   db.appointmentOccurrence.findMany.mockResolvedValue([
     {
@@ -150,13 +162,15 @@ it("refuses a move whose sessions changed after it read them, and writes nothing
   // Another move committed first: the same rows now sit at different times.
   const tx = {
     class: {
-      findUnique: jest.fn(async () => ({
-        status: "SCHEDULED",
-        schedulingTimezone: "Asia/Kolkata",
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "SCHEDULED",
+          schedulingTimezone: "Asia/Kolkata",
+        };
+      }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "occ-1",
           startsAt: onGrid(96),
@@ -168,16 +182,16 @@ it("refuses a move whose sessions changed after it read them, and writes nothing
           endsAt: new Date(onGrid(144).getTime() + HOUR),
         },
       ]),
-      updateMany: jest.fn(),
+      updateMany: vi.fn(),
     },
   };
-  (withEventCheckoutLock as jest.Mock).mockImplementation(
+  (withEventCheckoutLock as Mock).mockImplementation(
     (_scope: unknown, run: () => unknown) => run(),
   );
-  (withAppointmentLock as jest.Mock).mockImplementation(
+  (withAppointmentLock as Mock).mockImplementation(
     (_id: unknown, run: () => unknown) => run(),
   );
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     (run: (t: unknown) => unknown) => run(tx),
   );
   await expect(

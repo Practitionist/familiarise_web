@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * and Stream is a mirror that a retry converges instead of adding time to.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const MIN = 60_000;
 // One clock read: two would let the booked hour run a millisecond long, which the cap rounds up to a second.
 const NOW = Date.now();
@@ -25,10 +26,10 @@ type Store = {
   stream: { cap: number; custom: Record<string, unknown>; updates: number };
 };
 
-const mockStore: Store = {} as Store;
-const mockStreamUpdate = jest.fn();
-const mockExtendSlotInterval = jest.fn();
-const mockUnlockSlotInterval = jest.fn();
+const mockStore: Store = vi.hoisted(() => ({}) as Store);
+const mockStreamUpdate = vi.hoisted(() => vi.fn());
+const mockExtendSlotInterval = vi.hoisted(() => vi.fn());
+const mockUnlockSlotInterval = vi.hoisted(() => vi.fn());
 
 function resetStore() {
   mockStore.meeting = {
@@ -61,10 +62,10 @@ function resetStore() {
 }
 
 // The database's host-time locks are pinned in host-time-locks.test.ts.
-jest.mock("../../lib/booking/allocation/host-time-locks", () => ({
-  lockHostTimeInTx: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/meetings/route-guard", () => ({
+vi.mock("../../lib/meetings/route-guard", () => ({
   guardMeetingRoute: async () => ({
     ok: true,
     userId: "host",
@@ -81,12 +82,12 @@ jest.mock("../../lib/meetings/route-guard", () => ({
   }),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingControlLimiter: {},
   applyRateLimit: async () => null,
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   type Where = {
     extensionsUsed?: { equals?: number; lt?: number };
     endedAt?: null;
@@ -129,7 +130,7 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: client };
 });
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   withStreamCircuitBreaker: (fn: () => unknown) => fn(),
   getStreamVideoClient: () => ({
@@ -158,8 +159,10 @@ jest.mock("../../lib/stream-client", () => ({
   }),
 }));
 
-jest.mock("../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../utils/appointmentlock");
+vi.mock("../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../utils/appointmentlock")
+  >("../../utils/appointmentlock");
   return {
     ...actual,
     extendSlotInterval: (...a: unknown[]) => mockExtendSlotInterval(...a),
@@ -167,11 +170,11 @@ jest.mock("../../utils/appointmentlock", () => {
   };
 });
 
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import { POST as extendPOST } from "../../app/api/meetings/[meetingId]/extend/route";
@@ -184,10 +187,12 @@ const extend = () =>
     params: Promise.resolve({ meetingId: "occurrence-slot-1" }),
   });
 
-beforeEach(() => {
+beforeEach(async () => {
   resetStore();
   mockStreamUpdate.mockReset();
-  const locks = jest.requireActual("../../utils/appointmentlock");
+  const locks = await vi.importActual<
+    typeof import("../../utils/appointmentlock")
+  >("../../utils/appointmentlock");
   mockExtendSlotInterval
     .mockReset()
     .mockImplementation(locks.extendSlotInterval);
@@ -233,9 +238,10 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
   });
 
   it("a 1:1 extension takes the learner's extra minutes with the host's; a group event's takes none", async () => {
-    const { lockHostTimeInTx } = jest.requireMock(
-      "../../lib/booking/allocation/host-time-locks",
-    ) as { lockHostTimeInTx: jest.Mock };
+    const { lockHostTimeInTx } =
+      (await import("../../lib/booking/allocation/host-time-locks")) as unknown as {
+        lockHostTimeInTx: Mock;
+      };
     expect((await extend()).status).toBe(200);
     const [, [hostEntry], , learnerTimes] = lockHostTimeInTx.mock.calls[0];
     expect(learnerTimes).toEqual([
@@ -326,7 +332,7 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
       extensionsUsed: 0,
       extendedSeconds: 0,
     };
-    const prisma = jest.requireMock("../../lib/prisma").default as {
+    const prisma = (await import("../../lib/prisma")).default as unknown as {
       meeting: { findUnique: () => Promise<unknown> };
     };
     const realFindUnique = prisma.meeting.findUnique;
@@ -357,12 +363,13 @@ describe("POST /api/meetings/[meetingId]/extend — immutable booked end", () =>
   ] as const)(
     "refused because %s: nothing is saved and the retained atoms are released",
     async (_label, why) => {
-      const prisma = jest.requireMock("../../lib/prisma").default as {
+      const prisma = (await import("../../lib/prisma")).default as {
         appointmentOccurrence: { findFirst: () => Promise<unknown> };
       };
-      const { lockHostTimeInTx } = jest.requireMock(
-        "../../lib/booking/allocation/host-time-locks",
-      ) as { lockHostTimeInTx: jest.Mock };
+      const { lockHostTimeInTx } =
+        (await import("../../lib/booking/allocation/host-time-locks")) as unknown as {
+          lockHostTimeInTx: Mock;
+        };
       const realFindFirst = prisma.appointmentOccurrence.findFirst;
       if (why === "booked") {
         prisma.appointmentOccurrence.findFirst = async () => ({

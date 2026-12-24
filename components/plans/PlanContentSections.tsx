@@ -8,11 +8,11 @@ import { cn } from "@/utils/tailwind";
 /**
  * Buyer-facing renderers for the plan content model.
  *
- * Shared by the subscription detail modal, the consultation pricing toggle and
+ * Shared by the mentorship detail modal, the consultation pricing toggle and
  * the class/webinar detail pages, so "Who this is for" reads the same wherever
  * a buyer meets it. Every section returns null when its data is empty — the
  * detail pages previously rendered an empty bordered card with just a heading
- * whenever a consultant had not filled a field in.
+ * whenever an expert had not filled a field in.
  */
 
 export type CurriculumItem = {

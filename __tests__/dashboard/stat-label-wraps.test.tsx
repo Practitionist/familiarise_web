@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -7,6 +7,7 @@
  * short with an ellipsis.
  */
 
+import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { AlarmClock } from "lucide-react";
 

@@ -2,7 +2,7 @@
 
 import { memo } from "react";
 import { Briefcase, Clock, Flame } from "lucide-react";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 import SectionHeader from "@/app/explore/components/SectionHeader";
 import ExpertRow from "./ExpertRow";
 import DomainGrid from "./DomainGrid";
@@ -11,8 +11,8 @@ import type { IExpertsMetaData } from "../utils";
 
 interface StaticTopRowsProps {
   metadata: IExpertsMetaData | null;
-  trendingExperts: IConsultantCardData[];
-  newestExperts: IConsultantCardData[];
+  trendingExperts: IExpertCardData[];
+  newestExperts: IExpertCardData[];
   onSeeAllSort: (sort: SortOption) => void;
   onDomainSelect: (domainId: string) => void;
 }
@@ -60,7 +60,7 @@ function StaticTopRowsImpl({
       {/* Browse by Domain. The nav's "Browse by domain" item deep-links to
           #domains; scroll-mt clears the fixed navbar so the heading isn't
           hidden under it on landing. */}
-      {metadata?.consultantMetadata?.consultantsByDomain && (
+      {metadata?.expertMetadata?.expertsByDomain && (
         <div
           id="domains"
           className="mb-14 scroll-mt-[calc(var(--header-height,5rem)+1rem)]"
@@ -70,7 +70,7 @@ function StaticTopRowsImpl({
             icon={<Briefcase className="w-5 h-5 text-white" />}
           />
           <DomainGrid
-            domains={metadata.consultantMetadata.consultantsByDomain}
+            domains={metadata.expertMetadata.expertsByDomain}
             isLoading={false}
             onDomainSelect={onDomainSelect}
           />

@@ -1,20 +1,22 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a failed Upstash read keeps serving the last confirmed maintenance state. For a minute
 // money and booking writes follow it too; from then to 15 minutes it is marked unreadable, so those
 // writes fail closed. A key Redis does not hold is never read as OFF.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MaintenanceState } from "@/lib/maintenance-edge";
 
 type Edge = typeof import("@/lib/maintenance-edge");
 
-function loadFresh(): Edge {
+async function loadFresh(): Promise<Edge> {
   let mod: Edge | undefined;
-  jest.isolateModules(() => {
-    mod = jest.requireActual<Edge>("../../lib/maintenance-edge");
-  });
+  vi.resetModules();
+  await (async () => {
+    mod = await vi.importActual<Edge>("../../lib/maintenance-edge");
+  })();
   if (!mod) throw new Error("module did not load");
   return mod;
 }
@@ -33,11 +35,11 @@ beforeEach(() => {
   process.env.UPSTASH_REDIS_REST_URL = "https://redis.example";
   process.env.UPSTASH_REDIS_REST_TOKEN = "token";
   nowMs = 1_000_000;
-  jest.spyOn(Date, "now").mockImplementation(() => nowMs);
+  vi.spyOn(Date, "now").mockImplementation(() => nowMs);
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   process.env = { ...env };
 });
 
@@ -49,8 +51,8 @@ const OFF: MaintenanceState = {
 };
 
 it("follows the last confirmed state for a minute of failed reads, then marks it unreadable", async () => {
-  const edge = loadFresh();
-  const fetchSpy = jest
+  const edge = await loadFresh();
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse("OFF"));
   await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
@@ -70,8 +72,8 @@ it("follows the last confirmed state for a minute of failed reads, then marks it
 });
 
 it("keeps a confirmed OFFLINE through the same minute", async () => {
-  const edge = loadFresh();
-  const fetchSpy = jest
+  const edge = await loadFresh();
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse("OFFLINE"));
   await edge.getMaintenanceState();
@@ -84,8 +86,8 @@ it("keeps a confirmed OFFLINE through the same minute", async () => {
 });
 
 it("does not read a key Redis does not hold as OFF, nor ask twice", async () => {
-  const edge = loadFresh();
-  const fetchSpy = jest
+  const edge = await loadFresh();
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse(null));
 
@@ -98,8 +100,8 @@ it("does not read a key Redis does not hold as OFF, nor ask twice", async () => 
 });
 
 it("closes writes at once when a confirmed key goes missing, keeping the page it showed", async () => {
-  const edge = loadFresh();
-  const fetchSpy = jest
+  const edge = await loadFresh();
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse("OFF"));
   await edge.getMaintenanceState();
@@ -114,7 +116,7 @@ it("closes writes at once when a confirmed key goes missing, keeping the page it
 });
 
 it("accepts a read that takes 700 ms, and gives up on a hung Redis within 2 s", async () => {
-  const edge = loadFresh();
+  const edge = await loadFresh();
   const answerAfter = (ms: number) => (_url: unknown, init?: RequestInit) =>
     new Promise<Response>((resolve, reject) => {
       const timer = setTimeout(() => resolve(okResponse("OFF")), ms);
@@ -123,7 +125,7 @@ it("accepts a read that takes 700 ms, and gives up on a hung Redis within 2 s", 
         reject(new Error("aborted"));
       });
     });
-  const fetchSpy = jest
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(answerAfter(700) as typeof fetch);
   await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
@@ -139,17 +141,16 @@ it("accepts a read that takes 700 ms, and gives up on a hung Redis within 2 s", 
 });
 
 it("retries a failed read once before giving up", async () => {
-  const edge = loadFresh();
-  jest
-    .spyOn(global, "fetch")
+  const edge = await loadFresh();
+  vi.spyOn(global, "fetch")
     .mockRejectedValueOnce(new Error("timeout"))
     .mockImplementation(async () => okResponse("OFF"));
   await expect(edge.getMaintenanceState()).resolves.toEqual(OFF);
 });
 
 it("fails closed when the isolate never read the state", async () => {
-  const edge = loadFresh();
-  jest.spyOn(global, "fetch").mockRejectedValue(new Error("redis down"));
+  const edge = await loadFresh();
+  vi.spyOn(global, "fetch").mockRejectedValue(new Error("redis down"));
   await expect(edge.getMaintenanceState()).resolves.toMatchObject({
     phase: "OFF",
     unreadable: true,
@@ -157,8 +158,8 @@ it("fails closed when the isolate never read the state", async () => {
 });
 
 it("fails closed once the last confirmed state is older than 15 minutes", async () => {
-  const edge = loadFresh();
-  const fetchSpy = jest
+  const edge = await loadFresh();
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse("OFF"));
   await edge.getMaintenanceState();
@@ -171,8 +172,8 @@ it("fails closed once the last confirmed state is older than 15 minutes", async 
 });
 
 it("never serves the stale fallback past the 15-minute window from cache", async () => {
-  const edge = loadFresh();
-  const fetchSpy = jest
+  const edge = await loadFresh();
+  const fetchSpy = vi
     .spyOn(global, "fetch")
     .mockImplementation(async () => okResponse("OFF"));
   await edge.getMaintenanceState();

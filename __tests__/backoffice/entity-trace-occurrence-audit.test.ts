@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,28 +7,31 @@
  * sessions, including a session whose only history row the timeline hides.
  */
 
-const SESSION = "occ-1";
-const BOOKING = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
-const AT = new Date("2026-11-10T10:00:00Z");
+import { expect, it, vi } from "vitest";
+const SESSION = vi.hoisted(() => "occ-1");
+const BOOKING = vi.hoisted(() => "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d");
+const AT = vi.hoisted(() => new Date("2026-11-10T10:00:00Z"));
 
-const mockOpsFindMany = jest.fn(async (args: { where: { OR: unknown[] } }) =>
-  JSON.stringify(args.where.OR).includes(`"${SESSION}"`)
-    ? [
-        {
-          id: "ops-1",
-          action: "session.set-outcome",
-          targetKind: "AppointmentOccurrence",
-          targetId: SESSION,
-          reason: "Learner could not get in",
-          actorRole: "ADMIN",
-          createdAt: AT,
-          actor: { name: "Olivia" },
-        },
-      ]
-    : [],
+const mockOpsFindMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: { OR: unknown[] } }) =>
+    JSON.stringify(args.where.OR).includes(`"${SESSION}"`)
+      ? [
+          {
+            id: "ops-1",
+            action: "session.set-outcome",
+            targetKind: "AppointmentOccurrence",
+            targetId: SESSION,
+            reason: "Learner could not get in",
+            actorRole: "ADMIN",
+            createdAt: AT,
+            actor: { name: "Olivia" },
+          },
+        ]
+      : [],
+  ),
 );
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const empty = {
     findMany: async () => [],
     findFirst: async () => null,
@@ -70,7 +73,7 @@ jest.mock("../../lib/prisma", () => {
 import { readEntityTrace } from "../../lib/backoffice/entity-trace";
 
 it("keeps a session's console audit row when its only history is a hidden self-edge", async () => {
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const trace = await readEntityTrace({
     kind: "appointment",
     id: BOOKING,

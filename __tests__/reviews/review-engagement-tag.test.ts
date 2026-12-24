@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * given back), counts. The rows are the shape
  * `reviewEngagementSelect` reads.
  */
+import { describe, expect, it } from "vitest";
 import type { Prisma } from "@prisma/client";
 
 import {

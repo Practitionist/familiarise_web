@@ -10,9 +10,9 @@ last-reviewed: 2026-06-05
 
 EXPERT is the `OrgRole` value for anyone who delivers services on
 behalf of an org (`canHost=true`). It replaces the pre-Arch-4 term
-"Consultant" in the org-side vocabulary. The underlying
-`ConsultantProfile` model is unchanged — the rename lives in the org
-layer so logs and UI don't have to disambiguate platform consultants
+"Expert" in the org-side vocabulary. The underlying
+`ExpertProfile` model is unchanged — the rename lives in the org
+layer so logs and UI don't have to disambiguate platform experts
 from org experts.
 
 ## Prerequisites
@@ -23,7 +23,7 @@ refuses EXPERT membership on sponsor-only orgs at
 is rejected when the organization's capability booleans don't support
 hosting.
 
-Each expert still owns a personal `ConsultantProfile` on the platform.
+Each expert still owns a personal `ExpertProfile` on the platform.
 The `OrgMembership.expertProfileId` foreign key links to that
 profile, so the org side can read the expert's domain, reviews, and
 availability without duplicating data.
@@ -41,16 +41,16 @@ Today there are two entry points to EXPERT membership:
 
 1. **Invitation** — an OWNER/MAINTAINER sends an EXPERT invite; on
    acceptance (`app/api/organizations/invitations/accept/route.ts`) the
-   server requires a pre-existing `ConsultantProfile` and rejects with
-   `NOT_A_CONSULTANT` (400, humanized on the invite page) otherwise —
+   server requires a pre-existing `ExpertProfile` and rejects with
+   `NOT_AN_EXPERT` (400, humanized on the invite page) otherwise —
    an expert identity carries domain/rates/verification/payout
    prerequisites that no invite click can substitute for (who-is-acting
-   rule, #819). The invitee finishes consultant onboarding first; the
+   rule, #819). The invitee finishes expert onboarding first; the
    emailed link still accepts afterwards. Platform verification still
    gates their visibility in `/explore/experts`.
 2. **Direct admin add** — a MAINTAINER posts to
    `POST /api/organizations/[orgId]/members` with `role = EXPERT`. This
-   path requires the target user to already have a `ConsultantProfile`.
+   path requires the target user to already have an `ExpertProfile`.
 
 If the product decides later to bring back an in-org application queue,
 build it around a dedicated model (e.g. `ExpertApplication`) rather than
@@ -63,7 +63,7 @@ fixed.
 Two facts trip up new readers: there is **no org-side "approve" step** (the
 membership is `ACTIVE` the instant the invite is accepted), and the review that
 _does_ gate visibility is **platform** verification of the underlying
-`ConsultantProfile`, not anything the org does. So the journey has two
+`ExpertProfile`, not anything the org does. So the journey has two
 independent axes — org membership status, and platform verification status —
 plus the settlement fork that decides whose books an earning lands on:
 
@@ -71,7 +71,7 @@ plus the settlement fork that decides whose books an earning lands on:
 stateDiagram-v2
   [*] --> Invited: OWNER/MAINTAINER sends EXPERT invite
   [*] --> AdminAdded: MAINTAINER POST members role=EXPERT (profile must pre-exist)
-  Invited --> Active: accept → OrgMembership ACTIVE\n(profile must pre-exist: NOT_A_CONSULTANT otherwise)
+  Invited --> Active: accept → OrgMembership ACTIVE\n(profile must pre-exist: NOT_AN_EXPERT otherwise)
   AdminAdded --> Active: OrgMembership ACTIVE (existing profile)
 
   state Active {
@@ -82,7 +82,7 @@ stateDiagram-v2
 
   Active --> Removed: DELETE member → status REMOVED\n(row retained for audit)
   Removed --> [*]
-  note right of Removed: platform ConsultantProfile untouched —\nexpert keeps operating independently
+  note right of Removed: platform ExpertProfile untouched —\nexpert keeps operating independently
 ```
 
 ```mermaid
@@ -90,7 +90,7 @@ stateDiagram-v2
   [*] --> SELF: default on accept (roleEffects → SELF)
   SELF --> ORGANIZATION: MAINTAINER PATCH member (flip mid-relationship)
   ORGANIZATION --> SELF: MAINTAINER PATCH member
-  note right of SELF: booking → ConsultantEarnings →\nexpert's own payout pipeline
+  note right of SELF: booking → ExpertEarnings →\nexpert's own payout pipeline
   note right of ORGANIZATION: booking → OrganizationEarnings →\norg pays the expert via its own payroll
 ```
 
@@ -98,7 +98,7 @@ The fork is read **at booking time** and snapshotted onto that booking's
 earnings, so flipping `payoutRecipient` later never rewrites money already
 settled — `SELF` and `ORGANIZATION` are per-org on the `OrgMembership`, which is
 exactly why a freelancer can earn independently at one org while being salaried
-at another (e.g. Arjun, the solo consultant, takes `SELF` at his own org but
+at another (e.g. Arjun, the solo expert, takes `SELF` at his own org but
 joins IIT Madras as an external-panel EXPERT also on `SELF`, whereas IIT's
 internal professors are seeded `ORGANIZATION`).
 
@@ -121,14 +121,14 @@ enum PayoutRecipient {
 }
 ```
 
-The column is stored on `OrgMembership`, not on the `ConsultantProfile`,
+The column is stored on `OrgMembership`, not on the `ExpertProfile`,
 because the same expert can belong to two orgs with different
 arrangements (a freelancer earning independently at one org and
 salaried at another).
 
 Settlement reads `payoutRecipient` at booking time:
 
-- `SELF` — the expert's share lands in `ConsultantEarnings` and flows
+- `SELF` — the expert's share lands in `ExpertEarnings` and flows
   to the expert's own payout pipeline.
 - `ORGANIZATION` — the expert's share is added to `OrganizationEarnings`
   and disappears from the expert's books for that booking. The org's
@@ -163,7 +163,7 @@ retained — it back-references earnings (via
 `OrganizationEarnings.orgPayoutId` chains to the expert's bookings) and
 deleting it would orphan the audit trail.
 
-An EXPERT's platform `ConsultantProfile` is untouched by org removal.
+An EXPERT's platform `ExpertProfile` is untouched by org removal.
 They continue to operate as an independent marketplace expert.
 
 **Their sessions come first.** An org cannot remove an expert, suspend
@@ -200,9 +200,9 @@ and their work for another org are untouched. The rule and the options
 not chosen are in
 [the decision record](../../decisions/2026-12-22-organisation-expert-leaves-after-their-sessions.md).
 
-## `isIndependent` flag on `ConsultantProfile`
+## `isIndependent` flag on `ExpertProfile`
 
-`ConsultantProfile.isIndependent: Boolean @default(true)` denotes that
+`ExpertProfile.isIndependent: Boolean @default(true)` denotes that
 a profile has no active EXPERT membership. Maintained by the membership
 write path — when an expert's first ACTIVE membership lands, the flag
 flips to false; when the last one is removed, it flips back to true.
@@ -221,9 +221,9 @@ at the API (`409 ROLE_TRANSITION_BLOCKED`, see
 2. `POST /api/organizations/[orgId]/invitations` with the new role.
 3. The user accepts the invite. A fresh OrgMembership lands with the
    right profile FKs — `LearnerProfile` for LEARNER (lazy-created on
-   accept) or the user's existing `ConsultantProfile` for EXPERT
-   (`NOT_A_CONSULTANT` if they have none yet — they onboard as a
-   consultant first). Audit rows show the
+   accept) or the user's existing `ExpertProfile` for EXPERT
+   (`NOT_AN_EXPERT` if they have none yet — they onboard as a
+   expert first). Audit rows show the
    removal and the new member cleanly, rather than a single
    `ROLE_CHANGE` hiding the profile-swap.
 

@@ -10,20 +10,20 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionPlanEnd,
+  mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
 
 /**
  * Turns one appointment into everything a reschedule page needs.
  *
- * The consultee's route carries `[consulteeId]` and `[appointmentId]` and
- * nothing else, so the consultant whose grid the picker draws has to be
+ * The learner's route carries `[learnerId]` and `[appointmentId]` and
+ * nothing else, so the expert whose grid the picker draws has to be
  * resolved from the booking — this is where that happens, server-side, before
  * anything reaches the client.
  */
 
 export type BookingTypeLabel =
-  "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial";
+  "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial";
 
 export interface RescheduleSubject {
   subject: TimePickerSubject;
@@ -31,21 +31,21 @@ export interface RescheduleSubject {
   title: string;
   /** Drives copy and the reschedule endpoint's `?type=` discriminator. */
   typeLabel: BookingTypeLabel;
-  /** Owner of the grid — the answer the consultee's route params cannot give. */
+  /** Owner of the grid — the answer the learner's route params cannot give. */
   expertProfileId: string;
-  /** The booking's consultee, for the page's ownership check. */
+  /** The booking's learner, for the page's ownership check. */
   learnerProfileId?: string;
-  consulteeUserId?: string;
+  learnerUserId?: string;
   /** Counterpart names for the page header — already on the plan/requestedBy
    * includes `readAppointmentDetail` selects, so no second query. */
-  consultantName?: string;
-  consulteeName?: string;
+  expertName?: string;
+  learnerName?: string;
 }
 
 /** Slots that a reschedule could still act on: ahead of now, not a tombstone, and not already dead. */
 function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
   const { appointment } = detail;
-  // #1554 — programme-wide is the wrapper's own rows: a subscription or class
+  // programme-wide is the wrapper's own rows: a mentorship or class
   // is one Appointment carrying every session.
   const now = Date.now();
   return (
@@ -68,19 +68,19 @@ function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
  * schedulable total and the entitlement a reschedule window is cut from.
  */
 function soldPlanFields(appointment: TAppointmentDetail["appointment"]) {
-  const subscription = appointment.mentorship;
-  const plan = subscription?.mentorshipPlan;
-  if (!subscription || !plan) return {};
-  const sold = { ...subscription, mentorshipPlan: plan };
+  const mentorship = appointment.mentorship;
+  const plan = mentorship?.mentorshipPlan;
+  if (!mentorship || !plan) return {};
+  const sold = { ...mentorship, mentorshipPlan: plan };
   return {
     sessionDurationInHours: soldSessionMinutes(sold) / 60,
     sessionsPerWeek: soldSessionsPerWeek(sold),
-    totalSessions: sessionsTotalOf(sold) - subscription.sessionsRefunded,
+    totalSessions: sessionsTotalOf(sold) - mentorship.sessionsRefunded,
     rescheduleEntitlement: {
       ...soldTermsOf(sold),
-      schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-      schedulingTimezone: subscription.schedulingTimezone,
-      planEndsAt: subscription.planEndsAt ?? null,
+      schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+      schedulingTimezone: mentorship.schedulingTimezone,
+      planEndsAt: mentorship.planEndsAt ?? null,
       occurrences: appointment.occurrences.map((o) => ({
         id: o.id,
         startsAt: o.startsAt,
@@ -94,9 +94,9 @@ function soldPlanFields(appointment: TAppointmentDetail["appointment"]) {
 }
 
 /**
- * Consultant, consultee, session length and copy for one booking.
+ * Expert, learner, session length and copy for one booking.
  *
- * Returns null when the booking has no consultant to draw a grid for, which
+ * Returns null when the booking has no expert to draw a grid for, which
  * the caller should treat as a 404 rather than render an empty calendar.
  */
 export function buildRescheduleSubject(
@@ -107,9 +107,9 @@ export function buildRescheduleSubject(
   const resolved = ((): {
     expertProfileId?: string;
     learnerProfileId?: string;
-    consulteeUserId?: string;
-    consultantName?: string;
-    consulteeName?: string;
+    learnerUserId?: string;
+    expertName?: string;
+    learnerName?: string;
     title: string;
     typeLabel: BookingTypeLabel;
     sessionDurationInHours?: number;
@@ -134,9 +134,9 @@ export function buildRescheduleSubject(
         return {
           expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.consultation?.requestedBy?.id,
-          consulteeUserId: appointment.consultation?.requestedBy?.userId,
-          consultantName: plan?.expertProfile?.user?.name,
-          consulteeName: appointment.consultation?.requestedBy?.user?.name,
+          learnerUserId: appointment.consultation?.requestedBy?.userId,
+          expertName: plan?.expertProfile?.user?.name,
+          learnerName: appointment.consultation?.requestedBy?.user?.name,
           title: plan?.title ?? "Consultation",
           typeLabel: "Consultation",
           sessionDurationInHours:
@@ -147,28 +147,26 @@ export function buildRescheduleSubject(
       }
       case "MENTORSHIP": {
         const plan = appointment.mentorship?.mentorshipPlan;
-        const subscription = appointment.mentorship;
+        const mentorship = appointment.mentorship;
         return {
           expertProfileId: plan?.expertProfile?.id,
-          learnerProfileId: subscription?.requestedBy?.id,
-          consulteeUserId: subscription?.requestedBy?.userId,
-          consultantName: plan?.expertProfile?.user?.name,
-          consulteeName: subscription?.requestedBy?.user?.name,
-          title: plan?.title ?? "Subscription",
-          typeLabel: "Subscription",
-          eventType: "subscription",
-          eventId: subscription?.id ?? undefined,
+          learnerProfileId: mentorship?.requestedBy?.id,
+          learnerUserId: mentorship?.requestedBy?.userId,
+          expertName: plan?.expertProfile?.user?.name,
+          learnerName: mentorship?.requestedBy?.user?.name,
+          title: plan?.title ?? "Mentorship",
+          typeLabel: "Mentorship",
+          eventType: "mentorship",
+          eventId: mentorship?.id ?? undefined,
           // The plan's scheduling period and cadence. Omitting these drew an
-          // unclamped grid: the consultee could pick a time outside the
+          // unclamped grid: the learner could pick a time outside the
           // period they bought, and only found out at submit, where the API
           // rejects it. The allocate subject has always passed them.
-          allowedStart: subscription?.schedulingPeriodStartsAt
-            ? new Date(subscription.schedulingPeriodStartsAt)
+          allowedStart: mentorship?.schedulingPeriodStartsAt
+            ? new Date(mentorship.schedulingPeriodStartsAt)
             : undefined,
-          allowedEnd: subscription
-            ? subscriptionPlanEnd(subscription)
-            : undefined,
-          schedulingTimezone: subscription?.schedulingTimezone,
+          allowedEnd: mentorship ? mentorshipPlanEnd(mentorship) : undefined,
+          schedulingTimezone: mentorship?.schedulingTimezone,
           ...soldPlanFields(appointment),
         };
       }
@@ -176,7 +174,7 @@ export function buildRescheduleSubject(
         const plan = appointment.webinar?.webinarPlan;
         return {
           expertProfileId: plan?.expertProfile?.id,
-          consultantName: plan?.expertProfile?.user?.name,
+          expertName: plan?.expertProfile?.user?.name,
           title: plan?.title ?? "Webinar",
           typeLabel: "Webinar",
           sessionDurationInHours: plan?.durationInHours,
@@ -189,7 +187,7 @@ export function buildRescheduleSubject(
         const classEvent = appointment.class;
         return {
           expertProfileId: plan?.expertProfile?.id,
-          consultantName: plan?.expertProfile?.user?.name,
+          expertName: plan?.expertProfile?.user?.name,
           title: plan?.title ?? "Class",
           typeLabel: "Class",
           sessionDurationInHours: plan?.sessionDurationInHours ?? undefined,
@@ -212,9 +210,9 @@ export function buildRescheduleSubject(
         return {
           expertProfileId: plan?.expertProfile?.id,
           learnerProfileId: appointment.trial?.learnerProfile?.id,
-          consulteeUserId: appointment.trial?.learnerProfile?.userId,
-          consultantName: plan?.expertProfile?.user?.name,
-          consulteeName: appointment.trial?.learnerProfile?.user?.name,
+          learnerUserId: appointment.trial?.learnerProfile?.userId,
+          expertName: plan?.expertProfile?.user?.name,
+          learnerName: appointment.trial?.learnerProfile?.user?.name,
           title: plan?.title ?? "Trial session",
           typeLabel: "Trial",
           sessionDurationInHours: plan?.sessionDurationInHours,
@@ -236,17 +234,17 @@ export function buildRescheduleSubject(
     typeLabel: resolved.typeLabel,
     expertProfileId: resolved.expertProfileId,
     learnerProfileId: resolved.learnerProfileId,
-    consulteeUserId: resolved.consulteeUserId,
-    consultantName: resolved.consultantName,
-    consulteeName: resolved.consulteeName,
+    learnerUserId: resolved.learnerUserId,
+    expertName: resolved.expertName,
+    learnerName: resolved.learnerName,
     subject: {
       expertProfileId: resolved.expertProfileId,
       // Real eventType + eventId so fetchEventSlots paints "This booking" /
-      // "Being moved". Availability still comes from the consultant grid; the
+      // "Being moved". Availability still comes from the expert grid; the
       // reschedule submit goes to the appointment reschedule API, not allocate.
       eventType: resolved.eventType ?? "consultation",
       eventId: resolved.eventId,
-      counterpartUserId: resolved.consulteeUserId,
+      counterpartUserId: resolved.learnerUserId,
       // Both, deliberately: the grid reads `durationInHours` for the
       // consultation shape it is drawing and `sessionDurationInHours` for the
       // block size, and for a session being MOVED those are the same number.

@@ -9,6 +9,7 @@
  * This is why a seat's share can keep an incident's refund apart from its
  * sessions without paying a session twice.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";

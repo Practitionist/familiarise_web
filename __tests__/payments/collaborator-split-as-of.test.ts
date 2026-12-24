@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,53 +9,66 @@
  * tables that honour each query's `where`.
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_HOST_ORGS: true }));
-const mockRecordSystemEvent = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(),
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_HOST_ORGS: true }));
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(),
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...a),
 }));
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
-  hasUnappliedReceipt: jest.fn(async () => false),
-  postUnappliedReceipt: jest.fn(),
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  hasUnappliedReceipt: vi.fn(async () => false),
+  postUnappliedReceipt: vi.fn(),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => Promise<unknown>) => fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-const mockPostLedgerTxn = jest.fn(async (_tx: unknown, _input: unknown) => ({
-  id: "journal-1",
-}));
-jest.mock("../../lib/payments/ledger/post", () => ({
+const mockPostLedgerTxn = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, _input: unknown) {
+    return {
+      id: "journal-1",
+    };
+  }),
+);
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (tx: unknown, input: unknown) => mockPostLedgerTxn(tx, input),
 }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  computeHoldUntil: jest.fn(() => new Date("2026-12-01T00:00:00Z")),
-  holdHoursFor: jest.fn(() => 24),
-  withNewExpertHold: jest.fn(
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  computeHoldUntil: vi.fn(() => new Date("2026-12-01T00:00:00Z")),
+  holdHoursFor: vi.fn(() => 24),
+  withNewExpertHold: vi.fn(
     async (_db: unknown, _id: unknown, at: unknown) => at,
   ),
-  lastLiveOccurrenceEnd: jest.fn(async () => null),
+  lastLiveOccurrenceEnd: vi.fn(async () => null),
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  mintConsumerInvoiceBestEffort: jest.fn(),
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
+  mintConsumerInvoiceBestEffort: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// What followed the capture has its own database suite; these sales have nothing after them.
+vi.mock("../../lib/payments/operations/late-accrual", () => ({
+  settleLateAccrualTx: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import prisma from "@/lib/prisma";
 import {
@@ -76,10 +89,10 @@ const REMOVED = new Date("2026-03-20T09:00:00Z");
 
 function collaborator(over: Row): Row {
   const endedAt = (over.endedAt as Date | undefined) ?? null;
-  const consultantProfileId = String(over.expertProfileId ?? "cp-collab");
+  const expertProfileId = String(over.expertProfileId ?? "cp-collab");
   return {
-    id: `collab-${consultantProfileId}`,
-    expertProfileId: consultantProfileId,
+    id: `collab-${expertProfileId}`,
+    expertProfileId,
     classPlanId: "plan-1",
     webinarPlanId: null,
     role: "CO_INSTRUCTOR",
@@ -87,7 +100,7 @@ function collaborator(over: Row): Row {
     revenueShareBps: 2000,
     acceptedAt: ACCEPTED,
     status: endedAt ? "REMOVED" : "ACCEPTED",
-    expertProfile: { userId: `u-${consultantProfileId}`, deletedAt: null },
+    expertProfile: { userId: `u-${expertProfileId}`, deletedAt: null },
     ...over,
     endedAt,
   };
@@ -162,7 +175,7 @@ function makeDb(
     organizationEarnings: memTable([], "oe"),
     payment: {
       ...payments,
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      create: vi.fn(async ({ data }: { data: Row }) => {
         const row = {
           id: `pay-${payments.rows.length + 1}`,
           platformFeeBps: null,
@@ -174,7 +187,7 @@ function makeDb(
         payments.rows.push(row);
         return { ...row };
       }),
-      count: jest.fn(
+      count: vi.fn(
         async ({ where }: { where: Row }) =>
           payments.rows.filter((r) => matchesWhere(r, where)).length,
       ),
@@ -182,13 +195,17 @@ function makeDb(
     paymentLeg: memTable([]),
     orgMembership: memTable([]),
     supportCase: memTable([]),
-    overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    overageEvent: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
     expertCustomerRelationship: memTable([]),
     platformFeeSchedule: memTable([]),
     expertFeeWaiver: memTable([]),
     systemEvent: memTable([]),
-    contract: { findFirst: jest.fn(async () => null) },
-    rateCard: { findFirst: jest.fn(async () => seed.rateCard ?? null) },
+    contract: { findFirst: vi.fn(async () => null) },
+    rateCard: { findFirst: vi.fn(async () => seed.rateCard ?? null) },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   return db;
@@ -248,13 +265,13 @@ function platformTake(): number {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("a seat is split among the team as of its capture", () => {

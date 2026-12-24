@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * releases its storage in the bucket of its purpose.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 type Row = {
   id: string;
   purpose: "SESSION_RECORDING" | "PRODUCT_ASSET";
@@ -29,7 +30,7 @@ type Row = {
   updatedAt: Date;
 };
 type Cond = unknown;
-const mockRows: Row[] = [];
+const mockRows: Row[] = vi.hoisted(() => []);
 
 /** The where shapes the session module and the sweep arms use. */
 function mockMatch(row: Row, where: Record<string, Cond>): boolean {
@@ -48,7 +49,7 @@ function mockMatch(row: Row, where: Record<string, Cond>): boolean {
   });
 }
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const multipartUpload = {
     findMany: async ({
       where,
@@ -88,44 +89,52 @@ jest.mock("@/lib/prisma", () => {
   };
   return { __esModule: true, default: client };
 });
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: async () => null,
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn(),
+vi.mock("@/lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn(),
 }));
-jest.mock("@/lib/stream/recording-stream-delete", () => ({
-  deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
+vi.mock("@/lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("@/lib/stream/recording-upload", () => ({
-  verifyRecordingUpload: jest.fn(async () => ({ kind: "closed" })),
+vi.mock("@/lib/stream/recording-upload", () => ({
+  verifyRecordingUpload: vi.fn(async function () {
+    return { kind: "closed" };
+  }),
 }));
 
 // Every r2-client call these paths can make, so no run reaches R2.
-const mockR2 = {
+const mockR2 = vi.hoisted(() => ({
   /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
   closed: new Set<string>(),
-  abort: jest.fn(
+  abort: vi.fn(
     async (o: { key: string; uploadId: string; bucket?: string }) => {
       mockR2.closed.add(o.uploadId);
       return { success: true };
     },
   ),
-  remove: jest.fn(async (_o: { key: string; bucket?: string }) => ({
-    success: true,
-  })),
-  list: jest.fn(async (_o: { prefix: string; bucket?: string }) => ({
-    keys: [] as string[],
-    truncated: false,
-    objects: [] as { key: string; lastModified: Date | null }[],
-  })),
-};
-jest.mock("@/lib/storage/r2-client", () => {
+  remove: vi.fn(async function (_o: { key: string; bucket?: string }) {
+    return {
+      success: true,
+    };
+  }),
+  list: vi.fn(async function (_o: { prefix: string; bucket?: string }) {
+    return {
+      keys: [] as string[],
+      truncated: false,
+      objects: [] as { key: string; lastModified: Date | null }[],
+    };
+  }),
+}));
+vi.mock("@/lib/storage/r2-client", () => {
   class R2NoSuchUploadError extends Error {}
   return {
     R2NoSuchUploadError,
@@ -137,13 +146,13 @@ jest.mock("@/lib/storage/r2-client", () => {
     }) => mockR2.abort(o),
     deleteR2Object: (o: { key: string; bucket?: string }) => mockR2.remove(o),
     listR2Keys: (o: { prefix: string; bucket?: string }) => mockR2.list(o),
-    headR2Object: jest.fn(async () => null),
+    headR2Object: vi.fn(async () => null),
     listR2MultipartParts: async (o: { key: string; uploadId: string }) => {
       if (mockR2.closed.has(o.uploadId)) throw new R2NoSuchUploadError(o.key);
       return [];
     },
-    completeR2MultipartUpload: jest.fn(async () => undefined),
-    createR2PresignedUploadPartUrl: jest.fn(() => "https://r2/part"),
+    completeR2MultipartUpload: vi.fn(async () => undefined),
+    createR2PresignedUploadPartUrl: vi.fn(() => "https://r2/part"),
   };
 });
 
@@ -185,7 +194,7 @@ const product = (id: string, over: Partial<Row>) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRows.length = 0;
   mockR2.closed.clear();
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";

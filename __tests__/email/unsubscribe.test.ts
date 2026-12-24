@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,10 +10,11 @@
  * through the same signed link.
  */
 
-const mockUpsert = jest.fn();
-const mockGetNovuClient = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockUpsert = vi.hoisted(() => vi.fn());
+const mockGetNovuClient = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     notificationPreference: {
@@ -22,12 +23,12 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: (...args: unknown[]) => mockGetNovuClient(...args),
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import {
@@ -44,7 +45,7 @@ const USER = "user_abc";
 const LINK = buildEmailUnsubscribeUrl(USER, "PAYMENTS");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUpsert.mockResolvedValue({});
 });
 

@@ -6,6 +6,7 @@
  * a nav item must never appear for a role whose guard would then reject it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   BACKOFFICE_PERMISSIONS,
   hasBackofficePermission,
@@ -39,7 +40,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.read",
       "disputes.read",
       "invoices.read",
-      "subscriptions.read",
+      "mentorships.read",
       "payouts.read",
     ] as BackofficeSurface[]) {
       expect(hasBackofficePermission("STAFF", surface)).toBe(true);
@@ -52,7 +53,7 @@ describe("BACKOFFICE_PERMISSIONS", () => {
       "refunds.manage",
       "disputes.manage",
       "invoices.manage",
-      "subscriptions.manage",
+      "mentorships.manage",
       "payouts.manage",
       "approvalPayments.manage",
       "tds.read",

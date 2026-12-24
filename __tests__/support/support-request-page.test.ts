@@ -1,5 +1,6 @@
 /** Support notifications resolve the canonical case within the viewer’s dashboard. */
 
+import { describe, expect, it } from "vitest";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
 import { requestStage } from "@/lib/support/request-stage";
 

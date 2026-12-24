@@ -4,6 +4,7 @@
  * deep link to a retired segment is a dead notification.
  */
 
+import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join, relative } from "path";
 
@@ -83,8 +84,8 @@ describe("literal go deep links resolve to real pages", () => {
 
 describe("the email preferences link", () => {
   it.each([
-    ["expertOnly", "/dashboard/consultant/c1/settings/notifications"],
-    ["clientOnly", "/dashboard/consultee/e1/settings/notifications"],
+    ["expertOnly", "/dashboard/expert/c1/settings/notifications"],
+    ["clientOnly", "/dashboard/learner/e1/settings/notifications"],
     ["workspace", "/dashboard/org-workspace/w1/settings/notifications"],
   ])("opens a %s viewer's own Notifications settings", (name, expected) => {
     expect(

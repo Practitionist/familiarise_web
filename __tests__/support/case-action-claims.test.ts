@@ -1,42 +1,43 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findFirst: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(),
     },
-    supportCaseDecision: { findUnique: jest.fn() },
-    moderationAction: { findUnique: jest.fn() },
-    supportCaseSubject: { findFirst: jest.fn() },
-    supportCaseEvent: { create: jest.fn() },
+    supportCaseDecision: { findUnique: vi.fn() },
+    moderationAction: { findUnique: vi.fn() },
+    supportCaseSubject: { findFirst: vi.fn() },
+    supportCaseEvent: { create: vi.fn() },
     supportFinancialRecommendation: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
     },
-    payment: { findFirst: jest.fn() },
-    $transaction: jest.fn(),
+    payment: { findFirst: vi.fn() },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -44,14 +45,16 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-import prisma from "../../lib/prisma";
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
 import {
   CaseActionError,
   performCaseAction,
 } from "../../lib/support/case-actions";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const updatedAt = new Date("2026-10-20T10:00:00Z");
 const admin = { userId: "admin-2", role: "ADMIN" as const };
 const supportCase = {
@@ -79,7 +82,7 @@ const review = (approve: boolean) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.findFirst.mockResolvedValue(supportCase as never);
   db.supportCase.findUniqueOrThrow.mockResolvedValue(supportCase as never);
   db.supportCase.updateMany.mockResolvedValue({ count: 1 });

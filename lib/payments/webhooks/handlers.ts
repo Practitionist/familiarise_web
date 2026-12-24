@@ -46,7 +46,7 @@ import {
   transitionClassEvent,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
@@ -67,6 +67,7 @@ import {
 import {
   oweStartedSessions,
   seatSessionsStartedBeforePayment,
+  sessionsAtCapture,
   startedBeforePayment,
   type StartedBeforePayment,
 } from "@/lib/payments/webhooks/late-class-sessions";
@@ -83,7 +84,7 @@ import {
   classEnrolmentFrom,
 } from "@/lib/booking/class-enrolment";
 import { isLiveSession, missedAt } from "@/lib/booking/misses";
-import { findConsulteeOverlaps } from "@/lib/payments/checkout/occupancy-validate";
+import { findLearnerOverlaps } from "@/lib/payments/checkout/occupancy-validate";
 import {
   recordSystemError,
   recordSystemErrorSafe,
@@ -187,8 +188,8 @@ import {
 } from "./staged-emails";
 import {
   attemptStagedRequestExpired,
-  notifyConsulteeRequestExpired,
-  stageConsulteeRequestExpired,
+  notifyLearnerRequestExpired,
+  stageLearnerRequestExpired,
   type RequestExpiredNotice,
   type StagedRequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
@@ -235,7 +236,7 @@ type PaymentSuccessTxResult =
       seatReleased: boolean;
       // The money landed after the first session had started; refunded in full.
       sessionStarted: boolean;
-      // That consultee notice, staged in this transaction; null if staging failed.
+      // That learner notice, staged in this transaction; null if staging failed.
       startedNotice: StagedRequestExpiredNotice | null;
       /** Both parties' cancelled notice for a blocked trial, staged with its cancel. */
       trialNotice: StagedNotificationBundle | null;
@@ -1254,7 +1255,7 @@ export async function handlePaymentSuccess(
                 });
                 earningsCreatedInPhase1 = true;
                 console.log(
-                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, consultant ${resolvedInTx.expertProfileId}`,
+                  `💰 Earnings record created atomically in Phase 1 for payment ${payment.id}, expert ${resolvedInTx.expertProfileId}`,
                 );
               }
               await tx.$executeRaw`RELEASE SAVEPOINT sp_phase1_earnings`;
@@ -1698,7 +1699,7 @@ export async function handlePaymentSuccess(
         });
 
         console.log(
-          `💰 Earnings record created for payment ${paymentId}, consultant ${resolved.expertProfileId}`,
+          `💰 Earnings record created for payment ${paymentId}, expert ${resolved.expertProfileId}`,
         );
       }
     } catch (earningsError) {
@@ -1739,16 +1740,15 @@ export async function handlePaymentSuccess(
         txResult.appointmentForEmails,
       );
 
-      const consultantProfileData =
+      const expertProfileData =
         appointmentForNotif?.consultation?.consultationPlan?.expertProfile ||
         appointmentForNotif?.mentorship?.mentorshipPlan?.expertProfile ||
         appointmentForNotif?.webinar?.webinarPlan?.expertProfile ||
         appointmentForNotif?.class?.classPlan?.expertProfile ||
         appointmentForNotif?.trial?.mentorshipPlan?.expertProfile;
 
-      const consultantNameForNotif =
-        consultantProfileData?.user?.name || "Consultant";
-      const consultantUserId = consultantProfileData?.user?.id;
+      const expertNameForNotif = expertProfileData?.user?.name || "Expert";
+      const expertUserId = expertProfileData?.user?.id;
 
       const resolvedPlanTitle = planTitleOrSessionLabel(
         appointmentForNotif?.consultation?.consultationPlan?.title ??
@@ -1775,7 +1775,7 @@ export async function handlePaymentSuccess(
             ...scope,
             amount,
             currency,
-            consultantName: consultantNameForNotif,
+            expertName: expertNameForNotif,
             appointmentType: metadata.appointmentType,
             planTitle: resolvedPlanTitle,
             dashboardUrl,
@@ -1784,8 +1784,8 @@ export async function handlePaymentSuccess(
       );
 
       const notifUserIds = [userId];
-      if (consultantUserId && consultantUserId !== userId) {
-        notifUserIds.push(consultantUserId);
+      if (expertUserId && expertUserId !== userId) {
+        notifUserIds.push(expertUserId);
       }
       const webinarPlanId = appointmentForNotif?.webinar?.webinarPlan?.id;
       const classPlanId = appointmentForNotif?.class?.classPlan?.id;
@@ -1820,8 +1820,8 @@ export async function handlePaymentSuccess(
               appointmentId,
               dateTime: firstSlot.startsAt.toISOString(),
               appointmentType: metadata.appointmentType,
-              consultantName: consultantNameForNotif,
-              consulteeName: userName || "User",
+              expertName: expertNameForNotif,
+              learnerName: userName || "User",
               planTitle: resolvedPlanTitle,
               dashboardUrl,
             }),
@@ -1901,7 +1901,7 @@ export async function handlePaymentFailure(
   }
 
   const staged = await prisma.$transaction(async (tx) => {
-    const consultantUserSelect = {
+    const expertUserSelect = {
       select: {
         expertProfile: {
           select: { user: { select: { id: true, name: true } } },
@@ -1923,10 +1923,10 @@ export async function handlePaymentFailure(
             id: true,
             appointmentType: true,
             consultation: {
-              select: { consultationPlan: consultantUserSelect },
+              select: { consultationPlan: expertUserSelect },
             },
             mentorship: {
-              select: { mentorshipPlan: consultantUserSelect },
+              select: { mentorshipPlan: expertUserSelect },
             },
           },
         },
@@ -2036,12 +2036,12 @@ export async function handlePaymentFailure(
       preRenderedFailedEmail,
     );
 
-    const consultantUser =
+    const expertUser =
       payment.appointment?.consultation?.consultationPlan?.expertProfile
         ?.user ||
       payment.appointment?.mentorship?.mentorshipPlan?.expertProfile?.user;
 
-    const consultantName = consultantUser?.name || "Consultant";
+    const expertName = expertUser?.name || "Expert";
     const appointmentType =
       payment.appointment?.appointmentType || "CONSULTATION";
 
@@ -2050,7 +2050,7 @@ export async function handlePaymentFailure(
       {
         amount: payment.amountPaise,
         currency: SETTLEMENT_CURRENCY,
-        consultantName,
+        expertName,
         appointmentType,
         failureReason: failureReason ?? "",
         retryUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -2333,9 +2333,9 @@ async function heldSeatRefusal(
         pricePaise: batch.classPlan.pricePaise,
         N: batch.classPlan.totalSessions,
         lateJoinUntilSession: batch.classPlan.lateJoinUntilSession,
-        sessions,
+        sessions: sessionsAtCapture(sessions, { now, paidAt: args.paidAt }),
       };
-      // Checkout's own enrolment rule, judged when the gateway took the money.
+      // Checkout's own enrolment rule, judged when the gateway took the money and on the sessions as they stood then.
       const closesAt = classEnrolmentClosesAt(plan);
       const enrolment = classEnrolmentFrom({
         ...plan,
@@ -2361,7 +2361,7 @@ async function heldSeatRefusal(
   ) {
     return "the hold lapsed and the event has no place left";
   }
-  const clashes = await findConsulteeOverlaps(tx, {
+  const clashes = await findLearnerOverlaps(tx, {
     userId: args.userId,
     windows: sessions.filter(
       (s) =>
@@ -2512,7 +2512,7 @@ async function reportUnseatedCapture(
 
 async function confirmApprovalStatus(
   tx: Tx,
-  entityType: "consultation" | "subscription",
+  entityType: "consultation" | "mentorship",
   entityId: string,
   appointmentId?: string,
 ): Promise<{ capturedAfterTerminal: boolean }> {
@@ -2564,13 +2564,13 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.mentorship.findUnique({
+    const mentorship = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });
 
-    if (!subscription) {
-      throw new Error(`Subscription ${entityId} not found`);
+    if (!mentorship) {
+      throw new Error(`Mentorship ${entityId} not found`);
     }
 
     const flagTerminal = async (status: AppointmentStatus) => {
@@ -2578,19 +2578,19 @@ async function confirmApprovalStatus(
       await recordSystemErrorSafe({
         organizationId: null,
         category: "PAYMENT",
-        summary: `Payment captured for subscription ${entityId} in terminal state ${status} — refund needed`,
+        summary: `Payment captured for mentorship ${entityId} in terminal state ${status} — refund needed`,
         err: new Error("CAPTURE_AFTER_TERMINAL_STATE"),
-        context: { entityType: "subscription", entityId },
+        context: { entityType: "mentorship", entityId },
         db: tx,
       });
     };
 
     // A plan is paid at checkout: the capture moves no status, and allocation approves it.
-    if (!LIVE_REQUEST_STATUSES.has(subscription.status)) {
-      await flagTerminal(subscription.status);
+    if (!LIVE_REQUEST_STATUSES.has(mentorship.status)) {
+      await flagTerminal(mentorship.status);
     } else {
       console.log(
-        `ℹ️ Subscription ${entityId} payment received - keeping status as ${subscription.status} (consultant will allocate slots)`,
+        `ℹ️ Mentorship ${entityId} payment received - keeping status as ${mentorship.status} (expert will allocate slots)`,
       );
     }
     // A trial converts only once the plan is paid for.
@@ -2670,7 +2670,7 @@ export async function confirmExistingAppointment(
         select: { userId: true },
       })
     ).map((p) => p.userId);
-    const consultantProfileId =
+    const expertProfileId =
       appointment.consultation?.consultationPlan?.expertProfileId ??
       appointment.mentorship?.mentorshipPlan?.expertProfileId ??
       appointment.trial?.expertProfileId;
@@ -2682,9 +2682,7 @@ export async function confirmExistingAppointment(
         })
       : null;
     const cohostCommitments = [
-      ...(consultantProfileId
-        ? buildCohostCommitmentFilter(consultantProfileId)
-        : []),
+      ...(expertProfileId ? buildCohostCommitmentFilter(expertProfileId) : []),
       ...(payerProfile ? buildCohostCommitmentFilter(payerProfile.id) : []),
     ];
     const holdExpired = opts?.holdExpired === true;
@@ -2970,7 +2968,7 @@ export async function confirmExistingAppointment(
   if (appointment.mentorship) {
     const r = await confirmApprovalStatus(
       tx,
-      "subscription",
+      "mentorship",
       appointment.mentorship.id,
       appointmentId,
     );
@@ -3121,13 +3119,13 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
         }
         if (appointment.mentorship) {
           try {
-            await transitionSubscriptionRequest(tx, {
+            await transitionMentorshipRequest(tx, {
               where: { id: appointment.mentorship.id },
               ...expireArgs,
             });
           } catch (err) {
             if (!(err instanceof IllegalTransitionError)) throw err;
-            alreadyMovedOn("Subscription", appointment.mentorship.id);
+            alreadyMovedOn("Mentorship", appointment.mentorship.id);
           }
         }
       }
@@ -3169,7 +3167,7 @@ async function closeStartedBeforePayment(
         where: { id: appointment.consultation.id },
       });
     } else if (appointment.mentorship) {
-      await transitionSubscriptionRequest(tx, {
+      await transitionMentorshipRequest(tx, {
         ...meta,
         where: { id: appointment.mentorship.id },
       });
@@ -3192,7 +3190,7 @@ async function closeStartedBeforePayment(
   });
 }
 
-/** The consultee notice for a capture that landed after the session started. */
+/** The learner notice for a capture that landed after the session started. */
 async function loadStartedBeforePaymentNotice(
   db: Pick<Tx, "appointment">,
   appointmentId: string,
@@ -3240,8 +3238,8 @@ async function loadStartedBeforePaymentNotice(
     },
   });
   const request = row?.consultation ?? row?.mentorship;
-  const consultee = request?.requestedBy?.user;
-  if (!row || !request || !consultee) return null;
+  const learner = request?.requestedBy?.user;
+  if (!row || !request || !learner) return null;
   const plan =
     "consultationPlan" in request
       ? request.consultationPlan
@@ -3249,9 +3247,9 @@ async function loadStartedBeforePaymentNotice(
   return {
     appointmentId,
     organizationId: row.organizationId,
-    consulteeUserId: consultee.id,
-    consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+    learnerUserId: learner.id,
+    learnerName: learner.name ?? "Learner",
+    expertName: plan?.expertProfile?.user?.name ?? "Expert",
     planTitle:
       plan?.title ?? (row.consultation ? "Consultation" : "Mentorship"),
     appointmentType: row.consultation ? "CONSULTATION" : "MENTORSHIP",
@@ -3273,9 +3271,7 @@ async function stageStartedBeforePaymentNotice(
   await tx.$executeRaw`SAVEPOINT sp_started_notice`;
   try {
     const notice = await loadStartedBeforePaymentNotice(tx, appointmentId);
-    const staged = notice
-      ? await stageConsulteeRequestExpired(tx, notice)
-      : null;
+    const staged = notice ? await stageLearnerRequestExpired(tx, notice) : null;
     await tx.$executeRaw`RELEASE SAVEPOINT sp_started_notice`;
     return staged;
   } catch (error) {
@@ -3416,17 +3412,17 @@ async function stageTrialCaptureCancelledNotice(
       await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_cancelled_notice`;
       return null;
     }
-    const consultant = trial.expertProfile.user;
-    const consultee = trial.learnerProfile.user;
-    const userIds = [consultant.id, consultee.id];
-    const consultantName = consultant.name || "Consultant";
-    const consulteeName = consultee.name || "User";
+    const expert = trial.expertProfile.user;
+    const learner = trial.learnerProfile.user;
+    const userIds = [expert.id, learner.id];
+    const expertName = expert.name || "Expert";
+    const learnerName = learner.name || "User";
     const dashboardUrl = goHref("auto", "appointments");
     const bells = await notifyTrialCancelled(
       userIds,
       {
-        consultantName,
-        consulteeName,
+        expertName,
+        learnerName,
         planTitle: trial.mentorshipPlan.title,
         status: TrialStatus.CANCELLED,
         dashboardUrl,
@@ -3437,13 +3433,13 @@ async function stageTrialCaptureCancelledNotice(
     const emails = await stageTrialLifecycleEmail(tx, {
       trialId,
       userIds,
-      attendeeUserIds: [consultee.id],
+      attendeeUserIds: [learner.id],
       kind: "TRIAL_CANCELLED",
       planTitle: trial.mentorshipPlan.title,
-      consultantUserId: consultant.id,
-      consulteeUserId: consultee.id,
-      consultantName,
-      consulteeName,
+      expertUserId: expert.id,
+      learnerUserId: learner.id,
+      expertName,
+      learnerName,
       dashboardUrl,
     });
     await tx.$executeRaw`RELEASE SAVEPOINT sp_trial_cancelled_notice`;
@@ -3469,7 +3465,7 @@ async function notifyStartedBeforePayment(
 ): Promise<void> {
   try {
     const notice = await loadStartedBeforePaymentNotice(prisma, appointmentId);
-    if (notice) await notifyConsulteeRequestExpired(notice);
+    if (notice) await notifyLearnerRequestExpired(notice);
   } catch (error) {
     reportSentryError(error, {
       subsystem: "payments",

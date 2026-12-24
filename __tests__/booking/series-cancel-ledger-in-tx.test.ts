@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,10 +7,11 @@
  * under the event and appointment locks, never from a snapshot taken before them.
  */
 
+import { expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { classSeriesLedgers } from "@/lib/payments/operations/event-refunds";
 import type { PrismaLike } from "@/lib/prisma";
@@ -24,7 +25,7 @@ it("reads every seat's ledger only through the client it is given", async () => 
   const boughtAt = new Date("2026-10-01T00:00:00Z");
   const db = {
     payment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "pay-a",
           amountPaise: 10_000,
@@ -35,7 +36,7 @@ it("reads every seat's ledger only through the client it is given", async () => 
       ]),
     },
     appointmentParticipant: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           userId: "u-a",
           createdAt: boughtAt,
@@ -45,11 +46,11 @@ it("reads every seat's ledger only through the client it is given", async () => 
       ]),
     },
     appointment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         { id: "appt-1", class: { classPlan: { totalSessions: 10 } } },
       ]),
     },
-    appointmentOccurrence: { findMany: jest.fn(async () => []) },
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
   };
 
   const ledgers = await classSeriesLedgers(

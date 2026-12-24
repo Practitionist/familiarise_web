@@ -1,55 +1,70 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import { Prisma } from "@prisma/client";
 import type { RefundOwedOutcome } from "../../lib/payments/operations/refund-owed";
 
-const mockDrive = jest.fn<Promise<RefundOwedOutcome>, unknown[]>(async () => ({
-  kind: "settled",
-}));
-const mockFlush = jest.fn<Promise<void>, unknown[]>(async () => undefined);
-const mockBell = jest.fn<Promise<void>, unknown[]>(async () => undefined);
-const mockExpiredNotice = jest.fn<Promise<void>, unknown[]>(
-  async () => undefined,
+const mockDrive = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<RefundOwedOutcome>>(async function () {
+    return {
+      kind: "settled",
+    };
+  }),
+);
+const mockFlush = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+);
+const mockBell = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+);
+const mockExpiredNotice = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
 );
 let mockNow = 0;
-let mockFailStamp = false;
-let mockFresh: string[] = [];
-let mockPendingConsultations: string[] = [];
-let mockApprovedUnallocated: string[] = [];
-let mockNoAppointmentSubscriptions = new Set<string>();
-let mockLegacy: string[] = [];
-let mockLegacyApproved: string[] = [];
-let mockDue = new Map<string, string[]>();
-let mockMarkers = new Map<string, string>();
-let mockMarkerPaise = new Map<string, number | null>();
-let mockMarkerReasons = new Map<string, string>();
-let mockMarkerAttempts = new Map<string, number>();
-let mockExpired = new Set<string>();
-let mockHistory: string[] = [];
-let mockCasWins = true;
-let mockMarkerRacePaymentId: string | null = null;
-let mockMarkerRaceObserved = false;
-let mockBeforeConsultationCohortRead: (() => void) | null = null;
-let mockBeforeApprovedCohortRead: (() => void) | null = null;
+let mockFailStamp = vi.hoisted(() => false);
+let mockFresh: string[] = vi.hoisted(() => []);
+let mockPendingConsultations: string[] = vi.hoisted(() => []);
+let mockApprovedUnallocated: string[] = vi.hoisted(() => []);
+let mockNoAppointmentMentorships = vi.hoisted(() => new Set<string>());
+let mockLegacy: string[] = vi.hoisted(() => []);
+let mockLegacyApproved: string[] = vi.hoisted(() => []);
+let mockDue = vi.hoisted(() => new Map<string, string[]>());
+let mockMarkers = vi.hoisted(() => new Map<string, string>());
+let mockMarkerPaise = vi.hoisted(() => new Map<string, number | null>());
+let mockMarkerReasons = vi.hoisted(() => new Map<string, string>());
+let mockMarkerAttempts = vi.hoisted(() => new Map<string, number>());
+let mockExpired = vi.hoisted(() => new Set<string>());
+let mockHistory: string[] = vi.hoisted(() => []);
+let mockCasWins = vi.hoisted(() => true);
+let mockMarkerRacePaymentId: string | null = vi.hoisted(() => null);
+let mockMarkerRaceObserved = vi.hoisted(() => false);
+let mockBeforeConsultationCohortRead: (() => void) | null = vi.hoisted(
+  () => null,
+);
+let mockBeforeApprovedCohortRead: (() => void) | null = vi.hoisted(() => null);
 
-const paymentRows = (ids: string[]) =>
-  ids.map((id) => ({
-    id,
-    refundOwedKey: mockMarkers.get(id) ?? null,
-    refundOwedPaise: mockMarkerPaise.get(id) ?? null,
-    refundOwedAttempts: mockMarkerAttempts.get(id) ?? 0,
-  }));
+const paymentRows = vi.hoisted(
+  () => (ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      refundOwedKey: mockMarkers.get(id) ?? null,
+      refundOwedPaise: mockMarkerPaise.get(id) ?? null,
+      refundOwedAttempts: mockMarkerAttempts.get(id) ?? 0,
+    })),
+);
 
-const hasPartialRefundMarker = (entityId: string) =>
-  (mockDue.get(entityId) ?? []).some(
-    (paymentId) =>
-      mockMarkers.has(paymentId) &&
-      mockMarkerPaise.get(paymentId) !== null &&
-      mockMarkerPaise.has(paymentId),
-  );
+const hasPartialRefundMarker = vi.hoisted(
+  () => (entityId: string) =>
+    (mockDue.get(entityId) ?? []).some(
+      (paymentId) =>
+        mockMarkers.has(paymentId) &&
+        mockMarkerPaise.get(paymentId) !== null &&
+        mockMarkerPaise.has(paymentId),
+    ),
+);
 
-const row = (id: string) => ({
+const row = vi.hoisted(() => (id: string) => ({
   id,
-  appointment: mockNoAppointmentSubscriptions.has(id)
+  appointment: mockNoAppointmentMentorships.has(id)
     ? null
     : { id: `a-${id}`, organizationId: null, occurrences: [] },
   requestedBy: { user: { id: "buyer", name: "Buyer" } },
@@ -61,23 +76,33 @@ const row = (id: string) => ({
     title: "Plan",
     expertProfile: { user: { name: "Expert" } },
   },
-});
+}));
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     consultation: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
           take,
@@ -110,23 +135,25 @@ jest.mock("../../lib/prisma", () => {
           return ids.slice(0, take ?? ids.length).map(row);
         },
       ),
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => ({
-        status: "PENDING",
-        appointment: { id: `a-${where.id}` },
-      })),
-      updateMany: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async function ({ where }: { where: { id: string } }) {
+        return {
+          status: "PENDING",
+          appointment: { id: `a-${where.id}` },
+        };
+      }),
+      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
         if (!mockCasWins) return { count: 0 };
         mockExpired.add(`consultation:${where.id}`);
         return { count: 1 };
       }),
     },
-    // The week-reminder scan sizes its consultant rotation first.
+    // The week-reminder scan sizes its expert rotation first.
     expertProfile: {
-      count: jest.fn().mockResolvedValue(0),
-      findMany: jest.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     mentorship: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
           take,
@@ -162,27 +189,27 @@ jest.mock("../../lib/prisma", () => {
             : [];
         },
       ),
-      findFirst: jest.fn(async () => (mockFresh[0] ? row(mockFresh[0]) : null)),
-      findUnique: jest.fn(async () => ({
-        status: "PENDING",
-        appointment: { id: "a" },
-      })),
-      updateMany: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findFirst: vi.fn(async () => (mockFresh[0] ? row(mockFresh[0]) : null)),
+      findUnique: vi.fn(async function () {
+        return {
+          status: "PENDING",
+          appointment: { id: "a" },
+        };
+      }),
+      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
         if (!mockCasWins) return { count: 0 };
         mockExpired.add(where.id);
         return { count: 1 };
       }),
     },
     bookingStatusHistory: {
-      findMany: jest.fn(async () =>
-        mockLegacy.map((entityId) => ({ entityId })),
-      ),
-      create: jest.fn(async ({ data }: { data: { entityId: string } }) => {
+      findMany: vi.fn(async () => mockLegacy.map((entityId) => ({ entityId }))),
+      create: vi.fn(async ({ data }: { data: { entityId: string } }) => {
         mockHistory.push(data.entityId);
       }),
     },
     payment: {
-      findMany: jest.fn(async () =>
+      findMany: vi.fn(async () =>
         [...mockMarkers].map(([id, key]) => ({
           id,
           refundOwedKey: key,
@@ -192,20 +219,22 @@ jest.mock("../../lib/prisma", () => {
         })),
       ),
     },
-    refund: { findMany: jest.fn(async () => []) },
+    refund: { findMany: vi.fn(async () => []) },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-    expertEarnings: { findMany: jest.fn(async () => []) },
-    organizationEarnings: { findMany: jest.fn(async () => []) },
-    appointment: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: vi.fn(async () => []) },
+    organizationEarnings: { findMany: vi.fn(async () => []) },
+    appointment: { findMany: vi.fn(async () => []) },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => []),
-      updateManyAndReturn: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
+      updateManyAndReturn: vi.fn(async () => []),
     },
     windowBackupInterest: {
-      updateMany: jest.fn(async () => ({ count: 0 })),
-      findMany: jest.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      findMany: vi.fn(async () => []),
     },
-    $queryRaw: jest.fn(async (query: Prisma.Sql) => {
+    $queryRaw: vi.fn(async (query: Prisma.Sql) => {
       const limit = query.values.at(-1);
       if (
         query.text.includes('"Subscription"') &&
@@ -238,7 +267,7 @@ jest.mock("../../lib/prisma", () => {
         : (mockDue.get(String(query.values[0])) ?? []);
       return ids.slice(0, limit).map((id) => ({ id }));
     }),
-    $executeRaw: jest.fn(async (query: Prisma.Sql) => {
+    $executeRaw: vi.fn(async (query: Prisma.Sql) => {
       if (mockFailStamp) throw new Error("stamp failed");
       const ids = query.values[0];
       const keys = query.values[1];
@@ -275,7 +304,7 @@ jest.mock("../../lib/prisma", () => {
       });
       return ids.length;
     }),
-    $transaction: jest.fn(
+    $transaction: vi.fn(
       async (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => {
         const before = {
           markers: new Map(mockMarkers),
@@ -317,58 +346,66 @@ jest.mock("../../lib/prisma", () => {
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
-  ...jest.requireActual<
+vi.mock("../../lib/payments/operations/refund-owed", async () => ({
+  ...(await vi.importActual<
     typeof import("../../lib/payments/operations/refund-owed")
-  >("../../lib/payments/operations/refund-owed"),
+  >("../../lib/payments/operations/refund-owed")),
   driveRefundOwed: (...args: unknown[]) => mockDrive(...args),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({}));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/refund", () => ({}));
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: (...args: unknown[]) =>
+vi.mock("../../lib/booking/expiry-notices", () => ({
+  UNSCHEDULED_MENTORSHIP_REASON: undefined,
+  UNANSWERED_REQUEST_REASON: undefined,
+  notifyLearnerRequestExpired: (...args: unknown[]) =>
     mockExpiredNotice(...args),
 }));
-jest.mock("../../lib/booking/backup-interest", () => ({
-  expireBackupInterest: jest.fn(async () => ({ count: 0 })),
-  flushBackupInterestNotices: jest.fn(async () => undefined),
-  stageNoticesForAppointmentHolds: jest.fn(async () => ({
-    bells: [],
-    emails: [],
-  })),
-  stageNoticesForFreedWindows: jest.fn(async () => ({ bells: [], emails: [] })),
+vi.mock("../../lib/booking/backup-interest", () => ({
+  expireBackupInterest: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  flushBackupInterestNotices: vi.fn(async () => undefined),
+  stageNoticesForAppointmentHolds: vi.fn(async function () {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+  stageNoticesForFreedWindows: vi.fn(async function () {
+    return { bells: [], emails: [] };
+  }),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyUnscheduledMentorshipNudge: vi.fn(),
 }));
-jest.mock("../../lib/novu/outbox", () => ({ deriveTransactionId: jest.fn() }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/outbox", () => ({ deriveTransactionId: vi.fn() }));
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...args: unknown[]) => mockBell(...args),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...args: unknown[]) => mockFlush(...args),
 }));
-jest.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { JOB: 1 } }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentCancelledEmail: jest.fn(async () => []),
+vi.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { JOB: 1 } }));
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentCancelledEmail: vi.fn(async () => []),
 }));
 
 import prisma from "../../lib/prisma";
 import {
   expireStaleRequests,
-  expireUnallocatedPaidSubscriptionForOne,
+  expireUnallocatedPaidMentorshipForOne,
 } from "../../scripts/appointments/expire-stale-requests";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockNow = Date.parse("2026-10-24T10:00:00Z");
-  jest.spyOn(Date, "now").mockImplementation(() => mockNow);
+  vi.spyOn(Date, "now").mockImplementation(() => mockNow);
   mockFresh = ["sub-1"];
   mockPendingConsultations = [];
   mockApprovedUnallocated = [];
-  mockNoAppointmentSubscriptions = new Set();
+  mockNoAppointmentMentorships = new Set();
   mockLegacy = [];
   mockLegacyApproved = [];
   mockDue = new Map([["sub-1", ["pay-1"]]]);
@@ -388,19 +425,19 @@ beforeEach(() => {
   mockFlush.mockResolvedValue(undefined);
   mockExpiredNotice.mockResolvedValue(undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
-it("keeps stale approved subscriptions with no appointment in the expiry cohort", async () => {
+it("keeps stale approved mentorships with no appointment in the expiry cohort", async () => {
   mockFresh = [];
-  const subscriptionId = "approved-without-appointment";
-  mockApprovedUnallocated = [subscriptionId];
-  mockNoAppointmentSubscriptions.add(subscriptionId);
+  const mentorshipId = "approved-without-appointment";
+  mockApprovedUnallocated = [mentorshipId];
+  mockNoAppointmentMentorships.add(mentorshipId);
 
   await expireStaleRequests({ limits: { maxRequests: 1 } });
 
-  expect(mockExpired.has(subscriptionId)).toBe(true);
-  expect(mockHistory).toEqual([subscriptionId]);
-  const approvedCohort = (prisma.mentorship.findMany as jest.Mock).mock.calls
+  expect(mockExpired.has(mentorshipId)).toBe(true);
+  expect(mockHistory).toEqual([mentorshipId]);
+  const approvedCohort = (prisma.mentorship.findMany as Mock).mock.calls
     .map(([args]) => args)
     .find(
       (args) =>
@@ -440,7 +477,7 @@ const expiryArms = [
     },
   },
   {
-    arm: "approved unallocated subscription",
+    arm: "approved unallocated mentorship",
     entityId: "approved-1",
     expiredId: "approved-1",
     paymentId: "pay-approved-1",
@@ -710,7 +747,7 @@ it("commits expiry/history/bell and full-balance marker before any drive", async
     return { kind: "settled" };
   });
   const result = await expireStaleRequests({ limits: { maxRequests: 2 } });
-  expect(result.subscriptionsExpired).toBe(1);
+  expect(result.mentorshipsExpired).toBe(1);
   expect(mockDrive).toHaveBeenCalledWith(
     expect.objectContaining({
       paymentId: "pay-1",
@@ -787,7 +824,7 @@ it("defers a plan that fits a fresh envelope when only this invocation's allowan
 it("stages nothing for a lost allocation/reschedule CAS", async () => {
   mockCasWins = false;
   const result = await expireStaleRequests({ limits: { maxRequests: 2 } });
-  expect(result.subscriptionsExpired).toBe(0);
+  expect(result.mentorshipsExpired).toBe(0);
   expect(mockMarkers.size).toBe(0);
   expect(mockBell).not.toHaveBeenCalled();
   expect(mockDrive).not.toHaveBeenCalled();
@@ -820,7 +857,7 @@ it("does not stage or drive old unallocated-expiry rows on repeated ticks", asyn
 it("does not stamp an old unmarked expiry through the single-plan admin door", async () => {
   mockFresh = [];
   mockLegacy = ["old-unmarked"];
-  const result = await expireUnallocatedPaidSubscriptionForOne("sub-1");
+  const result = await expireUnallocatedPaidMentorshipForOne("sub-1");
   expect(result.expired).toBe(false);
   expect(mockMarkers.size).toBe(0);
   expect(prisma.$executeRaw).not.toHaveBeenCalled();
@@ -841,7 +878,7 @@ it("keeps an in-flight refund visible as deferred work", async () => {
 it("the admin door reads and drives an already-persisted marker without restamping it", async () => {
   mockFresh = [];
   mockMarkers.set("pay-1", "sub-unalloc:pay-1");
-  const result = await expireUnallocatedPaidSubscriptionForOne("sub-1");
+  const result = await expireUnallocatedPaidMentorshipForOne("sub-1");
   expect(result.expired).toBe(false);
   expect(mockDrive).toHaveBeenCalledWith(
     expect.objectContaining({ key: "sub-unalloc:pay-1" }),

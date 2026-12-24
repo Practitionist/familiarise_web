@@ -5,10 +5,11 @@
  * and is never confirmed by a later sweep. An unpaid trial frees its time at
  * its pay deadline, before any sweep.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
@@ -21,43 +22,52 @@ import {
   TrialTimeRefusedError,
 } from "../../../lib/trials/book-trial";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/email", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("./harness-edges").chatRevocationMock(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).chatRevocationMock(),
 );
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 // The gateway refund never settles here: the money stays owed, marked on its payment.
-const refundPayment = jest.fn(async (..._a: unknown[]) => {
-  throw new Error("gateway timeout");
-});
-jest.mock("../../../lib/payments/operations/refund", () => {
-  const door = (...a: unknown[]) => refundPayment(...a);
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) => {
-        if (prop === "__esModule") return true;
-        if (prop === "refundPayment") return door;
-        return jest.requireActual("../../../lib/payments/operations/refund")[
-          prop
-        ];
-      },
-    },
-  );
-});
+const refundPayment = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {
+    throw new Error("gateway timeout");
+  }),
+);
+vi.mock("../../../lib/payments/operations/refund", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/payments/operations/refund")
+  >("../../../lib/payments/operations/refund")),
+  refundPayment: (...a: unknown[]) => refundPayment(...a),
+}));
 
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import {
@@ -178,8 +188,8 @@ async function pickSameTime(host: SeededHost, held: Held) {
       expertProfileId: host.expertProfileId,
       mentorshipPlanId,
       organizationId: null,
-      consulteeUserId: buyer.userId,
-      consultantUserId: host.userId,
+      learnerUserId: buyer.userId,
+      expertUserId: host.userId,
       paid: true,
       agreedPricePaise: 20_000,
       startsAt: held.startsAt,
@@ -262,7 +272,7 @@ describe("a paid trial's capture re-checks its time", () => {
     await seedOneToOne(
       "consultation",
       expert,
-      await seedConsultee(),
+      await seedLearner(),
       windowOf(held),
       {
         status: "APPROVED",
@@ -299,7 +309,7 @@ describe("a paid trial's capture re-checks its time", () => {
     await seedOneToOne(
       "consultation",
       expert,
-      await seedConsultee(),
+      await seedLearner(),
       {
         startsAt: new Date(held.startsAt.getTime() + HOUR_MS / 2),
         endsAt: new Date(held.startsAt.getTime() + 1.5 * HOUR_MS),

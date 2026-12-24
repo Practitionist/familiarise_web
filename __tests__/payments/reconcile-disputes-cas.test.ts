@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,45 +9,54 @@
  * `updateMany` predicated on the status the loop read, and a miss is skipped.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 // The discovery pass has its own suite; here it is a quiet pass unless a test says otherwise.
-const mockDiscover = jest.fn();
-jest.mock("../../lib/payments/discovery/dispute-discovery", () => ({
+const mockDiscover = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/discovery/dispute-discovery", () => ({
   discoverGatewayDisputes: (...a: unknown[]) => mockDiscover(...a),
 }));
 // The freeze a live dispute gets from the poll has its own suites.
-jest.mock("../../lib/booking/dispute-freeze", () => ({
-  ensurePlanFrozenForDispute: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/dispute-freeze", () => ({
+  ensurePlanFrozenForDispute: vi.fn(async () => undefined),
 }));
-const mockGetRazorpayDispute = jest.fn();
-jest.mock("../../lib/payments/core/razorpay-disputes", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay-disputes"),
+const mockGetRazorpayDispute = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay-disputes", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/core/razorpay-disputes")
+  >("../../lib/payments/core/razorpay-disputes")),
   getRazorpayDispute: (...a: unknown[]) => mockGetRazorpayDispute(...a),
 }));
 
-const updateMany = jest.fn(async ({ where }: { where: { status: string } }) =>
-  // The row moved to LOST underneath the run: the CAS on UNDER_REVIEW misses.
-  where.status === "UNDER_REVIEW" ? { count: 0 } : { count: 1 },
+const updateMany = vi.hoisted(() =>
+  vi.fn(async ({ where }: { where: { status: string } }) =>
+    // The row moved to LOST underneath the run: the CAS on UNDER_REVIEW misses.
+    where.status === "UNDER_REVIEW" ? { count: 0 } : { count: 1 },
+  ),
 );
-const update = jest.fn();
+const update = vi.hoisted(() => vi.fn());
 type FindArgs = { where: { OR?: unknown }; take?: number; orderBy?: unknown };
-const row = (disputeId: string, status = "UNDER_REVIEW") => ({
+const row = vi.hoisted(() => (disputeId: string, status = "UNDER_REVIEW") => ({
   disputeId,
   status,
   paymentGateway: "RAZORPAY",
   dueAt: null,
   evidence: null,
   payment: { id: "p1", amountPaise: 1000, gatewayPaymentId: "pay_1" },
-});
+}));
 // The second (stale-rotation) query carries the `OR`; the deadline-window query does not.
-const findMany = jest.fn(async (args: FindArgs) =>
-  args.where.OR ? [row("dp_1")] : [],
+const findMany = vi.hoisted(() =>
+  vi.fn(async (args: FindArgs) => (args.where.OR ? [row("dp_1")] : [])),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
     dispute: {
@@ -63,19 +72,19 @@ import { reconcileDisputes } from "../../scripts/disputes/reconcile-disputes";
 import { quietDisputeDiscovery } from "../fixtures/quiet-discovery";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDiscover.mockResolvedValue(quietDisputeDiscovery());
 });
 
 describe("the poll leaves discovery its share of the run", () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("stops starting polls at half the run's start budget, leaves the rest untouched for the next run, and discovery still starts in time", async () => {
     const startedAt = 1_800_000_000_000;
     let clock = startedAt;
-    jest.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
     findMany
       .mockImplementationOnce(async () => [])
       .mockImplementationOnce(async () => [
@@ -112,13 +121,13 @@ describe("the poll leaves discovery its share of the run", () => {
 
 describe("the poll's cutoff leaves neither cohort unstarted", () => {
   afterEach(() => {
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("takes the near-deadline and the stale disputes in turn, near-deadline first, so a stale one starts before the cutoff", async () => {
     const startedAt = 1_800_000_000_000;
     let clock = startedAt;
-    jest.spyOn(Date, "now").mockImplementation(() => clock);
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
     findMany
       .mockImplementationOnce(async () =>
         ["n1", "n2", "n3", "n4", "n5", "n6"].map((id) => row(id)),
@@ -188,9 +197,9 @@ describe("the discovery pass runs after the poll", () => {
     // The pass stops starting hand-overs at the run's start deadline.
     const outOfTime = mockDiscover.mock.calls[0][0] as () => boolean;
     expect(outOfTime()).toBe(false);
-    jest.spyOn(Date, "now").mockReturnValue(startedAt + 16_000);
+    vi.spyOn(Date, "now").mockReturnValue(startedAt + 16_000);
     expect(outOfTime()).toBe(true);
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("a pass that throws is one error and records no checkpoint, so the stored position stands", async () => {
@@ -230,15 +239,15 @@ describe("dispute reconciliation is a CAS on the status it read", () => {
 });
 
 describe("dispute reconciliation honours the ticker's limit", () => {
-  beforeEach(() =>
+  beforeEach(() => {
     mockGetRazorpayDispute.mockResolvedValue({
       paymentId: "pay_1",
       status: "needs_response",
       evidence: {},
       isChargeRefundable: true,
       dueAt: null,
-    }),
-  );
+    });
+  });
 
   it("polls deadline-window rows first and fills the rest from the stale rotation", async () => {
     findMany.mockImplementationOnce(async () => [row("dp_due")]);

@@ -14,7 +14,7 @@ Every workflow file under `prompts/stream-chat-video-tests/<N-folder>/<N.seq>-<s
 
 ### Preconditions
 - **Target Preview URL:** `https://deploy-preview-<PR>--familiarise.netlify.app`
-- **Active Persona(s):** <Consultant / Consultee / Collaborator / Org Admin>
+- **Active Persona(s):** <Expert / Learner / Collaborator / Org Admin>
 - **Supabase Pre-Check (`execute_sql`):**
   ```sql
   <exact SQL verifying or setting up fixture state>
@@ -55,7 +55,7 @@ When a QA subagent executes any workflow in `prompts/stream-chat-video-tests/` a
     "supabaseProjectId": "<familiarise-dev-project-id>",
     "streamAppId": "1366319",
     "actorUserId": "<users.id>",
-    "actorRole": "CONSULTANT | CONSULTEE | CO_PRESENTER | ORG_ADMIN | UNBOUND"
+    "actorRole": "EXPERT | LEARNER | CO_PRESENTER | ORG_ADMIN | UNBOUND"
   },
   "reproduction": {
     "stepsExecuted": [

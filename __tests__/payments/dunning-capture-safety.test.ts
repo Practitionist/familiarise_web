@@ -1,19 +1,28 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const mockFindMany = jest.fn();
-const mockReadHolding = jest.fn();
-const mockApplyCapture = jest.fn();
-const mockOutstanding = jest.fn();
-const mockNotify = jest.fn(async (..._args: unknown[]) => []);
-const mockTx = {
-  organizationInvoice: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  orgAuditLog: { create: jest.fn(async () => ({})) },
-};
-const mockTransaction = jest.fn(async (run: (tx: typeof mockTx) => unknown) =>
-  run(mockTx),
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockReadHolding = vi.hoisted(() => vi.fn());
+const mockApplyCapture = vi.hoisted(() => vi.fn());
+const mockOutstanding = vi.hoisted(() => vi.fn());
+const mockNotify = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => []));
+const mockTx = vi.hoisted(() => ({
+  organizationInvoice: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+}));
+const mockTransaction = vi.hoisted(() =>
+  vi.fn(async (run: (tx: typeof mockTx) => unknown) => run(mockTx)),
 );
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     organizationInvoice: {
@@ -22,31 +31,35 @@ jest.mock("@/lib/prisma", () => ({
     $transaction: (run: (tx: typeof mockTx) => unknown) => mockTransaction(run),
   },
 }));
-jest.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: true }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: true }));
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/db/serializable-retry", () => ({
+vi.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => unknown) => run(),
 }));
-jest.mock("@/lib/payments/core/razorpay", () => ({
+vi.mock("@/lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: (...args: unknown[]) => mockReadHolding(...args),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: (...args: unknown[]) => mockApplyCapture(...args),
   invoiceOutstandingPaise: (...args: unknown[]) => mockOutstanding(...args),
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({
+vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: (...args: unknown[]) => mockNotify(...args),
-  rosterForOrg: jest.fn(async () => []),
+  rosterForOrg: vi.fn(async () => []),
   VISIBILITY_ROLES: [],
 }));
-jest.mock("@/lib/novu/outbox", () => ({ attemptTrigger: jest.fn() }));
-jest.mock("@/lib/email", () => ({
-  attemptStaged: jest.fn(),
+vi.mock("@/lib/novu/outbox", () => ({ attemptTrigger: vi.fn() }));
+vi.mock("@/lib/email", () => ({
+  attemptStaged: vi.fn(),
   EMAIL_BUDGET_MS: { JOB: 1 },
   MONEY_EMAIL_TYPES: { ORG_INVOICE_OVERDUE: "ORG_INVOICE_OVERDUE" },
-  stageOrgInvoiceOverdueEmail: jest.fn(async () => []),
+  stageOrgInvoiceOverdueEmail: vi.fn(async () => []),
 }));
 
 import { runDunning } from "@/jobs/billing/dunning";
@@ -65,10 +78,10 @@ const candidate = {
 let mockNow: number;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockNow = Date.parse("2026-10-26T00:00:00Z");
-  jest.spyOn(Date, "now").mockImplementation(() => mockNow);
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(Date, "now").mockImplementation(() => mockNow);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   mockFindMany
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([])
@@ -81,7 +94,7 @@ beforeEach(() => {
   });
   mockTx.organizationInvoice.updateMany.mockResolvedValue({ count: 1 });
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("recovers a lost capture through canonical settlement before suspension", async () => {
   mockReadHolding.mockResolvedValue({

@@ -21,7 +21,7 @@ export interface DocumentDateInput {
   terminalAt: Date | null;
   /** `endsAt` of every live (not deleted, cancelled or rescheduled) session. */
   liveSessionEnds: readonly Date[];
-  /** Subscriptions keep allocating sessions until their period ends. */
+  /** Mentorships keep allocating sessions until their period ends. */
   activeUntil: Date | null;
 }
 

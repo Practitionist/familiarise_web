@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,31 +7,32 @@
  * write limit, each answered as is, before the review is read.
  */
 
-const mockRequireApiAuth = jest.fn();
-const mockApplyRateLimit = jest.fn();
-const mockFindReview = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockApplyRateLimit = vi.hoisted(() => vi.fn());
+const mockFindReview = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: (...a: unknown[]) => mockRequireApiAuth(...a),
-  checkOwnership: jest.fn(),
-  forbiddenResponse: jest.fn(),
+  checkOwnership: vi.fn(),
+  forbiddenResponse: vi.fn(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: (...a: unknown[]) => mockApplyRateLimit(...a),
   reviewWriteLimiter: { name: "reviewWrite" },
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertReview: { findUnique: (...a: unknown[]) => mockFindReview(...a) },
   },
 }));
-jest.mock("@/lib/reviews", () => ({
-  recomputeConsultantRating: jest.fn(),
+vi.mock("@/lib/reviews", () => ({
+  recomputeExpertRating: vi.fn(),
 }));
-jest.mock("@/lib/data/public-cache", () => ({
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("@/lib/data/public-cache", () => ({
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest, NextResponse } from "next/server";
 import { DELETE } from "@/app/api/user/reviews/[id]/route";
@@ -41,7 +42,7 @@ const request = (method: string) =>
   new NextRequest("http://localhost/api/user/reviews/rv-1", { method });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireApiAuth.mockResolvedValue({ session: { user: { id: "u1" } } });
   mockApplyRateLimit.mockResolvedValue(null);
   mockFindReview.mockResolvedValue(null);

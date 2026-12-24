@@ -1,6 +1,7 @@
 // Invariant: a list renders a booking whose open move has lapsed as its
 // original session, with no proposal; it writes nothing.
 
+import { expect, it } from "vitest";
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 
 const NOW = new Date("2030-05-01T10:15:00.000Z");

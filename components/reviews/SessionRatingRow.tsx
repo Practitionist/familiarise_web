@@ -5,13 +5,13 @@
  * belongs to.
  *
  * This replaces the standalone CSAT card. That card asked for a rating of "the
- * appointment", which on a subscription booking meant a single score for up to
+ * appointment", which on a mentorship booking meant a single score for up to
  * twenty-four calls; and it sat directly above the public review card looking
  * almost identical, so the page read as asking the same question twice. Putting
  * the stars on the session row attaches the question to the thing being
  * answered and removes the duplicate entirely.
  *
- * The consultant sees these, so the copy says so — see AppointmentDetailClient.
+ * The expert sees these, so the copy says so — see AppointmentDetailClient.
  */
 
 import { useEffect, useState } from "react";

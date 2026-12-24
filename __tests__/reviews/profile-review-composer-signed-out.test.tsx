@@ -2,15 +2,16 @@
  * The ISR expert profile never asks for review eligibility on a visitor's
  * behalf: signed out, or while the session is loading, no request is sent.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockUseSession = jest.fn();
-jest.mock("@/lib/auth-client", () => ({
+const mockUseSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => mockUseSession(),
 }));
-jest.mock("@/components/reviews/ReviewComposer", () => ({
+vi.mock("@/components/reviews/ReviewComposer", () => ({
   ReviewComposer: ({ contextLine }: { contextLine: string }) => (
     <p>{contextLine}</p>
   ),
@@ -24,13 +25,13 @@ function renderComposer() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <ProfileReviewComposer expertProfileId="cp-1" consultantName="Hannah" />
+      <ProfileReviewComposer expertProfileId="cp-1" expertName="Hannah" />
     </QueryClientProvider>,
   );
 }
 
 describe("ProfileReviewComposer session gate", () => {
-  const fetchMock = jest.fn();
+  const fetchMock = vi.fn();
 
   beforeEach(() => {
     fetchMock.mockReset();
@@ -60,7 +61,7 @@ describe("ProfileReviewComposer session gate", () => {
         data: [
           {
             appointmentId: "appt-1",
-            consultantName: "Hannah",
+            expertName: "Hannah",
             title: "Career consultation",
             heldAt: "2026-11-02T04:30:00.000Z",
             profileIsPublic: true,

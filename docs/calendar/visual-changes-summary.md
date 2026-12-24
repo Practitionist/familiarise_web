@@ -45,7 +45,7 @@
 - ☑️ **Time Preferences**: Morning (9-12), Afternoon (1-5), Evening (6-8)
 - ☑️ **Day Preferences**: Weekdays preferred, exclude weekends
 - 🎚️ **Spacing Control**: Minimum hours between sessions (slider)
-- 📊 **Event Types**: Consultation, Webinar, Subscription, Class
+- 📊 **Event Types**: Consultation, Webinar, Mentorship, Class
 
 ### **4. Improved Tooltips** 💬
 

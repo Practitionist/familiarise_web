@@ -25,7 +25,7 @@ export const MAX_PACK_DISCOUNT_BPS = 2_500;
 /** Only a weeks plan of at most this many weeks is a pack; longer and month-based plans are unfloored. */
 export const PACK_MAX_WEEKS = 4;
 
-/** Whether a subscription plan of this length is a short pack held to the pack floor. */
+/** Whether a mentorship plan of this length is a short pack held to the pack floor. */
 export function isShortPack(durationInWeeks: number | null): boolean {
   return durationInWeeks !== null && durationInWeeks <= PACK_MAX_WEEKS;
 }
@@ -34,7 +34,7 @@ export function isShortPack(durationInWeeks: number | null): boolean {
 export const SUGGESTED_DEFAULT_PRICE_PAISE = {
   WEBINAR_SEAT: 14_900,
   CLASS_ENROLMENT: 49_900,
-  SUBSCRIPTION_MONTH: 49_900,
+  MENTORSHIP_MONTH: 49_900,
   DIGITAL_PRODUCT: 9_900,
   REPLAY: 9_900,
 } as const;

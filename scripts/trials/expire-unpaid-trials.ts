@@ -10,7 +10,7 @@
  * occurrence stops arming the overlap constraint and the seats read CANCELLED.
  *
  * The learner is not penalised: a cancelled trial frees the
- * learner-consultant pair, so they can request again. See
+ * learner-expert pair, so they can request again. See
  * lib/trials/eligibility.ts.
  *
  * Registered as `expire-unpaid-trials` in lib/cron/cleanup-registry.ts and run by
@@ -83,7 +83,7 @@ export async function expireUnpaidTrials(opts?: {
 const BATCH_SIZE = 500;
 const MAX_BATCHES_PER_RUN = 4;
 
-/** What the tombstone and the consultee notice need, read with the cohort. */
+/** What the tombstone and the learner notice need, read with the cohort. */
 const EXPIRY_SELECT = {
   id: true,
   appointmentId: true,
@@ -144,14 +144,13 @@ async function rotateTrial(trialId: string): Promise<void> {
 async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
   const learnerUserId = trial.learnerProfile.user.id;
   const dashboardUrl = goHref("client", "appointments");
-  const consultantName =
-    trial.mentorshipPlan.expertProfile.user.name || "Consultant";
-  const consulteeName = trial.learnerProfile.user.name || "User";
+  const expertName = trial.mentorshipPlan.expertProfile.user.name || "Expert";
+  const learnerName = trial.learnerProfile.user.name || "User";
   const startsAt = trial.appointment?.occurrences[0]?.startsAt;
   const cancelBellInput = {
     organizationId: trial.appointment?.organizationId ?? undefined,
-    consultantName,
-    consulteeName,
+    expertName,
+    learnerName,
     planTitle: trial.mentorshipPlan.title,
     status: TrialStatus.CANCELLED,
     dateTime: startsAt?.toISOString(),
@@ -163,8 +162,8 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
     attendeeUserIds: [learnerUserId],
     kind: "TRIAL_CANCELLED",
     planTitle: trial.mentorshipPlan.title,
-    consultantName,
-    consulteeName,
+    expertName,
+    learnerName,
     startsAt,
     dashboardUrl,
   };

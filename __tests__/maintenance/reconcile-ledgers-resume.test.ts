@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,47 +7,56 @@
  * later comparisons, with one fatal alert per invocation.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
-  withCronLock: jest.fn(),
+  withCronLock: vi.fn(),
 }));
 
 type Args = {
   scope: string;
   onWalletDrift?: (id: string, f: unknown[]) => Promise<void>;
 };
-const runReconcileLedgers = jest.fn(async (args: Args) => ({
-  id: "rep_full",
-  scope: args.scope,
-  isBalanced: true,
-  summary: { discrepanciesCount: 0, status: "COMPLETED" },
-  findings: [] as unknown[],
-}));
-const freezeDriftedWallets = jest.fn(
-  async (_report: unknown, frozen: unknown[]): Promise<unknown[]> => frozen,
+const runReconcileLedgers = vi.hoisted(() =>
+  vi.fn(async function (args: Args) {
+    return {
+      id: "rep_full",
+      scope: args.scope,
+      isBalanced: true,
+      summary: { discrepanciesCount: 0, status: "COMPLETED" },
+      findings: [] as unknown[],
+    };
+  }),
 );
-const reportWalletDriftFreeze = jest.fn();
-jest.mock("../../lib/payments/wallet-freeze", () => ({
+const freezeDriftedWallets = vi.hoisted(() =>
+  vi.fn(
+    async (_report: unknown, frozen: unknown[]): Promise<unknown[]> => frozen,
+  ),
+);
+const reportWalletDriftFreeze = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/wallet-freeze", () => ({
   freezeDriftedWallets: (...args: [unknown, unknown[]]) =>
     freezeDriftedWallets(...args),
 }));
-const respondToLedgerDrift = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../scripts/reconcile/ledger-drift-response", () => ({
+const respondToLedgerDrift = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../scripts/reconcile/ledger-drift-response", () => ({
   reportWalletDriftFreeze: (...a: unknown[]) => reportWalletDriftFreeze(...a),
   respondToLedgerDrift: (...a: unknown[]) => respondToLedgerDrift(...a),
 }));
-jest.mock("../../scripts/reconcile/reconcile-ledgers", () => {
-  const actual = jest.requireActual<
+vi.mock("../../scripts/reconcile/reconcile-ledgers", async () => {
+  const actual = await vi.importActual<
     typeof import("../../scripts/reconcile/reconcile-ledgers")
   >("../../scripts/reconcile/reconcile-ledgers");
   return {
@@ -69,7 +78,7 @@ function invokeReconcile(): NextRequest {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.CRON_SECRET = SECRET;
 });
 

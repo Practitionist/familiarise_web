@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,6 +17,7 @@
  *      complaint lands in their employer's queue.
  */
 
+import { describe, expect, it } from "vitest";
 import { resolveOrgAttribution } from "@/lib/support/platform-flows";
 
 const OPERATOR = "ORG_OPERATOR_BILLING";

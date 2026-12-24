@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** One pin per refusal sentence: each names what happened and the next step. */
 
+import { describe, expect, it } from "vitest";
 import { OccurrenceCompletionStatus } from "@prisma/client";
 
 import { makeUpWindowRefusal } from "@/lib/booking/class-sessions";

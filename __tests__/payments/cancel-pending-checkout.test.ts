@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * assert the business decisions (claims, scoping, transitions, gateway call).
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 type Row = Record<string, unknown>;
 
 interface SlotRow {
@@ -36,7 +37,7 @@ interface SeatRow {
 interface Store {
   payments: Map<string, Row>;
   consultations: Map<string, Row>;
-  subscriptions: Map<string, Row>;
+  mentorships: Map<string, Row>;
   slots: SlotRow[];
   seats: SeatRow[];
 }
@@ -47,7 +48,7 @@ function newStore(): Store {
   return {
     payments: new Map(),
     consultations: new Map(),
-    subscriptions: new Map(),
+    mentorships: new Map(),
     slots: [],
     seats: [],
   };
@@ -111,7 +112,7 @@ function matchSlots(where: Row): SlotRow[] {
 function makeTx() {
   return {
     payment: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const p = state.payments.get(where.id);
         if (!p) return null;
         // Hydrate the appointment include shape the module selects.
@@ -130,7 +131,7 @@ function makeTx() {
             : null,
         };
       }),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -152,13 +153,13 @@ function makeTx() {
         },
       ),
     },
-    bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
+    bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
     consultation: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
           state.consultations.get(where.id) ?? null,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -177,11 +178,11 @@ function makeTx() {
       ),
     },
     mentorship: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { id: string } }) =>
-          state.subscriptions.get(where.id) ?? null,
+          state.mentorships.get(where.id) ?? null,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({
           where,
           data,
@@ -189,7 +190,7 @@ function makeTx() {
           where: { id: string; status?: { in?: string[] } };
           data: Row;
         }) => {
-          const s = state.subscriptions.get(where.id);
+          const s = state.mentorships.get(where.id);
           if (!s) return { count: 0 };
           const allowed = where.status?.in as string[] | undefined;
           if (allowed && !allowed.includes(s.status as string))
@@ -200,13 +201,13 @@ function makeTx() {
       ),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async ({ where }: { where: Row }) =>
+      findMany: vi.fn(async ({ where }: { where: Row }) =>
         matchSlots(where).map((slot) => ({
           id: slot.id,
           completionStatus: slot.completionStatus,
         })),
       ),
-      updateManyAndReturn: jest.fn(
+      updateManyAndReturn: vi.fn(
         async ({ where, data }: { where: Row; data: Row }) => {
           const moved = matchSlots(where);
           for (const slot of moved) Object.assign(slot, data);
@@ -218,16 +219,14 @@ function makeTx() {
       ),
     },
     appointmentParticipant: {
-      updateMany: jest.fn(
-        async ({ where, data }: { where: Row; data: Row }) => {
-          const moved = matchSeats(where);
-          for (const seat of moved) Object.assign(seat, data);
-          return { count: moved.length };
-        },
-      ),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const moved = matchSeats(where);
+        for (const seat of moved) Object.assign(seat, data);
+        return { count: moved.length };
+      }),
     },
     referralCreditUsage: {
-      findMany: jest.fn(async () => []),
+      findMany: vi.fn(async () => []),
     },
   };
 }
@@ -235,34 +234,44 @@ function makeTx() {
 let tx: ReturnType<typeof makeTx>;
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(
+    $transaction: vi.fn(
       async (fn: (client: unknown) => unknown, _opts: unknown) => fn(tx),
     ),
   },
 }));
 
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
   __esModule: true,
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
 
-const mockReverseBookingUtilization = jest.fn(async () => ({
-  reversed: false,
-  engagementsReversed: 0,
-  fullyReversed: false,
-}));
+const mockReverseBookingUtilization = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      reversed: false,
+      engagementsReversed: 0,
+      fullyReversed: false,
+    };
+  }),
+);
 
-jest.mock("../../lib/api/organizations/program-helpers", () => ({
+vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   reverseBookingUtilization: (...a: unknown[]) =>
     mockReverseBookingUtilization(...(a as [])),
@@ -312,7 +321,7 @@ function seedConsultationPayment({
 beforeEach(() => {
   state = newStore();
   tx = makeTx();
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("cancelPendingCheckout — happy path (consultation)", () => {
@@ -338,7 +347,7 @@ describe("cancelPendingCheckout — happy path (consultation)", () => {
     expect(cancelPaymentIntent).toHaveBeenCalledWith("order_abc", "RAZORPAY");
     // #1333 — the slot history rows name the appointment the rows came back with.
     const slotHistory = (
-      tx.bookingStatusHistory.create as jest.Mock
+      tx.bookingStatusHistory.create as Mock
     ).mock.calls.filter(([call]) => call.data.entity === "OCCURRENCE");
     expect(slotHistory.length).toBeGreaterThan(0);
     for (const [call] of slotHistory) {
@@ -353,7 +362,7 @@ describe("cancelPendingCheckout — happy path (consultation)", () => {
 
   it("releases the 1:1 hold's HELD participant rows with its slots", async () => {
     seedConsultationPayment({});
-    for (const userId of ["consultant-1", "user-1"]) {
+    for (const userId of ["expert-1", "user-1"]) {
       state.seats.push({
         appointmentId: "appt-1",
         classId: null,
@@ -477,8 +486,8 @@ describe("cancelPendingCheckout — narrow parent from-set", () => {
   });
 });
 
-describe("cancelPendingCheckout — subscription parent", () => {
-  it("cancels the subscription parent through the guarded transition", async () => {
+describe("cancelPendingCheckout — mentorship parent", () => {
+  it("cancels the mentorship parent through the guarded transition", async () => {
     state.payments.set("pay-s", {
       id: "pay-s",
       userId: "user-1",
@@ -492,7 +501,7 @@ describe("cancelPendingCheckout — subscription parent", () => {
       webinarId: null,
       classId: null,
     });
-    state.subscriptions.set("sub-1", {
+    state.mentorships.set("sub-1", {
       id: "sub-1",
       status: "PENDING",
     });
@@ -513,13 +522,13 @@ describe("cancelPendingCheckout — subscription parent", () => {
 
     expect(result).toEqual({ ok: true, slotsReleased: 1 });
     expect(state.payments.get("pay-s")?.paymentStatus).toBe("EXPIRED");
-    const sub = state.subscriptions.get("sub-1");
+    const sub = state.mentorships.get("sub-1");
     expect(sub?.status).toBe("CANCELLED");
     expect(sub?.cancellationNotes).toBe("Cancelled by user during checkout");
     expect(sub?.cancelledAt).toBeInstanceOf(Date);
   });
 
-  it("rolls back when the subscription parent is already SCHEDULED", async () => {
+  it("rolls back when the mentorship parent is already SCHEDULED", async () => {
     state.payments.set("pay-s2", {
       id: "pay-s2",
       userId: "user-1",
@@ -533,7 +542,7 @@ describe("cancelPendingCheckout — subscription parent", () => {
       webinarId: null,
       classId: null,
     });
-    state.subscriptions.set("sub-2", { id: "sub-2", status: "SCHEDULED" });
+    state.mentorships.set("sub-2", { id: "sub-2", status: "SCHEDULED" });
 
     await expect(
       cancelPendingCheckout({ paymentId: "pay-s2", userId: "user-1" }),
@@ -661,7 +670,7 @@ describe("cancelPendingCheckout — class scoping", () => {
 describe("cancelPendingCheckout — gateway cancel failure is non-fatal", () => {
   it("still reports success when the gateway cancel throws", async () => {
     seedConsultationPayment({});
-    (cancelPaymentIntent as jest.Mock).mockRejectedValueOnce(
+    (cancelPaymentIntent as Mock).mockRejectedValueOnce(
       new Error("gateway down"),
     );
 

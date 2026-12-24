@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: while a declared incident has not finished its enumeration, an
@@ -7,14 +7,21 @@
 // released, by the cohort read or the claim's CAS; once the incident is
 // enumerated the gate lifts.
 
-jest.mock("../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("../fixtures/earnings-release-world").cronLockModule(),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).cronLockModule(),
 );
 
-jest.mock("../../lib/prisma", () =>
-  jest
-    .requireActual("../fixtures/earnings-release-world")
-    .earningsPrismaModule(),
+vi.mock("../../lib/prisma", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/earnings-release-world")>(
+      "../fixtures/earnings-release-world",
+    )
+  ).earningsPrismaModule(),
 );
 
 import prisma from "@/lib/prisma";
@@ -62,7 +69,7 @@ function declare(startsAt: Date, endsAt: Date, enumeratedAt: Date | null) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   incidents.splice(0, incidents.length);
   seedEarnings({ expertEarnings, organizationEarnings }, "PENDING", payment);
 });

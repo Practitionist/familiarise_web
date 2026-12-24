@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,22 +9,23 @@
  * and a failing report never reaches the reader.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-const reportStandingFinding = jest.fn(
-  async (_args: unknown, report: () => void) => {
+const reportStandingFinding = vi.hoisted(() =>
+  vi.fn(async (_args: unknown, report: () => void) => {
     report();
     return true;
-  },
+  }),
 );
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   __esModule: true,
   reportStandingFinding: (args: unknown, report: () => void) =>
     reportStandingFinding(args, report),
 }));
 
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
 }));
@@ -43,7 +44,7 @@ const ok = {
   deletedAt: null,
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("bookingAnomalies", () => {
   it("names impossible session times on any row", () => {
@@ -140,7 +141,7 @@ describe("reportAppointmentAnomalies", () => {
 
   it("swallows a failed report so the reader keeps rendering", async () => {
     reportStandingFinding.mockRejectedValueOnce(new Error("db down"));
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(
       reportAppointmentAnomalies(
         [{ kind: "OVERLONG_SESSION", id: "o9" }],
@@ -151,7 +152,7 @@ describe("reportAppointmentAnomalies", () => {
   });
 
   it("does nothing for no anomalies", async () => {
-    await reportAppointmentAnomalies([], "consultant-appointments");
+    await reportAppointmentAnomalies([], "expert-appointments");
     expect(reportStandingFinding).not.toHaveBeenCalled();
   });
 });

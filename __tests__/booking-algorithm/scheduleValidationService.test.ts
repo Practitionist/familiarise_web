@@ -14,10 +14,11 @@
  * - slotDurationMinutes fix verification
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeConflict } from "@/lib/booking/validate-conflict-view";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
@@ -28,7 +29,7 @@ import {
 } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
   BEING_MOVED_COUNTS,
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
@@ -38,7 +39,7 @@ import {
   type Prisma,
 } from "@prisma/client";
 import {
-  makeConsultantData,
+  makeExpertData,
   makeWeeklyAvailabilitySlot,
   makeCustomAvailabilitySlot,
 } from "../fixtures/booking.mockData";
@@ -47,28 +48,28 @@ import {
 
 const mockPrisma = {
   appointment: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    findMany: jest.fn().mockResolvedValue([]),
+    findFirst: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   // #1554 — the weekly/daily seeds read the event's occurrence rows directly.
   appointmentOccurrence: {
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: vi.fn().mockResolvedValue([]),
   },
   mentorship: {
-    findUnique: jest.fn().mockResolvedValue(null),
+    findUnique: vi.fn().mockResolvedValue(null),
   },
-  // Whether the consultee is an expert too.
+  // Whether the learner is an expert too.
   expertProfile: {
-    findUnique: jest.fn().mockResolvedValue(null),
+    findUnique: vi.fn().mockResolvedValue(null),
   },
 };
 
 let service: ScheduleValidationService;
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   // A month before the June 2025 fixtures: inside the 90-day booking horizon.
-  jest.setSystemTime(new Date("2025-05-01T00:00:00Z"));
+  vi.setSystemTime(new Date("2025-05-01T00:00:00Z"));
   service = new ScheduleValidationService(mockPrisma as never);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
@@ -77,7 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 // ─── Helper ─────────────────────────────────────────────────────────────────
@@ -95,7 +96,7 @@ function futureSlots(
   return slots;
 }
 
-const weeklyConsultant = makeConsultantData({
+const weeklyExpert = makeExpertData({
   scheduleType: ScheduleType.WEEKLY,
   availabilityWindowsWeekly: [
     // Sunday June 1 2025 is a Sunday, so June 2 is Monday
@@ -105,7 +106,7 @@ const weeklyConsultant = makeConsultantData({
   ],
 }) as never;
 
-const customConsultant = makeConsultantData({
+const customExpert = makeExpertData({
   scheduleType: ScheduleType.CUSTOM,
   availabilityWindowsCustom: [
     makeCustomAvailabilitySlot(
@@ -122,7 +123,7 @@ const customConsultant = makeConsultantData({
 // ─── checkSlotAvailability ──────────────────────────────────────────────────
 
 /**
- * The "reaches this consultant" OR clause of the conflict query: the AND also
+ * The "reaches this expert" OR clause of the conflict query: the AND also
  * carries the occupying-status OR first, so callers must select by content
  * (the participants arm), not by position.
  */
@@ -183,7 +184,7 @@ describe("checkSlotAvailability", () => {
           },
         ],
         consultation: { status: "APPROVED" },
-        // The consultant is a live participant: their own booking.
+        // The expert is a live participant: their own booking.
         participants: [{ userId: "user-1" }],
       },
     ]);
@@ -194,16 +195,16 @@ describe("checkSlotAvailability", () => {
         slot: slots[0].toISOString().slice(0, 19),
         appointmentId: "existing-apt",
         type: "Consultation",
-        onConsultantCalendar: true,
+        onExpertCalendar: true,
       },
     ]);
     const detail = result.conflicts?.[0];
-    // The event's consultant gets a link to their own booking, no name.
+    // The event's expert gets a link to their own booking, no name.
     expect(
       describeConflict(
         detail!.slot,
         detail,
-        { userId: "c-1", isEventConsultant: true },
+        { userId: "c-1", isEventExpert: true },
         "Consultation",
       ).existingAppointment,
     ).toMatchObject({ with: "you", appointmentId: "existing-apt" });
@@ -212,7 +213,7 @@ describe("checkSlotAvailability", () => {
       describeConflict(
         detail!.slot,
         detail,
-        { userId: "c-1", isEventConsultant: false },
+        { userId: "c-1", isEventExpert: false },
         "Consultation",
       ).existingAppointment,
     ).toEqual({
@@ -222,9 +223,9 @@ describe("checkSlotAvailability", () => {
     });
   });
 
-  it("tells the consultant their client is busy, without naming the client's other booking", async () => {
+  it("tells the expert their client is busy, without naming the client's other booking", async () => {
     const slots = futureSlots(1);
-    // The consultee's session with another expert (not on this consultant's calendar).
+    // The learner's session with another expert (not on this expert's calendar).
     mockPrisma.appointment.findMany.mockResolvedValue([
       {
         id: "other-expert-apt",
@@ -247,15 +248,15 @@ describe("checkSlotAvailability", () => {
       slots,
       "user-1",
       "cp-1",
-      "consultee-1",
+      "learner-1",
     );
     const detail = result.conflicts?.[0];
-    expect(detail).toMatchObject({ onConsultantCalendar: false });
+    expect(detail).toMatchObject({ onExpertCalendar: false });
     expect(JSON.stringify(result)).not.toMatch(/title|name/i);
     const view = describeConflict(
       detail!.slot,
       detail,
-      { userId: "c-1", isEventConsultant: true },
+      { userId: "c-1", isEventExpert: true },
       "Consultation",
     ).existingAppointment;
     expect(view).toEqual({
@@ -345,11 +346,11 @@ describe("checkSlotAvailability", () => {
     });
   });
 
-  it("adds the co-host arm when the consultant profile is known (AE-2)", async () => {
+  it("adds the co-host arm when the expert profile is known (AE-2)", async () => {
     await service.checkSlotAvailability(
       futureSlots(1),
       "user-1",
-      "consultant-profile-1",
+      "expert-profile-1",
     );
     const call = mockPrisma.appointment.findMany.mock.calls[0][0] as {
       where: Prisma.AppointmentWhereInput;
@@ -361,7 +362,7 @@ describe("checkSlotAvailability", () => {
             webinarPlan: {
               collaborators: {
                 some: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -373,7 +374,7 @@ describe("checkSlotAvailability", () => {
             classPlan: {
               collaborators: {
                 some: {
-                  expertProfileId: "consultant-profile-1",
+                  expertProfileId: "expert-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -387,7 +388,7 @@ describe("checkSlotAvailability", () => {
                 classPlan: {
                   collaborators: {
                     some: {
-                      expertProfileId: "consultant-profile-1",
+                      expertProfileId: "expert-profile-1",
                       status: "ACCEPTED",
                     },
                   },
@@ -400,7 +401,7 @@ describe("checkSlotAvailability", () => {
     });
   });
 
-  it("omits the co-host arm when no consultant profile is given", async () => {
+  it("omits the co-host arm when no expert profile is given", async () => {
     await service.checkSlotAvailability(futureSlots(1), "user-1");
     const call = mockPrisma.appointment.findMany.mock.calls[0][0] as {
       where: Prisma.AppointmentWhereInput;
@@ -435,7 +436,7 @@ describe("checkSlotAvailability", () => {
     expect(result.isValid).toBe(true);
   });
 
-  it("should skip expired payment conflicts (subscription)", async () => {
+  it("should skip expired payment conflicts (mentorship)", async () => {
     const slots = futureSlots(1);
     mockPrisma.appointment.findMany.mockResolvedValue([
       {
@@ -462,7 +463,7 @@ describe("checkSlotAvailability", () => {
     expect(result.isValid).toBe(true);
   });
 
-  it("should NOT skip non-expired subscription payment conflicts", async () => {
+  it("should NOT skip non-expired mentorship payment conflicts", async () => {
     const slots = futureSlots(1);
     mockPrisma.appointment.findMany.mockResolvedValue([
       {
@@ -624,7 +625,7 @@ describe("validate: future slot validation", () => {
       "consultation",
       "event-1",
       pastSlots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(false);
@@ -632,13 +633,13 @@ describe("validate: future slot validation", () => {
   });
 
   it("should reject slots inside the 15-minute settled lead time", async () => {
-    jest.setSystemTime(new Date("2025-06-01T10:00:00Z"));
+    vi.setSystemTime(new Date("2025-06-01T10:00:00Z"));
     const tooSoonSlot = [new Date("2025-06-01T10:14:00.000Z")];
     const result = await service.validate(
       "consultation",
       "event-1",
       tooSoonSlot,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(false);
@@ -649,7 +650,7 @@ describe("validate: future slot validation", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -665,7 +666,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"), // Monday
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -677,7 +678,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T20:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -690,7 +691,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-05T10:00:00Z"), // Thursday
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -702,7 +703,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T09:00:00Z"),
-      customConsultant,
+      customExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -714,7 +715,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T13:00:00Z"),
-      customConsultant,
+      customExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -730,7 +731,7 @@ describe("validate: schedule matching", () => {
       "consultation",
       "event-1",
       slots,
-      customConsultant,
+      customExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -746,7 +747,7 @@ describe("validate: scheduling period", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       {
         durationInHours: 1,
         schedulingPeriodStartsAt: new Date("2025-07-01"),
@@ -762,7 +763,7 @@ describe("validate: scheduling period", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       {
         durationInHours: 1,
         schedulingPeriodStartsAt: new Date("2025-06-01"),
@@ -781,7 +782,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -792,7 +793,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -808,7 +809,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -824,7 +825,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -835,7 +836,7 @@ describe("validate: consultation event", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: -1 },
     );
     expect(result.isValid).toBe(false);
@@ -845,7 +846,7 @@ describe("validate: consultation event", () => {
 // ─── validate: webinar ──────────────────────────────────────────────────────
 
 describe("validate: per-day session cap (#898)", () => {
-  // Class cap is 2 sessions/day (subscription is 1/day). The cap was previously
+  // Class cap is 2 sessions/day (mentorship is 1/day). The cap was previously
   // only enforced at allocation-selection time + the client guard; these cover
   // the new hard server-side check in validateClass.
   it("accepts a class at the per-day cap (2 one-hour sessions on one day)", async () => {
@@ -853,7 +854,7 @@ describe("validate: per-day session cap (#898)", () => {
       "class",
       "class-1",
       futureSlots(4, "2025-06-02T09:00:00Z"), // 09:00–10:00 + 10:00–11:00, Monday
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 3, sessionDurationInHours: 1 },
     );
     expect(result.errors.some((e) => e.includes("DAILY_LIMIT"))).toBe(false);
@@ -864,7 +865,7 @@ describe("validate: per-day session cap (#898)", () => {
       "class",
       "class-1",
       futureSlots(6, "2025-06-02T09:00:00Z"), // three 1h sessions, all Monday
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 3, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -894,7 +895,7 @@ describe("validate: per-day session cap (#898)", () => {
       "class",
       "class-1",
       futureSlots(2, "2025-06-02T14:00:00Z"), // one more session, same Monday
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 5, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -908,7 +909,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(4, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 2 },
     );
     expect(result.isValid).toBe(true);
@@ -919,7 +920,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 2 },
     );
     expect(result.isValid).toBe(false);
@@ -935,7 +936,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -946,7 +947,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(true);
@@ -957,7 +958,7 @@ describe("validate: webinar event", () => {
       "webinar",
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       {},
     );
     expect(result.isValid).toBe(false);
@@ -972,7 +973,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -984,7 +985,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2 },
     );
     expect(result.isValid).toBe(false);
@@ -997,7 +998,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -1008,7 +1009,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -1026,7 +1027,7 @@ describe("validate: class event", () => {
         ...futureSlots(4, "2025-06-02T10:00:00Z"),
         ...futureSlots(2, "2025-06-03T10:00:00Z"),
       ],
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.errors).toEqual([]);
@@ -1038,7 +1039,7 @@ describe("validate: class event", () => {
     // Slot 1: Saturday 23:30, Slot 2: Sunday 00:00
     // The old per-day grouping would incorrectly flag Sunday as non-consecutive
     // if another session also had slots on Sunday.
-    const crossMidnightConsultant = makeConsultantData({
+    const crossMidnightExpert = makeExpertData({
       scheduleType: ScheduleType.WEEKLY,
       availabilityWindowsWeekly: [
         makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 23, 24), // Mon 23:00-24:00 UTC
@@ -1062,7 +1063,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       slots,
-      crossMidnightConsultant,
+      crossMidnightExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(true);
@@ -1079,7 +1080,7 @@ describe("validate: class event", () => {
       "class",
       "event-1",
       slots,
-      weeklyConsultant,
+      weeklyExpert,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
@@ -1095,7 +1096,7 @@ describe("validate: invalid event type", () => {
       "unknown" as never,
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 0.5 },
     );
     expect(result.isValid).toBe(false);
@@ -1113,7 +1114,7 @@ describe("Slot duration fix", () => {
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     // If slot duration was wrong, the conflict check query would use wrong time range
@@ -1122,23 +1123,23 @@ describe("Slot duration fix", () => {
   });
 });
 
-// ─── VAL-3: Subscription slot count modulo check ────────────────────────────
+// ─── VAL-3: Mentorship slot count modulo check ────────────────────────────
 
-describe("validate: subscription slot count modulo", () => {
-  it("should reject subscription with incomplete session (3 slots for 1-hour sessions = 1.5 sessions)", async () => {
+describe("validate: mentorship slot count modulo", () => {
+  it("should reject mentorship with incomplete session (3 slots for 1-hour sessions = 1.5 sessions)", async () => {
     // 1-hour sessions = 2 slots per session; 3 slots is not a multiple of 2
     const result = await service.validate(
-      "subscription",
+      "mentorship",
       "sub-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
     expect(result.errors[0]).toContain("multiple of 2");
   });
 
-  it("should accept subscription with complete sessions (4 slots for 1-hour sessions)", async () => {
+  it("should accept mentorship with complete sessions (4 slots for 1-hour sessions)", async () => {
     // 4 slots = 2 complete 1-hour sessions — passes modulo check
     mockPrisma.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
@@ -1152,10 +1153,10 @@ describe("validate: subscription slot count modulo", () => {
     mockPrisma.appointment.findMany.mockResolvedValue([]);
 
     const result = await service.validate(
-      "subscription",
+      "mentorship",
       "sub-1",
       futureSlots(4, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 1 },
     );
     // Modulo check passes; downstream may fail on other rules but not modulo
@@ -1177,10 +1178,10 @@ describe("validate: subscription slot count modulo", () => {
     mockPrisma.appointment.findMany.mockResolvedValue([]);
 
     const result = await service.validate(
-      "subscription",
+      "mentorship",
       "sub-1",
       futureSlots(3, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { sessionDurationInHours: 0.5 },
     );
     // Should not fail with modulo error
@@ -1189,34 +1190,34 @@ describe("validate: subscription slot count modulo", () => {
   });
 });
 
-// ─── #676 AE-1: consultee-side conflict check ───────────────────────────────
+// ─── #676 AE-1: learner-side conflict check ───────────────────────────────
 
-describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", () => {
-  it("includes the consultee in the conflict query when consulteeUserId is set", async () => {
+describe("#676 AE-1: validate threads learnerUserId into the conflict scan", () => {
+  it("includes the learner in the conflict query when learnerUserId is set", async () => {
     await service.validate(
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "consultee-ae1" },
+      { learnerUserId: "learner-ae1" },
     );
-    // The single batched conflict query must scan the consultee's calendar too.
+    // The single batched conflict query must scan the learner's calendar too.
     expect(
       JSON.stringify(mockPrisma.appointment.findMany.mock.calls),
-    ).toContain("consultee-ae1");
+    ).toContain("learner-ae1");
   });
 
-  const validateFor = (consulteeUserId: string) =>
+  const validateFor = (learnerUserId: string) =>
     service.validate(
       "consultation",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId },
+      { learnerUserId },
     );
   const conflictReach = () => {
     const { calls } = mockPrisma.appointment.findMany.mock;
@@ -1227,34 +1228,34 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
     mockPrisma.expertProfile.findUnique.mockResolvedValue({
       id: "cp-buyer",
     });
-    await validateFor("consultee-ae1");
+    await validateFor("learner-ae1");
 
     expect(mockPrisma.expertProfile.findUnique).toHaveBeenCalledWith({
-      where: { userId: "consultee-ae1" },
+      where: { userId: "learner-ae1" },
       select: { id: true },
     });
     // The same occupancy checkout and the grid read for an expert buyer.
     expect(conflictReach()).toContainEqual(
-      buildConsultantOccupancyWhere("cp-buyer", "consultee-ae1", new Date()),
+      buildExpertOccupancyWhere("cp-buyer", "learner-ae1", new Date()),
     );
   });
 
   it("a buyer who is not an expert adds no calendar of their own", async () => {
-    await validateFor("consultee-ae1");
+    await validateFor("learner-ae1");
     expect(JSON.stringify(conflictReach())).not.toContain("collaborators");
   });
 
-  it("does NOT add a consultee to the scan for group events", async () => {
+  it("does NOT add a learner to the scan for group events", async () => {
     mockPrisma.appointment.findMany.mockClear();
     await service.validate(
       "webinar",
       "event-1",
       futureSlots(2, "2025-06-02T10:00:00Z"),
-      weeklyConsultant,
+      weeklyExpert,
       { durationInHours: 1 },
     );
     expect(
       JSON.stringify(mockPrisma.appointment.findMany.mock.calls),
-    ).not.toContain("consultee-ae1");
+    ).not.toContain("learner-ae1");
   });
 });

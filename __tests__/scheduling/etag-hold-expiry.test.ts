@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The grid's ETag must move when a PENDING hold lapses by the clock alone (no
  * row written), when a cell enters the booking lead time, and when the
- * consultant is soft-deleted, or pollers keep a stale grid through 304s.
+ * expert is soft-deleted, or pollers keep a stale grid through 304s.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   availabilityGridEtag,
   leadTimeBucket,
   readAvailabilityGridMarker,
-  subscriptionQuotaFold,
+  mentorshipQuotaFold,
   type AvailabilityGridEtagKey,
   type AvailabilityGridMarker,
 } from "@/lib/scheduling/availabilityGridMarker";
@@ -24,7 +25,7 @@ const marker = (
   overrides: Partial<AvailabilityGridMarker> = {},
 ): AvailabilityGridMarker => ({
   profileUpdatedAt: new Date("2026-09-01T10:00:00.000Z"),
-  consultantDeletedAt: null,
+  expertDeletedAt: null,
   availabilityUpdatedAt: new Date("2026-09-01T11:00:00.000Z"),
   availabilityRowCount: 3,
   paymentsUpdatedAt: new Date("2026-09-06T09:00:00.000Z"),
@@ -39,12 +40,12 @@ const marker = (
 const key = (
   overrides: Partial<AvailabilityGridEtagKey> = {},
 ): AvailabilityGridEtagKey => ({
-  consultantId: "cp-1",
+  expertId: "cp-1",
   startIso: "2026-09-07T00:00:00.000Z",
   endIso: "2026-09-14T00:00:00.000Z",
   timezone: "Asia/Kolkata",
   includeAppointmentDetails: false,
-  consulteeUserId: "user-consultee",
+  learnerUserId: "user-learner",
   leadBucket: 1000,
   leadMs: 15 * 60_000,
   ...overrides,
@@ -102,32 +103,32 @@ describe("availabilityGridEtag clock folds", () => {
     );
   });
 
-  it("changes when the consultant is soft-deleted", () => {
+  it("changes when the expert is soft-deleted", () => {
     expect(
       availabilityGridEtag(
-        marker({ consultantDeletedAt: new Date("2026-09-07T08:00:00.000Z") }),
+        marker({ expertDeletedAt: new Date("2026-09-07T08:00:00.000Z") }),
         key(),
       ),
     ).not.toBe(availabilityGridEtag(marker(), key()));
   });
 
-  it("changes when the subscription's occurrences move outside the window", () => {
+  it("changes when the mentorship's occurrences move outside the window", () => {
     const base = {
       mentorshipId: "sub-1",
-      subscriptionUpdatedAt: new Date("2026-09-01T00:00:00.000Z"),
+      mentorshipUpdatedAt: new Date("2026-09-01T00:00:00.000Z"),
       occurrenceCount: 1,
       occurrencesUpdatedAt: new Date("2026-09-02T00:00:00.000Z"),
       todayKey: "2026-09-07",
     };
-    const fold = subscriptionQuotaFold(base);
+    const fold = mentorshipQuotaFold(base);
     for (const changed of [
       { ...base, occurrencesUpdatedAt: new Date("2026-09-03T00:00:00.000Z") },
       { ...base, occurrenceCount: 2 },
       { ...base, releasingIds: ["occ-1"] },
       { ...base, todayKey: "2026-09-08" },
-      { ...base, subscriptionUpdatedAt: new Date("2026-09-04T00:00:00.000Z") },
+      { ...base, mentorshipUpdatedAt: new Date("2026-09-04T00:00:00.000Z") },
     ]) {
-      expect(subscriptionQuotaFold(changed)).not.toBe(fold);
+      expect(mentorshipQuotaFold(changed)).not.toBe(fold);
     }
     expect(availabilityGridEtag(marker(), key({ quotaFold: fold }))).not.toBe(
       availabilityGridEtag(marker(), key()),
@@ -149,7 +150,7 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     await readAvailabilityGridMarker(
       db,
       "cp-1",
-      "user-consultee",
+      "user-learner",
       {
         startsAt: new Date("2026-09-07T00:00:00.000Z"),
         endsAt: new Date("2026-09-14T00:00:00.000Z"),
@@ -165,9 +166,9 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     expect(hold).toMatch(
       /^min\(p\."expiresAt"\) AS t FROM "Payment" p JOIN reach r ON r\.id = p\."appointmentId" WHERE p\."paymentStatus" = 'PENDING' AND p\."expiresAt" > now\(\) UNION ALL SELECT min\(ts\."paymentDueAt"\) FROM "Trial" ts JOIN reach r ON r\.id = ts\."appointmentId" WHERE ts\.status::text = 'AWAITING_PAYMENT' AND ts\."paymentDueAt" > now\(\) \) h\) AS "nextHoldExpiry"/,
     );
-    // `reach` spans the consultant, consultee and co-host arms, in the window.
+    // `reach` spans the expert, learner and co-host arms, in the window.
     expect(sql).toContain('WHERE p."userId" = $?');
-    expect(values).toContain("user-consultee");
+    expect(values).toContain("user-learner");
     expect(sql).toContain(
       'JOIN "Collaborator" cb ON cb."webinarPlanId" = w."webinarPlanId"',
     );
@@ -176,8 +177,8 @@ describe("readAvailabilityGridMarker SQL shape", () => {
     );
   });
 
-  it("reads the consultant's tombstone", async () => {
+  it("reads the expert's tombstone", async () => {
     const { sql } = await capturedSql();
-    expect(sql).toContain('AS "consultantDeletedAt"');
+    expect(sql).toContain('AS "expertDeletedAt"');
   });
 });

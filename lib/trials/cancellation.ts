@@ -47,7 +47,7 @@ import {
 import {
   computeHoldUntil,
   holdHoursFor,
-  stampConsultantHolds,
+  stampExpertHolds,
 } from "@/lib/payments/payouts/earnings-hold";
 import { NO_ROW_ID } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -89,7 +89,7 @@ export async function softCancelTrialAppointment(
  * The same retirement on the caller's transaction, so a caller that moves the
  * trial's status can commit the tombstone with it (#1846 SM-D2): split across
  * two transactions, a crash in between left a CANCELLED trial whose session
- * still occupied the consultant's calendar. Returns the sessions it released.
+ * still occupied the expert's calendar. Returns the sessions it released.
  */
 export async function softCancelTrialAppointmentInTx(
   tx: Pick<
@@ -156,7 +156,7 @@ export async function stampTrialEarningsOnCancel(
     holdHours: holdHoursFor("MENTORSHIP"),
   });
   const stamped = tx.expertEarnings
-    ? await stampConsultantHolds(
+    ? await stampExpertHolds(
         { expertEarnings: tx.expertEarnings },
         {
           ...whereScope,
@@ -237,7 +237,7 @@ export async function quoteTrialRefund(
   args: {
     appointmentId: string | null;
     paymentId: string | null;
-    isConsultantInitiated: boolean;
+    isExpertInitiated: boolean;
   },
   db: PrismaLike = prisma,
 ): Promise<TrialRefundQuote | null> {
@@ -292,8 +292,8 @@ export async function quoteTrialRefund(
         : (ctx?.slotsTotal ?? 0),
     sessionsRemaining: ctx?.sessionsRemaining ?? 0,
     sessionsRefunded: 0,
-    isSubscription: false,
-    isConsultantInitiated: args.isConsultantInitiated,
+    isMentorship: false,
+    isExpertInitiated: args.isExpertInitiated,
     // The rail alone is not enough: `free_` with a non-zero amount is a mixed
     // payment on the money arm.
     isFreeCreditFunded:

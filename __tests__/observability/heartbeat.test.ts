@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A Better Stack heartbeat ping never throws: `/fail` marks an explicit
  * failure, and a non-2xx or a thrown fetch is `ping-failed`.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pingBetterStackHeartbeat } from "@/lib/observability/heartbeat";
 
 const URL_ = "https://uptime.betterstack.com/api/v1/heartbeat/abc";
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));

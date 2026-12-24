@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * #770 & #1844 — Enterprise Contract Lifecycle:
  * - PER_SEAT & FLAT_FEE validation + BillingSubscription creation on POST /contracts
@@ -7,42 +7,45 @@
  * - PAUSED + ACTIVE live assignment guard on PATCH /contracts/[contractId] (status: TERMINATED)
  */
 
-const mockRequireOrgAccess = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...args: unknown[]) => mockRequireOrgAccess(...args),
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-const mockBillingAccountFindUnique = jest.fn();
-const mockContractFindMany = jest.fn();
-const mockContractFindFirst = jest.fn();
-const mockContractCreate = jest.fn();
-const mockContractUpdate = jest.fn(
-  async ({
+const mockBillingAccountFindUnique = vi.hoisted(() => vi.fn());
+const mockContractFindMany = vi.hoisted(() => vi.fn());
+const mockContractFindFirst = vi.hoisted(() => vi.fn());
+const mockContractCreate = vi.hoisted(() => vi.fn());
+const mockContractUpdate = vi.hoisted(() =>
+  vi.fn(async function ({
     where,
     data,
   }: {
     where: { id: string };
     data: Record<string, unknown>;
-  }) => ({
-    id: where.id,
-    ...data,
+  }) {
+    return {
+      id: where.id,
+      ...data,
+    };
   }),
 );
-const mockContractUpdateMany = jest.fn();
-const mockRateCardFindFirst = jest.fn();
-const mockBillingSubscriptionFindUnique = jest.fn();
-const mockBillingSubscriptionCreate = jest.fn();
-const mockBillingSubscriptionUpdate = jest.fn();
-const mockProgramAssignmentCount = jest.fn();
-const mockProgramUpdateMany = jest.fn();
-const mockPurchaseOrderUpdateMany = jest.fn();
-const mockOrgAuditLogCreate = jest.fn();
+const mockContractUpdateMany = vi.hoisted(() => vi.fn());
+const mockRateCardFindFirst = vi.hoisted(() => vi.fn());
+const mockBillingSubscriptionFindUnique = vi.hoisted(() => vi.fn());
+const mockBillingSubscriptionCreate = vi.hoisted(() => vi.fn());
+const mockBillingSubscriptionUpdate = vi.hoisted(() => vi.fn());
+const mockProgramAssignmentCount = vi.hoisted(() => vi.fn());
+const mockProgramUpdateMany = vi.hoisted(() => vi.fn());
+const mockPurchaseOrderUpdateMany = vi.hoisted(() => vi.fn());
+const mockOrgAuditLogCreate = vi.hoisted(() => vi.fn());
 
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
   billingAccount: { findUnique: mockBillingAccountFindUnique },
   contract: {
     findFirst: mockContractFindFirst,
@@ -62,11 +65,11 @@ const mockTx = {
   program: { updateMany: mockProgramUpdateMany },
   purchaseOrder: { updateMany: mockPurchaseOrderUpdateMany },
   orgAuditLog: { create: mockOrgAuditLogCreate },
-  notificationOutbox: { upsert: jest.fn().mockResolvedValue(null) },
-  user: { findMany: jest.fn().mockResolvedValue([]) },
-};
+  notificationOutbox: { upsert: vi.fn().mockResolvedValue(null) },
+  user: { findMany: vi.fn().mockResolvedValue([]) },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     billingAccount: {
@@ -90,7 +93,7 @@ import { POST as supersedeContract } from "../../app/api/organizations/[orgId]/c
 
 describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockRequireOrgAccess.mockResolvedValue({
       session: { user: { id: "user_owner" } },
       org: { id: "org_1", status: "ACTIVE" },
@@ -270,7 +273,7 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
   });
 
   describe("POST /api/organizations/[orgId]/contracts/[contractId]/supersede", () => {
-    it("updates subscription to PER_SEAT with ratePerSeatPaise and clears flatFeePaise on supersession", async () => {
+    it("updates mentorship to PER_SEAT with ratePerSeatPaise and clears flatFeePaise on supersession", async () => {
       mockContractFindFirst.mockResolvedValue({
         id: "con_old",
         organizationId: "org_1",

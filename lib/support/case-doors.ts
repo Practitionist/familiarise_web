@@ -19,7 +19,7 @@ const HoldOutcome = z.object({
   holdId: z.string(),
   paymentId: z.string(),
   replayed: z.boolean(),
-  consultantEarningIds: z.array(z.string()),
+  expertEarningIds: z.array(z.string()),
   orgEarningIds: z.array(z.string()),
   cancelledPayoutIds: z.array(z.string()).optional(),
 });
@@ -27,11 +27,11 @@ const HoldOutcome = z.object({
 /** Payee money net of refunds on the earnings this hold froze or released; 0 for a replay. */
 async function heldPaiseOf(
   tx: Tx,
-  hold: { consultantEarningIds: string[]; orgEarningIds: string[] },
+  hold: { expertEarningIds: string[]; orgEarningIds: string[] },
 ): Promise<number> {
-  const consultant = hold.consultantEarningIds.length
+  const expert = hold.expertEarningIds.length
     ? await tx.expertEarnings.findMany({
-        where: { id: { in: hold.consultantEarningIds } },
+        where: { id: { in: hold.expertEarningIds } },
         select: { expertSharePaise: true, refundedSharePaise: true },
       })
     : [];
@@ -44,7 +44,7 @@ async function heldPaiseOf(
   const net = (total: number | bigint, refunded: number | bigint) =>
     Math.max(0, Number(total) - Number(refunded));
   return (
-    consultant.reduce(
+    expert.reduce(
       (sum, row) => sum + net(row.expertSharePaise, row.refundedSharePaise),
       0,
     ) +

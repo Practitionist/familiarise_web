@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,49 +12,61 @@
  * against a duplicate (the live webhook racing the reconcile).
  *
  * Imported straight from payout-service (NOT the lib/payments/payouts index,
- * which pulls in the Stream ESM graph Jest can't transform).
+ * which pulls in the Stream graph).
  */
 
-const recordTDSDeduction = jest.fn().mockResolvedValue(undefined);
-const postLedgerTxn = jest.fn().mockResolvedValue({ created: true });
-const notifyPayoutProcessed = jest.fn().mockResolvedValue(undefined);
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const recordTDSDeduction = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
+const postLedgerTxn = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ created: true }),
+);
+const notifyPayoutProcessed = vi.hoisted(() =>
+  vi.fn().mockResolvedValue(undefined),
+);
 
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
+vi.mock("../../lib/payments/tax/tds-service", async () => ({
   __esModule: true,
   recordTDSDeduction: (...a: unknown[]) => recordTDSDeduction(...a),
   // #1582 E-P0-02 — the real IST helpers, so the period follows the clock.
-  getIndianFinancialYear: jest.requireActual(
-    "../../lib/payments/tax/tds-service",
+  getIndianFinancialYear: (
+    await vi.importActual<typeof import("../../lib/payments/tax/tds-service")>(
+      "../../lib/payments/tax/tds-service",
+    )
   ).getIndianFinancialYear,
-  getIndianFYQuarter: jest.requireActual("../../lib/payments/tax/tds-service")
-    .getIndianFYQuarter,
+  getIndianFYQuarter: (
+    await vi.importActual<typeof import("../../lib/payments/tax/tds-service")>(
+      "../../lib/payments/tax/tds-service",
+    )
+  ).getIndianFYQuarter,
   getFYDateRange: () => ({
     start: new Date(2026, 3, 1),
     end: new Date(2027, 2, 31),
   }),
-  getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
+  getCurrentFYCumulativePayments: vi.fn().mockResolvedValue(0),
   TDS_THRESHOLD_PAISE: 5_000_000,
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   __esModule: true,
   postLedgerTxn: (...a: unknown[]) => postLedgerTxn(...a),
 }));
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   __esModule: true,
   notifyPayoutProcessed: (...a: unknown[]) => notifyPayoutProcessed(...a),
 }));
-jest.mock("../../lib/url", () => ({
+vi.mock("../../lib/url", () => ({
   getAppUrl: () => "http://localhost:3000",
 }));
 // payout-service imports these at module top — stub so the module loads under
 // the test env. handlePayoutWebhook's COMPLETED path uses none of them.
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn().mockResolvedValue("tok"),
+  releaseLock: vi.fn().mockResolvedValue(undefined),
 }));
 
 type Row = Record<string, unknown>;
@@ -75,43 +87,52 @@ const PAYOUT: Row = {
 
 let payoutRow: Row;
 
-// The stub is built inside the hoisted jest.mock factory (which runs before any
-// `const` below is initialised) and read back through jest.requireMock after
-// the imports, so no `var` hoisting trick is needed.
+// The stub is built inside the hoisted vi.mock factory (which runs before any `const` below is
+// initialised) and read back from the mocked module, so no `var` hoisting trick is needed.
 type PrismaStub = {
   expertPayout: {
-    findFirst: jest.Mock;
-    updateMany: jest.Mock;
-    aggregate: jest.Mock;
+    findFirst: Mock;
+    updateMany: Mock;
+    aggregate: Mock;
   };
-  expertEarnings: { updateMany: jest.Mock };
-  tDSRecord: { deleteMany: jest.Mock };
-  ledgerTransaction: { findMany: jest.Mock };
-  expertProfile: { findUnique: jest.Mock };
+  expertEarnings: { updateMany: Mock };
+  tDSRecord: { deleteMany: Mock };
+  ledgerTransaction: { findMany: Mock };
+  expertProfile: { findUnique: Mock };
   $transaction: (fn: (tx: unknown) => unknown) => unknown;
 };
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const prismaStub: PrismaStub = {
     expertPayout: {
-      findFirst: jest.fn(async () => payoutRow),
-      updateMany: jest.fn(
-        async ({ where, data }: { where: Row; data: Row }) => {
-          const notIn = (where.status as { notIn?: string[] })?.notIn;
-          if (notIn && notIn.includes(payoutRow.status as string)) {
-            return { count: 0 }; // already terminal — idempotent no-op
-          }
-          Object.assign(payoutRow, data);
-          return { count: 1 };
-        },
-      ),
-      aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
+      findFirst: vi.fn(async () => payoutRow),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const notIn = (where.status as { notIn?: string[] })?.notIn;
+        if (notIn && notIn.includes(payoutRow.status as string)) {
+          return { count: 0 }; // already terminal — idempotent no-op
+        }
+        Object.assign(payoutRow, data);
+        return { count: 1 };
+      }),
+      aggregate: vi.fn(async function () {
+        return { _sum: { amountPaise: 0 } };
+      }),
     },
-    expertEarnings: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    tDSRecord: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-    ledgerTransaction: { findMany: jest.fn(async () => []) },
+    expertEarnings: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    tDSRecord: {
+      deleteMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    ledgerTransaction: { findMany: vi.fn(async () => []) },
     expertProfile: {
-      findUnique: jest.fn(async () => ({ userId: "user_1" })),
+      findUnique: vi.fn(async function () {
+        return { userId: "user_1" };
+      }),
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(prismaStub),
   };
@@ -120,12 +141,14 @@ jest.mock("../../lib/prisma", () => {
 
 import { handlePayoutWebhook } from "../../lib/payments/payouts/payout-service";
 
-const prismaStub = (
-  jest.requireMock("../../lib/prisma") as { default: PrismaStub }
-).default;
+const prismaStub = await vi.hoisted(
+  async () =>
+    ((await import("../../lib/prisma")) as unknown as { default: PrismaStub })
+      .default,
+);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   payoutRow = {
     ...PAYOUT,
     earnings: [{ id: "ce_1", payoutId: "po_1", status: "BATCHED" }],
@@ -168,11 +191,11 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     // Batched in late March (FY 2025-26), settled on 5 April: the record must
     // file FY 2026-27 Q1, and both halves must come from the same instant.
     payoutRow.tdsFinancialYear = "2025-26";
-    jest.useFakeTimers({ now: new Date("2026-04-05T06:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-04-05T06:00:00.000Z") });
     try {
       await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
 
     expect(recordTDSDeduction).toHaveBeenCalledTimes(1);
@@ -190,11 +213,11 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
   it("files the TDS record under the first submission's year and quarter, not the completion clock", async () => {
     // Submitted on 31 March (FY 2025-26, Q4), confirmed by the bank on 1 April.
     payoutRow.tdsDeductedAt = new Date("2026-03-31T10:00:00.000Z");
-    jest.useFakeTimers({ now: new Date("2026-04-01T06:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-04-01T06:00:00.000Z") });
     try {
       await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
 
     expect(recordTDSDeduction).toHaveBeenCalledTimes(1);
@@ -228,18 +251,22 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         !where.processedAt || within(earlier.processedAt, where.processedAt)
       );
     };
-    prismaStub.expertPayout.aggregate.mockImplementationOnce(
-      async ({ where }: { where: Where }) => ({
+    prismaStub.expertPayout.aggregate.mockImplementationOnce(async function ({
+      where,
+    }: {
+      where: Where;
+    }) {
+      return {
         _sum: { amountPaise: counts(where) ? earlier.amountPaise : 0 },
-      }),
-    );
+      };
+    });
     // This payout is submitted and confirmed in April (FY 2026-27).
     payoutRow.tdsDeductedAt = new Date("2026-04-02T10:00:00.000Z");
-    jest.useFakeTimers({ now: new Date("2026-04-03T06:00:00.000Z") });
+    vi.useFakeTimers({ now: new Date("2026-04-03T06:00:00.000Z") });
     try {
       await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
 
     expect(recordTDSDeduction).toHaveBeenCalledTimes(1);
@@ -273,12 +300,12 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
       string,
       unknown
     >;
-    completionEarnings.findMany = jest
+    completionEarnings.findMany = vi
       .fn()
       .mockResolvedValue([
         { expertSharePaise: 100000, refundedSharePaise: 25000 },
       ]);
-    const systemEventCreate = jest.fn().mockResolvedValue({ id: "se_1898" });
+    const systemEventCreate = vi.fn().mockResolvedValue({ id: "se_1898" });
     (prismaStub as Record<string, unknown>).systemEvent = {
       create: systemEventCreate,
     };

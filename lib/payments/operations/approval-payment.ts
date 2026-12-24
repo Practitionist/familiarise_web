@@ -6,7 +6,7 @@
  *
  * Workflow:
  * 1. User submits a consultation or trial request (no payment)
- * 2. Consultant approves the request
+ * 2. Expert approves the request
  * 3. System generates payment link using this module
  * 4. User pays via the link
  * 5. Webhook confirms payment and finalizes appointment
@@ -72,7 +72,7 @@ export interface CreateApprovalPaymentParams {
   /**
    * Link the intent to the appointment that ALREADY exists. Every approval
    * arm creates it before minting — trials hold their slot when the
-   * consultant accepts, consultations create it at request
+   * expert accepts, consultations create it at request
    * time (#1181) — so the webhook confirms THAT appointment instead of
    * building a twin (Consultation.appointment is one-to-one; a capture-time
    * creation either collides on the unique or strands the request-time row),
@@ -111,7 +111,7 @@ export interface ApprovalPaymentResult {
 
 /**
  * Generate payment link for an approved consultation or trial
- * Used in request-for-approval flow after consultant approval
+ * Used in request-for-approval flow after expert approval
  *
  * @param params - Payment parameters including user, appointment type, and plan details
  * @returns Payment intent ID and checkout URL for user to complete payment
@@ -130,12 +130,12 @@ const APPROVAL_PAYMENT_WINDOW_MS = APPROVAL_PAYMENT_EXPIRATION_MS;
  * #1319 review — the request behind a dead intent is already gone, so there is
  * nothing to re-mint against. Raised instead of silently issuing a pay-link
  * for a consultation the sweep has since REJECTED (or a trial it CANCELLED);
- * the approval routes map it to a 409 telling the consultee to re-request.
+ * the approval routes map it to a 409 telling the learner to re-request.
  */
 export class ApprovalWindowLapsedError extends Error {
   constructor() {
     super(
-      "The payment window for this approval has lapsed. Ask the consultee to submit the request again.",
+      "The payment window for this approval has lapsed. Ask the learner to submit the request again.",
     );
     this.name = "ApprovalWindowLapsedError";
   }
@@ -339,7 +339,7 @@ export async function createApprovalPaymentIntent(
         throw new ApprovalAlreadyPaidError();
       throw new ApprovalWindowLapsedError();
     }
-    // BUG-D: Validate user has consultee profile (required for webhook to succeed)
+    // BUG-D: Validate user has learner profile (required for webhook to succeed)
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
       include: { learnerProfile: true },
@@ -351,7 +351,7 @@ export async function createApprovalPaymentIntent(
 
     if (!user.learnerProfile) {
       throw new Error(
-        "User does not have a consultee profile. Please complete profile setup first.",
+        "User does not have a learner profile. Please complete profile setup first.",
       );
     }
 
@@ -813,7 +813,7 @@ async function expirePreMintRow(
 interface ApprovalAmount {
   /** Charged to the buyer: list price plus tax. */
   amountPaise: number;
-  /** The list price, before tax — the consultant's earnings base. */
+  /** The list price, before tax — the expert's earnings base. */
   originalAmount: number;
   taxAmount: number;
   gstRegime: GstRegime;
@@ -852,7 +852,7 @@ async function priceWithTax(
   const derived = await deriveCheckoutAmount({
     basePaise,
     gstRegime: currentGstRegime(),
-    // A trial is a taster of a subscription plan, so it is taxed as one.
+    // A trial is a taster of a mentorship plan, so it is taxed as one.
     serviceType: appointmentTypeToServiceType(
       appointmentType === "TRIAL" ? "MENTORSHIP" : appointmentType,
     ),

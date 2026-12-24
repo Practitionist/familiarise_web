@@ -8,25 +8,32 @@
  * after its payment's dispute opened stays PENDING past its hold and out of
  * the batch until the dispute is decided.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
+vi.mock("../../../lib/redis", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/redis")>(
+    "../../../lib/redis",
+  )),
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
+  isMockRedis: vi.fn(() => false),
+  checkRedisHealth: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
   ENABLE_LIVE_PAYOUTS: true,
 }));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../../lib/payments/payouts/balance-preflight", () => ({
   __esModule: true,
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
 
 import { stampRefundOwed } from "../../../lib/payments/operations/refund-owed";
@@ -46,7 +53,7 @@ openPayoutControlsForSuite();
 /** An expert with a verified default account and one READY earning on each of two card payments. */
 async function seedTwoReadyEarnings() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
@@ -215,7 +222,7 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
 it("an earning written after its payment's dispute opened is neither released nor batched until the dispute is decided", async () => {
   const { host, owed, clean } = await seedTwoReadyEarnings();
   const cp = host.expertProfileId;
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const past = new Date(Date.now() - 10 * 24 * HOUR_MS);
   const booking = await seedOneToOne(
     "consultation",

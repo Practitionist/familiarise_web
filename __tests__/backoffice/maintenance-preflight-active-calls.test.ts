@@ -1,41 +1,44 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Preflight decides "is a call live" from Stream and the open rooms, never the schedule. */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { GET } from "../../app/api/admin/maintenance/preflight/route";
 
 const NOW = new Date("2026-11-18T10:00:00.000Z");
 
-const mockPrisma = {
-  meeting: { findMany: jest.fn() },
-  payment: { count: jest.fn() },
-  appointmentOccurrence: { count: jest.fn() },
-  expertPayout: { count: jest.fn() },
-  dispute: { count: jest.fn() },
-};
-const mockQueryCalls = jest.fn();
-const mockReportSentryError = jest.fn();
+const mockPrisma = vi.hoisted(() => ({
+  meeting: { findMany: vi.fn() },
+  payment: { count: vi.fn() },
+  appointmentOccurrence: { count: vi.fn() },
+  expertPayout: { count: vi.fn() },
+  dispute: { count: vi.fn() },
+}));
+const mockQueryCalls = vi.hoisted(() => vi.fn());
+const mockReportSentryError = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
   },
 }));
 // The real breaker runs; only the vendor client is fake.
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../../lib/stream-client"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream-client")>(
+    "../../lib/stream-client",
+  )),
   isStreamConfigured: () => true,
   getStreamVideoClient: () => ({ video: { queryCalls: mockQueryCalls } }),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
 
@@ -53,20 +56,20 @@ async function preflight(rooms: string[], live: string[]) {
 
 describe("maintenance preflight active calls", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     for (const [name, model] of Object.entries(mockPrisma))
       if (name !== "meeting")
-        (model as { count: jest.Mock }).count.mockResolvedValue(0);
+        (model as { count: Mock }).count.mockResolvedValue(0);
     mockPrisma.meeting.findMany.mockResolvedValue([]);
     mockQueryCalls.mockResolvedValue(ongoing());
   });
 
   it("reads every open room, not a schedule window", async () => {
-    jest.useFakeTimers().setSystemTime(NOW);
+    vi.useFakeTimers().setSystemTime(NOW);
     try {
       await GET();
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
     expect(mockPrisma.meeting.findMany).toHaveBeenCalledWith({
       where: { endedAt: null },
@@ -138,16 +141,16 @@ describe("maintenance preflight active calls", () => {
   });
 
   it("counts uncertain rooms as active when the Stream lookup times out", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       mockPrisma.meeting.findMany.mockResolvedValue([room("occurrence-a")]);
       mockQueryCalls.mockReturnValue(new Promise(() => undefined));
       const pending = GET();
-      await jest.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(5_000);
       const body = await (await pending).json();
       expect(body.activeCalls).toBe(1);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

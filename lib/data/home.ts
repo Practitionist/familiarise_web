@@ -13,7 +13,7 @@ import {
 } from "@/lib/reviews-plan";
 import { toPlain } from "@/lib/data/serialize";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
-import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { expertPublicScalars } from "@/lib/data/expert-public";
 import { deriveDirectoryRating } from "@/lib/data/public-stats";
 import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
 
@@ -37,7 +37,7 @@ import { fetchImagesFromSupabaseStorage } from "@/lib/supabase";
 // The "v5" key part must change whenever the cached card shape changes: the Data Cache outlives deploys.
 export const getHomeExperts = unstable_cache(
   async () => {
-    const consultants = await prisma.expertProfile.findMany({
+    const experts = await prisma.expertProfile.findMany({
       relationLoadStrategy: "join",
       // #781 §B — soft-deleted profiles leave public surfaces
       where: { verificationStatus: "VERIFIED", deletedAt: null },
@@ -45,7 +45,7 @@ export const getHomeExperts = unstable_cache(
       orderBy: [...PERSON_SCORE_ORDER],
       take: 10,
       select: {
-        ...consultantPublicScalars,
+        ...expertPublicScalars,
         user: {
           select: {
             id: true,
@@ -75,7 +75,7 @@ export const getHomeExperts = unstable_cache(
             emailSupport: true,
             totalSessions: true,
             // Same shape as lib/data/explore-experts.ts — both feed
-            // IConsultantCardData, so both must carry the trial fields.
+            // IExpertCardData, so both must carry the trial fields.
             trialEnabled: true,
             trialPricePaise: true,
           },
@@ -90,7 +90,7 @@ export const getHomeExperts = unstable_cache(
     // the RSC boundary.
     // `rating` is the published score; NULL stays NULL, never 0.0.
     return toPlain(
-      consultants.map((c) => ({
+      experts.map((c) => ({
         ...c,
         rating: c.publishedRating,
         reviewCount: c.ratedReviewerCount,
@@ -183,7 +183,7 @@ export const getFeaturedReviews = unstable_cache(
  */
 export const getHomeStats = unstable_cache(
   async () => {
-    const [totalConsultants, ratedProfiles, completedSessions, byDomain] =
+    const [totalExperts, ratedProfiles, completedSessions, byDomain] =
       await runBounded([
         // #781 §B — soft-deleted profiles leave public surfaces.
         () =>
@@ -201,7 +201,7 @@ export const getHomeStats = unstable_cache(
             select: { publishedRating: true, ratedReviewerCount: true },
           }),
         // Meetings actually held. The unit is the SLOT: an Appointment carries
-        // no status of its own and a subscription spans many meetings.
+        // no status of its own and a mentorship spans many meetings.
         () =>
           prisma.appointmentOccurrence.count({
             where: SOLD_SESSIONS_HELD_WHERE,
@@ -223,7 +223,7 @@ export const getHomeStats = unstable_cache(
       ] as const);
 
     return {
-      totalConsultants,
+      totalExperts,
       ...deriveDirectoryRating(
         ratedProfiles.map((p) => ({
           publishedRating: p.publishedRating,
@@ -233,7 +233,7 @@ export const getHomeStats = unstable_cache(
       completedSessions,
       // Keyed lowercase so the hardcoded category labels can look themselves up
       // without depending on how a domain happens to be capitalised.
-      consultantsByDomain: Object.fromEntries(
+      expertsByDomain: Object.fromEntries(
         byDomain.map((d) => [d.name.toLowerCase(), d._count.expertProfiles]),
       ) as Record<string, number>,
     };

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * in the first persona's tree (expert first), never the tree the role names.
  */
 
-const mockRequireOnboarded = jest.fn();
+import { describe, expect, it, vi } from "vitest";
+const mockRequireOnboarded = vi.hoisted(() => vi.fn());
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   redirect: (href: string) => {
     throw new Error(`REDIRECT ${href}`);
   },
@@ -17,10 +18,10 @@ jest.mock("next/navigation", () => ({
     throw new Error("NOT_FOUND");
   },
 }));
-jest.mock("@/lib/auth-guard", () => ({
+vi.mock("@/lib/auth-guard", () => ({
   requireOnboarded: () => mockRequireOnboarded(),
 }));
-jest.mock("@/lib/support/case-service", () => ({
+vi.mock("@/lib/support/case-service", () => ({
   readSupportCaseForViewer: async () => ({
     organizationId: null,
     ownershipScope: "PERSONAL",
@@ -39,9 +40,9 @@ function signedIn(user: Record<string, unknown>) {
 
 describe("support case link", () => {
   it.each([
-    ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1"],
-    ["CONSULTANT", null, "ce-1", "/dashboard/consultee/ce-1"],
-    ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1"],
+    ["LEARNER", "cp-1", "ce-1", "/dashboard/expert/cp-1"],
+    ["EXPERT", null, "ce-1", "/dashboard/learner/ce-1"],
+    ["LEARNER", null, "ce-1", "/dashboard/learner/ce-1"],
   ])(
     "role %s with expert %s and learner %s opens in %s",
     async (role, expertProfileId, learnerProfileId, tree) => {

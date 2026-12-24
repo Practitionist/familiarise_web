@@ -77,7 +77,7 @@ function toCapacity(max: number, registered: number): EventCapacity {
  * Webinar capacity. One shared appointment; every registrant holds a seat on
  * its roster.
  *
- * `excludeUserIds` should carry the consultant's own user id — hosts do not
+ * `excludeUserIds` should carry the expert's own user id — hosts do not
  * consume a seat.
  *
  * Callers MUST have included `appointment.participants` in their query.

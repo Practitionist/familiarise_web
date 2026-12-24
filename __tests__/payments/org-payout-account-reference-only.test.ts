@@ -1,36 +1,51 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-// #1771 row 7 — the org PUT forwards the account number to RazorpayX and
+// The org PUT forwards the account number to RazorpayX and
 // never stores it; only the last four digits reach the row.
-const upsert = jest.fn(async () => ({
-  id: "opa1",
-  version: 1,
-  status: "PENDING_VERIFICATION",
+import { expect, it, vi } from "vitest";
+const upsert = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      id: "opa1",
+      version: 1,
+      status: "PENDING_VERIFICATION",
+    };
+  }),
+);
+const tx = vi.hoisted(() => ({
+  organizationPayoutAccount: { findUnique: vi.fn(async () => null), upsert },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+  organizationEarnings: { count: vi.fn(async () => 0) },
 }));
-const tx = {
-  organizationPayoutAccount: { findUnique: jest.fn(async () => null), upsert },
-  orgAuditLog: { create: jest.fn(async () => ({})) },
-  organizationEarnings: { count: jest.fn(async () => 0) },
-};
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
-    organizationPayoutAccount: { findUniqueOrThrow: jest.fn(async () => ({})) },
-    orgMembership: { findMany: jest.fn(async () => []) },
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+    organizationPayoutAccount: {
+      findUniqueOrThrow: vi.fn(async function () {
+        return {};
+      }),
+    },
+    orgMembership: { findMany: vi.fn(async () => []) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    org: { canHost: true, billingEmail: null },
-    member: { id: "m1" },
-    session: { session: { createdAt: new Date() } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      org: { canHost: true, billingEmail: null },
+      member: { id: "m1" },
+      session: { session: { createdAt: new Date() } },
+    };
+  }),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  getRazorpayPayoutsService: jest.fn(),
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+  getRazorpayPayoutsService: vi.fn(),
   isRazorpayPayoutsConfigured: () => false,
 }));
 

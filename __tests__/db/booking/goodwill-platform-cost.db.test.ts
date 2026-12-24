@@ -4,6 +4,7 @@
  * the real refund writer. A ₹6,000 plan of four ₹1,500 sessions; the expert's part is ₹1,200 a session, a host
  * organisation's ₹100, the platform's ₹200.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -37,10 +38,11 @@ const DAY_MS = 24 * HOUR_MS;
 const PRICE = 600_000;
 const SPLIT = { expert: 120_000, org: 10_000, fee: 20_000 };
 
-const writer = () =>
-  jest.requireActual<
+const { refundBookingPayment: realRefundBookingPayment } =
+  await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
-  >("../../../lib/payments/operations/booking-refund").refundBookingPayment;
+  >("../../../lib/payments/operations/booking-refund");
+const writer = () => realRefundBookingPayment;
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();
   refundDoor.refundBookingPayment.mockImplementation(writer());
@@ -198,7 +200,7 @@ const CLOSES: Record<string, (p: SeededPlan) => Promise<unknown>> = {
   "the expert's cancel": async (p) => {
     sessionUser.current = {
       id: p.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: p.host.expertProfileId,
       learnerProfileId: null,
       name: "Host",

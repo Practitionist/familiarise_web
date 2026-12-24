@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * POST /api/admin/payouts/process disburses every APPROVED payout, whoever
@@ -6,23 +6,28 @@
  * A run always carries the typed PAY.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(),
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/auth/step-up", () => ({
-  requireFreshSession: jest.fn(() => null),
+vi.mock("../../lib/auth/step-up", () => ({
+  requireFreshSession: vi.fn(() => null),
 }));
-jest.mock("../../lib/backoffice/money-limit", () => ({
-  assertMoneyOpsBudget: jest.fn(async () => undefined),
+vi.mock("../../lib/backoffice/money-limit", () => ({
+  assertMoneyOpsBudget: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   REQUEST_PAYOUT_RUN_BOUNDS: { budgetMs: 8000, lockTtlMs: 120000 },
-  processApprovedPayouts: jest.fn(async () => []),
+  processApprovedPayouts: vi.fn(async () => []),
 }));
 
-const create = jest.fn(async (_args: unknown) => ({ id: "row" }));
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { id: "row" };
+  }),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (t: unknown) => unknown) =>
@@ -45,10 +50,10 @@ const post = (body: unknown) =>
     { params: Promise.resolve({} as never) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("runs the disbursement with no actor, so a payout the caller approved is sent too", async () => {
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     session: { user: { id: "checker-admin", role: "ADMIN" } },
   });
   const response = await post({
@@ -63,7 +68,7 @@ it("runs the disbursement with no actor, so a payout the caller approved is sent
 });
 
 it("refuses a run without the typed PAY before any money moves or audit row", async () => {
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     session: { user: { id: "admin-1", role: "ADMIN" } },
   });
   const response = await post({ reason: "monthly disbursement run" });
@@ -73,7 +78,7 @@ it("refuses a run without the typed PAY before any money moves or audit row", as
 });
 
 it("does not process when admin authorization fails", async () => {
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
   });
   expect((await post({ reason: "monthly disbursement run" })).status).toBe(403);
@@ -81,7 +86,7 @@ it("does not process when admin authorization fails", async () => {
 });
 
 it("refuses a run with no reason and moves no money", async () => {
-  (requireBackofficeSurface as jest.Mock).mockResolvedValue({
+  (requireBackofficeSurface as Mock).mockResolvedValue({
     session: { user: { id: "checker-admin", role: "ADMIN" } },
   });
   expect((await post({})).status).toBe(400);

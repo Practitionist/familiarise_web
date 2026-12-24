@@ -4,6 +4,7 @@
  * gateway faked. The next "Pay" makes a new order once every rupee of the old one is recorded as returned, and
  * not before; a capture that still arrives on the old order settles the invoice once or is parked.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -27,27 +28,49 @@ interface GatewayOrder {
   payments: CapturedPayment[];
 }
 /** The gateway's orders; an order that ever captured reads `paid`, also after its payment is refunded. */
-const mockOrders = new Map<string, GatewayOrder>();
+const mockOrders = vi.hoisted(() => new Map<string, GatewayOrder>());
 /** Runs once while the next order is being created. */
-const mockDuringMint: { current: null | (() => Promise<void>) } = {
-  current: null,
-};
-const mockActor = { userId: "", membershipId: "" };
+const mockDuringMint: { current: null | (() => Promise<void>) } = vi.hoisted(
+  () => ({
+    current: null,
+  }),
+);
+const mockActor = vi.hoisted(() => ({ userId: "", membershipId: "" }));
 
-jest.mock("next/server", () =>
-  jest.requireActual("../booking/harness-webhook").afterCollectorMock(),
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-webhook")>(
+      "../booking/harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("../booking/harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../booking/harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-edges")>(
+      "../booking/harness-edges",
+    )
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("../booking/harness-webhook").razorpayClientMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("../booking/harness-webhook")>(
+      "../booking/harness-webhook",
+    )
+  ).razorpayClientMock()),
   createRazorpayOrder: async (p: {
     amount: number;
     metadata: Record<string, string>;
@@ -55,7 +78,7 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
     const during = mockDuringMint.current;
     mockDuringMint.current = null;
     if (during) await during();
-    const id = `order_${jest.requireActual("node:crypto").randomUUID().replaceAll("-", "").slice(0, 14)}`;
+    const id = `order_${(await vi.importActual<typeof import("node:crypto")>("node:crypto")).randomUUID().replaceAll("-", "").slice(0, 14)}`;
     mockOrders.set(id, {
       id,
       amount: p.amount,
@@ -85,8 +108,10 @@ jest.mock("../../../lib/payments/core/razorpay", () => ({
       : { kind: "empty", onlyFailed: false };
   },
 }));
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+    "../../../lib/auth-helpers",
+  )),
   requireOrgAccess: async () => ({
     member: { id: mockActor.membershipId },
     org: { status: "ACTIVE" },

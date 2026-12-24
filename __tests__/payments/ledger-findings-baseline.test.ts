@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,6 +12,7 @@
  * entry is ignored AND fails the run, so a broken baseline can never green it.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   evaluateLedgerBaseline,
   LEDGER_FINDINGS_BASELINE,

@@ -3,16 +3,17 @@
  * or downloads a file, on the product page's owned panel and in the Library:
  * the surface re-reads its eligibility, and a failed play re-reads nothing.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "buyer_1" } } }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { ProductPurchasePanel } from "@/app/explore/products/[slug]/ProductPurchasePanel";
@@ -46,7 +47,7 @@ const pdf = {
 let playOk = true;
 /** Eligibility answers that fail before the ready one: a status code, or a rejected fetch. */
 let reviewFailures: (number | "reject")[] = [];
-const mockFetch = jest.fn(async (input: RequestInfo | URL) => {
+const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input);
   if (url === PLAY_URL) {
     return playOk
@@ -84,12 +85,14 @@ beforeEach(() => {
   playOk = true;
   reviewFailures = [];
   // The report and delete dialogs are responsive modals; jsdom has no media queries.
-  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  }));
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
   mockFetch.mockClear();
   global.fetch = mockFetch as unknown as typeof fetch;
   document.addEventListener("click", stopNavigation);

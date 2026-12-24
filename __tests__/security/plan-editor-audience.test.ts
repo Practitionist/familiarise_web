@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,30 +8,31 @@
  * own `select`, so a column the loader does not ask for cannot be in the body.
  */
 
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
 
-const mockEditorDb = {
-  webinarPlan: { findUnique: jest.fn() },
-  expertProfile: { findFirst: jest.fn() },
-  collaborator: { findFirst: jest.fn() },
-  orgMembership: { findUnique: jest.fn(), count: jest.fn() },
-};
-const mockEditorAuth = jest.fn();
+const mockEditorDb = vi.hoisted(() => ({
+  webinarPlan: { findUnique: vi.fn() },
+  expertProfile: { findFirst: vi.fn() },
+  collaborator: { findFirst: vi.fn() },
+  orgMembership: { findUnique: vi.fn(), count: vi.fn() },
+}));
+const mockEditorAuth = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockEditorDb,
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (...a: unknown[]) => mockEditorAuth(...a),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
 
 import { rolesWithOrgPermission } from "../../lib/auth/org-permissions";
@@ -123,7 +124,7 @@ async function readAs(id: string) {
   return { res, data: body.data };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("plan editor read", () => {
   it.each(["host-user", "cohost-user", "crew-user"])(

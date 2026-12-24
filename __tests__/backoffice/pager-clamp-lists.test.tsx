@@ -5,6 +5,7 @@
  * it loads.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   QueryClient,
   QueryClientProvider,
@@ -24,14 +25,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { useState, type ReactNode } from "react";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 // A URL store that re-renders on writes, standing in for the App Router's
 // sync of `history.replaceState` into `useSearchParams`.
-const mockUrlListeners = new Set<() => void>();
-jest.mock("next/navigation", () => {
-  const React = jest.requireActual<typeof import("react")>("react");
+const mockUrlListeners = vi.hoisted(() => new Set<() => void>());
+vi.mock("next/navigation", async () => {
+  const React = await vi.importActual<typeof import("react")>("react");
   return {
     usePathname: () => "/dashboard/admin/announcements",
     useSearchParams: () => {
@@ -46,7 +47,7 @@ jest.mock("next/navigation", () => {
     },
   };
 });
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     mockUrlListeners.forEach((listener) => listener());
@@ -105,7 +106,7 @@ describe("AnnouncementsPage after the last row of a page is deleted", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/dashboard/admin/announcements");
     live = Array.from({ length: 21 }, (_, i) => i + 1);
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), "http://test");
         if (init?.method === "DELETE") {

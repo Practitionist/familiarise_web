@@ -4,6 +4,7 @@
  * difference, Host › Collaborations (operators' view of the merged route), is
  * asserted on its own.
  */
+import { expect, it } from "vitest";
 import type { OrgRole, Persona } from "@prisma/client";
 
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
@@ -74,7 +75,7 @@ it("every role × capability × suspension × profile keeps its item set", () =>
   }
   expect(Object.keys(visible)).toHaveLength(112);
   // Active OWNER, MAINTAINER and MANAGER on a hosting org, with or without
-  // sponsoring or a consultant profile.
+  // sponsoring or an expert profile.
   expect(added).toBe(12);
   expect(visible).toMatchSnapshot();
 });

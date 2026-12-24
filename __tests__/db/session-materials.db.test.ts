@@ -3,6 +3,7 @@
  * offering, one session or one batch, through the readers and the download
  * route; the booking view per batch; and the per-scope cap under the plan lock.
  */
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { ParticipantStatus } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -23,29 +24,39 @@ import {
 import { sessionUser } from "./booking/harness-session";
 import { seedUser } from "./seed";
 
-jest.mock("../../lib/auth-server", () => {
-  const { sessionUser: viewer } = jest.requireActual(
-    "./booking/harness-session",
-  );
+vi.mock("../../lib/auth-server", async () => {
+  const { sessionUser: viewer } = await vi.importActual<
+    typeof import("./booking/harness-session")
+  >("./booking/harness-session");
   return {
     getSession: async () => (viewer.current ? { user: viewer.current } : null),
   };
 });
-jest.mock("../../lib/rate-limit", () =>
-  jest.requireActual("./booking/harness-session").rateLimitOff(),
+vi.mock("../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./booking/harness-session")>(
+      "./booking/harness-session",
+    )
+  ).rateLimitOff(),
 );
-jest.mock("../../lib/documents/storage-verify", () => ({
-  ...jest.requireActual("../../lib/documents/storage-verify"),
-  verifyDirectUploadedObject: jest.fn(async () => ({
-    ok: true,
-    fileName: "upload.pdf",
-    fileSize: 1024,
-    mimeType: "application/pdf",
-  })),
+vi.mock("../../lib/documents/storage-verify", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/documents/storage-verify")
+  >("../../lib/documents/storage-verify")),
+  verifyDirectUploadedObject: vi.fn(async function () {
+    return {
+      ok: true,
+      fileName: "upload.pdf",
+      fileSize: 1024,
+      mimeType: "application/pdf",
+    };
+  }),
 }));
 // Each commit claims and publishes its own fresh copy, and a read answers as storage being down; storage itself is never reached.
-jest.mock("../../lib/supabase-storage-core", () => ({
-  ...jest.requireActual("../../lib/supabase-storage-core"),
+vi.mock("../../lib/supabase-storage-core", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/supabase-storage-core")>(
+    "../../lib/supabase-storage-core",
+  )),
   supabaseAdmin: {
     storage: {
       from: () => ({

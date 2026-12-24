@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,14 +11,15 @@
  *      rejected while a dispute is live, and allowed once it's terminal.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   TERMINAL_DISPUTE_STATUSES,
   DISPUTE_INACTIVE_FOR_GATING,
 } from "@/lib/payments/dispute-status";
 
-const mockDisputeFindFirst = jest.fn();
+const mockDisputeFindFirst = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     dispute: { findFirst: (...a: unknown[]) => mockDisputeFindFirst(...a) },

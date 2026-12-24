@@ -200,7 +200,7 @@ export function RefundsNeedsAction({
   onRefund,
 }: Readonly<{ onRefund: (request: RefundDialogRequest) => void }>) {
   const { basePath } = useBackofficeCapability();
-  // The credit plan an operator is answering "no credit owed" for.
+  // The credit payment an operator is answering "no credit owed" for.
   const [closing, setClosing] = useState<string | null>(null);
   // The paid top-up whose hold an operator is releasing.
   const [releasing, setReleasing] = useState<string | null>(null);
@@ -392,7 +392,7 @@ export function RefundsNeedsAction({
           open
           onOpenChange={(o) => !o && setClosing(null)}
           title="No credit owed"
-          description="Nothing goes back to the payer. The expert's earnings for this plan are released on the usual hold."
+          description="This closes every open credit return on the payment, not only this row. Nothing goes back to the payer. The expert's earnings held for this return are released on the usual hold."
           confirmLabel="Close without credit"
           requireReason={{}}
           onConfirm={async ({ reason }) => {

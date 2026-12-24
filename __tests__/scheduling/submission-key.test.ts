@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it } from "vitest";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
 
 describe("createSubmissionKeys", () => {

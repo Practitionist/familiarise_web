@@ -101,7 +101,7 @@ jobs:
               ! grep -zqxF docs/enterprise/50-operations/07-required-secrets.md /tmp/all.z; then
               code=false
               db=false
-            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
+            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|vitest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
               db=false
             fi
           fi
@@ -135,8 +135,7 @@ jobs:
           shellcheck .claude/hooks/*.sh
           grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
             grep -v '\.db\.test\.ts$' > /tmp/docs-suites.txt
-          grep -v '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/jest --coverage=false --runTestsByPath
-          grep '\.vt\.test\.' /tmp/docs-suites.txt | xargs -r node_modules/.bin/vitest run --passWithNoTests
+          xargs -r node_modules/.bin/vitest run --passWithNoTests < /tmp/docs-suites.txt
 
   guards:
     name: Lint, format & guards
@@ -254,11 +253,6 @@ jobs:
         # schema lacks a table or column it writes. Catch that here instead.
         run: npx --yes tsx@4.23.1 scripts/ci/check-auth-schema.ts
 
-      - name: Jest ratchet
-        # A release run carries the Jest files that prod does not have yet, so it is left out.
-        if: github.event_name == 'pull_request' && env.RELEASE != 'true'
-        run: node_modules/.bin/tsx scripts/ci/check-jest-ratchet.ts
-
       - name: Workflow hygiene guard
         # A `${{ secrets.X }}` that doesn't exist interpolates an empty string
         # and the job still reports success. Static only: no network, no
@@ -333,11 +327,6 @@ jobs:
       - uses: ./.github/actions/setup-app
 
       - name: Unit Tests
-        run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false
-
-      # Both runners until the last Jest file has moved (docs/testing/jest-to-vitest.md).
-      - name: Unit Tests (Vitest)
-        if: ${{ !cancelled() }}
         run: node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Each shard has its own disposable Postgres and runs its suites one at a time.
@@ -418,7 +407,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-        run: node_modules/.bin/jest -c jest.db.config.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node_modules/.bin/vitest run -c vitest.db.config.mts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Release runs only; non-release PRs are built by the Netlify deploy preview.
   # The build prerenders pages that query the database, so it gets a throwaway Postgres
@@ -486,9 +475,10 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
 
-  # Browser journeys on a production build, a throwaway Postgres and Redis, with every vendor
-  # off and no secret. Not a required check: `test-and-build` does not wait for it, and
-  # `continue-on-error` keeps a red journey from failing the run. docs/testing/playwright.md.
+  # Browser journeys on a production build, a throwaway Postgres and Redis, with a
+  # stand-in for Razorpay, every other vendor off and no secret. Not a required check:
+  # `test-and-build` does not wait for it, and `continue-on-error` keeps a red journey from
+  # failing the run. docs/testing/playwright.md.
   e2e:
     name: Browser journeys
     needs: changes

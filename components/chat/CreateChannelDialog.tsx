@@ -33,7 +33,7 @@ interface CreateChannelDialogProps {
    *
    * `app/api/stream/channels/create/route.ts` restricts these to ADMIN/STAFF
    * so an unprivileged caller cannot assemble an arbitrary member list. The
-   * option is hidden rather than left to fail, because a consultant selecting
+   * option is hidden rather than left to fail, because an expert selecting
    * it previously succeeded — the dialog created the channel client-side and
    * never consulted the route at all.
    */

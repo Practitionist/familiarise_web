@@ -3,6 +3,7 @@
  * every time through approval and says so; INSTANT pays now, and a held time
  * is taken, never a request. The badge is the same reading in two words.
  */
+import { describe, expect, it } from "vitest";
 import {
   bookingModeBadge,
   consultationCtaFor,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * surface stays driven by real state, not hardcoded copy.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   deriveActivationChecklist,
   deriveActionCenter,

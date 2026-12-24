@@ -4,6 +4,7 @@
  * "Being moved" does not paint as a foreign "Booked".
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import {

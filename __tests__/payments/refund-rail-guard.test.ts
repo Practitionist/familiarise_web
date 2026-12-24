@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * is refused before any Refund row is reserved.
  */
 
-const paymentFindUnique = jest.fn();
-const transaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const paymentFindUnique = vi.hoisted(() => vi.fn());
+const transaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (...a: unknown[]) => paymentFindUnique(...a) },

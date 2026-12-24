@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,21 +8,22 @@
  * but holds no finance right.
  */
 
-jest.mock("../../lib/prisma", () => {
-  const orgMembership = { findFirst: jest.fn(), updateMany: jest.fn() };
-  const orgAuditLog = { create: jest.fn().mockResolvedValue({}) };
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => {
+  const orgMembership = { findFirst: vi.fn(), updateMany: vi.fn() };
+  const orgAuditLog = { create: vi.fn().mockResolvedValue({}) };
   return {
     __esModule: true,
     default: {
       orgMembership,
       orgAuditLog,
-      $transaction: jest.fn((fn: (tx: unknown) => unknown) =>
+      $transaction: vi.fn((fn: (tx: unknown) => unknown) =>
         fn({ orgMembership, orgAuditLog }),
       ),
     },
   };
 });
-jest.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: jest.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({ requireOrgAccess: vi.fn() }));
 
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
@@ -30,12 +31,12 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { PATCH } from "@/app/api/organizations/[orgId]/expert-payout-routing/route";
 
 const db = prisma as unknown as {
-  orgMembership: { findFirst: jest.Mock; updateMany: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
+  orgMembership: { findFirst: Mock; updateMany: Mock };
+  orgAuditLog: { create: Mock };
 };
 
 function patchAs(role: string) {
-  (requireOrgAccess as jest.Mock).mockResolvedValue({
+  (requireOrgAccess as Mock).mockResolvedValue({
     member: { id: "m-actor", role },
     session: { session: { createdAt: new Date() } },
   });
@@ -56,7 +57,7 @@ function patchAs(role: string) {
 
 describe("PATCH expert-payout-routing — finance gate", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     db.orgMembership.findFirst.mockResolvedValue({
       id: "m-expert",
       payoutRecipient: "SELF",

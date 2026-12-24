@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * so the advance-program-cycles cron's branching stays honest without a DB.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   decideCycleTransition,
   nextPeriodEnd,

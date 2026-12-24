@@ -1,25 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockStageReady = jest.fn();
-jest.mock("../../lib/stream/recording-handlers", () => ({
-  createReadyRecordingOrAdoptRace: jest.fn(),
+import { describe, expect, it, vi, type Mock } from "vitest";
+const mockStageReady = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/recording-handlers", () => ({
+  createReadyRecordingOrAdoptRace: vi.fn(),
   stageAndSendRecordingReadyNotifications: (...args: unknown[]) =>
     mockStageReady(...args),
 }));
-jest.mock("../../lib/stream/recording-decline", () => ({
-  recordingDiscardReason: jest.fn(async () => null),
-  discardRecording: jest.fn(),
+vi.mock("../../lib/stream/recording-decline", () => ({
+  recordingDiscardReason: vi.fn(async () => null),
+  discardRecording: vi.fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    meeting: { findMany: jest.fn() },
-    recording: { findFirst: jest.fn(async () => ({ id: "rec-existing" })) },
+    meeting: { findMany: vi.fn() },
+    recording: {
+      findFirst: vi.fn(async function () {
+        return { id: "rec-existing" };
+      }),
+    },
   },
 }));
 
@@ -37,12 +42,12 @@ const meeting = (i: number) => ({
 
 describe("user recording sync bounds", () => {
   it("syncs one 30-day page of 25 meetings, ten Stream calls wide, and sends nothing", async () => {
-    (prisma.meeting.findMany as jest.Mock).mockResolvedValue(
+    (prisma.meeting.findMany as Mock).mockResolvedValue(
       Array.from({ length: SYNC_PAGE_SIZE + 1 }, (_, i) => meeting(i)),
     );
     let inFlight = 0;
     let peak = 0;
-    const list = jest
+    const list = vi
       .spyOn(RecordingService, "getCallRecordingsFromStream")
       .mockImplementation(async () => {
         inFlight += 1;
@@ -63,11 +68,11 @@ describe("user recording sync bounds", () => {
         };
       });
 
-    const result = await RecordingService.syncRecordingsForConsultant("cp-1", {
+    const result = await RecordingService.syncRecordingsForExpert("cp-1", {
       cursor: "m-prev",
     });
 
-    const query = (prisma.meeting.findMany as jest.Mock).mock.calls[0][0];
+    const query = (prisma.meeting.findMany as Mock).mock.calls[0][0];
     const windowDays =
       (Date.now() - query.where.createdAt.gte.getTime()) / 86_400_000;
     expect(Math.round(windowDays)).toBe(30);
@@ -84,20 +89,21 @@ describe("user recording sync bounds", () => {
   });
 
   it("counts sessions Stream did not answer for instead of reporting them as empty", async () => {
-    (prisma.meeting.findMany as jest.Mock).mockResolvedValue([
+    (prisma.meeting.findMany as Mock).mockResolvedValue([
       meeting(0),
       meeting(1),
       meeting(2),
     ]);
-    jest
-      .spyOn(RecordingService, "getCallRecordingsFromStream")
-      .mockImplementation(async (callId: string) =>
-        callId === "call-1"
-          ? { status: "unavailable", error: "503" }
-          : { status: "listed", recordings: [] },
-      );
+    vi.spyOn(
+      RecordingService,
+      "getCallRecordingsFromStream",
+    ).mockImplementation(async (callId: string) =>
+      callId === "call-1"
+        ? { status: "unavailable", error: "503" }
+        : { status: "listed", recordings: [] },
+    );
 
-    const result = await RecordingService.syncRecordingsForConsultant("cp-1");
+    const result = await RecordingService.syncRecordingsForExpert("cp-1");
 
     expect(result.failed).toBe(1);
     expect(result.synced).toBe(0);

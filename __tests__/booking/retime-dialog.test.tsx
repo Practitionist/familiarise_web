@@ -2,16 +2,17 @@
  * The re-time dialog picks the new start on the host's own calendar with the
  * 24-hour rule, and forgets a half-made pick when it closes.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-jest.mock("../../lib/time/use-viewer-zone", () => ({
+vi.mock("../../lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kathmandu", own: true }),
 }));
 
 let mockMovesLeft: number | undefined;
-let mockReadFails = false;
-jest.mock("@tanstack/react-query", () => ({
+let mockReadFails = vi.hoisted(() => false);
+vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({
     data:
       mockMovesLeft === undefined ? undefined : { movesLeft: mockMovesLeft },
@@ -20,8 +21,8 @@ jest.mock("@tanstack/react-query", () => ({
   }),
 }));
 
-const pickerProps: Array<Record<string, unknown>> = [];
-jest.mock("../../components/scheduling/SingleTimePicker", () => ({
+const pickerProps: Array<Record<string, unknown>> = vi.hoisted(() => []);
+vi.mock("../../components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: (props: {
     onChange: (value: { startsAt: string; endsAt: string } | null) => void;
   }) => {
@@ -46,10 +47,10 @@ import { RetimeDialog } from "../../components/appointments/RetimeDialog";
 
 describe("RetimeDialog", () => {
   const props = {
-    onConfirm: jest.fn(async () => true),
-    onCancel: jest.fn(),
+    onConfirm: vi.fn(async () => true),
+    onCancel: vi.fn(),
     title: "Pitch clinic",
-    consultantId: "profile-1",
+    expertId: "profile-1",
     sessionMinutes: 90,
     appointmentId: "apt-1",
   };
@@ -58,13 +59,13 @@ describe("RetimeDialog", () => {
     pickerProps.length = 0;
     mockMovesLeft = 2;
     mockReadFails = false;
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("asks the picker for a re-time on the host's calendar in their zone", () => {
     render(<RetimeDialog {...props} isOpen />);
     expect(pickerProps.at(-1)).toMatchObject({
-      consultantId: "profile-1",
+      expertId: "profile-1",
       zone: "Asia/Kathmandu",
       sessionMinutes: 90,
       purpose: "retime",

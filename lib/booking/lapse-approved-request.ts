@@ -15,14 +15,14 @@ import { Refusal } from "@/lib/errors/refusal";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   UNPAID_CONSULTATION,
-  UNPAID_SUBSCRIPTION,
+  UNPAID_MENTORSHIP,
 } from "@/lib/booking/approve-request";
 import { SLOT_TRANSITION_TX_OPTIONS } from "@/lib/booking/slot-release";
-import { notifyConsulteeRequestExpired } from "@/lib/booking/expiry-notices";
+import { notifyLearnerRequestExpired } from "@/lib/booking/expiry-notices";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
@@ -36,8 +36,8 @@ import {
 
 /**
  * #1775 — one approved-but-unpaid request lapsing, whoever asks for it: the
- * 7-day sweep (`PAYMENT_LAPSED`), the consultant's Withdraw
- * (`WITHDRAWN_BY_CONSULTANT`) or the learner's Request again
+ * 7-day sweep (`PAYMENT_LAPSED`), the expert's Withdraw
+ * (`WITHDRAWN_BY_EXPERT`) or the learner's Request again
  * (`REQUESTED_AGAIN`). The request CAS carries the money predicate in
  * its WHERE, so a capture that already flipped the row through the single
  * writer matches zero rows and nothing below runs. The open pay order is
@@ -46,28 +46,28 @@ import {
  * refund arm — and the tentative holds are released by status, never deleted.
  *
  * The two reasons SHARE this body but not their terminal word. A window that
- * ran out is EXPIRED. A consultant deliberately taking back a live, still-payable
+ * ran out is EXPIRED. An expert deliberately taking back a live, still-payable
  * approval is a party with standing ending a booking, which is CANCELLED —
  * reporting it as EXPIRED told the buyer "Expired" on a badge whose own reason
- * string said "The expert withdrew the approval". REJECTED is the consultant
+ * string said "The expert withdrew the approval". REJECTED is the expert
  * *declining*, which this is not, so CANCELLED is the only honest third option.
  */
 export type LapseReason =
   | "PAYMENT_LAPSED"
-  | "WITHDRAWN_BY_CONSULTANT"
+  | "WITHDRAWN_BY_EXPERT"
   | "TOO_CLOSE_TO_PAY"
   | typeof REQUESTED_AGAIN_REASON
   | "EXPERT_UNAVAILABLE";
 
 /**
  * The terminal status each reason earns. EXPIRED is reserved for a lapsed
- * window (doctrine rule 6); WITHDRAWN_BY_CONSULTANT is a deliberate act and is
+ * window (doctrine rule 6); WITHDRAWN_BY_EXPERT is a deliberate act and is
  * CANCELLED. Both are legal from APPROVED_PENDING_PAYMENT — the map's
  * CANCELLABLE_FROM includes it — so this chooses a word, never a new edge.
  */
 const LAPSED_TO: Record<LapseReason, AppointmentStatus> = {
   PAYMENT_LAPSED: AppointmentStatus.EXPIRED,
-  WITHDRAWN_BY_CONSULTANT: AppointmentStatus.CANCELLED,
+  WITHDRAWN_BY_EXPERT: AppointmentStatus.CANCELLED,
   // The pay window closed before it could open: a window that ran out.
   TOO_CLOSE_TO_PAY: AppointmentStatus.EXPIRED,
   // The learner closes a window that already ran out before requesting again.
@@ -79,14 +79,14 @@ const LAPSED_TO: Record<LapseReason, AppointmentStatus> = {
 /** The engagement-reversal note each reason leaves on the organisation's usage row. */
 const LAPSE_NOTE: Record<LapseReason, string> = {
   PAYMENT_LAPSED: "Approved request lapsed unpaid",
-  WITHDRAWN_BY_CONSULTANT: "Approval withdrawn by the expert before payment",
+  WITHDRAWN_BY_EXPERT: "Approval withdrawn by the expert before payment",
   TOO_CLOSE_TO_PAY: "Approval released: too close to the session to pay",
   [REQUESTED_AGAIN_REASON]: REQUEST_AGAIN_NOTE,
   EXPERT_UNAVAILABLE: "Approval lapsed: the expert is not taking bookings",
 };
 
 export interface LapseApprovedRequestArgs {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   id: string;
   reason: LapseReason;
   actorUserId: string | null;
@@ -155,9 +155,9 @@ export async function lapseApprovedRequest(
         where: { id: args.id, ...age, ...lapsed, ...UNPAID_CONSULTATION },
       });
     } else {
-      await transitionSubscriptionRequest(tx, {
+      await transitionMentorshipRequest(tx, {
         ...meta,
-        where: { id: args.id, ...age, ...lapsed, ...UNPAID_SUBSCRIPTION },
+        where: { id: args.id, ...age, ...lapsed, ...UNPAID_MENTORSHIP },
       });
     }
   } catch (error) {
@@ -206,10 +206,10 @@ export async function lapseApprovedRequest(
 }
 
 // ---------------------------------------------------------------------------
-// #1775 — the consultant's Withdraw: the lapse core on ONE row, on command.
+// the expert's Withdraw: the lapse core on ONE row, on command.
 // ---------------------------------------------------------------------------
 
-export const WITHDRAWN_BY_CONSULTANT_REASON =
+export const WITHDRAWN_BY_EXPERT_REASON =
   "The expert withdrew the approval before it was paid, so the held times were released. No payment was taken.";
 
 /** What the routes read: ownership, the wrapper for the lock, the notice's names. */
@@ -276,14 +276,14 @@ function isTypedHttpError(
 
 /**
  * Serialises on the appointment atom, runs the lapse core in one Serializable
- * transaction, and tells the consultee after the commit. Every refusal is a
+ * transaction, and tells the learner after the commit. Every refusal is a
  * typed `Refusal` the route hands to `apiError`: 404, 403, and 409
  * `REQUEST_CHANGED_ELSEWHERE` for a lost CAS (a capture that flipped the
  * request first through the single writer) — nothing was written then. Lock
  * outcomes keep their 423 / 503 codes. `next/server` and the Redis lock stay
  * out of this module so the sweeps that share the core still load under jsdom.
  *
- * Answers `{ status: "CANCELLED" }`: a consultant with standing ended a live
+ * Answers `{ status: "CANCELLED" }`: an expert with standing ended a live
  * booking, which is what the row now says too. It used to answer — and write —
  * `EXPIRED`, which is reserved for a window that ran out.
  */
@@ -306,8 +306,7 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
     throw new Refusal({
       code: "FORBIDDEN",
       httpStatus: 403,
-      userMessage:
-        "Only the consultant who approved this request can withdraw it.",
+      userMessage: "Only the expert who approved this request can withdraw it.",
     });
   return { row, plan };
 }
@@ -340,7 +339,7 @@ export async function withdrawApproval(args: {
           lapseApprovedRequest(tx, {
             kind: "consultation",
             id: args.id,
-            reason: "WITHDRAWN_BY_CONSULTANT",
+            reason: "WITHDRAWN_BY_EXPERT",
             actorUserId: args.actor.userId,
           }),
         {
@@ -376,18 +375,18 @@ export async function withdrawApproval(args: {
 
   // After the commit, like the sweeps: the bell and email ride their outboxes,
   // so a replay of this route cannot ring twice.
-  const consultee = row.requestedBy?.user;
-  if (row.appointment && consultee) {
-    await notifyConsulteeRequestExpired({
+  const learner = row.requestedBy?.user;
+  if (row.appointment && learner) {
+    await notifyLearnerRequestExpired({
       appointmentId: row.appointment.id,
       organizationId: row.appointment.organizationId,
-      consulteeUserId: consultee.id,
-      consulteeName: consultee.name ?? "Consultee",
-      consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
+      learnerUserId: learner.id,
+      learnerName: learner.name ?? "Learner",
+      expertName: plan?.expertProfile?.user?.name ?? "Expert",
       planTitle: plan?.title ?? "Consultation",
       appointmentType: "CONSULTATION",
       startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
-      reason: WITHDRAWN_BY_CONSULTANT_REASON,
+      reason: WITHDRAWN_BY_EXPERT_REASON,
     });
   }
   return { status: "CANCELLED" };
@@ -398,15 +397,15 @@ export const TOO_CLOSE_TO_PAY_REASON =
 
 /**
  * The mint's safety net: an approval whose pay window can no longer open is
- * lapsed (EXPIRED, holds released, open order expired) and the consultee told
+ * lapsed (EXPIRED, holds released, open order expired) and the learner told
  * once, instead of sitting awaiting a payment nobody can make.
  */
 export async function lapseTooCloseApproval(args: {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   id: string;
-  consulteeUserId: string;
-  consulteeName: string | null;
-  consultantName: string | null;
+  learnerUserId: string;
+  learnerName: string | null;
+  expertName: string | null;
   planTitle: string;
   organizationId: string | null;
   startsAt: Date | null;
@@ -429,12 +428,12 @@ export async function lapseTooCloseApproval(args: {
   if (outcome.moved === 0) return false;
   await flushBackupInterestNotices(outcome.holdNotices);
   if (outcome.appointmentId) {
-    await notifyConsulteeRequestExpired({
+    await notifyLearnerRequestExpired({
       appointmentId: outcome.appointmentId,
       organizationId: args.organizationId,
-      consulteeUserId: args.consulteeUserId,
-      consulteeName: args.consulteeName ?? "Consultee",
-      consultantName: args.consultantName ?? "Consultant",
+      learnerUserId: args.learnerUserId,
+      learnerName: args.learnerName ?? "Learner",
+      expertName: args.expertName ?? "Expert",
       planTitle: args.planTitle,
       appointmentType:
         args.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",

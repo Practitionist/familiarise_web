@@ -3,6 +3,7 @@
  * score was computed is found, the score is recomputed without the refunded
  * review, a second run finds nothing, and only the expert a review names moves.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
@@ -11,9 +12,11 @@ import type { Tx } from "../../../lib/prisma";
 const mockRouting: {
   tx: Tx | null;
   beforeTransaction: ((tx: Tx) => Promise<void>) | null;
-} = { tx: null, beforeTransaction: null };
-jest.mock("../../../lib/prisma", () => {
-  const actual = jest.requireActual("../../../lib/prisma");
+} = vi.hoisted(() => ({ tx: null, beforeTransaction: null }));
+vi.mock("../../../lib/prisma", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/prisma")>(
+    "../../../lib/prisma",
+  );
   const client = actual.default;
   const routed = new Proxy(client, {
     get(target, prop) {
@@ -33,26 +36,38 @@ jest.mock("../../../lib/prisma", () => {
   return { ...actual, __esModule: true, default: routed };
 });
 /** The checkpoint the last run left, standing in for the run history the lock double does not write. */
-const mockCheckpoint: { value: string | null } = { value: null };
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+const mockCheckpoint: { value: string | null } = vi.hoisted(() => ({
+  value: null,
+}));
+vi.mock("../../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/cron/with-cron-lock")>(
+    "../../../lib/cron/with-cron-lock",
+  )),
+  withCronLock: (
+    await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+      "../../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   readJobCheckpoint: async () => mockCheckpoint.value,
 }));
 /** Experts whose recompute throws, to prove they do not block the experts after them. */
-const mockFailing = new Set<string>();
-jest.mock("../../../lib/reviews", () => {
-  const actual = jest.requireActual("../../../lib/reviews");
+const mockFailing = vi.hoisted(() => new Set<string>());
+vi.mock("../../../lib/reviews", async () => {
+  const actual = await vi.importActual<typeof import("../../../lib/reviews")>(
+    "../../../lib/reviews",
+  );
   return {
     ...actual,
-    recomputeConsultantRating: (tx: unknown, id: string, now?: Date) =>
-      mockFailing.has(id)
-        ? Promise.reject(new Error(`recompute of ${id} failed`))
-        : actual.recomputeConsultantRating(tx, id, now),
+    recomputeExpertRating: (
+      ...args: Parameters<typeof actual.recomputeExpertRating>
+    ) =>
+      mockFailing.has(args[1])
+        ? Promise.reject(new Error(`recompute of ${args[1]} failed`))
+        : actual.recomputeExpertRating(...args),
   };
 });
 
-import { recomputeConsultantRating } from "../../../lib/reviews";
+import { recomputeExpertRating } from "../../../lib/reviews";
 import { catchUpReviewScores } from "../../../lib/reviews-score-catch-up";
 import {
   publicReviewSelect,
@@ -131,7 +146,7 @@ describe("catch-up-review-scores", () => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
       const { paymentId } = await oneToOne(tx, expertId, 1, paid);
-      await recomputeConsultantRating(tx, expertId, SCORED_AT);
+      await recomputeExpertRating(tx, expertId, SCORED_AT);
       const before = await scoreOf(tx, expertId);
       await refundedLater(tx, paymentId);
       const first = await catchUpReviewScores({ now: RUN_AT });
@@ -246,7 +261,7 @@ describe("catch-up-review-scores", () => {
     const out = await inRoutedTransaction(async (tx) => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
-      await recomputeConsultantRating(
+      await recomputeExpertRating(
         tx,
         expertId,
         new Date("2026-12-20T00:00:00Z"),
@@ -263,7 +278,7 @@ describe("catch-up-review-scores", () => {
       await oneToOne(tx, expertId, 5, paid);
       mockRouting.beforeTransaction = async (t) => {
         mockRouting.beforeTransaction = null;
-        await recomputeConsultantRating(t, expertId, reviewedAt);
+        await recomputeExpertRating(t, expertId, reviewedAt);
       };
       const run = await catchUpReviewScores({ now: RUN_AT });
       return { run, scored: await scoreOf(tx, expertId) };
@@ -305,7 +320,7 @@ describe("catch-up-review-scores", () => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 4, paid);
       const org = await oneToOne(tx, expertId, 1, orgFunded);
-      await recomputeConsultantRating(tx, expertId, SCORED_AT);
+      await recomputeExpertRating(tx, expertId, SCORED_AT);
       const before = await scoreOf(tx, expertId);
       await refundedLater(tx, org.paymentId);
       const run = await catchUpReviewScores({ now: RUN_AT });
@@ -336,8 +351,8 @@ describe("catch-up-review-scores", () => {
       const who = await learner(tx);
       const paymentId = await pay(tx, who.userId, event.appointmentId, paid);
       await groupReview(tx, hostId, event, who.id);
-      await recomputeConsultantRating(tx, hostId, SCORED_AT);
-      await recomputeConsultantRating(tx, presenterId, SCORED_AT);
+      await recomputeExpertRating(tx, hostId, SCORED_AT);
+      await recomputeExpertRating(tx, presenterId, SCORED_AT);
       await refundedLater(tx, paymentId);
       const run = await catchUpReviewScores({ now: RUN_AT });
       return {

@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 
 import { requireApiAuth, resolveEventHostActor } from "@/lib/auth-helpers";
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import { reportSentryError } from "@/lib/observability/report";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
@@ -30,7 +30,7 @@ export async function hostedClassOrRefusal(appointmentId: string) {
     "class",
     hosted.cls.id,
   );
-  if (host !== "consultant" && host !== "host-org") {
+  if (host !== "expert" && host !== "host-org") {
     return {
       refusal: NextResponse.json(
         { error: "Only the class host can change its sessions" },
@@ -69,7 +69,7 @@ export async function answerClassMove(
         { status: error.httpStatus },
       );
     }
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json(
         { error: error.message, code: "SCHEDULE_CONFLICT" },
         { status: 409 },
