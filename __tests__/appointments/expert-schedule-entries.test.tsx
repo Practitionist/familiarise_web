@@ -66,9 +66,9 @@ describe("a webinar its host missed", () => {
     expect(
       labels([missed(100, { completionStatus: "CANCELLED" }), missed(1)]),
     ).not.toContain("Set a new date");
-    expect(
-      labels([missed(1)], { collaboratorRole: "CO_HOST" }),
-    ).not.toContain("Set a new date");
+    expect(labels([missed(1)], { collaboratorRole: "CO_HOST" })).not.toContain(
+      "Set a new date",
+    );
   });
 
   it("moves like any other webinar once the new date is set", () => {
