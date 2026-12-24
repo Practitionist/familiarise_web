@@ -1,11 +1,11 @@
 /**
- * The expert profile keeps one plan selection for the plan switcher and the
- * pricing sidebar: a choice in either shows in the other, and
+ * The expert profile keeps one plan selection: the booking panel chooses it,
+ * the Plans section and the phone bar follow it, and
  * `?tab=consultation|mentorship&plan=<id>` seeds it, with an unknown tab or a
  * plan this expert doesn't sell falling back to the defaults.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 // The address bar as Next exposes it: `replaceUrl` writes it and every
@@ -19,6 +19,7 @@ const mockUrl = vi.hoisted(() => ({
   },
 }));
 const mockPush = vi.hoisted(() => vi.fn());
+const mockSession = vi.hoisted(() => ({ data: null as unknown }));
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } =
     await vi.importActual<typeof import("react")>("react");
@@ -44,7 +45,7 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
 }));
 vi.mock("@/lib/auth-client", () => ({
-  useSession: () => ({ data: null, isPending: false }),
+  useSession: () => ({ data: mockSession.data, isPending: false }),
 }));
 vi.mock("@/components/ui/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),
@@ -283,9 +284,31 @@ function visit(query: Record<string, string> = {}) {
   mockUrl.search = search;
 }
 
-beforeEach(() => visit());
+// The phone bar watches the panel; here nothing is ever reported in view.
+class QuietObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+beforeAll(() => {
+  globalThis.IntersectionObserver =
+    QuietObserver as unknown as typeof IntersectionObserver;
+  // A phone-width screen: the panel's sticky offset is not measured.
+  window.matchMedia = () =>
+    ({
+      matches: false,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    }) as unknown as MediaQueryList;
+});
+beforeEach(() => {
+  visit();
+  mockSession.data = null;
+});
 
-describe("the plan switcher and the sidebar share one selection", () => {
+describe("the booking panel drives the Plans section", () => {
   it("adds a Plans tab for an expert with 1:1 plans", () => {
     renderProfile();
     expect(
@@ -293,44 +316,44 @@ describe("the plan switcher and the sidebar share one selection", () => {
     ).toHaveTextContent("about,plans,sessions");
   });
 
-  it("a plan chosen in the switcher is selected in the sidebar", () => {
+  it("the Plans section has no picker of its own", () => {
     renderProfile();
-    expect(screen.getByText("consultation sidebar: c1")).toBeInTheDocument();
-    fireEvent.click(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    );
+    expect(snapshot().queryAllByRole("button")).toHaveLength(0);
+    expect(snapshot().queryAllByRole("tab")).toHaveLength(0);
+  });
+
+  it("a plan chosen in the panel is shown in the Plans section", () => {
+    renderProfile();
+    expect(snapshotPlanHeading()).toBe("Quick call");
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
     expect(snapshotPlanHeading()).toBe("Deep dive");
   });
 
-  it("a plan chosen in the sidebar is shown in the switcher", () => {
-    renderProfile();
-    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
-    expect(snapshotPlanHeading()).toBe("Deep dive");
-    expect(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    ).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("switching to Mentorship in the switcher switches the sidebar's tab", () => {
-    renderProfile();
-    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
-    expect(screen.getByText("mentorship sidebar: m1")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Mentorship/ })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(snapshotPlanHeading()).toBe("Starter");
-  });
-
-  it("switching the sidebar's tab switches the switcher", () => {
+  it("switching the panel to Mentorship switches the Plans section", () => {
     renderProfile();
     fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
-    expect(
-      snapshot().getByRole("button", { name: "Mentorship" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("mentorship sidebar: m1")).toBeInTheDocument();
+    expect(snapshotPlanHeading()).toBe("Starter");
     fireEvent.click(screen.getByRole("button", { name: "sidebar m2" }));
     expect(snapshotPlanHeading()).toBe("Growth");
+  });
+
+  it("the phone bar names the panel's choice", () => {
+    renderProfile();
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    expect(
+      screen.getByRole("button", { name: "Book" }).parentElement,
+    ).toHaveTextContent("Deep dive");
+  });
+
+  it.each([
+    ["the expert's own profile", { role: "MEMBER", expertProfileId: "cp-1" }],
+    ["a back-office account", { role: "ADMIN" }],
+  ])("the phone bar offers no booking to %s", (_who, user) => {
+    mockSession.data = { user: { id: "u-viewer", ...user } };
+    renderProfile();
+    expect(screen.queryByRole("button", { name: "Book" })).toBeNull();
   });
 });
 
@@ -352,26 +375,22 @@ describe("the URL seeds the selection", () => {
   it("a choice is written to the URL, keeping its other parameters", () => {
     visit({ action: "book" });
     renderProfile();
-    fireEvent.click(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
     expect(Object.fromEntries(mockUrl.search)).toEqual({
       action: "book",
       tab: "consultation",
       plan: "c2",
     });
-    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
     expect(mockUrl.search.get("tab")).toBe("mentorship");
     expect(mockUrl.search.get("plan")).toBe("m1");
   });
 
   it("switching back to a tab keeps the plan last chosen there", () => {
     renderProfile();
-    fireEvent.click(
-      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
-    );
-    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
-    fireEvent.click(snapshot().getByRole("button", { name: "Consultation" }));
+    fireEvent.click(screen.getByRole("button", { name: "sidebar c2" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /Mentorship/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /One-time/ }));
     expect(snapshotPlanHeading()).toBe("Deep dive");
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
   });

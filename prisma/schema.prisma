@@ -2532,7 +2532,7 @@ model OrgCreditNoteCounter {
 }
 
 /// #1365 — the statutory tax invoice a personal (B2C) buyer is owed for a
-/// single Payment. The platform bills as PRINCIPAL supplier (ADR 26), so every
+/// single Payment. The platform bills as PRINCIPAL supplier, so every
 /// consumer supply is our outward supply and needs its own Rule 46 document.
 ///
 /// This is deliberately NOT a nullable-FK variant of OrganizationInvoice.

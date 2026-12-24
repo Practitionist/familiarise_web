@@ -25,6 +25,11 @@ import { DigitalProductsSection } from "./components/DigitalProductsSection";
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { ExperienceSection } from "./components/ExperienceSection";
 import { ExpertPricing } from "./components/ExpertPricing";
+import {
+  BookingBottomBar,
+  BOOKING_PANEL_ID,
+} from "./components/BookingBottomBar";
+import { bookingBlockFor } from "./components/booking-access";
 import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
 import {
   planSelection,
@@ -267,8 +272,20 @@ export function ExpertProfileClient({
     [expertDetails, session?.user?.id, router, toast],
   );
 
+  const hasPrograms =
+    expertDetails.classPlans.length > 0 ||
+    expertDetails.webinarPlans.length > 0;
+  const selectedPlan =
+    selection.tab === "consultation"
+      ? expertDetails.consultationPlans.find(
+          (plan) => plan.id === selection.consultationPlanId,
+        )
+      : expertDetails.mentorshipPlans.find(
+          (plan) => plan.id === selection.mentorshipPlanId,
+        );
+
   return (
-    <main className="bg-muted">
+    <main className={cn("bg-muted", hasOneOnOnePlans && "pb-20 xl:pb-0")}>
       {/* Back Navigation */}
       <div className="bg-card border-b border-border">
         <div className="w-full px-4 md:px-8 lg:px-12 py-4">
@@ -287,68 +304,61 @@ export function ExpertProfileClient({
           about: true,
           plans: hasOneOnOnePlans,
           sessions: hasOneOnOnePlans,
-          programs:
-            expertDetails.classPlans.length > 0 ||
-            expertDetails.webinarPlans.length > 0,
+          programs: hasPrograms,
           products: digitalProducts.length > 0,
           reviews: expertDetails._count.reviews > 0,
         }}
       />
 
-      {/* Main Content Area - Profile, About, Availability + Pricing */}
+      {/* One layout for the whole page. From xl the booking panel has a column
+          of its own beside every section; below xl it sits in the flow, after Plans. */}
       <div className="w-full px-4 md:px-8 lg:px-12 py-8 md:py-12">
-        <div className="flex flex-col xl:flex-row gap-8 xl:gap-12">
-          {/* Main Content */}
+        <div className="flex flex-col gap-8 xl:grid xl:grid-cols-[minmax(0,1fr)_450px] xl:gap-x-12 2xl:grid-cols-[minmax(0,1fr)_500px]">
           <motion.div
-            className="flex-1 min-w-0"
+            className="min-w-0 space-y-8 xl:col-start-1 xl:row-start-1"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            <div className="space-y-8">
-              <ProfileHeader
+            <ProfileHeader
+              userDetails={userDetails}
+              expertDetails={expertDetails}
+              reviewCount={expertDetails._count.reviews}
+            />
+
+            <div id="about" className={PROFILE_SECTION_SCROLL_MARGIN}>
+              <AboutSection
                 userDetails={userDetails}
                 expertDetails={expertDetails}
-                reviewCount={expertDetails._count.reviews}
               />
+            </div>
 
-              <div id="about" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                <AboutSection
-                  userDetails={userDetails}
-                  expertDetails={expertDetails}
+            <ExperienceSection
+              workExperiences={userDetails.workExperiences || []}
+              education={userDetails.educations || []}
+              certifications={userDetails.certifications}
+            />
+
+            {hasOneOnOnePlans && (
+              <div id="plans" className={PROFILE_SECTION_SCROLL_MARGIN}>
+                <PlanDetailsSnapshot
+                  consultationPlans={expertDetails.consultationPlans}
+                  mentorshipPlans={expertDetails.mentorshipPlans}
+                  activeServiceTab={selection.tab}
+                  selectedConsultationPlanId={selection.consultationPlanId}
+                  selectedMentorshipPlanId={selection.mentorshipPlanId}
                 />
               </div>
-
-              <ExperienceSection
-                workExperiences={userDetails.workExperiences || []}
-                education={userDetails.educations || []}
-                certifications={userDetails.certifications}
-              />
-
-              {hasOneOnOnePlans && (
-                <div id="plans" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                  <PlanDetailsSnapshot
-                    consultationPlans={expertDetails.consultationPlans}
-                    mentorshipPlans={expertDetails.mentorshipPlans}
-                    activeServiceTab={selection.tab}
-                    onServiceTabChange={changeServiceTab}
-                    selectedConsultationPlanId={selection.consultationPlanId}
-                    onSelectConsultationPlanId={selectConsultationPlan}
-                    selectedMentorshipPlanId={selection.mentorshipPlanId}
-                    onSelectMentorshipPlanId={selectMentorshipPlan}
-                  />
-                </div>
-              )}
-            </div>
+            )}
           </motion.div>
-
-          {/* Sidebar - Pricing */}
+          {/* The right column spans every row, so the panel inside it can pin
+              for the whole page while the portrait above it scrolls away. */}
           <motion.div
             ref={pricingRef}
-            id="sessions"
+            id={BOOKING_PANEL_ID}
             className={cn(
               PROFILE_SECTION_SCROLL_MARGIN,
-              "w-full xl:w-[450px] 2xl:w-[500px] flex-shrink-0",
+              "w-full min-w-0 space-y-4 xl:col-start-2 xl:row-span-2 xl:row-start-1",
             )}
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -374,50 +384,27 @@ export function ExpertProfileClient({
               onSelectMentorshipPlanId={selectMentorshipPlan}
             />
           </motion.div>
-        </div>
-      </div>
 
-      {/* Classes & Webinars - Below main content only, not under pricing */}
-      <div className="w-full px-4 md:px-8 lg:px-12 pb-8">
-        <div className="flex flex-col xl:flex-row gap-8 xl:gap-12">
           <motion.div
-            className="flex-1 min-w-0"
+            className="min-w-0 space-y-8 xl:col-start-1 xl:row-start-2"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            <div className="space-y-8">
-              {(expertDetails.classPlans.length > 0 ||
-                expertDetails.webinarPlans.length > 0) && (
-                <div id="programs" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                  <ClassesAndWebinars
-                    classPlans={expertDetails.classPlans}
-                    webinarPlans={expertDetails.webinarPlans}
-                    host={expertDetails}
-                  />
-                </div>
-              )}
-              {digitalProducts.length > 0 && (
-                <div id="products" className={PROFILE_SECTION_SCROLL_MARGIN}>
-                  <DigitalProductsSection products={digitalProducts} />
-                </div>
-              )}
-            </div>
-          </motion.div>
-          {/* Spacer to match pricing sidebar width */}
-          <div className="hidden xl:block w-[450px] 2xl:w-[500px] flex-shrink-0" />
-        </div>
-      </div>
-
-      {/* Reviews - Below main content only, not under pricing */}
-      <div className="w-full px-4 md:px-8 lg:px-12 pb-12">
-        <div className="flex flex-col xl:flex-row gap-8 xl:gap-12">
-          <motion.div
-            className="flex-1 min-w-0"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-          >
+            {hasPrograms && (
+              <div id="programs" className={PROFILE_SECTION_SCROLL_MARGIN}>
+                <ClassesAndWebinars
+                  classPlans={expertDetails.classPlans}
+                  webinarPlans={expertDetails.webinarPlans}
+                  host={expertDetails}
+                />
+              </div>
+            )}
+            {digitalProducts.length > 0 && (
+              <div id="products" className={PROFILE_SECTION_SCROLL_MARGIN}>
+                <DigitalProductsSection products={digitalProducts} />
+              </div>
+            )}
             <ReviewsSection
               source={{ expertId: expertDetails.id }}
               firstPage={reviews}
@@ -426,13 +413,9 @@ export function ExpertProfileClient({
               reviewCount={expertDetails._count.reviews}
               publishedRating={expertDetails.publishedRating}
               ratedReviewerCount={expertDetails.ratedReviewerCount}
-              // a review is about the EXPERT, so it is written on
-              // their profile. It was only ever writable from the appointment
-              // detail page, which contradicted the model. A client island
-              // because eligibility is a per-user answer and this page is
-              // statically cached — rendering it server-side would either force
-              // the page dynamic or land one viewer's eligibility in a shared
-              // cache entry.
+              // A review is about the expert, so it is written on their
+              // profile. A client island: eligibility is per viewer and this
+              // page is statically cached.
               composer={
                 <ProfileReviewComposer
                   expertProfileId={expertDetails.id}
@@ -441,10 +424,16 @@ export function ExpertProfileClient({
               }
             />
           </motion.div>
-          {/* Spacer to match pricing sidebar width */}
-          <div className="hidden xl:block w-[450px] 2xl:w-[500px] flex-shrink-0" />
         </div>
       </div>
+
+      <BookingBottomBar
+        plan={
+          selectedPlan && !bookingBlockFor(session?.user, expertDetails.id)
+            ? { title: selectedPlan.title, pricePaise: selectedPlan.pricePaise }
+            : null
+        }
+      />
     </main>
   );
 }

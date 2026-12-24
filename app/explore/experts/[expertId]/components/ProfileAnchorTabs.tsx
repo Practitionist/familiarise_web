@@ -19,6 +19,9 @@ const SECTIONS: readonly { id: ProfileSectionId; label: string }[] = [
 export const PROFILE_SECTION_SCROLL_MARGIN =
   "scroll-mt-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4rem)]";
 
+/** The width from which the Sessions panel has a column of its own. */
+const PANEL_COLUMN_QUERY = "(min-width: 1280px)";
+
 /** How far past the anchor line still counts as having reached a section. */
 const READING_LINE_SLACK_PX = 16;
 
@@ -42,6 +45,11 @@ export function ProfileAnchorTabs({
       return el.getBoundingClientRect().top <= line + READING_LINE_SLACK_PX;
     };
 
+    // From xl the Sessions panel is a column beside every section.
+    const wide = window.matchMedia(PANEL_COLUMN_QUERY);
+    const isPinned = (id: ProfileSectionId) =>
+      id === "sessions" && wide.matches;
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -49,14 +57,14 @@ export function ProfileAnchorTabs({
           if (entry.isIntersecting) visible.add(id);
           else visible.delete(id);
         }
-        // On wide screens the Sessions panel is a sidebar beside About and is
-        // in view from the first paint, while About sits lower. Until the
-        // reader reaches the first section it stays the active tab.
+        // On wide screens the Sessions panel is pinned beside every section,
+        // so it is always in view: until the reader reaches the first section
+        // that stays active, and the pinned panel never takes the tab itself.
         if (!firstSectionReached()) {
           setActive(order[0]);
           return;
         }
-        const first = order.find((id) => visible.has(id));
+        const first = order.find((id) => visible.has(id) && !isPinned(id));
         if (first) setActive(first);
       },
       { rootMargin: "-25% 0px -60% 0px" },

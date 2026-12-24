@@ -15,7 +15,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CheckCircle } from "lucide-react";
 import { ClassPlanProgram } from "@/lib/explore/programs";
-import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import {
+  BuyerPrice,
+  useBuyerPrice,
+} from "@/components/pricing/BuyerPriceProvider";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
 import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
@@ -23,6 +26,17 @@ import type { BatchCard } from "@/lib/booking/batch-cards";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
+
+/** "8 sessions · 3 seats left"; a late joiner is told how many are left. */
+function saleLine({ enrolment, seatsLeft }: BatchCard): string {
+  const seats = `${seatsLeft} ${seatsLeft === 1 ? "seat" : "seats"} left`;
+  if (enrolment.state !== "open") return seats;
+  const { N, remaining, isLateJoin } = enrolment;
+  const sessions = isLateJoin
+    ? `${remaining} of ${N} sessions left`
+    : `${N} ${N === 1 ? "session" : "sessions"}`;
+  return `${sessions} · ${seats}`;
+}
 
 type ClientClassRegistrationProps = {
   readonly plan: ClassPlanProgram;
@@ -125,6 +139,29 @@ export function ClientClassRegistration({
     router.push(checkoutUrl);
   };
 
+  const when = (at: Date | string) =>
+    formatInViewerZone(new Date(at), zone, "MMMM d, yyyy 'at' h:mm a zzz");
+  let dateLine = "Start date to be announced";
+  // A batch already running is sold from its next session, not its first.
+  if (batch?.phase === "running" && batch.nextSessionAt) {
+    dateLine = `Next session: ${when(batch.nextSessionAt)}`;
+  } else if (startDate) dateLine = `Class starts on ${when(startDate)}`;
+
+  const onSale = batch?.canEnrol ? (
+    <div className="mb-4 space-y-1 text-sm">
+      <p className="text-lg font-semibold text-foreground">
+        <BuyerPrice paise={payPaise} />
+      </p>
+      <p className="text-muted-foreground">
+        {saleLine(batch)}
+        {" · "}
+        <a href="#dates" className="underline underline-offset-4">
+          See all dates
+        </a>
+      </p>
+    </div>
+  ) : null;
+
   if (awaitsDates && !isAlreadyEnrolled) {
     return (
       <Card>
@@ -170,11 +207,7 @@ export function ClientClassRegistration({
           <CardTitle>Class Registration</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-muted-foreground mb-4">
-            {startDate
-              ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
-              : "Start date to be announced"}
-          </p>
+          <p className="text-muted-foreground mb-4">{dateLine}</p>
           {isFull && (
             <Badge
               variant="secondary"
@@ -183,6 +216,7 @@ export function ClientClassRegistration({
               Sold out — all {capacity.max} seats taken
             </Badge>
           )}
+          {onSale}
           {!isFull && (
             <p className="text-muted-foreground mb-4">
               Please sign in to register for this class.
@@ -223,11 +257,7 @@ export function ClientClassRegistration({
               Already Enrolled
             </Badge>
           </div>
-          <p className="text-sm text-muted-foreground mb-4">
-            {startDate
-              ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
-              : "Start date to be announced"}
-          </p>
+          <p className="text-sm text-muted-foreground mb-4">{dateLine}</p>
           <p className="text-sm text-muted-foreground">
             You are enrolled in this class. Check your dashboard for session
             details.
@@ -245,11 +275,7 @@ export function ClientClassRegistration({
           <CardTitle>Class Registration</CardTitle>
         </CardHeader>
         <CardContent>
-          <p className="text-sm text-muted-foreground mb-4">
-            {startDate
-              ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
-              : "Start date to be announced"}
-          </p>
+          <p className="text-sm text-muted-foreground mb-4">{dateLine}</p>
           <Badge
             variant="secondary"
             className="mb-4 bg-amber-100 text-amber-800"
@@ -279,11 +305,8 @@ export function ClientClassRegistration({
         <CardTitle>Class Registration</CardTitle>
       </CardHeader>
       <CardContent>
-        <p className="text-sm text-muted-foreground mb-4">
-          {startDate
-            ? `Class starts on ${formatInViewerZone(new Date(startDate), zone, "MMMM d, yyyy 'at' h:mm a zzz")}`
-            : "Start date to be announced"}
-        </p>
+        <p className="text-sm text-muted-foreground mb-4">{dateLine}</p>
+        {onSale}
         <p className="text-sm text-muted-foreground">{CLASS_LEAVE_RULE}</p>
         <GroupSessionDisclosure className="mt-2" />
       </CardContent>

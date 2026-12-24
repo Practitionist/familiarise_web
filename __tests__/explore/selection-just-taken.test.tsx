@@ -577,3 +577,12 @@ it("a waitlist link keeps its time when the page applies the plan a render later
     }),
   );
 });
+
+it("a viewer who may not book still switches plans, and is offered no booking", () => {
+  mockSession = { user: { id: "staff-1", role: "ADMIN" } };
+  render(<Dialog />);
+  expect(screen.getByText("Personal account required")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Book Now" })).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: /^B/ }));
+  expect(screen.getByRole("radio", { name: /^B/ })).toBeChecked();
+});
