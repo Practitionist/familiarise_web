@@ -121,7 +121,7 @@ export default function HowItWorksPage() {
           width={1000}
           height={1200}
           priority
-          className="max-w-[460px]"
+          className="max-w-[560px]"
         />
       </Stage>
       <Section title="From “who do I even ask?” to a face on your screen">
@@ -132,7 +132,9 @@ export default function HowItWorksPage() {
               className="grid gap-2 border-t-[1.5px] border-page-line py-7 md:grid-cols-[1fr_1.3fr] md:gap-[6vw]"
             >
               <h3 className={SUBHEADING}>{step.title}</h3>
-              <p className="max-w-[34em] text-lg md:text-xl">{step.text}</p>
+              <p className="max-w-[34em] text-lg md:text-xl [@media(min-width:1700px)]:text-2xl">
+                {step.text}
+              </p>
             </li>
           ))}
         </ol>

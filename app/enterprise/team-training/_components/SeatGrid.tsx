@@ -19,8 +19,11 @@ export function SeatGrid() {
     });
 
   return (
-    <div className="grid w-full min-w-0 items-center gap-8 rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950 md:grid-cols-[1.3fr_1fr]">
-      <fieldset aria-label="Seats" className="grid grid-cols-5 gap-2">
+    <div className="grid w-full min-w-0 items-center gap-8 rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950 md:grid-cols-[1.3fr_1fr] xl:grid-cols-[2fr_1fr]">
+      <fieldset
+        aria-label="Seats"
+        className="grid grid-cols-5 gap-2 xl:grid-cols-10"
+      >
         {SEATS.map((seat) => (
           <button
             key={seat}

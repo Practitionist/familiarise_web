@@ -12,7 +12,8 @@ export const HEADING =
   "text-balance font-headline text-[clamp(2.25rem,4.7vw,6rem)] font-extrabold leading-none tracking-[-0.045em]";
 export const SUBHEADING =
   "text-balance font-headline text-[clamp(1.75rem,3vw,3.75rem)] font-extrabold leading-[1.05] tracking-[-0.04em]";
-export const LEAD = "max-w-[34em] text-fluid-lg md:text-xl md:leading-relaxed";
+export const LEAD =
+  "max-w-[34em] text-fluid-lg md:text-xl md:leading-relaxed [@media(min-width:1700px)]:text-2xl";
 /** The same gutters as the navbar, so content lines up with it at any width. */
 export const WRAP = "w-full px-4 md:px-8 xl:px-12";
 

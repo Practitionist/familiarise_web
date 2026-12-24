@@ -84,7 +84,9 @@ export default function AboutPage() {
               className="grid gap-3 border-t-[1.5px] border-page-line py-7 md:grid-cols-[1fr_1.3fr] md:gap-[6vw]"
             >
               <h3 className={SUBHEADING}>{belief.title}</h3>
-              <p className="max-w-[34em] text-lg md:text-xl">{belief.text}</p>
+              <p className="max-w-[34em] text-lg md:text-xl [@media(min-width:1700px)]:text-2xl">
+                {belief.text}
+              </p>
             </li>
           ))}
         </ul>
