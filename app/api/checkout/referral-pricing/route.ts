@@ -11,9 +11,10 @@ import {
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
 import type { ReferralPricing } from "@/lib/referrals/promo-math";
+import { idSchema } from "@/schemas/common/id";
 
 const querySchema = z.object({
-  expertProfileId: z.string().min(1).max(64),
+  expertProfileId: idSchema,
 });
 
 /**
@@ -32,19 +33,19 @@ export async function GET(req: NextRequest) {
   });
   if (!query.success) {
     return NextResponse.json(
-      { error: "consultantProfileId is required" },
+      { error: "expertProfileId is required" },
       { status: 400 },
     );
   }
   try {
-    const consultant = await prisma.expertProfile.findUnique({
+    const expert = await prisma.expertProfile.findUnique({
       where: { id: query.data.expertProfileId },
       select: { id: true, userId: true },
     });
     const attribution = await resolveCheckoutAttribution(prisma, {
       buyerUserId: session.user.id,
-      expertProfileId: consultant?.id ?? null,
-      consultantUserId: consultant?.userId ?? null,
+      expertProfileId: expert?.id ?? null,
+      expertUserId: expert?.userId ?? null,
       viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
       orgFunded: false,
       hasDiscountCode: false,

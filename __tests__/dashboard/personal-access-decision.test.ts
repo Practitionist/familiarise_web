@@ -3,9 +3,10 @@
  * bounced back by a denial judged on a cached viewer row, and a layout the
  * URL has already left must never navigate.
  */
+import { describe, expect, it } from "vitest";
 import { personalAccessDecision } from "@/lib/dashboard/personal-access";
 
-const base = "/dashboard/consultee/ce-1";
+const base = "/dashboard/learner/ce-1";
 const input = {
   hasUser: true,
   hasAccess: false,
@@ -34,7 +35,7 @@ describe("personalAccessDecision", () => {
       personalAccessDecision({
         ...input,
         verified: true,
-        pathname: "/dashboard/consultant/cp-1/home",
+        pathname: "/dashboard/expert/cp-1/home",
       }),
     ).toBe("hold");
     // A sibling id sharing the prefix is not this tree.

@@ -44,7 +44,7 @@ export interface OverflowItem {
 }
 
 export interface AppointmentActionAdapter {
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   /** Detail-page route for the row, or null when none exists (Sheet-only rows). */
   detailHref(vm: AppointmentVM): string | null;
   /** The single context-aware button rendered inline on the row. */
@@ -59,6 +59,17 @@ export interface AppointmentActionAdapter {
   /** Set by `readOnlyAdapter`: surfaces outside the adapter (the reschedule
    *  proposal card) hide their actions too. */
   readOnly?: boolean;
+}
+
+/** The list's link to a sold class's move; the class's own page has the control itself. */
+export const SERIES_MOVE_KEY = "series-move";
+
+/** What changes a booking comes before what ends it, on the row, the quick view and the page. */
+export function destructiveLast(items: OverflowItem[]): OverflowItem[] {
+  return [
+    ...items.filter((item) => !item.destructive),
+    ...items.filter((item) => item.destructive),
+  ];
 }
 
 /**

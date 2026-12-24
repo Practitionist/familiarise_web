@@ -2,6 +2,7 @@
  * The sidebar filter matches only what a row shows, so a filtered list never
  * holds a row that looks unrelated to the search.
  */
+import { describe, expect, it } from "vitest";
 import type { Channel } from "stream-chat";
 
 import {

@@ -2,10 +2,19 @@
 // data on a 304, a hidden tab never polls, failures back off, a taken slot sends the
 // buyer back to a refetched grid, and checkout re-asks the grid before Pay.
 
-const push = jest.fn();
-jest.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+const push = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return { useToast: () => ({ toast }) };
 });
 
@@ -13,12 +22,12 @@ import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { isSlotStillOffered } from "../../app/explore/experts/[consultantId]/hooks/useAvailabilityWindow";
+import { isSlotStillOffered } from "../../app/explore/experts/[expertId]/hooks/useAvailabilityWindow";
 import {
   availabilityQueryKey,
   useAvailabilityWindow,
 } from "../../lib/scheduling/use-availability-window";
-import { useChooseAnotherTime } from "../../app/explore/experts/[consultantId]/hooks/useChooseAnotherTime";
+import { useChooseAnotherTime } from "../../app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
 import { useToast } from "../../hooks/use-toast";
 import {
   createGridPollInterval,
@@ -32,7 +41,7 @@ import { SLOT_JUST_TAKEN_MESSAGE } from "../../lib/errors/mapping/payment-error-
 
 const START = new Date("2026-11-02T00:00:00.000Z");
 const END = new Date("2026-11-09T00:00:00.000Z");
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 let visibility: DocumentVisibilityState = "visible";
 let root: Root | null = null;
 
@@ -62,7 +71,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   fetchMock.mockReset();
   push.mockReset();
   visibility = "visible";
@@ -71,10 +80,10 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
-describe("the consultee grid poll", () => {
+describe("the learner grid poll", () => {
   it("polls with the ETag while visible, keeps its data on a 304, and stops while hidden", async () => {
     const grid = { "2026-11-02": [{ startsAt: "2026-11-02T10:00:00.000Z" }] };
     fetchMock
@@ -83,7 +92,7 @@ describe("the consultee grid poll", () => {
     const seen: unknown[] = [];
     function Probe() {
       const { data } = useAvailabilityWindow({
-        consultantId: "cp-1",
+        expertId: "cp-1",
         startUtc: START,
         endUtc: END,
         timezone: "UTC",
@@ -99,10 +108,10 @@ describe("the consultee grid poll", () => {
         <Probe />
       </QueryClientProvider>,
     );
-    await act(async () => jest.advanceTimersByTimeAsync(0));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    await act(async () => jest.advanceTimersByTimeAsync(76_000));
+    await act(async () => vi.advanceTimersByTimeAsync(76_000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][1].headers).toMatchObject({
       "X-Availability-If-None-Match": '"v1"',
@@ -114,7 +123,7 @@ describe("the consultee grid poll", () => {
     expect(seen.at(-1)).toBe(cached?.data);
 
     visibility = "hidden";
-    await act(async () => jest.advanceTimersByTimeAsync(5 * 60_000));
+    await act(async () => vi.advanceTimersByTimeAsync(5 * 60_000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

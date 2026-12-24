@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,12 +13,13 @@
  * and a 404 for anyone else. Every storage client is mocked; no request leaves the process.
  */
 
-const SUPABASE = "https://proj.supabase.co";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const SUPABASE = vi.hoisted(() => "https://proj.supabase.co");
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
-const calls: string[] = [];
+const calls: string[] = vi.hoisted(() => []);
 // Every object as `bucket/path`.
-const objects = new Map<string, Uint8Array>();
+const objects = vi.hoisted(() => new Map<string, Uint8Array>());
 
 // A named point a mock pauses at once, when armed.
 const gates = new Map<string, { reached: () => void; gate: Promise<void> }>();
@@ -40,50 +41,64 @@ async function pass(point: "remove" | "write") {
   await held.gate;
 }
 
-const mockDeleteAsset = jest.fn(async (bucket: string, path: string) => {
-  calls.push(`delete:${bucket}/${path}`);
-  objects.delete(`${bucket}/${path}`);
-  return true;
-});
-const mockRemoveObjects = jest.fn(async (bucket: string, paths: string[]) => {
-  calls.push(`remove:${bucket}/${paths.join(",")}`);
-  return true;
-});
-const KEY = "11111111-2222-4333-8444-555555555555";
-const info = jest.fn(async (bucket: string, path: string) => {
-  const bytes = objects.get(`${bucket}/${path}`);
-  return bytes
-    ? { data: { size: bytes.length }, error: null }
-    : { data: null, error: { status: 404 } };
-});
-const createSignedUrl = jest.fn(
-  async (bucket: string, path: string, ttl: number) => ({
-    data: { signedUrl: `https://signed.test/${bucket}/${path}?ttl=${ttl}` },
-    error: null,
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    calls.push(`delete:${bucket}/${path}`);
+    objects.delete(`${bucket}/${path}`);
+    return true;
   }),
 );
-const createSignedUploadUrl = jest.fn(async (bucket: string, path: string) => ({
-  data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
-  error: null,
-}));
-const copy = jest.fn(
-  async (
-    bucket: string,
-    from: string,
-    to: string,
-    opts: { destinationBucket: string },
-  ) => {
-    const destination = `${opts.destinationBucket}/${to}`;
-    const source = objects.get(`${bucket}/${from}`);
-    calls.push(`copy:${bucket}/${from}->${destination}`);
-    if (!source || objects.has(destination)) {
-      return { data: null, error: { status: source ? 409 : 404 } };
-    }
-    objects.set(destination, source);
-    return { data: { path: to }, error: null };
-  },
+const mockRemoveObjects = vi.hoisted(() =>
+  vi.fn(async (bucket: string, paths: string[]) => {
+    calls.push(`remove:${bucket}/${paths.join(",")}`);
+    return true;
+  }),
 );
-const bucketApi = (bucket: string) => ({
+const KEY = vi.hoisted(() => "11111111-2222-4333-8444-555555555555");
+const info = vi.hoisted(() =>
+  vi.fn(async (bucket: string, path: string) => {
+    const bytes = objects.get(`${bucket}/${path}`);
+    return bytes
+      ? { data: { size: bytes.length }, error: null }
+      : { data: null, error: { status: 404 } };
+  }),
+);
+const createSignedUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string, ttl: number) {
+    return {
+      data: { signedUrl: `https://signed.test/${bucket}/${path}?ttl=${ttl}` },
+      error: null,
+    };
+  }),
+);
+const createSignedUploadUrl = vi.hoisted(() =>
+  vi.fn(async function (bucket: string, path: string) {
+    return {
+      data: { signedUrl: `${SUPABASE}/upload/${bucket}/${path}`, token: "tok" },
+      error: null,
+    };
+  }),
+);
+const copy = vi.hoisted(() =>
+  vi.fn(
+    async (
+      bucket: string,
+      from: string,
+      to: string,
+      opts: { destinationBucket: string },
+    ) => {
+      const destination = `${opts.destinationBucket}/${to}`;
+      const source = objects.get(`${bucket}/${from}`);
+      calls.push(`copy:${bucket}/${from}->${destination}`);
+      if (!source || objects.has(destination)) {
+        return { data: null, error: { status: source ? 409 : 404 } };
+      }
+      objects.set(destination, source);
+      return { data: { path: to }, error: null };
+    },
+  ),
+);
+const bucketApi = await vi.hoisted(async () => (bucket: string) => ({
   info: (path: string) => info(bucket, path),
   createSignedUrl: (path: string, ttl: number) =>
     createSignedUrl(bucket, path, ttl),
@@ -98,18 +113,18 @@ const bucketApi = (bucket: string) => ({
     }
     return { data: [], error: null };
   },
-});
-jest.mock("@/lib/supabase-storage-core", () => ({
+}));
+vi.mock("@/lib/supabase-storage-core", () => ({
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   removeObjects: (bucket: string, paths: string[]) =>
     mockRemoveObjects(bucket, paths),
-  deleteAppointmentDocument: jest.fn(async () => true),
-  ensureBucketExists: jest.fn(async () => true),
+  deleteAppointmentDocument: vi.fn(async () => true),
+  ensureBucketExists: vi.fn(async () => true),
   generateStorageFileName: (mime: string) =>
     `${KEY}.${mime === "application/pdf" ? "pdf" : "png"}`,
   supabaseAdmin: { storage: { from: (bucket: string) => bucketApi(bucket) } },
 }));
-global.fetch = jest.fn(async (url: string) => {
+global.fetch = vi.fn(async (url: string) => {
   const key = new URL(url).pathname.slice(1);
   const bytes = objects.get(key);
   return bytes
@@ -117,24 +132,24 @@ global.fetch = jest.fn(async (url: string) => {
     : new Response(null, { status: 404 });
 }) as unknown as typeof fetch;
 
-const mockSession = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockSession(),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentUploadUrlLimiter: {},
   documentCommitLimiter: {},
 }));
-const mockPurge = jest.fn();
-jest.mock("@/lib/data/public-cache", () => ({
+const mockPurge = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/public-cache", () => ({
   purgeExpertSurfaces: (...a: unknown[]) => mockPurge(...a),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 interface CertRow {
   id: string;
@@ -155,23 +170,25 @@ const pick = (r: CertRow) => ({
 });
 // The owner's row as erasure leaves it; the share lock reads no row once it is erased.
 // `erasedAtStart`: erased before the commit began; `erased`: erased while it was in flight.
-const mockOwner = { erased: false, erasedAtStart: false };
-jest.mock("@/lib/prisma", () => {
+const mockOwner = vi.hoisted(() => ({ erased: false, erasedAtStart: false }));
+vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
-    $queryRaw: jest.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $queryRaw: vi.fn(async () => (mockOwner.erased ? [] : [{ id: "u1" }])),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: Object.assign(db, mockModels()) };
 });
 function mockModels() {
   return {
     user: {
-      findUnique: jest.fn(async () => ({
-        erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          erasedAt: mockOwner.erasedAtStart ? new Date(0) : null,
+        };
+      }),
     },
     certification: {
-      findFirst: jest.fn(async (args: { where: Partial<CertRow> }) => {
+      findFirst: vi.fn(async (args: { where: Partial<CertRow> }) => {
         const r = certs.find((c) =>
           Object.entries(args.where).every(
             ([key, value]) => c[key as keyof CertRow] === value,
@@ -179,16 +196,16 @@ function mockModels() {
         );
         return r ? pick(r) : null;
       }),
-      findUnique: jest.fn(async (args: { where: { id: string } }) => {
+      findUnique: vi.fn(async (args: { where: { id: string } }) => {
         const r = certs.find((c) => c.id === args.where.id);
         return r ? pick(r) : null;
       }),
-      count: jest.fn(
+      count: vi.fn(
         async (args: { where: { fileStoragePath: string } }) =>
           certs.filter((c) => c.fileStoragePath === args.where.fileStoragePath)
             .length,
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async (args: {
           where: { id: string; userId: string; fileStoragePath: string | null };
           data: Partial<CertRow>;
@@ -208,7 +225,9 @@ function mockModels() {
       ),
     },
     expertProfile: {
-      findUnique: jest.fn(async () => ({ id: "cp1" })),
+      findUnique: vi.fn(async function () {
+        return { id: "cp1" };
+      }),
     },
   };
 }
@@ -248,7 +267,7 @@ const claimOf = () => {
 const publishedFrom = (path: string) =>
   new RegExp(`^${path.slice(0, -".pdf".length)}\\.[0-9a-f-]{36}\\.pdf$`);
 
-const signIn = (id: string | null, role = "CONSULTANT") =>
+const signIn = (id: string | null, role = "EXPERT") =>
   mockSession.mockResolvedValue(id ? { user: { id, role } } : null);
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const post = (body: unknown) =>
@@ -264,7 +283,7 @@ const commitBody = (storagePath: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   calls.length = 0;
   objects.clear();
   gates.clear();
@@ -446,13 +465,10 @@ describe("commit", () => {
   it("keeps the fresh copy and the staged object when the write fails with an unknown outcome", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
-    jest
-      .requireMock<{
-        default: { certification: { updateMany: jest.Mock } };
-      }>("@/lib/prisma")
-      .default.certification.updateMany.mockRejectedValueOnce(
-        new Error("connection reset"),
-      );
+    (
+      (await import("@/lib/prisma")).default.certification
+        .updateMany as unknown as Mock
+    ).mockRejectedValueOnce(new Error("connection reset"));
     const res = await commit(post(commitBody(grant)), params("c1"));
     expect(res.status).toBe(500);
     const [, [, , published]] = copy.mock.calls;
@@ -565,9 +581,8 @@ describe("commit", () => {
   it("a retry after a write whose answer was lost answers the file and purges the public profile", async () => {
     signIn("u1");
     const grant = await upload("c1", PDF);
-    const updateMany = jest.requireMock<{
-      default: { certification: { updateMany: jest.Mock } };
-    }>("@/lib/prisma").default.certification.updateMany;
+    const updateMany = (await import("@/lib/prisma")).default.certification
+      .updateMany as unknown as Mock;
     const write = updateMany.getMockImplementation()!;
     updateMany.mockImplementationOnce(async (args: unknown) => {
       await write(args);
@@ -732,7 +747,7 @@ describe("GET (download)", () => {
     GET(new Request("http://localhost/x?disposition=inline"), params("c1"));
 
   it.each([
-    ["the owner", "u1", "CONSULTANT"],
+    ["the owner", "u1", "EXPERT"],
     ["ADMIN", "staff1", "ADMIN"],
     ["STAFF", "staff2", "STAFF"],
   ])("redirects %s to a 60-second signed link", async (_who, id, role) => {
@@ -746,7 +761,7 @@ describe("GET (download)", () => {
   });
 
   it("answers 404 to another signed-in user", async () => {
-    signIn("u2", "CONSULTANT");
+    signIn("u2", "EXPERT");
     expect((await get()).status).toBe(404);
     expect(createSignedUrl).not.toHaveBeenCalled();
   });
@@ -758,7 +773,7 @@ describe("GET (download)", () => {
   });
 
   it("answers 404 for a certification with no file", async () => {
-    signIn("u2", "CONSULTANT");
+    signIn("u2", "EXPERT");
     const res = await GET(new Request("http://localhost/x"), params("c2"));
     expect(res.status).toBe(404);
   });
@@ -774,10 +789,8 @@ describe("DELETE", () => {
     });
     objects.set(`documents/${pathFor("u1", "c1")}`, PDF);
   };
-  const reported = () =>
-    jest.requireMock<{ reportSentryMessage: jest.Mock }>(
-      "@/lib/observability/report",
-    ).reportSentryMessage;
+  const reported = async () =>
+    (await import("@/lib/observability/report")).reportSentryMessage;
 
   it("clears the columns in one write, then deletes the object", async () => {
     signIn("u1");
@@ -798,13 +811,10 @@ describe("DELETE", () => {
   it("deletes nothing when the column write fails", async () => {
     signIn("u1");
     withFile();
-    jest
-      .requireMock<{
-        default: { certification: { updateMany: jest.Mock } };
-      }>("@/lib/prisma")
-      .default.certification.updateMany.mockRejectedValueOnce(
-        new Error("connection reset"),
-      );
+    (
+      (await import("@/lib/prisma")).default.certification
+        .updateMany as unknown as Mock
+    ).mockRejectedValueOnce(new Error("connection reset"));
     const res = await DELETE(new Request("http://localhost/x"), params("c1"));
     expect(res.status).toBe(500);
     expect(mockDeleteAsset).not.toHaveBeenCalled();
@@ -820,7 +830,7 @@ describe("DELETE", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ removed: true });
     expect(certs[0].fileStoragePath).toBeNull();
-    expect(reported()).toHaveBeenCalledTimes(1);
+    expect(await reported()).toHaveBeenCalledTimes(1);
   });
 
   it("a retry after a removal that cleared the columns but stopped before the purge purges the public profile", async () => {

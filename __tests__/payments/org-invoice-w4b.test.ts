@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,85 +9,106 @@
  * failed member overage can be settled to the org.
  */
 
-const mockPost = jest.fn(async (_tx: unknown, _input: unknown) => ({
-  transactionId: "t",
-  created: true,
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPost = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, _input: unknown) {
+    return {
+      transactionId: "t",
+      created: true,
+    };
+  }),
+);
+const mockSystemEvent = vi.hoisted(() =>
+  vi.fn(async (_p: unknown) => undefined),
+);
+const mockMint = vi.hoisted(() => vi.fn());
+const mockRemaining = vi.hoisted(() => vi.fn());
+const mockRelease = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+const mockPay = vi.hoisted(() => ({
+  findUnique: vi.fn(),
+  findFirst: vi.fn(),
+  findMany: vi.fn(),
+  findUniqueOrThrow: vi.fn(),
+  updateMany: vi.fn(),
 }));
-const mockSystemEvent = jest.fn(async (_p: unknown) => undefined);
-const mockMint = jest.fn();
-const mockRemaining = jest.fn();
-const mockRelease = jest.fn(async (..._a: unknown[]) => undefined);
-const mockPay = {
-  findUnique: jest.fn(),
-  findFirst: jest.fn(),
-  findMany: jest.fn(),
-  findUniqueOrThrow: jest.fn(),
-  updateMany: jest.fn(),
-};
-const mockPrisma = {
+const mockPrisma = vi.hoisted(() => ({
   organizationInvoice: mockPay,
-  orgAuditLog: { create: jest.fn(async () => ({})) },
+  orgAuditLog: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
   creditNote: {
-    groupBy: jest.fn(
+    groupBy: vi.fn(
       async (): Promise<
         { invoiceId: string; _sum: { totalPaise: bigint } }[]
       > => [],
     ),
   },
-  organizationInvoiceReceipt: { groupBy: jest.fn(async () => []) },
+  organizationInvoiceReceipt: { groupBy: vi.fn(async () => []) },
   // Nothing was parked on any order.
-  parkedCapture: { findMany: jest.fn(async () => []) },
-  $transaction: jest.fn(),
-};
+  parkedCapture: { findMany: vi.fn(async () => []) },
+  $transaction: vi.fn(),
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
   },
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
+vi.mock("@/lib/cron/with-cron-lock", async () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
-  readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  readJobCheckpoint: vi.fn(async () => null),
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("@/lib/observability/standing-finding", () => ({
-  reportStandingFinding: jest.fn(async () => false),
+vi.mock("@/lib/observability/standing-finding", () => ({
+  reportStandingFinding: vi.fn(async () => false),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (tx: unknown, input: unknown) => mockPost(tx, input),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEventSafe: (p: unknown) => mockSystemEvent(p),
-  recordSystemErrorSafe: jest.fn(),
+  recordSystemErrorSafe: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn(async () => []),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn(async () => []),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   mintInvoiceRefundCreditNote: (...a: unknown[]) => mockMint(...a),
   remainingOrgInvoiceCreditPaise: (...a: unknown[]) => mockRemaining(...a),
 }));
-jest.mock("../../lib/payments/billing/overage-base-carve", () => ({
-  lockHeldOverageEarnings: jest.fn(),
+vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
+  lockHeldOverageEarnings: vi.fn(),
   releaseOverageHeldParentEarnings: (...a: unknown[]) => mockRelease(...a),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "m-1" },
-    org: { id: "org-1", status: "PENDING_VERIFICATION" },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "m-1" },
+      org: { id: "org-1", status: "PENDING_VERIFICATION" },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   moneyOpsLimiter: {},
 }));
-const mockCreateOrder = jest.fn(
-  async (_p: { amount: number }, _timeoutMs?: number) => ({
-    id: "order_new",
+const mockCreateOrder = vi.hoisted(() =>
+  vi.fn(async function (_p: { amount: number }, _timeoutMs?: number) {
+    return {
+      id: "order_new",
+    };
   }),
 );
 type MockOrder = {
@@ -100,13 +121,19 @@ type MockOrder = {
 type MockHolding =
   | { kind: "captured"; paymentId: string; amountPaise: number }
   | { kind: "live" | "empty" };
-const mockFetchOrder = jest.fn<Promise<MockOrder | null>, [string, number?]>(
-  async () => null,
+const mockFetchOrder = vi.hoisted(() =>
+  vi.fn<(...args: [string, number?]) => Promise<MockOrder | null>>(
+    async () => null,
+  ),
 );
-const mockReadHolding = jest.fn<Promise<MockHolding>, [string, number?]>(
-  async () => ({ kind: "empty" }),
+const mockReadHolding = vi.hoisted(() =>
+  vi.fn<(...args: [string, number?]) => Promise<MockHolding>>(
+    async function () {
+      return { kind: "empty" };
+    },
+  ),
 );
-jest.mock("../../lib/payments/core/razorpay", () => ({
+vi.mock("../../lib/payments/core/razorpay", () => ({
   createRazorpayOrder: (p: { amount: number }, timeoutMs?: number) =>
     mockCreateOrder(p, timeoutMs),
   fetchRazorpayOrder: (orderId: string, timeoutMs?: number) =>
@@ -169,7 +196,7 @@ function invoiceWorld(init: {
     },
   });
   const received = () => state.receipts.reduce((s, r) => s + r.amountPaise, 0);
-  const updateMany = jest.fn(
+  const updateMany = vi.fn(
     async ({
       where,
       data,
@@ -202,14 +229,16 @@ function invoiceWorld(init: {
   );
   const tx = {
     organizationInvoice: {
-      findFirst: jest.fn(async () => row()),
-      findUnique: jest.fn(async () => row()),
-      findUniqueOrThrow: jest.fn(async () => row()),
+      findFirst: vi.fn(async () => row()),
+      findUnique: vi.fn(async () => row()),
+      findUniqueOrThrow: vi.fn(async () => row()),
       updateMany,
     },
+    // No signed capture event is stored in the inbox.
+    webhookEvent: { findMany: vi.fn(async () => []) },
     organizationInvoiceReceipt: {
-      count: jest.fn(async () => state.receipts.length),
-      findUnique: jest.fn(
+      count: vi.fn(async () => state.receipts.length),
+      findUnique: vi.fn(
         async ({
           where,
         }: {
@@ -219,7 +248,7 @@ function invoiceWorld(init: {
             (r) => r.reference === where.organizationId_reference.reference,
           ) ?? null,
       ),
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -229,19 +258,21 @@ function invoiceWorld(init: {
           return { id: `rcpt-${state.receipts.length}` };
         },
       ),
-      groupBy: jest.fn(async () =>
+      groupBy: vi.fn(async () =>
         state.receipts.length
           ? [{ invoiceId: "inv-1", _sum: { amountPaise: BigInt(received()) } }]
           : [],
       ),
-      aggregate: jest.fn(async () => ({
-        _sum: { amountPaise: BigInt(received()) },
-      })),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { amountPaise: BigInt(received()) },
+        };
+      }),
     },
     creditNote: {
       // No member paid an overage on it.
-      findMany: jest.fn(async () => []),
-      groupBy: jest.fn(async () =>
+      findMany: vi.fn(async () => []),
+      groupBy: vi.fn(async () =>
         init.creditedPaise
           ? [
               {
@@ -251,26 +282,52 @@ function invoiceWorld(init: {
             ]
           : [],
       ),
-      findUniqueOrThrow: jest.fn(async () => ({
-        igstPaise: 18_000,
-        cgstPaise: 0,
-        sgstPaise: 0,
-      })),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          igstPaise: 18_000,
+          cgstPaise: 0,
+          sgstPaise: 0,
+        };
+      }),
     },
     ledgerTransaction: {
-      findUnique: jest.fn(
-        async (_args: {
-          where: { idempotencyKey: string };
-        }): Promise<{ id: string } | null> => ({ id: "issued" }),
-      ),
+      findUnique: vi.fn(async function (_args: {
+        where: { idempotencyKey: string };
+      }): Promise<{ id: string } | null> {
+        return { id: "issued" };
+      }),
     },
-    payment: { updateMany: jest.fn(async () => ({ count: 2 })) },
-    overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    organizationEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    expertEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    orgMembership: { findMany: jest.fn(async () => []) },
-    orgAuditLog: { create: jest.fn(async () => ({})) },
-    parkedCapture: { createMany: jest.fn(async () => ({ count: 1 })) },
+    payment: {
+      updateMany: vi.fn(async function () {
+        return { count: 2 };
+      }),
+    },
+    overageEvent: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    organizationEarnings: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    expertEarnings: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    orgMembership: { findMany: vi.fn(async () => []) },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
+    parkedCapture: {
+      createMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
   };
   return { tx: tx as unknown as Tx, raw: tx, state };
 }
@@ -316,7 +373,7 @@ function configureStoredInvoiceOrder(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPost.mockResolvedValue({ transactionId: "t", created: true });
   mockFetchOrder.mockResolvedValue(null);
   mockReadHolding.mockResolvedValue({ kind: "empty" });
@@ -542,6 +599,12 @@ describe("bank transfer receipts", () => {
   });
 });
 
+/** A signed `payment.captured` event's own time. */
+const CAPTURED_AT = {
+  kind: "signed_event" as const,
+  at: new Date("2026-10-20T06:30:00.000Z"),
+};
+
 describe("gateway capture", () => {
   it("keeps an already parked capture out of automatic settlement even when its amount now matches", async () => {
     const { tx, raw, state } = invoiceWorld({
@@ -558,6 +621,7 @@ describe("gateway capture", () => {
       gatewayPaymentId: "pay_parked",
       gatewayOrderId: "order_current",
       capturedPaise: 118_000,
+      captureTime: CAPTURED_AT,
       notesOrganizationId: "org-1",
     });
 
@@ -584,6 +648,7 @@ describe("gateway capture", () => {
         gatewayPaymentId: "pay_old_gross",
         gatewayOrderId: "order_current",
         capturedPaise: 118_000,
+        captureTime: CAPTURED_AT,
         notesOrganizationId: "org-1",
       }),
     ).toEqual({ kind: "UNAPPLIED", reason: "AMOUNT_MISMATCH" });
@@ -601,6 +666,7 @@ describe("gateway capture", () => {
           gatewayPaymentId: "pay_current_net",
           gatewayOrderId: "order_current",
           capturedPaise: 100_000,
+          captureTime: CAPTURED_AT,
           notesOrganizationId: "org-1",
         })
       ).kind,
@@ -627,6 +693,7 @@ describe("gateway capture", () => {
         gatewayPaymentId,
         gatewayOrderId: "order_current",
         capturedPaise,
+        captureTime: CAPTURED_AT,
         notesOrganizationId: "org-1",
       });
 
@@ -684,32 +751,28 @@ describe("gateway capture", () => {
   });
 
   it("dates the receipt with the IST day of the capture", async () => {
-    // 02:00 IST on 8 December is still 7 December in UTC.
-    jest.useFakeTimers({
-      now: new Date("2026-12-07T20:30:00.000Z"),
-      doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+    const { tx, raw } = invoiceWorld({
+      status: "ISSUED",
+      totalPaise: 118_000,
     });
-    try {
-      const { tx, raw } = invoiceWorld({
-        status: "ISSUED",
-        totalPaise: 118_000,
-      });
 
-      const outcome = await applyOrgInvoiceCapture(tx, {
-        invoiceId: "inv-1",
-        gatewayPaymentId: "pay_night",
-        gatewayOrderId: "order_current",
-        capturedPaise: 118_000,
-        notesOrganizationId: "org-1",
-      });
+    const outcome = await applyOrgInvoiceCapture(tx, {
+      invoiceId: "inv-1",
+      gatewayPaymentId: "pay_night",
+      gatewayOrderId: "order_current",
+      capturedPaise: 118_000,
+      captureTime: {
+        kind: "signed_event",
+        // 02:00 IST on 8 December is still 7 December in UTC.
+        at: new Date("2026-12-07T20:30:00.000Z"),
+      },
+      notesOrganizationId: "org-1",
+    });
 
-      expect(outcome.kind).toBe("PAID");
-      const [{ data }] = raw.organizationInvoiceReceipt.create.mock
-        .calls[0] as unknown as [{ data: { receivedOn: Date } }];
-      expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
-    } finally {
-      jest.useRealTimers();
-    }
+    expect(outcome.kind).toBe("PAID");
+    const [{ data }] = raw.organizationInvoiceReceipt.create.mock
+      .calls[0] as unknown as [{ data: { receivedOn: Date } }];
+    expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
   });
 });
 
@@ -731,6 +794,7 @@ describe("gateway capture redelivered concurrently", () => {
       gatewayPaymentId: "pay_dup",
       gatewayOrderId: "order_current",
       capturedPaise: 118_000,
+      captureTime: CAPTURED_AT,
       notesOrganizationId: "org-1",
     });
 
@@ -753,13 +817,19 @@ describe("/pay", () => {
     };
     mockPay.findFirst.mockResolvedValue(row);
     mockPay.findUniqueOrThrow.mockResolvedValue(row);
-    const updateMany = jest.fn(async () => ({ count: 1 }));
+    const updateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
     const transactionTx = {
       organizationInvoice: {
         updateMany,
         findUniqueOrThrow: mockPay.findUniqueOrThrow,
       },
-      orgAuditLog: { create: jest.fn(async () => ({})) },
+      orgAuditLog: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
     };
@@ -803,14 +873,22 @@ describe("/pay", () => {
     ] as never);
     const transactionTx = {
       organizationInvoice: {
-        updateMany: jest.fn(async () => ({ count: 1 })),
-        findUnique: jest.fn(async () => ({
-          status: "ISSUED",
-          providerPaymentOrderId: "order_new",
-        })),
+        updateMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
+        findUnique: vi.fn(async function () {
+          return {
+            status: "ISSUED",
+            providerPaymentOrderId: "order_new",
+          };
+        }),
         findUniqueOrThrow: mockPay.findUniqueOrThrow,
       },
-      orgAuditLog: { create: jest.fn(async () => ({})) },
+      orgAuditLog: {
+        create: vi.fn(async function () {
+          return {};
+        }),
+      },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
     };
@@ -913,8 +991,10 @@ describe("/pay", () => {
     mockPay.findUnique.mockResolvedValue(winner);
     const transactionTx = {
       organizationInvoice: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        findUnique: jest.fn(async () => winner),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        findUnique: vi.fn(async () => winner),
         findUniqueOrThrow: mockPay.findUniqueOrThrow,
       },
       creditNote: mockPrisma.creditNote,
@@ -952,7 +1032,7 @@ describe("/pay", () => {
   });
 
   it("stops gateway reads when the route's provider budget is exhausted", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     const row = {
       id: "inv-1",
       status: "ISSUED",
@@ -965,7 +1045,7 @@ describe("/pay", () => {
     mockPay.findFirst.mockResolvedValue(row);
     mockPay.findUniqueOrThrow.mockResolvedValue(row);
     mockFetchOrder.mockImplementation(async () => {
-      await jest.advanceTimersByTimeAsync(20_001);
+      await vi.advanceTimersByTimeAsync(20_001);
       return {
         id: "order_old",
         amount: 50_000,
@@ -988,7 +1068,7 @@ describe("/pay", () => {
     expect(await res.json()).toMatchObject({ code: "ORDER_UNCONFIRMED" });
     expect(mockReadHolding).not.toHaveBeenCalled();
     expect(mockCreateOrder).not.toHaveBeenCalled();
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it("settles a captured stored order instead of minting a second checkout", async () => {
@@ -1066,9 +1146,9 @@ describe("/pay", () => {
         amountPaise: 100_000,
       },
     });
-    jest
-      .mocked(tx.orgAuditLog.create)
-      .mockRejectedValueOnce(new Error("audit unavailable"));
+    vi.mocked(tx.orgAuditLog.create, { deep: true }).mockRejectedValueOnce(
+      new Error("audit unavailable"),
+    );
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: Tx) => unknown) => {
         const beforeStatus = state.status;
@@ -1161,14 +1241,18 @@ describe("/pay", () => {
       async (run: (tx: unknown) => unknown) =>
         run({
           organizationInvoice: {
-            updateMany: jest.fn(async () => ({ count: 0 })),
+            updateMany: vi.fn(async function () {
+              return { count: 0 };
+            }),
             findUniqueOrThrow: mockPay.findUniqueOrThrow,
-            findUnique: jest.fn(async () => ({
-              status: "PAID",
-              providerPaymentOrderId: null,
-            })),
+            findUnique: vi.fn(async function () {
+              return {
+                status: "PAID",
+                providerPaymentOrderId: null,
+              };
+            }),
           },
-          orgAuditLog: { create: jest.fn() },
+          orgAuditLog: { create: vi.fn() },
           creditNote: mockPrisma.creditNote,
           organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
         }),
@@ -1189,11 +1273,15 @@ describe("/pay", () => {
 
 describe("purchase-order restore", () => {
   it("returns what the note took off the invoice", async () => {
-    const updateMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
-    const findUnique = jest.fn(async () => ({
-      totalAmountPaise: 500_000,
-      remainingAmountPaise: 382_000,
-    }));
+    const updateMany = vi.fn(async function (_a: unknown) {
+      return { count: 1 };
+    });
+    const findUnique = vi.fn(async function () {
+      return {
+        totalAmountPaise: 500_000,
+        remainingAmountPaise: 382_000,
+      };
+    });
     const restored = await restorePurchaseOrderForCredit(
       { purchaseOrder: { findUnique, updateMany } } as unknown as Tx,
       {
@@ -1214,37 +1302,45 @@ describe("failed member overage settled to the org", () => {
     const created: Record<string, unknown>[] = [];
     const tx = {
       overageEvent: {
-        findUnique: jest.fn(async () => ({
-          id: "ev-1",
-          overageBehavior: "CHARGE_MEMBER",
-          chargeStatus: "FAILED",
-          basePaise: 100_000,
-          surchargePaise: 0,
-          currency: "INR",
-          batchKey: "b1",
-          paymentId: "side-1",
-          programAssignmentId: "asg-1",
-          bookingUtilizationId: "bu-1",
-          programAssignment: {
-            program: { contract: { organizationId: "org-1" } },
-          },
-          bookingUtilization: {
-            payment: {
-              id: "parent-1",
-              userId: "u-1",
-              paymentGateway: "RAZORPAY",
-              billableToOrgInvoiceId: null,
-              legs: [{ source: "LICENSE" }],
+        findUnique: vi.fn(async function () {
+          return {
+            id: "ev-1",
+            overageBehavior: "CHARGE_MEMBER",
+            chargeStatus: "FAILED",
+            basePaise: 100_000,
+            surchargePaise: 0,
+            currency: "INR",
+            batchKey: "b1",
+            paymentId: "side-1",
+            programAssignmentId: "asg-1",
+            bookingUtilizationId: "bu-1",
+            programAssignment: {
+              program: { contract: { organizationId: "org-1" } },
             },
-          },
-        })),
-        updateMany: jest.fn(async () => ({ count: 1 })),
-        create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+            bookingUtilization: {
+              payment: {
+                id: "parent-1",
+                userId: "u-1",
+                paymentGateway: "RAZORPAY",
+                billableToOrgInvoiceId: null,
+                legs: [{ source: "LICENSE" }],
+              },
+            },
+          };
+        }),
+        updateMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
+        create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
           created.push(data);
           return { id: "ev-org" };
         }),
       },
-      payment: { create: jest.fn(async () => ({ id: "child-1" })) },
+      payment: {
+        create: vi.fn(async function () {
+          return { id: "child-1" };
+        }),
+      },
     } as unknown as Tx;
 
     const out = await settleFailedMemberOverageAsOrg(tx, {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,41 +10,42 @@
  * (#1846): joining is invite + accept only.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { POST as membersPost } from "../../app/api/organizations/[orgId]/members/route";
 import { POST as invitationsPost } from "../../app/api/organizations/[orgId]/invitations/route";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 import { applyRateLimit } from "@/lib/rate-limit";
 
-jest.mock("../../lib/prisma", () => {
-  const tx = { orgMembership: { findFirst: jest.fn() } };
+vi.mock("../../lib/prisma", () => {
+  const tx = { orgMembership: { findFirst: vi.fn() } };
   return {
     __esModule: true,
     default: {
       ...tx,
-      $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
+      $transaction: vi.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     },
   };
 });
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireOrgAccess: jest.fn(),
+  requireOrgAccess: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
   orgInviteLimiter: {},
 }));
 
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 const mockedMemberFind = (
   prisma as unknown as {
-    orgMembership: { findFirst: jest.Mock };
+    orgMembership: { findFirst: Mock };
   }
 ).orgMembership.findFirst;
-const mockedApplyRateLimit = applyRateLimit as jest.Mock;
+const mockedApplyRateLimit = applyRateLimit as Mock;
 
 function access(role: string) {
   return {
@@ -72,7 +73,7 @@ function req(body: unknown) {
 const params = { params: Promise.resolve({ orgId: "org-1" }) };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedApplyRateLimit.mockResolvedValue(null);
 });
 

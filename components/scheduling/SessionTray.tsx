@@ -53,6 +53,8 @@ export interface SessionTrayProps {
   /** The screen-reader progress line, announced politely. */
   liveText: string;
   actions?: ReactNode;
+  /** The page scrolls as one: the tray stays beside the grid with no scroll area of its own. */
+  pageScroll?: boolean;
   className?: string;
 }
 
@@ -89,6 +91,7 @@ export function SessionTray({
   status,
   liveText,
   actions,
+  pageScroll = false,
   className,
 }: Readonly<SessionTrayProps>) {
   const attentionId = useId();
@@ -97,7 +100,8 @@ export function SessionTray({
       aria-label="Your picks"
       data-testid="session-tray"
       className={cn(
-        "flex shrink-0 flex-col gap-3 rounded-lg border border-border bg-card p-3 xl:w-80 xl:overflow-y-auto",
+        "flex shrink-0 flex-col gap-3 rounded-lg border border-border bg-card p-3 xl:w-80",
+        pageScroll ? "xl:sticky xl:top-4 xl:self-start" : "xl:overflow-y-auto",
         className,
       )}
     >

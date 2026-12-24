@@ -3,15 +3,26 @@
  * registers the mocks for its edges (Novu and the stale needs-human alert)
  * before the sweep loads.
  */
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+import { vi } from "vitest";
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
-  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
-  alertStaleNeedsHuman: jest.fn(async () => undefined),
+vi.mock("../../../lib/booking/session-outcome-sweep", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/session-outcome-sweep")
+  >("../../../lib/booking/session-outcome-sweep")),
+  alertStaleNeedsHuman: vi.fn(async () => undefined),
 }));
 
 export {};

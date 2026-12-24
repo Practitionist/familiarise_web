@@ -15,7 +15,7 @@
  * of the OR below is the one that resolves a row directly. As of #1333 every
  * helper in `lib/booking/transitions.ts` fills it from the row's own pre-image,
  * so new rows carry it — but two cases still leave it NULL and both are by
- * design: a subscription or class that owns several live appointments has no
+ * design: a mentorship or class that owns several live appointments has no
  * single id to stamp, and a trial that has not been placed yet has no
  * appointment at all. Every row written before #1333 is NULL too, and there is
  * no backfill (doctrine rule 6).
@@ -35,6 +35,9 @@
  * a select allow-list that stops at id and name (#946 — no email, ever).
  */
 
+import { movedFromReason } from "@/lib/booking/session-move-record";
+import { formatForViewer, UTC_ZONE } from "@/lib/time/viewer-zone";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { scheduleReasonWords } from "@/lib/booking/allocation/schedule-choice";
 import type {
   BookingHistoryEntity,
@@ -117,7 +120,7 @@ export interface BookingTimeline {
 }
 
 /**
- * A year-long subscription with a weekly session accumulates hundreds of slot
+ * A year-long mentorship with a weekly session accumulates hundreds of slot
  * transitions, and this feeds a modal. Operators want the recent story; the
  * flag below tells them when there is more behind it.
  */
@@ -366,8 +369,15 @@ const isOutcome = (value: string): value is OccurrenceOutcome =>
 
 /** A scheduling or outcome token reads as words; any other reason is already copy. */
 function scheduleReasonCopy(reason: string | null): string | null {
+  if (reason === CANCELLED_FOR_ORGANISATION) {
+    return "Cancelled for the organisation";
+  }
   const words = scheduleReasonWords(reason);
   if (words) return words;
+  const movedFrom = movedFromReason(reason);
+  if (movedFrom) {
+    return `Host moved this session from ${formatForViewer(movedFrom, { zone: UTC_ZONE, own: false }, "d MMM yyyy, h:mm a")}`;
+  }
   for (const [prefix, words] of OUTCOME_REASONS) {
     const outcome = reason?.startsWith(prefix) && reason.slice(prefix.length);
     if (outcome && isOutcome(outcome)) {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -33,93 +33,108 @@
  * is also the only order a real buyer can produce.
  */
 
-const mockAppointmentFindUnique = jest.fn();
-const mockAppointmentFindMany = jest.fn();
-const mockPaymentFindMany = jest.fn();
-const mockPaymentFindFirst = jest.fn();
-const mockRefundBookingPayment = jest.fn();
-const mockGetSession = jest.fn();
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const mockAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const mockAppointmentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
 /** Referral credit the payment still holds consumed (0 for a 100% discount). */
-const mockCreditUsage = jest.fn();
+const mockCreditUsage = vi.hoisted(() => vi.fn());
 
 /** Flipped by the $transaction stub, mirroring the slot terminalisation. */
-let txCommitted = false;
+let txCommitted = vi.hoisted(() => false);
 
-const txStub = {
-  // The CAS helpers read the from-status just before the compare-and-set, so
-  // every booking model answers a findUnique as well as the updateMany.
-  consultation: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-  },
-  mentorship: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-  },
-  webinar: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-  },
-  class: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-  },
-  // #1322 — the participant edge is terminalised and the status history
-  // appended inside the same cancel transaction.
-  appointmentParticipant: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-  },
-  referralCreditUsage: {
-    aggregate: (...a: unknown[]) => mockCreditUsage(...a),
-  },
-  // The refund the cancel owes is stamped on the payment in the same commit.
-  payment: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findMany: jest.fn().mockResolvedValue([]),
-    findUnique: jest.fn().mockResolvedValue(null),
-    count: jest.fn().mockResolvedValue(0),
-  },
-  // #1766 — a subscription cancel stamps the undelivered earnings tranches.
-  expertEarnings: {
-    findMany: jest.fn().mockResolvedValue([]),
-    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-  },
-  // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  organizationEarnings: { findMany: jest.fn().mockResolvedValue([]) },
-  bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
-  // No session of the subscription was refunded on its own.
-  refund: { findMany: jest.fn().mockResolvedValue([]) },
-  // The cancel notices read each recipient's timezone on the transaction; none is stored here.
-  user: { findMany: jest.fn().mockResolvedValue([]) },
-  // An expert-side cancel of a paid booking writes a reliability strike.
-  systemEvent: { create: jest.fn().mockResolvedValue({}) },
-  streamRevocationOutbox: createMockRevocationRetryTable(),
-  // transitionOccurrenceCompletion reads the from-status, then moves the cohort with
-  // updateManyAndReturn so each moved id gets its own history row.
-  appointmentOccurrence: {
-    findMany: jest.fn().mockResolvedValue([]),
-    updateManyAndReturn: jest
-      .fn()
-      .mockResolvedValue([{ id: "slot-1" }, { id: "slot-2" }]),
-    // The settled stamp on a voided session the cancel refunds.
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-  },
-  // The cancel route reads the open proposals, then CASes each by id.
-  rescheduleRequest: {
-    findMany: jest.fn().mockResolvedValue([]),
-    findUnique: jest.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
-    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-  },
-  // #1695 — the cancel POST reads the refund context on the tx client, under
-  // the lock and before the CAS; the preview GET keeps the global read.
-  appointment: {
-    findFirst: async (...a: unknown[]) =>
-      (await mockAppointmentFindMany(...a))[0] ?? null,
-  },
-};
+const txStub = await vi.hoisted(async () => {
+  const { createMockRevocationRetryTable } =
+    await import("../fixtures/stream-mocks");
+  return {
+    // The payment lock a plan's close takes before it reads the refunds.
+    $queryRaw: vi.fn(async () => []),
+    // The CAS helpers read the from-status just before the compare-and-set, so
+    // every booking model answers a findUnique as well as the updateMany.
+    consultation: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    },
+    mentorship: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    },
+    webinar: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    },
+    class: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    },
+    // The participant edge is terminalised and the status history
+    // appended inside the same cancel transaction.
+    appointmentParticipant: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    referralCreditUsage: {
+      aggregate: (...a: unknown[]) => mockCreditUsage(...a),
+    },
+    // The refund the cancel owes is stamped on the payment in the same commit.
+    payment: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      count: vi.fn().mockResolvedValue(0),
+    },
+    // A mentorship cancel stamps the undelivered earnings tranches.
+    expertEarnings: {
+      findMany: vi.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+    organizationEarnings: { findMany: vi.fn().mockResolvedValue([]) },
+    bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+    // No session of the mentorship was refunded on its own.
+    refund: { findMany: vi.fn().mockResolvedValue([]) },
+    // The cancel notices read each recipient's timezone on the transaction; none is stored here.
+    user: { findMany: vi.fn().mockResolvedValue([]) },
+    // An expert-side cancel of a paid booking writes a reliability strike.
+    systemEvent: { create: vi.fn().mockResolvedValue({}) },
+    streamRevocationOutbox: createMockRevocationRetryTable(),
+    // transitionOccurrenceCompletion reads the from-status, then moves the cohort with
+    // updateManyAndReturn so each moved id gets its own history row.
+    appointmentOccurrence: {
+      findMany: vi.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi
+        .fn()
+        .mockResolvedValue([{ id: "slot-1" }, { id: "slot-2" }]),
+      // The settled stamp on a voided session the cancel refunds.
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
+    // The cancel route reads the open proposals, then CASes each by id.
+    rescheduleRequest: {
+      findMany: vi.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    },
+    // The cancel POST reads the refund context on the tx client, under
+    // the lock and before the CAS; the preview GET keeps the global read.
+    appointment: {
+      findFirst: async (...a: unknown[]) =>
+        (await mockAppointmentFindMany(...a))[0] ?? null,
+    },
+  };
+});
 
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => {
@@ -137,53 +152,55 @@ jest.mock("../../lib/prisma", () => ({
     payment: {
       findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     // No earlier refund carries the cancel's key, and no session was refunded on its own.
     refund: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     // No session of the booking was ever released by a reschedule.
-    appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
-    rescheduleRequest: { findMany: jest.fn().mockResolvedValue([]) },
-    dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    // The consultant is an active expert of the plan's host organisation.
+    appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
+    rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
+    dispute: { findFirst: vi.fn().mockResolvedValue(null) },
+    // The expert is an active expert of the plan's host organisation.
     orgMembership: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      count: jest.fn().mockResolvedValue(1),
+      findUnique: vi.fn().mockResolvedValue(null),
+      count: vi.fn().mockResolvedValue(1),
     },
-    systemEvent: { findFirst: jest.fn().mockResolvedValue(null) },
+    systemEvent: { findFirst: vi.fn().mockResolvedValue(null) },
     referralCreditUsage: {
       aggregate: (...a: unknown[]) => mockCreditUsage(...a),
     },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
 
 // #1328 put a per-user limiter on the cancel route. This suite cancels the
 // same booking as the same user once per case, which is a rate the limiter is
 // right to refuse and this suite is not testing.
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
 }));
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", async () => ({
   // Only the charge is stubbed. `fundingRailForIntent` stays real, because the
   // rail the preview names is part of what this suite is comparing and a
   // stubbed derivation would only ever agree with itself.
-  ...jest.requireActual("../../lib/payments/operations/booking-refund"),
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/operations/booking-refund")
+  >("../../lib/payments/operations/booking-refund")),
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
 
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
-  stampWholeEventRefundsOwed: jest.fn().mockResolvedValue(new Map()),
-  refundWholeEventPayments: jest.fn().mockResolvedValue({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
+  stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
+  refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
     refundedPaise: 0,
     childRefundIds: [],
@@ -191,16 +208,16 @@ jest.mock("../../lib/payments/operations/event-refunds", () => ({
   }),
 }));
 
-jest.mock("../../lib/novu", () => ({
-  notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu", () => ({
+  notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn().mockResolvedValue(undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn().mockResolvedValue(undefined);
   return {
     recordSystemError,
     recordSystemErrorSafe: recordSystemError,
-    recordSystemEvent: jest.fn().mockResolvedValue(undefined),
+    recordSystemEvent: vi.fn().mockResolvedValue(undefined),
   };
 });
 
@@ -209,31 +226,33 @@ import { GET as previewHandler } from "@/app/api/appointments/[appointmentId]/ca
 import type { RefundTier } from "@/lib/payments/operations/cancellation-policy";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
 import { shownQuoteBody } from "@/lib/appointments/cancel-requote";
-import type { CancelRefundPreview } from "@/schemas/appointments";
-import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
+import {
+  CancelRefundPreviewSchema,
+  type CancelRefundPreview,
+} from "@/schemas/appointments";
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
-const CONSULTANT_USER = "consultant-1";
-const CONSULTEE_USER = "consultee-1";
-const CONSULTANT_PROFILE = "cp-1";
-const CONSULTEE_PROFILE = "ce-1";
+const EXPERT_USER = "expert-1";
+const LEARNER_USER = "learner-1";
+const EXPERT_PROFILE = "cp-1";
+const LEARNER_PROFILE = "ce-1";
 const HOST_ORG = "org-host";
 const OPERATOR_USER = "operator-1";
 
 /**
  * Both routes read the appointment through their own select, so the stub
  * answers a superset: `requestedBy` carries both the preview's `userId` and the
- * cancel route's nested `user.id`, and likewise for the consultant profile.
+ * cancel route's nested `user.id`, and likewise for the expert profile.
  */
-function appointmentRow(kind: "consultation" | "subscription") {
+function appointmentRow(kind: "consultation" | "mentorship") {
   const expertProfile = {
-    userId: CONSULTANT_USER,
-    user: { id: CONSULTANT_USER, name: "Dr Who" },
+    userId: EXPERT_USER,
+    user: { id: EXPERT_USER, name: "Dr Who" },
   };
   const requestedBy = {
-    userId: CONSULTEE_USER,
-    user: { id: CONSULTEE_USER, name: "Ada" },
+    userId: LEARNER_USER,
+    user: { id: LEARNER_USER, name: "Ada" },
   };
   const base = {
     id: APPT,
@@ -245,7 +264,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
   };
 
-  if (kind === "subscription") {
+  if (kind === "mentorship") {
     return {
       ...base,
       appointmentType: "MENTORSHIP",
@@ -254,11 +273,11 @@ function appointmentRow(kind: "consultation" | "subscription") {
       consultation: null,
       mentorship: {
         id: "sub-1",
-        requestedById: CONSULTEE_PROFILE,
+        requestedById: LEARNER_PROFILE,
         requestedBy,
         mentorshipPlan: {
           title: "Monthly plan",
-          expertProfileId: CONSULTANT_PROFILE,
+          expertProfileId: EXPERT_PROFILE,
           organizationId: HOST_ORG,
           expertProfile,
         },
@@ -274,11 +293,11 @@ function appointmentRow(kind: "consultation" | "subscription") {
     mentorship: null,
     consultation: {
       id: "cons-1",
-      requestedById: CONSULTEE_PROFILE,
+      requestedById: LEARNER_PROFILE,
       requestedBy,
       consultationPlan: {
         title: "Strategy call",
-        expertProfileId: CONSULTANT_PROFILE,
+        expertProfileId: EXPERT_PROFILE,
         organizationId: HOST_ORG,
         expertProfile,
       },
@@ -289,7 +308,7 @@ function appointmentRow(kind: "consultation" | "subscription") {
 /** A stored policy version, in the shape `POLICY_TERMS_INCLUDE` selects. */
 type PolicyFixture = {
   tiers: RefundTier[];
-  consultantInitiatedPct?: number;
+  expertInitiatedPct?: number;
   organizationId?: string | null;
 };
 
@@ -298,9 +317,7 @@ function policyRow(policy: PolicyFixture) {
     id: "policy-1",
     organizationId: policy.organizationId ?? null,
     version: 1,
-    expertInitiatedBps: Math.round(
-      (policy.consultantInitiatedPct ?? 100) * 100,
-    ),
+    expertInitiatedBps: Math.round((policy.expertInitiatedPct ?? 100) * 100),
     tiers: [...policy.tiers]
       .sort((a, b) => b.hoursBefore - a.hoursBefore)
       .map((tier) => ({
@@ -312,7 +329,7 @@ function policyRow(policy: PolicyFixture) {
 
 type Case = {
   name: string;
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   policy: PolicyFixture | null;
   /** Defaults to a gateway intent; `free_` drives the #1500 credit rail. */
   paymentIntent?: string;
@@ -322,7 +339,7 @@ type Case = {
   completedSlotHours?: number[];
   grossPaise: number;
   priorRefundPaise?: number;
-  actor: "consultee" | "consultant" | "operator";
+  actor: "learner" | "expert" | "operator";
   /** A session that ended this many hours ago and was voided: cut short, confirmed, not settled. */
   voidedHoursAgo?: number;
   /** The void's cut-short verdict is still waiting for its confirmation. */
@@ -389,7 +406,7 @@ function bookingRows(c: Case) {
       // sessions it holds, so the unused-session quote and the old
       // allocated-slot proration agree on the base.
       mentorship:
-        c.kind === "subscription"
+        c.kind === "mentorship"
           ? {
               sessionsTotal:
                 done.length + live.length + (c.voidedHoursAgo ? 1 : 0),
@@ -400,7 +417,7 @@ function bookingRows(c: Case) {
   ];
 }
 
-function sessionAs(role: "consultee" | "consultant" | "operator") {
+function sessionAs(role: "learner" | "expert" | "operator") {
   if (role === "operator") {
     return {
       user: {
@@ -413,18 +430,18 @@ function sessionAs(role: "consultee" | "consultant" | "operator") {
   }
   return {
     user:
-      role === "consultant"
+      role === "expert"
         ? {
-            id: CONSULTANT_USER,
+            id: EXPERT_USER,
             name: "Dr Who",
-            expertProfileId: CONSULTANT_PROFILE,
+            expertProfileId: EXPERT_PROFILE,
             learnerProfileId: null,
           }
         : {
-            id: CONSULTEE_USER,
+            id: LEARNER_USER,
             name: "Ada",
             expertProfileId: null,
-            learnerProfileId: CONSULTEE_PROFILE,
+            learnerProfileId: LEARNER_PROFILE,
           },
   };
 }
@@ -472,7 +489,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [120],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "platform default, six hours out, mid tier",
@@ -480,7 +497,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [6],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "platform default, inside the final two hours",
@@ -488,7 +505,7 @@ const CASES: Case[] = [
     policy: DEFAULT_POLICY,
     liveSlotHours: [1],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "no policy row at all falls back to the platform tiers",
@@ -496,15 +513,15 @@ const CASES: Case[] = [
     policy: null,
     liveSlotHours: [6],
     grossPaise: 500_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "consultant-initiated inside the zero tier still refunds in full",
+    name: "expert-initiated inside the zero tier still refunds in full",
     kind: "consultation",
     policy: DEFAULT_POLICY,
     liveSlotHours: [1],
     grossPaise: 500_000,
-    actor: "consultant",
+    actor: "expert",
   },
   {
     name: "strict org tiers, four days out",
@@ -512,7 +529,7 @@ const CASES: Case[] = [
     policy: STRICT_POLICY,
     liveSlotHours: [96],
     grossPaise: 333_333,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "strict org tiers, thirty hours out",
@@ -520,7 +537,7 @@ const CASES: Case[] = [
     policy: STRICT_POLICY,
     liveSlotHours: [30],
     grossPaise: 333_333,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "strict org tiers, inside the day, never fully unrefundable",
@@ -528,7 +545,7 @@ const CASES: Case[] = [
     policy: STRICT_POLICY,
     liveSlotHours: [3],
     grossPaise: 333_333,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "unsorted tiers resolve to the highest threshold cleared",
@@ -536,7 +553,7 @@ const CASES: Case[] = [
     policy: UNSORTED_POLICY,
     liveSlotHours: [50],
     grossPaise: 250_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "a prior partial refund clamps the remainder",
@@ -545,7 +562,7 @@ const CASES: Case[] = [
     liveSlotHours: [120],
     grossPaise: 500_000,
     priorRefundPaise: 200_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     name: "a prior partial refund below the tiered amount is untouched",
@@ -554,43 +571,43 @@ const CASES: Case[] = [
     liveSlotHours: [6],
     grossPaise: 500_000,
     priorRefundPaise: 100_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a subscription half consumed prorates the base",
-    kind: "subscription",
+    name: "a mentorship half consumed prorates the base",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480],
     completedSlotHours: [-200, -100, -50],
     grossPaise: 900_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a subscription prorating to an indivisible base rounds down",
-    kind: "subscription",
+    name: "a mentorship prorating to an indivisible base rounds down",
+    kind: "mentorship",
     policy: STRICT_POLICY,
     liveSlotHours: [96, 200],
     completedSlotHours: [-10],
     grossPaise: 100_001,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a prorated subscription also clamped by a prior refund",
-    kind: "subscription",
+    name: "a prorated mentorship also clamped by a prior refund",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
     completedSlotHours: [-40, -20],
     grossPaise: 800_000,
     priorRefundPaise: 350_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
-    name: "a subscription with every session still owed refunds the whole price",
-    kind: "subscription",
+    name: "a mentorship with every session still owed refunds the whole price",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300, 480, 600],
     grossPaise: 640_000,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     // #1500 — six hours out is the 50% rung, and a credit cannot be halved, so the
@@ -601,7 +618,7 @@ const CASES: Case[] = [
     paymentIntent: "free_credit_1",
     liveSlotHours: [6],
     grossPaise: 0,
-    actor: "consultee",
+    actor: "learner",
   },
   {
     // #1500 — and the 0% rung still returns nothing, exactly as it does for a card.
@@ -611,12 +628,12 @@ const CASES: Case[] = [
     paymentIntent: "free_credit_1",
     liveSlotHours: [1],
     grossPaise: 0,
-    actor: "consultee",
+    actor: "learner",
   },
 ];
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   txCommitted = false;
   txStub.consultation.updateMany.mockResolvedValue({ count: 1 });
   txStub.mentorship.updateMany.mockResolvedValue({ count: 1 });
@@ -724,8 +741,8 @@ describe("the cancel preview quotes what the cancel actually pays", () => {
 });
 
 describe("the quote's own numbers hold up", () => {
-  it("prorates a half-consumed subscription and says so", async () => {
-    const c = CASES.find((x) => x.name.startsWith("a subscription half"))!;
+  it("prorates a half-consumed mentorship and says so", async () => {
+    const c = CASES.find((x) => x.name.startsWith("a mentorship half"))!;
     const { preview } = await quoteThenCancel(c);
 
     // Three of six sessions still owed, 100% tier: ₹9,000 × 3/6.
@@ -734,10 +751,8 @@ describe("the quote's own numbers hold up", () => {
     expect(preview.estimatedRefundPaise).toBe(450_000);
   });
 
-  it("does not call a fully undelivered subscription prorated", async () => {
-    const c = CASES.find((x) =>
-      x.name.startsWith("a subscription with every"),
-    )!;
+  it("does not call a fully undelivered mentorship prorated", async () => {
+    const c = CASES.find((x) => x.name.startsWith("a mentorship with every"))!;
     const { preview } = await quoteThenCancel(c);
 
     expect(preview.prorated).toBe(false);
@@ -746,21 +761,26 @@ describe("the quote's own numbers hold up", () => {
 
   it("clamps to the balance left after an earlier partial refund", async () => {
     const c = CASES.find((x) => x.name.startsWith("a prior partial"))!;
-    const { preview } = await quoteThenCancel(c);
+    const { preview, cancelled } = await quoteThenCancel(c);
 
     // 100% of ₹5,000 is ₹5,000, but ₹2,000 has already gone back.
     expect(preview.refundPct).toBe(100);
     expect(preview.estimatedRefundPaise).toBe(300_000);
+    // The dialog and the toast say so instead of calling ₹3,000 100%.
+    expect(CancelRefundPreviewSchema.parse(preview)).toMatchObject({
+      lessEarlierRefunds: true,
+    });
+    expect(cancelled.refund.lessEarlierRefunds).toBe(true);
   });
 
   it("reads a booking with no session ever scheduled as full notice", async () => {
     const c: Case = {
       name: "never scheduled",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       liveSlotHours: [],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     };
     const { preview, cancelled } = await quoteThenCancel(c);
 
@@ -783,7 +803,7 @@ describe("a consultation whose only session was voided and is not settled", () =
     actor,
   });
 
-  it.each(["consultee", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "is quoted and refunded in full when the %s cancels, once, and the cancel settles the session",
     async (actor) => {
       const { preview, cancelRes, cancelled } = await quoteThenCancel(
@@ -816,7 +836,7 @@ describe("a consultation whose only session was voided and is not settled", () =
   it("refuses with nothing refunded when the session was settled under the cancel", async () => {
     txStub.appointmentOccurrence.updateMany.mockResolvedValueOnce({ count: 0 });
 
-    const { cancelRes, cancelled } = await quoteThenCancel(voided("consultee"));
+    const { cancelRes, cancelled } = await quoteThenCancel(voided("learner"));
 
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("BOOKING_CHANGED");
@@ -825,8 +845,8 @@ describe("a consultation whose only session was voided and is not settled", () =
 });
 
 const prismaOccurrences = (
-  jest.requireMock("../../lib/prisma").default as {
-    appointmentOccurrence: { findMany: jest.Mock };
+  (await import("../../lib/prisma")).default as unknown as {
+    appointmentOccurrence: { findMany: Mock };
   }
 ).appointmentOccurrence;
 /** The pending-void gate's own read, on whichever client the door uses. */
@@ -872,7 +892,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   // Four sessions for ₹4,000: one held, one cut short and unconfirmed, two ahead.
   const waiting = (actor: Case["actor"], over: Partial<Case> = {}): Case => ({
     name: "plan with an unconfirmed void",
-    kind: "subscription",
+    kind: "mentorship",
     policy: DEFAULT_POLICY,
     liveSlotHours: [120, 300],
     completedSlotHours: [-60],
@@ -886,7 +906,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
     prismaOccurrences.findMany.mockReset().mockResolvedValue([]);
   });
 
-  it.each(["consultee", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "refuses the %s at the preview and at the cancel with one sentence, and commits nothing",
     async (actor) => {
       const c = waiting(actor);
@@ -909,7 +929,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   );
 
   it("refuses platform staff the same way", async () => {
-    const c = waiting("consultee");
+    const c = waiting("learner");
     armGate(c);
 
     const { previewRes, cancelRes } = await staffQuoteThenCancel(c);
@@ -923,7 +943,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   });
 
   it("refunds the void's unit with the two sessions ahead once its verdict is confirmed", async () => {
-    const c = waiting("consultee", { voidUnconfirmed: false });
+    const c = waiting("learner", { voidUnconfirmed: false });
     armGate(c);
 
     const { preview, cancelRes, cancelled } = await quoteThenCancel(c);
@@ -934,7 +954,7 @@ describe("a plan with a voided session that still waits for its verdict", () => 
   });
 
   it("lets a plan that cost nothing be cancelled: no refund waits on the verdict", async () => {
-    const c = waiting("consultee", {
+    const c = waiting("learner", {
       completedSlotHours: [],
       grossPaise: 0,
       listPricePaise: 0,
@@ -967,7 +987,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
     prismaOccurrences.findMany.mockReset().mockResolvedValue([]);
   });
 
-  it.each(["consultee", "consultant"] as const)(
+  it.each(["learner", "expert"] as const)(
     "refuses the %s at the preview and at the cancel with one sentence, and commits nothing",
     async (actor) => {
       const c = waiting(actor);
@@ -991,7 +1011,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
   );
 
   it("refuses platform staff the same way", async () => {
-    const c = waiting("consultee");
+    const c = waiting("learner");
     arm(c);
 
     const { previewRes, cancelRes } = await staffQuoteThenCancel(c);
@@ -1005,7 +1025,7 @@ describe("a consultation whose voided session still waits for its verdict", () =
   });
 
   it("lets a booking that cost nothing be cancelled: no refund waits on the verdict", async () => {
-    const c = waiting("consultee", {
+    const c = waiting("learner", {
       grossPaise: 0,
       listPricePaise: 0,
       paymentIntent: "free_1730000000_cons",
@@ -1020,8 +1040,8 @@ describe("a consultation whose voided session still waits for its verdict", () =
   });
 });
 
-const prismaMock = jest.requireMock("../../lib/prisma").default as {
-  orgMembership: { findUnique: jest.Mock; count: jest.Mock };
+const prismaMock = (await import("../../lib/prisma")).default as unknown as {
+  orgMembership: { findUnique: Mock; count: Mock };
 };
 
 describe("preview and POST share one cancel actor", () => {
@@ -1038,14 +1058,14 @@ describe("preview and POST share one cancel actor", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultant",
+      actor: "expert",
     });
     expect(previewRes.status).toBe(403);
     expect(cancelRes.status).toBe(403);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("a host-org operator is quoted and charged at the consultant tier", async () => {
+  it("a host-org operator is quoted and charged at the expert tier", async () => {
     prismaMock.orgMembership.findUnique.mockResolvedValue({
       status: "ACTIVE",
       role: "OWNER",
@@ -1103,7 +1123,7 @@ describe("the cancel window refuses at both doors", () => {
         liveSlotHours,
         completedSlotHours,
         grossPaise: 500_000,
-        actor: "consultee",
+        actor: "learner",
       },
     );
     expect(previewRes.status).toBe(409);
@@ -1114,15 +1134,15 @@ describe("the cancel window refuses at both doors", () => {
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("the consultant cannot cancel a held session either", async () => {
+  it("the expert cannot cancel a held session either", async () => {
     const { cancelRes, cancelled } = await quoteThenCancel({
-      name: "consultant after delivery",
+      name: "expert after delivery",
       kind: "consultation",
       policy: DEFAULT_POLICY,
       liveSlotHours: [],
       completedSlotHours: [-3],
       grossPaise: 500_000,
-      actor: "consultant",
+      actor: "expert",
     });
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("SESSION_ALREADY_DELIVERED");
@@ -1139,7 +1159,7 @@ describe("the cancel owns the refund it drives", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(cancelRes.status).toBe(409);
     expect(cancelled.code).toBe("REFUND_IN_PROGRESS");
@@ -1147,11 +1167,12 @@ describe("the cancel owns the refund it drives", () => {
   });
 
   it("names support, once, when the held marker has spent its attempts", async () => {
-    const events = jest.requireMock("../../lib/enterprise/system-events") as {
-      recordSystemEvent: jest.Mock;
-    };
-    const standing = jest.requireMock("../../lib/prisma").default as {
-      systemEvent: { findFirst: jest.Mock };
+    const events =
+      (await import("../../lib/enterprise/system-events")) as unknown as {
+        recordSystemEvent: Mock;
+      };
+    const standing = (await import("../../lib/prisma")).default as unknown as {
+      systemEvent: { findFirst: Mock };
     };
     txStub.payment.updateMany.mockResolvedValue({ count: 0 });
     txStub.payment.findUnique.mockResolvedValue({
@@ -1165,7 +1186,7 @@ describe("the cancel owns the refund it drives", () => {
       policy: DEFAULT_POLICY,
       liveSlotHours: [48],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     };
     const first = await quoteThenCancel(c);
     expect(first.cancelRes.status).toBe(409);
@@ -1186,19 +1207,19 @@ describe("the cancel owns the refund it drives", () => {
     txStub.payment.findUnique.mockResolvedValue(null);
   });
 
-  it("stamps a zero-refund subscription's tranches inside the cancel transaction", async () => {
+  it("stamps a zero-refund mentorship's tranches inside the cancel transaction", async () => {
     let stampedInTx = false;
     txStub.expertEarnings.findMany.mockImplementationOnce(async () => {
       stampedInTx = !txCommitted;
       return [];
     });
     const { cancelRes, cancelled } = await quoteThenCancel({
-      name: "subscription inside the zero tier",
-      kind: "subscription",
+      name: "mentorship inside the zero tier",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       liveSlotHours: [1],
       grossPaise: 500_000,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(cancelRes.status).toBe(200);
     expect(cancelled.refund.status).toBe("POLICY_ZERO");
@@ -1208,18 +1229,19 @@ describe("the cancel owns the refund it drives", () => {
 
 describe("a credit-funded plan cancelled after delivery goes to review", () => {
   it("previews the review, queues it in the cancel commit and holds no tranche", async () => {
-    const events = jest.requireMock("../../lib/enterprise/system-events") as {
-      recordSystemEvent: jest.Mock;
-    };
+    const events =
+      (await import("../../lib/enterprise/system-events")) as unknown as {
+        recordSystemEvent: Mock;
+      };
     const { preview, cancelRes, cancelled } = await quoteThenCancel({
       name: "credit plan after delivery",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       paymentIntent: "free_1730000000_sub",
       liveSlotHours: [48],
       completedSlotHours: [-48],
       grossPaise: 0,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(preview.creditReturnNeedsReview).toBe(true);
     expect(preview.creditRestoresInFull).toBe(false);
@@ -1237,18 +1259,19 @@ describe("a credit-funded plan cancelled after delivery goes to review", () => {
 
   it("a plan paid by a 100% discount has no credit to return: no review, tranches held", async () => {
     mockCreditUsage.mockResolvedValue({ _sum: { amountPaise: null } });
-    const events = jest.requireMock("../../lib/enterprise/system-events") as {
-      recordSystemEvent: jest.Mock;
-    };
+    const events =
+      (await import("../../lib/enterprise/system-events")) as unknown as {
+        recordSystemEvent: Mock;
+      };
     const { preview, cancelRes, cancelled } = await quoteThenCancel({
       name: "discount-only plan after delivery",
-      kind: "subscription",
+      kind: "mentorship",
       policy: DEFAULT_POLICY,
       paymentIntent: "free_1730000000_sub",
       liveSlotHours: [48],
       completedSlotHours: [-48],
       grossPaise: 0,
-      actor: "consultee",
+      actor: "learner",
     });
     expect(preview.creditReturnNeedsReview).toBe(false);
     expect(cancelRes.status).toBe(200);

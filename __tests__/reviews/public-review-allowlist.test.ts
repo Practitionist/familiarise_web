@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,16 +9,17 @@
  * scalar, and the nested `learnerProfile` had the same shape — so a named
  * reviewer's `aboutMe`, `goals`, `careerStage`, `skillsToDevelop`,
  * `budgetPreference` and `billingStateCode` were serialised into the landing
- * page's RSC payload. 124 of 142 consultee profiles have `goals` filled in.
+ * page's RSC payload. 124 of 142 learner profiles have `goals` filled in.
  *
  * The failure mode this pins is not that leak, which is fixed, but the NEXT one:
- * with a bare include, every column added to `ConsultantReview` becomes public by
+ * with a bare include, every column added to `ExpertReview` becomes public by
  * default. A staff-only exclusion column was added in the same change that added
  * this test. So the assertion is a DENYLIST — a named column may not appear in
  * the public projection — because an allowlist test that merely lists what is
  * there passes the day someone adds a field to both.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -48,7 +49,7 @@ const MUST_NOT_BE_PUBLIC = [
   // Moderation tombstone. Public reads filter on it in the WHERE instead, so it
   // never needs to be selected to be honoured.
   "deletedAt",
-  // Moves when the CONSULTANT replies, so it cannot be read as "the review
+  // Moves when the EXPERT replies, so it cannot be read as "the review
   // changed" — that is exactly the confusion `editedAt` exists to remove.
   "updatedAt",
   // An enumerable id for the reviewer. Nothing renders it, and its only use is
@@ -63,9 +64,9 @@ describe("the public review projection", () => {
 
   it("does not select the reviewer's profile row or photo, only their name, erasure mark and the payments the engagement tag reads", () => {
     // The reviewer's career goals live on the LearnerProfile row; a public card shows no reviewer photo.
-    const consultee = publicReviewSelect.learnerProfile.select;
-    expect(Object.keys(consultee)).toEqual(["user"]);
-    expect(Object.keys(consultee.user.select).sort()).toEqual([
+    const learner = publicReviewSelect.learnerProfile.select;
+    expect(Object.keys(learner)).toEqual(["user"]);
+    expect(Object.keys(learner.user.select).sort()).toEqual([
       "erasedAt",
       "name",
       "payments",
@@ -259,7 +260,7 @@ describe("every public review read in lib/data", () => {
 
   it.each(files)("$where does not use a bare include", ({ args }) => {
     // A top-level `include` on a root model returns every scalar, and every column
-    // added to ConsultantReview afterwards becomes public by default.
+    // added to ExpertReview afterwards becomes public by default.
     expect(args).not.toMatch(/\binclude:/);
   });
 });

@@ -3,13 +3,15 @@ import { z } from "zod";
 import type { PrismaLike } from "@/lib/prisma";
 import {
   incidentSessionOf,
+  ownSessionOf,
   refundPaidForPaise,
+  refundSettlesPaise,
+  sessionPrices,
   type SessionRefund,
 } from "./class-series";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { SESSION_REFUND_FAILED_PREFIX } from "@/lib/payments/operations/owed-refund-failure";
 
-const SESSION_KEY = /^occ:([^:]+):pay:([^:]+)$/;
 const keyBase = (key: string) => key.split(":restored:")[0];
 
 /** The occurrence a refund key of this payment returns one session for: its own session key or an incident's; else null. */
@@ -17,10 +19,9 @@ export function sessionKeyOccurrence(
   key: string,
   paymentId: string,
 ): string | null {
-  const base = key.split(":restored:")[0];
-  const own = SESSION_KEY.exec(base);
-  if (own) return own[2] === paymentId ? own[1] : null;
-  return incidentSessionOf(base);
+  const own = ownSessionOf(key);
+  if (own) return own.paymentId === paymentId ? own.occurrenceId : null;
+  return incidentSessionOf(key);
 }
 
 /** A payment's owed marker and live refunds, as {@link paymentReturnsSession} reads them. */
@@ -32,10 +33,132 @@ export const SESSION_RETURNS_SELECT = {
   },
 } satisfies Prisma.PaymentSelect;
 
+/** The occurrences that ever carried each session number of a class. */
+const readCarriers = (db: PrismaLike, appointmentId: string) =>
+  db.appointmentOccurrence.findMany({
+    where: { appointmentId },
+    select: { id: true, ordinal: true },
+  });
+
+/**
+ * What one sold class session still owes its payment: its price less the parts
+ * hand refunds paid of it, and nothing once a door settled it or its refund is
+ * owed. A session settled at the plain floor leaves the remainder its number
+ * carried to the next one returned, so the sessions refunded one by one always
+ * add up to the price and never pass it. The caller caps it at the balance. Pure.
+ */
+export function sessionOutstandingPaise(args: {
+  payment: Parameters<typeof paymentReturnsSession>[0] & {
+    amountPaise: number | bigint;
+  };
+  sessionsSold: readonly number[];
+  ordinal: number;
+  carriers: readonly { id: string; ordinal: number }[];
+  /** The asking door's own key, whose earlier refund it replays. */
+  exceptKey?: string;
+}): number {
+  const { payment, ordinal } = args;
+  const prices = sessionPrices(payment.amountPaise, args.sessionsSold);
+  const price = prices.get(ordinal);
+  const idsOf = (n: number) =>
+    new Set(args.carriers.filter((c) => c.ordinal === n).map((c) => c.id));
+  if (
+    price === undefined ||
+    paymentReturnsSession(payment, idsOf(ordinal), args.exceptKey)
+  ) {
+    return 0;
+  }
+  const paidFor = (n: number) => {
+    const ids = idsOf(n);
+    const names = (key: string) =>
+      ids.has(sessionKeyOccurrence(key, payment.id) ?? "");
+    const sum = (of: typeof refundPaidForPaise) =>
+      payment.refunds.reduce((paise, r) => paise + of(r, payment.id, names), 0);
+    const settled = sum(refundSettlesPaise);
+    return { settled, part: sum(refundPaidForPaise) - settled };
+  };
+  const floor = Math.min(...prices.values());
+  const leftByOthers = [...prices].reduce((left, [n, worth]) => {
+    if (n === ordinal) return left;
+    const { settled, part } = paidFor(n);
+    return settled > 0 && settled + part >= floor
+      ? left + worth - settled - part
+      : left;
+  }, 0);
+  return Math.max(0, price + Math.max(0, leftByOthers) - paidFor(ordinal).part);
+}
+
+/** Whether a hand refund paid a part of a session any of `carried` ran or missed. Pure. */
+export function paidSessionPart(
+  payment: { id: string; refunds: readonly SessionRefund[] },
+  carried: ReadonlySet<string>,
+): boolean {
+  const names = (key: string) =>
+    carried.has(sessionKeyOccurrence(key, payment.id) ?? "");
+  return payment.refunds.some(
+    (r) =>
+      refundPaidForPaise(r, payment.id, names) >
+      refundSettlesPaise(r, payment.id, names),
+  );
+}
+
+/** The session numbers the payment's seat was sold. */
+async function sessionsSoldFor(
+  db: PrismaLike,
+  appointmentId: string,
+  payment: { id: string; userId: string },
+): Promise<readonly number[]> {
+  const seat = await db.appointmentParticipant.findFirst({
+    where: {
+      appointmentId,
+      OR: [
+        { paymentId: payment.id },
+        { paymentId: null, userId: payment.userId },
+      ],
+    },
+    select: { sessionsSold: true },
+  });
+  return seat?.sessionsSold ?? [];
+}
+
+/** {@link sessionOutstandingPaise} read on `db`, and whether a hand refund already paid a part of the session. */
+export async function readSessionShare(
+  db: PrismaLike,
+  args: {
+    appointmentId: string;
+    paymentId: string;
+    ordinal: number;
+    exceptKey?: string;
+  },
+): Promise<{ outstandingPaise: number; partPaid: boolean }> {
+  const carriers = await readCarriers(db, args.appointmentId);
+  const payment = await db.payment.findUnique({
+    where: { id: args.paymentId },
+    select: {
+      id: true,
+      userId: true,
+      amountPaise: true,
+      ...SESSION_RETURNS_SELECT,
+    },
+  });
+  if (!payment) return { outstandingPaise: 0, partPaid: false };
+  const sessionsSold = await sessionsSoldFor(db, args.appointmentId, payment);
+  const carried = carriers.filter((c) => c.ordinal === args.ordinal);
+  return {
+    outstandingPaise: sessionOutstandingPaise({
+      ...args,
+      payment,
+      sessionsSold,
+      carriers,
+    }),
+    partPaid: paidSessionPart(payment, new Set(carried.map((c) => c.id))),
+  };
+}
+
 /**
  * Whether the payment already got back, or still owes, its class session number `ordinal`: a live refund, the part of
- * a hand refund recorded for it, or its owed marker, under the key of any occurrence that ever carried that number,
- * the original and every make-up alike. `exceptKey`, the asking door's own key, is left out so its retry replays.
+ * a hand refund recorded as settling it, or its owed marker, under the key of any occurrence that ever carried that
+ * number, the original and every make-up alike. A recorded part of it (`paysSession`) leaves the rest owed. `exceptKey`, the asking door's own key, is left out so its retry replays.
  */
 export async function sessionNumberRefunded(
   db: PrismaLike,
@@ -99,7 +222,7 @@ export function paymentReturnsSession(
   const markerHeld = drivesMarker && own(payment.refundOwedKey);
   const paidFor = (key: string) => names(key) && !(markerHeld && own(key));
   return payment.refunds.some(
-    (r) => !own(r.dedupeKey) && refundPaidForPaise(r, payment.id, paidFor) > 0,
+    (r) => !own(r.dedupeKey) && refundSettlesPaise(r, payment.id, paidFor) > 0,
   );
 }
 
@@ -175,7 +298,7 @@ export const SESSION_ALREADY_REFUNDED_MESSAGE =
 
 /**
  * Whether a refund or owed marker under `key` would return a class session this payment already got back, or owes,
- * under another key, or that its seat settled when it left. Asked inside the transaction that reserves or stamps it,
+ * under another key, or that its seat settled when it left, or would pass what hand refunds left owed of it. Asked inside the transaction that reserves or stamps it,
  * so racing doors cannot both pass.
  */
 export async function sessionKeyAlreadyReturned(
@@ -184,6 +307,8 @@ export async function sessionKeyAlreadyReturned(
     paymentId: string;
     key: string;
     amountPaise?: number;
+    /** What an owed marker under `key` would stamp. */
+    stampPaise?: number;
     drivesMarker?: boolean;
   },
 ): Promise<boolean> {
@@ -199,7 +324,7 @@ export async function sessionKeyAlreadyReturned(
   });
   if (!occurrence?.appointment.classId) return false;
   if (
-    SESSION_KEY.test(keyBase(args.key)) &&
+    ownSessionOf(args.key) &&
     (await seatLeftBeforeSessionKey(db, {
       ...args,
       appointmentId: occurrence.appointmentId,
@@ -207,11 +332,42 @@ export async function sessionKeyAlreadyReturned(
   ) {
     return true;
   }
-  return sessionNumberRefunded(db, {
-    appointmentId: occurrence.appointmentId,
-    paymentId: args.paymentId,
-    ordinal: occurrence.ordinal,
-    exceptKey: args.key,
-    drivesMarker: args.drivesMarker,
+  const carriers = await readCarriers(db, occurrence.appointmentId);
+  const payment = await db.payment.findUnique({
+    where: { id: args.paymentId },
+    select: {
+      id: true,
+      userId: true,
+      amountPaise: true,
+      ...SESSION_RETURNS_SELECT,
+    },
   });
+  if (!payment) return false;
+  const { appointmentId, ordinal } = occurrence;
+  const carried = new Set(
+    carriers.filter((c) => c.ordinal === ordinal).map((c) => c.id),
+  );
+  if (paymentReturnsSession(payment, carried, args.key, args.drivesMarker)) {
+    return true;
+  }
+  const askedPaise = args.amountPaise ?? args.stampPaise;
+  // Only a session a hand refund paid a part of has a limit here; a marker's drive sends what its stamp was allowed.
+  if (
+    askedPaise === undefined ||
+    args.drivesMarker ||
+    !paidSessionPart(payment, carried)
+  ) {
+    return false;
+  }
+  const sessionsSold = await sessionsSoldFor(db, appointmentId, payment);
+  return (
+    askedPaise >
+    sessionOutstandingPaise({
+      payment,
+      sessionsSold,
+      ordinal,
+      carriers,
+      exceptKey: args.key,
+    })
+  );
 }

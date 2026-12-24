@@ -222,6 +222,7 @@ async function recoverBeforeSuspension(
           gatewayPaymentId: holding.paymentId,
           gatewayOrderId: inv.providerPaymentOrderId,
           capturedPaise: holding.amountPaise,
+          captureTime: { kind: "payment_started", at: holding.startedAt },
           notesOrganizationId: inv.organizationId,
         });
         if (captured.kind === "PAID") {

@@ -4,23 +4,22 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
-import {
-  seatHeldSession,
-  seatJoinedAt,
-  type SeatTimes,
-} from "@/lib/booking/seat-session";
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
+import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
 import {
   IncidentRemedyKind,
   OccurrenceCompletionStatus,
   Prisma,
-  TrialStatus,
+  type OccurrenceOutcome,
 } from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
+import {
+  paymentsRefundedForSession,
+  voidRefundExists,
+} from "@/lib/backoffice/session-outcomes";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -33,34 +32,34 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { stampRefundOwed } from "@/lib/payments/operations/refund-owed";
-import { rupees } from "@/lib/payments/operations/owed-refund-failure";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import {
   isCompletedOccurrence,
   sessionsTotalOf,
-  subscriptionIsOver,
-  subscriptionPlanEnd,
+  mentorshipIsOver,
+  mentorshipPlanEnd,
+  sessionShareOf,
 } from "./entitlement";
 import {
   INCIDENT_NO_SHOW_CLAIM_PREFIX,
-  INCIDENT_UNDATED_SEAT_PREFIX,
   incidentRefundKey,
 } from "./incident-keys";
-import { isDelivered, storedSessionsSold } from "./class-series";
+import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
-import { sessionNumberRefunded } from "./session-number-refunds";
-import { seatReleasedAt } from "./seat-history";
+import {
+  lateOutageShortfall,
+  readPlanClose,
+  type PlanClose,
+} from "./late-outage";
+import { goodwillRoomPaise, lockBookingPayments } from "./plan-advances";
+import { takenOffByName, takeRefundedSessionOff } from "./plan-refund";
+import { settleCancelledClassMissTx } from "./cancelled-class-miss";
+import { releasedSeatsOwed, stampReleasedSeats } from "./released-seat-outage";
 import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
-import {
-  lockPlanTranches,
-  redateTranchesAfterVoid,
-} from "./subscription-cycle";
-import {
-  LIVE_SUBSCRIPTION_STATUSES,
-  transitionOccurrenceCompletion,
-  transitionTrial,
-} from "./transitions";
+import { lockPlanTranches, redateTranchesAfterVoid } from "./mentorship-cycle";
+import { transitionOccurrenceCompletion } from "./transitions";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -68,7 +67,7 @@ const MAX_INCIDENT_HOURS = 24;
 const INCIDENT_LOOKBACK_DAYS = 7;
 /** A consultation or paid trial is refunded this long after its remedy row is written. */
 const INCIDENT_REFUND_DELAY_MS = 48 * HOUR_MS;
-/** A subscription voided by an incident gets this much more plan time per session. */
+/** A mentorship voided by an incident gets this much more plan time per session. */
 const INCIDENT_PLAN_EXTENSION_MS = 7 * DAY_MS;
 /** Re-reads an extension makes when a concurrent end move wins its CAS. */
 const EXTENSION_CAS_ATTEMPTS = 3;
@@ -136,14 +135,39 @@ export interface IncidentRow {
   endsAt: Date;
 }
 
-/** Sessions whose booked interval overlaps the incident window. */
-const overlapsIncident = (incident: IncidentRow) =>
+/**
+ * Sessions whose booked interval overlaps the incident window, and those a
+ * plan's cancel ended with no verdict: the commit decides whether they had taken place.
+ */
+export const overlapsIncident = (incident: IncidentRow) =>
   ({
+    // A free extra is owed no remedy, so an incident never voids one.
+    appointment: { extraOfAppointmentId: null },
     startsAt: { lt: incident.endsAt },
     endsAt: { gt: incident.startsAt },
     isTentative: false,
-    deletedAt: null,
+    OR: [
+      {
+        deletedAt: null,
+        appointment: NOT_DRAFT_EVENT,
+        completionStatus: { in: [...VOIDABLE_FROM, "VOIDED"] },
+      },
+      {
+        deletedAt: { not: null },
+        completionStatus: "CANCELLED",
+        outcome: null,
+        appointment: { mentorship: { status: "CANCELLED" } },
+      },
+    ],
   }) satisfies Prisma.AppointmentOccurrenceWhereInput;
+
+/** Whether the session still stands as lost: void, or ended by its plan's cancel and since found lost to an outage. */
+export const standsLost = (occ: {
+  completionStatus: OccurrenceCompletionStatus;
+  outcome: OccurrenceOutcome | null;
+}): boolean =>
+  occ.completionStatus === "VOIDED" ||
+  (occ.completionStatus === "CANCELLED" && occ.outcome === "PLATFORM_OUTAGE");
 
 /** What {@link planIsExtendable} reads. */
 const EXTENDABLE_SELECT = {
@@ -163,7 +187,7 @@ export function planIsExtendable(
   return (
     plan.status === "APPROVED" &&
     !plan.deletedAt &&
-    !subscriptionIsOver(plan, now)
+    !mentorshipIsOver(plan, now)
   );
 }
 
@@ -177,6 +201,7 @@ export const RETRO_SELECT = {
   outcome: true,
   voidedAt: true,
   seatsSettledAt: true,
+  deletedAt: true,
   appointment: {
     select: {
       organizationId: true,
@@ -189,17 +214,13 @@ export const RETRO_SELECT = {
         select: {
           ...EXTENDABLE_SELECT,
           sessionsTotal: true,
+          sessionsRefunded: true,
           mentorshipPlan: {
             select: { totalSessions: true, durationInMonths: true },
           },
         },
       },
-      class: {
-        select: {
-          status: true,
-          classPlan: { select: { totalSessions: true } },
-        },
-      },
+      class: { select: { status: true } },
       participants: {
         where: { role: "LEARNER", status: { in: LIVE_PARTICIPANT_STATUSES } },
         select: {
@@ -291,100 +312,76 @@ type RetroOutcome = "voided" | "relabelled" | "kept" | "skipped" | "lost";
  * repay a session voided there, so the incident owes its unit in cash itself.
  */
 function settledParent(occ: RetroOccurrence, now: Date): boolean {
-  const { mentorship: subscription, class: cls } = occ.appointment;
-  if (subscription) return !planIsExtendable(subscription, now);
+  const { mentorship, class: cls } = occ.appointment;
+  if (mentorship) return !planIsExtendable(mentorship, now);
   return cls?.status === "CANCELLED";
 }
 
 /**
- * Whether the plan's own close already priced this session: a cancel, a plan
- * end or a completed plan's settle returns a session the platform voided before
- * the close at its full share, so cash here would be a second refund.
+ * Whether the plan's own close already priced this void: a plan end, and any
+ * cancel but the learner's, returned it at its full share, so cash here would be
+ * a second refund; a learner's cancel may have left it short (`lateOutageRows`).
  */
 async function closePricedVoid(
-  tx: Pick<Tx, "bookingStatusHistory">,
+  tx: Pick<Tx, "bookingStatusHistory" | "systemEvent">,
   occ: RetroOccurrence,
 ): Promise<boolean> {
+  const close = occ.voidedAt ? await closeOf(tx, occ) : null;
+  return !!close && !!occ.voidedAt && occ.voidedAt <= close.at;
+}
+
+/** When and how the session's plan closed; null while it is live, or off a plan. */
+async function closeOf(
+  tx: Pick<Tx, "bookingStatusHistory" | "systemEvent">,
+  occ: RetroOccurrence,
+): Promise<PlanClose | null> {
   const { mentorship: plan, mentorshipId } = occ.appointment;
-  if (
-    !plan ||
-    !mentorshipId ||
-    !occ.voidedAt ||
-    LIVE_SUBSCRIPTION_STATUSES.includes(plan.status)
-  ) {
-    return false;
-  }
-  const closed = await tx.bookingStatusHistory.findFirst({
-    where: {
-      entity: "MENTORSHIP",
-      entityId: mentorshipId,
-      toStatus: plan.status,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
-  });
-  return !!closed && occ.voidedAt <= closed.createdAt;
-}
-
-/** A settled plan's seat held the session: a class seat by its stored list, which it must have; any other seat by its join time. */
-function seatHeldBy(
-  occ: RetroOccurrence,
-  seat: SeatTimes & { sessionsSold: readonly number[] },
-  payment: { createdAt: Date },
-): boolean {
-  if (occ.appointment.classId) {
-    return storedSessionsSold(seat).includes(occ.ordinal);
-  }
-  return occ.startsAt > seatJoinedAt(seat, payment);
-}
-
-/** Sessions a settled plan's seat paid for: one unit is its share of the price. */
-function settledParentSessions(
-  occ: RetroOccurrence,
-  sessionsPurchased: number | null,
-): number {
-  const { mentorship: subscription, class: cls } = occ.appointment;
-  if (subscription) return sessionsTotalOf(subscription);
-  return sessionsPurchased || cls?.classPlan?.totalSessions || 1;
+  return plan && mentorshipId
+    ? readPlanClose(
+        tx,
+        { mentorshipId, status: plan.status },
+        occ.appointmentId,
+      )
+    : null;
 }
 
 /**
- * One ops item for a released class seat whose release time was never
- * recorded: whether the share it was released with kept this session cannot
- * be told, so nothing is paid and a person decides. Written once per seat and session.
+ * What a learner's cancel left the session short of its full share, stamped on
+ * `tx` under the incident key: no row when nothing is short or only credit is,
+ * null when such a cancel did not price it at all.
  */
-async function reportUndatedSeat(
+async function lateOutageRows(
   tx: Tx,
   occ: RetroOccurrence,
   incidentId: string,
-  paymentId: string,
-  owed: number,
-): Promise<void> {
-  const correlationId = `${INCIDENT_UNDATED_SEAT_PREFIX}${occ.id}:${paymentId}`;
-  if (
-    owed <= 0 ||
-    (await tx.systemEvent.findFirst({
-      where: { correlationId },
-      select: { id: true },
-    }))
-  ) {
-    return;
-  }
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "BOOKING",
-    severity: "WARN",
-    message: `Incident ${incidentId} voided a session of a class seat released before release times were recorded; nothing was refunded. Refund its ${rupees(owed)} by hand only if the seat's refund at its release kept this session`,
-    context: {
+  now: Date,
+): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
+  const close = await closeOf(tx, occ);
+  if (!close?.cancel) return null;
+  const short = await lateOutageShortfall(tx, occ, close, {
+    paymentId: close.cancel.paymentId,
+    sessionsTotal: close.cancel.quote.sessionsTotal,
+  });
+  if (short.kind === "not-priced") return null;
+  if (short.kind !== "owed") return [];
+  const { paymentId, userId, amountPaise } = short;
+  const stamped = await stampRefundOwed(tx, {
+    paymentId,
+    amountPaise,
+    key: incidentRefundKey(incidentId, occ.id, userId),
+    reason: `platform incident ${incidentId}: one session of a cancelled plan, the rest of its share of the price`,
+  });
+  if (!stamped) throw new OtherRefundOwedError(paymentId, incidentId, occ.id);
+  return [
+    {
       incidentId,
       occurrenceId: occ.id,
-      appointmentId: occ.appointmentId,
+      userId,
       paymentId,
-      unitPaise: owed,
+      kind: "REFUND_NOW",
+      dueAt: now,
     },
-    correlationId,
-  });
+  ];
 }
 
 /** The payment still owes another door's refund, so this session's waits behind it. */
@@ -400,21 +397,38 @@ export class OtherRefundOwedError extends Error {
 /** The void's compare-and-set lost; thrown so the transaction rolls back every refund marker it stamped. */
 class IncidentVoidLost extends Error {}
 
+/** Whether the plan, once this session is void, has one left that was neither held nor taken off it by a refund; true off a plan. */
+async function planOwesASession(
+  tx: Pick<Tx, "appointmentOccurrence">,
+  occ: RetroOccurrence,
+): Promise<boolean> {
+  const plan = occ.appointment.mentorship;
+  if (!plan) return true;
+  const held = await tx.appointmentOccurrence.count({
+    where: {
+      appointmentId: occ.appointmentId,
+      id: { not: occ.id },
+      deletedAt: null,
+      completionStatus: { in: ["COMPLETED", "UNVERIFIED"] },
+    },
+  });
+  return sessionsTotalOf(plan) - plan.sessionsRefunded - held > 0;
+}
+
 /**
- * The learners a settled plan billed for this session, each owed its unit in
- * cash under the incident key, stamped on `tx`. A released class seat is owed
- * it only when the session was delivered by its release, so the share it was
- * released with kept it; one with no recorded release is left to an operator.
- * A released plan seat held the session when it was released after it started.
+ * The learner a settled plan billed for this session, owed its unit in cash
+ * under the incident key, stamped on `tx`. A released plan seat held the
+ * session when it was released after it started.
  * Null when a seat cannot be repaid in cash (credits restore whole or not at
  * all), so the session is kept for a human instead of voided, and nothing is stamped.
  */
-async function stampSettledParentRefunds(
+async function stampSettledPlanRefunds(
   tx: Tx,
   occ: RetroOccurrence,
   incidentId: string,
   now: Date,
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
+  const plan = occ.appointment.mentorship;
   const payments = await tx.payment.findMany({
     where: {
       appointmentId: occ.appointmentId,
@@ -427,10 +441,13 @@ async function stampSettledParentRefunds(
       amountPaise: true,
       createdAt: true,
       paymentIntent: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      goodwillCoveredPaise: true,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
     },
   });
-  if (payments.length === 0) return [];
+  if (!plan || payments.length === 0) return [];
+  if (!(await planOwesASession(tx, occ))) return [];
   const seats = await tx.appointmentParticipant.findMany({
     where: {
       appointmentId: occ.appointmentId,
@@ -448,75 +465,67 @@ async function stampSettledParentRefunds(
       createdAt: true,
       holdStartedAt: true,
       updatedAt: true,
-      sessionsPurchased: true,
-      sessionsSold: true,
     },
   });
-  const releasedAt = await seatReleasedAt(
-    tx,
-    seats
-      .filter((s) => !LIVE_PARTICIPANT_STATUSES.includes(s.status))
-      .map((s) => s.id),
-  );
   type Held = {
     payment: (typeof payments)[number];
     seat: (typeof seats)[number];
   };
   const held: Held[] = [];
-  const undated: Held[] = [];
   for (const payment of payments) {
     const seat = seats.find(
       (s) =>
         s.paymentId === payment.id ||
         (s.paymentId === null && s.userId === payment.userId),
     );
-    if (!seat || !seatHeldBy(occ, seat, payment)) continue;
-    // A class seat's sold session is refunded once, whichever of its occurrences the refund named.
+    if (!seat || occ.startsAt <= seatJoinedAt(seat, payment)) continue;
+    // Support already refunded this very session when it took it off the plan.
+    if ((await takenOffByName(tx, payment.id, [occ.id])).size > 0) continue;
     if (
-      occ.appointment.classId &&
-      (await sessionNumberRefunded(tx, {
-        appointmentId: occ.appointmentId,
-        paymentId: payment.id,
-        ordinal: occ.ordinal,
-        exceptKey: incidentRefundKey(incidentId, occ.id, payment.userId),
-      }))
+      LIVE_PARTICIPANT_STATUSES.includes(seat.status) ||
+      seat.updatedAt >= occ.startsAt
     ) {
-      continue;
-    }
-    if (LIVE_PARTICIPANT_STATUSES.includes(seat.status)) {
       held.push({ payment, seat });
-    } else if (!occ.appointment.classId) {
-      if (seat.updatedAt >= occ.startsAt) held.push({ payment, seat });
-    } else {
-      const at = releasedAt.get(seat.id);
-      if (!at) undated.push({ payment, seat });
-      else if (isDelivered(occ, at)) held.push({ payment, seat });
     }
   }
   // Every seat is checked before the first stamp, so a kept session carries no cash refund marker.
   if (held.some(({ payment }) => isFreeCreditIntent(payment.paymentIntent))) {
     return null;
   }
-  const owedOf = ({ payment, seat }: Held) =>
+  const owedOf = ({ payment }: Held) =>
     Math.min(
-      Math.floor(
-        payment.amountPaise /
-          settledParentSessions(occ, seat.sessionsPurchased),
-      ),
+      Math.floor(payment.amountPaise / sessionsTotalOf(plan)),
       owedBalancePaise(payment.amountPaise, payment),
     );
-  for (const undatedSeat of undated) {
-    await reportUndatedSeat(
-      tx,
-      occ,
-      incidentId,
-      undatedSeat.payment.id,
-      owedOf(undatedSeat),
-    );
-  }
+  const close = await closeOf(tx, occ);
+  /** Money the closed plan already gave back towards this session comes off its unit. */
+  const stillOwedOf = async (h: Held) => {
+    const unit = owedOf(h);
+    if (!close) {
+      const share = sessionShareOf(
+        h.payment.amountPaise,
+        1,
+        sessionsTotalOf(plan),
+      );
+      await coverWithGoodwill(tx, {
+        paymentId: h.payment.id,
+        owedPaise: share,
+        sendsPaise: unit,
+        goodwillPaise: goodwillRoomPaise(h.payment),
+        key: `outage:${occ.id}`,
+        reason: "a plan session lost to a platform problem",
+      });
+      return unit;
+    }
+    const short = await lateOutageShortfall(tx, occ, close, {
+      paymentId: h.payment.id,
+      sessionsTotal: sessionsTotalOf(plan),
+    });
+    return short.kind === "owed" ? Math.min(unit, short.amountPaise) : 0;
+  };
   const rows: Prisma.IncidentRemedyCreateManyInput[] = [];
   for (const { payment, seat } of held) {
-    const owed = owedOf({ payment, seat });
+    const owed = await stillOwedOf({ payment, seat });
     if (owed > 0) {
       const stamped = await stampRefundOwed(tx, {
         paymentId: payment.id,
@@ -526,6 +535,12 @@ async function stampSettledParentRefunds(
       });
       if (!stamped) {
         throw new OtherRefundOwedError(payment.id, incidentId, occ.id);
+      }
+      if (occ.appointment.mentorshipId) {
+        await takeRefundedSessionOff(tx, {
+          mentorshipId: occ.appointment.mentorshipId,
+          sessionsTotal: sessionsTotalOf(plan),
+        });
       }
     }
     rows.push({
@@ -543,7 +558,7 @@ async function stampSettledParentRefunds(
 /**
  * What a session already voided on a plan that can no longer be extended is
  * still owed, decided and stamped on `tx`: its cash remedy rows, none when the
- * plan's own close priced it, or `credit` when the plan was bought wholly in
+ * plan's own close returned its full share, or `credit` when the plan was bought wholly in
  * referral credit, which restores whole or not at all.
  */
 export async function owePlanVoidInCash(
@@ -554,10 +569,11 @@ export async function owePlanVoidInCash(
 ): Promise<
   Prisma.IncidentRemedyCreateManyInput[] | "priced-by-close" | "credit"
 > {
-  if (await closePricedVoid(tx, occ)) return "priced-by-close";
-  return (
-    (await stampSettledParentRefunds(tx, occ, incidentId, now)) ?? "credit"
-  );
+  if (await closePricedVoid(tx, occ)) {
+    const late = await lateOutageRows(tx, occ, incidentId, now);
+    return late?.length ? late : "priced-by-close";
+  }
+  return (await stampSettledPlanRefunds(tx, occ, incidentId, now)) ?? "credit";
 }
 
 /**
@@ -570,15 +586,84 @@ async function rowsForVoid(
   occ: RetroOccurrence,
   incidentId: string,
   now: Date,
+  answered: AnsweredSeats,
+): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
+  const rows: Prisma.IncidentRemedyCreateManyInput[] = [];
+  if (answered !== "every-seat") {
+    const held = await rowsForHeldSeats(tx, occ, incidentId, now);
+    if (held === null) return null;
+    rows.push(
+      ...held.filter((r) => !r.paymentId || !answered.has(r.paymentId)),
+    );
+  }
+  if (!occ.appointment.classId) return rows;
+  return [...rows, ...(await releasedSeatRows(tx, occ, incidentId, now))];
+}
+
+/** The payments whose live seats an earlier void already answered for; a seat released before it is never one of them. */
+type AnsweredSeats = "every-seat" | ReadonlySet<string>;
+
+/**
+ * Each payment of a class or webinar is judged alone, so one seat's refund answers for that seat only; the one
+ * payer of any other booking is answered for by any refund that names the session.
+ */
+async function answeredSeats(
+  tx: Tx,
+  occ: RetroOccurrence,
+): Promise<AnsweredSeats> {
+  if (occ.completionStatus !== "VOIDED") return new Set();
+  if (occ.seatsSettledAt) return "every-seat";
+  const { classId, webinarId } = occ.appointment;
+  // A part of the session's price a person returned leaves the rest of the session owed.
+  if (classId) {
+    return paymentsRefundedForSession(tx, occ.id, refundSettlesPaise);
+  }
+  // A webinar seat is refunded its remaining balance, so what it already got back counts there.
+  if (webinarId) return new Set();
+  return (await voidRefundExists(tx, occ.id)) ? "every-seat" : new Set();
+}
+
+/** What the incident owes each class seat released since it had the session, stamped on `tx`: its remedy rows. */
+async function releasedSeatRows(
+  tx: Tx,
+  occ: RetroOccurrence,
+  incidentId: string,
+  now: Date,
+): Promise<Prisma.IncidentRemedyCreateManyInput[]> {
+  const owed = await releasedSeatsOwed(tx, occ);
+  const [blocked] = await stampReleasedSeats(tx, owed, {
+    key: ({ userId }) => incidentRefundKey(incidentId, occ.id, userId),
+    reason: `platform incident ${incidentId}: one session the seat had before it was released, refunded at its share of the price`,
+  });
+  if (blocked) {
+    throw new OtherRefundOwedError(blocked.paymentId, incidentId, occ.id);
+  }
+  return owed.map(({ paymentId, userId }) => ({
+    incidentId,
+    occurrenceId: occ.id,
+    userId,
+    paymentId,
+    kind: "REFUND_NOW" as const,
+    dueAt: now,
+  }));
+}
+
+async function rowsForHeldSeats(
+  tx: Tx,
+  occ: RetroOccurrence,
+  incidentId: string,
+  now: Date,
 ): Promise<Prisma.IncidentRemedyCreateManyInput[] | null> {
   const alreadyVoided = !VOIDABLE_FROM.has(occ.completionStatus);
   const plan = occ.appointment.mentorship;
-  if (!settledParent(occ, now) || (alreadyVoided && !plan)) {
-    return remedyRowsFor(occ, incidentId, now);
+  if (!settledParent(occ, now)) return remedyRowsFor(occ, incidentId, now);
+  // A cancelled class has no make-up to give: every seat is priced from its release (`releasedSeatRows`).
+  if (!plan) return [];
+  if (alreadyVoided && (await closePricedVoid(tx, occ))) {
+    return (await lateOutageRows(tx, occ, incidentId, now)) ?? [];
   }
-  if (alreadyVoided && (await closePricedVoid(tx, occ))) return [];
-  const rows = await stampSettledParentRefunds(tx, occ, incidentId, now);
-  if (rows === null && plan?.status === "APPROVED") {
+  const rows = await stampSettledPlanRefunds(tx, occ, incidentId, now);
+  if (rows === null && plan.status === "APPROVED") {
     return remedyRowsFor(occ, incidentId, now);
   }
   return rows;
@@ -628,24 +713,34 @@ async function commitIncidentVoid(
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {
-      // Booking lock (held by the caller), then the plan's tranche lock, then rows.
+      // Booking lock (held by the caller), then the plan's tranche lock, then its payments, then rows.
       if (scanned.appointment.mentorshipId) {
         await lockPlanTranches(tx, scanned.appointmentId);
       }
+      if (scanned.appointment.mentorshipId || scanned.appointment.classId) {
+        await lockBookingPayments(tx, scanned.appointmentId);
+      }
       const occ = await tx.appointmentOccurrence.findFirst({
-        where: { id: scanned.id, isTentative: false, deletedAt: null },
+        where: { id: scanned.id, isTentative: false },
         select: RETRO_SELECT,
       });
-      if (
-        !occ ||
-        (occ.completionStatus === "VOIDED" &&
-          (occ.seatsSettledAt || (await voidRefundExists(tx, occ.id))))
-      ) {
-        return { outcome: "skipped" as const, classVoid: null, created: 0 };
+      // The scan or a cancel since it: the plan ended with this session not judged.
+      if (occ?.deletedAt) {
+        return commitCancelledOutage(tx, occ, incidentId, now);
+      }
+      const skipped = {
+        outcome: "skipped" as const,
+        classVoid: null,
+        created: 0,
+      };
+      if (!occ) return skipped;
+      const answered = await answeredSeats(tx, occ);
+      if (answered === "every-seat" && !occ.appointment.classId) {
+        return skipped;
       }
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
-      const rows = await rowsForVoid(tx, occ, incidentId, now);
+      const rows = await rowsForVoid(tx, occ, incidentId, now, answered);
       if (rows === null) {
         await recordSystemEvent({
           db: tx,
@@ -717,22 +812,58 @@ async function commitIncidentVoid(
         });
         if (count === 0) throw new IncidentVoidLost();
         outcome = "relabelled";
+        if (occ.appointment.classId) {
+          await settleCancelledClassMissTx(tx, occ.id);
+        }
       }
-      const created =
-        rows.length > 0
-          ? (
-              await tx.incidentRemedy.createMany({
-                data: rows,
-                skipDuplicates: true,
-              })
-            ).count
-          : 0;
+      const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };
     },
     { timeout: 15_000 },
   );
   await flushClassVoidNotices(committed.classVoid);
   return { outcome: committed.outcome, created: committed.created };
+}
+
+/**
+ * A session its plan's cancel ended with no verdict: named an outage, with what
+ * the cancel left short stamped in the same commit. Any other tombstone is left alone.
+ */
+async function commitCancelledOutage(
+  tx: Tx,
+  occ: RetroOccurrence,
+  incidentId: string,
+  now: Date,
+): Promise<{ outcome: RetroOutcome; classVoid: null; created: number }> {
+  const skipped = { outcome: "skipped" as const, classVoid: null, created: 0 };
+  if (
+    !occ.appointment.mentorshipId ||
+    occ.completionStatus !== "CANCELLED" ||
+    occ.outcome !== null
+  ) {
+    return skipped;
+  }
+  const rows = await lateOutageRows(tx, occ, incidentId, now);
+  if (rows === null) return skipped;
+  const { count } = await tx.appointmentOccurrence.updateMany({
+    where: { id: occ.id, completionStatus: "CANCELLED", outcome: null },
+    data: { outcome: "PLATFORM_OUTAGE", outcomeAt: now },
+  });
+  if (count === 0) throw new IncidentVoidLost();
+  const created = await createRemedies(tx, rows);
+  return { outcome: "relabelled", classVoid: null, created };
+}
+
+async function createRemedies(
+  tx: Pick<Tx, "incidentRemedy">,
+  rows: Prisma.IncidentRemedyCreateManyInput[],
+): Promise<number> {
+  if (rows.length === 0) return 0;
+  const { count } = await tx.incidentRemedy.createMany({
+    data: rows,
+    skipDuplicates: true,
+  });
+  return count;
 }
 
 interface EnumerateTally {
@@ -758,7 +889,6 @@ export async function enumerateIncident(
       {
         where: {
           ...overlapsIncident(incident),
-          completionStatus: { in: [...VOIDABLE_FROM, "VOIDED"] },
           // One remedy per session, even where two declared windows overlap it.
           incidentRemedies: { none: {} },
           ...(cursor ? { id: { gt: cursor } } : {}),
@@ -907,7 +1037,7 @@ export async function reportClaimedNoShows(
       strict: true,
       category: "BOOKING",
       severity: "WARN",
-      message: `A consultant no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
+      message: `An expert no-show was claimed inside incident ${incident.id}; check its refund, the strike and the expert's earnings`,
       context: {
         incidentId: incident.id,
         occurrenceId: occ.id,
@@ -955,28 +1085,6 @@ async function enumeratePage(
   return result;
 }
 
-/** Cancels a voided trial so the pair is free for a new request; an already-ended trial is left alone. */
-export async function freeTrialPair(
-  tx: Pick<Tx, "trial" | "bookingStatusHistory">,
-  trialId: string,
-  incidentId: string,
-): Promise<boolean> {
-  try {
-    // COMPLETED → CANCELLED is this door's own edge; the shared map keeps the route's set.
-    await transitionTrial(tx, {
-      where: { id: trialId },
-      to: TrialStatus.CANCELLED,
-      fromIn: [TrialStatus.SCHEDULED, TrialStatus.COMPLETED],
-      data: { pendingPaymentUrl: null },
-      reason: `incident:${incidentId}`,
-    });
-    return true;
-  } catch (error) {
-    if (error instanceof IllegalTransitionError) return false;
-    throw error;
-  }
-}
-
 /**
  * Moves the plan's end 7 days later, relative to the end it reads: a CAS on
  * that end, re-read when another extension or a session return wins the race.
@@ -984,29 +1092,29 @@ export async function freeTrialPair(
  */
 export async function extendPlanForIncident(
   tx: Pick<Tx, "mentorship">,
-  subscriptionId: string,
+  mentorshipId: string,
   now: Date,
 ): Promise<boolean> {
   for (let attempt = 0; attempt < EXTENSION_CAS_ATTEMPTS; attempt++) {
     const sub = await tx.mentorship.findUnique({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: EXTENDABLE_SELECT,
     });
     if (!sub || !planIsExtendable(sub, now)) return false;
     const { count } = await tx.mentorship.updateMany({
       where: {
-        id: subscriptionId,
+        id: mentorshipId,
         status: sub.status,
         planEndsAt: sub.planEndsAt,
       },
       data: {
         planEndsAt: new Date(
-          subscriptionPlanEnd(sub).getTime() + INCIDENT_PLAN_EXTENSION_MS,
+          mentorshipPlanEnd(sub).getTime() + INCIDENT_PLAN_EXTENSION_MS,
         ),
       },
     });
     if (count === 1) return true;
   }
   // Rolls the remedy's done stamp back with it; the next run re-applies.
-  throw new Error(`Subscription ${subscriptionId} moved under the extension`);
+  throw new Error(`Mentorship ${mentorshipId} moved under the extension`);
 }

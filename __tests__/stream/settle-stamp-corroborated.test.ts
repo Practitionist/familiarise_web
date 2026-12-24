@@ -1,35 +1,46 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the settle stamp stores, with attendanceSettledAt, the sessions the
 // read accepted without Stream's ready announcement; a room with no session stores none.
 
-const mockRead = jest.fn();
-const mockStamp = jest.fn(async (_args: unknown) => ({ count: 1 }));
+import { beforeEach, expect, it, vi } from "vitest";
+const mockRead = vi.hoisted(() => vi.fn());
+const mockStamp = vi.hoisted(() =>
+  vi.fn(async function (_args: unknown) {
+    return { count: 1 };
+  }),
+);
 
-jest.mock("../../lib/stream/call-presence", () => ({
+vi.mock("../../lib/stream/call-presence", () => ({
   readSettledAttendance: (args: unknown) => mockRead(args),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     meeting: { updateMany: (args: unknown) => mockStamp(args) },
     meetingPresence: {
-      deleteMany: jest.fn(async () => ({ count: 0 })),
-      createMany: jest.fn(async () => ({ count: 0 })),
+      deleteMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      createMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
     },
   };
   return {
     __esModule: true,
     default: {
       $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
-      meetingPresence: { findMany: jest.fn(async () => []) },
+      meetingPresence: { findMany: vi.fn(async () => []) },
       // A stamp that stored no rows re-reads the room, which is now settled.
       meeting: {
-        findUnique: jest.fn(async () => ({
-          id: "m-1",
-          attendanceSettledAt: new Date(),
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            id: "m-1",
+            attendanceSettledAt: new Date(),
+          };
+        }),
       },
     },
   };
@@ -56,7 +67,7 @@ const target = {
   },
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each([
   [

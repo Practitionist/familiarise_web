@@ -11,20 +11,20 @@ Each diagram covers one domain. Use the table of contents to jump to any section
 1. [Master Domain Map](#1-master-domain-map)
 2. [User Identity & Auth](#2-user-identity--auth)
 3. [User Role Profiles](#3-user-role-profiles)
-4. [Consultant Domain Taxonomy](#4-consultant-domain-taxonomy)
+4. [Expert Domain Taxonomy](#4-consultant-domain-taxonomy)
 5. [Professional Background](#5-professional-background)
 6. [Service Plans](#6-service-plans)
 7. [Plan Curriculum Content](#7-plan-curriculum-content)
 8. [Availability & Slots](#8-availability--slots)
-9. [Bookings — Consultation & Subscription](#9-bookings--consultation--subscription)
+9. [Bookings — Consultation & Mentorship](#9-bookings--consultation--mentorship)
 10. [Bookings — Webinar & Class](#10-bookings--webinar--class)
 11. [Appointment — The Pivot Model](#11-appointment--the-pivot-model)
 12. [Session Infrastructure](#12-session-infrastructure)
-13. [Documents & Consultant Verification](#13-documents--consultant-verification)
+13. [Documents & Expert Verification](#13-documents--consultant-verification)
 14. [Collaboration System](#14-collaboration-system)
 15. [Payment System](#15-payment-system)
 16. [Referral System](#16-referral-system)
-17. [Consultant Payouts & Tax](#17-consultant-payouts--tax)
+17. [Expert Payouts & Tax](#17-consultant-payouts--tax)
 18. [Enterprise Core — Org & Membership](#18-enterprise-core--org--membership)
 19. [Enterprise Billing & Programs](#19-enterprise-billing--programs)
 20. [Enterprise Invoicing & Org Payouts](#20-enterprise-invoicing--org-payouts)
@@ -284,8 +284,8 @@ erDiagram
         string userId
     }
 
-    User ||--o| ExpertProfile : "is consultant"
-    User ||--o| LearnerProfile : "is consultee"
+    User ||--o| ExpertProfile : "is expert"
+    User ||--o| LearnerProfile : "is learner"
     User ||--o| StaffProfile : "is staff"
     User ||--o| AdminProfile : "is admin"
     User ||--o| OrgWorkspaceProfile : "is org operator"
@@ -293,9 +293,9 @@ erDiagram
 
 ---
 
-## 4. Consultant Domain Taxonomy
+## 4. Expert Domain Taxonomy
 
-How consultants categorise their expertise and how plans are tagged.
+How experts categorise their expertise and how plans are tagged.
 
 ```mermaid
 erDiagram
@@ -346,7 +346,7 @@ erDiagram
 
 ## 5. Professional Background
 
-All consolidated at `User` level (not profile level) for DRY principle. `Achievement` is consultant-only.
+All consolidated at `User` level (not profile level) for DRY principle. `Achievement` is expert-only.
 
 ```mermaid
 erDiagram
@@ -397,7 +397,7 @@ erDiagram
     User ||--o{ Certification : "certifications"
     User ||--o{ Education : "education"
     ExpertProfile ||--o{ Achievement : "portfolio"
-    User ||--o| ExpertProfile : "is consultant"
+    User ||--o| ExpertProfile : "is expert"
 ```
 
 ---
@@ -525,9 +525,9 @@ erDiagram
 
 ## 7. Plan Curriculum Content
 
-Session-by-session curriculum outline for Subscription and Class plans.
+Session-by-session curriculum outline for Mentorship and Class plans.
 
-The two tables are deliberately kept separate rather than collapsed into one polymorphic model: a class module is a unit of syllabus delivered to a cohort while a subscription session is one appointment in a 1:1 engagement, and the two are free to diverge as the products do. Both carry the same shape today, including `sectionLabel` — the free-text "Week 1" / "Sprint 2" heading that groups adjacent items under one label while `order` still drives sequence. See [ADR 24](../enterprise/70-design-decisions/24-offering-content-model.md).
+The two tables are deliberately kept separate rather than collapsed into one polymorphic model: a class module is a unit of syllabus delivered to a cohort while a mentorship session is one appointment in a 1:1 engagement, and the two are free to diverge as the products do. Both carry the same shape today, including `sectionLabel` — the free-text "Week 1" / "Sprint 2" heading that groups adjacent items under one label while `order` still drives sequence. See [ADR 24](../enterprise/70-design-decisions/24-offering-content-model.md).
 
 ```mermaid
 erDiagram
@@ -576,7 +576,7 @@ erDiagram
 
 ## 8. Availability & Slots
 
-How consultant availability windows become booked appointment slots.
+How expert availability windows become booked appointment slots.
 
 ```mermaid
 erDiagram
@@ -639,7 +639,7 @@ erDiagram
 
 ---
 
-## 9. Bookings — Consultation & Subscription
+## 9. Bookings — Consultation & Mentorship
 
 The request-to-approval-to-payment state machine for 1-on-1 services.
 
@@ -723,7 +723,7 @@ erDiagram
 
 ## 10. Bookings — Webinar & Class
 
-Group sessions. Many consultees share one Appointment row (many-to-one booking).
+Group sessions. Many learners share one Appointment row (many-to-one booking).
 
 ```mermaid
 erDiagram
@@ -904,7 +904,7 @@ erDiagram
 
 ---
 
-## 13. Documents & Consultant Verification
+## 13. Documents & Expert Verification
 
 ```mermaid
 erDiagram
@@ -1144,7 +1144,7 @@ erDiagram
 
 ---
 
-## 17. Consultant Payouts & Tax
+## 17. Expert Payouts & Tax
 
 Earnings lifecycle from payment → hold → payout → TDS deduction → bank transfer.
 
@@ -1164,7 +1164,7 @@ erDiagram
         string payoutId
         int grossAmount
         int platformFee
-        int consultantShare
+        int expertShare
         int refundedShareAmount
         EarningRole role
         float sharePercentage
@@ -1269,7 +1269,7 @@ erDiagram
 
 ## 18. Enterprise Core — Org & Membership
 
-An Organization can sponsor employees (`canSponsor`) and/or host consultants (`canHost`). `OrgMembership` is the only membership table.
+An Organization can sponsor employees (`canSponsor`) and/or host experts (`canHost`). `OrgMembership` is the only membership table.
 
 ```mermaid
 erDiagram
@@ -1879,95 +1879,95 @@ erDiagram
 
 Every enum in the schema and its values.
 
-Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `CONSULTANT`. The values `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE` (`LedgerAccountKind`), `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `EXPERT_ISSUE` (`CancellationReason`) and `EXPERT_NO_SHOW`, `EXPERT_LATE`, `WRONG_EXPERT` (`SupportIssueType`) are stored under their `CONSULTANT_` and `WRONG_CONSULTANT` spellings until the cutover.
+Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `EXPERT`. The values `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE` (`LedgerAccountKind`), `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `EXPERT_ISSUE` (`CancellationReason`) and `EXPERT_NO_SHOW`, `EXPERT_LATE`, `WRONG_EXPERT` (`SupportIssueType`) are stored under their `EXPERT_` and `WRONG_EXPERT` spellings until the cutover.
 
-| Enum                                | Values                                                                                                                                                             |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `PlatformRole`                      | USER, ORG_OPERATOR, STAFF, ADMIN                                                                                                                                   |
-| `OrgRole`                           | OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT, MEMBER; plus `Persona` (EXPERT, LEARNER)                                                                       |
-| `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                |
-| `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                               |
-| `OrgSizeBucket`                     | SMALL_1_50, MEDIUM_51_200, LARGE_201_1000, ENTERPRISE_1000_PLUS                                                                                                    |
-| `OrgAuditCategory`                  | MEMBER, CONTRACT, PROGRAM, WALLET, INVOICE, PAYOUT, SETTINGS, CONSENT, CATALOG, SYSTEM                                                                             |
-| `DataRegion`                        | IN, US, EU                                                                                                                                                         |
-| `Currency`                          | INR, USD, EUR, GBP                                                                                                                                                 |
-| `GstRegStatus`                      | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                 |
-| `FundingSource`                     | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                 |
-| `WalletTopUpStatus`                 | PENDING, CONFIRMED, FAILED                                                                                                                                         |
-| `LedgerAccountKind`                 | CASH, WALLET, PLATFORM_FEE, PLATFORM_PROMO, DISCOUNT, EXPERT_PAYABLE, ORG_PAYABLE, ORG_RECEIVABLE, EXPERT_RECEIVABLE, TDS_PAYABLE, GST_PAYABLE, UNAPPLIED_RECEIPTS |
-| `LedgerDirection`                   | DEBIT, CREDIT                                                                                                                                                      |
-| `LedgerTransactionKind`             | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, UNAPPLIED_RECEIPT                                          |
-| `ContractStatus`                    | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                 |
-| `ContractSupersessionReason`        | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                        |
-| `BillingCycle`                      | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                         |
-| `SubscriptionModel`                 | PER_SEAT, FLAT_FEE                                                                                                                                                 |
-| `ProgramType`                       | LICENSED_SEAT, CREDIT_POOL                                                                                                                                         |
-| `ProgramStatus`                     | ACTIVE, PAUSED, EXPIRED, CANCELLED                                                                                                                                 |
-| `AssignmentStatus`                  | ACTIVE, ROLLED, PAUSED, CLOSED, CANCELLED                                                                                                                          |
-| `OverageBehavior`                   | BLOCK, CHARGE_MEMBER, CHARGE_ORG                                                                                                                                   |
-| `OverageChargeStatus`               | PENDING, ACCRUED, CHARGED, REVERSED, FAILED                                                                                                                        |
-| `OrgPlanVisibility`                 | PUBLIC, ORG_ONLY, ORG_AND_PUBLIC                                                                                                                                   |
-| `CoveredPlanType`                   | CONSULTATION, CLASS, WEBINAR, MENTORSHIP                                                                                                                           |
-| `OrgInvoiceStatus`                  | DRAFT, ISSUED, PAID, OVERDUE, VOID, CANCELLED, REFUNDED                                                                                                            |
-| `IrpStatus`                         | PENDING, GENERATED, CANCELLED, FAILED                                                                                                                              |
-| `PoStatus`                          | ACTIVE, CLOSED, CANCELLED                                                                                                                                          |
-| `CreditNoteStatus`                  | DRAFT, ISSUED, CANCELLED                                                                                                                                           |
-| `OrgDataExportStatus`               | PENDING, PROCESSING, READY, FAILED, EXPIRED                                                                                                                        |
-| `PayoutRecipient`                   | SELF, ORGANIZATION                                                                                                                                                 |
-| `ResidencyStatus`                   | RESIDENT, NON_RESIDENT                                                                                                                                             |
-| `MsmeStatus`                        | NONE, MICRO, SMALL, MEDIUM                                                                                                                                         |
-| `PayoutArrangement`                 | DIRECT, AOR, EOR                                                                                                                                                   |
-| `AppointmentStatus`                 | PENDING, APPROVED, APPROVED_PENDING_PAYMENT, COMPLETED, REJECTED, CANCELLED, EXPIRED                                                                               |
-| `AppointmentsType`                  | CONSULTATION, MENTORSHIP, WEBINAR, CLASS, TRIAL                                                                                                                    |
-| `OccurrenceCompletionStatus`        | SCHEDULED, COMPLETED, UNVERIFIED, CANCELLED, RESCHEDULED, VOIDED                                                                                                   |
-| `RescheduleRequestStatus`           | PENDING_REVIEW, ACCEPTED, AUTO_ACCEPTED, DECLINED, WITHDRAWN, EXPIRED                                                                                              |
-| `BookingSource`                     | DIRECT_CHECKOUT, REQUEST_SUBMITTED                                                                                                                                 |
-| `TrialStatus`                       | AWAITING_PAYMENT, SCHEDULED, COMPLETED, CONVERTED, CANCELLED                                                                                                       |
-| `NewsletterMailingListMemberStatus` | PENDING, SUBSCRIBED, UNSUBSCRIBED, BOUNCED (the `NewsletterMailingListMember` list)                                                                                |
-| `NewsletterMailingListMemberSource` | FOOTER, USE_CASE_PAGE                                                                                                                                              |
-| `CampaignStatus`                    | SENDING, FINISHED (a newsletter `Campaign`; the email job finishes it once no recipient is queued or staged)                                                       |
-| `CampaignRecipientStatus`           | QUEUED, STAGED (its `EmailOutbox` row, same id, exists), SENT, SKIPPED (with `skipReason`), FAILED                                                                 |
-| `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                             |
-| `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                     |
-| `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                     |
-| `MeetingProvider`                   | STREAM, CUSTOM                                                                                                                                                     |
-| `RecordingStorageType`              | STREAM_S3, PLATFORM                                                                                                                                                |
-| `RecordingStatus`                   | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                             |
-| `PaymentGateway`                    | STRIPE, RAZORPAY                                                                                                                                                   |
-| `PaymentStatus`                     | PENDING, SUCCEEDED, FAILED, EXPIRED                                                                                                                                |
-| `PaymentLegSource`                  | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                   |
-| `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                              |
-| `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST                                             |
-| `EarningStatus`                     | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                |
-| `EarningReversalCause`              | REFUND, CREDIT_RETURN, CHARGEBACK                                                                                                                                  |
-| `GatewayPayoutStatus`               | PENDING, QUEUED, SCHEDULED, PROCESSING, PROCESSED, REVERSED, REJECTED, CANCELLED, FAILED                                                                           |
-| `EarningRole`                       | OWNER, COLLABORATOR                                                                                                                                                |
-| `PayoutStatus`                      | PENDING, APPROVED, PROCESSING, COMPLETED, FAILED, CANCELLED                                                                                                        |
-| `PayoutMethod`                      | BANK_TRANSFER, UPI, STRIPE_TRANSFER                                                                                                                                |
-| `PayoutAccountType`                 | BANK_ACCOUNT, UPI, STRIPE_CONNECT                                                                                                                                  |
-| `CollaboratorStatus`                | PENDING, ACCEPTED, DECLINED, EXPIRED, REMOVED, WITHDRAWN                                                                                                           |
-| `CollaboratorRole`                  | CO_HOST, MODERATOR, GUEST_SPEAKER, TECHNICAL_SUPPORT (webinar); CO_INSTRUCTOR, TEACHING_ASSISTANT, GUEST_LECTURER, CONTENT_CREATOR (class)                         |
-| `CollaboratorTier`                  | PRESENTER, CREW                                                                                                                                                    |
-| `CollaboratorType`                  | WEBINAR, CLASS                                                                                                                                                     |
-| `ExpertVerificationStatus`          | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                             |
-| `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                |
-| `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                             |
-| `DocumentUploadRole`                | LEARNER, EXPERT                                                                                                                                                    |
-| `ReferralStatus`                    | SIGNED_UP, EXPIRED                                                                                                                                                 |
-| `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                     |
-| `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                           |
-| `AchievementType`                   | AWARD, PUBLICATION, PROJECT, TALK, OPEN_SOURCE, OTHER                                                                                                              |
-| `CareerStage`                       | SCHOOL_STUDENT, STUDENT, EARLY_CAREER, MID_CAREER, SENIOR, EXECUTIVE                                                                                               |
-| `BudgetPreference`                  | BUDGET, MODERATE, PREMIUM, FLEXIBLE                                                                                                                                |
-| `OfferingFormat`                    | ONE_ON_ONE, GROUP, ASYNC_REVIEW                                                                                                                                    |
-| `FeedbackStatus`                    | PENDING, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, CLOSED                                                                                                               |
-| `SupportCaseStatus`                 | OPEN, IN_PROGRESS, ESCALATED, RESOLVED, CLOSED                                                                                                                     |
-| `SupportPriority`                   | LOW, MEDIUM, HIGH, URGENT                                                                                                                                          |
-| `ModerationReportType`              | REVIEW, PROFILE, MESSAGE, DOCUMENT, OTHER                                                                                                                          |
-| `ModerationReportStatus`            | PENDING, UNDER_REVIEW, DISMISSED, ACTION_TAKEN, ESCALATED                                                                                                          |
-| `ModerationActionType`              | WARNING_ISSUED, CONTENT_REMOVED, USER_SUSPENDED, USER_BANNED, PROFILE_UNVERIFIED, NO_ACTION, USER_REINSTATED                                                       |
-| `HrisProvider`                      | WORKDAY, BAMBOOHR, SAP, ORACLE, CERIDIAN, DARWINBOX, CSV                                                                                                           |
-| `HrisSyncStatus`                    | PENDING, RUNNING, COMPLETED, FAILED                                                                                                                                |
-| `SystemJobStatus`                   | RUNNING, COMPLETED, FAILED, CANCELLED                                                                                                                              |
-| `MaintenancePhase`                  | OFF, DEGRADED, OFFLINE                                                                                                                                             |
-| `OrgPayoutAccountStatus`            | PENDING_VERIFICATION, VERIFIED, FAILED_VERIFICATION, SUSPENDED                                                                                                     |
+| Enum                                | Values                                                                                                                                                                                |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PlatformRole`                      | USER, ORG_OPERATOR, STAFF, ADMIN                                                                                                                                                      |
+| `OrgRole`                           | OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT, MEMBER; plus `Persona` (EXPERT, LEARNER)                                                                                          |
+| `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                                   |
+| `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                                                  |
+| `OrgSizeBucket`                     | SMALL_1_50, MEDIUM_51_200, LARGE_201_1000, ENTERPRISE_1000_PLUS                                                                                                                       |
+| `OrgAuditCategory`                  | MEMBER, CONTRACT, PROGRAM, WALLET, INVOICE, PAYOUT, SETTINGS, CONSENT, CATALOG, SYSTEM                                                                                                |
+| `DataRegion`                        | IN, US, EU                                                                                                                                                                            |
+| `Currency`                          | INR, USD, EUR, GBP                                                                                                                                                                    |
+| `GstRegStatus`                      | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                                    |
+| `FundingSource`                     | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                                    |
+| `WalletTopUpStatus`                 | PENDING, CONFIRMED, FAILED                                                                                                                                                            |
+| `LedgerAccountKind`                 | CASH, WALLET, PLATFORM_FEE, PLATFORM_PROMO, PLATFORM_GOODWILL, DISCOUNT, EXPERT_PAYABLE, ORG_PAYABLE, ORG_RECEIVABLE, EXPERT_RECEIVABLE, TDS_PAYABLE, GST_PAYABLE, UNAPPLIED_RECEIPTS |
+| `LedgerDirection`                   | DEBIT, CREDIT                                                                                                                                                                         |
+| `LedgerTransactionKind`             | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, UNAPPLIED_RECEIPT                                                             |
+| `ContractStatus`                    | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                                    |
+| `ContractSupersessionReason`        | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                                           |
+| `BillingCycle`                      | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                                            |
+| `SubscriptionModel`                 | PER_SEAT, FLAT_FEE                                                                                                                                                                    |
+| `ProgramType`                       | LICENSED_SEAT, CREDIT_POOL                                                                                                                                                            |
+| `ProgramStatus`                     | ACTIVE, PAUSED, EXPIRED, CANCELLED                                                                                                                                                    |
+| `AssignmentStatus`                  | ACTIVE, ROLLED, PAUSED, CLOSED, CANCELLED                                                                                                                                             |
+| `OverageBehavior`                   | BLOCK, CHARGE_MEMBER, CHARGE_ORG                                                                                                                                                      |
+| `OverageChargeStatus`               | PENDING, ACCRUED, CHARGED, REVERSED, FAILED                                                                                                                                           |
+| `OrgPlanVisibility`                 | PUBLIC, ORG_ONLY, ORG_AND_PUBLIC                                                                                                                                                      |
+| `CoveredPlanType`                   | CONSULTATION, CLASS, WEBINAR, MENTORSHIP                                                                                                                                              |
+| `OrgInvoiceStatus`                  | DRAFT, ISSUED, PAID, OVERDUE, VOID, CANCELLED, REFUNDED                                                                                                                               |
+| `IrpStatus`                         | PENDING, GENERATED, CANCELLED, FAILED                                                                                                                                                 |
+| `PoStatus`                          | ACTIVE, CLOSED, CANCELLED                                                                                                                                                             |
+| `CreditNoteStatus`                  | DRAFT, ISSUED, CANCELLED                                                                                                                                                              |
+| `OrgDataExportStatus`               | PENDING, PROCESSING, READY, FAILED, EXPIRED                                                                                                                                           |
+| `PayoutRecipient`                   | SELF, ORGANIZATION                                                                                                                                                                    |
+| `ResidencyStatus`                   | RESIDENT, NON_RESIDENT                                                                                                                                                                |
+| `MsmeStatus`                        | NONE, MICRO, SMALL, MEDIUM                                                                                                                                                            |
+| `PayoutArrangement`                 | DIRECT, AOR, EOR                                                                                                                                                                      |
+| `AppointmentStatus`                 | PENDING, APPROVED, APPROVED_PENDING_PAYMENT, COMPLETED, REJECTED, CANCELLED, EXPIRED                                                                                                  |
+| `AppointmentsType`                  | CONSULTATION, MENTORSHIP, WEBINAR, CLASS, TRIAL                                                                                                                                       |
+| `OccurrenceCompletionStatus`        | SCHEDULED, COMPLETED, UNVERIFIED, CANCELLED, RESCHEDULED, VOIDED                                                                                                                      |
+| `RescheduleRequestStatus`           | PENDING_REVIEW, ACCEPTED, AUTO_ACCEPTED, DECLINED, WITHDRAWN, EXPIRED                                                                                                                 |
+| `BookingSource`                     | DIRECT_CHECKOUT, REQUEST_SUBMITTED                                                                                                                                                    |
+| `TrialStatus`                       | AWAITING_PAYMENT, SCHEDULED, COMPLETED, CONVERTED, CANCELLED                                                                                                                          |
+| `NewsletterMailingListMemberStatus` | PENDING, SUBSCRIBED, UNSUBSCRIBED, BOUNCED (the `NewsletterMailingListMember` list)                                                                                                   |
+| `NewsletterMailingListMemberSource` | FOOTER, USE_CASE_PAGE                                                                                                                                                                 |
+| `CampaignStatus`                    | SENDING, FINISHED (a newsletter `Campaign`; the email job finishes it once no recipient is queued or staged)                                                                          |
+| `CampaignRecipientStatus`           | QUEUED, STAGED (its `EmailOutbox` row, same id, exists), SENT, SKIPPED (with `skipReason`), FAILED                                                                                    |
+| `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                                                |
+| `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                                        |
+| `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                                        |
+| `MeetingProvider`                   | STREAM, CUSTOM                                                                                                                                                                        |
+| `RecordingStorageType`              | STREAM_S3, PLATFORM                                                                                                                                                                   |
+| `RecordingStatus`                   | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                                                |
+| `PaymentGateway`                    | STRIPE, RAZORPAY                                                                                                                                                                      |
+| `PaymentStatus`                     | PENDING, SUCCEEDED, FAILED, EXPIRED                                                                                                                                                   |
+| `PaymentLegSource`                  | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                                      |
+| `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                                                 |
+| `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST                                                                |
+| `EarningStatus`                     | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                                   |
+| `EarningReversalCause`              | REFUND, CREDIT_RETURN, CHARGEBACK, GOODWILL_COVERED                                                                                                                                   |
+| `GatewayPayoutStatus`               | PENDING, QUEUED, SCHEDULED, PROCESSING, PROCESSED, REVERSED, REJECTED, CANCELLED, FAILED                                                                                              |
+| `EarningRole`                       | OWNER, COLLABORATOR                                                                                                                                                                   |
+| `PayoutStatus`                      | PENDING, APPROVED, PROCESSING, COMPLETED, FAILED, CANCELLED                                                                                                                           |
+| `PayoutMethod`                      | BANK_TRANSFER, UPI, STRIPE_TRANSFER                                                                                                                                                   |
+| `PayoutAccountType`                 | BANK_ACCOUNT, UPI, STRIPE_CONNECT                                                                                                                                                     |
+| `CollaboratorStatus`                | PENDING, ACCEPTED, DECLINED, EXPIRED, REMOVED, WITHDRAWN                                                                                                                              |
+| `CollaboratorRole`                  | CO_HOST, MODERATOR, GUEST_SPEAKER, TECHNICAL_SUPPORT (webinar); CO_INSTRUCTOR, TEACHING_ASSISTANT, GUEST_LECTURER, CONTENT_CREATOR (class)                                            |
+| `CollaboratorTier`                  | PRESENTER, CREW                                                                                                                                                                       |
+| `CollaboratorType`                  | WEBINAR, CLASS                                                                                                                                                                        |
+| `ExpertVerificationStatus`          | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                                                |
+| `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                                   |
+| `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                                                |
+| `DocumentUploadRole`                | LEARNER, EXPERT                                                                                                                                                                       |
+| `ReferralStatus`                    | SIGNED_UP, EXPIRED                                                                                                                                                                    |
+| `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                                        |
+| `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                                              |
+| `AchievementType`                   | AWARD, PUBLICATION, PROJECT, TALK, OPEN_SOURCE, OTHER                                                                                                                                 |
+| `CareerStage`                       | SCHOOL_STUDENT, STUDENT, EARLY_CAREER, MID_CAREER, SENIOR, EXECUTIVE                                                                                                                  |
+| `BudgetPreference`                  | BUDGET, MODERATE, PREMIUM, FLEXIBLE                                                                                                                                                   |
+| `OfferingFormat`                    | ONE_ON_ONE, GROUP, ASYNC_REVIEW                                                                                                                                                       |
+| `FeedbackStatus`                    | PENDING, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, CLOSED                                                                                                                                  |
+| `SupportCaseStatus`                 | OPEN, IN_PROGRESS, ESCALATED, RESOLVED, CLOSED                                                                                                                                        |
+| `SupportPriority`                   | LOW, MEDIUM, HIGH, URGENT                                                                                                                                                             |
+| `ModerationReportType`              | REVIEW, PROFILE, MESSAGE, DOCUMENT, OTHER                                                                                                                                             |
+| `ModerationReportStatus`            | PENDING, UNDER_REVIEW, DISMISSED, ACTION_TAKEN, ESCALATED                                                                                                                             |
+| `ModerationActionType`              | WARNING_ISSUED, CONTENT_REMOVED, USER_SUSPENDED, USER_BANNED, PROFILE_UNVERIFIED, NO_ACTION, USER_REINSTATED                                                                          |
+| `HrisProvider`                      | WORKDAY, BAMBOOHR, SAP, ORACLE, CERIDIAN, DARWINBOX, CSV                                                                                                                              |
+| `HrisSyncStatus`                    | PENDING, RUNNING, COMPLETED, FAILED                                                                                                                                                   |
+| `SystemJobStatus`                   | RUNNING, COMPLETED, FAILED, CANCELLED                                                                                                                                                 |
+| `MaintenancePhase`                  | OFF, DEGRADED, OFFLINE                                                                                                                                                                |
+| `OrgPayoutAccountStatus`            | PENDING_VERIFICATION, VERIFIED, FAILED_VERIFICATION, SUSPENDED                                                                                                                        |

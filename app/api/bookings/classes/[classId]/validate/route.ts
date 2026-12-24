@@ -96,7 +96,7 @@ export async function POST(
 
       if (!expertProfile) {
         return NextResponse.json(
-          { error: "Consultant profile not found" },
+          { error: "Expert profile not found" },
           { status: 400 },
         );
       }
@@ -141,7 +141,7 @@ export async function POST(
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
+        isEventExpert: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
@@ -162,8 +162,8 @@ export async function POST(
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
-          message.includes("subscription")
-            ? "Subscription"
+          message.includes("mentorship")
+            ? "Mentorship"
             : message.includes("class")
               ? "Class"
               : "Consultation",

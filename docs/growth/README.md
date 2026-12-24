@@ -29,6 +29,7 @@ The code these pages describe is in three pull requests that merge before this o
 | 03  | [Referrals](./03-referrals.md)                                                                    | explanation | The three programmes, the launch scope, the fraud controls, the review hold and the chargeback void.      |
 | 04  | [Market research, India first](./04-market-research-india-first.md)                               | reference   | The cited findings that shaped the design, and what is unverified.                                        |
 | 05  | [Roadmap](./05-roadmap.md)                                                                        | reference   | Every shipped, owner-step, post-launch and handed-off item with its priority and "done when".             |
+| 06  | [Blog contributor and publishing guide](./06-blog-contributor-and-publishing-guide.md)            | how-to      | How an article goes from an expert to the site: template, checklist, diagrams, drafts and publishing.     |
 
 ## What is not in this repository
 

@@ -1,5 +1,5 @@
 /**
- * Shared read for the single-appointment detail hub (consultant + consultee
+ * Shared read for the single-appointment detail hub (expert + learner
  * /appointments/[appointmentId] pages). Both the API route
  * (GET /api/appointments/[appointmentId]) and the RSC prefetch call this so
  * SSR hydration and the client useQuery resolve identical payloads.
@@ -18,6 +18,7 @@ import {
   liveParticipant,
   NOT_COLLABORATOR_ROW,
 } from "@/lib/booking/participants";
+import { CANCELLED_FOR_ORGANISATION } from "@/lib/booking/org-actor";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
 import {
   isPublicExpertProfile,
@@ -62,13 +63,13 @@ const slotsInclude = {
   },
 } as const;
 
-const consultantProfileSelect = {
+const expertProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
 } as const;
 
 // The plan's expert, plus the facts that say whether their public profile is served.
 const hostProfileSelect = {
-  select: { ...consultantProfileSelect.select, ...publicProfileFacts },
+  select: { ...expertProfileSelect.select, ...publicProfileFacts },
 } as const;
 
 /** The detail ships the boolean, never the verification status it was read from. */
@@ -78,7 +79,7 @@ function withoutProfileFacts<
   return profile;
 }
 
-const consulteeProfileSelect = {
+const learnerProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
 } as const;
 
@@ -111,6 +112,8 @@ const paymentDisplaySelect = {
   paymentGateway: true,
   receiptUrl: true,
   createdAt: true,
+  // A refund recorded with the cancel and not sent yet.
+  refundOwedPaise: true,
   userId: true,
   // #1365 — the buyer's tax invoice is the receipt; a link, not the row.
   // #1527 — its credit notes ride along so a refund can link its note.
@@ -145,20 +148,24 @@ const collaboratorsInclude = {
   select: {
     role: true,
     tier: true,
-    expertProfile: consultantProfileSelect,
+    expertProfile: expertProfileSelect,
   },
 } as const;
 
 /** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
-export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
+export type HistoryActorSide = "EXPERT" | "REQUESTER" | "OTHER" | null;
 
-function historyActorSide(
-  actorUserId: string | null,
+export function historyActorSide(
+  {
+    actorUserId,
+    reason,
+  }: { actorUserId: string | null; reason: string | null },
   sides: { requester: string | null; hosts: (string | undefined)[] },
 ): HistoryActorSide {
   if (!actorUserId) return null;
+  if (reason === CANCELLED_FOR_ORGANISATION) return "OTHER";
   if (actorUserId === sides.requester) return "REQUESTER";
-  if (sides.hosts.includes(actorUserId)) return "CONSULTANT";
+  if (sides.hosts.includes(actorUserId)) return "EXPERT";
   return "OTHER";
 }
 
@@ -202,7 +209,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           mentorshipPlan: {
             include: { expertProfile: hostProfileSelect },
           },
-          requestedBy: consulteeProfileSelect,
+          requestedBy: learnerProfileSelect,
         },
       },
       webinar: {
@@ -227,9 +234,9 @@ async function loadAppointmentDetail(appointmentId: string) {
       },
       trial: {
         include: {
-          learnerProfile: consulteeProfileSelect,
+          learnerProfile: learnerProfileSelect,
           // The trial's delivering expert, who answers its reschedules.
-          expertProfile: consultantProfileSelect,
+          expertProfile: expertProfileSelect,
           mentorshipPlan: {
             include: { expertProfile: hostProfileSelect },
           },
@@ -305,7 +312,14 @@ async function loadAppointmentDetail(appointmentId: string) {
       // #1554 — the roster: every live seat holder, with display fields.
       participants: {
         where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
-        select: { userId: true, role: true, status: true, user: userSelect },
+        select: {
+          userId: true,
+          role: true,
+          status: true,
+          // The session numbers a class seat was sold, for its own count.
+          sessionsSold: true,
+          user: userSelect,
+        },
       },
       // A session parked for ops: the booking reads "Waiting on a decision".
       _count: { select: PARKED_SESSIONS_COUNT },
@@ -346,13 +360,13 @@ async function loadAppointmentDetail(appointmentId: string) {
           new Date(),
         )
       : null;
-  const { mentorship: subscription, webinar, trial } = appointment;
+  const { mentorship, webinar, trial } = appointment;
   const cls = appointment.class;
   // The expert the booking page names and links to, as `mapAppointmentDetail` picks them.
   const host =
     trial?.mentorshipPlan.expertProfile ??
     consultation?.consultationPlan.expertProfile ??
-    subscription?.mentorshipPlan.expertProfile ??
+    mentorship?.mentorshipPlan.expertProfile ??
     webinar?.webinarPlan.expertProfile ??
     cls?.classPlan.expertProfile ??
     null;
@@ -394,12 +408,12 @@ async function loadAppointmentDetail(appointmentId: string) {
           user: withoutEmail(consultation.requestedBy.user),
         },
       },
-      mentorship: subscription && {
-        ...subscription,
+      mentorship: mentorship && {
+        ...mentorship,
         mentorshipPlan: {
-          ...subscription.mentorshipPlan,
+          ...mentorship.mentorshipPlan,
           expertProfile: withoutProfileFacts(
-            subscription.mentorshipPlan.expertProfile,
+            mentorship.mentorshipPlan.expertProfile,
           ),
         },
       },
@@ -433,7 +447,7 @@ async function loadAppointmentDetail(appointmentId: string) {
       statusHistory: appointment.statusHistory.map(
         ({ actorUserId, ...edge }) => ({
           ...edge,
-          by: historyActorSide(actorUserId, sides),
+          by: historyActorSide({ actorUserId, reason: edge.reason }, sides),
         }),
       ),
     }),
@@ -456,14 +470,14 @@ export type TAppointmentDetail = NonNullable<
   Awaited<ReturnType<typeof readAppointmentDetail>>
 >;
 
-/** Every party to the appointment: the requesting consultee (or trial consultee,
- *  or a slot participant), the plan's consultant, and ACCEPTED collaborators.
+/** Every party to the appointment: the requesting learner (or trial learner,
+ *  or a slot participant), the plan's expert, and ACCEPTED collaborators.
  *  Capability-based — participation, not PlatformRole (#org-appts). Platform
  *  ADMIN/STAFF are handled by the caller via isPrivileged. */
 /**
  * #705 — which side of the session this user is on, or null if neither.
  *
- * PROVIDER wins a tie. A consultant who is also somehow on the attendee list
+ * PROVIDER wins a tie. An expert who is also somehow on the attendee list
  * must not be counted as an attendee: their CSAT would then feed the org
  * quality average, which is a rating of THEIR OWN work.
  */
@@ -471,9 +485,9 @@ export function appointmentRaterRole(
   userId: string,
   detail: TAppointmentDetail,
 ): AppointmentFeedbackRole | null {
-  const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
-  if (consultantUserIds.includes(userId)) return "PROVIDER";
-  if (consulteeUserIds.includes(userId)) return "LEARNER";
+  const { learnerUserIds, expertUserIds } = participantUserIds(detail);
+  if (expertUserIds.includes(userId)) return "PROVIDER";
+  if (learnerUserIds.includes(userId)) return "LEARNER";
   return null;
 }
 
@@ -481,11 +495,11 @@ export function appointmentRaterRole(
 export function appointmentViewerSides(
   userId: string,
   detail: TAppointmentDetail,
-): { asConsultant: boolean; asConsultee: boolean } {
-  const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
+): { asExpert: boolean; asLearner: boolean } {
+  const { learnerUserIds, expertUserIds } = participantUserIds(detail);
   return {
-    asConsultant: consultantUserIds.includes(userId),
-    asConsultee: consulteeUserIds.includes(userId),
+    asExpert: expertUserIds.includes(userId),
+    asLearner: learnerUserIds.includes(userId),
   };
 }
 
@@ -493,8 +507,8 @@ export function canAccessAppointment(
   userId: string,
   detail: TAppointmentDetail,
 ): boolean {
-  const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
-  return [...consulteeUserIds, ...consultantUserIds].includes(userId);
+  const { learnerUserIds, expertUserIds } = participantUserIds(detail);
+  return [...learnerUserIds, ...expertUserIds].includes(userId);
 }
 
 /** An accepted presenter on the webinar or class plan. */
@@ -571,7 +585,7 @@ export type TScopedAppointmentDetail = TAppointmentDetail & DetailVisibility;
  *
  * Only group kinds are scoped. A 1:1 booking has one payment that belongs to
  * the booking whoever made it (a sponsoring organisation's admin, say), and
- * the attending consultee must still see it.
+ * the attending learner must still see it.
  *
  * The answer names what it carries, so a screen tells a list it was not sent
  * from a list that is empty.
@@ -628,13 +642,13 @@ function withoutReceipt(p: PaymentDisplayRow): PaymentDisplayRow {
 
 function participantUserIds(detail: TAppointmentDetail) {
   const { appointment } = detail;
-  const consulteeUserIds = [
+  const learnerUserIds = [
     appointment.consultation?.requestedBy?.userId,
     appointment.mentorship?.requestedBy?.userId,
     appointment.trial?.learnerProfile?.userId,
     ...appointment.participants.map((seat) => seat.userId),
   ];
-  const consultantUserIds = [
+  const expertUserIds = [
     appointment.consultation?.consultationPlan?.expertProfile?.userId,
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId,
     appointment.webinar?.webinarPlan?.expertProfile?.userId,
@@ -647,6 +661,6 @@ function participantUserIds(detail: TAppointmentDetail) {
       (c) => c.expertProfile?.userId,
     ),
   ];
-  return { consulteeUserIds, consultantUserIds };
+  return { learnerUserIds, expertUserIds };
 }
 export type TDetailAppointment = TAppointmentDetail["appointment"];

@@ -4,6 +4,15 @@
  * the status filter in the URL; a breach names the people it affected by
  * picking them, not by typing ids.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   cleanup,
@@ -15,15 +24,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -33,7 +42,7 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
@@ -55,7 +64,7 @@ const ERASURE = {
   user: { id: USER_ID, name: "Olivia Rao", email: "olivia@example.test" },
 };
 
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const gets = () =>
   mockFetch.mock.calls
     .filter(([, init]) => !init?.method)
@@ -114,8 +123,8 @@ function renderPage(search = "") {
 }
 
 beforeAll(() => {
-  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   window.matchMedia = ((query: string) => ({
     matches: true,
     media: query,

@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** "Problem with this charge" only where money was actually taken from the viewer. */
 
+import { describe, expect, it } from "vitest";
 import { viewerWasCharged } from "@/lib/appointments/payment-display";
 
 const sponsoredRow = {

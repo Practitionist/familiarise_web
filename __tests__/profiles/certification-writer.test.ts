@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,72 +9,75 @@
  * mocked; no request leaves the process.
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/verification/notify-admins", () => ({
-  attemptBellsAfterResponse: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/verification/notify-admins", () => ({
+  attemptBellsAfterResponse: vi.fn(),
 }));
-jest.mock("../../lib/verification/submit-request", () => ({
-  submitVerificationRequest: jest.fn(),
+vi.mock("../../lib/verification/submit-request", () => ({
+  submitVerificationRequest: vi.fn(),
 }));
-jest.mock("../../lib/profiles/profile-completion", () => ({
-  recomputeProfileCompletion: jest.fn(async () => {
+vi.mock("../../lib/profiles/profile-completion", () => ({
+  recomputeProfileCompletion: vi.fn(async () => {
     mockCalls.push("completion");
   }),
 }));
-jest.mock("../../lib/compliance/dpdp", () => ({
-  ensureConsentPurposes: jest.fn(),
+vi.mock("../../lib/compliance/dpdp", () => ({
+  ensureConsentPurposes: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
 }));
 
-const mockCalls: string[] = [];
-const mockRemoveObjects = jest.fn(async (bucket: string, paths: string[]) => {
-  mockCalls.push(`remove:${bucket}/${paths.join(",")}`);
-  return true;
-});
-jest.mock("../../lib/supabase-storage-core", () => ({
+const mockCalls: string[] = vi.hoisted(() => []);
+const mockRemoveObjects = vi.hoisted(() =>
+  vi.fn(async (bucket: string, paths: string[]) => {
+    mockCalls.push(`remove:${bucket}/${paths.join(",")}`);
+    return true;
+  }),
+);
+vi.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (bucket: string, paths: string[]) =>
     mockRemoveObjects(bucket, paths),
-  deleteAsset: jest.fn(async () => true),
-  ensureBucketExists: jest.fn(async () => true),
-  generateStorageFileName: jest.fn(),
+  deleteAsset: vi.fn(async () => true),
+  ensureBucketExists: vi.fn(async () => true),
+  generateStorageFileName: vi.fn(),
   supabaseAdmin: null,
 }));
 
-const mockTx = {
-  workExperience: { deleteMany: jest.fn(), createMany: jest.fn() },
-  education: { deleteMany: jest.fn(), createMany: jest.fn() },
-  achievement: { deleteMany: jest.fn(), createMany: jest.fn() },
+const mockTx = vi.hoisted(() => ({
+  workExperience: { deleteMany: vi.fn(), createMany: vi.fn() },
+  education: { deleteMany: vi.fn(), createMany: vi.fn() },
+  achievement: { deleteMany: vi.fn(), createMany: vi.fn() },
   certification: {
-    findMany: jest.fn(async () => [
+    findMany: vi.fn(async () => [
       { id: "c-kept", fileStoragePath: "certifications/u1/kept.pdf" },
       { id: "c-dropped", fileStoragePath: "certifications/u1/dropped.pdf" },
       { id: "c-plain", fileStoragePath: null },
     ]),
-    deleteMany: jest.fn(async () => {
+    deleteMany: vi.fn(async () => {
       mockCalls.push("deleteMany");
       return { count: 2 };
     }),
-    updateMany: jest.fn(async () => {
+    updateMany: vi.fn(async () => {
       mockCalls.push("updateMany");
       return { count: 1 };
     }),
-    createMany: jest.fn(async () => {
+    createMany: vi.fn(async () => {
       mockCalls.push("createMany");
       return { count: 1 };
     }),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (fn: (t: typeof mockTx) => unknown) => {
+    $transaction: vi.fn(async (fn: (t: typeof mockTx) => unknown) => {
       const result = await fn(mockTx);
       mockCalls.push("commit");
       return result;
@@ -83,7 +86,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { persistProfessionalBackground } from "../../utils/onboarding-server";
-import { writeConsultantExperience } from "../../lib/data/consultant-experience";
+import { writeExpertExperience } from "../../lib/data/expert-experience";
 
 const cert = (id: string | undefined, name: string) => ({
   ...(id ? { id } : {}),
@@ -93,7 +96,7 @@ const cert = (id: string | undefined, name: string) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCalls.length = 0;
 });
 
@@ -162,9 +165,9 @@ describe("persistProfessionalBackground: certifications", () => {
   });
 });
 
-describe("writeConsultantExperience", () => {
+describe("writeExpertExperience", () => {
   it("deletes a removed certification's file only after the transaction commits", async () => {
-    await writeConsultantExperience("u1", "cp1", {
+    await writeExpertExperience("u1", "cp1", {
       workExperiences: [],
       educationHistory: [],
       certificationsList: [
@@ -189,7 +192,7 @@ describe("writeConsultantExperience", () => {
       return { count: 0 };
     });
     await expect(
-      writeConsultantExperience("u1", "cp1", {
+      writeExpertExperience("u1", "cp1", {
         workExperiences: [],
         educationHistory: [],
         certificationsList: [

@@ -18,6 +18,7 @@
  * requiring them to name the same field.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { execFileSync } from "child_process";

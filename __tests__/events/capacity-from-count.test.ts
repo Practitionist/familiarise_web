@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * with the list-based capacity the checkout gates use.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   eventCapacityFromCount,
   getWebinarCapacity,

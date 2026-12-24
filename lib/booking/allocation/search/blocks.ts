@@ -1,10 +1,10 @@
 // One call's contiguous 30-minute block from a row, scored by the
-// consultee's stated preference.
+// learner's stated preference.
 
 import { ScheduleType } from "@prisma/client";
 import {
   EventType,
-  ConsultantAllocationData,
+  ExpertAllocationData,
 } from "@/utils/scheduling-engine/types";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import {
@@ -34,7 +34,7 @@ import {
 export function buildConsecutiveBlock(
   start: Date,
   slotsPerCall: number,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   bookedSlots: Set<string>,
   now: Date,
   walk?: AllocationWalkContext,
@@ -45,7 +45,7 @@ export function buildConsecutiveBlock(
   for (let i = 0; i < slotsPerCall; i++) {
     if (
       bookedSlots.has(currentTime.toISOString()) ||
-      !isWithinAvailability(currentTime, consultant, walk) ||
+      !isWithinAvailability(currentTime, expert, walk) ||
       currentTime < now
     ) {
       return null;
@@ -74,7 +74,7 @@ export function buildConsecutiveBlock(
 export function bestFittingBlockInRow(
   rowStart: Date,
   slotsPerCall: number,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   bookedSlots: Set<string>,
   /** The clock and the window the placement has to fall inside. */
   bounds: {
@@ -96,7 +96,7 @@ export function bestFittingBlockInRow(
 
   for (const candidateStart of candidateStartsInRow(
     rowStart,
-    consultant,
+    expert,
     rowEndMs,
     walk,
   )) {
@@ -119,7 +119,7 @@ export function bestFittingBlockInRow(
     const block = buildConsecutiveBlock(
       candidateStart,
       slotsPerCall,
-      consultant,
+      expert,
       bookedSlots,
       now,
       walk,
@@ -139,6 +139,16 @@ export function bestFittingBlockInRow(
   }
 
   return best;
+}
+
+const singleSessionSearchWeeks = (eventType: EventType): number =>
+  eventType === "consultation" ? 8 : 4;
+
+/** How far ahead of `now` the walk for a one-session event looks. */
+export function singleSessionHorizon(eventType: EventType, now: Date): Date {
+  return new Date(
+    now.getTime() + (singleSessionSearchWeeks(eventType) * 7 + 1) * DAY_MS,
+  );
 }
 
 /**
@@ -162,27 +172,27 @@ export function bestFittingBlockInRow(
  */
 export function bestBlockForSingleSession(
   eventType: EventType,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   slotsPerCall: number,
   bookedSlots: Set<string>,
   now: Date,
   sortedWeekly: ProjectableWeeklyRow[],
-  customRows: ConsultantAllocationData["availabilityWindowsCustom"],
+  customRows: ExpertAllocationData["availabilityWindowsCustom"],
   schedulingTimezone?: string,
   preference?: AllocationPreference,
   walk?: AllocationWalkContext,
   budget?: SearchBudget,
 ): Date[] | null {
-  const maxWeeksToSearch = eventType === "consultation" ? 8 : 4;
+  const maxWeeksToSearch = singleSessionSearchWeeks(eventType);
   const maxScore = maxPreferenceScore(preference);
 
   let bestBlock: Date[] | null = null;
   let bestScore = -1;
 
-  const horizon = new Date(now.getTime() + (maxWeeksToSearch * 7 + 1) * DAY_MS);
+  const horizon = singleSessionHorizon(eventType, now);
   /** Row spans in walk order: week-major weekly occurrences, or custom slices by start. */
   let rowStarts: Iterable<RowSpan>;
-  if (consultant.scheduleType === ScheduleType.WEEKLY) {
+  if (expert.scheduleType === ScheduleType.WEEKLY) {
     // Week-major, row-minor: each row's next `maxWeeksToSearch` occurrences
     // after now, projected per date so a DST change moves the instant, not the wall clock.
     const weeklyStarts: RowSpan[] = [];
@@ -218,12 +228,12 @@ export function bestBlockForSingleSession(
     // place the budget can be tested without putting a clock read inside the
     // candidate loop.
     if (budget?.exhausted()) {
-      reportSearchBudgetSpent(budget, consultant, walk);
+      reportSearchBudgetSpent(budget, expert, walk);
       break;
     }
     for (const candidateStart of candidateStartsInRow(
       rowStart,
-      consultant,
+      expert,
       rowEndMs,
       walk,
     )) {
@@ -232,7 +242,7 @@ export function bestBlockForSingleSession(
       const consecutiveBlock = buildConsecutiveBlock(
         candidateStart,
         slotsPerCall,
-        consultant,
+        expert,
         bookedSlots,
         now,
         walk,

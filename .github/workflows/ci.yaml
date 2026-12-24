@@ -3,8 +3,9 @@
 # Fork pull requests get no secret and a read-only token. No job here reads a secret: every
 # one runs pull-request code, so keep it that way.
 # The workflow runs on every change so the required check always reports: drafts run
-# nothing, and a docs-only change runs just the suites that read docs. At most 8 jobs run
-# at once, 9 on a release.
+# nothing, and a docs-only change runs just the suites that read docs. At most 9 jobs run
+# at once, 10 on a release. A newer push to dev cancels the run before it, so a dev push
+# run covers everything since the last dev run that succeeded.
 
 # CodeRabbit reviews dev-target PRs once when ready; other bases and later rounds
 # are manual. Triage findings by risk: blocking defects must be fixed before merge.
@@ -16,11 +17,11 @@ name: CI
 permissions:
   contents: read
 
-# Only superseded pull-request runs are cancelled. Every dev push keeps its own run, since
-# a later docs-only push would otherwise cancel the tests of the code before it.
+# Superseded pull-request and dev push runs are cancelled; staging and prod runs are not.
+# A manual or re-run dev run has its own group, so it neither cancels nor is cancelled.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.run_id) || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && (github.event_name != 'push' || github.run_attempt != 1) && github.run_id) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 on:
   # A direct push to a release branch deploys without a PR, so the same checks
@@ -47,7 +48,12 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false))
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # `actions: read` lists this workflow's past runs.
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      before: ${{ steps.since.outputs.before }}
       code: ${{ steps.pick.outputs.code }}
       db: ${{ steps.pick.outputs.db }}
     steps:
@@ -55,6 +61,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Find what a push run has to cover
+        # The commit a push run compares with. On dev it is the last one whose run succeeded,
+        # not the previous tip, whose run this push may have cancelled; empty runs everything.
+        id: since
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          before="$BEFORE"
+          if [ "$EVENT" = push ] && [ "$REF" = refs/heads/dev ]; then
+            before="$(bash scripts/ci/last-green-base.sh)"
+          fi
+          echo "before=$before" >> "$GITHUB_OUTPUT"
 
       - name: Is this code, and does it need the database tier?
         # A manual run or one with no usable base runs everything; release runs always run
@@ -64,7 +86,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ steps.since.outputs.before }}
         run: |
           code=true
           db=true
@@ -79,7 +101,7 @@ jobs:
               ! grep -zqxF docs/enterprise/50-operations/07-required-secrets.md /tmp/all.z; then
               code=false
               db=false
-            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|jest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
+            elif [ "$RELEASE" != "true" ] && ! grep -zEq '^(prisma/|__tests__/db/|lib/|utils/|schemas/|actions/|jobs/|scripts/|app/api/|vitest\.|package(-lock)?\.json$|tsconfig|\.github/(workflows/ci\.yaml$|actions/))' /tmp/all.z; then
               db=false
             fi
           fi
@@ -96,15 +118,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # The comment guard compares with prod.
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/setup-app
+
+      - name: Comment archaeology guard
+        # Releases into prod: comment lines added since prod may not cite ticket numbers or
+        # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
+        if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
+        run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
 
       - name: Suites that read docs
         run: |
           shellcheck .claude/hooks/*.sh
           grep -rlE --include='*.test.ts' --include='*.test.tsx' "docs/|[\"'\`/]docs[\"'\`/]|\.claude|prompts/|\.md[\"'\`]" __tests__ |
-            grep -v '\.db\.test\.ts$' | xargs node_modules/.bin/jest --coverage=false --runTestsByPath
+            grep -v '\.db\.test\.ts$' > /tmp/docs-suites.txt
+          xargs -r node_modules/.bin/vitest run --passWithNoTests < /tmp/docs-suites.txt
 
   guards:
     name: Lint, format & guards
@@ -125,7 +156,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ needs.changes.outputs.before }}
         run: |
           : > /tmp/changed.z
           full=true
@@ -234,6 +265,12 @@ jobs:
         # the counted secret, token, nonce and idempotency-key sites the script lists.
         run: node_modules/.bin/tsx scripts/ci/check-uuid-v4-mints.ts
 
+      - name: Comment archaeology guard
+        # Releases into prod: comment lines added since prod may not cite ticket numbers or
+        # planning ids (AGENTS.md §1.5). Diff-only, so old comments never block a release.
+        if: github.base_ref == 'prod' || github.event_name == 'workflow_dispatch'
+        run: node_modules/.bin/tsx scripts/ci/check-comment-archaeology.ts origin/prod
+
       - name: Docs drift guard (warn-only)
         # Cited repo paths, relative links and start-here line numbers in docs/
         # and .claude/skills/. Warn-only until the existing docs are clean.
@@ -290,7 +327,7 @@ jobs:
       - uses: ./.github/actions/setup-app
 
       - name: Unit Tests
-        run: node_modules/.bin/jest --shard=${{ matrix.shard }}/${{ strategy.job-total }} --coverage=false
+        run: node_modules/.bin/vitest run --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Each shard has its own disposable Postgres and runs its suites one at a time.
   db-tests:
@@ -351,14 +388,16 @@ jobs:
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/migrations_shadow
           EVENT: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-        # Every event compares against a base: the PR base, the pre-push tip, or dev for a
-        # manual run. A base that is not a commit here (a new branch's zero SHA) fails the gate.
+          BEFORE: ${{ needs.changes.outputs.before }}
+          PREVIOUS_TIP: ${{ github.event.before }}
+        # Every event compares against a base: the PR base, what `changes` picked for a push
+        # (else the previous tip), or dev for a manual run. A base that is not a commit here
+        # (a new branch's zero SHA) fails the gate.
         run: |
           docker exec pg createdb -U postgres migrations_shadow
           case "$EVENT" in
             pull_request) base="origin/${BASE_REF}" ;;
-            push) base="$BEFORE" ;;
+            push) base="${BEFORE:-$PREVIOUS_TIP}" ;;
             *) base="origin/dev" ;;
           esac
           node_modules/.bin/tsx scripts/ci/check-migrations.ts "$base"
@@ -368,7 +407,7 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
           DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
-        run: node_modules/.bin/jest -c jest.db.config.ts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: node_modules/.bin/vitest run -c vitest.db.config.mts --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   # Release runs only; non-release PRs are built by the Netlify deploy preview.
   # The build prerenders pages that query the database, so it gets a throwaway Postgres
@@ -435,6 +474,56 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=5120
           CI_LEAN_BUILD: "true"
+
+  # Browser journeys on a production build, a throwaway Postgres and Redis, with a
+  # stand-in for Razorpay, every other vendor off and no secret. Not a required check:
+  # `test-and-build` does not wait for it, and `continue-on-error` keeps a red journey from
+  # failing the run. docs/testing/playwright.md.
+  e2e:
+    name: Browser journeys
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-app
+
+      # No `--with-deps`: the runner image ships Chrome, so its libraries are there, and the
+      # package mirror can take minutes.
+      - name: Install the browser
+        run: node_modules/.bin/playwright install --only-shell chromium
+
+      - name: Restore Next.js build cache
+        uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.ts', '**/*.tsx', '**/*.js', '**/*.mjs', '!node_modules/**', '!.next/**') }}
+          restore-keys: |
+            next-e2e-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+
+      - name: Build the app and run the journeys
+        run: scripts/dev/e2e-local.sh
+
+      # The page as the failed journey last saw it; the artifact holds the trace.
+      - name: Show what a failed journey saw
+        if: failure()
+        run: |
+          find test-results -name error-context.md -exec sh -c 'echo "::group::$1"; head -c 40000 "$1"; echo; echo "::endgroup::"' _ {} \;
+
+      - name: Keep the traces and the report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-journeys
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7
 
   # The one required check: passes only when every job result matches what `changes` decided.
   # A failed, cancelled or wrongly skipped job fails it, and so does a fork pull request.

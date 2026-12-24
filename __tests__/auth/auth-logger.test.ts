@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,18 +9,19 @@
  * reached Sentry, which is why the pre-push sign-in 500s were silent.
  */
 
-const captureException = jest.fn();
-const captureMessage = jest.fn();
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const captureException = vi.hoisted(() => vi.fn());
+const captureMessage = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: (...a: unknown[]) => captureException(...a),
   captureMessage: (...a: unknown[]) => captureMessage(...a),
 }));
 
-const consoleError = jest.fn();
-const consoleWarn = jest.fn();
-const consoleLog = jest.fn();
+const consoleError = vi.fn();
+const consoleWarn = vi.fn();
+const consoleLog = vi.fn();
 
 import {
   reportAuthLogToSentry,
@@ -28,21 +29,21 @@ import {
 } from "../../lib/auth/auth-logger";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   __resetAuthLoggerThrottleForTests();
-  jest
-    .spyOn(console, "error")
-    .mockImplementation((...a: unknown[]) => consoleError(...a));
-  jest
-    .spyOn(console, "warn")
-    .mockImplementation((...a: unknown[]) => consoleWarn(...a));
-  jest
-    .spyOn(console, "log")
-    .mockImplementation((...a: unknown[]) => consoleLog(...a));
+  vi.spyOn(console, "error").mockImplementation((...a: unknown[]) =>
+    consoleError(...a),
+  );
+  vi.spyOn(console, "warn").mockImplementation((...a: unknown[]) =>
+    consoleWarn(...a),
+  );
+  vi.spyOn(console, "log").mockImplementation((...a: unknown[]) =>
+    consoleLog(...a),
+  );
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("reportAuthLogToSentry (#1856)", () => {
@@ -133,6 +134,25 @@ describe("reportAuthLogToSentry (#1856)", () => {
     },
   );
 
+  it("keeps an untrusted-origin refusal to the console", () => {
+    const message = "Invalid origin: https://abc123--familiarise.netlify.app";
+
+    reportAuthLogToSentry("error", message);
+
+    expect(captureMessage).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith(`[Better Auth]: ${message}`);
+  });
+
+  it.each([
+    "Invalid origin configuration for trustedOrigins",
+    "Invalid originValidator option",
+    "Failed to read the request: Invalid origin: https://a.example",
+  ])("still sends a near miss (%s)", (message) => {
+    reportAuthLogToSentry("error", message);
+
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("never sends the submitted email to Sentry or console", () => {
     reportAuthLogToSentry("error", "User not found", {
       email: "victim@example.com",
@@ -167,7 +187,7 @@ describe("reportAuthLogToSentry (#1856)", () => {
   });
 
   it("caps the throttle map without letting a full cycle through again", () => {
-    const now = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
     for (let i = 0; i < 100; i++) {
       reportAuthLogToSentry("error", `column c${i} does not exist`);
     }

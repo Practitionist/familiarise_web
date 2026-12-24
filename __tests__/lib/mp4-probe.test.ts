@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { describe, expect, it } from "vitest";
 import { MOOV_MAX_BYTES, probeMp4 } from "@/lib/storage/mp4-probe";
 
 import {

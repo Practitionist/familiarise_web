@@ -23,24 +23,28 @@ import type { FieldSpec } from "./manifest";
 /**
  * The host whose calendar labels an offering's session times, and the saved
  * webinar or class being edited, whose own sessions read free; absent outside the editor.
+ * `ownHoursOnly` when someone else places the host's time, which only the host may put outside their hours.
  */
 const SessionHostContext = createContext<{
   expertProfileId: string;
   event?: AvailabilityEvent;
+  ownHoursOnly?: boolean;
 } | null>(null);
 
 export function SessionHostProvider({
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   event,
+  ownHoursOnly,
   children,
 }: Readonly<{
   expertProfileId: string;
   event?: AvailabilityEvent;
+  ownHoursOnly?: boolean;
   children: ReactNode;
 }>) {
   const value = useMemo(
-    () => ({ expertProfileId: consultantProfileId, event }),
-    [consultantProfileId, event],
+    () => ({ expertProfileId, event, ownHoursOnly }),
+    [expertProfileId, event, ownHoursOnly],
   );
   return (
     <SessionHostContext.Provider value={value}>
@@ -88,10 +92,11 @@ export function SessionTimeField<T extends FieldValues = FieldValues>({
           <FormControl>
             {host ? (
               <SingleTimePicker
-                consultantId={host.expertProfileId}
+                expertId={host.expertProfileId}
                 zone={zone}
                 theme="light"
                 audience="host"
+                ownHoursOnly={host.ownHoursOnly}
                 sessionMinutes={Math.round(hours * 60)}
                 purpose="create"
                 event={host.event}

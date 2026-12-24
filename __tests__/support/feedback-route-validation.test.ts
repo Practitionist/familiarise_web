@@ -1,33 +1,36 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn(async () => true),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  flush: vi.fn(async () => true),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(async () => ({ user: { id: "u1", name: "U" } })),
+  getSession: vi.fn(async function () {
+    return { user: { id: "u1", name: "U" } };
+  }),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
 
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifyFeedbackReceived: jest.fn(),
+  notifyFeedbackReceived: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { platformFeedback: { create: jest.fn() } },
+  default: { platformFeedback: { create: vi.fn() } },
 }));
 
 import { NextRequest } from "next/server";

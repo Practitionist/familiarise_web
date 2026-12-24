@@ -14,7 +14,7 @@
 
 Between 14 and 28 March New York is 4 h behind London, not 5. IST never changes.
 
-**Horizons that limit these cases (verified in code):** the grid endpoint answers at most 32 days per call (`WINDOW_TOO_WIDE`), so pages page week by week; a subscription start date must be within 90 days (`INVALID_PLAN_START`); trials look two weeks ahead (TR-15). If a page won't navigate as far as March 2027, record the furthest week it reaches (a horizon is itself a finding to describe) and use the API path the case gives.
+**Horizons that limit these cases (verified in code):** the grid endpoint answers at most 32 days per call (`WINDOW_TOO_WIDE`), so pages page week by week; a mentorship start date must be within 90 days (`INVALID_PLAN_START`); trials look two weeks ahead (TR-15). If a page won't navigate as far as March 2027, record the furthest week it reaches (a horizon is itself a finding to describe) and use the API path the case gives.
 
 Salvaged from old `e2e-booking-agent-015` (New York expert across DST): its Phases 1, 3, 4, 5 and 6 are TZ-20, TZ-23, TZ-24, TZ-21 and TZ-32, moved to the 2027 spring change.
 
@@ -66,7 +66,9 @@ The `timezone` query parameter changes labels only, never instants.
 - London, 28 March: 46 rows; "12:30 am" then "2:00 am".
 - Sydney, 4 April: 50 rows; "2:00 am", "2:30 am", "2:00 am (2nd)", "2:30 am (2nd)", "3:00 am". Every row is a 30-minute UTC atom (15:00Z, 15:30Z, 16:00Z, 16:30Z, 17:00Z on 3 April).
 
-**Probe further:** the "(2nd)" label is the only cue. Does the hover tooltip or screen-reader name also say "(2nd)" (or AEDT/AEST)? Pick the second 2:00 am row on a page that allows picking: does the tray or confirmation still say "(2nd)", or just "2:00 am"? An unmarked "2:00 am" there is **FALSE-INFO** by ambiguity (P2).
+- The row header says "(2nd)"; the cell's tooltip and screen-reader name, the tray, the Remove button and the confirmation name the zone of that instant instead ("2:00 am GMT+11", then "2:00 am GMT+10"). Only times inside the repeated hour carry it.
+
+**Probe further:** an unmarked "2:00 am" in any of those places is **FALSE-INFO** by ambiguity (P2).
 
 ## TZ-23 — Book across the change: the true window opens, the frozen-offset hour stays shut `[local]`
 
@@ -88,7 +90,7 @@ The `timezone` query parameter changes labels only, never instants.
 
 ## TZ-24 — The allocator agrees with the grid across the change
 
-**Setup (owner approval, with reason "seed a subscription whose open week contains the 2027 US change; checkout allows start dates only 90 days out"):**
+**Setup (owner approval, with reason "seed a mentorship whose open week contains the 2027 US change; checkout allows start dates only 90 days out"):**
 
 1. As B1, buy `qa-TZ-01b` `[local]` with the earliest start date.
 2. `UPDATE "Mentorship" SET "schedulingPeriodStartsAt" = '2027-03-08T05:00:00Z', "planEndsAt" = '2027-05-03T04:00:00Z' WHERE id = :sid RETURNING id;` (00:00 EST on 8 March; 00:00 EDT on 3 May = day0 + 56).
@@ -97,7 +99,7 @@ The `timezone` query parameter changes labels only, never instants.
 **Steps:**
 
 1. As H3, open the allocate page. Read the context chip and the week shown.
-2. `PATCH /api/bookings/subscriptions/[sid]/allocate` with `{ "isAuto": false, "slots": ["2027-03-15T13:00:00Z", "2027-03-15T13:30:00Z"] }` and an `Idempotency-Key`. Expect a plan-week refusal (15 March is week 2) — record it.
+2. `PATCH /api/bookings/mentorships/[sid]/allocate` with `{ "isAuto": false, "slots": ["2027-03-15T13:00:00Z", "2027-03-15T13:30:00Z"] }` and an `Idempotency-Key`. Expect a plan-week refusal (15 March is week 2) — record it.
 3. Repeat with `["2027-03-12T14:00:00Z", "2027-03-12T14:30:00Z"]` (Fri 9:00 EST, week 1): 200.
 4. Repeat with `["2027-03-12T22:00:00Z", "2027-03-12T22:30:00Z"]` (Fri 17:00 EST): 400.
 5. R-06, the plan-week SQL from TZ-10, R-05.
@@ -107,16 +109,16 @@ The `timezone` query parameter changes labels only, never instants.
 - Step 3: one occurrence at 14:00Z. Step 4: 400 `errorCode: "VALIDATION_ERROR"`, copy "One of these times is outside the expert's available hours or this plan's scheduling period. Pick another time."
 - The grid painted step 4's cells as closed and step 2's as outside the open week.
 
-**Probe further:** step 2's copy should name the plan week ("A subscription is scheduled one plan week at a time…"); record which sentence came back. Note the `errorCode` key here vs `code` on other routes (UX-folder covers the key mismatch).
+**Probe further:** step 2's copy should name the plan week ("A mentorship is scheduled one plan week at a time…"); record which sentence came back. Note the `errorCode` key here vs `code` on other routes (UX-folder covers the key mismatch).
 
 ## TZ-25 — A plan week that contains the change is 167 hours long
 
-**Needs:** TZ-24's subscription.
+**Needs:** TZ-24's mentorship.
 
 **Steps:**
 
 1. Compute plan week starts from the DB: `SELECT "schedulingPeriodStartsAt", "planEndsAt", "schedulingTimezone" FROM "Mentorship" WHERE id = :sid;` and convert.
-2. As H3 and as B1, read the week ranges on the allocate page, the subscription detail and any "Week N of 8" chip.
+2. As H3 and as B1, read the week ranges on the allocate page, the mentorship detail and any "Week N of 8" chip.
 3. Auto-schedule week 1 (the tray's Auto). R-06.
 
 **Expect:**
@@ -163,21 +165,21 @@ Never 5:00 pm or 7:00 pm for H3.
 **Expect:**
 
 - The list jumps from "1:30 am" to "3:00 am".
-- `startsAt = 06:30Z`, `endsAt = 08:00Z` (90 real minutes). H3 reads "1:30 am–4:00 am" (wall 2.5 h; correct). B2 reads "6:30 am–8:00 am".
+- `startsAt = 06:30Z`, `endsAt = 08:00Z` (90 real minutes). H3 reads "1:30 AM EST – 4:00 AM EDT" (wall 2.5 h; correct, and the two names say why). B2 reads "6:30 am–8:00 am".
 
-**Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? Does any label say "1 h 30 min" next to "1:30–4:00"? A reader might think it's an error; is there a cue?
+**Probe further:** does any surface compute the end as start wall clock + 90 min ("3:00 am", false) instead of the instant? A range across the change with no zone names is a **BUG** (P2).
 
-## TZ-28 — A nonexistent local time in the class editor and the pattern scheduler
+## TZ-28 — A nonexistent local time in the webinar editor and the pattern scheduler
 
-**Why it matters:** a time inside the spring-forward gap has no instant. The class editor's **First session** is the host's time picker (CL-02), which lists instants, so it should never offer one.
+**Why it matters:** a time inside the spring-forward gap has no instant. The webinar editor's **Scheduled for** is the host's time picker, which lists instants, so it should never offer one.
 
 **Steps:**
 
-1. As H3, with the browser emulated in America/New_York, new class `qa-TZ-28`: 1/week, 1 month, 60 min. In **First session**, open Sun 2027-03-14 with **Show times outside my hours** on and read the starts around 2:00 am; pick 3:00 am. Save as draft or publish.
+1. As H3, with the browser emulated in America/New_York, new webinar `qa-TZ-28`, 60 min. In **Scheduled for**, open Sun 2027-03-14 with **Show times outside my hours** on and read the starts around 2:00 am; pick 3:00 am. Save as draft or publish.
 2. Read what the form shows after save and what the DB holds.
 3. Open the pattern scheduler (Manage timings → weekly pattern) for an unscheduled H3 class; add a row Sunday 02:30, first day 2027-03-07, 4 sessions. Read the preview.
 
-**Expect:** a defined rule, applied the same way in both doors and said to the host. Step 1: the picker lists 1:30 am then 3:00 am, with no 2:00 or 2:30 am; the saved first session is `2027-03-14T07:00:00Z`. The ADR rule for weekly rows is "skip, never shift"; record what the pattern scheduler does with 2:30 am.
+**Expect:** a defined rule, applied the same way in both doors and said to the host. Step 1: the picker lists 1:30 am then 3:00 am, with no 2:00 or 2:30 am; the saved session is `2027-03-14T07:00:00Z`. The ADR rule for weekly rows is "skip, never shift"; record what the pattern scheduler does with 2:30 am.
 
 **Probe further:** pattern preview for 14 March: skipped (and the series extended to keep N), shifted to 3:30 am, or listed as 2:30 am with a 07:30Z instant? Any session shown as "2:30 am" on 14 March is **FALSE-INFO** (that time doesn't exist). No warning at all is **MISSED-OPPORTUNITY**.
 
@@ -205,7 +207,7 @@ Never 5:00 pm or 7:00 pm for H3.
 
 **Probe further:** does any copy say "until 1:30 pm the day before" (wall-clock arithmetic, false here)? Is the deadline labelled with a zone? An unlabelled deadline on the day the zone changes is a **MISSED-OPPORTUNITY**.
 
-## TZ-31 — The zone line names today's offset, not the offset of the week on screen
+## TZ-31 — The zone line names the offset of the week on screen
 
 **Steps:**
 
@@ -213,9 +215,9 @@ Never 5:00 pm or 7:00 pm for H3.
 2. Read the zone line ("Times shown in …") on both weeks.
 3. As B2 (London), open a grid for the week of Mon 2027-03-29 and read the line.
 
-**Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)".
+**Expect:** the line for a week in EDT says "EDT (UTC−04:00)"; for B2's week after 28 March, "GMT+1 (UTC+01:00)". The week that holds the change names both: "EST (UTC-05:00) and EDT (UTC-04:00)".
 
-**Probe further:** `ZoneSwitch` formats the label at `now` (`zoneDisplayLabel(now ?? new Date(), zone)`), and every grid passes the current time. Expect "EST (UTC−05:00)" on a week whose times are EDT. Report **FALSE-INFO** (P2) with both screenshots. The times in the cells are still right (rows come from the zone's rules per day).
+**Probe further:** the booking dialog names today's offset until a time is picked, then that time's offset. The old label after a pick is a **BUG** (P3).
 
 ## TZ-32 — A weekly row without local columns is refused, not guessed (optional)
 
@@ -233,8 +235,8 @@ Never 5:00 pm or 7:00 pm for H3.
 
 ## TZ-33 — Restore after the DST cases
 
-**Steps:** remove TZ-21's Sunday row; cancel TZ-23's bookings and TZ-24's subscription through the product; cancel or archive `qa-TZ-26`, `qa-TZ-27`, `qa-TZ-28`, `qa-TZ-29a/b`, `qa-TZ-30` (host cancel refunds seats in full); R-08 and R-09 for anything left; R-02 for H3.
+**Steps:** remove TZ-21's Sunday row; cancel TZ-23's bookings and TZ-24's mentorship through the product; cancel or archive `qa-TZ-26`, `qa-TZ-27`, `qa-TZ-28`, `qa-TZ-29a/b`, `qa-TZ-30` (host cancel refunds seats in full); R-08 and R-09 for anything left; R-02 for H3.
 
 **Expect:** F-AV3 exactly as built. Refund rows for every paid seat cancelled (R-04).
 
-**Probe further:** the subscription you shifted into March: does its cancel quote treat every session as ≥ 24 h away (it should), and does the refund preview name dates in March correctly in B1's zone?
+**Probe further:** the mentorship you shifted into March: does its cancel quote treat every session as ≥ 24 h away (it should), and does the refund preview name dates in March correctly in B1's zone?

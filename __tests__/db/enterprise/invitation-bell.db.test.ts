@@ -3,6 +3,7 @@
  * the invitee's own account when one exists and nobody otherwise, and the
  * invitation and its email commit either way.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
@@ -39,6 +40,7 @@ async function world(tx: Tx) {
         role: "OWNER",
       },
       origin: "https://app.test",
+      emailLimit: "record",
     });
 }
 

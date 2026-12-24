@@ -102,14 +102,18 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 
 **Expect:**
 
-- DB: one `Refund` for B3 of one unit (⌊seat paid ÷ sessionsPurchased⌋ = ₹100 for an on-time seat), `dedupeKey = occ:<session 5 occurrence id>:pay:<B3 payment>`; B3 keeps the seat for the rest of the series; B3 is not expected at the make-up (record how attendance shows).
+- DB: one `Refund` for B3 of one unit (seat paid ÷ sessionsPurchased = ₹100 for an on-time seat; the last session sold carries the paise that do not divide), `dedupeKey = occ:<session 5 occurrence id>:pay:<B3 payment>`; B3 keeps the seat for the rest of the series; B3 is not expected at the make-up (record how attendance shows).
 - Step 2 → 409 `MAKEUP_NOT_SKIPPABLE`, "This session has no upcoming make-up to skip, or you do not hold it."
 
 **Cross-check:** B3's Payments shows a partial refund; H2's Earnings reduce by B3's unit share only.
 
+**After a part:** as an admin, refund ₹25 of session 5 before the skip (`POST /api/admin/refunds/issue` with session 5's `occurrenceId`; the dialog names a session only when it opens from a Needs human row). The skip then returns ₹75, ₹100 in all.
+
 **Probe further:** a late joiner (CL-31) skipping a make-up for a session before their seat → 409 "This session was before your seat was bought."
 
-**A free seat:** on a zero-priced class (`qa-CL-55-free`, price ₹0, B2 seated), cancel a session and schedule its make-up. As B2 the class shows "Make-up for the <date> session is on <date>." with no **Can't make it — refund this session** button; the skip door called by hand answers 409 `MAKEUP_NOT_SKIPPABLE`, "This seat was free, so there is nothing to refund for this session.", and no `SystemEvent` of category PAYMENT is written (count before and after). A seat paid wholly in referral credit on a priced class still shows the button; its skip answers 200 with `rail: "CREDITS"`, no `Refund` row, and one PAYMENT `SystemEvent` for a person. A free seat that is offered the button, or a click that writes a payment error, is a **BUG** (P2).
+**Then the seat ends:** after the make-up is held without B3, open B3's **Leave class** preview, then the series cancel preview as H2. The refunded session never lowers either figure. On an ₹8,000 class of eight sessions, three held and the third refunded, both send ₹5,000 more, ₹6,000 in all. ₹4,000 is a **BUG** (P1).
+
+**A free seat:** on a zero-priced class (`qa-CL-55-free`, price ₹0, B2 seated), cancel a session and schedule its make-up. As B2 the class shows "Make-up for the <date> session is on <date>." with no **Can't make it — refund this session** button; the skip door called by hand answers 409 `MAKEUP_NOT_SKIPPABLE`, "This seat was free, so there is nothing to refund for this session.", and no `SystemEvent` of category PAYMENT is written (count before and after). A seat paid wholly in referral credit on a priced class still shows the button; its skip answers 200 with `rail: "CREDITS"`, no `Refund` row, and one `partial-credit:<payment>` item for a person, still one after a second click and after the make-up is cancelled and its 14 days pass. A free seat that is offered the button, or a click that writes a payment error, is a **BUG** (P2).
 
 ## CL-56 — No make-up within 14 days: every seat gets one unit back [sweep]
 

@@ -1,5 +1,5 @@
 /**
- * GET  /api/digital-products — the signed-in consultant's own products.
+ * GET  /api/digital-products — the signed-in expert's own products.
  * POST /api/digital-products — create a DRAFT product owned by their profile.
  */
 import { NextResponse } from "next/server";
@@ -17,13 +17,13 @@ import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
-  const consultantProfileId = auth.session.user.expertProfileId;
-  if (!consultantProfileId) {
-    return jsonError(403, "CONSULTANT_REQUIRED", "Only experts sell products");
+  const expertProfileId = auth.session.user.expertProfileId;
+  if (!expertProfileId) {
+    return jsonError(403, "EXPERT_REQUIRED", "Only experts sell products");
   }
   const products = await prisma.digitalProduct.findMany({
     relationLoadStrategy: "join",
-    where: { expertProfileId: consultantProfileId },
+    where: { expertProfileId },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -49,9 +49,9 @@ export async function GET() {
 export async function POST(request: Request) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
-  const consultantProfileId = auth.session.user.expertProfileId;
-  if (!consultantProfileId) {
-    return jsonError(403, "CONSULTANT_REQUIRED", "Only experts sell products");
+  const expertProfileId = auth.session.user.expertProfileId;
+  if (!expertProfileId) {
+    return jsonError(403, "EXPERT_REQUIRED", "Only experts sell products");
   }
   const body = await parseBody(request, createDigitalProductSchema);
   if (!body.ok) return body.error;
@@ -60,7 +60,7 @@ export async function POST(request: Request) {
     const product = await prisma.digitalProduct.create({
       data: {
         ...body.data,
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         slug: productSlug(body.data.title),
         status: "DRAFT",
       },

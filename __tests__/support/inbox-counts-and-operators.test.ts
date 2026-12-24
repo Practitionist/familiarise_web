@@ -1,24 +1,25 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The inbox's tab and chip counts come from one request and each is counted by
  * the predicate its list uses; the assignee pickers read every operator, unpaged.
  */
 
-const mockGate = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const mockGate = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireBackofficeSurface: (surface: string) => mockGate(surface),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
       fields: { statutoryDueAt: "statutoryDueAt" },
     },
-    user: { findMany: jest.fn() },
+    user: { findMany: vi.fn() },
   },
 }));
 
@@ -35,16 +36,16 @@ import {
   inboxViewFilters,
 } from "../../lib/support/inbox-query";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = vi.mocked(prisma, { deep: true });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGate.mockResolvedValue({
     session: { user: { id: "op-1", role: "STAFF" } },
   });
-  jest.useFakeTimers().setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
+  vi.useFakeTimers().setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("has four tabs and four chips", () => {
   expect(INBOX_TABS).toEqual(["needs-reply", "mine", "unassigned", "all"]);

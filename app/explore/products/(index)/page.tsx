@@ -7,7 +7,7 @@ import { parseProductsQuery } from "@/lib/explore/products-query";
 export const metadata = {
   title: "Digital products | Familiarise",
   description:
-    "E-books, templates and packs from verified consultants. Pay once and keep it.",
+    "E-books, templates and packs from verified experts. Pay once and keep it.",
   alternates: { canonical: "/explore/products" },
 };
 

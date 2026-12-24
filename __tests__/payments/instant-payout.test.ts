@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The free instant payout: flag gate, the approval limit, once per
 // IST day, and a READY row claimed by exactly one of instant and Monday batch.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 type Earning = {
   id: string;
   expertProfileId: string;
@@ -15,9 +16,9 @@ type Earning = {
 };
 type Payout = { id: string; idempotencyKey: string; status: string };
 
-const CP = "cp_1";
+const CP = vi.hoisted(() => "cp_1");
 /** A stored ₹5,000 automatic-approval limit with no cap; the expert has a large completed payout, so only the limit can hold. */
-const mockControls = {
+const mockControls = vi.hoisted(() => ({
   id: "singleton",
   payoutsStopped: false,
   autoApproveLimitPaise: 500_000,
@@ -25,19 +26,24 @@ const mockControls = {
   platformDailyCapPaise: null,
   expertDailyCapPaise: null,
   updatedAt: new Date(0),
-};
+}));
 const mockCompleted = {
   _count: { _all: 1 },
   _max: { amountPaise: 10_000_000 },
 };
-const store = { earnings: [] as Earning[], payouts: [] as Payout[] };
-const flags = { live: true };
+const store = vi.hoisted(() => ({
+  earnings: [] as Earning[],
+  payouts: [] as Payout[],
+}));
+const flags = vi.hoisted(() => ({ live: true }));
 // When set, both transactions read READY rows before either claims them.
 let barrier: { arrived: number; open: () => void; gate: Promise<void> } | null =
   null;
 
-const ready = () =>
-  store.earnings.filter((e) => e.status === "READY" && e.payoutId === null);
+const ready = vi.hoisted(
+  () => () =>
+    store.earnings.filter((e) => e.status === "READY" && e.payoutId === null),
+);
 const earning = (id: string, share: number): Earning => ({
   id,
   expertProfileId: CP,
@@ -47,12 +53,12 @@ const earning = (id: string, share: number): Earning => ({
   refundedSharePaise: 0,
 });
 
-const ACCOUNT = {
+const ACCOUNT = vi.hoisted(() => ({
   id: "pa_1",
   provider: "RAZORPAY",
   accountType: "BANK_ACCOUNT",
   isVerified: true,
-};
+}));
 
 function makeTx() {
   const created: Payout[] = [];
@@ -104,10 +110,14 @@ function makeTx() {
   return { tx, commit: () => store.payouts.push(...created) };
 }
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     platformPayoutConfig: { findUnique: async () => mockControls },
@@ -147,7 +157,7 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/feature-flags", () => ({
+vi.mock("../../lib/feature-flags", () => ({
   get ENABLE_LIVE_PAYOUTS() {
     return flags.live;
   },
@@ -155,19 +165,19 @@ jest.mock("../../lib/feature-flags", () => ({
 }));
 // Always granted: the interleave pin models a lost lock, so the CAS count
 // check alone must keep a READY row out of two payouts.
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   acquireLock: async () => "tok",
   releaseLock: async () => undefined,
   isMockRedis: () => false,
   checkRedisHealth: async () => true,
   isRedisCircuitOpen: () => false,
 }));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
+vi.mock("../../lib/payments/payouts/balance-preflight", () => ({
   assertPayoutBalance: async () => ({ ok: true }),
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyPayoutFailed: jest.fn(),
-  notifyPayoutProcessed: jest.fn(),
+vi.mock("../../lib/novu/service", () => ({
+  notifyPayoutFailed: vi.fn(),
+  notifyPayoutProcessed: vi.fn(),
 }));
 
 import {
@@ -180,9 +190,9 @@ beforeEach(() => {
   store.payouts = [];
   flags.live = true;
   barrier = null;
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("refuses with a typed 503 while live payouts are off", async () => {
   flags.live = false;

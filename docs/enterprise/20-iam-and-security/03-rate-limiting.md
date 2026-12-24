@@ -133,6 +133,7 @@ IP. Copy the exact key when adding a sibling route to an existing limiter.
 | `GET /api/user/sessions`, `DELETE .../[sessionId]`, `POST .../revoke-others` | `sessionMgmtUserLimiter`    | 60 / 15 min  | user id              | signed in           |
 | `GET /api/admin/users/[userId]/sessions`, `POST .../sessions/revoke`         | `adminSessionAccessLimiter` | 120 / 15 min | acting operator      | `users.read`        |
 | `POST /api/organizations/[orgId]/invitations`                                | `orgInviteLimiter`          | 20 / hour    | `${orgId}`           | MAINTAINER+         |
+| `POST /api/organizations/[orgId]/invitations/[invitationId]/resend`          | `orgInviteLimiter`          | 20 / hour    | `${orgId}`           | MAINTAINER+         |
 | `POST /api/organizations/[orgId]/webhooks`                                   | `orgWebhookLimiter`         | 5 / min      | `org:${orgId}`       | billing-admin∨owner |
 | `PATCH /api/organizations/[orgId]/webhooks/[endpointId]`                     | `orgWebhookLimiter`         | 5 / min      | `org:${orgId}`       | billing-admin∨owner |
 | `POST .../webhooks/[endpointId]/rotate-secret`                               | `orgWebhookLimiter`         | 5 / min      | `org:${orgId}`       | OWNER               |
@@ -176,7 +177,7 @@ bypass keeps them unblocked without weakening production limits.
 The bypass is opt-in **per rule**: each `RATE_LIMIT_RULES` entry carries
 a `skipLocalhost` flag and the value is intentionally inconsistent — the
 auth + enterprise _write_ rules set it `true` (bypass on localhost), the
-public _read_ rules (consultant search, eligibility, newsletter,
+public _read_ rules (expert search, eligibility, newsletter,
 availability) set it `false` so they rate-limit even locally. Preserve
 the original per-rule value when editing.
 

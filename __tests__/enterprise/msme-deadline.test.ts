@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * non-negotiable "before-launch" guardrails.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   computeMsmePaymentDeadline,
   isValidUdyamNumber,

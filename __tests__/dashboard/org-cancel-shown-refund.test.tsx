@@ -1,25 +1,27 @@
+import { expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPost = jest.fn();
-jest.mock("../../lib/auth/identity-header", () => ({
+const mockPost = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/identity-header", () => ({
   fetchWithIdentity: (...a: unknown[]) => mockPost(...a),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/appointments/AllocateOrgBookingDialog",
   () => ({ AllocateOrgBookingDialog: () => null }),
 );
 
+import { TrialCancelBodySchema } from "../../schemas/trials";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 
 const QUOTE = {
@@ -38,14 +40,16 @@ const answer = (status: number, body: unknown) => ({
   json: async () => body,
 });
 
+let mockPreview: Mock;
 /** Opens the organisation's cancel dialog on a booking of `kind`; the preview answers `previews` in turn. */
 function openCancel(
-  kind: "CONSULTATION" | "WEBINAR",
+  kind: "CONSULTATION" | "WEBINAR" | "TRIAL",
   ...previews: ReturnType<typeof answer>[]
 ) {
-  const preview = jest.fn();
+  const preview = vi.fn();
   previews.forEach((p) => preview.mockResolvedValueOnce(p));
   globalThis.fetch = preview as unknown as typeof fetch;
+  mockPreview = preview;
   mockPost.mockReset().mockResolvedValue(answer(200, {}));
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -66,7 +70,8 @@ function openCancel(
         }}
         canCancel
         canReschedule={false}
-        isSubscription={false}
+        isMentorship={false}
+        trialId={kind === "TRIAL" ? "trial-1" : null}
       />
     </QueryClientProvider>,
   );
@@ -104,4 +109,42 @@ it("still cancels a webinar whose preview failed: a whole event binds no figure"
   confirm();
   await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
   expect(sentBody()).not.toHaveProperty("expectedRefundPaise");
+});
+
+it("a trial is quoted and cancelled at the trial's own door, with a body that door parses", async () => {
+  openCancel("TRIAL", answer(200, QUOTE));
+  await screen.findByText(/₹1,500/);
+  expect(mockPreview.mock.calls[0][0]).toBe(
+    "/api/trials/trial-1/cancel/preview",
+  );
+  confirm();
+  await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+  const [url, init] = mockPost.mock.calls[0];
+  expect([url, init.method]).toEqual(["/api/trials/trial-1", "DELETE"]);
+  expect(TrialCancelBodySchema.strict().parse(sentBody())).toEqual({
+    confirmedRefundPaise: 150_000,
+    expectedPaid: true,
+  });
+});
+
+it("an unpaid trial's click says so, and a payment that landed meanwhile is quoted afresh", async () => {
+  openCancel("TRIAL", answer(200, { paid: false }), answer(200, QUOTE));
+  await screen.findByText(/Nothing was paid/);
+  mockPost.mockResolvedValue(
+    answer(409, {
+      code: "REFUND_QUOTE_CHANGED",
+      error: "Your payment just went through.",
+      quote: {
+        estimatedRefundPaise: 150_000,
+        refundPct: 100,
+        creditRestoresInFull: false,
+      },
+    }),
+  );
+  confirm();
+  await screen.findByText(/₹1,500.00/, { selector: "span" });
+  expect(TrialCancelBodySchema.strict().parse(sentBody())).toEqual({
+    confirmedRefundPaise: 0,
+    expectedPaid: false,
+  });
 });

@@ -1,9 +1,22 @@
 import prisma, { type Tx } from "@/lib/prisma";
-import type { OrgRole, PaymentStatus } from "@prisma/client";
+import type {
+  AppointmentStatus,
+  OrgRole,
+  PaymentStatus,
+  ScheduledEventStatus,
+  TrialStatus,
+} from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import {
+  CANCELLABLE_FROM,
+  TRIAL_ALLOWED_FROM,
+} from "@/lib/booking/transitions";
 import { isOrgFundedLegs } from "@/lib/payments/org-funded";
+
+/** The history reason on a cancel an organisation's member made for it, so it is never shown as the expert's own. */
+export const CANCELLED_FOR_ORGANISATION = "CANCELLED_FOR_ORGANISATION";
 
 /** What the funding org may do to one of its bookings as the payer. */
 export type OrgActorAction = "reschedule" | "cancel";
@@ -33,7 +46,7 @@ const ACTION_GRANT: Record<OrgActorAction, OrgSurface> = {
 /**
  * The booking facts the act-for-org verbs read. `organizationId` is the org
  * stamped at checkout for an org-context booking; the two plan ids tell a
- * 1:1 or subscription booking from a group session, and they double as the
+ * 1:1 or mentorship booking from a group session, and they double as the
  * lookup key for the funding check below (both columns are `@unique`, and
  * `isActForOrgBooking` admits nothing without one of them).
  */
@@ -63,7 +76,37 @@ export function canActForOrg(
 }
 
 /**
- * #1851 decision 1 — only 1:1 and subscription bookings the org funds. An
+ * Whether an organisation's member may cancel this booking from its page, by the cancel routes'
+ * two rules: the funding organisation on a 1:1 it paid for, or a catalog manager of the
+ * organisation that owns the plan, on any booking of the plan and whoever paid.
+ */
+export function mayCancelForOrg(
+  member: Parameters<typeof hasOrgPermission>[0] & { role: OrgRole },
+  booking: {
+    /** The 1:1 or mentorship status; null for any other kind. */
+    status: AppointmentStatus | null;
+    eventStatus: ScheduledEventStatus | null;
+    trialStatus: TrialStatus | null;
+    fundedByOrg: boolean;
+    onOrgPlan: boolean;
+  },
+): boolean {
+  const { status, eventStatus, trialStatus, fundedByOrg, onOrgPlan } = booking;
+  const openOneToOne = status !== null && CANCELLABLE_FROM.includes(status);
+  if (openOneToOne && fundedByOrg && canActForOrg(member.role, "cancel")) {
+    return true;
+  }
+  const openTrial =
+    trialStatus !== null && TRIAL_ALLOWED_FROM.CANCELLED.includes(trialStatus);
+  return (
+    onOrgPlan &&
+    (openOneToOne || openTrial || eventStatus === "SCHEDULED") &&
+    hasOrgPermission(member, "catalog.manage")
+  );
+}
+
+/**
+ * Only 1:1 and mentorship bookings the org funds. An
  * org-hosted webinar or class carries the HOST org's id, and moving or
  * cancelling one changes every attendee's seat, so the host does that from
  * Catalog as a whole session, never through act-for-org.
@@ -95,7 +138,7 @@ export function isActForOrgBooking(target: OrgActorTarget): boolean {
  * Reads the booking's own funding Payment rather than trusting the tag. The
  * relation filter is what makes one row the right row: an overage side-charge
  * carries `appointmentId: null` (so it can never match), and for the 1:1 /
- * subscription shapes this gate admits, `@@unique([userId, appointmentId])`
+ * mentorship shapes this gate admits, `@@unique([userId, appointmentId])`
  * leaves at most one funding row per payer.
  *
  * The status filter is the union `SUCCEEDED | PENDING`, and it is a UNION rather
@@ -145,7 +188,7 @@ export async function isOrgFundedByOrg(
 /**
  * #1166 ORG-9 half — lifecycle authorization for the org that funds a booking.
  * An ACTIVE member holding the action's grant may act on the PAYER side of the
- * policy tiers (never the consultant side). Returns the acting membership so
+ * policy tiers (never the expert side). Returns the acting membership so
  * the caller can write the audit row, or null when the caller may not act.
  *
  * Three gates, in cost order: the shape pre-filter, the membership row, then

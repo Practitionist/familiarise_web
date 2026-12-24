@@ -17,8 +17,7 @@
 
 import type { LucideIcon } from "lucide-react";
 
-export type OfferingType =
-  "consultation" | "subscription" | "webinar" | "class";
+export type OfferingType = "consultation" | "mentorship" | "webinar" | "class";
 
 /** Every type the editor shell lays out; a digital product is not a plan. */
 export type EditorOfferingType = OfferingType | "digital-product";
@@ -50,6 +49,8 @@ export interface FieldSpec {
   kind: FieldKind;
   label: string;
   description?: string;
+  /** `price` only — the sentence before the description, from the form's values. */
+  leadFor?: (values: Record<string, unknown>) => string;
   placeholder?: string;
   /**
    * Required to publish (mirrors the zod schema, not the draft path — drafts

@@ -41,7 +41,7 @@ const verificationDocumentSchema = z.object({
   description: z.string().nullable(),
 });
 
-const verificationConsultantSchema = z.object({
+const verificationExpertSchema = z.object({
   profileId: z.string(),
   userId: z.string(),
   name: z.string().nullable(),
@@ -94,7 +94,7 @@ export const verificationItemSchema = z.object({
   notes: z.string().nullable(),
   rejectionReason: z.string().nullable().optional(),
   feedbackDetails: z.string().nullable().optional(),
-  consultant: verificationConsultantSchema,
+  expert: verificationExpertSchema,
   documents: z.array(verificationDocumentSchema),
   reviewedAt: z.string().nullable(),
   reviewedById: z.string().nullable(),
@@ -232,6 +232,7 @@ export const campaignListSchema = z.object({
       queued: z.number(),
       sent: z.number(),
       failed: z.number(),
+      unconfirmed: z.number(),
       skipped: z.array(z.object({ reason: z.string(), count: z.number() })),
     }),
   ),

@@ -2,14 +2,15 @@
  * The refund dialog's confirm stays disabled while its request is in flight, so a
  * double-click sends one refund request, not two.
  */
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("@/lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
 }));
 
@@ -42,7 +43,7 @@ it("disables the refund button while the request is pending, so a second click s
         door="issue"
         presetPaymentId="pay_1"
         presetAmountRupees="100"
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -68,7 +69,7 @@ it("asks for REFUND on ₹10,000 or more, says a refund cannot be undone, and se
         door="issue"
         presetPaymentId="pay_1"
         presetAmountRupees="15000"
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -97,7 +98,7 @@ it("forgets the typed REFUND when the payment or amount changes, and sends only 
   mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RefundDoorDialog door="issue" onClose={jest.fn()} />
+      <RefundDoorDialog door="issue" onClose={vi.fn()} />
     </QueryClientProvider>,
   );
   fireEvent.change(screen.getByLabelText("Payment id"), {
@@ -141,22 +142,24 @@ it("forgets the typed REFUND when a ladder override's percentage changes, though
   mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
   const PAY = "0199a1b2-0000-7000-8000-0000000000aa";
   const originalFetch = global.fetch;
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({
-      amountPaise: 3_000_000,
-      currency: "INR",
-      refunds: [],
-      disputes: [],
-    }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => ({
+        amountPaise: 3_000_000,
+        currency: "INR",
+        refunds: [],
+        disputes: [],
+      }),
+    };
+  }) as unknown as typeof fetch;
   render(
     <QueryClientProvider client={new QueryClient()}>
       <RefundDoorDialog
         door="override"
         presetPaymentId={PAY}
         presetAmountRupees="40"
-        onClose={jest.fn()}
+        onClose={vi.fn()}
       />
     </QueryClientProvider>,
   );
@@ -167,4 +170,80 @@ it("forgets the typed REFUND when a ladder override's percentage changes, though
   });
   expect(screen.getByLabelText(/to confirm/)).toHaveValue("");
   global.fetch = originalFetch;
+});
+
+describe("an amount refunded on a plan says what it is for", () => {
+  const PLAN_PAYMENT = "0192f0c1-0000-7000-8000-0000000000aa";
+  /** The dialog on a ₹6,000 payment of a booking of `type`, its reason and amount filled in. */
+  async function openOn(type: "MENTORSHIP" | "CLASS", props: object = {}) {
+    mockFetchWithReauth
+      .mockReset()
+      .mockReturnValue(new Promise(() => undefined));
+    globalThis.fetch = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => ({
+          id: PLAN_PAYMENT,
+          amountPaise: 600_000,
+          currency: "INR",
+          refunds: [],
+          disputes: [],
+          appointment: { id: "a-1", appointmentType: type },
+        }),
+      };
+    }) as unknown as typeof fetch;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RefundDoorDialog
+          door="issue"
+          presetPaymentId={PLAN_PAYMENT}
+          presetAmountRupees="500"
+          onClose={vi.fn()}
+          {...props}
+        />
+      </QueryClientProvider>,
+    );
+    await screen.findByText(/Still refundable/);
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "sorry for the delay" },
+    });
+  }
+  const send = (name: string | RegExp = "Refund") =>
+    fireEvent.click(screen.getByRole("button", { name }));
+  const sent = () =>
+    JSON.parse(
+      (mockFetchWithReauth.mock.calls[0][1] as { body: string }).body,
+    ) as Record<string, unknown>;
+
+  it("chooses nothing for the operator, sends nothing until they choose, then sends the choice", async () => {
+    await openOn("MENTORSHIP");
+    for (const option of screen.getAllByRole("radio"))
+      expect(option).not.toBeChecked();
+    send();
+    expect(
+      await screen.findByText("Say what this refund is for."),
+    ).toBeInTheDocument();
+    expect(mockFetchWithReauth).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Goodwill, on top"));
+    send();
+
+    await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+    expect(sent()).toMatchObject({ amountPaise: 50_000, purpose: "GOODWILL" });
+  });
+
+  it.each([
+    ["a class seat", "CLASS" as const, {}],
+    [
+      "a held top-up's row",
+      "MENTORSHIP" as const,
+      { presetTopUpRef: `owed-already-held:${PLAN_PAYMENT}:k` },
+    ],
+  ])("asks nothing for %s, and sends no choice", async (_case, type, props) => {
+    await openOn(type, props);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    send();
+    await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+    expect(sent()).not.toHaveProperty("purpose");
+  });
 });

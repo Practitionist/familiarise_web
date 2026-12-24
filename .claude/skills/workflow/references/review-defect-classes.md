@@ -24,7 +24,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A function that decides a status, a label or a permission is called from several screens, and one screen's Prisma `select` omits a field the function reads, which then arrives as `undefined` and reads as "no", with no compile error.
 
-**Where it bites now.** `appointmentStatusChip` in `lib/appointments/occurrences.ts` and the money state in `lib/dashboard/money-state.ts` read view models built by `mapConsultantAppointments` (`lib/appointments/map-consultant.ts`), `mapConsulteeEvents` (`lib/appointments/map-consultee.ts`) and `mapAppointmentDetail` (`lib/appointments/map-detail.ts`). Each mapper is fed by its own reader, such as `lib/data/consultant-appointments.ts`.
+**Where it bites now.** `appointmentStatusChip` in `lib/appointments/occurrences.ts` and the money state in `lib/dashboard/money-state.ts` read view models built by `mapExpertAppointments` (`lib/appointments/map-expert.ts`), `mapLearnerEvents` (`lib/appointments/map-learner.ts`) and `mapAppointmentDetail` (`lib/appointments/map-detail.ts`). Each mapper is fed by its own reader, such as `lib/data/expert-appointments.ts`.
 
 **How to look for it.** When the diff makes a shared function read a new field, list every caller (`git grep -n '<functionName>(' -- lib app components`), follow each one back to its reader, and check that the reader's `select` names the field. A field added to one reader's `select` but not to the others is the defect.
 
@@ -40,7 +40,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A test feeds the fixed function an object the test author wrote by hand, so it proves the function but not the screen, which only ever receives what its reader's `select` returns.
 
-**Where it bites now.** The mappers in class c are tested in `__tests__/` suites that call `mapConsultantAppointments`, `mapConsulteeEvents` and `mapAppointmentDetail`. A test that builds their input by hand passes even when the real reader in `lib/data/` never selects the field the fix depends on.
+**Where it bites now.** The mappers in class c are tested in `__tests__/` suites that call `mapExpertAppointments`, `mapLearnerEvents` and `mapAppointmentDetail`. A test that builds their input by hand passes even when the real reader in `lib/data/` never selects the field the fix depends on.
 
 **How to look for it.** For each test the diff adds, ask where its input comes from. `git diff origin/<base>...<head> -- __tests__ | grep -nE 'mockResolvedValue|as unknown as'` shows hand-made returns. A state fix needs at least one test whose input is shaped by the real reader's `select`, or a preview case listed as not verified.
 
@@ -88,7 +88,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** After an export, a send or a batch, the rows are marked done with the same broad predicate the work read earlier, so a row that started matching between the read and the mark is marked though the work never covered it.
 
-**Where it bites now.** `runGstOutwardRegisterExport` in `jobs/compliance/gst-outward-register-export.ts` stamps `gstr1ExportedAt` only on the ids `collectRows` read for the uploaded file, so a credit note issued in the period while the file uploaded stays unstamped.
+**Where it bites now.** `runGstOutwardRegisterExport` in `jobs/compliance/gst-outward-register-export.ts` stamps `gstr1ExportedAt` only on the ids `collectRows` read for the uploaded file, so a credit note issued in the period while the file uploaded stays unstamped. When a person marks the work done days later, the ids have to be stored with it: the TDS return export writes, after its CSV, one list that names the CSV and the ids in it (`tdsReturnCoverageSchema`), the download follows that list, and recording the filing in `app/api/admin/tds/route.ts` marks those ids and names the export it is for.
 
 **How to look for it.** For each `updateMany` the diff adds after a read-then-act sequence, compare its `where` with the read's: a period window, a status set or a "not yet marked" filter alone is the defect; `id: { in: <ids the work used> }` is the fix. A test should create a matching row between the read and the mark.
 
@@ -96,7 +96,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A door sends "done" copy (refunded, paid, confirmed) from a result that can also mean "started", or sends a notice another path already sends on the real outcome, so the recipient hears it early or twice.
 
-**Where it bites now.** A refund door's settle announces a settled refund, and the `refund.processed` webhook or `reconcile-pending-refunds` a `PENDING` one when it settles. The consultant no-show claim in `lib/booking/consultant-no-show.ts` words its cancellation line through `refundNoticeText` (started while `PENDING`) and sends its own processed notice only for a gateway refund answered with no settlement status.
+**Where it bites now.** A refund door's settle announces a settled refund, and the `refund.processed` webhook or `reconcile-pending-refunds` a `PENDING` one when it settles. The expert no-show claim in `lib/booking/expert-no-show.ts` words its cancellation line through `refundNoticeText` (started while `PENDING`) and sends its own processed notice only for a gateway refund answered with no settlement status.
 
 **How to look for it.** For each notice the diff sends after a money call, list the statuses the call can return (`DrivenRefund.status`, a payment's `paymentStatus`) and the copy each one gets, and `git grep -n 'notifyRefundProcessed\|stageRefundProcessedEmail'` to see whether the outcome's own settle path already sends the same notice.
 
@@ -175,3 +175,35 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 **Where it bites now.** The whole-event doors size every seat through `releasedSeatSharesTx` (`lib/payments/operations/event-refunds.ts`) in a fixed number of statements, and settle each seat's held top-ups through `settleTopUpsIntoSeatSharesTx` (`lib/backoffice/top-up-hold.ts`). Its hold releases are decided from one top-up read, one open-claims read, one earnings read and one `releaseEarningsHolds` per side for every settled top-up (`releaseSettledTopUpHoldsTx`), never by calling the operator's one-top-up `releaseTopUpHold` per item, which re-reads the top-ups, the claims and the earnings each time. Pinned by the statement counter in `__tests__/db/booking/event-release-doors-batch.db.test.ts`, on a roster where every seat carries a held top-up.
 
 **How to look for it.** For each batch function in the diff, list the helpers it calls inside a loop over items (`git diff origin/<base>...<head> | grep -nE '^\+\s+for \(.*\bof\b'`, then the calls in each loop body), read each helper's first statements, and check whether they re-read what the batch already holds. Pin it with a statement counter (`pg` `Client.prototype.query`) on a roster where every item takes the write branch, not only the clean case, and give the counter a lower bound so a counter that sees nothing fails.
+
+## v. A skip on a row many people share, decided by one of them
+
+**Pattern.** A session, an event or an invoice line carries several payers, and a door skips the whole row when it finds one payer already refunded or settled, so the others are never looked at. Judge each payment on its own refunds; only a row with one payer may be skipped whole.
+
+**Where it bites now.** `answeredSeats` in `lib/booking/platform-incidents.ts` names the payments an earlier void already answered for on a class, and `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`) prices every released seat whatever happened to the seats beside it.
+
+**How to look for it.** For each early return or `none:` filter in the diff that reads a refund, a marker or a settled stamp, ask how many payments the row can carry. A test needs two seats in different states on one session.
+
+## w. A sweep that ends a row its own quote counted as done
+
+**Pattern.** A door prices a row one way ("this session was delivered") and then a broad status write in the same commit treats it another way (cancelled and tombstoned), so every later reader that would correct the price no longer finds it.
+
+**Where it bites now.** A class cancel leaves the sessions `isDelivered` counts but no verdict has judged (`deliveredUnjudgedWhere` in `lib/booking/class-series.ts`), in the cancel route and in a ban of the host.
+
+**How to look for it.** For each cancel or release in the diff, compare the set the quote counts as delivered with the `where` of the sweep, at the same instant, and ask which later job still reads the rows in the difference.
+
+## x. A vendor write decided on a database read that is not read again after the write lands
+
+**Pattern.** A writer reads who may hold access, then sends the vendor a grant or a removal, and another request can commit and finish its own vendor work between the two. Rule: after the write, read the same fact again; if it changed, repair in the new direction and check once more; if the read or the repair fails, leave it owed to the existing sweep. It holds in both directions, for a grant and for a removal.
+
+**Where it bites now.** `driveCollaboratorRevocation` in `lib/stream/collaborator-access.ts` compares the room roles it wrote with a fresh read and re-arms the intent when it cannot settle them. Room creates and reopens call `fenceRoomGrant`; writes that lower someone for their seat's sake call `restoreTeamPlaces` (both in `lib/stream/access-revocation.ts`); `driveConductCallBlock` re-arms through its `rearm` callback; the stage route reads its target again.
+
+**How to look for it.** List the vendor writes (`git grep -nE 'updateCallMembers|updateUserPermissions|getOrCreateSystemCall|blockUser|kickUser' -- lib app actions`). For each one name the fact that decided it, and find the read of that same fact after the write, on the error path too. Prove it with a vendor stand-in that runs the other request while the write is in flight (`fakeRooms.during` in `__tests__/db/stream/harness-call-roles.ts`).
+
+## w. A local flag cleared before the vendor confirms what it stands for
+
+**Pattern.** A route clears its own flag to claim a stop, or treats a failed start as "never started", and only then hears from the vendor. Every restriction that rests on the flag is lifted while the vendor may still be doing the thing. Rule: the flag changes when the vendor confirms; an unconfirmed start or stop is an order owed in the queue the sweep already drains; a lost answer to a start counts as "may have started".
+
+**Where it bites now.** `Meeting.isRecording` decides who may be heard (`mustStaySilent`). Only `recordRecordingStopped` in `lib/stream/recording-stop.ts` clears it for a stop, together with the room's `RECORDING_STOP` and `RECORDING_START_CHECK` orders, and `confirmRecordingStart` settles a start after a second look at the answers.
+
+**How to look for it.** For each local flag that mirrors a vendor's state, list its writers (`git grep -n 'isRecording: false' -- lib app actions`) and ask of each: has the vendor answered yet, and what does a timeout mean here? A test makes the vendor act and then lose its answer (`startAnswerLost`, `stopsDown` in `__tests__/db/stream/harness-call-roles.ts`).

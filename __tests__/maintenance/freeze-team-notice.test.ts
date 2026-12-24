@@ -1,56 +1,68 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // A maintenance freeze of a webinar or class tells its seat holders and host
 // as a required notice, and rings the plan's current team as an optional bell
 // with no email.
 
-const mockNotify = jest.fn(async (..._args: unknown[]) => []);
-const mockEmail = jest.fn(async (..._args: unknown[]) => []);
-const mockTeam = jest.fn(async (..._args: unknown[]): Promise<string[]> => []);
-jest.mock("@/lib/novu/service", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const mockNotify = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => []));
+const mockEmail = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => []));
+const mockTeam = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]): Promise<string[]> => []),
+);
+vi.mock("@/lib/novu/service", () => ({
   notifyAppointmentCancelled: (...args: unknown[]) => mockNotify(...args),
 }));
-jest.mock("@/lib/email/senders/booking", () => ({
+vi.mock("@/lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: (...args: unknown[]) => mockEmail(...args),
 }));
-jest.mock("@/lib/collaborators/recipients", () => ({
+vi.mock("@/lib/collaborators/recipients", () => ({
   collaboratorUserIds: (...args: unknown[]) => mockTeam(...args),
 }));
-jest.mock("@/lib/booking/transitions", () => ({
+vi.mock("@/lib/booking/transitions", () => ({
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
-  transitionConsultationRequest: jest.fn(),
-  transitionSubscriptionRequest: jest.fn(),
-  transitionWebinarEvent: jest.fn(),
-  transitionClassEvent: jest.fn(),
-  transitionOccurrenceCompletion: jest.fn(),
-  transitionTrial: jest.fn(),
+  transitionConsultationRequest: vi.fn(),
+  transitionMentorshipRequest: vi.fn(),
+  transitionWebinarEvent: vi.fn(),
+  transitionClassEvent: vi.fn(),
+  transitionOccurrenceCompletion: vi.fn(),
+  transitionTrial: vi.fn(),
 }));
-jest.mock("@/lib/booking/reschedule-decline", () => ({
-  declineOpenReschedules: jest.fn(),
+vi.mock("@/lib/booking/reschedule-decline", () => ({
+  declineOpenReschedules: vi.fn(),
 }));
-jest.mock("@/lib/booking/participants", () => ({
+vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   liveParticipant: () => ({}),
   NOT_COLLABORATOR_ROW: {},
 }));
-jest.mock("@/lib/payments/operations/refund-owed", () => ({
-  stampRefundsOwed: jest.fn(async () => 0),
-  heldInsteadOf: jest.fn(async () => []),
+vi.mock("@/lib/payments/operations/refund-owed", () => ({
+  stampRefundsOwed: vi.fn(async () => 0),
+  heldInsteadOf: vi.fn(async () => []),
 }));
-jest.mock("@/lib/trials/cancellation", () => ({
-  softCancelTrialAppointmentInTx: jest.fn(),
+vi.mock("@/lib/trials/cancellation", () => ({
+  softCancelTrialAppointmentInTx: vi.fn(),
 }));
 
 const host = { id: "u-host", name: "Host" };
 let appointment: Record<string, unknown>;
-const tx = {
+const tx = vi.hoisted(() => ({
+  // An extra session still ahead, which ends with its class.
+  appointment: {
+    findFirst: vi.fn(async function () {
+      return { id: "extra-1" };
+    }),
+  },
   appointmentOccurrence: {
-    findFirst: jest.fn(async () => ({ id: "occ-1" })),
-    findMany: jest.fn(async () => [
+    findFirst: vi.fn(async function () {
+      return { id: "occ-1" };
+    }),
+    findMany: vi.fn(async () => [
       { id: "occ-1", startsAt: new Date("2026-12-01T10:00:00Z"), appointment },
     ]),
   },
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   ALLOCATION_TX_MAX_WAIT_MS: 1,
   ALLOCATION_TX_TIMEOUT_MS: 1,
@@ -82,9 +94,9 @@ const group = (event: Record<string, unknown>) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockTeam.mockResolvedValue([]);
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
 });
 
 it.each([
@@ -120,6 +132,13 @@ it.each([
     await freezeAppointments(START, END, "apt-1");
 
     expect(mockTeam).toHaveBeenCalledWith(planType, planId, tx);
+    const maintenance = "Scheduled platform maintenance";
+    expect(mockNotify.mock.calls[0][1]).toMatchObject({
+      reason:
+        planType === "class"
+          ? `${maintenance}. Its extra sessions are cancelled too`
+          : maintenance,
+    });
     expect(mockNotify).toHaveBeenCalledTimes(2);
     const [toSeats, toTeam] = mockNotify.mock.calls;
     expect(toSeats[0]).toEqual(["u-seat", "u-host"]);
@@ -173,7 +192,7 @@ it("a frozen event links its list, because its refunded seats can no longer open
     entityRef: "appointment:apt-1",
   });
 
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   appointment = group({
     consultation: {
       id: "con-1",
@@ -195,4 +214,35 @@ it("a plan with no team gets no second bell", async () => {
   });
   await freezeAppointments(START, END, "apt-1");
   expect(mockNotify).toHaveBeenCalledTimes(1);
+});
+
+it("a frozen extra session tells its class's seats, host and team, and cancels only itself", async () => {
+  const { transitionClassEvent, transitionOccurrenceCompletion } =
+    await import("@/lib/booking/transitions");
+  mockTeam.mockResolvedValue(["u-cohost"]);
+  appointment = group({
+    id: "extra-1",
+    participants: [],
+    extraOf: {
+      participants: [{ userId: "u-seat", role: "LEARNER" }],
+      mentorship: null,
+      class: {
+        id: "c-1",
+        classPlanId: "cp-1",
+        classPlan: { title: "Systems", expertProfile: { user: host } },
+      },
+    },
+  });
+
+  await freezeAppointments(START, END, "extra-1");
+
+  const [toSeats, toTeam] = mockNotify.mock.calls;
+  expect(toSeats[0]).toEqual(["u-seat", "u-host"]);
+  expect(toSeats[1]).toMatchObject({ planTitle: "Systems" });
+  expect(toTeam[0]).toEqual(["u-cohost"]);
+  expect(mockEmail.mock.calls[0][1]).toMatchObject({
+    attendeeUserIds: ["u-seat"],
+  });
+  expect(transitionClassEvent).not.toHaveBeenCalled();
+  expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
 });

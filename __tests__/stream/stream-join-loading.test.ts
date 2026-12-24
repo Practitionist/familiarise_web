@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * asserted.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   expectJoinedCalls,
@@ -18,44 +19,77 @@ import {
 } from "../fixtures/recording-prisma";
 import { mockAuthState, type MockCaller } from "../fixtures/auth-mocks";
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () =>
-    jest.requireActual("../fixtures/recording-prisma").recordingPrismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/recording-prisma")>(
+        "../fixtures/recording-prisma",
+      )
+    ).recordingPrismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-helpers",
-  () => jest.requireActual("../fixtures/auth-mocks").routeAuthModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).routeAuthModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/auth-server",
-  () => jest.requireActual("../fixtures/auth-mocks").authServerModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).authServerModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/rate-limit",
-  () => jest.requireActual("../fixtures/auth-mocks").rateLimitModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).rateLimitModule,
 );
-jest.mock("@/lib/meetings/access", () => ({
-  ...jest.requireActual("@/lib/meetings/access"),
-  hasStreamConsent: jest.fn(async () => true),
+vi.mock("@/lib/meetings/access", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/meetings/access")>(
+    "@/lib/meetings/access",
+  )),
+  hasStreamConsent: vi.fn(async () => true),
 }));
-jest.mock("@/lib/stream-client", () => ({
-  ...jest.requireActual("@/lib/stream-client"),
+vi.mock("@/lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/stream-client")>(
+    "@/lib/stream-client",
+  )),
   isStreamConfigured: () => true,
 }));
-jest.mock("@/lib/novu/service", () => ({
-  notifyRecordingRemoved: jest.fn(async () => undefined),
+vi.mock("@/lib/novu/service", () => ({
+  notifyRecordingRemoved: vi.fn(async () => undefined),
 }));
-jest.mock("@/lib/email/senders/booking", () => ({
-  stageDocumentAndRecordingEmail: jest.fn(async () => undefined),
+vi.mock("@/lib/email/senders/booking", () => ({
+  stageDocumentAndRecordingEmail: vi.fn(async () => undefined),
 }));
-jest.mock(
+vi.mock(
   "@/lib/observability/report",
-  () => jest.requireActual("../fixtures/auth-mocks").reportModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).reportModule,
 );
-jest.mock(
+vi.mock(
   "@sentry/nextjs",
-  () => jest.requireActual("../fixtures/auth-mocks").sentryModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/auth-mocks")>(
+        "../fixtures/auth-mocks",
+      )
+    ).sentryModule,
 );
 
 import { GET as recordingInfo } from "@/app/api/stream/meetings/[streamCallId]/recording-info/route";
@@ -64,13 +98,13 @@ import { POST as recordingStop } from "@/app/api/stream/recordings/stop/route";
 import { GET as searchAppointments } from "@/app/api/stream/channels/search-appointments/route";
 import { POST as reopen } from "@/app/api/meetings/[meetingId]/reopen/route";
 import { RecordingService } from "@/lib/stream/recording-service";
-import { notifyAttendeesOfRemovedRecording } from "@/lib/stream/recording-removal-notice";
+import { prepareRecordingRemovedNotice } from "@/lib/stream/recording-removal-notice";
 import { readSlotForCaller } from "@/lib/meetings/call-provisioning";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const expert: MockCaller = {
   id: "u2",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp1",
 };
 
@@ -145,7 +179,8 @@ it("getRecordingById reads in one joined statement", async () => {
 
 it("recording removal notice reads in one joined statement", async () => {
   await settled(
-    notifyAttendeesOfRemovedRecording({
+    prepareRecordingRemovedNotice({
+      recordingId: ID,
       appointmentId: ID,
       recordingTitle: "Session",
       removedBy: "Support",

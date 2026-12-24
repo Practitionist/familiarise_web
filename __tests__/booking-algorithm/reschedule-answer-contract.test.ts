@@ -4,6 +4,7 @@
  * and only the proposer withdraws while only the other side answers.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 import {

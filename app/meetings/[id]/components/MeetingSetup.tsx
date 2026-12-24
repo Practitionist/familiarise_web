@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
 import {
   CallingState,
+  OwnCapability,
   useCall,
   useCallStateHooks,
   VideoPreview,
@@ -52,7 +53,11 @@ import { toJoinFailure, type JoinFailure } from "../join-failure";
 import { ExitMeetingButton } from "./ExitMeetingButton";
 import { JoinFailureCard } from "./JoinFailureCard";
 import { LobbyEndedPanel } from "./LobbyEndedPanel";
-import { useRecordingConsent } from "./RecordingConsentNotice";
+import {
+  RecordingConsentNotice,
+  silentLobbyText,
+} from "./RecordingConsentNotice";
+import { useRecordingNotice } from "../hooks/useRecordingNotice";
 
 interface MeetingSetupProps {
   setIsSetupComplete: (value: boolean) => void;
@@ -184,9 +189,17 @@ const MeetingSetup = ({
   const call = useCall();
   // Only the plan's host announces the session; a co-presenter joins without it.
   const announcesLive = role === "host" && !coPresenter;
-  const { useMicrophoneState, useCameraState, useCallEndedAt } =
-    useCallStateHooks();
+  const {
+    useMicrophoneState,
+    useCameraState,
+    useCallEndedAt,
+    useOwnCapabilities,
+  } = useCallStateHooks();
   const callEndedAt = useCallEndedAt();
+  // A webinar or class viewer may not publish until a host brings them on stage.
+  const capabilities = useOwnCapabilities() ?? [];
+  const listenOnly =
+    capabilities.length > 0 && !capabilities.includes(OwnCapability.SEND_AUDIO);
   const micState = useMicrophoneState();
   const camState = useCameraState();
 
@@ -208,8 +221,7 @@ const MeetingSetup = ({
   // One automatic check per ended call id, so a room the server still admits cannot loop.
   const checkedEndedCid = useRef<string | null>(null);
 
-  // #1134 P1-7 — nobody reaches the call before seeing the recording notice.
-  const consent = useRecordingConsent(meetingId);
+  const recordingChoice = useRecordingNotice(meetingId);
 
   const info = useSessionInfo(role);
   const clock = useSessionClock(info.startsAt, info.endsAt);
@@ -224,11 +236,12 @@ const MeetingSetup = ({
   const initDevices = useCallback(async () => {
     try {
       await camState.camera.disable();
-      await micState.microphone.enable();
+      if (listenOnly) await micState.microphone.disable();
+      else await micState.microphone.enable();
     } catch (error) {
       console.error("Error initializing devices:", error);
     }
-  }, [camState.camera, micState.microphone]);
+  }, [camState.camera, micState.microphone, listenOnly]);
 
   useEffect(() => {
     if (call) {
@@ -324,12 +337,8 @@ const MeetingSetup = ({
     }
   };
 
-  const joinLabel = consent.loading
-    ? // The button is disabled for as long as this fetch is out. Without a
-      // label for it the control just looks broken, and the notice it is
-      // waiting on has not rendered yet to explain itself.
-      "Checking recording notice..."
-    : clock.phase === "in-progress" || clock.phase === "overrunning"
+  const joinLabel =
+    clock.phase === "in-progress" || clock.phase === "overrunning"
       ? "Join now"
       : clock.phase === "early"
         ? "Join early"
@@ -338,41 +347,49 @@ const MeetingSetup = ({
   /** Mic and camera toggles, kept beside the preview so a change is seen. */
   const deviceToggles = (
     <div className="flex items-center gap-3">
-      <button
-        type="button"
-        onClick={toggleMic}
-        aria-label={isMicOn ? "Turn microphone off" : "Turn microphone on"}
-        aria-pressed={isMicOn}
-        className={cn(
-          "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
-          isMicOn
-            ? "bg-white/10 text-white hover:bg-white/20"
-            : "bg-red-500 text-white hover:bg-red-600",
-        )}
-      >
-        {isMicOn ? <Mic className="w-5 h-5" /> : <MicOff className="w-5 h-5" />}
-      </button>
+      {!listenOnly && (
+        <>
+          <button
+            type="button"
+            onClick={toggleMic}
+            aria-label={isMicOn ? "Turn microphone off" : "Turn microphone on"}
+            aria-pressed={isMicOn}
+            className={cn(
+              "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
+              isMicOn
+                ? "bg-white/10 text-white hover:bg-white/20"
+                : "bg-red-500 text-white hover:bg-red-600",
+            )}
+          >
+            {isMicOn ? (
+              <Mic className="w-5 h-5" />
+            ) : (
+              <MicOff className="w-5 h-5" />
+            )}
+          </button>
 
-      <button
-        type="button"
-        onClick={toggleCamera}
-        aria-label={isCameraOn ? "Turn camera off" : "Turn camera on"}
-        aria-pressed={isCameraOn}
-        className={cn(
-          "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
-          isCameraOn
-            ? "bg-white/10 text-white hover:bg-white/20"
-            : "bg-red-500 text-white hover:bg-red-600",
-        )}
-      >
-        {isCameraOn ? (
-          <Video className="w-5 h-5" />
-        ) : (
-          <VideoOff className="w-5 h-5" />
-        )}
-      </button>
+          <button
+            type="button"
+            onClick={toggleCamera}
+            aria-label={isCameraOn ? "Turn camera off" : "Turn camera on"}
+            aria-pressed={isCameraOn}
+            className={cn(
+              "w-12 h-12 rounded-full flex items-center justify-center transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
+              isCameraOn
+                ? "bg-white/10 text-white hover:bg-white/20"
+                : "bg-red-500 text-white hover:bg-red-600",
+            )}
+          >
+            {isCameraOn ? (
+              <Video className="w-5 h-5" />
+            ) : (
+              <VideoOff className="w-5 h-5" />
+            )}
+          </button>
+        </>
+      )}
 
       <button
         type="button"
@@ -418,7 +435,7 @@ const MeetingSetup = ({
                     <VideoOff className="h-8 w-8 text-zinc-500" />
                   </div>
                   <p className="text-sm font-medium text-zinc-400">
-                    Camera is off
+                    {listenOnly ? "You are not on camera" : "Camera is off"}
                   </p>
                 </div>
               )}
@@ -430,7 +447,7 @@ const MeetingSetup = ({
               {/* The on/off chips that used to sit here are gone: the toggles
                   are now beside the preview and go red when off, and the
                   preview says so itself, so the chips only repeated them. */}
-              {isMicOn && (
+              {isMicOn && !listenOnly && (
                 <div className="min-w-0 flex-1 sm:max-w-xs">
                   <div className="flex items-center gap-3">
                     <Mic className="h-4 w-4 shrink-0 text-zinc-500" />
@@ -509,7 +526,7 @@ const MeetingSetup = ({
               </div>
             )}
 
-            {consent.node && <div className="mt-4">{consent.node}</div>}
+            <RecordingConsentNotice choice={recordingChoice} />
 
             {callEndedAt ? (
               <LobbyEndedPanel
@@ -530,7 +547,7 @@ const MeetingSetup = ({
             ) : (
               <Button
                 onClick={handleJoinMeeting}
-                disabled={isJoining || !consent.satisfied}
+                disabled={isJoining}
                 className="mt-6 h-12 w-full rounded-xl bg-primary text-base font-semibold text-primary-foreground shadow-lg transition-colors hover:bg-primary/90 disabled:opacity-70"
               >
                 {isJoining ? (
@@ -547,12 +564,18 @@ const MeetingSetup = ({
             {/* Replaces "Tip: test your mic and camera before joining", which
                 restated the screen. This only appears when there is something
                 the person would otherwise be surprised by. */}
-            {(!micState.hasBrowserPermission || !isCameraOn) && (
+            {listenOnly ? (
               <p className="mt-3 text-center text-xs text-muted-foreground">
-                {!micState.hasBrowserPermission
-                  ? "Your browser is blocking the microphone. Allow access to be heard."
-                  : "Your camera is off — you will join with audio only."}
+                {silentLobbyText(recordingChoice.notice)}
               </p>
+            ) : (
+              (!micState.hasBrowserPermission || !isCameraOn) && (
+                <p className="mt-3 text-center text-xs text-muted-foreground">
+                  {!micState.hasBrowserPermission
+                    ? "Your browser is blocking the microphone. Allow access to be heard."
+                    : "Your camera is off — you will join with audio only."}
+                </p>
+              )
             )}
           </div>
         </div>

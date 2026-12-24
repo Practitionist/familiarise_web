@@ -43,6 +43,7 @@ import {
   hasRefundablePreview,
   REFUNDABLE_PREVIEW_REQUIRED,
 } from "@/schemas/support-refund-review";
+import { CaseRefundRecommendSchema } from "@/schemas/support-refund-recommend";
 import { CaseDecisionSchema } from "@/schemas/support-case-decision";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
@@ -59,13 +60,16 @@ import {
 } from "./money-policy";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "./staff-refund-limits";
 import { deliveringPartiesByAppointment } from "./evidence-parties";
+import { bookingPaymentWhere, financialPaymentScope } from "./case-payment";
 import {
   planRefundBasis,
   removePlanSessions,
+  takenOffByName,
   restorePlanSessions,
   type PlanSessionsChange,
 } from "@/lib/booking/plan-refund";
 import { sessionShareOf } from "@/lib/booking/entitlement";
+import { refundPurposeProblem } from "@/lib/booking/refund-purpose-choice";
 import {
   activeHolds,
   caseHoldEvents,
@@ -114,19 +118,7 @@ export const CaseActionSchema = z.discriminatedUnion("action", [
   }),
   base.extend({ action: z.literal("CANCEL_EVIDENCE"), requestId: id, reason }),
   CaseDecisionSchema,
-  base.strict().extend({
-    action: z.literal("RECOMMEND_REFUND"),
-    paymentId: id,
-    amountPaise: z.number().int().nonnegative().safe(),
-    reason,
-    /** Cancels the remaining service when executed; by default the seat stays. */
-    releasesSeat: z.boolean().default(false),
-    /**
-     * Plan sessions this remedy removes; the amount must then be their share
-     * of the price, floor(paid × sessions / sessions sold).
-     */
-    sessions: z.number().int().min(1).max(1000).optional(),
-  }),
+  CaseRefundRecommendSchema,
   CaseRefundReviewSchema,
   VoidRecommendationSchema,
   ApplyHoldSchema,
@@ -205,28 +197,6 @@ async function caseEvent(
   await tx.supportCaseEvent.create({
     data: { caseId, actorId, kind, toValue, note, createdAt: new Date() },
   });
-}
-
-function financialPaymentScope(
-  supportCase: Pick<
-    SupportCase,
-    "ownershipScope" | "requesterUserId" | "organizationId"
-  >,
-): Prisma.PaymentWhereInput {
-  if (supportCase.ownershipScope === "PERSONAL")
-    return { userId: supportCase.requesterUserId };
-  const organizationId = supportCase.organizationId;
-  // An organisation case with no organisation matches no payment.
-  if (!organizationId) return { OR: [] };
-  if (supportCase.ownershipScope === "ORG_BILLING")
-    return { billingAccount: { ownerOrgId: organizationId } };
-  return {
-    OR: [
-      { billingAccount: { ownerOrgId: organizationId } },
-      { hostOrganizationId: organizationId },
-      { organizationEarnings: { some: { organizationId } } },
-    ],
-  };
 }
 
 async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
@@ -396,24 +366,36 @@ async function readCaseHolds(tx: Tx, caseId: string): Promise<HoldSummary[]> {
 }
 
 /**
- * The case booking's captured plan payment and how many sessions can still
- * come off it; null when that payment is outside the case's financial scope.
+ * The captured plan payment the case is about (the payment it names, else its
+ * booking's) and how many sessions can still come off it; null when that
+ * payment is no plan's or is outside the case's financial scope.
  */
 async function casePlanRefund(
   supportCase: Pick<
     SupportCase,
-    "id" | "ownershipScope" | "requesterUserId" | "organizationId"
+    | "id"
+    | "ownershipScope"
+    | "requesterUserId"
+    | "organizationId"
+    | "appointmentId"
   >,
-  appointmentId: string,
 ) {
+  const subject = await prisma.supportCaseSubject.findFirst({
+    where: { caseId: supportCase.id, subjectType: "PAYMENT" },
+    orderBy: { id: "asc" },
+    select: { subjectId: true },
+  });
+  const linked = subject
+    ? {
+        ...financialPaymentScope(supportCase),
+        id: subject.subjectId,
+        paymentStatus: "SUCCEEDED" as const,
+        deletedAt: null,
+      }
+    : bookingPaymentWhere(supportCase);
+  if (!linked) return null;
   const payment = await prisma.payment.findFirst({
-    where: {
-      ...financialPaymentScope(supportCase),
-      appointmentId,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      appointment: { mentorshipId: { not: null } },
-    },
+    where: { AND: [linked, { appointment: { mentorshipId: { not: null } } }] },
     select: { id: true, amountPaise: true, paymentIntent: true },
   });
   if (!payment || payment.paymentIntent.startsWith("free_")) return null;
@@ -422,6 +404,11 @@ async function casePlanRefund(
   const quote = await prisma.$transaction((tx) =>
     quoteCaseRefund(tx, supportCase.id, { paymentId: payment.id }),
   );
+  const refunded = await takenOffByName(
+    prisma,
+    payment.id,
+    basis.voided.map((o) => o.id),
+  );
   return {
     paymentId: payment.id,
     amountPaise: Number(payment.amountPaise),
@@ -429,6 +416,7 @@ async function casePlanRefund(
     sessionsTotal: basis.sessionsTotal,
     sessionsRefunded: basis.sessionsRefunded,
     removable: basis.removable,
+    voided: basis.voided.filter((o) => !refunded.has(o.id)),
   };
 }
 
@@ -518,10 +506,7 @@ export async function readCaseResolution(caseId: string, actor: CaseActor) {
     /** Per-payment cumulative refund ceiling for this operator; null is unbounded. */
     refundLimitPaise:
       actor.role === "ADMIN" ? null : STAFF_REFUND_PER_PAYMENT_PAISE,
-    planRefund:
-      moneyRead && supportCase.appointmentId
-        ? await casePlanRefund(supportCase, supportCase.appointmentId)
-        : null,
+    planRefund: moneyRead ? await casePlanRefund(supportCase) : null,
     ownershipScope: supportCase.ownershipScope,
     updatedAt: supportCase.updatedAt,
     caseKind: supportCase.caseKind,
@@ -777,6 +762,9 @@ function idempotencyKeyReused() {
   );
 }
 
+const sameIds = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((id) => b.includes(id));
+
 /**
  * The stored row for a retried action. The same `clientActionId` with other
  * details, another actor or another action kind is refused, never replayed.
@@ -818,6 +806,11 @@ async function replayCaseActionTx(
       recommendation.reason !== input.reason ||
       recommendation.releasesSeat !== input.releasesSeat ||
       recommendation.sessionsRemoved !== (input.sessions ?? null) ||
+      recommendation.purpose !== (input.purpose ?? null) ||
+      !sameIds(
+        recommendation.coveredOccurrenceIds,
+        input.coveredOccurrenceIds ?? [],
+      ) ||
       recommendation.proposedById !== actor.userId
     )
       throw idempotencyKeyReused();
@@ -1141,7 +1134,7 @@ async function recordCaseDecisionTx(
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
   await assertRemovalRefundedFirst(tx, supportCase, input.outcome, false);
   await assertNoOpenRecommendation(tx, caseId);
-  const restoredConsultantProfileId = await reverseModerationIfOverturned(
+  const restoredExpertProfileId = await reverseModerationIfOverturned(
     tx,
     supportCase,
     actor,
@@ -1195,7 +1188,7 @@ async function recordCaseDecisionTx(
     selfReviewReason !== null,
   );
   await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
-  return { ...decision, restoredConsultantProfileId };
+  return { ...decision, restoredExpertProfileId };
 }
 
 /** A correction may not orphan what the decision in force already did: a reversed moderation action or a live refund. */
@@ -1286,7 +1279,7 @@ async function supersedeDecisionTx(
   await assertSupersedeKeepsEffects(tx, supportCase, latest, input.outcome);
   await assertDecisionMatchesMoney(tx, caseId, input.outcome);
   await assertRemovalRefundedFirst(tx, supportCase, input.outcome, true);
-  const restoredConsultantProfileId =
+  const restoredExpertProfileId =
     latest.outcome === "OVERTURNED"
       ? undefined
       : await reverseModerationIfOverturned(tx, supportCase, actor, input);
@@ -1330,7 +1323,7 @@ async function supersedeDecisionTx(
   );
   if (latest.outcome !== "OVERTURNED")
     await conductRemovalDecidedTx(tx, supportCase, input.outcome, actor.userId);
-  return { ...decision, restoredConsultantProfileId };
+  return { ...decision, restoredExpertProfileId };
 }
 
 async function requestEvidenceTx(
@@ -1453,6 +1446,14 @@ async function recommendRefundTx(
     select: { id: true },
   });
   if (open) throw openRecommendationError();
+  const problem = refundPurposeProblem({
+    isPlan: !!linked.appointment?.mentorshipId,
+    moneyOnly: !creditFunded && input.sessions === undefined,
+    purpose: input.purpose,
+  });
+  if (problem) throw new CaseActionError(problem.code, problem.message, 400);
+  if (input.coveredOccurrenceIds?.length)
+    await assertSessionsLost(tx, input, input.coveredOccurrenceIds);
   if (input.sessions !== undefined)
     await assertSessionShare(
       tx,
@@ -1471,6 +1472,8 @@ async function recommendRefundTx(
       reason: input.reason,
       releasesSeat: input.releasesSeat,
       sessionsRemoved: input.sessions ?? null,
+      coveredOccurrenceIds: input.coveredOccurrenceIds ?? [],
+      purpose: input.purpose ?? null,
     },
   });
   await caseEvent(
@@ -1481,6 +1484,27 @@ async function recommendRefundTx(
     recommendation.id,
   );
   return recommendation;
+}
+
+/** The sessions a refund by session count names were voided on this plan, not refunded by an earlier one, and are no more than it refunds. */
+async function assertSessionsLost(
+  tx: Tx,
+  { paymentId, sessions }: { paymentId: string; sessions?: number },
+  covered: readonly string[],
+) {
+  const plan = await planRefundBasis(tx, paymentId);
+  const voided = new Set(plan?.voided.map((o) => o.id));
+  if (
+    new Set(covered).size !== covered.length ||
+    covered.length > (sessions ?? 0) ||
+    covered.some((id) => !voided.has(id)) ||
+    (await takenOffByName(tx, paymentId, covered)).size > 0
+  )
+    throw new CaseActionError(
+      "INVALID_SESSIONS",
+      "Name only sessions of this plan that were lost and not refunded yet, and no more of them than you refund.",
+      400,
+    );
 }
 
 /**
@@ -1574,6 +1598,30 @@ async function removeApprovedSessions(
   if (!change.ok) throw planSessionsError(change);
 }
 
+/**
+ * A named session given back as held since the recommendation is not refunded. The payment is locked as the session
+ * door locks it, then the sessions' rows, so a change that commits meanwhile restarts this Serializable approval.
+ */
+async function assertNamedStillLost(
+  tx: Tx,
+  recommendation: {
+    paymentId: string;
+    sessionsRemoved: number | null;
+    coveredOccurrenceIds: string[];
+  },
+) {
+  const { paymentId, sessionsRemoved, coveredOccurrenceIds } = recommendation;
+  if (!sessionsRemoved) return;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`;
+  if (coveredOccurrenceIds.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "AppointmentOccurrence" WHERE id = ANY(${coveredOccurrenceIds}) ORDER BY id FOR SHARE`;
+  await assertSessionsLost(
+    tx,
+    { paymentId, sessions: sessionsRemoved },
+    coveredOccurrenceIds,
+  );
+}
+
 function openRecommendationError() {
   return new CaseActionError(
     "RECOMMENDATION_OPEN",
@@ -1629,6 +1677,7 @@ async function reviewRefundTx(
   }
   if (input.approve) {
     await assertUndecidedForApproval(tx, caseId, false);
+    await assertNamedStillLost(tx, recommendation);
     await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   }
   const decidedAt = new Date();
@@ -1815,7 +1864,7 @@ async function applyHoldTx(
       holdId: active.id,
       paymentId: input.paymentId,
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
       cancelledPayoutIds: [],
     };
@@ -1862,7 +1911,7 @@ async function releaseHoldTx(
       holdId: applied.id,
       paymentId,
       replayed: true,
-      consultantEarningIds: [],
+      expertEarningIds: [],
       orgEarningIds: [],
     };
   await touchCase(tx, caseId, input.expectedUpdatedAt);
@@ -2004,9 +2053,9 @@ export async function performCaseAction(
   if (input.action === "DECIDE" && input.outcome === "OVERTURNED") {
     await settleDecidedRemoval(caseId);
     purgeReviewSurfaces(
-      "restoredConsultantProfileId" in result &&
-        typeof result.restoredConsultantProfileId === "string"
-        ? result.restoredConsultantProfileId
+      "restoredExpertProfileId" in result &&
+        typeof result.restoredExpertProfileId === "string"
+        ? result.restoredExpertProfileId
         : undefined,
     );
   }
@@ -2081,6 +2130,7 @@ async function executeApprovedRefund(
     // The credits rail returns the whole booking, so it ends the seat whatever an older approval recorded.
     keepSeat: rail !== "CREDITS" && !recommendation.releasesSeat,
     settlesOwedByHand: true,
+    purpose: recommendation.purpose ?? undefined,
     replayOnly,
   }).catch((error: unknown) => {
     // Refused before anything was sent, so the door releases its lock and reservation.

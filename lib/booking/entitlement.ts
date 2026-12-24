@@ -1,7 +1,7 @@
 /**
- * Subscription entitlement — the ONE counter every surface reads.
+ * Mentorship entitlement — the ONE counter every surface reads.
  *
- * A subscription plan is an entitlement plus a fixed end: `sessionsTotal` is
+ * A mentorship plan is an entitlement plus a fixed end: `sessionsTotal` is
  * snapshotted at purchase and everything else is derived here from the
  * wrapper's live occurrences. The rolling cycle is the only weekly counter;
  * the allocator only ever accepts `nextBatch`, inside a half-open cycle
@@ -35,7 +35,7 @@ export interface EntitlementPlanShape {
   durationInMonths: number;
 }
 
-export interface SubscriptionEntitlementInput extends EntitlementPlanShape {
+export interface MentorshipEntitlementInput extends EntitlementPlanShape {
   /** Sessions sold at purchase. */
   sessionsTotal: number;
   /** Sessions a support partial refund removed; never schedulable. */
@@ -48,7 +48,7 @@ export interface SubscriptionEntitlementInput extends EntitlementPlanShape {
   now?: Date;
 }
 
-export interface SubscriptionCycle {
+export interface MentorshipCycle {
   unit: CycleUnit;
   /** Sessions one full cycle holds. */
   capacity: number;
@@ -58,6 +58,8 @@ export interface SubscriptionCycle {
   ordinal: number;
   /** Sessions held in that plan week (completed or scheduled there). */
   filled: number;
+  /** Sessions held in the plan week before it. */
+  previousFilled: number;
   /** Sessions the allocator may place now; 0 once the plan has ended. */
   nextBatch: number;
   windowStart: Date;
@@ -65,7 +67,7 @@ export interface SubscriptionCycle {
   windowEnd: Date;
 }
 
-export interface SubscriptionEntitlement {
+export interface MentorshipEntitlement {
   /** Schedulable sessions: sold less those a support refund removed. */
   total: number;
   completed: number;
@@ -75,7 +77,7 @@ export interface SubscriptionEntitlement {
   remaining: number;
   /** Exclusive plan end; nothing is placed at or after it. */
   planEndsAt: Date;
-  cycle: SubscriptionCycle;
+  cycle: MentorshipCycle;
 }
 
 const COMPLETED_STATUSES = new Set(["COMPLETED", "UNVERIFIED"]);
@@ -177,7 +179,7 @@ function shiftWallDate(
   return new Date(atMinute.getTime() + second * 1000 + ms);
 }
 
-/** Fixed plan end: `start` plus `months` on the consultant's wall clock,
+/** Fixed plan end: `start` plus `months` on the expert's wall clock,
  * clamped to the month's last day (Jan 31 + 1 → Feb 28/29), exclusive. */
 export function planEndOf(start: Date, months: number, tz: string): Date {
   return shiftWallDate(start, tz, ({ y, m, d }) => {
@@ -218,7 +220,7 @@ export interface PlanEndShape {
 /** The one plan-end reader for sweeps, admin, documents, incidents and
  * renewals: the stored end, else start + durationInMonths. Every weeks-plan
  * row stamps its end at purchase, so the fallback only sees months plans. */
-export function subscriptionPlanEnd(sub: PlanEndShape): Date {
+export function mentorshipPlanEnd(sub: PlanEndShape): Date {
   if (sub.planEndsAt) return toDate(sub.planEndsAt);
   return planEndOf(
     toDate(sub.schedulingPeriodStartsAt),
@@ -227,8 +229,8 @@ export function subscriptionPlanEnd(sub: PlanEndShape): Date {
   );
 }
 
-export function subscriptionIsOver(sub: PlanEndShape, now: Date): boolean {
-  return now.getTime() >= subscriptionPlanEnd(sub).getTime();
+export function mentorshipIsOver(sub: PlanEndShape, now: Date): boolean {
+  return now.getTime() >= mentorshipPlanEnd(sub).getTime();
 }
 
 /**
@@ -237,17 +239,17 @@ export function subscriptionIsOver(sub: PlanEndShape, now: Date): boolean {
  * tranche `k` holds; tranche `k` has matured once `completed` covers it, or
  * once every session of the plan is delivered.
  */
-export interface SubscriptionTranches {
+export interface MentorshipTranches {
   capacity: number;
   count: number;
   total: number;
   capacityOf: (k: number) => number;
 }
 
-export function subscriptionTranches(
+export function mentorshipTranches(
   plan: EntitlementPlanShape,
   sessionsTotal: number,
-): SubscriptionTranches {
+): MentorshipTranches {
   const total = Math.max(0, sessionsTotal);
   const capacity = cycleCapacity(plan);
   const count = Math.max(1, Math.ceil(total / capacity));
@@ -262,7 +264,7 @@ export function subscriptionTranches(
 
 /** Highest tranche ordinal delivered in full, or -1 when none is yet. */
 export function maturedTrancheOrdinal(
-  tranches: SubscriptionTranches,
+  tranches: MentorshipTranches,
   completed: number,
 ): number {
   if (tranches.total > 0 && completed >= tranches.total)
@@ -278,14 +280,14 @@ export function planTotalSessions(plan: EntitlementPlanShape): number {
   return plan.sessionsPerWeek * plan.durationInMonths * 4;
 }
 
-export interface SubscriptionPlanLength {
+export interface MentorshipPlanLength {
   durationInMonths: number;
   /** Null for a months plan. */
   durationInWeeks: number | null;
 }
 
 /** A plan's length in weeks: the weeks picker's value, else months × 4. */
-export function planWeeksOf(plan: SubscriptionPlanLength): number {
+export function planWeeksOf(plan: MentorshipPlanLength): number {
   return plan.durationInWeeks ?? plan.durationInMonths * 4;
 }
 
@@ -296,7 +298,7 @@ export function monthsForWeeks(weeks: number): number {
 
 /** "26 weeks · 78 sessions" for a weeks plan; "6 months · 72 sessions" otherwise. */
 export function planLengthLabel(
-  plan: SubscriptionPlanLength & { sessionsPerWeek: number },
+  plan: MentorshipPlanLength & { sessionsPerWeek: number },
 ): string {
   const sessions = planWeeksOf(plan) * plan.sessionsPerWeek;
   const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -307,7 +309,7 @@ export function planLengthLabel(
   return `${length} · ${unit(sessions, "session")}`;
 }
 
-export interface PurchasePlanShape extends SubscriptionPlanLength {
+export interface PurchasePlanShape extends MentorshipPlanLength {
   sessionsPerWeek: number;
   sessionDurationInHours: number;
 }
@@ -324,7 +326,7 @@ export function planTotalHours(plan: {
  * The derived columns a plan row stores: a weeks plan derives its months
  * label, and both store sessions = weeks × sessions a week.
  */
-export function subscriptionPlanTotals(plan: PurchasePlanShape): {
+export function mentorshipPlanTotals(plan: PurchasePlanShape): {
   durationInMonths: number;
   totalSessions: number;
 } {
@@ -337,7 +339,7 @@ export function subscriptionPlanTotals(plan: PurchasePlanShape): {
 }
 
 /**
- * The terms a purchase freezes onto the subscription: the weekly cap, the
+ * The terms a purchase freezes onto the mentorship: the weekly cap, the
  * session length, the sessions sold and the fixed plan end.
  */
 export function purchaseTermsOf(
@@ -394,7 +396,7 @@ export function activeClientsNotice(count: number): string | null {
   return `${clients} their current terms. Changes apply to new buyers only.`;
 }
 
-/** The weekly cap a sold subscription runs on: frozen at purchase, else the plan's. */
+/** The weekly cap a sold mentorship runs on: frozen at purchase, else the plan's. */
 export function soldSessionsPerWeek(sub: {
   sessionsPerWeek: number | null;
   mentorshipPlan: { sessionsPerWeek: number };
@@ -402,7 +404,7 @@ export function soldSessionsPerWeek(sub: {
   return sub.sessionsPerWeek ?? sub.mentorshipPlan.sessionsPerWeek;
 }
 
-/** The session length a sold subscription runs on, in minutes. */
+/** The session length a sold mentorship runs on, in minutes. */
 export function soldSessionMinutes(sub: {
   sessionMinutes: number | null;
   mentorshipPlan: { sessionDurationInHours: number };
@@ -424,11 +426,11 @@ export interface SoldTermsShape {
   };
 }
 
-/** The entitlement terms of a sold subscription, frozen columns first. */
+/** The entitlement terms of a sold mentorship, frozen columns first. */
 export function soldTermsOf(
   sub: SoldTermsShape,
 ): Pick<
-  SubscriptionEntitlementInput,
+  MentorshipEntitlementInput,
   "sessionsTotal" | "sessionsRefunded" | "sessionsPerWeek" | "durationInMonths"
 > {
   return {
@@ -479,7 +481,7 @@ function planCycleIndex(day0: Date, instant: Date, tz: string): number {
 /** The 1-based plan week (or month) `instant` falls in, for "Week N of W". */
 export function planWeekNumber(
   input: Pick<
-    SubscriptionEntitlementInput,
+    MentorshipEntitlementInput,
     | "sessionsPerWeek"
     | "durationInMonths"
     | "schedulingPeriodStartsAt"
@@ -495,7 +497,7 @@ export function planWeekNumber(
 /** When plan week (or month) `k` (zero-based) starts: the first instant of its first zone-day. */
 export function planWeekStartsAt(
   input: Pick<
-    SubscriptionEntitlementInput,
+    MentorshipEntitlementInput,
     | "sessionsPerWeek"
     | "durationInMonths"
     | "schedulingPeriodStartsAt"
@@ -508,9 +510,9 @@ export function planWeekStartsAt(
   return planCycleStart(day0, k, tz);
 }
 
-export function subscriptionEntitlement(
-  input: SubscriptionEntitlementInput,
-): SubscriptionEntitlement {
+export function mentorshipEntitlement(
+  input: MentorshipEntitlementInput,
+): MentorshipEntitlement {
   const total = Math.max(0, input.sessionsTotal - input.sessionsRefunded);
   const live = input.occurrences.filter(isLiveOccurrence);
   const completed = live.filter(isCompleted).length;
@@ -526,7 +528,7 @@ export function subscriptionEntitlement(
   const capacity = cycleCapacity(input);
   const now = input.now ?? new Date();
   const planStart = toDate(input.schedulingPeriodStartsAt);
-  const planEndsAt = subscriptionPlanEnd({
+  const planEndsAt = mentorshipPlanEnd({
     planEndsAt: input.planEndsAt ?? null,
     schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
     schedulingTimezone: tz,
@@ -549,7 +551,7 @@ export function subscriptionEntitlement(
         (isCompleted(o) || isScheduled(o)) && indexOf(toDate(o.startsAt)) === k,
     ).length;
 
-  // The current plan week, and the next one once it is full: a consultant
+  // The current plan week, and the next one once it is full: an expert
   // may schedule a week ahead, never further, and never pack two weeks into one.
   const current = Math.min(Math.max(0, indexOf(now)), count - 1);
   const candidates = [current, current + 1].filter((k) => k < count);
@@ -590,6 +592,7 @@ export function subscriptionEntitlement(
       count,
       ordinal,
       filled,
+      previousFilled: heldIn(ordinal - 1),
       nextBatch,
       windowStart,
       windowEnd,
@@ -601,21 +604,21 @@ export function subscriptionEntitlement(
  * Sessions the allocate page places now: the open plan week's batch, and none
  * while a released session waits for its new time (that page then re-places it).
  */
-export function placeableNow(entitlement: SubscriptionEntitlement): number {
+export function placeableNow(entitlement: MentorshipEntitlement): number {
   return entitlement.rescheduling > 0 ? 0 : entitlement.cycle.nextBatch;
 }
 
 /**
- * The window a subscription reschedule may target: the allocator's own window
+ * The window a mentorship reschedule may target: the allocator's own window
  * (the auto-confirm runs it), computed with the sessions being moved released.
  * The picker clamps to it, so a pick the server would drop is never offered.
  */
 export function rescheduleWindow(
-  input: SubscriptionEntitlementInput,
+  input: MentorshipEntitlementInput,
   releasingIds: readonly string[],
 ): { start: Date; end: Date } {
   const releasing = new Set(releasingIds);
-  const { cycle } = subscriptionEntitlement({
+  const { cycle } = mentorshipEntitlement({
     ...input,
     occurrences: input.occurrences.map((o) =>
       o.id && releasing.has(o.id)
@@ -633,8 +636,8 @@ export function rescheduleWindow(
  * once this week and the next are full, "All 72 sessions booked" at the end,
  * and "Plan ended on 31 May" once the plan end has passed with sessions unplaced.
  */
-export function subscriptionCycleHeading(
-  entitlement: SubscriptionEntitlement,
+export function mentorshipCycleHeading(
+  entitlement: MentorshipEntitlement,
   opts: { zone?: string; locale?: string } = {},
 ): string {
   const { nextBatch, windowStart, windowEnd, ordinal, count } =

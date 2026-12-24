@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,17 +8,18 @@
  * auth refusal, the event mutation limit, then the JSON body.
  */
 
-const mockRequireApiAuth = jest.fn();
-const mockApplyRateLimit = jest.fn();
-const mockCapture = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+const mockApplyRateLimit = vi.hoisted(() => vi.fn());
+const mockCapture = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", () => ({
   requireApiAuth: (...a: unknown[]) => mockRequireApiAuth(...a),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: (...a: unknown[]) => mockApplyRateLimit(...a),
   eventMutationLimiter: { name: "eventMutation" },
 }));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => mockCapture(...a),
 }));
 
@@ -36,8 +37,8 @@ const patch = (body: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
   mockRequireApiAuth.mockResolvedValue({ session: { user: { id: "u1" } } });
   mockApplyRateLimit.mockResolvedValue(null);
 });
@@ -55,7 +56,7 @@ describe("pageMeta", () => {
 });
 
 describe("bookingListFailure", () => {
-  it.each(["consultations", "subscriptions"] as const)(
+  it.each(["consultations", "mentorships"] as const)(
     "reports once under bookings and answers the %s sentence",
     async (noun) => {
       const boom = new Error("boom");

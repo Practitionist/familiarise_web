@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { pendingToast, useToast } from "@/hooks/use-toast";
 import { signIn, signUp, useSession } from "@/lib/auth-client";
+import { authHref, pickedTimeReturn } from "@/lib/navigation/auth-return";
 import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { setPendingReferral } from "@/lib/pending-referral";
 import { DisplayNameSchema } from "@/schemas/auth";
@@ -49,6 +50,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSignedInRedirect } from "../useSignedInRedirect";
 import { stashPendingVerificationEmail } from "../pending-verification";
 import { AuthFormColumnSkeleton } from "../AuthFormSkeleton";
+import { PickedTimeNotice } from "../PickedTimeNotice";
 
 /**
  * A thrown Better Auth `APIError` keeps `{ code, message }` in `body`; the
@@ -131,12 +133,9 @@ function SignUpContent() {
   const onboardingUrl = callbackQuery
     ? `/form/onboarding?${callbackQuery}`
     : "/form/onboarding";
-  const signInUrl = callbackQuery
-    ? `/auth/signin?${callbackQuery}`
-    : "/auth/signin";
-  const signUpUrl = callbackQuery
-    ? `/auth/signup?${callbackQuery}`
-    : "/auth/signup";
+  const picked = pickedTimeReturn(searchParams.get("returnTo"));
+  const signInUrl = authHref("signin", safeCallbackUrl, picked?.href);
+  const signUpUrl = authHref("signup", safeCallbackUrl, picked?.href);
 
   // Replace, never push: /auth/* in history makes Back bounce forward again.
   const signedInTarget = useCallback(
@@ -351,6 +350,7 @@ function SignUpContent() {
         <h1 className="mb-2 text-fluid-3xl font-semibold tracking-tight">
           Create your account
         </h1>
+        {picked && <PickedTimeNotice picked={picked} />}
         <p className="mb-6 text-sm text-zinc-400 md:text-base">
           Enter your details below to get started.
         </p>

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -21,38 +21,45 @@
 
 // The client is built at module load from these env vars — set BEFORE the
 // razorpay import is resolved.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-// Mocks live on a holder object so the hoisted jest.mock factory can reach them
+// Mocks live on a holder object so the hoisted vi.mock factory can reach them
 // lazily (referencing top-level `const`s directly throws "before init").
-const rzp = {
-  ordersFetchPayments: jest.fn(),
-  ordersFetch: jest.fn(),
-  ordersCreate: jest.fn(),
-  paymentsRefund: jest.fn(),
-  paymentsFetchMultipleRefund: jest.fn(),
-  refundsFetch: jest.fn(),
-};
+const rzp = vi.hoisted(() => ({
+  ordersFetchPayments: vi.fn(),
+  ordersFetch: vi.fn(),
+  ordersCreate: vi.fn(),
+  paymentsRefund: vi.fn(),
+  paymentsFetchMultipleRefund: vi.fn(),
+  refundsFetch: vi.fn(),
+}));
 
-jest.mock("razorpay", () => {
-  return jest.fn().mockImplementation(() => ({
-    orders: {
-      fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
-      fetch: (...a: unknown[]) => rzp.ordersFetch(...a),
-      create: (...a: unknown[]) => rzp.ordersCreate(...a),
-    },
-    payments: {
-      refund: (...a: unknown[]) => rzp.paymentsRefund(...a),
-      fetchMultipleRefund: (...a: unknown[]) =>
-        rzp.paymentsFetchMultipleRefund(...a),
-    },
-    refunds: { fetch: (...a: unknown[]) => rzp.refundsFetch(...a) },
-  }));
+vi.mock("razorpay", () => {
+  return {
+    default: vi.fn().mockImplementation(function () {
+      return {
+        orders: {
+          fetchPayments: (...a: unknown[]) => rzp.ordersFetchPayments(...a),
+          fetch: (...a: unknown[]) => rzp.ordersFetch(...a),
+          create: (...a: unknown[]) => rzp.ordersCreate(...a),
+        },
+        payments: {
+          refund: (...a: unknown[]) => rzp.paymentsRefund(...a),
+          fetchMultipleRefund: (...a: unknown[]) =>
+            rzp.paymentsFetchMultipleRefund(...a),
+        },
+        refunds: { fetch: (...a: unknown[]) => rzp.refundsFetch(...a) },
+      };
+    }),
+  };
 });
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
+  reportSentryError: vi.fn(),
 }));
 
 import { PaymentGateway } from "@prisma/client";
@@ -72,7 +79,7 @@ const ordersFetch = rzp.ordersFetch;
 const ordersCreate = rzp.ordersCreate;
 const paymentsFetchMultipleRefund = rzp.paymentsFetchMultipleRefund;
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 global.fetch = fetchMock as unknown as typeof fetch;
 
 /** Queue one successful create-refund HTTP response. */
@@ -91,7 +98,7 @@ function refundedPaymentId(call = 0): string {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("order holding capture evidence", () => {
@@ -118,7 +125,13 @@ describe("order holding capture evidence", () => {
       count: 2,
       items: [
         { id: "pay_failed", status: "failed", amount: 0, currency: "INR" },
-        { id: "pay_valid", status: "captured", amount: 100, currency: "INR" },
+        {
+          id: "pay_valid",
+          status: "captured",
+          amount: 100,
+          currency: "INR",
+          created_at: 1_774_981_200,
+        },
       ],
     });
 
@@ -126,6 +139,7 @@ describe("order holding capture evidence", () => {
       kind: "captured",
       paymentId: "pay_valid",
       amountPaise: 100,
+      startedAt: new Date("2026-03-31T18:20:00.000Z"),
     });
   });
 });
@@ -214,12 +228,14 @@ describe("getRazorpayRefund leaves an id the gateway does not know to the reconc
     ],
     ["a 502", { statusCode: 502, error: { code: "GATEWAY_ERROR" } }, true],
   ])("%s", async (_label, gatewayError, reported) => {
-    jest.mocked(reportSentryError).mockClear();
+    vi.mocked(reportSentryError, { deep: true }).mockClear();
     rzp.refundsFetch.mockRejectedValue(gatewayError);
 
     await expect(getRazorpayRefund("rfnd_1")).rejects.toBeDefined();
 
-    expect(jest.mocked(reportSentryError).mock.calls.length > 0).toBe(reported);
+    expect(
+      vi.mocked(reportSentryError, { deep: true }).mock.calls.length > 0,
+    ).toBe(reported);
   });
 });
 
@@ -313,12 +329,14 @@ it("an order minted, or a capture held, in another currency is refused", async (
 
 describe("PM-11 — createRazorpayOrder receipts are unique within the same ms", () => {
   it("two orders created back-to-back get distinct receipts", async () => {
-    ordersCreate.mockImplementation(async (args: { receipt: string }) => ({
-      id: `order_${args.receipt}`,
-      amount: 1000,
-      currency: "INR",
-      status: "created",
-    }));
+    ordersCreate.mockImplementation(async function (args: { receipt: string }) {
+      return {
+        id: `order_${args.receipt}`,
+        amount: 1000,
+        currency: "INR",
+        status: "created",
+      };
+    });
 
     const params = {
       amount: 1000,
@@ -339,10 +357,10 @@ describe("PM-11 — createRazorpayOrder receipts are unique within the same ms",
 });
 
 describe("caller-bounded Razorpay SDK reads and creates", () => {
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("honours the caller timeout for order fetch and payment holding reads", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     ordersFetch.mockReturnValue(new Promise(() => undefined));
     ordersFetchPayments.mockReturnValue(new Promise(() => undefined));
 
@@ -352,7 +370,7 @@ describe("caller-bounded Razorpay SDK reads and creates", () => {
     const holdingRead = readRazorpayOrderHolding("order_slow", 25).catch(
       (error: unknown) => error,
     );
-    await jest.advanceTimersByTimeAsync(25);
+    await vi.advanceTimersByTimeAsync(25);
 
     for (const failure of await Promise.all([orderRead, holdingRead])) {
       expect(failure).toEqual(
@@ -364,7 +382,7 @@ describe("caller-bounded Razorpay SDK reads and creates", () => {
   });
 
   it("honours the caller timeout for order creation", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     ordersCreate.mockReturnValue(new Promise(() => undefined));
     const request = createRazorpayOrder(
       {
@@ -375,7 +393,7 @@ describe("caller-bounded Razorpay SDK reads and creates", () => {
       },
       25,
     ).catch((error: unknown) => error);
-    await jest.advanceTimersByTimeAsync(25);
+    await vi.advanceTimersByTimeAsync(25);
 
     expect(await request).toMatchObject({ code: "UNKNOWN_ERROR" });
   });

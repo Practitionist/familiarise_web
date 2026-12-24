@@ -4,6 +4,15 @@
  * one Run now, a run goes through the audited run route with its reason, and a
  * banner shows only while its fact is true.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   cleanup,
@@ -15,16 +24,16 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-const mockRefresh = jest.fn();
-jest.mock("next/navigation", () => ({
+}));
+const mockRefresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/system-jobs",
   useSearchParams: () => {
@@ -35,19 +44,19 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("@/lib/auth/reauth-client", () => ({
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/reauth-client", () => ({
   // A run goes on to the served routes; a money check answers what its test sets.
   fetchWithReauth: (url: string, init: RequestInit) =>
     url === "/api/admin/system-jobs/run"
@@ -164,7 +173,7 @@ let runAnswer: { status: number; outcome: string | null; body: unknown } = {
 };
 
 function serve() {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === "/api/admin/reconcile")
       return { ok: true, json: async () => overview };
@@ -212,7 +221,7 @@ function serve() {
 }
 
 const calls = (prefix: string) =>
-  (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
+  (global.fetch as Mock).mock.calls.filter(([url]) =>
     String(url).startsWith(prefix),
   );
 
@@ -263,7 +272,7 @@ const rowOf = (name: string) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   window.history.replaceState(null, "", "/dashboard/admin/system-jobs");
   overview = { ledgerReport: null };
   runAnswer = { status: 200, outcome: "COMPLETED", body: { processed: 4 } };
@@ -480,9 +489,7 @@ describe("Run now", () => {
     );
     // Every run starts from the one route.
     expect(
-      (global.fetch as jest.Mock).mock.calls.filter(
-        ([, i]) => i?.method === "POST",
-      ),
+      (global.fetch as Mock).mock.calls.filter(([, i]) => i?.method === "POST"),
     ).toHaveLength(1);
   });
 
@@ -777,6 +784,111 @@ describe("banners", () => {
     expect(
       screen.getByText(
         'Scheduled jobs are held: the schedule is switched to "mumbai".',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says once that email sending is stopped, until when and why, with the mail waiting behind it", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: {
+            reason: "DAILY_QUOTA",
+            until: "2026-10-24T00:00:00.000Z",
+            fromLimit: false,
+          },
+          usage: [],
+          heldTiers: [],
+          waiting: 12,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    const banner = screen.getByText(/^Email sending stopped until/);
+    expect(banner.textContent).toMatch(
+      /^Email sending stopped until .+ \(daily sending quota reached; Resend refused a send\), 12 emails waiting\.$/,
+    );
+  });
+
+  it("says which mail the quota reserve holds, with the quota used, while sending runs", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: null,
+          usage: [
+            { window: "daily", used: 80, limit: 100 },
+            { window: "monthly", used: 1_200, limit: 3_000 },
+          ],
+          heldTiers: ["OPTIONAL", "CAMPAIGN"],
+          waiting: 3,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    expect(screen.getByText(/^Email quota:/).textContent).toBe(
+      "Email quota: daily 80 of 100 used, monthly 1200 of 3000 used; optional and campaign mail held until the quota resets or allows more, 3 emails waiting.",
+    );
+    expect(screen.queryByText(/^Email sending stopped/)).toBeNull();
+  });
+
+  it("says a stop the plan limit wrote is lifted by a higher limit", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: {
+            reason: "DAILY_QUOTA",
+            until: "2026-10-24T00:00:00.000Z",
+            fromLimit: true,
+          },
+          usage: [],
+          heldTiers: [],
+          waiting: 2,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/^Email sending stopped until/).textContent,
+    ).toContain(
+      "daily sending quota reached; the plan limit in force was reached, and a higher limit lifts it",
+    );
+  });
+
+  it("warns that the email reserve is off while no monthly limit is known", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: null,
+          usage: [],
+          heldTiers: [],
+          waiting: 0,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: true,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /^Email reserve is off: no plan limit is known for the month/,
       ),
     ).toBeTruthy();
   });

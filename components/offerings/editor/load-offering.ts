@@ -21,7 +21,7 @@ import type { OfferingType } from "./manifest";
 const PLAN_PATH: Record<OfferingType, (id: string) => string> = {
   consultation: (id) => `/api/plans/consultations/${id}`,
   // The author also learns how many live buyers keep their current terms.
-  subscription: (id) => `/api/plans/subscriptions/${id}?include=activeClients`,
+  mentorship: (id) => `/api/plans/mentorships/${id}?include=activeClients`,
   // The host-only editor reads: the public plan GET is CDN-cached.
   webinar: (id) => `/api/plans/webinars/${id}/editor`,
   class: (id) => `/api/plans/classes/${id}/editor`,
@@ -31,7 +31,6 @@ interface InstanceRow {
   id?: string;
   status?: string | null;
   maxParticipants?: number | null;
-  schedulingPeriodStartsAt?: string | Date | null;
   appointment?: {
     occurrences?: Array<{ startsAt?: string | Date | null }>;
   } | null;
@@ -62,8 +61,6 @@ function withEffectiveCapacity(
 
 /**
  * Adapters expect a planner-shaped event wrapper, not the bare plan row.
- * Class start date lives on the Class instance (`schedulingPeriodStartsAt`),
- * so it is lifted onto the wrapper the same way the planner list does.
  */
 export function wrapPlanAsEvent(
   type: OfferingType,
@@ -74,8 +71,8 @@ export function wrapPlanAsEvent(
   if (type === "consultation") {
     return { type, id, consultationPlan: plan };
   }
-  if (type === "subscription") {
-    return { type, id, subscriptionPlan: plan };
+  if (type === "mentorship") {
+    return { type, id, mentorshipPlan: plan };
   }
   if (type === "webinar") {
     const webinar = pickInstance(
@@ -104,7 +101,6 @@ export function wrapPlanAsEvent(
     instanceId: cls?.id,
     instanceStatus: cls?.status ?? null,
     classPlan: withEffectiveCapacity(plan, cls),
-    schedulingPeriodStartsAt: cls?.schedulingPeriodStartsAt ?? null,
   };
 }
 

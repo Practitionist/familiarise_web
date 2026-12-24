@@ -35,6 +35,10 @@ import {
 } from "@/lib/cron/fleet-switch-read";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
 import { systemJobRows } from "@/lib/cron/job-catalog";
+import { EmailPlanLimitForm } from "@/components/dashboard/backoffice/system-health/EmailPlanLimitForm";
+import { readSendingStopView } from "@/lib/email/sending-stop";
+import type { SendingStopView } from "@/lib/email/sending-stop-copy";
+import prisma from "@/lib/prisma";
 
 export const metadata: Metadata = { title: "System health — Familiarise" };
 
@@ -78,12 +82,26 @@ async function fleetSwitchOrNull(): Promise<FleetSwitchView | null> {
   }
 }
 
+/** Sending as System health shows it, or null when the read failed: the page then claims nothing. */
+async function emailStopOrNull(): Promise<SendingStopView | null> {
+  try {
+    return await readSendingStopView(prisma, new Date());
+  } catch (err) {
+    console.warn(
+      "[system-health] sending stop read failed:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}
+
 /** What the job tabs, the banners and the Problems count read. */
 interface JobHealth {
   ownEnvironment: MetricsEnvironment;
   environment: MetricsEnvironment;
   metrics: JobRunMetrics | null;
   fleet: FleetSwitchView | null;
+  emailStop: SendingStopView | null;
   /** Paused or held: nothing runs on its own, so a job past its budget is not a problem. */
   schedulePaused: boolean;
   jobs: SystemJobRow[];
@@ -96,9 +114,10 @@ async function readJobHealth(
 ): Promise<JobHealth> {
   const ownEnvironment = defaultMetricsEnvironment();
   const environment = metricsEnvironmentSchema.catch(ownEnvironment).parse(env);
-  const [metrics, fleet] = await Promise.all([
+  const [metrics, fleet, emailStop] = await Promise.all([
     metricsOrNull(environment),
     fleetSwitchOrNull(),
+    emailStopOrNull(),
   ]);
   const schedulePaused = fleet !== null && !fleet.netlifyTickerRuns;
   const jobs = systemJobRows();
@@ -108,6 +127,7 @@ async function readJobHealth(
     environment,
     metrics,
     fleet,
+    emailStop,
     schedulePaused,
     jobs,
     problems,
@@ -180,7 +200,13 @@ export default async function BackofficeSystemHealthPage({
     <>
       <PageHeader title="System health" actions={environmentLinks(health)} />
       <DashboardContent>
-        {health && <SystemHealthBanners fleet={health.fleet} />}
+        {health && (
+          <SystemHealthBanners
+            fleet={health.fleet}
+            emailStop={health.emailStop}
+          />
+        )}
+        {health?.emailStop && <EmailPlanLimitForm view={health.emailStop} />}
         <UrlTabs
           tabs={tabs.map((tab) => ({
             value: tab,

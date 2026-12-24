@@ -14,10 +14,10 @@ import {
   Globe,
 } from "lucide-react";
 import { CompanyLogo } from "@/components/ui/company-logo";
-import type { IConsultantCardData } from "@/types/consultant";
+import type { IExpertCardData } from "@/types/expert";
 
 interface ExpertMiniCardProps {
-  expert: IConsultantCardData;
+  expert: IExpertCardData;
   badge?: "trending" | "new";
 }
 

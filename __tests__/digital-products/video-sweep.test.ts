@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,20 +11,21 @@
  * creator's in-flight upload is aborted and its session row removed. A file is
  * touched only once its session's claim, past the window and read back from R2, wins.
  */
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
-  readJobCheckpoint: jest.fn(async () => null),
+  readJobCheckpoint: vi.fn(async () => null),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-const events: string[] = [];
+const events: string[] = vi.hoisted(() => []);
 // Every r2-client call the sweep can make, so no run reaches R2.
-const mockR2 = {
+const mockR2 = vi.hoisted(() => ({
   /** Upload ids R2 no longer holds; ListParts answers NoSuchUpload for them. */
   closed: new Set<string>(),
-  abort: jest.fn(
+  abort: vi.fn(
     async (o: {
       uploadId: string;
       bucket?: string;
@@ -35,12 +36,12 @@ const mockR2 = {
       return { success: true };
     },
   ),
-  remove: jest.fn(async (o: { key: string }) => {
+  remove: vi.fn(async (o: { key: string }) => {
     events.push(`delete:${o.key}`);
     return { success: true };
   }),
-  list: jest.fn(),
-  listParts: jest.fn(
+  list: vi.fn(),
+  listParts: vi.fn(
     async (_o: {
       key: string;
       uploadId: string;
@@ -50,15 +51,15 @@ const mockR2 = {
       Array<{ partNumber: number; size: number; etag: string }>
     > => [],
   ),
-  head: jest.fn(
+  head: vi.fn(
     async (_o: {
       key: string;
       bucket?: string;
       signal?: AbortSignal;
     }): Promise<{ contentLength: number } | null> => null,
   ),
-};
-jest.mock("../../lib/storage/r2-client", () => ({
+}));
+vi.mock("../../lib/storage/r2-client", () => ({
   R2NoSuchUploadError: class R2NoSuchUploadError extends Error {},
   abortR2MultipartUpload: (o: { uploadId: string; bucket?: string }) =>
     mockR2.abort(o),
@@ -75,60 +76,74 @@ jest.mock("../../lib/storage/r2-client", () => ({
 
 const HOUR = 60 * 60_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
-const assetFindMany = jest.fn();
-const assetUpdateMany = jest.fn(async (args: { where: object }) => {
-  events.push(`retire:${JSON.stringify(args.where)}`);
-  return { count: 1 };
-});
-const assetDeleteMany = jest.fn(async (args: { where: object }) => {
-  events.push(`drop-row:${JSON.stringify(args.where)}`);
-  return { count: 1 };
-});
-const uploadUpdateMany = jest.fn(async (args: { where: object }) => {
-  events.push(`session:${JSON.stringify(args.where)}`);
-  return { count: 1 };
-});
+const assetFindMany = vi.hoisted(() => vi.fn());
+const assetUpdateMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: object }) => {
+    events.push(`retire:${JSON.stringify(args.where)}`);
+    return { count: 1 };
+  }),
+);
+const assetDeleteMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: object }) => {
+    events.push(`drop-row:${JSON.stringify(args.where)}`);
+    return { count: 1 };
+  }),
+);
+const uploadUpdateMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: object }) => {
+    events.push(`session:${JSON.stringify(args.where)}`);
+    return { count: 1 };
+  }),
+);
 /** The sweep's claim: every asset named is taken unless a test says otherwise. */
-const uploadClaim = jest.fn(
-  async (args: {
-    where: { productAssetId: { in: string[] } };
-  }): Promise<{ productAssetId: string }[]> => {
-    events.push(`claim:${JSON.stringify(args.where)}`);
-    return args.where.productAssetId.in.map((productAssetId) => ({
-      productAssetId,
-    }));
-  },
+const uploadClaim = vi.hoisted(() =>
+  vi.fn(
+    async (args: {
+      where: { productAssetId: { in: string[] } };
+    }): Promise<{ productAssetId: string }[]> => {
+      events.push(`claim:${JSON.stringify(args.where)}`);
+      return args.where.productAssetId.in.map((productAssetId) => ({
+        productAssetId,
+      }));
+    },
+  ),
 );
-const uploadFindMany = jest.fn(
-  async (_a: unknown): Promise<{ storageKey: string }[]> => [],
+const uploadFindMany = vi.hoisted(() =>
+  vi.fn(async (_a: unknown): Promise<{ storageKey: string }[]> => []),
 );
-const uploadDeleteMany = jest.fn(async (args: { where: object }) => {
-  events.push(`drop-session:${JSON.stringify(args.where)}`);
-  return { count: 1 };
-});
-const mockClosedNotice = jest.fn(async (_tx: unknown, _n: unknown) => {});
-jest.mock("../../lib/storage/upload-closed-notice", () => ({
+const uploadDeleteMany = vi.hoisted(() =>
+  vi.fn(async (args: { where: object }) => {
+    events.push(`drop-session:${JSON.stringify(args.where)}`);
+    return { count: 1 };
+  }),
+);
+const mockClosedNotice = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _n: unknown) => {}),
+);
+vi.mock("../../lib/storage/upload-closed-notice", () => ({
   stageUploadClosedNotice: (tx: unknown, n: unknown) => mockClosedNotice(tx, n),
 }));
 /** The product fields the sweep reads to tell an abandoned file's uploader. */
-const withProduct = (rows: unknown) =>
-  Array.isArray(rows)
-    ? rows.map((r: Record<string, unknown>) =>
-        "status" in r
-          ? {
-              originalName: `${String(r.id)}.bin`,
-              product: {
-                id: "p",
-                title: "Course",
-                organizationId: null,
-                expertProfile: { userId: "expert_1" },
-              },
-              ...r,
-            }
-          : r,
-      )
-    : rows;
-jest.mock("../../lib/prisma", () => ({
+const withProduct = vi.hoisted(
+  () => (rows: unknown) =>
+    Array.isArray(rows)
+      ? rows.map((r: Record<string, unknown>) =>
+          "status" in r
+            ? {
+                originalName: `${String(r.id)}.bin`,
+                product: {
+                  id: "p",
+                  title: "Course",
+                  organizationId: null,
+                  expertProfile: { userId: "expert_1" },
+                },
+                ...r,
+              }
+            : r,
+        )
+      : rows,
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: async () => [],
@@ -162,6 +177,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { reconcileDigitalProductStorage } from "../../lib/digital-products/storage-sweep";
+import { jobOutcome } from "../../lib/cron/job-outcome";
 import { reportSentryError } from "../../lib/observability/report";
 import { R2NoSuchUploadError } from "../../lib/storage/r2-client";
 
@@ -172,7 +188,7 @@ const listHeldParts = async (o: { key: string; uploadId: string }) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   events.length = 0;
   mockR2.closed.clear();
   mockR2.listParts.mockImplementation(listHeldParts);
@@ -287,7 +303,7 @@ it("treats a live session's object as referenced, not as an orphan", async () =>
 });
 
 it("selects REJECTED files, PENDING ones unless R2 assembled them inside the window, and an erased creator's in-flight uploads", async () => {
-  jest.useFakeTimers({ now: new Date("2026-11-30T12:00:00Z") });
+  vi.useFakeTimers({ now: new Date("2026-11-30T12:00:00Z") });
   try {
     assetFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
     await reconcileDigitalProductStorage({ limit: 25 });
@@ -319,7 +335,7 @@ it("selects REJECTED files, PENDING ones unless R2 assembled them inside the win
       take: 25,
     });
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
 });
 
@@ -400,9 +416,9 @@ describe("claims only uploads that are still dead", () => {
   };
 
   it("the session moving on between the read-back and the claim: nothing is retired, nothing is deleted", async () => {
-    jest.useFakeTimers({
+    vi.useFakeTimers({
       now: new Date("2026-11-30T12:00:00Z"),
-      doNotFake: ["setTimeout", "clearTimeout"],
+      toNotFake: ["setTimeout", "clearTimeout"],
     });
     try {
       select([pending("a_race", session("race"))]);
@@ -436,7 +452,7 @@ describe("claims only uploads that are still dead", () => {
       expect(assetDeleteMany).not.toHaveBeenCalled();
       expect(result).toMatchObject({ uploadsCleared: 0, failed: 0 });
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -614,7 +630,7 @@ describe("claims only uploads that are still dead", () => {
   );
 
   it("a second listing that never answers is cut at the run's read-back budget: nothing is claimed, retired or deleted", async () => {
-    jest.useFakeTimers({ now: new Date("2026-11-30T12:00:00Z") });
+    vi.useFakeTimers({ now: new Date("2026-11-30T12:00:00Z") });
     try {
       select([pending("a_hang", session("hang"))]);
       mockR2.listParts.mockResolvedValueOnce(held).mockImplementationOnce(
@@ -629,7 +645,7 @@ describe("claims only uploads that are still dead", () => {
       );
 
       const run = reconcileDigitalProductStorage({ limit: 25 });
-      await jest.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(10_000);
       const result = await run;
 
       expect(uploadClaim).not.toHaveBeenCalled();
@@ -638,7 +654,7 @@ describe("claims only uploads that are still dead", () => {
       expect(mockR2.remove).not.toHaveBeenCalled();
       expect(result).toMatchObject({ uploadsCleared: 0, failed: 1 });
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 });
@@ -740,5 +756,101 @@ describe("dead uploads R2 cannot settle", () => {
       where: { id: { in: ["a_behind"] }, status: "REJECTED" },
     });
     expect(result.failed).toBe(2);
+  });
+});
+
+describe("a bucket page that looks wrong is refused", () => {
+  const OLD = 48 * HOUR;
+  /** One listed page; `named` are the keys an asset row holds. */
+  const listPage = (
+    ages: Record<string, number>,
+    named: string[],
+    truncated = false,
+  ) => {
+    const keys = Object.keys(ages);
+    mockR2.list.mockResolvedValue({
+      keys,
+      truncated,
+      objects: keys.map((key) => ({ key, lastModified: ago(ages[key]) })),
+    });
+    assetFindMany.mockImplementation(
+      async (a: { where: { storageKey?: { in: string[] } } }) =>
+        named
+          .filter((key) => a.where.storageKey?.in.includes(key))
+          .map((storageKey) => ({ storageKey })),
+    );
+  };
+  afterEach(() => assetFindMany.mockReset());
+
+  it("deletes nothing when no row names any key, records it, reports once and moves past the page", async () => {
+    listPage(
+      { "products/p/x/v.mp4": OLD, "products/p/y/v.mp4": HOUR },
+      [],
+      true,
+    );
+
+    const result = await reconcileDigitalProductStorage();
+
+    expect(mockR2.remove).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      orphansDeleted: 0,
+      orphanPageRefused: "no row names any of the 1 old keys (the first page)",
+      checkpoint: "products/p/y/v.mp4",
+    });
+    expect(jobOutcome(result)).toBe("failure");
+    expect(reportSentryError).toHaveBeenCalledTimes(1);
+    expect(reportSentryError).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "reconcile-digital-product-storage: a refused bucket page",
+      }),
+      expect.objectContaining({
+        extra: expect.objectContaining({
+          orphanPageRefused: result.orphanPageRefused,
+        }),
+      }),
+    );
+  });
+
+  it("deletes a minority of orphans", async () => {
+    listPage(
+      {
+        "products/p/a/v.mp4": OLD,
+        "products/p/b/v.mp4": OLD,
+        "products/p/x/v.mp4": OLD,
+      },
+      ["products/p/a/v.mp4", "products/p/b/v.mp4"],
+    );
+
+    const result = await reconcileDigitalProductStorage();
+
+    expect(mockR2.remove.mock.calls.map(([o]) => o.key)).toEqual([
+      "products/p/x/v.mp4",
+    ]);
+    expect(result).toMatchObject({
+      orphansDeleted: 1,
+      orphanPageRefused: null,
+    });
+    expect(jobOutcome(result)).toBe("success");
+    expect(reportSentryError).not.toHaveBeenCalled();
+  });
+
+  it("judges the majority over the old keys, so new uploads do not dilute it", async () => {
+    listPage(
+      {
+        "products/p/a/v.mp4": OLD,
+        "products/p/x/v.mp4": OLD,
+        "products/p/y/v.mp4": OLD,
+        "products/p/n1/v.mp4": HOUR,
+        "products/p/n2/v.mp4": HOUR,
+      },
+      ["products/p/a/v.mp4", "products/p/n1/v.mp4", "products/p/n2/v.mp4"],
+    );
+
+    const result = await reconcileDigitalProductStorage();
+
+    expect(mockR2.remove).not.toHaveBeenCalled();
+    expect(result.orphanPageRefused).toBe(
+      "2 of the 3 old keys would be deleted (the first page)",
+    );
   });
 });

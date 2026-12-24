@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,42 +8,43 @@
  * independent of the page asked for.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/admin/refunds/route";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
 // Same-process limiter-store isolation (see admin-refund-error-mapping).
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn().mockResolvedValue(null),
-  moneyOpsLimiter: { limit: jest.fn() },
+  applyRateLimit: vi.fn().mockResolvedValue(null),
+  moneyOpsLimiter: { limit: vi.fn() },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     refund: {
-      findMany: jest.fn(),
-      count: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
     },
   },
 }));
 
-const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.refund.findMany as jest.Mock;
-const mockedCount = prisma.refund.count as jest.Mock;
+const mockedAuth = requireBackofficeSurface as Mock;
+const mockedFindMany = prisma.refund.findMany as Mock;
+const mockedCount = prisma.refund.count as Mock;
 
 function req(url: string) {
   return new NextRequest(url);
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: { user: { id: "staff-1", role: "STAFF" } },
   });

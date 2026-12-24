@@ -61,6 +61,7 @@ export const wrapper = (over: Row) => ({
   createdAt: later(-60_000),
   rescheduleRequests: [],
   participants: [],
+  statusHistory: [],
   consultation: null,
   mentorship: null,
   webinar: null,
@@ -120,7 +121,7 @@ export function storedConsultation(status: string, pay: Pay, moving = false) {
 
 /** A plan paid at checkout whose first sessions are not placed yet. */
 export function storedPaidPlanAwaitingTimes() {
-  const subscription = {
+  const mentorship = {
     id: "s-1",
     ...request("PENDING"),
     deletedAt: null,
@@ -133,7 +134,7 @@ export function storedPaidPlanAwaitingTimes() {
     occurrences: [],
     payments: [payment("paid")],
   });
-  return { mentorship: subscription, appointment };
+  return { mentorship, appointment };
 }
 
 /** A webinar seat the learner holds, paid or not. */

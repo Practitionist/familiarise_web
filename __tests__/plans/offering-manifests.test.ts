@@ -4,27 +4,32 @@
  * four hand-built dialogs had accumulated.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   OFFERING_MANIFESTS,
   CLASS_MANIFEST,
   CONSULTATION_MANIFEST,
-  SUBSCRIPTION_MANIFEST,
+  MENTORSHIP_MANIFEST,
   WEBINAR_MANIFEST,
 } from "@/components/offerings/editor/manifests";
 import type {
   FieldSpec,
   OfferingManifest,
 } from "@/components/offerings/editor/manifest";
-import { SubscriptionPlanSchema } from "@/schemas/plans";
+import { MentorshipPlanSchema } from "@/schemas/plans";
 
 // schemas/plans loads the ESM-only bad-words checker; its validations are not under test here.
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
 const ALL = [
   CONSULTATION_MANIFEST,
-  SUBSCRIPTION_MANIFEST,
+  MENTORSHIP_MANIFEST,
   WEBINAR_MANIFEST,
   CLASS_MANIFEST,
 ];
@@ -46,7 +51,7 @@ describe("offering manifests", () => {
     expect(Object.keys(OFFERING_MANIFESTS).sort()).toEqual([
       "class",
       "consultation",
-      "subscription",
+      "mentorship",
       "webinar",
     ]);
     for (const [key, manifest] of Object.entries(OFFERING_MANIFESTS)) {
@@ -76,7 +81,7 @@ describe("offering manifests", () => {
     expect(sectionIds(WEBINAR_MANIFEST)).toContain("collaborators");
     expect(sectionIds(CLASS_MANIFEST)).toContain("collaborators");
     expect(sectionIds(CONSULTATION_MANIFEST)).not.toContain("collaborators");
-    expect(sectionIds(SUBSCRIPTION_MANIFEST)).not.toContain("collaborators");
+    expect(sectionIds(MENTORSHIP_MANIFEST)).not.toContain("collaborators");
   });
 
   it("gives every type the same positioning fields", () => {
@@ -91,30 +96,25 @@ describe("offering manifests", () => {
 
   it("exposes session duration on both recurring types", () => {
     // The class dialog hardcoded this to 1 and never rendered it, so every
-    // class was a one-hour-session class while subscriptions could set it.
-    for (const manifest of [SUBSCRIPTION_MANIFEST, CLASS_MANIFEST]) {
+    // class was a one-hour-session class while mentorships could set it.
+    for (const manifest of [MENTORSHIP_MANIFEST, CLASS_MANIFEST]) {
       expect(fieldNames(manifest)).toContain("sessionDurationInHours");
       expect(fieldNames(manifest)).toContain("sessionsPerWeek");
     }
   });
 
   it("offers a trial of 30 or 60 minutes as a two-choice control, refused otherwise on save", () => {
-    const field = fieldsOf(SUBSCRIPTION_MANIFEST).find(
+    const field = fieldsOf(MENTORSHIP_MANIFEST).find(
       (f) => f.name === "trialDurationMinutes",
     );
     expect(field).toMatchObject({
       kind: "minutesChoice",
       minuteChoices: [30, 60],
     });
-    const length = SubscriptionPlanSchema.shape.trialDurationMinutes;
+    const length = MentorshipPlanSchema.shape.trialDurationMinutes;
     expect(length.safeParse(30).success).toBe(true);
     expect(length.safeParse(60).success).toBe(true);
     expect(length.safeParse(45).success).toBe(false);
-  });
-
-  it("puts the class start date in the form rather than beside it", () => {
-    // It used to be plain useState outside the form with a hand-rolled error.
-    expect(fieldNames(CLASS_MANIFEST)).toContain("schedulingStartDate");
   });
 
   it("keeps every section's fields within one 6-column row width", () => {
@@ -195,7 +195,7 @@ describe("offering manifests", () => {
     const cardSource = fs.readFileSync(
       path.join(
         process.cwd(),
-        "app/dashboard/consultant/[consultantId]/(features)/home/ThisMonthCard.tsx",
+        "app/dashboard/expert/[expertId]/(features)/home/ThisMonthCard.tsx",
       ),
       "utf8",
     );
@@ -280,19 +280,19 @@ describe("slot status tokens", () => {
   });
 
   it("legends reference only states that exist", async () => {
-    const { SLOT_STATUS_TOKENS, BUYER_LEGEND_KEYS, CONSULTANT_LEGEND_KEYS } =
+    const { SLOT_STATUS_TOKENS, BUYER_LEGEND_KEYS, EXPERT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
     const known = new Set(Object.keys(SLOT_STATUS_TOKENS));
     expect(BUYER_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
-    expect(CONSULTANT_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
+    expect(EXPERT_LEGEND_KEYS.filter((k) => !known.has(k))).toEqual([]);
   });
 
-  it("explains every state the consultant grid can render", async () => {
-    const { SLOT_STATUS_TOKENS, CONSULTANT_LEGEND_KEYS } =
+  it("explains every state the expert grid can render", async () => {
+    const { SLOT_STATUS_TOKENS, EXPERT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
     // A state with no legend row is a colour nobody can interpret. `unavailable`
     // paints nothing and `notAvailable` is the learner-only look: neither needs one.
-    expect([...CONSULTANT_LEGEND_KEYS].sort()).toEqual(
+    expect([...EXPERT_LEGEND_KEYS].sort()).toEqual(
       Object.keys(SLOT_STATUS_TOKENS)
         .filter((key) => key !== "unavailable" && key !== "notAvailable")
         .sort(),
@@ -300,15 +300,77 @@ describe("slot status tokens", () => {
   });
 
   // The cell-vs-legend colour-equality and border-conflict regression tests
-  // for #1064 live in __tests__/schedule/slot-palette.test.ts, alongside a
+  // live in __tests__/schedule/slot-palette.test.ts, alongside a
   // source scan for the retired hardcoded classes.
 });
 
-it("the subscription price hint is true for a new expert's longer hold", () => {
-  const price = SUBSCRIPTION_MANIFEST.sections
+describe("the price hint names the lowest price the server takes", () => {
+  const priceOf = (manifest: OfferingManifest) =>
+    manifest.sections
+      .flatMap((section) => section.fields)
+      .find((field) => field.name === "price");
+  const lead = (manifest: OfferingManifest, values: Record<string, unknown>) =>
+    priceOf(manifest)?.leadFor?.(values);
+  const FREE = "Use ₹0 for a free offering.";
+
+  it.each([
+    [1, "₹999"],
+    [0.5, "₹499"],
+    [2, "₹1,998"],
+  ])("a %d-hour consultation", (durationInHours, min) => {
+    expect(lead(CONSULTATION_MANIFEST, { durationInHours })).toBe(
+      `The lowest price at this length is ${min}.`,
+    );
+  });
+
+  it("a mentorship of up to four weeks, and none for a longer one", () => {
+    const plan = { sessionDurationInHours: 1, sessionsPerWeek: 1 };
+    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: 4 })).toBe(
+      "The lowest price at this length is ₹2,997.",
+    );
+    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: 5 })).toBe(
+      FREE,
+    );
+    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: null })).toBe(
+      FREE,
+    );
+  });
+
+  it("says nothing while the length typed so far is not a plan's length", () => {
+    // 0.001 h rounds to no minutes; a cleared weeks box holds NaN.
+    for (const durationInHours of ["", undefined, 0.001, 1e308]) {
+      expect(lead(CONSULTATION_MANIFEST, { durationInHours })).toBe("");
+    }
+    const pack = {
+      durationInWeeks: 2,
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 1,
+    };
+    for (const typed of [
+      { sessionDurationInHours: 0.001 },
+      { sessionsPerWeek: 1.5 },
+      { sessionsPerWeek: 1e16 },
+      { durationInWeeks: 0.5 },
+      { durationInWeeks: Number.NaN },
+      { durationInWeeks: 0 },
+    ]) {
+      expect(lead(MENTORSHIP_MANIFEST, { ...pack, ...typed })).toBe("");
+    }
+  });
+
+  it("a webinar and a class may be free", () => {
+    for (const manifest of [WEBINAR_MANIFEST, CLASS_MANIFEST]) {
+      expect(priceOf(manifest)?.description).toBe(FREE);
+      expect(priceOf(manifest)?.leadFor).toBeUndefined();
+    }
+  });
+});
+
+it("the mentorship price hint is true for a new expert's longer hold", () => {
+  const price = MENTORSHIP_MANIFEST.sections
     .flatMap((section) => section.fields)
     .find((field) => field.name === "price");
   expect(price?.description).toBe(
-    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+    "You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
   );
 });

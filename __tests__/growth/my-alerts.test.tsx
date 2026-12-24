@@ -1,11 +1,12 @@
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-import { MyAlerts } from "@/components/appointments/consultee/MyAlerts";
+import { MyAlerts } from "@/components/appointments/learner/MyAlerts";
 
 const zone = { zone: "Asia/Kolkata", own: true };
 const future = (h: number) =>
@@ -42,7 +43,7 @@ function fakeResponse(status: number, body: unknown) {
 let calls: { url: string; method: string; body?: string }[] = [];
 function mockApi(waitlist: unknown[], backup: unknown[]) {
   calls = [];
-  global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     calls.push({ url, method, body: init?.body as string | undefined });
     const data = url.startsWith("/api/scheduling/event-waitlist")
@@ -68,6 +69,24 @@ it("hides the section when both lists are empty", async () => {
   renderAlerts();
   await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(2));
   expect(screen.queryByTestId("my-alerts")).toBeNull();
+});
+
+it("says a class without dates is waiting for them, with nothing to book", async () => {
+  mockApi(
+    [
+      waitlistRow({
+        kind: "CLASS",
+        nextSessionAt: null,
+        awaitsDates: true,
+        seatAvailable: false,
+      }),
+    ],
+    [],
+  );
+  renderAlerts();
+  expect(await screen.findByText(/^Dates to be announced/)).toBeTruthy();
+  expect(screen.queryByText(/Waiting for a seat/)).toBeNull();
+  expect(screen.queryByRole("link")).toBeNull();
 });
 
 it("lists both kinds and shows Book now only for notified rows", async () => {

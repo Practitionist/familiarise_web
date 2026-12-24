@@ -24,6 +24,10 @@ import {
   faqCreateNested,
   faqReplaceNested,
 } from "@/lib/api/plans/content";
+import {
+  recordOrgOfferingInTx,
+  resolveOfferingOwner,
+} from "@/lib/api/plans/offering-owner";
 import { ClassPlanBodySchema, ClassContentSchema } from "@/schemas/plans";
 import { editorStatusOrRefusal } from "@/lib/api/plans/event-status";
 import { EventEditorStatusSchema } from "@/schemas/event-instance";
@@ -37,7 +41,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { addMonths } from "date-fns";
 import { findOrCreateTopics, transformNestedPlanTopics } from "@/lib/topics";
-import { checkConsultantVerification } from "@/lib/verification";
+import { checkExpertVerification } from "@/lib/verification";
 import { countWebinarParticipants } from "@/lib/payments/utils/participants";
 import {
   CapacityBelowEnrollmentError,
@@ -49,16 +53,20 @@ import {
 import { getSession } from "@/lib/auth-server";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { seriesStartsFrom } from "@/lib/booking/class-pattern";
-import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
-  buildOccurrence,
-  liveOccurrenceWhere,
-} from "@/lib/appointments/occurrences";
+  assertEditorTimesFree,
+  assertStillDraft,
+  ensureClassBooking,
+  placeDraftClassSessions,
+} from "@/lib/booking/editor-event-times";
+import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
+import { buildOccurrence } from "@/lib/appointments/occurrences";
 import {
   assertCollaboratorsAvailableForWindows,
-  assertConsultantAvailableForWindows,
+  assertExpertAvailableForWindows,
   CollaboratorUnavailableError,
-  ConsultantScheduleConflictError,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -102,7 +110,9 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   topics: true,
   classContents: true, // Omit to override with input schema
 }).extend({
-  expertProfileId: z.string().min(1, "Consultant profile ID is required"),
+  expertProfileId: z.string().min(1, "Expert profile ID is required"),
+  // An organisation's catalog manager creates the plan for the organisation.
+  organizationId: z.string().min(1).optional(),
   // Topics as names - API will find or create them
   topics: z
     .array(z.string().min(1, "Topic name cannot be empty"))
@@ -131,7 +141,7 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
 // Schema for PATCH request body
 // Makes most fields optional (an absent one is left alone), requires plan 'id', adds 'classId'
 const PatchClassWithPlanBodySchema = patchOf(
-  PostClassWithPlanBodySchema,
+  PostClassWithPlanBodySchema.omit({ organizationId: true }),
 ).extend({
   id: z.string().min(1, "Class Plan ID is required for update"), // Plan ID is required
   classId: z.string().optional().nullable(), // Class Instance ID is optional
@@ -162,6 +172,46 @@ function lateJoinCutoffRefusal(
   );
 }
 
+/** The sessions a draft moved to `start` gets and when its period ends, or the refusal of a start that can't place them. */
+function draftSeries(
+  start: Date | null,
+  plan: {
+    zone: string | null | undefined;
+    sessionsPerWeek: number;
+    durationInMonths: number;
+  },
+): { starts: Date[]; end: Date | null } | NextResponse {
+  if (!start) return { starts: [], end: null };
+  const total = planTotalSessions(plan);
+  const refusal = eventTimeRefusal(start, "create");
+  const starts = refusal
+    ? []
+    : seriesStartsFrom(
+        start,
+        plan.sessionsPerWeek,
+        total,
+        resolveSchedulingTimezone(plan.zone),
+      );
+  if (starts.length !== total) return startRefused(refusal, total);
+  return { starts, end: addMonths(start, plan.durationInMonths) };
+}
+
+/** A class given a start holds every session, each on the half-hour grid. */
+function startRefused(
+  refusal: { message: string } | null,
+  totalSessions: number,
+): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        refusal?.message ??
+        `That start can't place all ${totalSessions} sessions. Pick a different day or time.`,
+      code: "EVENT_TIME_INVALID",
+    },
+    { status: 400 },
+  );
+}
+
 /**
  * Creates a ClassPlan along with an optional scheduled or draft Class instance and its session occurrences.
  */
@@ -180,11 +230,9 @@ export async function POST(request: NextRequest) {
     if (read.error) return read.error;
     const body = read.body;
 
-    // Verification check - consultant must be verified to create classes
+    // Verification check - expert must be verified to create classes
     if (body.expertProfileId) {
-      const verification = await checkConsultantVerification(
-        body.expertProfileId,
-      );
+      const verification = await checkExpertVerification(body.expertProfileId);
       if (!verification.isVerified) {
         return NextResponse.json(
           {
@@ -224,7 +272,8 @@ export async function POST(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
+      organizationId,
       topics: topicNames,
       certificateProvided,
       waitlistEnabled,
@@ -239,25 +288,14 @@ export async function POST(request: NextRequest) {
       lateJoinersGetPastRecordings,
     } = validatedData;
 
-    // Verify ownership - user must own this consultant profile
-    const expertProfile = await prisma.expertProfile.findFirst({
-      where: {
-        id: consultantProfileId,
-        userId: session.user.id,
-      },
-      // #1076 — the host's zone is what the per-day/week caps bucket on.
-      include: { user: { select: { timezone: true } } },
+    const resolved = await resolveOfferingOwner({
+      noun: "classes",
+      expertProfileId,
+      organizationId,
+      sessionUserId: session.user.id,
     });
-
-    if (!expertProfile) {
-      return NextResponse.json(
-        {
-          error:
-            "You do not have permission to create classes for this consultant profile",
-        },
-        { status: 403 },
-      );
-    }
+    if (resolved.error) return resolved.error;
+    const { owner } = resolved;
 
     // Find or create topics by name
     const topicIds = await findOrCreateTopics(topicNames);
@@ -302,22 +340,13 @@ export async function POST(request: NextRequest) {
           start,
           sessionsPerWeek,
           totalSessions,
-          resolveSchedulingTimezone(expertProfile.user.timezone),
+          resolveSchedulingTimezone(owner.hostTimezone),
         )
       : [];
 
-    // A class given a start holds every session, each on the half-hour grid.
     const startRefusal = start ? eventTimeRefusal(start, "create") : null;
     if (startRefusal || (start && sessionStarts.length !== totalSessions)) {
-      return NextResponse.json(
-        {
-          error:
-            startRefusal?.message ??
-            `That start can't place all ${totalSessions} sessions. Pick a different day or time.`,
-          code: "EVENT_TIME_INVALID",
-        },
-        { status: 400 },
-      );
+      return startRefused(startRefusal, totalSessions);
     }
 
     // Create class plan, instance, and appointments in a transaction.
@@ -326,18 +355,15 @@ export async function POST(request: NextRequest) {
     // still running at Read Committed while the webinar arm was not. The
     // callback touches `tx` only, so a P2034 replay re-runs nothing that
     // already committed on the outer client.
-    // A scheduled class makes the host busy at every session: hold those atoms.
-    const hostWindows =
-      classStatus === ScheduledEventStatus.SCHEDULED
-        ? sessionStarts.map((startsAt) => ({
-            startsAt,
-            endsAt: new Date(
-              startsAt.getTime() + sessionDurationInHours * 60 * 60 * 1000,
-            ),
-          }))
-        : [];
+    // A class makes the host busy at every session, a draft included: hold those atoms.
+    const hostWindows = sessionStarts.map((startsAt) => ({
+      startsAt,
+      endsAt: new Date(
+        startsAt.getTime() + sessionDurationInHours * 60 * 60 * 1000,
+      ),
+    }));
     const result = await withHostSlotBatch(
-      hostBatchEntries([consultantProfileId], hostWindows),
+      hostBatchEntries([expertProfileId], hostWindows),
       (renewHostBatch) =>
         withSerializableRetry(async () => {
           // Re-armed ahead of each attempt, outside the transaction: a lost grant writes nothing.
@@ -346,7 +372,7 @@ export async function POST(request: NextRequest) {
             async (tx) => {
               await lockHostBatchInTx(
                 tx,
-                hostBatchEntries([consultantProfileId], hostWindows),
+                hostBatchEntries([expertProfileId], hostWindows),
               );
               // 1. Create the class plan using validated data
               const classPlan = await tx.classPlan.create({
@@ -375,7 +401,8 @@ export async function POST(request: NextRequest) {
                   sessionDurationInHours,
                   totalSessions,
                   emailSupport,
-                  expertProfile: { connect: { id: consultantProfileId } },
+                  expertProfile: { connect: { id: expertProfileId } },
+                  ...owner.planOwnership,
                   topics: topicIds // Use validated topics here
                     ? { connect: topicIds.map((id: string) => ({ id })) }
                     : undefined,
@@ -389,35 +416,26 @@ export async function POST(request: NextRequest) {
                 },
               });
 
-              const sessionWindows = sessionStarts.map((startsAt) => ({
-                startsAt,
-                endsAt: new Date(
-                  startsAt.getTime() + sessionDurationInHours * 60 * 60 * 1000,
-                ),
-              }));
+              await recordOrgOfferingInTx(
+                tx,
+                owner,
+                "CLASS",
+                classPlan,
+                expertProfileId,
+                hostWindows,
+              );
 
-              // AE-2 (#784) — mirrors the webinar PATCH: refuse to commit session
-              // times an ACCEPTED co-host is already busy for. A plan created in
-              // this very transaction has none, so this only bites once a plan can
-              // carry collaborators before its sessions are laid down.
-              await assertCollaboratorsAvailableForWindows(tx, {
+              // A draft holds its sessions as a published class does.
+              await assertEditorTimesFree(tx, {
                 planType: "CLASS",
                 planId: classPlan.id,
-                windows: sessionWindows,
+                host: {
+                  profileId: expertProfileId,
+                  userId: owner.hostUserId,
+                  namedAs: owner.hostNamedAs,
+                },
+                windows: hostWindows,
               });
-
-              // #2010 — also verify the host consultant has no overlapping live
-              // hold, co-host commitment, or confirmed session when publishing.
-              if (
-                classStatus === ScheduledEventStatus.SCHEDULED &&
-                sessionWindows.length > 0
-              ) {
-                await assertConsultantAvailableForWindows(tx, {
-                  expertProfileId: consultantProfileId,
-                  consultantUserId: session.user.id,
-                  windows: sessionWindows,
-                });
-              }
 
               // 2. Create the class instance with appointments
               const classEvent = await tx.class.create({
@@ -426,12 +444,11 @@ export async function POST(request: NextRequest) {
                   schedulingPeriodStartsAt: start, // Will be undefined if not provided
                   schedulingPeriodEndsAt: end, // Will be undefined if start is not provided
                   schedulingTimezone: resolveSchedulingTimezone(
-                    expertProfile.user.timezone,
+                    owner.hostTimezone,
                   ),
                   classPlan: { connect: { id: classPlan.id } },
-                  // #1554 / #2010 — one wrapper with one occurrence per session;
-                  // non-tentative when SCHEDULED so occurrence_no_confirmed_overlap
-                  // enforces single-active-session across all offering types.
+                  // One wrapper with one confirmed occurrence per session, so
+                  // occurrence_no_confirmed_overlap protects a draft's times too.
                   appointment:
                     sessionStarts.length > 0
                       ? {
@@ -442,10 +459,7 @@ export async function POST(request: NextRequest) {
                                 buildOccurrence({
                                   startsAt: slotStart,
                                   durationInHours: sessionDurationInHours,
-                                  expertProfileId: consultantProfileId,
-                                  isTentative:
-                                    classStatus !==
-                                    ScheduledEventStatus.SCHEDULED,
+                                  expertProfileId,
                                   ordinal: index + 1,
                                 }),
                               ),
@@ -471,15 +485,23 @@ export async function POST(request: NextRequest) {
               });
 
               // #1554 — the roster is AppointmentParticipant; the planner seats the
-              // consultant on the wrapper exactly as the allocator does, or the
+              // expert on the wrapper exactly as the allocator does, or the
               // reconcile sweep reads every planner-scheduled class as drift.
               if (classEvent.appointment) {
                 await recordParticipants(
                   tx,
                   classEvent.appointment.id,
-                  [{ userId: session.user.id, role: "EXPERT" }],
+                  [{ userId: owner.hostUserId, role: "EXPERT" }],
                   { status: "CONFIRMED" },
                 );
+              } else if (
+                classStatus === ScheduledEventStatus.SCHEDULED &&
+                sessionStarts.length === 0
+              ) {
+                await ensureClassBooking(tx, {
+                  classId: classEvent.id,
+                  hostUserId: session.user.id,
+                });
               }
 
               // A session scheduled or moved without a transition: the plan's event and team chats recompute their dates.
@@ -523,6 +545,13 @@ export async function POST(request: NextRequest) {
     if (error instanceof CollaboratorUnavailableError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
+    // A time the editor may not write: the sentence names it and who is busy.
+    if (error instanceof BookingRuleError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.httpStatus },
+      );
+    }
     // Lock outcomes are structured answers, never a 500.
     if (
       error instanceof EventCheckoutBusyError ||
@@ -535,7 +564,7 @@ export async function POST(request: NextRequest) {
       );
     }
     // #2010 — host overlap against live hold / co-host commitment / session → 409.
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     // #784 — the owner is denormalized onto group-event slots, so a scheduling
@@ -656,7 +685,7 @@ export async function PATCH(request: NextRequest) {
       targetAudience,
       whatsIncluded,
       faqs,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       topics: topicNames,
       classContents,
       startDate: startDateString,
@@ -715,7 +744,7 @@ export async function PATCH(request: NextRequest) {
     const reassignmentRefusal = await refuseForeignProfileReassignment(
       session.user.id,
       existingPlan.expertProfileId,
-      consultantProfileId,
+      expertProfileId,
     );
     if (reassignmentRefusal) return reassignmentRefusal;
 
@@ -762,50 +791,60 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    // A class goes live only once it has sessions.
-    if (
-      status === "SCHEDULED" &&
-      classToUpdate?.status === "DRAFT" &&
-      (await prisma.appointmentOccurrence.count({
-        where: {
-          ...liveOccurrenceWhere,
-          appointment: { classId: classToUpdate.id, deletedAt: null },
-        },
-      })) === 0
-    ) {
-      return NextResponse.json(
-        {
-          error: "Set the class's times before you publish it.",
-          code: "EVENT_TIME_INVALID",
-        },
-        { status: 400 },
-      );
-    }
+    const effectiveSessionHours =
+      patchSessionDuration ?? existingPlan.sessionDurationInHours;
+    // A draft given another start gets new sessions, one cleared of it none; the
+    // editor re-sends an untouched start, which leaves the sessions alone.
+    const draftStart =
+      classToUpdate?.status === "DRAFT" && startDateString !== undefined
+        ? startDateString
+          ? new Date(startDateString)
+          : null
+        : undefined;
+    const draftTimes =
+      draftStart !== undefined &&
+      (draftStart?.getTime() ?? null) !==
+        (classToUpdate?.schedulingPeriodStartsAt?.getTime() ?? null)
+        ? draftSeries(draftStart, {
+            zone: classToUpdate?.schedulingTimezone,
+            sessionsPerWeek: sessionsPerWeek ?? existingPlan.sessionsPerWeek,
+            durationInMonths: durationInMonths ?? existingPlan.durationInMonths,
+          })
+        : null;
+    if (draftTimes instanceof NextResponse) return draftTimes;
 
     // Update class plan and related data in a transaction. Serializable +
     // retry to match the POST arm; the callback touches `tx` only.
     // Host time this edit can make busy: the live sessions of a class being
     // published, moved or handed to another owner. Lock order: event → batch.
-    const ownerForBatch = consultantProfileId ?? existingPlan.expertProfileId;
+    const ownerForBatch = expertProfileId ?? existingPlan.expertProfileId;
     const touchesHostTime =
       status === "SCHEDULED" ||
       startDateString !== undefined ||
       endDateString !== undefined ||
-      (consultantProfileId !== undefined &&
-        consultantProfileId !== existingPlan.expertProfileId);
+      (expertProfileId !== undefined &&
+        expertProfileId !== existingPlan.expertProfileId);
     const liveSessionsWhere = classToUpdate
       ? {
           appointment: { classId: classToUpdate.id, deletedAt: null },
           deletedAt: null,
         }
       : null;
-    const batchWindows =
+    const liveWindows = async () =>
       liveSessionsWhere && touchesHostTime
         ? await prisma.appointmentOccurrence.findMany({
             where: liveSessionsWhere,
             select: { startsAt: true, endsAt: true },
           })
         : [];
+    const batchWindows = draftTimes
+      ? draftTimes.starts.map((startsAt) => ({
+          startsAt,
+          endsAt: new Date(
+            startsAt.getTime() + effectiveSessionHours * 60 * 60 * 1000,
+          ),
+        }))
+      : await liveWindows();
     const batchProfiles =
       batchWindows.length > 0 && ownerForBatch
         ? [ownerForBatch, ...(await acceptedCohostProfileIds("CLASS", id))]
@@ -830,12 +869,15 @@ export async function PATCH(request: NextRequest) {
                     tx,
                     hostBatchEntries(batchProfiles, batchWindows),
                   );
+                  if (draftTimes && classToUpdate) {
+                    await assertStillDraft(tx, "CLASS", classToUpdate.id);
+                  }
                   // An edit that takes host time queues behind a team change on
                   // the plan, then refuses a team its batch did not cover.
                   if (batchProfiles.length > 0) {
                     await lockPlanForMove(tx, "CLASS", id, batchProfiles);
                     // The sessions this edit publishes are the ones its batch holds.
-                    if (liveSessionsWhere) {
+                    if (liveSessionsWhere && !draftTimes) {
                       await assertBatchCoversSessions(
                         tx,
                         liveSessionsWhere,
@@ -940,9 +982,9 @@ export async function PATCH(request: NextRequest) {
                     updateData.whatsIncluded = whatsIncluded;
                   if (faqs !== undefined)
                     updateData.faqs = faqReplaceNested(faqs);
-                  if (consultantProfileId !== undefined)
+                  if (expertProfileId !== undefined)
                     updateData.expertProfile = {
-                      connect: { id: consultantProfileId },
+                      connect: { id: expertProfileId },
                     };
 
                   // Spread the contents update if any (only if classContents was in validatedData)
@@ -1037,11 +1079,10 @@ export async function PATCH(request: NextRequest) {
                           },
                         },
                       });
-                      const consultantUserId =
-                        existingPlan.expertProfile?.userId;
+                      const expertUserId = existingPlan.expertProfile?.userId;
                       const enrolledCount = countWebinarParticipants(
                         classAppointment,
-                        consultantUserId ? [consultantUserId] : [],
+                        expertUserId ? [expertUserId] : [],
                       );
                       if (maxParticipants < enrolledCount) {
                         throw new CapacityBelowEnrollmentError(
@@ -1160,8 +1201,16 @@ export async function PATCH(request: NextRequest) {
                     }
 
                     const effectiveClassStatus = status ?? updatedClass.status;
+                    const ownerChanged = Boolean(
+                      expertProfileId &&
+                      expertProfileId !== existingPlan.expertProfileId,
+                    );
+                    // A published class holds its sessions; so does a draft handed to another owner.
+                    const holdsTime =
+                      effectiveClassStatus === "SCHEDULED" ||
+                      (effectiveClassStatus === "DRAFT" && ownerChanged);
                     const ownerProfileId =
-                      consultantProfileId ??
+                      expertProfileId ??
                       updatedClassPlan.expertProfile?.id ??
                       existingPlan.expertProfile?.id;
                     let ownerUserId: string | undefined;
@@ -1172,20 +1221,39 @@ export async function PATCH(request: NextRequest) {
                     ) {
                       ownerUserId = existingPlan.expertProfile?.userId;
                     }
-                    const ownerChanged = Boolean(
-                      consultantProfileId &&
-                      consultantProfileId !== existingPlan.expertProfileId,
-                    );
+
+                    if (draftTimes && ownerProfileId) {
+                      if (endDateString === undefined) {
+                        classUpdateData.schedulingPeriodEndsAt = draftTimes.end;
+                      }
+                      await placeDraftClassSessions(tx, {
+                        planId: id,
+                        classId: updatedClass.id,
+                        host: {
+                          profileId: ownerProfileId,
+                          userId: ownerUserId,
+                        },
+                        starts: draftTimes.starts,
+                        durationInHours: effectiveSessionHours,
+                        lockedMessage: CLASS_SCHEDULE_LOCKED_MESSAGE,
+                      });
+                    }
+                    if (publishing) {
+                      await ensureClassBooking(tx, {
+                        classId: updatedClass.id,
+                        organizationId: existingPlan.organizationId,
+                        hostUserId: ownerUserId,
+                      });
+                    }
 
                     // AE-2 (#784) / #2010 — mirrors the webinar PATCH's guard at its
                     // own time commit: when this PATCH moves the scheduling period,
                     // publishes a DRAFT class to SCHEDULED, or transfers the plan to a
-                    // new consultant, the sessions it leaves standing must be free for
-                    // every ACCEPTED co-host and for the target host consultant.
+                    // new expert, the sessions it leaves standing must be free for
+                    // every ACCEPTED co-host and for the target host expert.
                     if (
-                      periodMoved ||
-                      publishing ||
-                      (ownerChanged && effectiveClassStatus === "SCHEDULED")
+                      !draftTimes &&
+                      (periodMoved || publishing || (ownerChanged && holdsTime))
                     ) {
                       const liveSessions = await tx.appointment.findMany({
                         where: { classId: updatedClass.id, deletedAt: null },
@@ -1211,14 +1279,10 @@ export async function PATCH(request: NextRequest) {
                           excludeAppointmentIds,
                         });
                       }
-                      if (
-                        effectiveClassStatus === "SCHEDULED" &&
-                        ownerProfileId &&
-                        windows.length > 0
-                      ) {
-                        await assertConsultantAvailableForWindows(tx, {
+                      if (holdsTime && ownerProfileId && windows.length > 0) {
+                        await assertExpertAvailableForWindows(tx, {
                           expertProfileId: ownerProfileId,
-                          consultantUserId: ownerUserId,
+                          expertUserId: ownerUserId,
                           windows,
                           excludeAppointmentIds,
                         });
@@ -1358,6 +1422,13 @@ export async function PATCH(request: NextRequest) {
     if (error instanceof CollaboratorUnavailableError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
+    // A time the editor may not write: the sentence names it and who is busy.
+    if (error instanceof BookingRuleError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.httpStatus },
+      );
+    }
     // Lock outcomes are structured answers, never a 500.
     if (
       error instanceof EventCheckoutBusyError ||
@@ -1370,7 +1441,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
     // #2010 — host overlap against live hold / co-host commitment / session → 409.
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
     // #784 — owner overlap on the shared exclusion constraint → 409, not 500.

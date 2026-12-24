@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Storage's batch delete returns only the rows it removed, so an empty answer
 // for a non-empty request must not read as success while the object survives.
-const remove = jest.fn();
-const info = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const remove = vi.hoisted(() => vi.fn());
+const info = vi.hoisted(() => vi.fn());
 
-jest.mock("@supabase/supabase-js", () => ({
+vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ storage: { from: () => ({ remove, info }) } }),
 }));
 
@@ -67,14 +68,15 @@ describe("deleteAsset", () => {
   it("fails without a service-role key", async () => {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
-      await jest.isolateModulesAsync(async () => {
+      await vi.resetModules();
+      await (async () => {
         const core = await import("../../lib/supabase-storage-core");
         await expect(core.deleteAsset("documents", "a/b.pdf")).resolves.toBe(
           false,
         );
-      });
+      })();
       expect(remove).not.toHaveBeenCalled();
     } finally {
       if (key === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -90,10 +92,10 @@ describe("delete confirmation through the installed SDK", () => {
   ])(
     "returns $confirmed for metadata code $code even with HTTP 400",
     async ({ code, confirmed }) => {
-      const { createClient } = jest.requireActual<
+      const { createClient } = await vi.importActual<
         typeof import("@supabase/supabase-js")
       >("@supabase/supabase-js");
-      const fetchImpl = jest.fn(
+      const fetchImpl = vi.fn(
         async (_input: string | URL | Request, init?: RequestInit) =>
           init?.method === "HEAD"
             ? new Response(null, { status: 400 })
@@ -107,16 +109,17 @@ describe("delete confirmation through the installed SDK", () => {
         auth: { persistSession: false, autoRefreshToken: false },
         global: { fetch: fetchImpl },
       });
-      jest.resetModules();
-      jest.doMock("@supabase/supabase-js", () => ({
+      vi.resetModules();
+      vi.doMock("@supabase/supabase-js", () => ({
         createClient: () => client,
       }));
-      await jest.isolateModulesAsync(async () => {
+      await vi.resetModules();
+      await (async () => {
         const core = await import("../../lib/supabase-storage-core");
         await expect(core.deleteAsset("documents", "a/b.pdf")).resolves.toBe(
           confirmed,
         );
-      });
+      })();
     },
   );
 });

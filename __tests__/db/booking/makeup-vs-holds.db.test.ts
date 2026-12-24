@@ -4,21 +4,28 @@
  * a confirmed booking — and allowed once a checkout hold has lapsed. Real
  * Postgres, real occupancy predicates.
  */
+import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
 } from "./harness";
 
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
@@ -136,7 +143,7 @@ describe("make-up × every hold kind on the host's time", () => {
       await seedOneToOne(
         "consultation",
         host,
-        await seedConsultee(),
+        await seedLearner(),
         WINDOW(),
         shape,
       );
@@ -159,7 +166,7 @@ describe("make-up × every hold kind on the host's time", () => {
 
   it("is allowed once a checkout hold has lapsed", async () => {
     const host = await seedHost();
-    await seedOneToOne("consultation", host, await seedConsultee(), WINDOW(), {
+    await seedOneToOne("consultation", host, await seedLearner(), WINDOW(), {
       status: "PENDING",
       bookingSource: "DIRECT_CHECKOUT",
       isTentative: true,

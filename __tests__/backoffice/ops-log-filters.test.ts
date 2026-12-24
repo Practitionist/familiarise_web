@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The Audit tab's filters, as they arrive from a drill-through URL or the API query. */
 
+import { describe, expect, it } from "vitest";
 import {
   isDateOnly,
   OpsLogFiltersSchema,

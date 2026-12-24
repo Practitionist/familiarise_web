@@ -2,15 +2,16 @@
  * A Messages link the viewer can no longer open says so in the conversation
  * pane, instead of "No conversation selected".
  */
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("../../providers/MaintenanceProvider", () => ({
+vi.mock("../../providers/MaintenanceProvider", () => ({
   useMaintenanceState: () => ({ phase: "NORMAL" }),
 }));
 
-jest.mock("stream-chat-react", () => {
-  const react = jest.requireActual<typeof import("react")>("react");
+vi.mock("stream-chat-react", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
   const passthrough = ({ children }: { children?: React.ReactNode }) =>
     react.createElement("div", null, children);
 
@@ -29,8 +30,8 @@ jest.mock("stream-chat-react", () => {
   };
 });
 
-jest.mock("../../components/chat/AppointmentDocumentsHint", () => {
-  const react = jest.requireActual<typeof import("react")>("react");
+vi.mock("../../components/chat/AppointmentDocumentsHint", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
   return {
     AppointmentDocumentsHint: () =>
       react.createElement("div", {
@@ -39,42 +40,42 @@ jest.mock("../../components/chat/AppointmentDocumentsHint", () => {
   };
 });
 
-jest.mock("../../components/chat/BookingTag", () => {
-  const react = jest.requireActual<typeof import("react")>("react");
+vi.mock("../../components/chat/BookingTag", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
   return {
     BookingTagComposer: () =>
       react.createElement("div", { "data-testid": "message-composer" }),
   };
 });
 
-jest.mock("../../components/chat/ComposerDraftPersistence", () => {
-  const react = jest.requireActual<typeof import("react")>("react");
+vi.mock("../../components/chat/ComposerDraftPersistence", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
   return {
     ComposerDraftPersistence: () =>
       react.createElement("div", { "data-testid": "composer-draft" }),
   };
 });
 
-jest.mock("../../components/chat/CustomChannelHeader", () => ({
+vi.mock("../../components/chat/CustomChannelHeader", () => ({
   CustomChannelHeader: () => null,
 }));
-jest.mock("../../components/chat/CustomMessage", () => ({
+vi.mock("../../components/chat/CustomMessage", () => ({
   CustomMessage: () => null,
 }));
-jest.mock("../../components/chat/SupportInterventionBanner", () => ({
+vi.mock("../../components/chat/SupportInterventionBanner", () => ({
   SupportInterventionBanner: () => null,
 }));
-jest.mock("../../components/chat/SystemMessage", () => ({
+vi.mock("../../components/chat/SystemMessage", () => ({
   SystemMessage: () => null,
 }));
-jest.mock("../../components/stream/StreamErrorBoundary", () => {
-  const react = jest.requireActual<typeof import("react")>("react");
+vi.mock("../../components/stream/StreamErrorBoundary", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
   return {
     StreamChatErrorBoundary: ({ children }: { children?: React.ReactNode }) =>
       react.createElement("div", null, children),
   };
 });
-jest.mock("../../lib/stream-channel-ids", () => ({
+vi.mock("../../lib/stream-channel-ids", () => ({
   isEventChannel: () => false,
   parseEventChannelId: (id: string) =>
     id.startsWith("class-")

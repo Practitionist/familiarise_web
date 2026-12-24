@@ -1,11 +1,12 @@
 /** Retention never deletes state a reader still needs; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { isWalletFrozen } from "../../lib/payments/wallet-freeze";
 import { pruneSystemEvents } from "../../lib/observability/system-event-retention";
 import { pruneAuditLogs } from "../../scripts/cleanup/prune-audit-logs";
 import { pruneSystemJobExecutions } from "../../scripts/cleanup/prune-system-job-executions";
-import { seedConsultee, seedHost, seedOneToOne } from "./booking/harness";
+import { seedLearner, seedHost, seedOneToOne } from "./booking/harness";
 
 const DAY = 86_400_000;
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY);
@@ -59,6 +60,23 @@ it("keeps a capture parked 401 days ago listed for an operator after the event p
   ).not.toBeNull();
 });
 
+it("keeps what a plan's cancel priced 401 days ago, which an outage found later is paid against", async () => {
+  const quote = await prisma.systemEvent.create({
+    data: {
+      category: "BOOKING",
+      message: "Database tier plan cancel",
+      correlationId: `plan-cancel-quote:${randomUUID()}`,
+      createdAt: daysAgo(401),
+    },
+  });
+
+  await pruneSystemEvents({ limit: 500 });
+
+  expect(
+    await prisma.systemEvent.findUnique({ where: { id: quote.id } }),
+  ).not.toBeNull();
+});
+
 it("keeps a row-failure report Sentry never accepted, however old, and prunes a sent one", async () => {
   const key = randomUUID();
   const finding = (category: string) =>
@@ -86,13 +104,13 @@ it("keeps a row-failure report Sentry never accepted, however old, and prunes a 
 
 it("prunes a terminal booking's history after three years but never a live one's", async () => {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const longAgo = daysAgo(4 * 365);
   const window = {
     startsAt: longAgo,
     endsAt: new Date(longAgo.getTime() + 3_600_000),
   };
-  const live = await seedOneToOne("consultation", host, consultee, window, {
+  const live = await seedOneToOne("consultation", host, learner, window, {
     status: "PENDING",
     isTentative: false,
   });
@@ -101,7 +119,7 @@ it("prunes a terminal booking's history after three years but never a live one's
     startsAt: new Date(window.startsAt.getTime() + DAY),
     endsAt: new Date(window.endsAt.getTime() + DAY),
   };
-  const done = await seedOneToOne("consultation", host, consultee, doneWindow, {
+  const done = await seedOneToOne("consultation", host, learner, doneWindow, {
     status: "COMPLETED",
     isTentative: false,
     completionStatus: "COMPLETED",

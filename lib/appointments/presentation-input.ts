@@ -1,6 +1,6 @@
 /**
  * #1675 — the detail payload → `deriveBookingPresentation` input. One mapper
- * so the consultant and consultee pages hand the derivation the same facts;
+ * so the expert and learner pages hand the derivation the same facts;
  * Prisma-free (types only) so the client component can import it.
  */
 
@@ -9,11 +9,12 @@ import { pendingVoidVerdict } from "@/lib/booking/pending-void-verdict";
 import {
   sessionsTotalOf,
   soldTermsOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
   type SoldTermsShape,
-  type SubscriptionEntitlement,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { isSponsoredPayment } from "./payment-display";
+import { isSoldPlan } from "./mentorship-progress";
 import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
@@ -39,6 +40,7 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
+    refundOwedPaise: p.refundOwedPaise,
     amountPaise: p.amountPaise,
     taxAmountPaise: p.taxAmountPaise,
     currency: SETTLEMENT_CURRENCY,
@@ -78,7 +80,7 @@ export type EntitledBooking = {
 export function bookingEntitlement(
   a: EntitledBooking,
   now = new Date(),
-): SubscriptionEntitlement | null {
+): MentorshipEntitlement | null {
   const sub = a.mentorship;
   const plan = sub?.mentorshipPlan;
   if (
@@ -91,7 +93,7 @@ export function bookingEntitlement(
   ) {
     return null;
   }
-  return subscriptionEntitlement({
+  return mentorshipEntitlement({
     ...soldTermsOf({ ...sub, mentorshipPlan: plan }),
     occurrences: normalizeOccurrences(a.occurrences).map((o) => ({
       ...o,
@@ -115,7 +117,7 @@ type Requested = {
 
 /**
  * The lifecycle relations as any read carries them — the detail payload or
- * a payment-history row (lib/data/consultee-payments.ts). Structural, so
+ * a payment-history row (lib/data/learner-payments.ts). Structural, so
  * each read passes its own select.
  */
 export type LifecycleRows = {
@@ -166,7 +168,7 @@ export function lifecycleOf(
     : null;
 }
 
-/** How a consultation or subscription began; null for a trial or an event seat. */
+/** How a consultation or mentorship began; null for a trial or an event seat. */
 export function bookingSourceOf(a: LifecycleRows): string | null {
   return a.consultation?.bookingSource ?? a.mentorship?.bookingSource ?? null;
 }
@@ -235,7 +237,7 @@ export function toPresentationInput(
   args: {
     /** The viewer's user id — names their own co-pay rows. */
     viewerId: string | null;
-    names: { payer: string; consultant: string };
+    names: { payer: string; expert: string };
     sponsorOrgName: string | null;
   },
 ): BookingPresentationInput {
@@ -275,6 +277,7 @@ export function toPresentationInput(
           )?.status ?? null)
         : null,
     plan: planOf(a),
+    planSold: a.mentorship ? isSoldPlan(a.mentorship.status, [a]) : undefined,
     names: args.names,
     entitlement: entitlementSummary(bookingEntitlement(a)),
     series: classSeriesSummary(a),
@@ -292,7 +295,7 @@ function openReschedule(
     (o) => !o.deletedAt && isReleasedForReschedule(o),
   );
   return {
-    by: open.initiatorRole === "EXPERT" ? "CONSULTANT" : "REQUESTER",
+    by: open.initiatorRole === "EXPERT" ? "EXPERT" : "REQUESTER",
     // Unknown until the session loads; the page's own side decides meanwhile.
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
@@ -339,13 +342,14 @@ function classSeriesSummary(a: Detail): BookingPresentationInput["series"] {
  * delivered: a placed session awaiting its outcome is not counted yet.
  */
 export function entitlementSummary(
-  e: SubscriptionEntitlement | null,
+  e: MentorshipEntitlement | null,
   now = new Date(),
 ): BookingPresentationInput["entitlement"] {
   return e
     ? {
         remaining: e.remaining,
         nextBatch: e.cycle.nextBatch,
+        weekHeld: e.cycle.filled > 0 || e.cycle.previousFilled > 0,
         notHeld: e.remaining,
         planEnded: now.getTime() >= e.planEndsAt.getTime(),
       }
@@ -355,8 +359,8 @@ export function entitlementSummary(
 /** Who pays and who delivers, by name; the derivation swaps in "you" per viewer. */
 export function presentationNames(
   detail: TAppointmentDetail,
-  viewer: { role: "consultee" | "consultant"; name: string | null },
-): { payer: string; consultant: string } {
+  viewer: { role: "learner" | "expert"; name: string | null },
+): { payer: string; expert: string } {
   const a = detail.appointment;
   const plan =
     a.consultation?.consultationPlan ??
@@ -364,7 +368,7 @@ export function presentationNames(
     a.trial?.mentorshipPlan ??
     a.webinar?.webinarPlan ??
     a.class?.classPlan;
-  const consultant = plan?.expertProfile?.user?.name ?? "The consultant";
+  const expert = plan?.expertProfile?.user?.name ?? "The expert";
   const requester =
     a.consultation?.requestedBy?.user?.name ??
     a.mentorship?.requestedBy?.user?.name ??
@@ -373,9 +377,9 @@ export function presentationNames(
   // A group event has no single requester: the attendee viewing is the payer.
   const payer =
     requester ??
-    (viewer.role === "consultee" ? viewer.name : null) ??
+    (viewer.role === "learner" ? viewer.name : null) ??
     "The attendee";
-  return { payer, consultant };
+  return { payer, expert };
 }
 
 /**

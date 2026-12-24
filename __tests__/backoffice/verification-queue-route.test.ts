@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,12 @@
  * the applicant's name and email.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfileVerification: {
@@ -21,21 +22,21 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-const mockRequireSurface = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireSurface = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockRequireSurface(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET } from "../../app/api/admin/verification/route";
 import { verificationQueuePageSchema } from "../../lib/backoffice/people-list-schemas";
-import { PENDING_CONSULTANT_VERIFICATION_WHERE } from "../../lib/backoffice/queue-predicates";
+import { PENDING_EXPERT_VERIFICATION_WHERE } from "../../lib/backoffice/queue-predicates";
 
 const list = (query = "") =>
   GET(new NextRequest(`http://test/api/admin/verification${query}`));
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRequireSurface.mockResolvedValue({
     session: { user: { id: "staff-1", role: "STAFF" } },
   });
@@ -48,10 +49,10 @@ it("lists the badge's own pending set by default, oldest submission first", asyn
   expect(res.status).toBe(200);
   expect(mockRequireSurface).toHaveBeenCalledWith("users.verify");
   const [args] = mockFindMany.mock.calls[0];
-  expect(args.where).toBe(PENDING_CONSULTANT_VERIFICATION_WHERE);
+  expect(args.where).toBe(PENDING_EXPERT_VERIFICATION_WHERE);
   expect(args.orderBy).toEqual([{ submittedAt: "asc" }, { id: "asc" }]);
   expect(mockCount).toHaveBeenCalledWith({
-    where: PENDING_CONSULTANT_VERIFICATION_WHERE,
+    where: PENDING_EXPERT_VERIFICATION_WHERE,
   });
   expect(verificationQueuePageSchema.safeParse(await res.json()).success).toBe(
     true,
@@ -69,7 +70,7 @@ it("searches the applicant's name and email inside the listed status", async () 
   await list("?search=%20asha%20");
   const [args] = mockFindMany.mock.calls[0];
   expect(args.where).toEqual({
-    ...PENDING_CONSULTANT_VERIFICATION_WHERE,
+    ...PENDING_EXPERT_VERIFICATION_WHERE,
     expertProfile: {
       user: {
         OR: [

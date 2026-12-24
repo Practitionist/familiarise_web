@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Star } from "lucide-react";
 
@@ -9,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { PublicReviewCard } from "@/schemas/public-reviews";
 import { avatarInitial } from "@/lib/data/review-privacy";
+import { Marquee } from "./Marquee";
 
 /** Quotes the learner's own words, so a review without any has no card. */
 function TestimonialCard({ review }: { review: PublicReviewCard }) {
@@ -66,8 +66,14 @@ export function TestimonialsSection({
   reviews,
   isLoading,
 }: TestimonialsSectionProps) {
-  // Duplicate once per row (2x per row, 4x total across both rows) for seamless CSS marquee loop
-  const marqueeReviews = useMemo(() => [...reviews, ...reviews], [reviews]);
+  const cards = (list: PublicReviewCard[]) =>
+    isLoading
+      ? Array.from({ length: 4 }).map((_, i) => (
+          <TestimonialLoadingSkeleton key={i} />
+        ))
+      : list.map((review) => (
+          <TestimonialCard key={review.id} review={review} />
+        ));
 
   return (
     <section
@@ -107,51 +113,20 @@ export function TestimonialsSection({
         </motion.div>
       </div>
 
-      {/* First marquee row - left to right */}
-      <div className="relative mb-8">
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-zinc-950 to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-zinc-950 to-transparent z-10" />
-
-        <div className="flex animate-marquee">
-          {isLoading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <TestimonialLoadingSkeleton key={i} />
-            ))
-          ) : (
-            <>
-              {marqueeReviews.map((review, i) => (
-                <TestimonialCard
-                  key={`ltr-${review.id}-${i}`}
-                  review={review}
-                />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
-
-      {/* Second marquee row - right to left */}
-      <div className="relative">
-        <div className="absolute left-0 top-0 bottom-0 w-32 bg-gradient-to-r from-zinc-950 to-transparent z-10" />
-        <div className="absolute right-0 top-0 bottom-0 w-32 bg-gradient-to-l from-zinc-950 to-transparent z-10" />
-
-        <div className="flex animate-marquee-reverse">
-          {isLoading ? (
-            Array.from({ length: 4 }).map((_, i) => (
-              <TestimonialLoadingSkeleton key={i} />
-            ))
-          ) : (
-            <>
-              {[...marqueeReviews].reverse().map((review, i) => (
-                <TestimonialCard
-                  key={`rtl-${review.id}-${i}`}
-                  review={review}
-                />
-              ))}
-            </>
-          )}
-        </div>
-      </div>
+      <Marquee
+        label="reviews"
+        fadeClassName="from-zinc-950"
+        buttonClassName="border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+        rows={[
+          { key: "forward", items: cards(reviews) },
+          {
+            key: "reverse",
+            items: cards([...reviews].reverse()),
+            reverse: true,
+            decorative: true,
+          },
+        ]}
+      />
     </section>
   );
 }

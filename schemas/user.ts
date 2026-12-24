@@ -5,7 +5,7 @@ import { experienceValidation } from "./shared";
 import { patchOf } from "./common/patch";
 import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
-import { isValidTimeZone } from "@/lib/time/viewer-zone";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 
 // #region Enums
 
@@ -107,7 +107,7 @@ export type LinkedinNormaliseResult =
  * `hostname` and never `host`: `host` carries the port, `hostname` does not.
  *
  * Normalising (rather than only validating) means the admin verification queue
- * and its emails see one shape regardless of how the consultant pasted it, and
+ * and its emails see one shape regardless of how the expert pasted it, and
  * tracking params and locale suffixes do not ride along into an admin's browser.
  */
 export function normaliseLinkedinProfileUrl(
@@ -188,7 +188,7 @@ export const linkedinProfileUrlSchema = z.string().transform((value, ctx) => {
  *
  * The trailing `.optional()` is load-bearing. The rule it replaces ended in
  * `.optional().or(z.literal(""))`, and dropping it made every payload that simply
- * omits the field — a consultee, a staff member, a consultant who has not
+ * omits the field — a learner, a staff member, an expert who has not
  * reached that step — fail with "Required". Two absence representations, both
  * legal.
  */
@@ -356,9 +356,9 @@ export type Education = z.infer<typeof EducationSchema>;
 
 // #endregion
 
-// #region Consultant Profile Schema
+// #region Expert Profile Schema
 
-export const ConsultantProfileSchema = z.object({
+export const ExpertProfileSchema = z.object({
   description: z
     .string()
     .max(
@@ -429,9 +429,9 @@ export const ConsultantProfileSchema = z.object({
 
 // #endregion
 
-// #region Consultee Profile Schema
+// #region Learner Profile Schema
 
-export const ConsulteeProfileSchema = z.object({
+export const LearnerProfileSchema = z.object({
   aboutMe: z.string().optional(),
   preferredLanguage: z.string().optional(),
   goals: z.string().optional(),
@@ -441,9 +441,9 @@ export const ConsulteeProfileSchema = z.object({
   budgetPreference: BudgetPreferenceEnum.optional().nullable(),
 });
 
-export type ConsulteeProfile = z.infer<typeof ConsulteeProfileSchema>;
+export type LearnerProfile = z.infer<typeof LearnerProfileSchema>;
 
-export const ConsulteePreferencesSchema = z.object({
+export const LearnerPreferencesSchema = z.object({
   preferredLanguage: z.string().optional(),
   budgetPreference: BudgetPreferenceEnum.optional().nullable(),
   // Deprecated
@@ -452,7 +452,7 @@ export const ConsulteePreferencesSchema = z.object({
   goals: z.string().optional(),
 });
 
-export type ConsulteePreferences = z.infer<typeof ConsulteePreferencesSchema>;
+export type LearnerPreferences = z.infer<typeof LearnerPreferencesSchema>;
 
 // #endregion
 
@@ -498,7 +498,7 @@ export const NotificationPreferenceSchema = z.object({
   orgMembershipAlerts: z.boolean().default(true),
   orgProgramAlerts: z.boolean().default(true),
 
-  // Quiet hours: hold the consultant's planning reminder (email and bell)
+  // Quiet hours: hold the expert's planning reminder (email and bell)
   quietHoursEnabled: z.boolean().default(false),
   quietHoursStart: z.string().nullable().default(null),
   quietHoursEnd: z.string().nullable().default(null),
@@ -528,11 +528,7 @@ export const NotificationPreferenceUpdateSchema = patchOf(
   .extend({
     quietHoursStart: WallClockTimeSchema.nullable().optional(),
     quietHoursEnd: WallClockTimeSchema.nullable().optional(),
-    quietHoursTimezone: z
-      .string()
-      .refine(isValidTimeZone, "Unknown IANA timezone")
-      .nullable()
-      .optional(),
+    quietHoursTimezone: timeZoneSchema.nullable().optional(),
   })
   .strict()
   .refine(
@@ -559,8 +555,8 @@ export const FullUserSchema = z.object({
   ...PersonalInfoAndRoleSchema.shape,
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
-  expertProfile: ConsultantProfileSchema.optional().nullable(),
-  learnerProfile: ConsulteeProfileSchema.optional().nullable(),
+  expertProfile: ExpertProfileSchema.optional().nullable(),
+  learnerProfile: LearnerProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),
   notificationPreferences: NotificationPreferenceSchema.optional().nullable(),
@@ -573,7 +569,7 @@ export const FullUserSchema = z.object({
 /** ?userId= lookup shape shared by the public profile endpoints. Presence is
  *  still checked in-route (its 400 message is pinned); this bounds the value.
  *  NOTE: these endpoints are unauthenticated by design for marketplace
- *  profiles — whether the consultee endpoint should stay that way is a
+ *  profiles — whether the learner endpoint should stay that way is a
  *  product decision, not something a shape schema can answer. */
 export const userIdQuerySchema = z.object({
   userId: z.string().min(1).max(128),

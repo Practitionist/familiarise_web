@@ -1,54 +1,80 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockSession = { user: { id: "", role: "USER" } };
-const mockContexts = jest.fn();
+const mockSession = vi.hoisted(() => ({ user: { id: "", role: "USER" } }));
+const mockContexts = vi.hoisted(() => vi.fn());
 
-jest.mock(
+vi.mock(
   "@/lib/prisma",
-  () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).prismaModule,
 );
-jest.mock(
+vi.mock(
   "@/lib/stream-client",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").streamClientModule,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).streamClientModule,
 );
-jest.mock("@/lib/stream/chat-channel/desired-state", () =>
-  jest.requireActual("../fixtures/chat-channel-harness").desiredStateModule(),
+vi.mock("@/lib/stream/chat-channel/desired-state", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+      "../fixtures/chat-channel-harness",
+    )
+  ).desiredStateModule(),
 );
-jest.mock(
+vi.mock(
   "@/actions/stream/chat/user.action",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .userAction,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.userAction,
 );
-jest.mock(
+vi.mock(
   "@/lib/stream/system-message",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .systemMessage,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.systemMessage,
 );
-jest.mock(
+vi.mock(
   "@/lib/observability/run-failures",
-  () =>
-    jest.requireActual("../fixtures/chat-channel-harness").sideModules
-      .runFailures,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+        "../fixtures/chat-channel-harness",
+      )
+    ).sideModules.runFailures,
 );
-jest.mock("@/lib/auth-helpers", () => ({
-  ...jest.requireActual("../fixtures/chat-channel-harness").sideModules
-    .authHelpers,
+vi.mock("@/lib/auth-helpers", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/chat-channel-harness")>(
+      "../fixtures/chat-channel-harness",
+    )
+  ).sideModules.authHelpers,
   requireApiAuth: async () => ({ session: mockSession }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   streamApiLimiter: {},
 }));
-jest.mock("@/lib/stream/dm-eligibility", () => ({
+vi.mock("@/lib/stream/dm-eligibility", () => ({
   pairBookingContexts: (...a: unknown[]) => mockContexts(...a),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { POST } from "@/app/api/stream/channels/open/route";
 import { openChannelBodySchema } from "@/schemas/stream-channels";

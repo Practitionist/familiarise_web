@@ -1,6 +1,6 @@
 # 05 · Webinars (`WE-`)
 
-One-session group events: finding the editor, the host time picker (`SingleTimePicker`, host audience) and the event-time rules, drafts and "Schedule now", free and paid seats, capacity and the waitlist, the sold-event rule (re-time, never re-plan), leaving and cancelling, co-hosts and completion.
+One-session group events: finding the editor, the host time picker (`SingleTimePicker`, host audience) and the event-time rules, drafts and "Set times", free and paid seats, capacity and the waitlist, the sold-event rule (re-time, never re-plan), leaving and cancelling, co-hosts and completion.
 
 Read `../README.md` and `../_shared/*.md` first.
 
@@ -20,7 +20,7 @@ Total: 55 cases.
 - **Host:** H2 (IST, F-AV2: Mon/Wed/Fri 18:00–21:00, Tue/Thu 07:00–09:00). H3 (America/New_York) is the co-host; H4 (Asia/Kathmandu) tests the :15/:45 lattice; OH for the org catalog door.
 - **Buyers:** B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), DR (Australia/Sydney), B4 (IST). Five buyers is exactly F-PL2's capacity; `qa-WE-21` uses capacity 2 to reach sold out cheaply.
 - **Webinars created here:** `qa-WE-05` (90 min, ₹500, capacity 5) is the main sold webinar for 02–04; `qa-WE-06` (unsold) for the Timings and edit cases; `qa-WE-21` (capacity 2) for sold out and the waitlist.
-- **Busy fixtures:** the cases need one confirmed H2 1:1 session (B2's `qa-SU-14` subscription session from 04) or F-PL2's class series. If neither exists, create a free H2 webinar at a known time and use that.
+- **Busy fixtures:** the cases need one confirmed H2 1:1 session (B2's `qa-SU-14` mentorship session from 04) or F-PL2's class series. If neither exists, create a free H2 webinar at a known time and use that.
 
 ## Run order
 

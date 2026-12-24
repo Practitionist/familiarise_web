@@ -1,27 +1,30 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ContactForm } from "@/app/(pages)/contactus/ContactForm";
 
-const mockCaptcha = {
+const mockCaptcha = vi.hoisted(() => ({
   enabled: true,
   token: null as string | null,
   status: "ready" as const,
   theme: "light" as const,
   containerRef: () => undefined,
-  reset: jest.fn(),
-};
-jest.mock("@/components/auth/Turnstile", () => ({
-  ...jest.requireActual("@/components/auth/Turnstile"),
+  reset: vi.fn(),
+}));
+vi.mock("@/components/auth/Turnstile", async () => ({
+  ...(await vi.importActual<typeof import("@/components/auth/Turnstile")>(
+    "@/components/auth/Turnstile",
+  )),
   useTurnstile: () => mockCaptcha,
   TurnstileWidget: () => null,
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("category=grievance"),
 }));
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;

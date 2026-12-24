@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * excluding the reported review would unpublish the expert's score.
  */
 
-const mockFindUnique = jest.fn();
-const mockFindMany = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertReview: {

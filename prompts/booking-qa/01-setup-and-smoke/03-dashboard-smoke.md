@@ -22,19 +22,19 @@ Viewport: 1440×900 for the sweep; repeat S-18 at 390×844 (phone). The full fou
 
 Record a route table in the report: route · persona · verdict · findings.
 
-## S-18 — Consultant routes as H1 (main 1:1 host)
+## S-18 — Expert routes as H1 (main 1:1 host)
 
 **Why it matters:** H1 is in nearly every journey; a broken nav here blocks half the suite.
 
 **Steps:** sign in as H1 and smoke, in order:
 
-- `/dashboard/consultant/[H1 cid]/home` (Needs-you, today; F-BUSY should appear on Tue D+1 as an upcoming session)
+- `/dashboard/expert/[H1 cid]/home` (Needs-you, today; F-BUSY should appear on Tue D+1 as an upcoming session)
 - `…/requests` (empty or only fixtures; tabs including Trials)
 - `…/appointments` (F-BUSY listed at Tue D+1 18:00 IST, client B3)
 - `…/appointments/[F-BUSY aid]` (detail: time, client, price, actions; no "Join" before the join window)
 - `…/appointments/[F-BUSY aid]/timings` and `…/[aid]/reschedule` (grid loads; deep checks in 02)
 - `…/availability` (F-AV1 rows)
-- `…/offerings/consultation/new`, `…/offerings/subscription/[S-11 id]/edit`
+- `…/offerings/consultation/new`, `…/offerings/mentorship/[S-11 id]/edit`
 - `…/sell/sessions`, `…/sell/programs`
 - `…/earnings` (F-BUSY earning, held, in ₹)
 - `…/settings`, `…/settings/booking`, `…/settings/account`
@@ -51,13 +51,13 @@ Then repeat home, appointments and requests at 390×844.
 
 **Probe further:** does home's "Needs you" explain why it's empty? Does the appointments list say which zone its times are in? Any nav item that 404s or shows a "coming soon" with no explanation?
 
-## S-19 — Consultant routes as H2, H3, H4 and OX
+## S-19 — Expert routes as H2, H3, H4 and OX
 
 **Why it matters:** group hosts, a New York host, a Kathmandu custom-schedule host and an org-hosted expert each hit different branches.
 
 **Steps:**
 
-1. H2: home, requests, appointments (the two webinars and the class sessions from S-14/S-15), `…/appointments/participants/webinar/[id]`, availability, sell/sessions, sell/programs (draft class shows "Schedule now"), earnings.
+1. H2: home, requests, appointments (the two webinars and the class sessions from S-14/S-15), `…/appointments/participants/webinar/[id]`, availability, sell/sessions, sell/programs (draft class shows "Set times"), earnings.
 2. H3 (America/New_York): home, appointments, availability. Every time on these pages must be New York time.
 3. H4 (Asia/Kathmandu, custom schedule): availability (Custom Schedule active, 6 dates), home, appointments.
 4. OX: home, offerings list, sell/sessions (the S-16 org-hosted plan; any "managed by LearnPro" note), earnings (how org-hosted earnings are labelled).
@@ -69,15 +69,15 @@ Then repeat home, appointments and requests at 390×844.
 
 **Probe further:** does H3's home "today" use New York's today or IST's today near midnight? (Note the clock time you checked.) For H4, are any times shown at :00/:30 local that would be off-grid? That would be a rendering bug.
 
-## S-20 — Consultee routes as B1, B2, B3 and B4
+## S-20 — Learner routes as B1, B2, B3 and B4
 
-**Why it matters:** buyers in four zones; the consultee side has its own lists and payment pages.
+**Why it matters:** buyers in four zones; the learner side has its own lists and payment pages.
 
 **Steps:**
 
-1. B3 (America/Los_Angeles, owns F-BUSY): `/dashboard/consultee/[B3 uid]/home`, `…/appointments`, `…/appointments/[F-BUSY aid]`, `…/appointments/[aid]/reschedule`, `…/payments`, `…/payments/[F-BUSY payment id]`, `…/settings`, `…/messages`, `…/library`, `…/referrals`, `…/support`.
+1. B3 (America/Los_Angeles, owns F-BUSY): `/dashboard/learner/[B3 uid]/home`, `…/appointments`, `…/appointments/[F-BUSY aid]`, `…/appointments/[aid]/reschedule`, `…/payments`, `…/payments/[F-BUSY payment id]`, `…/settings`, `…/messages`, `…/library`, `…/referrals`, `…/support`.
 2. B1 (IST), B2 (Europe/London), B4 (IST): home, appointments, payments. They have no bookings yet.
-3. As B1, open `/explore/experts/[H1 cid]`, `/explore/experts/[H2 cid]`, `/explore/experts/[H3 cid]`, `/explore/experts/[H4 cid]` and one checkout page each for S-08, S-11, S-14a, S-15a (`/checkout/plans/{consultation,subscription,webinar,class}/[planId]`). Don't pay.
+3. As B1, open `/explore/experts/[H1 cid]`, `/explore/experts/[H2 cid]`, `/explore/experts/[H3 cid]`, `/explore/experts/[H4 cid]` and one checkout page each for S-08, S-11, S-14a, S-15a (`/checkout/plans/{consultation,mentorship,webinar,class}/[planId]`). Don't pay.
 
 **Expect:**
 
@@ -91,13 +91,13 @@ Then repeat home, appointments and requests at 390×844.
 
 ## S-21 — Dual role (DR) and org members (B4 learner)
 
-**Why it matters:** DR is a Wipro learner and possibly a consultant; role switching and org tags change which lists show what.
+**Why it matters:** DR is a Wipro learner and possibly an expert; role switching and org tags change which lists show what.
 
 **Steps:**
 
 1. As DR (Australia/Sydney): open `/dashboard`. Record where it lands. If DR has both roles, switch roles with the app's role switcher and open each home.
-2. DR consultee: home, appointments, payments. DR org: `/dashboard/organization/[Wipro]/my-program` (or wherever the learner view lives).
-3. As B4: `/dashboard/organization/[Wipro]/my-program` and the consultee home. Note any "sponsored by Wipro" wording.
+2. DR learner: home, appointments, payments. DR org: `/dashboard/organization/[Wipro]/my-program` (or wherever the learner view lives).
+3. As B4: `/dashboard/organization/[Wipro]/my-program` and the learner home. Note any "sponsored by Wipro" wording.
 
 **Expect:** every page loads; times for DR are Sydney (AEDT in November); no page shows another learner's data.
 
@@ -160,9 +160,9 @@ Then repeat home, appointments and requests at 390×844.
 
 **Steps:**
 
-1. As B1 open `/dashboard/consultant/[H1 cid]/home` and `/dashboard/consultee/[B3 uid]/appointments/[F-BUSY aid]`.
-2. As H2 open `/dashboard/consultant/[H1 cid]/appointments/[F-BUSY aid]`.
-3. Signed out, open `/dashboard/consultee/[B3 uid]/home`.
+1. As B1 open `/dashboard/expert/[H1 cid]/home` and `/dashboard/learner/[B3 uid]/appointments/[F-BUSY aid]`.
+2. As H2 open `/dashboard/expert/[H1 cid]/appointments/[F-BUSY aid]`.
+3. Signed out, open `/dashboard/learner/[B3 uid]/home`.
 
 **Expect:** steps 1–2 redirect to the viewer's own dashboard or show a 404/"not found"; never H1's or B3's data. Step 3 sends you to `/auth/signin` and back after sign-in.
 

@@ -1,14 +1,14 @@
 /** The signed-in buyer's checkout route request for the database tier; imports no route, so a suite passes its handler in. */
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import type { SeededConsultee, SeededHost } from "./harness";
+import type { SeededLearner, SeededHost } from "./harness";
 import { consultationCheckout } from "./harness-host";
 import { sessionUser } from "./harness-session";
 
 /** Signs `buyer` in and returns the route body for a consultation at `startsAt` in the host's published window. */
 export async function signedInConsultationBody(
   host: SeededHost,
-  buyer: SeededConsultee,
+  buyer: SeededLearner,
   planId: string,
   startsAt: Date,
   key: string,

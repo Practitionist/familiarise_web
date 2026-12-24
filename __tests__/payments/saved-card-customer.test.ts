@@ -1,31 +1,41 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // #1771 row 1 — one Customer per buyer, and nothing at all while the flag is off.
+import { beforeEach, expect, it, vi } from "vitest";
 process.env.RAZORPAY_KEY_ID = "rzp_test_key";
 process.env.RAZORPAY_SECRET = "rzp_test_secret";
 
-const rzp = { customersCreate: jest.fn(), ordersCreate: jest.fn() };
-jest.mock("razorpay", () =>
-  jest.fn().mockImplementation(() => ({
-    customers: { create: (...a: unknown[]) => rzp.customersCreate(...a) },
-    orders: { create: (...a: unknown[]) => rzp.ordersCreate(...a) },
-  })),
-);
+const rzp = vi.hoisted(() => ({
+  customersCreate: vi.fn(),
+  ordersCreate: vi.fn(),
+}));
+vi.mock("razorpay", () => ({
+  default: vi.fn().mockImplementation(function () {
+    return {
+      customers: { create: (...a: unknown[]) => rzp.customersCreate(...a) },
+      orders: { create: (...a: unknown[]) => rzp.ordersCreate(...a) },
+    };
+  }),
+}));
 
-const row: { razorpayCustomerId: string | null } = { razorpayCustomerId: null };
-jest.mock("../../lib/prisma", () => ({
+const row: { razorpayCustomerId: string | null } = vi.hoisted(() => ({
+  razorpayCustomerId: null,
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
-      findUnique: jest.fn(async () => ({
-        ...row,
-        name: "Asha Rao",
-        email: "asha@example.com",
-        phone: "+919812345678",
-      })),
-      updateMany: jest.fn(async ({ data }) => {
+      findUnique: vi.fn(async function () {
+        return {
+          ...row,
+          name: "Asha Rao",
+          email: "asha@example.com",
+          phone: "+919812345678",
+        };
+      }),
+      updateMany: vi.fn(async ({ data }) => {
         if (row.razorpayCustomerId) return { count: 0 };
         row.razorpayCustomerId = data.razorpayCustomerId;
         return { count: 1 };
@@ -34,8 +44,8 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const flags = { ENABLE_SAVED_CARDS: true };
-jest.mock("../../lib/feature-flags", () => ({
+const flags = vi.hoisted(() => ({ ENABLE_SAVED_CARDS: true }));
+vi.mock("../../lib/feature-flags", () => ({
   get ENABLE_SAVED_CARDS() {
     return flags.ENABLE_SAVED_CARDS;
   },
@@ -50,12 +60,14 @@ import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
 beforeEach(() => {
   row.razorpayCustomerId = null;
   rzp.customersCreate.mockResolvedValue({ id: "cust_1" });
-  rzp.ordersCreate.mockImplementation(async (body) => ({
-    id: "order_1",
-    amount: body.amount,
-    currency: body.currency,
-    status: "created",
-  }));
+  rzp.ordersCreate.mockImplementation(async function (body) {
+    return {
+      id: "order_1",
+      amount: body.amount,
+      currency: body.currency,
+      status: "created",
+    };
+  });
 });
 
 it("creates the Customer once and reuses the stored id", async () => {
@@ -85,12 +97,12 @@ it("flag off: no Customer and no customer_id on the order", async () => {
 
 it("a Customer timeout degrades to an order without customer_id", async () => {
   flags.ENABLE_SAVED_CARDS = true;
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   rzp.customersCreate.mockReturnValue(new Promise(() => {}));
   const pending = savedCardCustomerId("u1");
-  await jest.advanceTimersByTimeAsync(8_000);
+  await vi.advanceTimersByTimeAsync(8_000);
   const customerId = await pending;
-  jest.useRealTimers();
+  vi.useRealTimers();
 
   await createRazorpayOrder({
     amount: 50000,

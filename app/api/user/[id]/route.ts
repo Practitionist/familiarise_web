@@ -24,6 +24,7 @@ import { requireFreshSession } from "@/lib/auth/step-up";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
@@ -134,7 +135,7 @@ export async function PUT(
     const { session, adminEdit } = auth;
 
     // Never `role` or `email`, whatever the body says. A self-edit that set
-    // role made any consultee an ADMIN, and an email rewrite skips
+    // role made any learner an ADMIN, and an email rewrite skips
     // verification (an account-takeover primitive). Operator roles change on
     // the Team page; onboarding sets the role in its completion transaction.
     const read = await readJsonBody(req);
@@ -191,12 +192,29 @@ export async function PUT(
       );
     }
 
+    // The form sends "" while no zone is chosen: the stored one stays.
+    const parsedTimezone = currentTimezone
+      ? timeZoneSchema.safeParse(currentTimezone)
+      : null;
+    if (parsedTimezone && !parsedTimezone.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsedTimezone.error.issues[0]?.message ??
+            "Choose a valid time zone",
+          code: "VALIDATION",
+          field: "currentTimezone",
+        },
+        { status: 400 },
+      );
+    }
+
     const data = {
       name: emptyToUndefined(name),
       image: emptyToUndefined(image),
       phone: parsedPhone.data,
       address: emptyToUndefined(address),
-      timezone: emptyToUndefined(currentTimezone),
+      timezone: parsedTimezone?.data,
       dateOfBirth: parsedDateOfBirth?.data,
       gender: parseEnumOrUndefined(gender, Gender),
       city: emptyToUndefined(city),
@@ -318,7 +336,7 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
       : "";
   return NextResponse.json(
     {
-      error: `Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
+      error: `Cannot delete account while you have active or upcoming consultations, mentorships, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
       counts: block.held,
     },

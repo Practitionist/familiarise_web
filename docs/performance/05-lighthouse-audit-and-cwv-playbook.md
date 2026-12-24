@@ -101,7 +101,7 @@ Lighthouse flags **Reduce JavaScript execution time** (`2.6 s` on `/`, `3.3 s` o
 Lighthouse's `image-delivery-insight` flags **1,319 KiB** of avoidable image downloads on `/` and **1,620 KiB** on `/explore/experts`:
 
 - **Why `<AvatarImage>` Bypasses Next.js Image Optimization**: [`components/ui/avatar.tsx`](../../components/ui/avatar.tsx) wraps `@radix-ui/react-avatar`'s `<AvatarPrimitive.Image>`, which renders a raw HTML `<img>` element rather than `next/image`, with no `loading="lazy"` or `decoding="async"`.
-  - Consultant and testimonial avatars stored on `cdn.jsdelivr.net/gh/faker-js/assets-person-portrait/*/512/*.jpg` (`1024×1024`, **208–309 KB each**) and `avatars.githubusercontent.com` (**56 KB**) are fetched at full unoptimized resolution for `24×24px` to `80×80px` avatars.
+  - Expert and testimonial avatars stored on `cdn.jsdelivr.net/gh/faker-js/assets-person-portrait/*/512/*.jpg` (`1024×1024`, **208–309 KB each**) and `avatars.githubusercontent.com` (**56 KB**) are fetched at full unoptimized resolution for `24×24px` to `80×80px` avatars.
   - Because `<img>` defaults to `loading="eager"`, the browser downloads all avatar images across below-the-fold sections during initial page load.
 - **Marquee DOM Multiplication (`2,214` Total Elements)**:
   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (lines 69–73, 118, 143) triples `reviews` when `reviews.length < 3`, and then spreads `[...displayReviews, ...displayReviews, ...displayReviews]` in **two** marquee rows (`6×` to `18×` copies of every review card).
@@ -119,7 +119,7 @@ Lighthouse identified four deterministic Accessibility and SEO audit failures in
 
 1. **Missing `alt` Attributes on `<AvatarImage>` (`image-alt`, failing in both Accessibility [weight 10] and SEO [weight 1] on `/`)**:
    - [`components/home/SuccessStoriesSection.tsx`](../../components/home/SuccessStoriesSection.tsx) (line 29): `<AvatarImage src={story.image} />` — missing `alt={story.name}`.
-   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (line 32): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Consultee"}`.
+   - [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) (line 32): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Learner"}`.
    - [`components/home/UpcomingEventsSection.tsx`](../../components/home/UpcomingEventsSection.tsx) (line 123): `<AvatarImage src={review.learnerProfile?.user?.image ?? ""} />` — missing `alt={review.learnerProfile?.user?.name || "Reviewer"}`.
 2. **Non-Sequential Heading Hierarchy (`heading-order`, failing in Accessibility [weight 3] on `/`)**:
    - Seven home-page sections jump directly from section `<h2>` to card `<h4>` (skipping `<h3>`):
@@ -176,7 +176,7 @@ Lighthouse identified four deterministic Accessibility and SEO audit failures in
    - Added `cdn.jsdelivr.net`, `picsum.photos`, `fastly.picsum.photos`, `images.unsplash.com`, and `plus.unsplash.com` to `images.remotePatterns` in [`next.config.mjs`](../../next.config.mjs) (resolving the `/_next/image` `400 Bad Request` regression on `/explore/programs` where [`lib/explore/programs.ts`](../../lib/explore/programs.ts) uses `https://picsum.photos/seed/...`).
 3. **Below-the-Fold CSS `content-visibility: auto` Containment (`app/globals.css`, `app/page.tsx`) & Marquee Capping (`TestimonialsSection.tsx`)**:
    - Added `.cv-auto { content-visibility: auto; contain-intrinsic-size: auto 600px; }` in [`app/globals.css`](../../app/globals.css) and wrapped all 12 below-the-fold sections in [`app/page.tsx`](../../app/page.tsx) so Chromium skips initial Style, Layout (`3,851 ms`), and Paint (`2,259 ms`) work for off-screen sections (`y = 1,000px..17,000px`).
-   - Capped `TestimonialsSection` marquee card duplication in [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) from `9×` (`3× × 3×`) to `2×` per row (`[...reviews, ...reviews]`).
+   - Capped `TestimonialsSection` marquee card duplication in [`components/home/TestimonialsSection.tsx`](../../components/home/TestimonialsSection.tsx) from `9×` (`3× × 3×`) to `2×` per row. Both homepage marquees draw their two copies in [`components/home/Marquee.tsx`](../../components/home/Marquee.tsx); the second copy is hidden from assistive technology and the tab order, and one button pauses the motion.
 
 ---
 

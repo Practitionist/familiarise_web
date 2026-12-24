@@ -1,9 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * An image commit checks a private claim copy of the staged object and
  * publishes from that claim, so the public object holds the bytes that were
  * checked even when the staged key is deleted and uploaded again meanwhile.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   EXE_BYTES,
   PNG_BYTES,
@@ -15,26 +16,33 @@ import {
 const SUPABASE = "https://proj.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE;
 
-const column: { image: string | null } = { image: null };
-jest.mock(
+const column: { image: string | null } = vi.hoisted(() => ({ image: null }));
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("@/lib/data/public-cache", () => ({
-  purgeDigitalProductSurfaces: jest.fn(),
+vi.mock("@/lib/data/public-cache", () => ({
+  purgeDigitalProductSurfaces: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const db: Record<string, unknown> = {
     user: {
-      findUnique: jest.fn(async () => ({
-        image: column.image,
-        profileDisplayImage: null,
-      })),
-      updateMany: jest.fn(
+      findUnique: vi.fn(async function () {
+        return {
+          image: column.image,
+          profileDisplayImage: null,
+        };
+      }),
+      updateMany: vi.fn(
         async (args: {
           where: { image: string | null };
           data: { image: string | null };
@@ -46,8 +54,8 @@ jest.mock("@/lib/prisma", () => {
       ),
     },
     // The owner is not erased: the share lock finds the user's row.
-    $queryRaw: jest.fn(async () => [{ id: "u1" }]),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
+    $queryRaw: vi.fn(async () => [{ id: "u1" }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
 });
@@ -77,9 +85,9 @@ async function upload(bytes: Uint8Array = PNG_BYTES): Promise<string> {
 beforeEach(() => {
   fakeStorage.reset();
   column.image = null;
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("publishes the checked bytes when the staged object is replaced between the check and the publish", async () => {
   const grant = await upload();

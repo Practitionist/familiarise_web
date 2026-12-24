@@ -12,6 +12,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { nextSessionAhead } from "@/lib/appointments/calendar-links";
 import { goHref } from "@/lib/dashboard/go";
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import {
   prepareAppointmentBookedEmail,
   renderPaymentFailedEmail,
@@ -161,7 +162,7 @@ export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
 } satisfies Prisma.AppointmentInclude;
 
 /**
- * Loads the appointment with plan, consultant user, organization name, and
+ * Loads the appointment with plan, expert user, organization name, and
  * live occurrences (earliest first) inside Phase 1 so both staged emails and
  * Phase 2 Novu notifications share a single query.
  */
@@ -193,7 +194,14 @@ export type AppointmentForEmails = NonNullable<
   Awaited<ReturnType<typeof loadAppointmentForEmails>>
 >;
 
-export function planForEmails(appointment: AppointmentForEmails) {
+/** The booking's plan, whichever kind it is, from any read that selected the five relations. */
+export function planForEmails<C, M, W, K, T>(appointment: {
+  consultation?: { consultationPlan: C } | null;
+  mentorship?: { mentorshipPlan: M } | null;
+  webinar?: { webinarPlan: W } | null;
+  class?: { classPlan: K } | null;
+  trial?: { mentorshipPlan: T } | null;
+}) {
   return (
     appointment.consultation?.consultationPlan ??
     appointment.mentorship?.mentorshipPlan ??
@@ -241,7 +249,7 @@ export async function resolveAppointmentNotificationContext(
 }
 
 const emailAppointmentTypeSchema = z
-  .enum(["consultation", "subscription", "webinar", "class"])
+  .enum(["consultation", "mentorship", "webinar", "class", "trial"])
   .catch("consultation");
 
 export async function preparePaymentSuccessEmail(
@@ -249,18 +257,16 @@ export async function preparePaymentSuccessEmail(
   appointment: AppointmentForEmails,
   appointmentType: string,
 ): Promise<RenderedEmail | null> {
-  const consultantName =
-    planForEmails(appointment)?.expertProfile?.user?.name || "Consultant";
+  const expertName =
+    planForEmails(appointment)?.expertProfile?.user?.name || "Expert";
 
   try {
     return await renderPaymentSuccessEmail({
       email: payment.user.email || "",
       name: payment.user.name || "User",
-      consultantName,
+      expertName,
       appointmentType: emailAppointmentTypeSchema.parse(
-        appointmentType === "MENTORSHIP"
-          ? "subscription"
-          : appointmentType.toLowerCase(),
+        planTypeWord(appointmentType),
       ),
       amount: payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
@@ -312,7 +318,7 @@ export type Booker = Pick<PaymentWithUser, "userId"> & {
   paidBy?: string | null;
 };
 
-/** A subscription bought before any session exists: only its expert hears of it, to schedule them. */
+/** A mentorship bought before any session exists: only its expert hears of it, to schedule them. */
 function isPlanPurchase(
   appointment: AppointmentForEmails,
   appointmentType: string,
@@ -324,8 +330,8 @@ function isPlanPurchase(
 }
 
 /** One purchase, one expert notice, whichever rail confirms the payment. */
-export const subscriptionBoughtKey = (paymentId: string) =>
-  `subscription-bought:${paymentId}`;
+export const mentorshipBoughtKey = (paymentId: string) =>
+  `mentorship-bought:${paymentId}`;
 
 function bookedEmailArgs(
   payment: Booker,
@@ -336,10 +342,10 @@ function bookedEmailArgs(
   const startsAt = appointment.occurrences?.[0]?.startsAt ?? null;
   if (!startsAt && !subscribed) return null;
   const plan = planForEmails(appointment);
-  const planTitle =
-    appointmentType === AppointmentsType.TRIAL
-      ? "Trial session"
-      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const planTitle = planTitleOrSessionLabel(
+    plan?.title ?? null,
+    appointmentType,
+  );
   const collaborators =
     appointment.webinar?.webinarPlan?.collaborators ??
     appointment.class?.classPlan?.collaborators ??
@@ -349,11 +355,11 @@ function bookedEmailArgs(
     .filter((id): id is string => Boolean(id));
   return {
     appointmentId: appointment.id,
-    consulteeUserId: payment.userId,
-    consultantUserId: plan?.expertProfile?.user?.id ?? null,
+    learnerUserId: payment.userId,
+    expertUserId: plan?.expertProfile?.user?.id ?? null,
     collaboratorUserIds,
-    consulteeName: payment.user.name || "User",
-    consultantName: plan?.expertProfile?.user?.name || "Consultant",
+    learnerName: payment.user.name || "User",
+    expertName: plan?.expertProfile?.user?.name || "Expert",
     planTitle,
     appointmentType,
     startsAt,
@@ -400,7 +406,7 @@ export async function preparePaymentFailedEmail(
   payment: PaymentFailedInput,
   db: Pick<Tx, "appointment"> = prisma,
 ): Promise<RenderedEmail | null> {
-  const consultantUserSelect = {
+  const expertUserSelect = {
     select: {
       expertProfile: {
         select: { user: { select: { name: true } } },
@@ -412,12 +418,12 @@ export async function preparePaymentFailedEmail(
     ? await db.appointment.findUnique({
         where: { id: payment.appointmentId },
         select: {
-          consultation: {
-            select: { id: true, consultationPlan: consultantUserSelect },
-          },
-          mentorship: {
-            select: { id: true, mentorshipPlan: consultantUserSelect },
-          },
+          appointmentType: true,
+          consultation: { select: { consultationPlan: expertUserSelect } },
+          mentorship: { select: { mentorshipPlan: expertUserSelect } },
+          webinar: { select: { webinarPlan: expertUserSelect } },
+          class: { select: { classPlan: expertUserSelect } },
+          trial: { select: { mentorshipPlan: expertUserSelect } },
         },
       })
     : null;
@@ -435,30 +441,22 @@ export async function preparePaymentFailedEmail(
     return null;
   }
 
-  let consultantName = "Consultant";
-  let appointmentType: "consultation" | "subscription" = "consultation";
-  let retryUrl = `${getAppUrl()}${goHref("client", "payments")}`;
-
-  if (appointment.consultation?.consultationPlan?.expertProfile?.user) {
-    consultantName =
-      appointment.consultation.consultationPlan.expertProfile.user.name ||
-      "Consultant";
-    appointmentType = "consultation";
-    retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  } else if (appointment.mentorship?.mentorshipPlan?.expertProfile?.user) {
-    consultantName =
-      appointment.mentorship.mentorshipPlan.expertProfile.user.name ||
-      "Consultant";
-    appointmentType = "subscription";
-    retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  }
+  const expertName =
+    planForEmails(appointment)?.expertProfile?.user?.name || "Expert";
+  // Only a 1:1 booking has a pay page to retry on; the rest open the payments list.
+  const retryUrl =
+    appointment.consultation || appointment.mentorship
+      ? `${getAppUrl()}/checkout/pay/${payment.id}`
+      : `${getAppUrl()}${goHref("client", "payments")}`;
 
   try {
     return await renderPaymentFailedEmail({
       email: payment.user.email || "",
       name: payment.user.name || "User",
-      consultantName,
-      appointmentType,
+      expertName,
+      appointmentType: emailAppointmentTypeSchema.parse(
+        planTypeWord(appointment.appointmentType),
+      ),
       amount: payment.amountPaise,
       currency: payment.currency,
       retryUrl,
@@ -501,11 +499,11 @@ export async function stagePaymentSuccessBells(
   appointmentType: string,
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
-  const consultantName = plan?.expertProfile?.user?.name || "Consultant";
-  const resolvedPlanTitle =
-    appointmentType === AppointmentsType.TRIAL
-      ? "Trial session"
-      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const expertName = plan?.expertProfile?.user?.name || "Expert";
+  const resolvedPlanTitle = planTitleOrSessionLabel(
+    plan?.title ?? null,
+    appointmentType,
+  );
 
   const orgId = appointment.organizationId ?? null;
   const scope = notificationScope(orgId, appointment.organization?.name);
@@ -519,7 +517,7 @@ export async function stagePaymentSuccessBells(
       ...scope,
       amount: payment.amountPaise,
       currency: SETTLEMENT_CURRENCY,
-      consultantName,
+      expertName,
       appointmentType,
       planTitle: resolvedPlanTitle,
       dashboardUrl,
@@ -534,7 +532,7 @@ export async function stagePaymentSuccessBells(
       appointment,
       appointmentType,
       isPlanPurchase(appointment, appointmentType)
-        ? subscriptionBoughtKey(payment.id)
+        ? mentorshipBoughtKey(payment.id)
         : undefined,
     )),
   );
@@ -553,20 +551,20 @@ export async function stageBookedBells(
   dedupeKey?: string,
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
-  const consultantName = plan?.expertProfile?.user?.name || "Consultant";
-  const consultantUserId = plan?.expertProfile?.user?.id;
-  const resolvedPlanTitle =
-    appointmentType === AppointmentsType.TRIAL
-      ? "Trial session"
-      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const expertName = plan?.expertProfile?.user?.name || "Expert";
+  const expertUserId = plan?.expertProfile?.user?.id;
+  const resolvedPlanTitle = planTitleOrSessionLabel(
+    plan?.title ?? null,
+    appointmentType,
+  );
   const orgId = appointment.organizationId ?? null;
   const scope = notificationScope(orgId, appointment.organization?.name);
   const dashboardUrl = notificationHref(orgId, "appointments");
   const staged: StagedTrigger[] = [];
 
   const notifUserIds = [payment.userId];
-  if (consultantUserId && consultantUserId !== payment.userId) {
-    notifUserIds.push(consultantUserId);
+  if (expertUserId && expertUserId !== payment.userId) {
+    notifUserIds.push(expertUserId);
   }
   const collaborators =
     appointment.webinar?.webinarPlan?.collaborators ??
@@ -583,8 +581,8 @@ export async function stageBookedBells(
     ...scope,
     appointmentId: appointment.id,
     appointmentType,
-    consultantName,
-    consulteeName: payment.user.name || "User",
+    expertName,
+    learnerName: payment.user.name || "User",
     planTitle: resolvedPlanTitle,
     dashboardUrl,
   };

@@ -3,16 +3,17 @@
  * email is service mail, and the host's and a co-host's copies follow their
  * own switches. The bell override for the host side is unchanged.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 // The database tier cannot render React email; a stub body lets a switchable copy stage a row.
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p>notice</p>", text: "notice" }),
 }));
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -52,7 +53,7 @@ async function mutedCoInstructor(classId: string) {
 
 it("emails the seat holder always, and the host and a co-host only as their switches allow", async () => {
   const host = await seedHost();
-  const staff = await seedConsultee();
+  const staff = await seedLearner();
   const cls = await seedClassUnderWay(host, CLASS_UNDER_WAY);
   const seat = await seatClassBuyer(cls, CLASS_UNDER_WAY);
   const cohost = await mutedCoInstructor(cls.classId);
@@ -85,7 +86,7 @@ describe("a moderation cancel follows the same email rule", () => {
 
   it("a banned learner's consultation: the host who switched email off gets no email", async () => {
     const host = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     await prisma.notificationPreference.create({
       data: { userId: host.userId, appointmentReminders: false },
     });

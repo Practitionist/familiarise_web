@@ -5,10 +5,12 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, reauthLimiter } from "@/lib/rate-limit";
 import { AUTH_ERROR_COPY } from "@/lib/labels/auth-errors";
-import { sendSecurityEventEmail } from "@/lib/auth/security-email";
+import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
   isTwoFactorLocked,
   recordTwoFactorFailure,
@@ -27,6 +29,32 @@ const bodySchema = z.object({
 
 function refuse(status: number, code: string, error: string) {
   return NextResponse.json({ error, code }, { status });
+}
+
+/**
+ * Counts a wrong step-up code. The one that locks the account stages its notice with the lock;
+ * an outbox fault never costs the count, which is then written alone.
+ */
+async function countWrongCode(userId: string): Promise<void> {
+  try {
+    const notice = await prisma.$transaction(async (tx) => {
+      const lockedUntil = await recordTwoFactorFailure(tx, userId);
+      return lockedUntil
+        ? stageSecurityEvent(tx, userId, {
+            kind: "two-factor-locked",
+            lockedUntil,
+          })
+        : null;
+    });
+    if (notice) await flushNotificationsAfter(notice, "two-factor-locked");
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "auth",
+      op: "step-up-lockout-notice",
+      level: "warning",
+    });
+    await recordTwoFactorFailure(prisma, userId);
+  }
 }
 
 /**
@@ -105,19 +133,7 @@ export async function POST(req: NextRequest) {
             `${title}. ${description}`,
           );
         }
-        await recordTwoFactorFailure(prisma, user.id);
-        if (await isTwoFactorLocked(prisma, user.id)) {
-          const lock = await prisma.twoFactor.findUnique({
-            where: { userId: user.id },
-            select: { lockedUntil: true },
-          });
-          if (lock?.lockedUntil) {
-            await sendSecurityEventEmail(user, {
-              kind: "two-factor-locked",
-              lockedUntil: lock.lockedUntil,
-            });
-          }
-        }
+        await countWrongCode(user.id);
         return refuse(400, "INVALID_CODE", "That code is not correct.");
       }
       throw err;

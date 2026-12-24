@@ -12,7 +12,7 @@ last-reviewed: 2026-06-05
 
 The payout pipeline is long: earnings accrue from bookings, the batch job
 claims `READY` earnings into an `OrganizationPayout` (or
-`ConsultantPayout`), TDS and MSME deadlines are computed, the row advances
+`ExpertPayout`), TDS and MSME deadlines are computed, the row advances
 through a state machine, and finally a transfer is submitted to RazorpayX
 and confirmed by a webhook. Of all those steps, exactly one is
 irreversible: the gateway submission. Once `payouts.create` fires, real
@@ -56,11 +56,11 @@ go-live runbook](../50-operations/05-live-payout-go-live-runbook.md).
 
 A precise note on the frozen state, because the code and the runbook
 describe it slightly differently. The runbook says a gated payout "freezes
-at `PROCESSING`." That is the design intent and the consultant-side shape,
+at `PROCESSING`." That is the design intent and the expert-side shape,
 but the **org-payout** path was changed by #785 to leave the row at
 `PENDING` while the flag is off: with no gateway submission there is no
 webhook to advance or roll back the row, and `handle-stuck-payouts` only
-queries `ConsultantPayout`, so claiming `PENDING → PROCESSING` would
+queries `ExpertPayout`, so claiming `PENDING → PROCESSING` would
 zombie the org payout in `PROCESSING` forever. So `processOrgPayout`
 returns early without claiming when the flag is off, and the row waits in
 `PENDING` for the flag to flip. Readers reconciling the runbook against
@@ -80,7 +80,7 @@ lets every other step earn confidence before any money moves.
 We considered guarding the submission with a per-payout manual approval
 instead of a global flag — require a human to approve each transfer. It
 lost as the wrong granularity for a go-live gate: it conflates the
-steady-state approval workflow (which the consultant path already has via
+steady-state approval workflow (which the expert path already has via
 auto-approve thresholds) with the one-time "is the live path proven yet?"
 question. A single global flag answers the latter cleanly and is trivially
 auditable (it is an env var that needs a redeploy to change, intentionally
@@ -91,7 +91,7 @@ out once the path is trusted.
 
 The real cost is reconciliation noise from parked rows. While the flag is
 off, batches accumulate in a non-terminal state — `PENDING` for org
-payouts (per #785), the intended `PROCESSING` for the consultant path —
+payouts (per #785), the intended `PROCESSING` for the expert path —
 and the reconciler and any "stuck payout" tooling have to treat that
 population as expected rather than as an incident. Earnings sit `PAID`
 against payouts that have not actually paid, which is correct under the
@@ -118,4 +118,4 @@ and is later clawed back by the beneficiary bank.
 
 ## Amendment (2026-09-28): where parked payouts wait
 
-The parked states described above have drifted from the code, and this amendment records where a payout actually waits while the flag is off. On the consultant rail, `processApprovedPayouts` returns before it claims anything, so an approved payout stays APPROVED rather than PROCESSING. On the org rail, #1860 made approval a precondition of payment, so `processOrgPayout` leaves an approved batch at APPROVED, and a batch that nobody has approved stays PENDING whatever the flag says. Flipping the flag therefore makes the next `process-payouts` run submit every APPROVED payout on both rails, which is why the go-live runbook's canary step keeps only one small approved payout eligible for the first run.
+The parked states described above have drifted from the code, and this amendment records where a payout actually waits while the flag is off. On the expert rail, `processApprovedPayouts` returns before it claims anything, so an approved payout stays APPROVED rather than PROCESSING. On the org rail, #1860 made approval a precondition of payment, so `processOrgPayout` leaves an approved batch at APPROVED, and a batch that nobody has approved stays PENDING whatever the flag says. Flipping the flag therefore makes the next `process-payouts` run submit every APPROVED payout on both rails, which is why the go-live runbook's canary step keeps only one small approved payout eligible for the first run.

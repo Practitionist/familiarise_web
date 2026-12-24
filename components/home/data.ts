@@ -43,7 +43,7 @@ export const FEATURES = [
   },
   {
     icon: Calendar,
-    title: "Subscriptions",
+    title: "Mentorships",
     description:
       "Ongoing programs with regular live sessions over a set period.",
     gradient: "from-gray-600 to-gray-800",
@@ -169,7 +169,7 @@ export const PLATFORM_FEATURES = [
     icon: BookOpen,
     title: "Learning Materials",
     description:
-      "Consultants upload resources, guides, and materials for each plan you purchase.",
+      "Experts upload resources, guides, and materials for each plan you purchase.",
   },
   {
     icon: ListChecks,
@@ -213,7 +213,7 @@ export const FAQ_ITEMS = [
   {
     question: "What types of sessions are available?",
     answer:
-      "We offer four main formats: live classes for structured, deep learning, live webinars for group learning, tutoring and private video sessions for personalized guidance, and subscription plans for ongoing sessions with the same expert.",
+      "We offer four main formats: live classes for structured, deep learning, live webinars for group learning, tutoring and private video sessions for personalized guidance, and mentorship plans for ongoing sessions with the same expert.",
   },
   {
     question: "How does the payment and refund process work?",

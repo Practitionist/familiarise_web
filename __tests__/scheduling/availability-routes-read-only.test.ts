@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * An expert's hours are written by the Availability page's whole-schedule save,
  * by onboarding and by the zone conversion. Every other route under
  * app/api/scheduling/availability only reads, so a row-by-row write cannot return.
  */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";

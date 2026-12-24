@@ -1,9 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * #1067 — a consultant testing the preview deploy was shown, verbatim:
+ * an expert testing the preview deploy was shown, verbatim:
  * "Loading chunk 99515 failed." That is a stale-deploy artefact: we shipped,
  * Netlify swapped the bundle, and their open tab's next `import()` asked for a
  * hash that no longer exists. A refresh fixes it outright, but every join
@@ -16,6 +16,7 @@
  * page anyone.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import {
   describeClientFailure,
   isChunkLoadError,
@@ -23,16 +24,16 @@ import {
   reportClientFailure,
   userFacingError,
 } from "@/lib/errors/classification/client-failure";
-// Same specifier as the jest.mock below, so the two cannot drift apart.
+// Same specifier as the vi.mock below, so the two cannot drift apart.
 import { reportSentryError } from "../../lib/observability/report";
 
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
-const mockedReport = reportSentryError as jest.Mock;
+const mockedReport = reportSentryError as Mock;
 
 /** The webpack error, reproduced by name rather than by message. */
 function chunkLoadError(): Error {

@@ -4,7 +4,6 @@ import tseslint from "typescript-eslint";
 import pluginReact from "eslint-plugin-react";
 import pluginReactHooks from "eslint-plugin-react-hooks";
 import pluginNext from "@next/eslint-plugin-next";
-import pluginJest from "eslint-plugin-jest";
 import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 /** @type {import('eslint').Linter.Config[]} */
@@ -44,22 +43,6 @@ export default [
           "ts-check": false,
         },
       ],
-    },
-  },
-
-  // Jest test files configuration
-  {
-    files: ["**/*.{test,spec}.{js,ts,jsx,tsx}", "jest.setup.ts"],
-    languageOptions: {
-      globals: {
-        ...globals.jest,
-      },
-    },
-    plugins: {
-      jest: pluginJest,
-    },
-    rules: {
-      ...pluginJest.configs.recommended.rules,
     },
   },
 
@@ -197,7 +180,7 @@ export default [
   //
   // This regressed silently more than once before it was enforced. A shared
   // component ended up importing a calendar and a slot-allocation hook from
-  // `app/dashboard/consultant/[consultantId]/(features)/shared/`, through a
+  // `app/dashboard/expert/[expertId]/(features)/shared/`, through a
   // dynamic route segment; `lib/dashboard-queries.ts` pulled types out of two
   // route folders; and `lib/data/explore-programs.ts` imported live functions
   // from `app/explore`. Each was reasonable in isolation and each made the

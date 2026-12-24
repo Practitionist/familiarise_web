@@ -5,16 +5,18 @@
  * consultation not yet held still refunds in full; and a banned learner's
  * class or webinar seat is refunded for what it was not delivered.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
+import { seedCase } from "../seed";
 import { seedCardPayment } from "./harness-plans";
 import { banLearner } from "./harness-ban";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
@@ -29,7 +31,7 @@ const SESSIONS = 24;
 const UNIT = PRICE / SESSIONS;
 
 refundOnRowsEachTest();
-const refundDoor = refundBookingPayment as jest.Mock;
+const refundDoor = refundBookingPayment as Mock;
 
 /** A live plan with `delivered` sessions held on separate past days and `placedAhead` on separate future days. */
 async function seedPlan(shape: {
@@ -38,7 +40,7 @@ async function seedPlan(shape: {
   sessionsRefunded?: number;
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const now = Date.now();
   const plan = await prisma.mentorshipPlan.create({
     data: {
@@ -50,7 +52,7 @@ async function seedPlan(shape: {
       expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -67,7 +69,7 @@ async function seedPlan(shape: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
   });
   for (let i = 0; i < shape.delivered + shape.placedAhead; i += 1) {
     const held = i < shape.delivered;
@@ -123,21 +125,38 @@ async function seedPlan(shape: {
   }
   if (shape.sessionsRefunded) {
     // The support refund that took those sessions off the plan, already cascaded.
-    await prisma.refund.create({
+    const amountPaise = BigInt(shape.sessionsRefunded * UNIT);
+    const supportCase = await seedCase(buyer.userId);
+    const refund = await prisma.refund.create({
       data: {
         paymentId: payment.id,
-        amountPaise: BigInt(shape.sessionsRefunded * UNIT),
+        amountPaise,
         status: "SUCCEEDED",
         refundId: `rfnd_dbtier_${randomUUID()}`,
         paymentGateway: "RAZORPAY",
         cascadedAt: new Date(),
       },
     });
+    await prisma.supportFinancialRecommendation.create({
+      data: {
+        caseId: supportCase.id,
+        paymentId: payment.id,
+        proposedById: host.userId,
+        clientActionId: randomUUID(),
+        amountPaise,
+        reason: "two sessions the expert missed",
+        sessionsRemoved: shape.sessionsRefunded,
+        isApproved: true,
+        decidedAt: new Date(),
+        decidedById: host.userId,
+        refundId: refund.id,
+      },
+    });
   }
   return {
     host,
     buyer,
-    mentorshipId: subscription.id,
+    mentorshipId: mentorship.id,
     appointmentId: appointment.id,
     paymentId: payment.id,
   };
@@ -262,7 +281,7 @@ describe("a ban refunds a plan for what was not delivered", () => {
 describe("a ban on a single-session consultation", () => {
   it("not yet held: refunds in full", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(3, 9);
     const booking = await seedOneToOne(
       "consultation",
@@ -399,12 +418,14 @@ describe("a ban on a learner who holds a class or webinar seat", () => {
         paymentId: payment.id,
       },
     });
-    refundDoor.mockImplementation(async () => ({
-      refundId: `rf_${randomUUID()}`,
-      amountRefundedPaise: 0,
-      rail: "CREDITS",
-      status: "SUCCEEDED",
-    }));
+    refundDoor.mockImplementation(async function () {
+      return {
+        refundId: `rf_${randomUUID()}`,
+        amountRefundedPaise: 0,
+        rail: "CREDITS",
+        status: "SUCCEEDED",
+      };
+    });
 
     const summary = await ban(buyer.userId);
 

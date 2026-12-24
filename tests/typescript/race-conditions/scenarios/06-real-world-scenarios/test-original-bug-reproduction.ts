@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateOriginalBugSlot,
-  generateConsultantId,
+  generateExpertId,
 } from "../../utilities/fixtures.js";
 import type { TestConfig, SummaryReport } from "../../utilities/types.js";
 
@@ -33,24 +33,24 @@ async function runTest() {
     category: "06-real-world-scenarios",
     concurrentUsers: 2,
     slotTime: "",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 1,
     expectedConflicts: 1,
     expectedErrors: 0,
   };
 
   const slot = generateOriginalBugSlot(); // Oct 28, 10:30 PM
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
 
   config.slotTime = slot.start;
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     Scenario: "🐛 ORIGINAL BUG REPRODUCTION",
     Users: "Shubham Kumar and test_user (simulated)",
     "Slot Time": new Date(slot.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Bug Description": "Both users got the same slot before the fix",
     "Expected with Fix": `${config.expectedSuccesses} success, ${config.expectedConflicts} conflicts`,
   });
@@ -62,7 +62,7 @@ async function runTest() {
   const startTime = Date.now();
   const results = await executeConcurrentBookings(
     slot.start,
-    consultantId,
+    expertId,
     config.concurrentUsers,
   );
   const duration = Date.now() - startTime;

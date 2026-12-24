@@ -12,10 +12,10 @@
 //        middle two are read off Supabase and Upstash while the run is live.
 //
 //   14c  Enterprise allocation races: N org admins auto-allocating against the
-//        same consultant pool at once. The CAS guards shipped with #825/#826
+//        same expert pool at once. The CAS guards shipped with #825/#826
 //        and are exercised at the service level, but never at the API level.
 //
-//   17   Flash-sale storm: M buyers on ONE consultant-minute, and M buyers on a
+//   17   Flash-sale storm: M buyers on ONE expert-minute, and M buyers on a
 //        nearly-full event. The invariants are exactly one confirmed
 //        consultation slot, never more confirmations than the event has seats,
 //        zero raw 502/504, and every non-winner receiving an honest 4xx.
@@ -31,7 +31,7 @@ import {
   ALLOCATE_EVENT_IDS,
   BROWSE_RPM,
   CANCEL_APPOINTMENT_IDS,
-  CONSULTANT_IDS,
+  EXPERT_IDS,
   DURATION,
   EVENT_CAPACITY,
   EVENT_ID,
@@ -97,7 +97,7 @@ const HAS_ORG_ADMINS =
 const REQUIRED_FIXTURES = {
   6: [
     ["PLAN_IDS", PLAN_IDS.length > 0],
-    ["CONSULTANT_IDS", CONSULTANT_IDS.length > 0],
+    ["EXPERT_IDS", EXPERT_IDS.length > 0],
     ["CANCEL_APPOINTMENT_IDS", CANCEL_APPOINTMENT_IDS.length > 0],
     ["RESCHEDULE_APPOINTMENT_IDS", RESCHEDULE_APPOINTMENT_IDS.length > 0],
   ],
@@ -202,7 +202,7 @@ function scenarioSet() {
 
   if (wants("14c") && ALLOCATE_EVENT_IDS.length > 0 && HAS_ORG_ADMINS) {
     // Every racer targets ALLOCATE_EVENT_IDS[0]: N admins auto-allocating
-    // against ONE consultant pool is the race. Spreading them across events
+    // against ONE expert pool is the race. Spreading them across events
     // would measure throughput instead.
     set.allocation_race = {
       executor: "per-vu-iterations",
@@ -278,9 +278,9 @@ export function setup() {
       "scenario 14c was scheduled but no org-admin session was obtained — check ORG_ADMIN_COOKIES / ORG_ADMIN_EMAILS. A buyer cannot stand in for an org admin.",
     );
   }
-  if (SCENARIOS.ramp_mutations && sessions.consultants.length === 0) {
+  if (SCENARIOS.ramp_mutations && sessions.experts.length === 0) {
     console.warn(
-      "no CONSULTANT_COOKIES — the reschedule respond leg is skipped and path_respond_duration will be empty",
+      "no EXPERT_COOKIES — the reschedule respond leg is skipped and path_respond_duration will be empty",
     );
   }
   return sessions;
@@ -289,12 +289,12 @@ export function setup() {
 // ---------------------------------------------------------------- scenario 6
 
 export function browse() {
-  const consultantId = rotate(CONSULTANT_IDS, __VU * 7 + __ITER);
-  if (!consultantId) return;
+  const expertId = rotate(EXPERT_IDS, __VU * 7 + __ITER);
+  if (!expertId) return;
   const start = new Date(atomAt(0).startsAt);
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
   const res = get(
-    `/api/scheduling/availability-with-allocation/${consultantId}` +
+    `/api/scheduling/availability-with-allocation/${expertId}` +
       `?startDateInUtc=${start.toISOString()}&endDateInUtc=${end.toISOString()}&timezone=UTC`,
     { tag: "read_availability" },
   );
@@ -307,14 +307,14 @@ export function browse() {
 }
 
 export function search(data) {
-  const res = get("/api/user/consultants?limit=20&page=1", {
+  const res = get("/api/user/experts?limit=20&page=1", {
     cookie: pick(data.buyers, __VU),
     tag: "read_search",
   });
   readDuration.add(res.timings.duration, { path: "read_search" });
   const verdict = record(res, { path_group: "search" });
   check(res, {
-    "consultant search answered": () =>
+    "expert search answered": () =>
       verdict === "win" || verdict === "rate_limited",
   });
 }
@@ -346,7 +346,7 @@ export function mutationMix(data) {
       path_group: "mutations",
     });
     sleep(1);
-    // Returns null and sends nothing when no consultant credential exists: the
+    // Returns null and sends nothing when no expert credential exists: the
     // respond route answers 404 to anyone but the counterparty.
     runRespond(data, appointmentId, "decline", { path_group: "mutations" });
   }

@@ -15,7 +15,7 @@ Resolve the target PR number from `$ARGUMENTS`; if empty, use the PR for the cur
 ## Guardrails (read first)
 
 - **Never invent a comment's verdict.** Classify each comment only after opening the CURRENT code at the file/line it references — line numbers in old comments drift, so locate by surrounding code, not the stale line number.
-- **Mock data only.** Validation runs against the project's test harness (jest + mocked Prisma) and/or the dev `mock-webhook` route. Do **not** create real payments/refunds/orgs in a shared or remote database. Many of this repo's money paths are internal (cascades, ledger postings, crons) and aren't cleanly HTTP-callable — the faithful before/after is the real function under a mocked Prisma `$transaction`, which is what the route would call anyway.
+- **Throwaway data only.** Never create payments, refunds or organisations in a shared or remote database. Prove a claim about stored rows or money on the disposable Postgres (`scripts/dev/db-tier-local.sh <file>`, a `__tests__/db/**/*.db.test.ts` suite), and a claim about a calculation with a unit test. A faked Prisma accepts queries the database refuses, so it proves neither.
 - **Pause before push.** After fixes are applied and validated, STOP and present the diff + the before/after evidence. Do not commit or push until the user explicitly approves.
 - **Resolve, don't reply.** Bot threads (Gemini Code Assist, CodeRabbit) get _resolved_ via GraphQL, with no reply comment, and only after the work is merged/pushed. Do this in a background agent.
 
@@ -125,7 +125,7 @@ check the integrated release for interactions and deployment compatibility.
 
 PR allowances are per developer identity over rolling windows, not an
 organization-wide pool. Essentials currently starts at five PR reviews/hour;
-adaptive limits and legacy subscriptions can affect actual availability. Ask
+adaptive limits and legacy mentorships can affect actual availability. Ask
 `@coderabbitai rate limit` on the PR without starting another review, and use
 the dashboard's Review Usage page for current PR allowance and event history.
 The profile changes feedback volume, not review allowance. Batch fixes before
@@ -225,7 +225,7 @@ Make the edits. Reuse existing helpers/patterns; match the surrounding code's st
 ## Step 5 — Validate with MOCK data
 
 1. Agents do not start a dev server (`AGENTS.md` section 3.3). The owner runs it, and a screen is proved on the deploy preview.
-2. For each fix, produce **before/after** evidence using the real function the API/route calls, under a mocked Prisma `$transaction` (mirror `__tests__/enterprise/*` mock patterns) — capture the wrong result on the old code path and the correct result after. This is the faithful "before/after" for internal money paths without touching shared data.
+2. For each fix, produce **before/after** evidence using the real function the API/route calls, on the disposable Postgres (mirror a neighbouring suite in `__tests__/db/`) — capture the wrong result on the old code path and the correct result after. This is the faithful "before/after" for internal money paths without touching shared data.
 3. Never seed real payments/refunds into a shared DB.
 4. Run the full affected suites green; if any change touches the ledger, run the invariant/property tests.
 

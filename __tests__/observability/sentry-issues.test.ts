@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * `lib/observability/sentry-issues` — the back-office triage lookup.
  *
@@ -11,10 +11,11 @@
  * therefore resolves to `{ configured: false }` and never rejects.
  */
 
-const fetchMock = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const fetchMock = vi.fn();
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
   delete process.env.SENTRY_API_TOKEN;
@@ -44,7 +45,7 @@ describe("malformed configuration", () => {
    * the body and passed for the wrong reason, on the valid default.
    */
   it("a scheme-less SENTRY_API_URL resolves instead of rejecting", async () => {
-    jest.resetModules();
+    vi.resetModules();
     process.env.SENTRY_API_TOKEN = "sntrys_test";
     process.env.SENTRY_API_URL = "us.sentry.io"; // no scheme: `new URL` throws
     try {
@@ -57,7 +58,7 @@ describe("malformed configuration", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     } finally {
       delete process.env.SENTRY_API_URL;
-      jest.resetModules();
+      vi.resetModules();
     }
   });
 
@@ -65,7 +66,7 @@ describe("malformed configuration", () => {
     // The documented default is the bare host precisely because the code
     // appends /api/0 itself. This records the shape so a future doc edit that
     // puts it back in the default is caught rather than shipped as a 404.
-    jest.resetModules();
+    vi.resetModules();
     process.env.SENTRY_API_TOKEN = "sntrys_test";
     process.env.SENTRY_API_URL = "https://us.sentry.io";
     try {
@@ -85,7 +86,7 @@ describe("malformed configuration", () => {
       );
     } finally {
       delete process.env.SENTRY_API_URL;
-      jest.resetModules();
+      vi.resetModules();
     }
   });
 });
@@ -239,7 +240,7 @@ describe("findUserIssues", () => {
     // cost REQUEST_TIMEOUT_MS and then degrade, not pin the request until
     // Netlify's own limit kills it.
     process.env.SENTRY_API_TOKEN = "tok";
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       // Never resolves on its own; only the AbortSignal ends it.
       fetchMock.mockImplementation(
@@ -253,14 +254,14 @@ describe("findUserIssues", () => {
       const findUserIssues = await load();
 
       const pending = findUserIssues({ userId: "usr_1" });
-      await jest.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(5_000);
 
       await expect(pending).resolves.toEqual({
         configured: false,
         issues: null,
       });
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

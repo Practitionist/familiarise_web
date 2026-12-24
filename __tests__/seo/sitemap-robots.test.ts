@@ -1,33 +1,36 @@
-/** @jest-environment node */
+// @vitest-environment node
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-const mockListIndexablePlans = jest.fn();
-jest.mock("@/lib/data/indexable-plans", () => ({
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+const mockListIndexablePlans = vi.fn();
+vi.mock("@/lib/data/indexable-plans", () => ({
   listIndexableEventPlanIds: (...args: unknown[]) =>
     mockListIndexablePlans(...args),
 }));
-const mockListIndexableExperts = jest.fn();
-const mockListIndexableDomains = jest.fn();
-jest.mock("@/lib/data/indexable-experts", () => ({
+const mockListIndexableExperts = vi.fn();
+const mockListIndexableDomains = vi.fn();
+vi.mock("@/lib/data/indexable-experts", () => ({
   listIndexableExpertIds: (...args: unknown[]) =>
     mockListIndexableExperts(...args),
   listIndexableDomainNames: (...args: unknown[]) =>
     mockListIndexableDomains(...args),
 }));
-const mockListProductTopics = jest.fn();
-jest.mock("@/lib/data/digital-products-public", () => ({
+const mockListProductTopics = vi.fn();
+vi.mock("@/lib/data/digital-products-public", () => ({
   listProductTopics: (...args: unknown[]) => mockListProductTopics(...args),
 }));
-const mockReportSentryError = jest.fn();
-jest.mock("@/lib/observability/report", () => ({
+const mockReportSentryError = vi.fn();
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
 
 import sitemap from "@/app/sitemap";
 import robots from "@/app/robots";
-import { metadata as blogMetadata } from "@/app/blog/layout";
+import { generateMetadata as blogMetadata } from "@/app/blog/layout";
+import { publishedArticles } from "@/lib/blog/loader";
 
 let entries: Awaited<ReturnType<typeof sitemap>>;
 beforeAll(async () => {
@@ -276,12 +279,19 @@ describe("robots", () => {
       throw new Error("robots() must declare a sitemap URL");
     }
     expect(new URL(sitemapUrl).origin).toBe(new URL(entries[0].url).origin);
+    expect(result.sitemap).toContainEqual(
+      expect.stringMatching(/\/blog\/sitemap\.xml$/),
+    );
   });
 });
 
 describe("placeholder pages and outbound links", () => {
-  it("noindexes placeholder pages", () => {
-    expect(blogMetadata.robots).toEqual({ index: false, follow: false });
+  it("noindexes the blog while nothing is published", () => {
+    expect(blogMetadata().robots).toEqual(
+      publishedArticles().length > 0
+        ? undefined
+        : { index: false, follow: false },
+    );
   });
 
   it("links fields through their category pages, never a name in a query string", () => {

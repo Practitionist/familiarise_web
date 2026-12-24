@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,15 @@
  * "See all" only where a list reads an organisation from its URL.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -19,21 +28,21 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockRefresh = jest.fn();
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: mockRefresh }),
+const mockRefresh = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/organizations/org-1",
   useSearchParams: () => mockSearch,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockReauthFetch = jest.fn();
-jest.mock("../../lib/auth/reauth-client", () => ({
+const mockReauthFetch = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockReauthFetch(...args),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({
     StaffSupportComposeDialog: ({
@@ -47,7 +56,7 @@ jest.mock(
     ),
   }),
 );
-jest.mock("../../components/organization/billing/InvoiceComposer", () => ({
+vi.mock("../../components/organization/billing/InvoiceComposer", () => ({
   InvoiceComposer: () => null,
 }));
 
@@ -199,7 +208,7 @@ const originalFetch = global.fetch;
 let requests: string[] = [];
 function serve() {
   requests = [];
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     requests.push(url);
     const section = /\/sections\/(\w+)$/.exec(url)?.[1];
@@ -234,7 +243,7 @@ const ready = async () => within(await screen.findByRole("table"));
 const seeAll = () => screen.queryByRole("link", { name: /^See all/ });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serve();
 });
 afterEach(() => {
@@ -243,7 +252,7 @@ afterEach(() => {
 
 describe("the header", () => {
   it("names the organisation, how it pays, its status, its GSTIN to copy and its owner as a link", () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPage();
 
@@ -361,7 +370,7 @@ describe("the tabs", () => {
   });
 
   it("puts the chosen tab in the URL, and an unknown one opens the Overview", () => {
-    const replaceState = jest.spyOn(window.history, "replaceState");
+    const replaceState = vi.spyOn(window.history, "replaceState");
     renderPage(organisation(), "tab=notes");
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
       "aria-selected",

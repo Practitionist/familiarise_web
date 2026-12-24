@@ -1,29 +1,43 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariants: every request awaits the maintenance state, so a booking/money
 // write fails closed when it is unreadable, whatever headers it carries; and
 // every response middleware handles carries its own Server-Timing.
 
-const fresh = jest.fn();
-jest.mock("../../lib/maintenance-edge", () => ({
-  ...jest.requireActual("../../lib/maintenance-edge"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const fresh = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/maintenance-edge", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/maintenance-edge")>(
+    "../../lib/maintenance-edge",
+  )),
   getMaintenanceState: () => fresh(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   getClientIp: () => "203.0.113.1",
   isBypassableIp: () => false,
+  ssoDomainCheckLimiter: undefined,
+  orgWalletTopUpLimiter: undefined,
+  availabilityGridLimiter: undefined,
+  availabilityLimiter: undefined,
+  newsletterLimiter: undefined,
+  eligibilityLimiter: undefined,
+  searchLimiter: undefined,
+  streamApiLimiter: undefined,
+  streamJoinLimiter: undefined,
+  sessionMgmtLimiter: undefined,
+  inviteAcceptIpLimiter: undefined,
 }));
 
-const captureThrottled = jest.fn();
-jest.mock("../../lib/observability/throttled-capture", () => ({
+const captureThrottled = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/throttled-capture", () => ({
   captureThrottled: (...args: unknown[]) => captureThrottled(...args),
 }));
-const flush = jest.fn(async () => true);
-jest.mock("@sentry/core", () => ({
-  ...jest.requireActual("@sentry/core"),
+const flush = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@sentry/core", async () => ({
+  ...(await vi.importActual<typeof import("@sentry/core")>("@sentry/core")),
   flush: () => flush(),
 }));
 
@@ -157,12 +171,14 @@ describe("Server-Timing", () => {
   it("stamps a cold isolate on the first request and warm after", async () => {
     fresh.mockResolvedValue(OFF);
     let freshMiddleware: typeof middleware = middleware;
-    jest.isolateModules(() => {
-      freshMiddleware =
-        jest.requireActual<typeof import("../../middleware")>(
+    vi.resetModules();
+    await (async () => {
+      freshMiddleware = (
+        await vi.importActual<typeof import("../../middleware")>(
           "../../middleware",
-        ).middleware;
-    });
+        )
+      ).middleware;
+    })();
 
     const first = await freshMiddleware(new NextRequest("http://localhost/"));
     const second = await freshMiddleware(

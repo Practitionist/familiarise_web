@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,35 +8,36 @@
  * its place in the list moves. The handlers are mocked here.
  */
 
-const mockReadCheckpoint = jest.fn();
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockReadCheckpoint = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: (...a: unknown[]) => mockReadCheckpoint(...a),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    dispute: { findMany: jest.fn(), findUnique: jest.fn() },
-    payment: { findMany: jest.fn() },
+    dispute: { findMany: vi.fn(), findUnique: vi.fn() },
+    payment: { findMany: vi.fn() },
   },
 }));
 
-const mockList = jest.fn();
-jest.mock("../../lib/payments/core/razorpay-disputes", () => ({
+const mockList = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay-disputes", () => ({
   listRazorpayDisputes: (...a: unknown[]) => mockList(...a),
 }));
-let mockHasClient = true;
-jest.mock("../../lib/payments/core/razorpay", () => ({
+let mockHasClient = vi.hoisted(() => true);
+vi.mock("../../lib/payments/core/razorpay", () => ({
   getRazorpayClient: () => (mockHasClient ? {} : null),
 }));
 
 class MockDeferSignal {
   constructor(readonly reason: string) {}
 }
-const mockCalls: string[] = [];
-const mockHandleDisputeCreated = jest.fn();
-const mockHandleDisputeUpdated = jest.fn();
-jest.mock("../../app/api/webhooks/utils", () => ({
+const mockCalls: string[] = vi.hoisted(() => []);
+const mockHandleDisputeCreated = vi.hoisted(() => vi.fn());
+const mockHandleDisputeUpdated = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/utils", () => ({
   DeferSignal: MockDeferSignal,
   handleDisputeCreated: (...a: unknown[]) => {
     mockCalls.push("created");
@@ -48,17 +49,19 @@ jest.mock("../../app/api/webhooks/utils", () => ({
   },
 }));
 
-const mockStanding = jest.fn();
-jest.mock("../../lib/observability/standing-finding", () => ({
+const mockStanding = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: async (args: unknown, report?: () => void) => {
     mockStanding(args);
     report?.();
     return true;
   },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
+  reportSentryMessage: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -66,8 +69,8 @@ import { GatewayCurrencyError } from "../../lib/payments/validation/currency-gua
 import { discoverGatewayDisputes } from "../../lib/payments/discovery/dispute-discovery";
 
 interface DiscoveryPrismaMock {
-  dispute: { findMany: jest.Mock; findUnique: jest.Mock };
-  payment: { findMany: jest.Mock };
+  dispute: { findMany: Mock; findUnique: Mock };
+  payment: { findMany: Mock };
 }
 const db = prisma as unknown as DiscoveryPrismaMock;
 
@@ -133,7 +136,7 @@ const positionOf = (run: { checkpoint?: string }) =>
   };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCalls.length = 0;
   mockHasClient = true;
   mockReadCheckpoint.mockResolvedValue(null);

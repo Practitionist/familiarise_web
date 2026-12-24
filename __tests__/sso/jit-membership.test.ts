@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,66 +9,73 @@
  * an org. A join without an invitation is role MEMBER with the org's persona.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
-const tx = {
+const tx = vi.hoisted(() => ({
   // The account lock at the top of the transaction: one row while the account is live.
-  $queryRaw: jest.fn(async () => [{ id: "user_1" }]),
-  orgMembership: { count: jest.fn(), create: jest.fn() },
-  invitation: { findFirst: jest.fn(), updateMany: jest.fn() },
-  orgAuditLog: { create: jest.fn() },
-};
-const db = {
-  orgMembership: { findUnique: jest.fn() },
-  organization: { findUnique: jest.fn() },
-  $transaction: jest.fn(
-    async (fn: (t: typeof tx) => unknown, _opts?: unknown) => fn(tx),
+  $queryRaw: vi.fn(async () => [{ id: "user_1" }]),
+  orgMembership: { count: vi.fn(), create: vi.fn() },
+  invitation: { findFirst: vi.fn(), updateMany: vi.fn() },
+  orgAuditLog: { create: vi.fn() },
+}));
+const db = vi.hoisted(() => ({
+  orgMembership: { findUnique: vi.fn() },
+  organization: { findUnique: vi.fn() },
+  $transaction: vi.fn(async (fn: (t: typeof tx) => unknown, _opts?: unknown) =>
+    fn(tx),
   ),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
   },
 }));
 
-const recordSystemEvent = jest.fn(async (_params: unknown) => {});
-jest.mock("../../lib/enterprise/system-events", () => ({
+const recordSystemEvent = vi.hoisted(() =>
+  vi.fn(async (_params: unknown) => {}),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (params: unknown) => recordSystemEvent(params),
 }));
 
-const dispatchWebhookEvent = jest.fn(async (_a: unknown) => undefined);
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+const dispatchWebhookEvent = vi.hoisted(() =>
+  vi.fn(async (_a: unknown) => undefined),
+);
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: (a: unknown) => dispatchWebhookEvent(a),
 }));
 
-const applyMembershipPersonaEffects = jest.fn(
-  async (_tx: unknown, _input: unknown) => ({
-    persona: "LEARNER" as const,
-    learnerProfileId: "consultee_1",
-    expertProfileId: null,
-    payoutRecipient: "SELF" as const,
+const applyMembershipPersonaEffects = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, _input: unknown) {
+    return {
+      persona: "LEARNER" as const,
+      learnerProfileId: "learner_1",
+      expertProfileId: null,
+      payoutRecipient: "SELF" as const,
+    };
   }),
 );
-const recomputeConsultantIsIndependent = jest.fn(
-  async (_tx: unknown, _id: string) => undefined,
+const recomputeExpertIsIndependent = vi.hoisted(() =>
+  vi.fn(async (_tx: unknown, _id: string) => undefined),
 );
-jest.mock("../../lib/api/organizations/membership-transitions", () => ({
+vi.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipPersonaEffects: (t: unknown, input: unknown) =>
     applyMembershipPersonaEffects(t, input),
-  recomputeConsultantIsIndependent: (t: unknown, id: string) =>
-    recomputeConsultantIsIndependent(t, id),
+  recomputeExpertIsIndependent: (t: unknown, id: string) =>
+    recomputeExpertIsIndependent(t, id),
 }));
 
 import { provisionSsoMembership } from "@/lib/sso/jit-membership";
 import { UNVERIFIED_ORG_SEAT_CAP } from "@/lib/enterprise/governance";
 
-const input = {
+const input = vi.hoisted(() => ({
   userId: "user_1",
   email: "Asha@Acme.com",
   providerId: "oidc-abc",
   organizationId: "org_1",
-};
+}));
 
 function org(
   status: string,
@@ -85,7 +92,7 @@ function org(
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.orgMembership.findUnique.mockResolvedValue(null);
   db.organization.findUnique.mockResolvedValue(org("ACTIVE"));
   tx.orgMembership.count.mockResolvedValue(0);
@@ -99,7 +106,7 @@ it("creates an ACTIVE MEMBER with the org's auto-join persona in a Serializable 
   applyMembershipPersonaEffects.mockResolvedValueOnce({
     persona: "EXPERT",
     learnerProfileId: null,
-    expertProfileId: "consultant_1",
+    expertProfileId: "expert_1",
     payoutRecipient: "SELF",
   } as never);
 
@@ -124,17 +131,14 @@ it("creates an ACTIVE MEMBER with the org's auto-join persona in a Serializable 
       status: "ACTIVE",
       persona: "EXPERT",
       learnerProfileId: null,
-      expertProfileId: "consultant_1",
+      expertProfileId: "expert_1",
       payoutRecipient: "SELF",
     },
   });
   // Seat cap only applies to unverified orgs.
   expect(tx.orgMembership.count).not.toHaveBeenCalled();
   expect(recordSystemEvent).not.toHaveBeenCalled();
-  expect(recomputeConsultantIsIndependent).toHaveBeenCalledWith(
-    tx,
-    "consultant_1",
-  );
+  expect(recomputeExpertIsIndependent).toHaveBeenCalledWith(tx, "expert_1");
 });
 
 it.each(["REMOVED", "SUSPENDED", "PENDING"])(

@@ -2,6 +2,7 @@
  * Parked captures on the database tier: what UNAPPLIED_RECEIPTS holds of one capture, its reversals, the Stuck work
  * rows and findings of one gateway payment, and a ₹500 or USD capture parked through the real webhook route.
  */
+import { expect } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   capturedOn,

@@ -141,7 +141,7 @@ function NeedRowActions({
       )}
       {answersUnrecordedShare(item) && (
         <>
-          {(item.sharePaise ?? 0) > 0 && (
+          {(item.share?.capPaise ?? 0) > 0 && (
             <Button
               size="sm"
               variant="outline"
@@ -179,10 +179,15 @@ function NeedRowActions({
   );
 }
 
-/** What the share refund dialog tells the operator before they size it. */
-function shareRefundCopy(sharePaise: number): string {
-  const figure = formatCurrencyAmount(sharePaise, "INR");
-  return `Enter what is still owed: the row's figure of ${figure} less what the refunds it lists already paid for. One refund goes to the payer under this row's own key, so a second click sends nothing more. The door refuses more than the row's figure or what is left on the payment.`;
+/** What the share refund dialog tells the operator before they size it, from the payment as it stands. */
+export function shareRefundCopy({ sharePaise, share }: RefundNeed): string {
+  const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
+  const since = share?.refundedSincePaise ?? 0;
+  const sinceLine =
+    since > 0
+      ? ` ${inr(since)} of it went out after this row was written.`
+      : "";
+  return `Refunded on the payment so far: ${inr(share?.refundedPaise ?? 0)}.${sinceLine} Left on the payment: ${inr(share?.balancePaise ?? 0)}. Enter the row's figure of ${inr(sharePaise ?? 0)} less each refund, made before or after the row, that already paid for this share, and never more than the limit of ${inr(share?.capPaise ?? 0)}. A second click sends nothing more.`;
 }
 
 /** The table's renderer for an item's actions. */
@@ -195,7 +200,7 @@ export function RefundsNeedsAction({
   onRefund,
 }: Readonly<{ onRefund: (request: RefundDialogRequest) => void }>) {
   const { basePath } = useBackofficeCapability();
-  // The credit plan an operator is answering "no credit owed" for.
+  // The credit payment an operator is answering "no credit owed" for.
   const [closing, setClosing] = useState<string | null>(null);
   // The paid top-up whose hold an operator is releasing.
   const [releasing, setReleasing] = useState<string | null>(null);
@@ -203,8 +208,8 @@ export function RefundsNeedsAction({
   const [recording, setRecording] = useState<string | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
-  // The row left to a person an operator is refunding, and the rupees typed.
-  const [sharing, setSharing] = useState<RefundNeed | null>(null);
+  // The row left to a person an operator is refunding, as it was clicked, and the rupees typed.
+  const [sharingRow, setSharing] = useState<RefundNeed | null>(null);
   const [shareRupees, setShareRupees] = useState("");
   // The row left to a person an operator is answering "nothing owed".
   const [nothingOwed, setNothingOwed] = useState<RefundNeed | null>(null);
@@ -215,6 +220,9 @@ export function RefundsNeedsAction({
     queryFn: fetchRefundNeeds,
     staleTime: 30_000,
   });
+  // The dialog follows the list, so its figures are the last ones read.
+  const sharing =
+    needs.data?.items.find((item) => item.id === sharingRow?.id) ?? sharingRow;
   const refresh = () =>
     void queryClient.invalidateQueries({ queryKey: REFUND_NEEDS_QUERY_KEY });
 
@@ -232,6 +240,7 @@ export function RefundsNeedsAction({
     onRefundShare: (item) => {
       setShareRupees("");
       setSharing(item);
+      refresh();
     },
     onNothingOwed: setNothingOwed,
   };
@@ -319,7 +328,7 @@ export function RefundsNeedsAction({
           open
           onOpenChange={(o) => !o && setSharing(null)}
           title="Refund the share left to you"
-          description={shareRefundCopy(sharing.sharePaise ?? 0)}
+          description={shareRefundCopy(sharing)}
           confirmLabel="Refund"
           requireReason={{}}
           requireTyped={
@@ -335,15 +344,15 @@ export function RefundsNeedsAction({
                 "Enter the amount in rupees, like 3000 or 3000.50.",
               );
             }
+            // A refusal can mean the payment moved on, so the list is read again either way.
             await callOpsDoor("/api/admin/refunds/unrecorded-share", {
               rowId: sharing.id,
               paymentId: sharing.paymentId,
               amountPaise: sharePaise,
               reason,
               confirm: typed,
-            });
+            }).finally(refresh);
             toast({ title: "Refund sent" });
-            refresh();
             setSharing(null);
           }}
         >
@@ -383,7 +392,7 @@ export function RefundsNeedsAction({
           open
           onOpenChange={(o) => !o && setClosing(null)}
           title="No credit owed"
-          description="Nothing goes back to the payer. The expert's earnings for this plan are released on the usual hold."
+          description="This closes every open credit return on the payment, not only this row. Nothing goes back to the payer. The expert's earnings held for this return are released on the usual hold."
           confirmLabel="Close without credit"
           requireReason={{}}
           onConfirm={async ({ reason }) => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * entry also says, in one operator sentence, what the job does.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -120,7 +121,7 @@ describe("cleanup registry metadata", () => {
       "advance-program-cycles",
       "auto-renew-contracts",
       "create-payout-batch",
-      "detect-consultant-no-shows",
+      "detect-expert-no-shows",
       "dunning",
       "expire-contracts",
       "expire-referral-credits",

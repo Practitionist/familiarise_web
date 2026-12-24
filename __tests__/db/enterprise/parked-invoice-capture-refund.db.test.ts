@@ -3,6 +3,7 @@
  * ParkedCapture row and one finding, so its gateway refund reverses that entry and closes the row instead of waiting.
  * The refund never touches the invoice, and a redelivery, a failed refund or an over-refund books nothing more.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
@@ -15,14 +16,26 @@ import {
   reversalsOf,
 } from "../booking/harness-parked";
 
-jest.mock("next/server", () =>
-  jest.requireActual("../booking/harness-webhook").afterCollectorMock(),
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-webhook")>(
+      "../booking/harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () =>
-  jest.requireActual("../booking/harness-webhook").razorpayClientMock(),
+vi.mock("../../../lib/payments/core/razorpay", async () =>
+  (
+    await vi.importActual<typeof import("../booking/harness-webhook")>(
+      "../booking/harness-webhook",
+    )
+  ).razorpayClientMock(),
 );
 
 import { applyOrgInvoiceCapture } from "../../../lib/payments/billing/org-invoice-settlement";
@@ -96,6 +109,7 @@ const capture = (c: Captured, capturedPaise: number) =>
       gatewayPaymentId: c.gatewayPaymentId,
       gatewayOrderId: c.orderId,
       capturedPaise,
+      captureTime: { kind: "signed_event", at: new Date() },
       notesOrganizationId: c.orgId,
     }),
   );

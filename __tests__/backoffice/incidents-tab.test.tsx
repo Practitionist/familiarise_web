@@ -2,6 +2,7 @@
  * The Incidents tab of System health: an Open / Resolved filter kept in the
  * URL, and each remedy that gave up linked to its payment and its trace.
  */
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import * as React from "react";
 import {
   cleanup,
@@ -13,15 +14,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-jest.mock("next/navigation", () => ({
+}));
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/system-jobs",
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
@@ -31,14 +32,14 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -68,20 +69,22 @@ const INCIDENT = {
 };
 
 function serve(incidents: unknown[]) {
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({
-      incidents,
-      total: incidents.length,
-      page: 1,
-      pageSize: 20,
-      suggestions: [],
-    }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => ({
+        incidents,
+        total: incidents.length,
+        page: 1,
+        pageSize: 20,
+        suggestions: [],
+      }),
+    };
+  }) as unknown as typeof fetch;
 }
 
 const requested = () =>
-  (global.fetch as jest.Mock).mock.calls.map(([url]) => String(url));
+  (global.fetch as Mock).mock.calls.map(([url]) => String(url));
 
 const ADMIN_CAP: BackofficeCapability = {
   tree: "admin",
@@ -222,7 +225,7 @@ it("settles only after REFUND is typed, says what cannot be undone, and sends th
   await waitFor(() =>
     expect(requested()).toContain(`/api/admin/incidents/${INCIDENT.id}/settle`),
   );
-  const [, init] = (global.fetch as jest.Mock).mock.calls.find(([url]) =>
+  const [, init] = (global.fetch as Mock).mock.calls.find(([url]) =>
     String(url).endsWith("/settle"),
   ) as [string, RequestInit];
   expect(JSON.parse(String(init.body))).toEqual({
@@ -255,7 +258,7 @@ it("declares only after REFUND is typed: the settle job refunds the window unask
   });
   fireEvent.click(confirm);
   const post = () =>
-    (global.fetch as jest.Mock).mock.calls.find(
+    (global.fetch as Mock).mock.calls.find(
       ([url, init]) => url === "/api/admin/incidents" && init?.method,
     ) as [string, RequestInit];
   await waitFor(() => expect(post()).toBeDefined());

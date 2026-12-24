@@ -12,8 +12,8 @@
 
 **Steps:**
 
-1. R-01 for every persona. Confirm DR's roles (consultant and consultee profiles, Wipro LEARNER membership) and OX's LearnPro EXPERT membership.
-2. R-08 for `qa-` rows. Map each to a case below (consultation instant: CO-01; request: CO-20; awaiting payment: CO-25; lapsed: CO-36; being moved: CO-47; cancelled: CO-71; completed: any; subscription: SU-23/SU-37; webinar: WE-19; class: CL-27; trial: TR-01; Wipro-sponsored: CO-12; LearnPro-hosted: CO-17).
+1. R-01 for every persona. Confirm DR's roles (expert and learner profiles, Wipro LEARNER membership) and OX's LearnPro EXPERT membership.
+2. R-08 for `qa-` rows. Map each to a case below (consultation instant: CO-01; request: CO-20; awaiting payment: CO-25; lapsed: CO-36; being moved: CO-47; cancelled: CO-71; completed: any; mentorship: SU-23/SU-37; webinar: WE-19; class: CL-27; trial: TR-01; Wipro-sponsored: CO-12; LearnPro-hosted: CO-17).
 3. For any missing state, create it as the case says.
 
 **Expect:** a ledger table: state → appointment id → personas who should see it.
@@ -34,11 +34,11 @@
 
 **Expect:**
 
-- Status "Confirmed" for both parties; money "Paid" (consultee) and an earnings line for H1 with the hold (R-04 `holdUntil`).
+- Status "Confirmed" for both parties; money "Paid" (learner) and an earnings line for H1 with the hold (R-04 `holdUntil`).
 - Same start time (each in its own zone), same plan title, same amount (₹500.00) everywhere.
 - Staff and admin trees show the same row; the admin tree exposes money actions the staff tree shows read-only (`refunds.manage` is admin-only).
 
-**Probe further:** does the consultee detail show what happens next (join window, cancel deadline, refund tiers)? Does H1's detail show the buyer's name, notes and zone? List every missed chance as **MISSED-OPPORTUNITY**.
+**Probe further:** does the learner detail show what happens next (join window, cancel deadline, refund tiers)? Does H1's detail show the buyer's name, notes and zone? List every missed chance as **MISSED-OPPORTUNITY**.
 
 ## DB-03 — A request waiting for the expert
 
@@ -87,7 +87,7 @@
 
 ## DB-06 — A booking being moved
 
-**Needs:** CO-47 (consultee proposal waiting) and CO-60 (expert proposal waiting).
+**Needs:** CO-47 (learner proposal waiting) and CO-60 (expert proposal waiting).
 
 **Steps:**
 
@@ -117,17 +117,17 @@
 
 **Steps:** as both parties: Appointments, detail, Home. As H1: Earnings (hold status).
 
-**Expect:** "Completed"; consultee Home "How was your session with <expert>?" ("A short review helps other learners choose.") and "Rate this session" on the detail; H1's earnings move toward READY after the hold.
+**Expect:** "Completed"; learner Home "How was your session with <expert>?" ("A short review helps other learners choose.") and "Rate this session" on the detail; H1's earnings move toward READY after the hold.
 
 **Probe further:** before the sweep runs, a past session still reads "Confirmed". How long can that last on a preview (no sweeps)? Is there any "awaiting completion" cue?
 
-## DB-09 — A subscription across its dashboards `[local]`
+## DB-09 — A mentorship across its dashboards `[local]`
 
 **Needs:** SU-23's purchase (no sessions yet), then SU-37's allocation (week 1 full).
 
 **Steps:**
 
-1. Before allocation: B1 Home/Appointments/detail; H1 Home, Requests (Subscriptions tab), the allocate page.
+1. Before allocation: B1 Home/Appointments/detail; H1 Home, Requests (Mentorships tab), the allocate page.
 2. After allocation: the same, plus the "Next cycle" row when week 2 opens.
 
 **Expect:**
@@ -194,9 +194,9 @@
 
 **Needs:** CO-17's booking (B1 ↔ OX, LearnPro-hosted).
 
-**Steps:** as B1: detail, Payments. As OX: consultant dashboard (Appointments, Earnings) and LearnPro's org dashboard (what OX can open). As OH: `/dashboard/organization/[LearnPro]/appointments`, `/compensation`, `/payouts`. As ST: the payment.
+**Steps:** as B1: detail, Payments. As OX: expert dashboard (Appointments, Earnings) and LearnPro's org dashboard (what OX can open). As OH: `/dashboard/organization/[LearnPro]/appointments`, `/compensation`, `/payouts`. As ST: the payment.
 
-**Expect:** OX sees the session and their share; OH sees the session and the org's share in compensation; B1 sees the expert and "Paid". Amounts reconcile with R-04 (`ConsultantEarnings` rows, org share).
+**Expect:** OX sees the session and their share; OH sees the session and the org's share in compensation; B1 sees the expert and "Paid". Amounts reconcile with R-04 (`ExpertEarnings` rows, org share).
 
 **Probe further:** where does a bell for this booking send OX and OH (org route per `lib/novu/resolve-href.ts`)? Can OX open that page? Record the landing.
 
@@ -204,13 +204,13 @@
 
 **Steps:**
 
-1. As DR, open the dashboard switcher. Switch consultant ↔ consultee ↔ Wipro org. Read each Home.
-2. With TZ-04's booking (DR as buyer of H1), read DR's consultant Home ("Booked as a client" section) and consultee Home.
+1. As DR, open the dashboard switcher. Switch expert ↔ learner ↔ Wipro org. Read each Home.
+2. With TZ-04's booking (DR as buyer of H1), read DR's expert Home ("Booked as a client" section) and learner Home.
 3. Click a bell entry for that booking from each side.
 
-**Expect:** the booking appears on the consultee side as DR's booking and on the consultant Home only as "Booked as a client" (never as a session DR hosts). The bell's B2C link (`/dashboard/go/auto/appointments`) lands DR on the side DR is acting on.
+**Expect:** the booking appears on the learner side as DR's booking and on the expert Home only as "Booked as a client" (never as a session DR hosts). The bell's B2C link (`/dashboard/go/auto/appointments`) lands DR on the side DR is acting on.
 
-**Probe further:** does the go resolver open the specific appointment or just the list? A list landing is a **MISSED-OPPORTUNITY** (the bell knows the booking). Do counts on the consultant Home include DR's own client bookings by mistake?
+**Probe further:** does the go resolver open the specific appointment or just the list? A list landing is a **MISSED-OPPORTUNITY** (the bell knows the booking). Do counts on the expert Home include DR's own client bookings by mistake?
 
 ## DB-16 — Counts and badges agree with the database
 
@@ -218,7 +218,7 @@
 
 1. As H1, record: Home "N requests to answer", any nav badge on Requests, each inbox tab count, the "Answer today" bucket size.
 2. As B1, record: Home outstanding-payment count and amount, upcoming count.
-3. SQL: count H1's pending consultations, subscriptions awaiting schedule, open reschedules; B1's `PENDING` payments.
+3. SQL: count H1's pending consultations, mentorships awaiting schedule, open reschedules; B1's `PENDING` payments.
 
 **Expect:** every count equals its SQL. The outstanding amount equals the sum of B1's pending payment amounts.
 
@@ -226,18 +226,18 @@
 
 ## DB-17 — Empty states on every booking surface
 
-**Steps:** as a persona with nothing in a list (B4 for consultee pages after cleanup, H4 for consultant Requests tabs, OS's org requests when none are pending), open: consultee Home, Appointments, Payments; consultant Home, Requests (each tab), Appointments, Earnings; org appointments and requests.
+**Steps:** as a persona with nothing in a list (B4 for learner pages after cleanup, H4 for expert Requests tabs, OS's org requests when none are pending), open: learner Home, Appointments, Payments; expert Home, Requests (each tab), Appointments, Earnings; org appointments and requests.
 
 **Expect:** each empty state says what will appear and how to make it appear. Known copy: "No consultation requests" / "New requests land here the moment someone asks for a session."; "No upcoming appointments" / "Your schedule is clear for now"; "No appointments today" / "Enjoy your free time or check upcoming sessions".
 
-**Probe further:** quote every empty-state line. "Enjoy your free time or check upcoming sessions" and the consultant Home greeting "Here's what's happening with your appointments today" are filler; judge as **COPY / AI-SLOP** (P3). Does any empty state offer the next step (share your page, open availability, browse experts)?
+**Probe further:** quote every empty-state line. "Enjoy your free time or check upcoming sessions" and the expert Home greeting "Here's what's happening with your appointments today" are filler; judge as **COPY / AI-SLOP** (P3). Does any empty state offer the next step (share your page, open availability, browse experts)?
 
 ## DB-18 — Unscheduled offerings: who tells the host?
 
 **Needs:** a draft class with no times (CL-08) and a draft webinar with no time (WE-15).
 
-**Steps:** as H2, read Home, Appointments (rows "Not scheduled yet · Schedule now" with synthetic ids `unscheduled-class-<id>` / `unscheduled-webinar-<id>`), Offerings.
+**Steps:** as H2, read Home, Appointments (rows "Not scheduled yet · Set times" with synthetic ids `unscheduled-class-<id>` / `unscheduled-webinar-<id>`), Offerings.
 
-**Expect:** Appointments lists both with **Schedule now**. CL-08 already records that Home shows nothing for an unscheduled class.
+**Expect:** Appointments lists both with **Set times**. CL-08 already records that Home shows nothing for an unscheduled class.
 
 **Probe further:** add the webinar half: does Home mention an unscheduled webinar? Does the bell ever remind H2? A draft that sits forever unnoticed is a **MISSED-OPPORTUNITY**. Don't re-report CL-08's class finding; reference it.

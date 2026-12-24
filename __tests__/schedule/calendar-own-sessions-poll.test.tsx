@@ -4,16 +4,27 @@
  * painting "This booking" on the poll that frees its cell.
  */
 
-jest.mock("../../lib/scheduling/allocationService", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
-    fetchAvailabilitySlots: jest.fn(),
-    fetchConsultantData: jest.fn(),
-    fetchEventSlots: jest.fn(),
+    fetchAvailabilitySlots: vi.fn(),
+    fetchExpertData: vi.fn(),
+    fetchEventSlots: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/scheduling/availabilityPolling", () => ({
-  ...jest.requireActual("../../lib/scheduling/availabilityPolling"),
+vi.mock("../../lib/scheduling/availabilityPolling", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/scheduling/availabilityPolling")
+  >("../../lib/scheduling/availabilityPolling")),
   availabilityPollJitterMs: () => 0,
 }));
 
@@ -27,14 +38,13 @@ import {
 import { AVAILABILITY_POLL_INTERVAL_MS } from "../../lib/scheduling/availabilityPolling";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as jest.Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as jest.Mock;
-const fetchEventSlots = AllocationService.fetchEventSlots as jest.Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
+const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
-  eventType: "subscription",
+  expertId: "expert-1",
+  eventType: "mentorship",
   eventId: "sub-1",
   view: "week",
   currentDate: new Date(2026, 10, 25, 12, 0, 0, 0),
@@ -92,11 +102,11 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
   fetchAvailabilitySlots.mockResolvedValue(body("fully-booked", '"a"'));
   fetchEventSlots.mockResolvedValue(ONE_OWN_SESSION);
-  jest.useFakeTimers({
-    doNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
+  vi.useFakeTimers({
+    toNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
   });
   latest = null;
   container = document.createElement("div");
@@ -107,13 +117,13 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  jest.useRealTimers();
-  jest.clearAllMocks();
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
 async function poll() {
   await act(async () => {
-    jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS + 1_000);
+    vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS + 1_000);
   });
 }
 

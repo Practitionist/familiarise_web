@@ -22,8 +22,9 @@ import {
 
 interface PaymentLinkEmailProps {
   name: string;
-  consultantName: string;
-  appointmentType: "consultation" | "subscription" | "webinar" | "class";
+  expertName: string;
+  appointmentType:
+    "consultation" | "mentorship" | "webinar" | "class" | "trial";
   amount: number;
   currency: string;
   paymentUrl: string;
@@ -34,7 +35,7 @@ interface PaymentLinkEmailProps {
 
 export const PaymentLinkEmail = ({
   name = "Valued User",
-  consultantName = "Expert Consultant",
+  expertName = "Sample Expert",
   appointmentType = "consultation",
   amount = 100,
   currency = "USD",
@@ -45,8 +46,8 @@ export const PaymentLinkEmail = ({
   reminder = false,
 }: PaymentLinkEmailProps) => {
   const previewText = reminder
-    ? `Reminder: payment due for your ${appointmentType} with ${consultantName}`
-    : `Payment required for your ${appointmentType} with ${consultantName}`;
+    ? `Reminder: payment due for your ${appointmentType} with ${expertName}`
+    : `Payment required for your ${appointmentType} with ${expertName}`;
   const expiryDate = new Date(expiresAt).toLocaleDateString("en-US", {
     weekday: "long",
     year: "numeric",
@@ -72,14 +73,14 @@ export const PaymentLinkEmail = ({
               {reminder ? (
                 <>
                   Your payment link for the {appointmentType} with{" "}
-                  <strong>{consultantName}</strong> is still open, but not for
-                  long. Complete the payment to confirm your booking.
+                  <strong>{expertName}</strong> is still open, but not for long.
+                  Complete the payment to confirm your booking.
                 </>
               ) : (
                 <>
-                  Great news! <strong>{consultantName}</strong> has approved
-                  your {appointmentType} request. To confirm your booking,
-                  please complete the payment.
+                  Great news! <strong>{expertName}</strong> has approved your{" "}
+                  {appointmentType} request. To confirm your booking, please
+                  complete the payment.
                 </>
               )}
             </Text>

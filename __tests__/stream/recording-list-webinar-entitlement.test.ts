@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     recording: {
@@ -17,7 +18,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { listRecordingsScoped } from "../../lib/api/scope/list-recordings";
-import { LIVE_PARTICIPANT_STATUSES } from "../../lib/booking/participants";
+import { paidParticipant } from "../../lib/booking/participants";
 
 type SharedPlanArm = {
   webinar: {
@@ -26,7 +27,7 @@ type SharedPlanArm = {
         some: {
           appointment: {
             participants: {
-              some: { userId: string; status: Record<string, unknown> };
+              some: Record<string, unknown>;
             };
           };
         };
@@ -41,7 +42,7 @@ describe("listRecordingsScoped: plan-wide webinar recordings", () => {
     mockCount.mockResolvedValue(0);
   });
 
-  it("admits only a live seat, so a REFUNDED or CANCELLED attendee loses every run", async () => {
+  it("admits only a seat the room admits, a collaborator's row never", async () => {
     await listRecordingsScoped({ scope: { kind: "personal" }, userId: "u-1" });
 
     const where = mockFindMany.mock.calls[0][0].where;
@@ -57,10 +58,8 @@ describe("listRecordingsScoped: plan-wide webinar recordings", () => {
     const seat =
       shared?.webinar.webinarPlan.webinars.some.appointment.participants.some;
     expect(seat).toEqual({
-      userId: "u-1",
-      status: { in: LIVE_PARTICIPANT_STATUSES },
+      ...paidParticipant("u-1"),
       role: { not: "COLLABORATOR" },
     });
-    expect(LIVE_PARTICIPANT_STATUSES).not.toContain("REFUNDED");
   });
 });

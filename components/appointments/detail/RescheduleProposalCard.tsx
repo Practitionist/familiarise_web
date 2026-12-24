@@ -18,20 +18,22 @@ import {
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
-import { type OpenRescheduleProposal } from "@/lib/appointments/consultee-affordances";
+import { type OpenRescheduleProposal } from "@/lib/appointments/learner-affordances";
 import type { RescheduleRespondCode } from "@/lib/booking/reschedule-proposals";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
   rescheduleAnswerRequest,
   type RescheduleAnswer,
 } from "@/lib/appointments/reschedule-answer";
+import { timeRangeParts } from "@/lib/time/time-range";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /**
  * The open reschedule proposal on an appointment, with its answers (#1163).
  *
  * Counterparty (session user ≠ initiator) gets Accept + Decline; the
  * initiator gets Withdraw. Decline confirms first, because its one surprise is
- * worth spelling out — and it is not "the times stay with the consultant": since
+ * worth spelling out — and it is not "the times stay with the expert": since
  * #1846 a decline RESTORES the released sessions to their original times in the
  * common case, and only parks the ones whose original time has since been
  * booked. The dialog therefore describes both outcomes, because which one
@@ -107,7 +109,7 @@ const ANSWER_TOAST_TITLE: Record<RescheduleAnswer, string> = {
  */
 export function useRescheduleAnswer(
   appointmentId: string,
-  role: "consultee" | "consultant",
+  role: "learner" | "expert",
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -119,7 +121,7 @@ export function useRescheduleAnswer(
       setConfirmDecline(false);
       toast({
         title:
-          // A decline that could not restore every session leaves work for the consultant.
+          // A decline that could not restore every session leaves work for the expert.
           kind === "decline" && data.outcome === "RELEASED"
             ? "Sessions need new times"
             : ANSWER_TOAST_TITLE[kind],
@@ -128,8 +130,8 @@ export function useRescheduleAnswer(
       void queryClient.invalidateQueries({
         queryKey: ["appointment-detail", appointmentId],
       });
-      // Prefix match — refreshes the events list for every consulteeId/scope.
-      void queryClient.invalidateQueries({ queryKey: ["consultee-events"] });
+      // Prefix match — refreshes the events list for every learnerId/scope.
+      void queryClient.invalidateQueries({ queryKey: ["learner-events"] });
     },
     onError: (error: Error) => {
       setConfirmDecline(false);
@@ -162,8 +164,8 @@ export function useRescheduleAnswer(
                 the booking.
               </p>
               <p className="text-sm text-muted-foreground">
-                {role === "consultee"
-                  ? "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your consultant places that session at a new time instead."
+                {role === "learner"
+                  ? "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead."
                   : "The released sessions go back where they were. Any whose original time can no longer be restored stay in your allocate queue to place at new times."}
               </p>
             </div>
@@ -208,7 +210,7 @@ interface RescheduleProposalCardProps {
   /** `viewerMayWithdraw` is the detail read's answer: the withdraw route accepts this viewer. */
   proposal: OpenRescheduleProposal & { viewerMayWithdraw?: boolean };
   /** Which detail page hosts the card — copy only, never authorization. */
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   /** The answers the routes accept from this viewer (`rescheduleAnswersFor`). */
   answers: RescheduleAnswer[];
   control: RescheduleAnswerControl;
@@ -229,12 +231,13 @@ export function RescheduleProposalCard({
   readOnly = false,
 }: Readonly<RescheduleProposalCardProps>) {
   const format = useZonedFormat();
+  const { zone } = useZoneClock();
   const { data: session } = useSession();
   const viewerId = session?.user?.id;
   // Before the session loads, the page's side stands in for the viewer.
   const isInitiator = viewerId
     ? viewerId === proposal.initiatedById
-    : (role === "consultant") === (proposal.initiatorRole === "EXPERT");
+    : (role === "expert") === (proposal.initiatorRole === "EXPERT");
   // The viewer's own side, moved by their organisation: the server said the
   // withdraw route takes it back from them too.
   const keepsOwnTime =
@@ -249,15 +252,15 @@ export function RescheduleProposalCard({
     heading = "Your organisation asked to move this booking";
   } else if (proposal.initiatorRole === "EXPERT") {
     heading =
-      role === "consultee"
-        ? "Your consultant proposed new times"
+      role === "learner"
+        ? "Your expert proposed new times"
         : "New times were proposed for this booking";
   } else {
-    // LEARNER-role proposals include org admins acting on the payer side
-    // (#1166), so a consultee counterparty must not be told "you asked".
+    // LEARNER-role proposals include org admins acting on the payer side,
+    // so a learner counterparty must not be told "you asked".
     heading =
-      role === "consultant"
-        ? "Your consultee asked for new times"
+      role === "expert"
+        ? "Your learner asked for new times"
         : "New times were proposed for this booking";
   }
 
@@ -274,16 +277,16 @@ export function RescheduleProposalCard({
         <ul className="mt-3 space-y-1">
           {slots.map((slot) => {
             const startsAt = new Date(slot.startsAt);
-            const endsAt = new Date(slot.endsAt);
+            const hours = timeRangeParts(startsAt, new Date(slot.endsAt), zone);
             return (
               <li
                 key={startsAt.toISOString()}
                 className="text-sm font-medium tabular-nums text-foreground"
               >
-                {format(startsAt, "EEE, d MMM yyyy · h:mm a")}
+                {format(startsAt, "EEE, d MMM yyyy")} · {hours.from}
                 <span className="font-normal text-muted-foreground">
                   {" – "}
-                  {format(endsAt, "h:mm a")}
+                  {hours.to}
                 </span>
               </li>
             );

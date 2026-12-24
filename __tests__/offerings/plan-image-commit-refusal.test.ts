@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A refused cover-image commit carries its status, so a 4xx is not reported as a fault and a 5xx is. */
 
+import { expect, it, vi } from "vitest";
 import { commitPlanImage } from "@/components/plans/PlanImageUploader";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 
 const answer = (status: number, body: unknown) =>
-  jest.fn().mockResolvedValue({
+  vi.fn().mockResolvedValue({
     ok: status < 400,
     status,
     json: async () => body,

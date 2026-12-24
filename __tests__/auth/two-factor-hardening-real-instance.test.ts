@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,10 @@
  * instance (memory adapter), plus the real rate-limit rules.
  */
 
-const mockReportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+import { describe, expect, it, vi } from "vitest";
+
+const mockReportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
 

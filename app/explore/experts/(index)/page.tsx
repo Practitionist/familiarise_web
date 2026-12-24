@@ -37,7 +37,7 @@ import {
 export const revalidate = 300;
 
 export const metadata: Metadata = {
-  title: "Find experts and mentors | Familiarise",
+  title: "Find experts | Familiarise",
   description:
     "Browse vetted experts across technology, business, design and more. Compare ratings, experience and prices, then book a session.",
   alternates: { canonical: "/explore/experts" },
@@ -123,7 +123,7 @@ export default async function ExploreExperts() {
 
   return (
     <main className="min-h-screen bg-background">
-      <HeroSection stats={buildExpertHeroStats(metadata.consultantMetadata)} />
+      <HeroSection stats={buildExpertHeroStats(metadata.expertMetadata)} />
 
       <FeaturedExperts experts={featuredExperts} isLoading={false} />
 

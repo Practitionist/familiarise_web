@@ -40,6 +40,7 @@ import {
   useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
@@ -99,9 +100,14 @@ export function classIncludes(
     | undefined,
   sessionCount: number,
   sessionsPerWeek: number,
+  /** The sessions this seat is sold; fewer than the class's for a late joiner. */
+  soldCount = sessionCount,
 ): string[] {
+  const hours = soldCount * (plan?.sessionDurationInHours ?? 1);
   return planIncludes(plan?.whatsIncluded, [
-    `${sessionCount} total sessions (${sessionCount * (plan?.sessionDurationInHours ?? 1)} hours)`,
+    soldCount < sessionCount
+      ? `${soldCount} of the class's ${sessionCount} sessions (${hours} hours)`
+      : `${sessionCount} total sessions (${hours} hours)`,
     `${sessionsPerWeek} sessions per week`,
     plan?.materialProvided && "Course materials",
     plan?.recordingEnabled && "Session recordings",
@@ -140,8 +146,8 @@ export function useClassCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -239,7 +245,7 @@ export function useClassCheckout(
     [readOfferAgain],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const complete = planData && planDetails && expertDetails && userDetails;
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
@@ -252,13 +258,11 @@ export function useClassCheckout(
     missingMessage: complete
       ? null
       : "Essential class data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Class",
       title: planDetails?.title || "Online Class",
     },
@@ -301,13 +305,16 @@ export function useClassCheckout(
               )}
             </CheckoutDetailRow>
             <CheckoutDetailRow label="Time">
-              {formatForViewer(nextClassSession.startsAt, viewer, "h:mm a")}
-              {" - "}
-              {formatForViewer(nextClassSession.endsAt, viewer, "h:mm a")}
+              {timeRange(
+                new Date(nextClassSession.startsAt),
+                new Date(nextClassSession.endsAt),
+                viewer.zone,
+                { named: true },
+              )}
             </CheckoutDetailRow>
           </>
         )}
-        <CheckoutDetailRow label="Duration">
+        <CheckoutDetailRow label="Class length">
           {planDetails?.durationInMonths} month
           {planDetails?.durationInMonths !== 1 ? "s" : ""} (
           {totalSessions || (planDetails?.durationInMonths ?? 0) * 4} sessions)
@@ -316,7 +323,7 @@ export function useClassCheckout(
           {sessionsPerWeek}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Max Participants">
-          {planDetails?.maxParticipants || "Unlimited"}
+          {batch?.seats ?? planDetails?.maxParticipants}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
           {planDetails?.language || "English"}
@@ -336,7 +343,14 @@ export function useClassCheckout(
     basePricePaise: batchPricePaise,
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
-    includes: classIncludes(planDetails, sessionCount, sessionsPerWeek),
+    includes: classIncludes(
+      planDetails,
+      sessionCount,
+      sessionsPerWeek,
+      batch?.enrolment.state === "open"
+        ? batch.enrolment.soldOrdinals.length
+        : sessionCount,
+    ),
     renderFooter: (ctx) => (
       <>
         {/* The class leave ladder and the rail the money returns on. */}

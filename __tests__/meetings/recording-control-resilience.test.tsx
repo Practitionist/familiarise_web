@@ -3,6 +3,15 @@
  * button, and a start that never gets its socket event must not leave the
  * button spinning.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   act,
@@ -12,26 +21,26 @@ import {
   fireEvent,
 } from "@testing-library/react";
 
-const toast = jest.fn();
-const handlers = new Map<string, () => void>();
-const call = {
+const toast = vi.hoisted(() => vi.fn());
+const handlers = vi.hoisted(() => new Map<string, () => void>());
+const call = vi.hoisted(() => ({
   id: "call-1",
-  get: jest.fn(() => Promise.resolve()),
-  on: jest.fn((event: string, handler: () => void) => {
+  get: vi.fn(() => Promise.resolve()),
+  on: vi.fn((event: string, handler: () => void) => {
     handlers.set(event, handler);
     return () => handlers.delete(event);
   }),
   state: { recording: false },
-};
+}));
 
-jest.mock("../../components/ui/use-toast", () => ({
+vi.mock("../../components/ui/use-toast", () => ({
   toast: (...args: unknown[]) => toast(...args),
   useToast: () => ({ toast }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "host" } } }),
 }));
-jest.mock("@stream-io/video-react-sdk", () => ({
+vi.mock("@stream-io/video-react-sdk", () => ({
   useCall: () => call,
   useCallStateHooks: () => ({
     useCallCustomData: () => ({ appointmentType: "CONSULTATION" }),
@@ -50,18 +59,18 @@ const reply = (status: number, body: Record<string, unknown> = {}) =>
     json: () => Promise.resolve(body),
   });
 
-let fetchMock: jest.Mock;
+let fetchMock: Mock;
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  fetchMock = jest.fn();
+  vi.useFakeTimers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  fetchMock = vi.fn();
   global.fetch = fetchMock as unknown as typeof fetch;
   handlers.clear();
   call.state.recording = false;
   call.get.mockClear();
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("useMeetingRecording", () => {
   it("keeps the flag it already knew through a 5xx and a network error, then recovers", async () => {
@@ -80,7 +89,7 @@ describe("useMeetingRecording", () => {
       { initialProps: { id: "call-1" } },
     );
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(result.current.recordingEnabled).toBe(true);
 
@@ -94,14 +103,14 @@ describe("useMeetingRecording", () => {
       );
     rerender({ id: "call-1-r2" });
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(result.current.recordingEnabled).toBe(true);
     expect(result.current.meetingId).toBe("m1");
     expect(result.current.error).not.toBeNull();
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(10_000);
     });
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(result.current.error).toBeNull();
@@ -116,12 +125,12 @@ describe("useMeetingRecording", () => {
 
     const { result } = renderHook(() => useMeetingRecording("call-1"));
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
     });
     expect(result.current.recordingEnabled).toBe(false);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(1_100);
+      await vi.advanceTimersByTimeAsync(1_100);
     });
     expect(result.current.recordingEnabled).toBe(true);
   });
@@ -131,7 +140,7 @@ describe("useMeetingRecording", () => {
 
     const { result } = renderHook(() => useMeetingRecording("call-1"));
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
     });
 
     expect(result.current.recordingEnabled).toBe(false);
@@ -159,7 +168,7 @@ describe("RecordingControls loading fallback", () => {
 
     call.state.recording = true;
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
+      await vi.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
     });
 
     expect(call.get).toHaveBeenCalledTimes(1);
@@ -187,7 +196,7 @@ describe("RecordingControls loading fallback", () => {
     });
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
+      await vi.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
     });
     expect(call.get).not.toHaveBeenCalled();
     expect(button.disabled).toBe(true);
@@ -196,7 +205,7 @@ describe("RecordingControls loading fallback", () => {
       accept({ ok: true, status: 200, json: () => Promise.resolve({}) });
     });
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
+      await vi.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
     });
     expect(call.get).toHaveBeenCalledTimes(1);
   });
@@ -219,13 +228,13 @@ describe("RecordingControls loading fallback", () => {
     call.state.recording = true;
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
+      await vi.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
     });
     expect(call.get).toHaveBeenCalledTimes(1);
     expect(button.disabled).toBe(true);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
+      await vi.advanceTimersByTimeAsync(RECORDING_ACK_TIMEOUT_MS + 100);
     });
     expect(call.get).toHaveBeenCalledTimes(2);
     expect(

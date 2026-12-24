@@ -12,12 +12,12 @@
  *
  *   OrgMembership[].status   → ERASED (every active row across every org)
  *   Collaborator.status   → REMOVED (every PENDING/ACCEPTED row, #1580)
- *   ConsultantProfile.headline / videoIntroUrl → NULL, deletedAt → now()
+ *   ExpertProfile.headline / videoIntroUrl → NULL, deletedAt → now()
  *   Profile files (avatar, display image, cover, intro video, certificate
  *   files, verification documents, departing plans' materials) → deleted;
  *   see ./profile-files.ts
  *   LearnerProfile.goals → NULL
- *   Trial.notes and Consultation.requestNotes the consultee wrote → NULL
+ *   Trial.notes and Consultation.requestNotes the learner wrote → NULL
  *
  *   BetterAuth Session + Account rows → hard-deleted (forces sign-out
  *   across every device immediately; SSO accounts are dropped too).
@@ -49,7 +49,7 @@
  *   Payment* (payerVpaHash and payerPhoneHash too, until their two-year
  *   window), OrganizationInvoice, OrganizationPayout,
  *   WalletEntry, FundingLedgerEntry, SettlementLedgerEntry, Refund,
- *   ConsultantPayout, TDSRecord, and the PayoutAccount rzp ids those rows
+ *   ExpertPayout, TDSRecord, and the PayoutAccount rzp ids those rows
  *   reference. Two retention clocks govern them: Income-tax Rule 6F(5)
  *   keeps books for six years from the end of the relevant assessment
  *   year, and CGST Act s.36 keeps GST records for seventy-two months from
@@ -194,9 +194,9 @@ export function derivePseudonym(userId: string): string {
 }
 
 export interface MoneyInFlight {
-  /** ConsultantPayout rows in PENDING/APPROVED/PROCESSING for the user's profile. */
-  consultantPayouts: number;
-  /** ConsultantEarnings not yet paid out — every non-terminal status matures into money owed. */
+  /** ExpertPayout rows in PENDING/APPROVED/PROCESSING for the user's profile. */
+  expertPayouts: number;
+  /** ExpertEarnings not yet paid out — every non-terminal status matures into money owed. */
   unsettledEarnings: number;
   /** ISSUED/OVERDUE OrganizationInvoice rows on orgs where the user is the only OWNER. */
   orgInvoicesAsSoleOwner: number;
@@ -214,7 +214,7 @@ export async function moneyInFlightForUser(
   db: Db,
   userId: string,
 ): Promise<MoneyInFlight> {
-  const [consultantPayouts, unsettledEarnings, liveDisputes, soleOwned] =
+  const [expertPayouts, unsettledEarnings, liveDisputes, soleOwned] =
     await Promise.all([
       db.expertPayout.count({
         where: {
@@ -250,7 +250,7 @@ export async function moneyInFlightForUser(
       : 0;
 
   return {
-    consultantPayouts,
+    expertPayouts,
     unsettledEarnings,
     orgInvoicesAsSoleOwner,
     liveDisputes,
@@ -261,7 +261,7 @@ export interface LiveBookings {
   /** Consultations still pending, approved or awaiting payment. */
   activeConsultations: number;
   /** Plans still pending, approved or awaiting payment. */
-  activeSubscriptions: number;
+  activeMentorships: number;
   /** Trials scheduled or awaiting payment. */
   activeTrials: number;
   /** Class or webinar seats on an event with a session ahead or under way. */
@@ -289,7 +289,7 @@ export async function liveBookingsForUser(
 ): Promise<LiveBookings> {
   const [
     activeConsultations,
-    activeSubscriptions,
+    activeMentorships,
     activeTrials,
     activeEventSeats,
     openSeatOrders,
@@ -347,7 +347,7 @@ export async function liveBookingsForUser(
   ]);
   return {
     activeConsultations,
-    activeSubscriptions,
+    activeMentorships,
     activeTrials,
     activeEventSeats,
     openSeatOrders,
@@ -361,6 +361,8 @@ export type HostedBookings = ActiveAppointmentsResult & {
     sessionsUnderWay: number;
     /** Ended webinar or class sessions they host or co-host whose attendance the outcome sweep has not classified. */
     sessionsAwaitingOutcome: number;
+    /** Free extra sessions they host or co-host that have not been closed, whatever their class or mentorship has become. */
+    extraSessions: number;
   };
 };
 
@@ -393,55 +395,78 @@ export async function hostedBookingsForUser(
   const hostsOrCoHosts = {
     OR: [{ expertProfileId: profile.id }, acceptedCoHost],
   };
-  const [open, sessionsUnderWay, sessionsAwaitingOutcome] = await Promise.all([
-    checkActiveAppointments(profile.id, db, "removal", now),
-    // The removal rule counts a hosted webinar while `startsAt >= now` and a
-    // co-hosted session while `startsAt > now`. Each arm here starts where that
-    // one stops, on the same `now`, and runs until the session ends.
-    db.appointmentOccurrence.count({
-      where: {
-        ...LIVE_SLOT_WHERE,
-        endsAt: { gt: now },
-        OR: [
-          {
-            startsAt: { lt: now },
-            appointment: {
-              deletedAt: null,
-              webinar: { webinarPlan: { expertProfileId: profile.id } },
-            },
-          },
-          {
-            startsAt: { lte: now },
-            appointment: {
-              deletedAt: null,
-              OR: [
-                { webinar: { webinarPlan: acceptedCoHost } },
-                { class: { classPlan: acceptedCoHost } },
-              ],
-            },
-          },
-        ],
-      },
-    }),
-    // Classified means moved off SCHEDULED by the outcome sweep, about an hour after the end; until
-    // then the verdict reads the hosts' presence, which the scrub would take their id off.
-    db.appointmentOccurrence.count({
-      where: {
-        deletedAt: null,
-        isTentative: false,
-        completionStatus: "SCHEDULED",
-        endsAt: { lte: now },
-        appointment: {
-          deletedAt: null,
+  const [open, sessionsUnderWay, sessionsAwaitingOutcome, extraSessions] =
+    await Promise.all([
+      checkActiveAppointments(profile.id, db, "removal", now),
+      // The removal rule counts a hosted webinar while `startsAt >= now` and a
+      // co-hosted session while `startsAt > now`. Each arm here starts where that
+      // one stops, on the same `now`, and runs until the session ends.
+      db.appointmentOccurrence.count({
+        where: {
+          ...LIVE_SLOT_WHERE,
+          endsAt: { gt: now },
           OR: [
-            { webinar: { webinarPlan: hostsOrCoHosts } },
-            { class: { classPlan: hostsOrCoHosts } },
+            {
+              startsAt: { lt: now },
+              appointment: {
+                deletedAt: null,
+                webinar: { webinarPlan: { expertProfileId: profile.id } },
+              },
+            },
+            {
+              startsAt: { lte: now },
+              appointment: {
+                deletedAt: null,
+                OR: [
+                  { webinar: { webinarPlan: acceptedCoHost } },
+                  { class: { classPlan: acceptedCoHost } },
+                ],
+              },
+            },
           ],
         },
-      },
-    }),
-  ]);
-  const held = sessionsUnderWay + sessionsAwaitingOutcome;
+      }),
+      // Classified means moved off SCHEDULED by the outcome sweep, about an hour after the end; until
+      // then the verdict reads the hosts' presence, which the scrub would take their id off.
+      db.appointmentOccurrence.count({
+        where: {
+          deletedAt: null,
+          isTentative: false,
+          completionStatus: "SCHEDULED",
+          endsAt: { lte: now },
+          appointment: {
+            deletedAt: null,
+            OR: [
+              { webinar: { webinarPlan: hostsOrCoHosts } },
+              { class: { classPlan: hostsOrCoHosts } },
+            ],
+          },
+        },
+      }),
+      db.appointmentOccurrence.count({
+        where: {
+          deletedAt: null,
+          isTentative: false,
+          completionStatus: "SCHEDULED",
+          appointment: {
+            deletedAt: null,
+            extraOf: {
+              is: {
+                OR: [
+                  { class: { classPlan: hostsOrCoHosts } },
+                  {
+                    mentorship: {
+                      mentorshipPlan: { expertProfileId: profile.id },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    ]);
+  const held = sessionsUnderWay + sessionsAwaitingOutcome + extraSessions;
   const details = [
     open.details,
     sessionPhrase(sessionsUnderWay, "under way"),
@@ -449,11 +474,19 @@ export async function hostedBookingsForUser(
       sessionsAwaitingOutcome,
       "ended and awaiting the attendance check",
     ),
+    extraSessions > 0
+      ? `${extraSessions} extra ${extraSessions === 1 ? "session" : "sessions"} not finished`
+      : null,
   ];
   return {
     hasActive: open.hasActive || held > 0,
     total: open.total + held,
-    breakdown: { ...open.breakdown, sessionsUnderWay, sessionsAwaitingOutcome },
+    breakdown: {
+      ...open.breakdown,
+      sessionsUnderWay,
+      sessionsAwaitingOutcome,
+      extraSessions,
+    },
     details: details.filter(Boolean).join(", ") || undefined,
   };
 }
@@ -496,7 +529,7 @@ export function describeLiveBookings(counts: LiveBookings): string {
     n > 0 ? [`${n} ${n === 1 ? one : many}`] : [];
   return [
     ...part(counts.activeConsultations, "consultation", "consultations"),
-    ...part(counts.activeSubscriptions, "plan", "plans"),
+    ...part(counts.activeMentorships, "plan", "plans"),
     ...part(counts.activeTrials, "trial", "trials"),
     ...part(
       counts.activeEventSeats,
@@ -1565,7 +1598,7 @@ export async function scrubUser(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
     );
 
-    // An erased consultant leaves every team, as a banned one does. Their
+    // An erased expert leaves every team, as a banned one does. Their
     // access is recorded in the outbox when the scrub has one; otherwise each
     // ending writes the collaborator intent.
     const endedCollaborations = await endCollaborationsForUser(tx, userId, {
@@ -1719,6 +1752,11 @@ export async function scrubUser(
 
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
+
+  // A learner whose class is over may still have an extra session of it, whose room follows the account.
+  const { revokeAccountSeatRooms } =
+    await import("@/lib/stream/access-revocation");
+  await revokeAccountSeatRooms(userId);
 
   // Stream revocation is best-effort after commit; the rows are REMOVED either
   // way, and each attempt settles its outbox row SENT, or RETRY for the sweep.

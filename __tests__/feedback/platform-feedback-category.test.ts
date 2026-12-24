@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,36 +7,42 @@
  * page offers and SUPPORT_FLOW from the support sheet. Anything else is a 400.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  flush: jest.fn(async () => true),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  flush: vi.fn(async () => true),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(async () => ({ user: { id: "u1", name: "U" } })),
+  getSession: vi.fn(async function () {
+    return { user: { id: "u1", name: "U" } };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
-  useSession: jest.fn(),
+  useSession: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifyFeedbackReceived: jest.fn(),
+  notifyFeedbackReceived: vi.fn(async () => []),
 }));
 
-const create = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() => vi.fn());
+const mockTx = vi.hoisted(() => ({
+  platformFeedback: { create: (...a: unknown[]) => create(...a) },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    platformFeedback: { create: (...a: unknown[]) => create(...a) },
-    user: { findMany: jest.fn(async () => []) },
+    $transaction: (run: (tx: unknown) => unknown) => run(mockTx),
+    user: { findMany: vi.fn(async () => []) },
   },
 }));
 
@@ -63,10 +69,12 @@ const base = { title: "Calendar", description: "Sync is slow" };
 
 beforeEach(() => {
   create.mockReset();
-  create.mockImplementation(async ({ data }: { data: object }) => ({
-    id: "fb-1",
-    ...data,
-  }));
+  create.mockImplementation(async function ({ data }: { data: object }) {
+    return {
+      id: "fb-1",
+      ...data,
+    };
+  });
 });
 
 it("the Zod list is exactly the database enum", () => {
@@ -87,7 +95,7 @@ it.each(Object.values(PlatformFeedbackCategory))(
 );
 
 it.each([["Other"], ["Bug Report"], [undefined]])(
-  "refuses the category %p",
+  "refuses the category %j",
   async (category) => {
     const res = await post({ ...base, category });
     expect(res.status).toBe(400);

@@ -1,53 +1,70 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-const mockDrive = jest.fn(async (..._a: unknown[]) => null);
-jest.mock("../../lib/stream/collaborator-access", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockDrive = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => null));
+vi.mock("../../lib/stream/collaborator-access", () => ({
   driveCollaboratorRevocation: (...a: unknown[]) => mockDrive(...a),
 }));
-const mockEndCollaborations = jest.fn(
-  async (..._a: unknown[]) => [] as unknown[],
+const mockEndCollaborations = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => [] as unknown[]),
 );
-jest.mock("../../lib/collaborators/ending", () => ({
-  ...jest.requireActual("../../lib/collaborators/ending"),
+vi.mock("../../lib/collaborators/ending", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/collaborators/ending")>(
+    "../../lib/collaborators/ending",
+  )),
   endCollaborationsForUser: (...a: unknown[]) => mockEndCollaborations(...a),
 }));
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({}),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: jest.fn(async () => true),
+vi.mock("../../lib/novu/subscriber", () => ({
+  deleteSubscriber: vi.fn(async () => true),
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
-  ...jest.requireActual("../../lib/storage/r2-client"),
+vi.mock("../../lib/storage/r2-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/storage/r2-client")>(
+    "../../lib/storage/r2-client",
+  )),
   isR2Configured: () => true,
 }));
-jest.mock("../../lib/stream/recording-storage", () => ({
-  deleteRecordingAssets: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/stream/recording-storage", () => ({
+  deleteRecordingAssets: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("../../lib/stream/recording-stream-delete", () => ({
-  deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/stream/recording-stream-delete", () => ({
+  deleteStreamRecordingCopy: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
 
-const mockPurgeProduct = jest.fn();
-const mockPurgeReviews = jest.fn();
-jest.mock("../../lib/data/public-cache", () => ({
+const mockPurgeProduct = vi.hoisted(() => vi.fn());
+const mockPurgeReviews = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/data/public-cache", () => ({
   purgeDigitalProductSurfaces: (p: unknown) => mockPurgeProduct(p),
   purgeReviewSurfaces: () => mockPurgeReviews(),
 }));
 
-const mockRevokeUserToken = jest.fn(async () => ({}));
-const mockDeleteUsers = jest.fn(async () => ({}));
-const mockQueryChannels = jest.fn(
-  async (..._args: unknown[]) => [] as unknown[],
+const mockRevokeUserToken = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
 );
-let mockStreamConfigured = true;
+const mockDeleteUsers = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const mockQueryChannels = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+);
+let mockStreamConfigured = vi.hoisted(() => true);
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => mockStreamConfigured,
   isExpectedStreamError: (err: unknown) =>
     Boolean(
@@ -77,47 +94,87 @@ import { quietBookingModels } from "../fixtures/erasure-scrub-models";
 const tx = {
   ...supportScrubModels(),
   user: {
-    update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ expertProfileId: null })),
+    update: vi.fn(async function () {
+      return {};
+    }),
+    findUnique: vi.fn(async function () {
+      return { expertProfileId: null };
+    }),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    findFirst: jest.fn(async () => null),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+    findFirst: vi.fn(async () => null),
   },
   ...quietBookingModels(),
-  collaborator: { findMany: jest.fn(async () => []) },
-  session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  windowBackupInterest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  erasureRequest: {
-    updateManyAndReturn: jest.fn(async () => [{ id: "er-principal-1" }]),
+  collaborator: { findMany: vi.fn(async () => []) },
+  session: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   },
-  streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
+  account: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  passkey: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  appointmentWaitlist: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  windowBackupInterest: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  erasureRequest: {
+    updateManyAndReturn: vi.fn(async () => [{ id: "er-principal-1" }]),
+  },
+  streamRevocationOutbox: {
+    createMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
 };
 
 const db = {
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "u-erased-1",
-      erasedAt: null,
-      pseudonymousId: null,
-      razorpayCustomerId: null,
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "u-erased-1",
+        erasedAt: null,
+        pseudonymousId: null,
+        razorpayCustomerId: null,
+      };
+    }),
   },
   ...supportScrubModels(),
-  orgMembership: { findMany: jest.fn(async () => []) },
-  payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  orgMembership: { findMany: vi.fn(async () => []) },
+  payoutAccount: { findMany: vi.fn(async () => []) },
+  streamRevocationOutbox: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
   // The request's STREAM step: not staged yet, so its first attempt creates it.
   vendorErasureOutbox: {
-    findUnique: jest.fn(async () => null),
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    createMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: vi.fn(async () => null),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+    createMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
-  $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
+  $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 
 /** The STREAM step's first recorded attempt. */
@@ -134,7 +191,7 @@ const streamStep = (data: Record<string, unknown>) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStreamConfigured = true;
   mockRevokeUserToken.mockResolvedValue({});
   mockDeleteUsers.mockResolvedValue({});
@@ -219,7 +276,9 @@ describe("DPDP erasure Stream principal leg", () => {
       );
     const chat = (id: string) => ({
       id,
-      updatePartial: jest.fn(async (_update: unknown) => ({})),
+      updatePartial: vi.fn(async function (_update: unknown) {
+        return {};
+      }),
     });
 
     it("freezes them even when the token revoke fails, records the step for retry, and a retry revokes without freezing again", async () => {
@@ -310,8 +369,8 @@ describe("DPDP erasure Stream principal leg", () => {
   });
 
   it("purges 1:1 recordings and withdraws RecordingConsent on scrubUser", async () => {
-    const mockRecordingFindMany = jest.fn(async () => [{ id: "rec-1on1" }]);
-    const mockRecordingClaim = jest.fn(async () => [
+    const mockRecordingFindMany = vi.fn(async () => [{ id: "rec-1on1" }]);
+    const mockRecordingClaim = vi.fn(async () => [
       {
         id: "rec-1on1",
         storagePath: null,
@@ -320,8 +379,12 @@ describe("DPDP erasure Stream principal leg", () => {
         removedAt: null,
       },
     ]);
-    const mockRecordingUpdateMany = jest.fn(async () => ({ count: 1 }));
-    const mockRecordingConsentUpdateMany = jest.fn(async () => ({ count: 1 }));
+    const mockRecordingUpdateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
+    const mockRecordingConsentUpdateMany = vi.fn(async function () {
+      return { count: 1 };
+    });
 
     const dbWithRecordings = {
       ...db,
@@ -390,17 +453,23 @@ describe("DPDP erasure Stream principal leg", () => {
 
 describe("erasure purges the public caches after commit", () => {
   const recordings = {
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(async () => ({ count: 0 })),
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   };
   const dbWithCaches = {
     ...db,
     recording: recordings,
-    recordingConsent: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    recordingConsent: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
   };
 
   it("purges each archived product after commit", async () => {
-    (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
+    (tx.digitalProduct.findMany as Mock).mockResolvedValueOnce([
       { expertProfileId: "cp1", slug: "pack" },
     ]);
 
@@ -414,7 +483,7 @@ describe("erasure purges the public caches after commit", () => {
   });
 
   it("purges the review surfaces when the erased user has reviews", async () => {
-    const reviewCount = jest.fn(async () => 1);
+    const reviewCount = vi.fn(async () => 1);
     await scrubUser(
       { ...dbWithCaches, expertReview: { count: reviewCount } } as never,
       "u-erased-1",
@@ -435,7 +504,7 @@ describe("erasure purges the public caches after commit", () => {
     await scrubUser(
       {
         ...dbWithCaches,
-        expertReview: { count: jest.fn(async () => 0) },
+        expertReview: { count: vi.fn(async () => 0) },
       } as never,
       "u-erased-1",
     );
@@ -444,7 +513,7 @@ describe("erasure purges the public caches after commit", () => {
   });
 
   it("does not purge products when the transaction throws", async () => {
-    (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
+    (tx.digitalProduct.findMany as Mock).mockResolvedValueOnce([
       { expertProfileId: "cp1", slug: "pack" },
     ]);
     db.$transaction.mockRejectedValueOnce(new Error("tx failed"));

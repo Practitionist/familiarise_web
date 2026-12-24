@@ -1,6 +1,15 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { downloadAppointmentDocument } from "@/lib/documents/client-download";
 import { friendlyErrorFromResponse } from "@/lib/documents/file-errors";
 
@@ -84,7 +93,7 @@ describe("file error copy is keyed on the code, never the server message", () =>
     });
     const theirs = await friendlyErrorFromResponse(jsonResponse(404, body), {
       isUploader: false,
-      role: "consultee",
+      role: "learner",
     });
     expect(own.description).toBe(
       "This file didn't finish saving. Upload it again.",
@@ -99,26 +108,26 @@ describe("downloadAppointmentDocument", () => {
   const originalFetch = global.fetch;
   const startHref = window.location.href;
   let clicked: string[];
-  let openSpy: jest.SpyInstance;
+  let openSpy: MockInstance;
 
   beforeEach(() => {
     clicked = [];
-    jest
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        clicked.push(this.href);
-      });
-    openSpy = jest.spyOn(window, "open").mockImplementation(() => null);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push(this.href);
+    });
+    openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
   });
 
   afterEach(() => {
     global.fetch = originalFetch;
-    jest.restoreAllMocks();
+    vi.restoreAllMocks();
   });
 
   it("saves through a detached anchor and never opens a window or moves this tab", async () => {
     const signedUrl = "https://storage.example.com/signed/cv.pdf?token=abc";
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValue(
         jsonResponse(200, { signedUrl, originalName: "cv.pdf" }),
@@ -138,7 +147,7 @@ describe("downloadAppointmentDocument", () => {
   });
 
   it("returns fixed copy on a refusal and on a network failure, with nothing clicked", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValueOnce(
         jsonResponse(403, { code: "APPOINTMENT_TERMINAL" }),

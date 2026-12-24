@@ -2,6 +2,7 @@
  * Ticking cases in the inbox and assigning them sends one request for all of
  * them, and the list says how many changed and why each other one did not.
  */
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -13,14 +14,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { CaseList } from "@/components/dashboard/backoffice/support/CaseList";
 
-const mockPush = jest.fn();
-let mockSearch = "view=unassigned";
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => "view=unassigned");
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/staff/support",
   useRouter: () => ({ push: mockPush }),
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -62,7 +63,7 @@ const rows = [
 ];
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const batchCalls = () =>
   mockFetch.mock.calls.filter(([url]) => String(url).endsWith("/batch"));
 
@@ -75,8 +76,8 @@ function renderList(activeKey: string | null = null) {
       <CaseList
         activeKey={activeKey}
         filtered={false}
-        onClearFilters={jest.fn()}
-        onFocusSearch={jest.fn()}
+        onClearFilters={vi.fn()}
+        onFocusSearch={vi.fn()}
       />
     </QueryClientProvider>
   );
@@ -94,7 +95,7 @@ const cursorRegion = () => document.querySelector("[data-cursor-announcement]");
 const announced = () => cursorRegion()?.textContent ?? "";
 
 beforeAll(() => {
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   // The batch bar's dialogs pick sheet or modal by viewport.
   window.matchMedia = ((query: string) => ({
     matches: true,
@@ -104,7 +105,7 @@ beforeAll(() => {
   })) as unknown as typeof window.matchMedia;
 });
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSearch = "view=unassigned";
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (String(url).endsWith("/operators"))

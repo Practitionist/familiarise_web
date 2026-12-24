@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -12,16 +12,25 @@
  * - focus and bfcache restore revalidate as well as visibility.
  */
 
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockRefetch = jest.fn();
-let mockSessionData: unknown = {
+const mockRefetch = vi.hoisted(() => vi.fn());
+let mockSessionData: unknown = vi.hoisted(() => ({
   user: { id: "u1" },
   session: { id: "s-current" },
-};
-jest.mock("../../lib/auth-client", () => ({
+}));
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   useSession: () => ({
     data: mockSessionData,
@@ -30,11 +39,11 @@ jest.mock("../../lib/auth-client", () => ({
   }),
 }));
 
-const mockLeaveEndedSession = jest.fn(async () => {});
-const mockFollowSignOutElsewhere = jest.fn(async () => {});
-const mockReload = jest.fn();
-let broadcastHandler: (() => void) | null = null;
-jest.mock("../../lib/auth/sign-out", () => ({
+const mockLeaveEndedSession = vi.hoisted(() => vi.fn(async () => {}));
+const mockFollowSignOutElsewhere = vi.hoisted(() => vi.fn(async () => {}));
+const mockReload = vi.hoisted(() => vi.fn());
+let broadcastHandler: (() => void) | null = vi.hoisted(() => null);
+vi.mock("../../lib/auth/sign-out", () => ({
   __esModule: true,
   leaveEndedSession: (...a: unknown[]) => mockLeaveEndedSession(...(a as [])),
   followSignOutElsewhere: () => mockFollowSignOutElsewhere(),
@@ -49,16 +58,16 @@ jest.mock("../../lib/auth/sign-out", () => ({
   },
 }));
 
-const mockSetExpectedUser = jest.fn();
-jest.mock("../../lib/auth/identity-header", () => ({
+const mockSetExpectedUser = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/identity-header", () => ({
   __esModule: true,
   setExpectedUser: (id: string | null) => mockSetExpectedUser(id),
 }));
 
-jest.mock("../../lib/observability/identity", () => ({
+vi.mock("../../lib/observability/identity", () => ({
   __esModule: true,
-  setSentryIdentity: jest.fn(),
-  clearSentryIdentity: jest.fn(),
+  setSentryIdentity: vi.fn(),
+  clearSentryIdentity: vi.fn(),
 }));
 
 import { act } from "react";
@@ -82,14 +91,14 @@ describe("AuthSyncProvider", () => {
   let container: HTMLDivElement;
   let root: Root | null = null;
   const realFetch = global.fetch;
-  let fetchMock: jest.Mock;
+  let fetchMock: Mock;
 
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2026-10-01T00:00:00Z"));
-    jest.clearAllMocks();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
+    vi.clearAllMocks();
     mockSessionData = { user: { id: "u1" }, session: { id: "s-current" } };
-    fetchMock = jest.fn();
+    fetchMock = vi.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
     setVisible(true);
     container = document.createElement("div");
@@ -101,7 +110,7 @@ describe("AuthSyncProvider", () => {
     root = null;
     container.remove();
     global.fetch = realFetch;
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   async function mount(): Promise<void> {
@@ -119,7 +128,7 @@ describe("AuthSyncProvider", () => {
   }
 
   async function fire(target: EventTarget, event: Event): Promise<void> {
-    jest.advanceTimersByTime(60_000);
+    vi.advanceTimersByTime(60_000);
     await act(async () => {
       target.dispatchEvent(event);
     });

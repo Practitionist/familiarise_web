@@ -1,16 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetChannelType = jest.fn();
-const mockUpdateChannelType = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetChannelType = vi.hoisted(() => vi.fn());
+const mockUpdateChannelType = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: jest.fn(() => true),
-  getStreamChatClient: jest.fn(() => ({
-    getChannelType: mockGetChannelType,
-    updateChannelType: mockUpdateChannelType,
-  })),
+vi.mock("../../lib/stream-client", () => ({
+  isStreamConfigured: vi.fn(() => true),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      getChannelType: mockGetChannelType,
+      updateChannelType: mockUpdateChannelType,
+    };
+  }),
 }));
 
 import {
@@ -40,9 +43,11 @@ const intended = (): Grants => ({
 /** A Stream fake that stores what each role was last written as, per type. */
 function statefulStream(initial: Record<string, Grants>) {
   const stored = structuredClone(initial);
-  mockGetChannelType.mockImplementation(async (type: string) => ({
-    grants: structuredClone(stored[type]),
-  }));
+  mockGetChannelType.mockImplementation(async function (type: string) {
+    return {
+      grants: structuredClone(stored[type]),
+    };
+  });
   mockUpdateChannelType.mockImplementation(
     async (type: string, { grants }: { grants: Grants }) => {
       Object.assign(stored[type], grants);
@@ -52,7 +57,7 @@ function statefulStream(initial: Record<string, Grants>) {
   return stored;
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("ensureChatTypeGrants", () => {
   it("writes nothing on a dry run", async () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,20 +7,21 @@
  * 00:30 IST on 1 December is December's, though it is still 30 November in UTC.
  * Run under TZ=UTC as CI does; a server-local month only passes in IST.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("../../lib/prisma", () => ({
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { expertEarnings: { findMany: jest.fn() } },
+  default: { expertEarnings: { findMany: vi.fn() } },
 }));
 
 import prisma from "@/lib/prisma";
-import { getConsultantMonthlyEarnings } from "@/lib/data/consultant-earnings-analytics";
+import { getExpertMonthlyEarnings } from "@/lib/data/expert-earnings-analytics";
 import { istMonthKeys } from "@/lib/compliance/ist-period";
 
-const findMany = prisma.expertEarnings.findMany as jest.Mock;
+const findMany = prisma.expertEarnings.findMany as Mock;
 const AT_0130_IST_DEC_1 = new Date("2026-11-30T20:00:00.000Z");
 
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("names the last IST months, oldest first", () => {
   expect(istMonthKeys(AT_0130_IST_DEC_1, 3)).toEqual([
@@ -34,8 +35,8 @@ it("names the last IST months, oldest first", () => {
   ]);
 });
 
-it("buckets consultant earnings by IST month from 00:00 IST on the first month's 1st", async () => {
-  jest.useFakeTimers({ now: AT_0130_IST_DEC_1 });
+it("buckets expert earnings by IST month from 00:00 IST on the first month's 1st", async () => {
+  vi.useFakeTimers({ now: AT_0130_IST_DEC_1 });
   findMany.mockResolvedValue([
     {
       createdAt: new Date("2026-11-30T19:00:00.000Z"),
@@ -43,7 +44,7 @@ it("buckets consultant earnings by IST month from 00:00 IST on the first month's
     },
   ]);
 
-  const months = await getConsultantMonthlyEarnings("cp-1", 2);
+  const months = await getExpertMonthlyEarnings("cp-1", 2);
 
   expect(findMany.mock.calls[0][0].where.createdAt).toEqual({
     gte: new Date("2026-10-31T18:30:00.000Z"),
@@ -64,7 +65,7 @@ describe("org analytics", () => {
     programAssignment: { orgMembershipId: "m-1", programId: "p-1" },
   };
   const model = (name: string) => ({
-    findUnique: jest.fn(async () =>
+    findUnique: vi.fn(async () =>
       name === "organization"
         ? {
             status: "ACTIVE",
@@ -74,13 +75,15 @@ describe("org analytics", () => {
           }
         : null,
     ),
-    findFirst: jest.fn(async () => null),
-    findMany: jest.fn(async () =>
+    findFirst: vi.fn(async () => null),
+    findMany: vi.fn(async () =>
       name === "bookingUtilization" ? [utilization] : [],
     ),
-    groupBy: jest.fn(async () => []),
-    count: jest.fn(async () => 0),
-    aggregate: jest.fn(async () => ({ _sum: {}, _count: { _all: 0 } })),
+    groupBy: vi.fn(async () => []),
+    count: vi.fn(async () => 0),
+    aggregate: vi.fn(async function () {
+      return { _sum: {}, _count: { _all: 0 } };
+    }),
   });
 
   it("buckets utilisation by IST month from 00:00 IST on the first month's 1st", async () => {
@@ -94,11 +97,13 @@ describe("org analytics", () => {
         },
       },
     );
-    jest.useFakeTimers({ now: AT_0130_IST_DEC_1 });
-    jest.resetModules();
-    jest.doMock("../../lib/prisma", () => ({ __esModule: true, default: db }));
-    jest.doMock("../../lib/enterprise/org-activation-signals", () => ({
-      resolveActivationSignals: jest.fn(async () => ({})),
+    vi.useFakeTimers({ now: AT_0130_IST_DEC_1 });
+    vi.resetModules();
+    vi.doMock("../../lib/prisma", () => ({ __esModule: true, default: db }));
+    vi.doMock("../../lib/enterprise/org-activation-signals", () => ({
+      resolveActivationSignals: vi.fn(async function () {
+        return {};
+      }),
     }));
     const { getOrgAnalytics } = await import("@/lib/data/org-analytics");
 

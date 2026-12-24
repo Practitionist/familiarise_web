@@ -163,7 +163,10 @@ export function ClientWebinarRegistration({
   }
 
   // Logic for buttonText and buttonDisabled
-  let buttonText = `Pay ${formatBuyerPriceLabel(pricePaise)} & Register Now`;
+  let buttonText =
+    pricePaise > 0
+      ? `Pay ${formatBuyerPriceLabel(pricePaise)} & Register Now`
+      : "Register Now";
   let buttonDisabled = false;
 
   if (sessionStatus === "Completed") {

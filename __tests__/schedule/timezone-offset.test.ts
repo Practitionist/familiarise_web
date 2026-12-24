@@ -3,7 +3,8 @@
 
 // slotTimeUtils imports the Prisma enum as a value; stub the client so
 // jsdom never loads the engine.
-jest.mock("@prisma/client", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@prisma/client", () => ({
   DayOfWeek: {
     SUNDAY: "SUNDAY",
     MONDAY: "MONDAY",
@@ -111,9 +112,9 @@ describe("getTimezoneOffsetMinutes", () => {
 
 // FAMILIARISE_WEB-2R — `Asia/Calcutta` is the same zone under its legacy IANA
 // name and resolves to it.
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
+  reportSentryError: vi.fn(),
 }));
 
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -123,7 +124,7 @@ import {
 } from "@/lib/scheduling/weeklyUtcOffset";
 
 describe("legacy zone aliases", () => {
-  beforeEach(() => (reportSentryMessage as jest.Mock).mockClear());
+  beforeEach(() => (reportSentryMessage as Mock).mockClear());
 
   it("folds Asia/Calcutta to Asia/Kolkata and stays silent", () => {
     expect(resolveWeeklyTimezone("Asia/Calcutta")).toBe("Asia/Kolkata");

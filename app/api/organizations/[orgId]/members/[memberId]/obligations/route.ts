@@ -1,12 +1,9 @@
 /**
  * GET /api/organizations/[orgId]/members/[memberId]/obligations
  *
- * #1854 — what would stop this member's removal, read before the operator
- * confirms. It runs `countRemovalObligations`, the same read the removal
- * guard refuses on, and returns counts with short labels only (no session,
- * seat or payment detail). It is gated like DELETE: a MAINTAINER floor, no
- * self target, and an OWNER, MAINTAINER or BILLING_ADMIN target needs an
- * OWNER.
+ * What would stop this member's removal, from the reads the removal guard
+ * refuses on: short counts an OWNER may force past, and the bookings an expert
+ * still hosts here, which nobody may. Gated like DELETE.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -17,6 +14,7 @@ import {
   assertActorMayManage,
   countRemovalObligations,
 } from "@/lib/enterprise/membership-guards";
+import { readHostedSessions } from "@/lib/enterprise/hosted-sessions";
 import { describeRemovalObligations } from "@/lib/enterprise/removal-obligations";
 
 export async function GET(
@@ -68,6 +66,17 @@ export async function GET(
     );
   }
 
-  const counts = await countRemovalObligations(prisma, membership, new Date());
-  return NextResponse.json({ items: describeRemovalObligations(counts) });
+  const now = new Date();
+  const counts = await countRemovalObligations(prisma, membership, now);
+  const sessions = membership.expertProfileId
+    ? await readHostedSessions(
+        prisma,
+        { organizationId: orgId, expertProfileId: membership.expertProfileId },
+        now,
+      )
+    : [];
+  return NextResponse.json({
+    items: describeRemovalObligations(counts),
+    sessions,
+  });
 }

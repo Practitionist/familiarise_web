@@ -5,6 +5,7 @@
  * `.dark` class, so a `dark:` variant never applies there and a fixed neutral
  * is wrong even with one.
  */
+import { describe, expect, it } from "vitest";
 import fs from "fs";
 import path from "path";
 

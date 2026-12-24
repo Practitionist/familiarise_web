@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -87,7 +88,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   calls = [];
   writeAnswer = { status: 200, body: { data: { id: "collab-1" } } };
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = init?.method ?? "GET";
@@ -295,12 +296,12 @@ it("a refused accept names the plan's session that clashed, in the zone its scre
     throw new Error("the accept was not refused");
   }
   expect(describeRefusal(refusal).sentence).toBe(
-    "This plan's session on Wed, 18 Nov 2026, 6:15 PM – 7:45 PM IST overlaps another session on your calendar.",
+    "This plan's session on Wed, 18 Nov 2026, 6:15 – 7:45 PM IST overlaps another session on your calendar.",
   );
 });
 
 it("a team that fails to load is an error with the server's sentence, never an empty team", async () => {
-  globalThis.fetch = jest.fn(async () =>
+  globalThis.fetch = vi.fn(async () =>
     answer(403, {
       error: "You are not on this plan's team.",
       code: "FORBIDDEN",
@@ -316,7 +317,7 @@ it("a team that fails to load is an error with the server's sentence, never an e
 });
 
 it("a refusal whose detail has an unexpected shape keeps the server's sentence and drops the detail", async () => {
-  globalThis.fetch = jest.fn(async () =>
+  globalThis.fetch = vi.fn(async () =>
     answer(409, {
       error: "This expert recently declined or left this plan.",
       code: "COOLDOWN",
@@ -333,7 +334,7 @@ it("a refusal whose detail has an unexpected shape keeps the server's sentence a
 });
 
 it("an answer of the wrong shape is a failed load too", async () => {
-  globalThis.fetch = jest.fn(async () =>
+  globalThis.fetch = vi.fn(async () =>
     answer(200, { data: [{ id: "x" }] }),
   ) as unknown as typeof fetch;
   const { result } = renderHook(() => usePlanTeam(PLAN), { wrapper });

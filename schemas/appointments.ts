@@ -18,6 +18,8 @@ export const RefundQuoteChangedSchema = z.object({
   code: z.enum(["REFUND_QUOTE_CHANGED", "REFUND_QUOTE_REQUIRED"]),
   refundPaise: z.number(),
   refundPct: z.number(),
+  /** Earlier refunds or disputes on the payment lowered the figure. */
+  lessEarlierRefunds: z.boolean().optional(),
   creditRestoresInFull: z.boolean(),
 });
 export type RefundQuoteChanged = z.infer<typeof RefundQuoteChangedSchema>;
@@ -77,7 +79,7 @@ export const RescheduleRespondSchema = z.object({
   action: z.enum(["accept", "decline"]),
 });
 
-/** The sessions a per-session subscription reschedule names; `slotId` is the legacy single form. */
+/** The sessions a per-session mentorship reschedule names; `slotId` is the legacy single form. */
 export const RescheduleSlotIdsSchema = z
   .object({
     slotIds: z.array(z.string().min(1)).max(64).optional(),
@@ -85,7 +87,7 @@ export const RescheduleSlotIdsSchema = z
   })
   .passthrough();
 
-/** Returning one subscription session to the plan; the path names the session, so the body carries nothing. */
+/** Returning one mentorship session to the plan; the path names the session, so the body carries nothing. */
 export const SessionReturnSchema = z.object({}).strict();
 
 /** The expert dropping one plan session back to the plan: whether the confirm they saw named a strike. */
@@ -102,7 +104,7 @@ export const IncidentRebookSchema = z
 /** Bringing an incident refund forward; the path names the remedy, so the body carries nothing. */
 export const IncidentRefundNowSchema = z.object({}).strict();
 
-/** One voided 1:1 still open to a free rebook, as the consultee banner reads it. */
+/** One voided 1:1 still open to a free rebook, as the learner banner reads it. */
 export const OpenIncidentRemedySchema = z.object({
   id: z.string(),
   appointmentId: z.string(),
@@ -127,6 +129,8 @@ const CancelRefundQuoteSchema = z.object({
   /** Null with no live session, and on the whole-event rail, which never consults the clock. */
   hoursUntilNextSession: z.number().nullable(),
   prorated: z.boolean(),
+  /** Earlier refunds or disputes on the payment lowered the estimate; the copy says so in place of a percentage. */
+  lessEarlierRefunds: z.boolean().optional(),
   /** Null on the whole-event rail, where a roster refunds through several rails at once. */
   fundingRail: z.enum(["GATEWAY", "INTERNAL", "CREDITS"]).nullable(),
   /** The sponsoring organisation, set only on the INTERNAL rail. */

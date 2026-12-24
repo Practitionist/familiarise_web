@@ -9,13 +9,14 @@ import {
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
+import { EXPERT_ABSENCE } from "./misses";
 
 export interface TrialCompletedParties {
   trialId: string;
-  consultantUserId: string | null | undefined;
-  consulteeUserId: string | null | undefined;
-  consultantName: string;
-  consulteeName: string;
+  expertUserId: string | null | undefined;
+  learnerUserId: string | null | undefined;
+  expertName: string;
+  learnerName: string;
   planTitle: string;
   mentorshipPlanId: string;
   startsAt?: Date | null;
@@ -24,15 +25,15 @@ export interface TrialCompletedParties {
 }
 
 /** The plan the trial was for, where the learner continues with the expert. */
-export function trialContinueUrl(subscriptionPlanId: string): string {
-  return `${getAppUrl()}/checkout/plans/subscription/${encodeURIComponent(subscriptionPlanId)}`;
+export function trialContinueUrl(mentorshipPlanId: string): string {
+  return `${getAppUrl()}/checkout/plans/mentorship/${encodeURIComponent(mentorshipPlanId)}`;
 }
 
 /** The learner's "Continue with {expert}" email; none when the trial has no learner. */
 function learnerEmailArgs(
   args: TrialCompletedParties,
 ): TrialLifecycleEmailArgs | null {
-  const learner = args.consulteeUserId;
+  const learner = args.learnerUserId;
   if (!learner) return null;
   return {
     trialId: args.trialId,
@@ -40,12 +41,10 @@ function learnerEmailArgs(
     attendeeUserIds: [learner],
     kind: "TRIAL_COMPLETED",
     planTitle: args.planTitle,
-    consultantName: args.consultantName,
-    consulteeName: args.consulteeName,
-    consulteeUserId: learner,
-    ...(args.consultantUserId
-      ? { consultantUserId: args.consultantUserId }
-      : {}),
+    expertName: args.expertName,
+    learnerName: args.learnerName,
+    learnerUserId: learner,
+    ...(args.expertUserId ? { expertUserId: args.expertUserId } : {}),
     startsAt: args.startsAt ?? null,
     dashboardUrl: trialContinueUrl(args.mentorshipPlanId),
   };
@@ -67,6 +66,7 @@ export async function prepareTrialCompletedNotice(
 /**
  * The learner gets "Continue with {expert}" by bell and email, the expert a bell,
  * staged in the completing transaction so a failed write or render rolls the completion back.
+ * Nothing is sent for a trial the expert missed.
  */
 export async function stageTrialCompletedNotices(
   tx: Tx,
@@ -76,25 +76,31 @@ export async function stageTrialCompletedNotices(
   bells: Array<StagedTrigger | undefined>;
   emails: StagedRecipientEmail[];
 }> {
+  // Nobody continues with an expert who did not come, whatever door completed the trial.
+  const missed = await tx.appointmentOccurrence.findFirst({
+    where: { appointment: { trial: { id: args.trialId } }, ...EXPERT_ABSENCE },
+    select: { id: true },
+  });
+  if (missed) return { bells: [], emails: [] };
   // One key for the route and the sweep, so a trial completed by both rings once.
   const completedKey = `trial-completed:${args.trialId}`;
   const dateTime = args.startsAt?.toISOString();
   const base = {
-    consultantName: args.consultantName,
-    consulteeName: args.consulteeName,
+    expertName: args.expertName,
+    learnerName: args.learnerName,
     planTitle: args.planTitle,
     status: "COMPLETED",
     ...(dateTime ? { dateTime } : {}),
   };
   const opts = { tx, deferAttempt: true };
-  const learner = args.consulteeUserId;
-  const expert = args.consultantUserId;
+  const learner = args.learnerUserId;
+  const expert = args.expertUserId;
   const learnerBells = learner
     ? await notifyTrialCompleted(
         [learner],
         {
           ...base,
-          continueWith: args.consultantName,
+          continueWith: args.expertName,
           dashboardUrl: trialContinueUrl(args.mentorshipPlanId),
         },
         completedKey,

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,73 +16,96 @@
  * delay the channel step past theirs.
  */
 
-const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
-jest.mock("../../lib/db/serializable-retry", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockInstance,
+} from "vitest";
+const withSerializableRetry = vi.hoisted(() =>
+  vi.fn(async (fn: () => unknown) => fn()),
+);
+vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
+  lockHostTimeInTx: vi.fn(async () => undefined),
+}));
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
 }));
 
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
-const CONSULTANT_USER = "consultant-user-1";
-const CONSULTEE_USER = "user-1";
+const EXPERT_USER = "expert-user-1";
+const LEARNER_USER = "user-1";
 const START = new Date("2026-10-01T09:00:00.000Z");
 const END = new Date("2026-10-01T10:00:00.000Z");
 
-const consultationCreate = jest.fn();
-const webhookAppointmentCreate = jest.fn();
-const webhookTx = {
-  $executeRaw: jest.fn(async () => 0),
-  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
+const consultationCreate = vi.hoisted(() => vi.fn());
+const webhookAppointmentCreate = vi.hoisted(() => vi.fn());
+const webhookTx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(async () => 0),
+  $queryRaw: vi.fn(async () => [{ prior: "0" }]),
   payment: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-    count: jest.fn().mockResolvedValue(1),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    count: vi.fn().mockResolvedValue(1),
+  },
+  consultationPlan: {
+    findUnique: vi.fn(async function () {
+      return {
+        expertProfileId: "expert-profile-1",
+        expertProfile: { userId: "expert-user-1" },
+      };
+    }),
   },
   consultation: {
     create: consultationCreate,
-    updateMany: jest.fn(),
-    findUnique: jest.fn(),
+    updateMany: vi.fn(),
+    findUnique: vi.fn(),
   },
   appointment: {
     create: webhookAppointmentCreate,
-    findUnique: jest.fn(),
-    update: jest.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
   },
   appointmentOccurrence: {
-    findMany: jest.fn(),
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    update: jest.fn(),
+    findMany: vi.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    update: vi.fn(),
   },
   // The capture recheck reads whether the payer is an expert too.
-  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
   appointmentParticipant: {
-    createMany: jest.fn().mockResolvedValue({ count: 2 }),
-    updateMany: jest.fn().mockResolvedValue({ count: 2 }),
-    findMany: jest.fn().mockResolvedValue([]),
+    createMany: vi.fn().mockResolvedValue({ count: 2 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 2 }),
+    findMany: vi.fn().mockResolvedValue([]),
   },
-  chatChannelDirtyMark: { createMany: jest.fn() },
+  chatChannelDirtyMark: { createMany: vi.fn() },
   // #1583 A-P1-06 — the legacy creator now opens the request's timeline.
-  bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
-};
+  bookingStatusHistory: { create: vi.fn().mockResolvedValue({}) },
+}));
 
-const baseAppointmentFindUnique = jest.fn();
-const baseSlotFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const baseAppointmentFindUnique = vi.hoisted(() => vi.fn());
+const baseSlotFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(webhookTx),
     // Phase 2's email + earnings reads: null keeps both steps out of the way,
     // so the only work left in flight is the pair this file is about.
     payment: {
-      update: jest.fn().mockResolvedValue({}),
-      findUnique: jest.fn().mockResolvedValue(null),
+      update: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
     appointment: {
       findUnique: (...a: unknown[]) => baseAppointmentFindUnique(...a),
@@ -91,111 +114,125 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => baseSlotFindFirst(...a),
     },
     class: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     webinar: {
-      findUnique: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   },
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
-  refundPayment: jest.fn().mockResolvedValue({ id: "rfnd" }),
+  refundPayment: vi.fn().mockResolvedValue({ id: "rfnd" }),
 }));
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
-  planEarningsForPayment: jest.fn(async () => null),
-  resolvePaymentForEarnings: jest.fn(async () => null),
-  reverseEarningsForPayment: jest.fn(),
+  createEarningsFromPayment: vi.fn(),
+  planEarningsForPayment: vi.fn(async () => null),
+  resolvePaymentForEarnings: vi.fn(async () => null),
+  reverseEarningsForPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   __esModule: true,
-  postUnappliedReceipt: jest.fn(async () => undefined),
-  releaseUnappliedReceipt: jest.fn(async () => undefined),
+  postUnappliedReceipt: vi.fn(async () => undefined),
+  releaseUnappliedReceipt: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
+  renderPaymentSuccessEmail: undefined,
   __esModule: true,
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
-  stageRenderFailure: jest.fn(),
+  sendPaymentSuccessEmail: vi.fn(),
+  sendPaymentFailedEmail: vi.fn(),
+  stageRenderFailure: vi.fn(),
 }));
 
-const notifyPaymentSuccess = jest.fn();
-const notifyAppointmentBooked = jest.fn();
-jest.mock("../../lib/novu", () => ({
+const notifyPaymentSuccess = vi.hoisted(() => vi.fn());
+const notifyAppointmentBooked = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
   notifyPaymentSuccess: (...a: unknown[]) => notifyPaymentSuccess(...a),
-  notifyPaymentFailed: jest.fn(),
+  notifyPaymentFailed: vi.fn(),
   notifyAppointmentBooked: (...a: unknown[]) => notifyAppointmentBooked(...a),
 }));
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   __esModule: true,
 }));
 
-const reconcileChatScopeNow = jest.fn();
-jest.mock("../../lib/stream/chat-channel/reconcile", () => ({
+const reconcileChatScopeNow = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/chat-channel/reconcile", () => ({
   __esModule: true,
   reconcileChatScopeNow: (...a: unknown[]) => reconcileChatScopeNow(...a),
 }));
-jest.mock("../../lib/meetings/seat-call-members", () => ({
+vi.mock("../../lib/meetings/seat-call-members", () => ({
   __esModule: true,
-  addPaidSeatsToOpenCalls: jest.fn(async () => undefined),
+  addPaidSeatsToOpenCalls: vi.fn(async () => undefined),
 }));
 // The after-commit chat step runs only with Stream's keys.
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../../lib/stream-client"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/stream-client")>(
+    "../../lib/stream-client",
+  )),
   isStreamConfigured: () => true,
 }));
 
-const streamWarn = jest.fn();
-jest.mock("../../lib/stream-logger", () => ({
+const streamWarn = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream-logger", () => ({
   __esModule: true,
   streamLogger: {
-    info: jest.fn(),
+    info: vi.fn(),
     warn: (...a: unknown[]) => streamWarn(...a),
-    error: jest.fn(),
+    error: vi.fn(),
   },
 }));
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     __esModule: true,
     recordSystemError: () => Promise.resolve(),
     recordSystemErrorSafe: () => Promise.resolve(),
   };
 });
-jest.mock("../../schemas/webhooks/metadata", () => ({
+vi.mock("../../schemas/webhooks/metadata", () => ({
   __esModule: true,
   normalizeLegacySlotKeys: (m: unknown) => m,
-  validateWebhookMetadata: jest.fn(),
+  validateWebhookMetadata: vi.fn(),
 }));
 // #1846 — a capture can now be refused for a full room (the group-event
 // creators replay the checkout capacity gate), so the reading must be a real
-// one. A bare `jest.fn()` reads as "no reading", which the production gate must
+// one. A bare `vi.fn()` reads as "no reading", which the production gate must
 // NOT read as "room available"; answer with a room that has space instead.
-jest.mock("../../lib/events/capacity", () => ({
+vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
-  getWebinarCapacity: jest.fn(() => ({
-    isFull: false,
-    registered: 1,
-    max: 10,
-  })),
-  getClassCapacity: jest.fn(() => ({ isFull: false, registered: 1, max: 10 })),
+  getWebinarCapacity: vi.fn(function () {
+    return {
+      isFull: false,
+      registered: 1,
+      max: 10,
+    };
+  }),
+  getClassCapacity: vi.fn(function () {
+    return { isFull: false, registered: 1, max: 10 };
+  }),
 }));
 
-const stageCreditsApplied = jest.fn(async (..._args: unknown[]) => ({}));
-jest.mock("../../lib/referrals/referral-notify", () => ({
-  readCreditsApplied: jest.fn(
-    async (_db: unknown, input: Record<string, unknown>) => ({
+const stageCreditsApplied = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+vi.mock("../../lib/referrals/referral-notify", () => ({
+  readCreditsApplied: vi.fn(async function (
+    _db: unknown,
+    input: Record<string, unknown>,
+  ) {
+    return {
       ...input,
       creditsUsedPaise: 500,
       remainingPaise: 0,
-    }),
-  ),
-  prepareCreditsAppliedEmail: jest.fn(async () => null),
+    };
+  }),
+  prepareCreditsAppliedEmail: vi.fn(async () => null),
   stageCreditsApplied: (...args: unknown[]) => stageCreditsApplied(...args),
 }));
 
@@ -210,7 +247,7 @@ const PLAN_TITLE = "Career Strategy Deep Dive";
 
 const METADATA = {
   appointmentType: "CONSULTATION",
-  userId: CONSULTEE_USER,
+  userId: LEARNER_USER,
   planId: "plan-1",
   startsAt: START.toISOString(),
   endsAt: END.toISOString(),
@@ -239,21 +276,21 @@ function primePhase1() {
     paymentIntent: "order1",
     amountPaise: 10000,
     paymentStatus: "PENDING",
-    userId: CONSULTEE_USER,
+    userId: LEARNER_USER,
     currency: "INR",
     appointmentId: null,
     user: {
-      id: CONSULTEE_USER,
+      id: LEARNER_USER,
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      expertProfileId: "consultant-profile-1",
-      expertProfile: { userId: CONSULTANT_USER },
+      expertProfileId: "expert-profile-1",
+      expertProfile: { userId: EXPERT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -275,7 +312,7 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: EXPERT_USER, name: "Dr Who" } },
       },
     },
     mentorship: null,
@@ -283,7 +320,7 @@ function primePhase1() {
     class: null,
   });
   baseSlotFindFirst.mockResolvedValue({ startsAt: START });
-  (validateWebhookMetadata as jest.Mock).mockReturnValue(METADATA);
+  (validateWebhookMetadata as Mock).mockReturnValue(METADATA);
 }
 
 /**
@@ -292,7 +329,7 @@ function primePhase1() {
  * fire-and-forget channel IIFE) run.
  */
 async function runPastDeadlines() {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   try {
     const done = handlePaymentSuccess(
       "order1",
@@ -300,19 +337,19 @@ async function runPastDeadlines() {
       10000,
     );
     // Well past both 5 s deadlines, twice over.
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     await done;
-    await jest.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
 }
 
-let warnSpy: jest.SpyInstance;
+let warnSpy: MockInstance;
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.clearAllMocks();
+  warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
   primePhase1();
   notifyPaymentSuccess.mockResolvedValue(undefined);
   notifyAppointmentBooked.mockResolvedValue(undefined);
@@ -408,7 +445,7 @@ describe("credits-applied bell on capture", () => {
       expect.anything(),
       expect.objectContaining({
         paymentId: "pay1",
-        userId: CONSULTEE_USER,
+        userId: LEARNER_USER,
         appointmentType: "CONSULTATION",
       }),
       null,
@@ -429,8 +466,8 @@ describe("credits-applied bell on capture", () => {
 });
 
 describe("the split time a capture hands to earnings", () => {
-  const createEarnings = createEarningsFromPayment as jest.Mock;
-  const resolvePayment = resolvePaymentForEarnings as jest.Mock;
+  const createEarnings = createEarningsFromPayment as Mock;
+  const resolvePayment = resolvePaymentForEarnings as Mock;
   const RESOLVED = {
     paymentForEarnings: {
       id: "pay1",
@@ -438,7 +475,7 @@ describe("the split time a capture hands to earnings", () => {
       capturedAt: new Date("2026-09-30T08:00:00.000Z"),
     },
     earningsAppointmentType: "CONSULTATION",
-    expertProfileId: "consultant-profile-1",
+    expertProfileId: "expert-profile-1",
   };
 
   beforeEach(() => {
@@ -468,8 +505,8 @@ describe("the split time a capture hands to earnings", () => {
   });
 
   it("parks a capture whose notes fail validation with its capture time, and its recovery splits as of that time", async () => {
-    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-    (validateWebhookMetadata as jest.Mock).mockImplementationOnce(() => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    (validateWebhookMetadata as Mock).mockImplementationOnce(() => {
       throw new Error("planId: Required");
     });
     await handlePaymentSuccess(

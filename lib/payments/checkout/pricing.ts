@@ -10,7 +10,7 @@ import {
   type OfferingPlanStatus,
   type OrgPlanVisibility,
 } from "@prisma/client";
-import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
+import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { getUserCredits } from "@/lib/referrals/service";
@@ -29,6 +29,7 @@ import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
 import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
 import {
+  assertEventPublished,
   BookingRuleError,
   assertExpertTakesDirectCheckout,
   assertExpertVerified,
@@ -43,7 +44,7 @@ import {
   assertClassEnrolmentOpen,
   refusesBeforeReuse,
 } from "@/lib/payments/checkout/seats";
-import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
+import { resolveMentorshipCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-validate";
 import {
   openOrderTargetOf,
@@ -81,15 +82,15 @@ export async function calculateAmountAndValidate(
     let classSessionsQuoted: number | null = null;
     /** The session numbers a class seat sold now would store; null for any other type. */
     let classSessionsOnSale: number[] | null = null;
-    let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
+    let mentorshipSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
     // Lazy-create LearnerProfile if this is the user's first
-    // consumer action. ORG_OPERATOR / CONSULTANT users who also book
+    // consumer action. ORG_OPERATOR / EXPERT users who also book
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
     // demand inside the checkout tx.
-    await ensureConsulteeProfile(tx, userId);
+    await ensureLearnerProfile(tx, userId);
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
@@ -103,10 +104,10 @@ export async function calculateAmountAndValidate(
 
     // Get plan and validate availability without creating records
     // E2E-audit P1 fix — purchase-path storefront gates. Detail pages hide
-    // unverified consultants' profiles and archived (withdrawn-from-sale)
+    // unverified experts' profiles and archived (withdrawn-from-sale)
     // plans, but this transaction looked rows up by bare id, so a stale or
     // hand-built URL could still pay an unverified seller or buy a pulled
-    // plan. Mirror lib/data/consultant-detail.ts's VERIFIED rule and
+    // plan. Mirror lib/data/expert-detail.ts's VERIFIED rule and
     // eventPlanDiscoverableWhere's archivedAt/marketplace rules here, inside
     // the lock. Non-marketplace (ORG_ONLY) plans stay purchasable only via
     // the org-sponsored path — whose membership/assignment/contract gates
@@ -132,7 +133,7 @@ export async function calculateAmountAndValidate(
       );
       // #1527 Q4 — new sales only. Pay-links minted for approved requests
       // (approval-payment.ts) deliberately skip this, so unpublishing a plan
-      // never strands a booking the consultant already accepted.
+      // never strands a booking the expert already accepted.
       if (planSaleRefusal(p)) {
         throw new BookingRuleError(
           "PLAN_NOT_PUBLISHED",
@@ -184,7 +185,7 @@ export async function calculateAmountAndValidate(
           tx,
           validatedData,
           userId,
-          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass expert user ID to filter by expert
           organizationId,
           plan.expertProfile.id,
         );
@@ -202,37 +203,34 @@ export async function calculateAmountAndValidate(
         });
 
         if (!plan) {
-          throw new Error("Subscription plan not found");
+          throw new Error("Mentorship plan not found");
         }
 
         // #781 §B — soft-deleted expert is not bookable
         if (plan.expertProfile?.deletedAt) {
-          throw new Error("Subscription plan not found");
+          throw new Error("Mentorship plan not found");
         }
 
-        assertPlanPurchasable(plan, "This subscription");
+        assertPlanPurchasable(plan, "This mentorship");
 
         // The buyer's User id; see the consultation arm above.
         await validateSlotAvailability(
           tx,
           validatedData,
           userId,
-          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass expert user ID to filter by expert
           organizationId,
           plan.expertProfile.id,
         );
-        subscriptionSchedulingPeriod = await resolveSubscriptionCheckoutPeriod(
-          tx,
-          {
-            schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
-            renewsSubscriptionId: validatedData.renewsSubscriptionId,
-            learnerProfileId: user.learnerProfile.id,
-            plan,
-            schedulingTimezone: resolveSchedulingTimezone(
-              plan.expertProfile?.user?.timezone,
-            ),
-          },
-        );
+        mentorshipSchedulingPeriod = await resolveMentorshipCheckoutPeriod(tx, {
+          schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
+          renewsMentorshipId: validatedData.renewsMentorshipId,
+          learnerProfileId: user.learnerProfile.id,
+          plan,
+          schedulingTimezone: resolveSchedulingTimezone(
+            plan.expertProfile?.user?.timezone,
+          ),
+        });
         amount = plan.pricePaise;
         break;
 
@@ -274,12 +272,13 @@ export async function calculateAmountAndValidate(
         }
 
         assertPlanPurchasable(plan, "This webinar");
+        assertEventPublished(webinar.status, "This webinar");
 
-        const consultantUserId = plan.expertProfile?.userId;
+        const expertUserId = plan.expertProfile?.userId;
         const webinarCapacity = getWebinarCapacity({
           webinar,
           plan: webinar.webinarPlan,
-          excludeUserIds: consultantUserId ? [consultantUserId] : [],
+          excludeUserIds: expertUserId ? [expertUserId] : [],
         });
 
         if (webinarCapacity.isFull) {
@@ -341,12 +340,13 @@ export async function calculateAmountAndValidate(
         }
 
         assertPlanPurchasable(plan, "This class");
+        assertEventPublished(classInstance.status, "This class");
 
-        const classConsultantUserId = plan.expertProfile?.userId;
+        const classExpertUserId = plan.expertProfile?.userId;
         const classCapacity = getClassCapacity({
           classInstance,
           plan: classInstance.classPlan,
-          excludeUserIds: classConsultantUserId ? [classConsultantUserId] : [],
+          excludeUserIds: classExpertUserId ? [classExpertUserId] : [],
         });
 
         if (classCapacity.isFull) {
@@ -395,7 +395,7 @@ export async function calculateAmountAndValidate(
       validatedData,
       userId,
       organizationId,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
     );
     let ownHolds: ReturnType<typeof ownOpenOrderHolds> | null = null;
     const readOwnHolds = () =>
@@ -468,7 +468,7 @@ export async function calculateAmountAndValidate(
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
       expertProfileId: plan.expertProfile?.id ?? null,
-      consultantUserId: plan.expertProfile?.userId ?? null,
+      expertUserId: plan.expertProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,
       hasDiscountCode: false,
@@ -499,8 +499,8 @@ export async function calculateAmountAndValidate(
         { httpStatus: 409, code: "DISCOUNT_NOT_APPLICABLE" },
       );
     }
-    // Original plan price before any discounts/credits, used for consultant
-    // earnings — discounts are platform-funded, not consultant-funded.
+    // Original plan price before any discounts/credits, used for expert
+    // earnings — discounts are platform-funded, not expert-funded.
     const { originalAmount, taxAmount, creditsApplied } = derived;
     amount = derived.amount;
 
@@ -516,12 +516,12 @@ export async function calculateAmountAndValidate(
       discountDropped,
       learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
-      // that resolves the consultee so the invoice mint needs no extra read.
-      consulteeBillingStateCode: user.learnerProfile.billingStateCode,
+      // that resolves the learner so the invoice mint needs no extra read.
+      learnerBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
       classSessionsQuoted,
       classSessionsOnSale,
-      subscriptionSchedulingPeriod,
+      mentorshipSchedulingPeriod,
       attributionSource: attribution.source,
       attributionReferralId: attribution.referralId,
       platformFeeBps: attribution.platformFeeBps,

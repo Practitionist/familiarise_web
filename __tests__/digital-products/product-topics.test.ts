@@ -1,14 +1,15 @@
-/** @jest-environment node */
-const mockFindMany = jest.fn();
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
@@ -25,7 +26,7 @@ const expert = (id: string, name: string, products: number) => ({
 });
 
 describe("listProductTopics", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("sums each field's products from database counts, most first", async () => {
     mockFindMany.mockResolvedValue([

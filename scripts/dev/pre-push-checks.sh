@@ -19,7 +19,7 @@ cd "$ROOT" || exit 2
 
 # The installed binaries only: npx could fetch and run a package on demand.
 BIN=node_modules/.bin
-for tool in prisma tsc eslint prettier tsx jest; do
+for tool in prisma tsc eslint prettier tsx vitest; do
   if [[ ! -x "$BIN/$tool" ]]; then
     echo "missing $BIN/$tool: install or link node_modules in $ROOT first" >&2
     exit 2
@@ -156,11 +156,11 @@ FIT=$((available_mb / 1500 > 2 ? available_mb / 1500 : 2))
 # shellcheck disable=SC2154
 WORKERS=$((cores / 2 < FIT ? cores / 2 : FIT))
 ((WORKERS > 0)) || WORKERS=1
-# The idle limit recycles a worker found above it after a suite; it does not bound memory during a suite.
-heavy jest $((WORKERS * 1500 + 500)) \
-  "$BIN/jest" --coverage=false --maxWorkers="$WORKERS" --workerIdleMemoryLimit=1200MB >"$LOG/jest.log" 2>&1
-record jest $?
-grep -E '^(Test Suites|Tests):' "$LOG/jest.log" | sed 's/^/  /' | tee -a "$SUMMARY"
+begin
+heavy vitest $((WORKERS * 1500 + 500)) \
+  env NO_COLOR=1 "$BIN/vitest" run --maxWorkers="$WORKERS" >"$LOG/vitest.log" 2>&1
+record vitest $?
+grep -E '^ *(Test Files|Tests) ' "$LOG/vitest.log" | sed 's/^ */  /' | tee -a "$SUMMARY"
 
 note "head end $(git rev-parse --short HEAD)"
 note "DONE"

@@ -3,11 +3,12 @@
  * ends their access to its recordings; a free booking, an unpaid request, a
  * refused leave and the expert's cancel say nothing of it.
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps } from "react";
 
-import { CancelConfirmationDialog } from "@/components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "@/components/appointments/learner/CancelConfirmationDialog";
 
 const LINE =
   "If this booking is refunded in full, you can no longer watch its recordings.";
@@ -25,7 +26,7 @@ const QUOTE = {
 type Props = Partial<ComponentProps<typeof CancelConfirmationDialog>>;
 
 function open(answer: unknown, props: Props = {}) {
-  globalThis.fetch = jest.fn().mockResolvedValue({
+  globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
     json: async () => answer,
@@ -34,11 +35,11 @@ function open(answer: unknown, props: Props = {}) {
     <QueryClientProvider client={new QueryClient()}>
       <CancelConfirmationDialog
         isOpen
-        onConfirm={jest.fn()}
-        onCancel={jest.fn()}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
         title="Spoken Hindi"
-        consultant="Priya"
-        appointmentType="Subscription"
+        expert="Priya"
+        appointmentType="Mentorship"
         appointmentId="apt-1"
         {...props}
       />
@@ -97,7 +98,7 @@ it("says nothing of recordings for a free booking, an unpaid request or the expe
   expect(screen.queryByText(LINE)).toBeNull();
   unpaid.unmount();
 
-  open(QUOTE, { viewerRole: "consultant" });
+  open(QUOTE, { viewerRole: "expert" });
   await screen.findByText(/gets a full refund/);
   expect(screen.queryByText(LINE)).toBeNull();
 });

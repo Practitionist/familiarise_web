@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,9 +9,9 @@
  * commits; a failure there is recorded and stepped past. `syncPaymentEarnings`
  * is the only thing that repairs the result, and it looked back thirty days —
  * so a payment that stayed unaccrued for a month left the cohort silently and
- * the consultant was simply never paid for a session they had already
+ * the expert was simply never paid for a session they had already
  * delivered. Meanwhile a payment the sweep could NOT heal (a booking that
- * resolves no consultant at all) was re-read on every run and skipped with a
+ * resolves no expert at all) was re-read on every run and skipped with a
  * `console.warn`, forever, which is not an alert.
  *
  * These tests pin the three behaviours that fixes that: the cohort ignores the
@@ -19,17 +19,18 @@
  * healable one still accrues.
  */
 
-const mockPaymentFindMany = jest.fn();
-const mockPaymentCount = jest.fn();
-const mockPaymentFindFirst = jest.fn();
-const mockPaymentUpdateMany = jest.fn();
-const mockReportSentryMessage = jest.fn();
-const mockConsultantEarningsFindMany = jest.fn();
-const mockSystemEventFindMany = jest.fn();
-const mockCreateEarningsFromPayment = jest.fn();
-const mockRecordSystemError = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentCount = vi.hoisted(() => vi.fn());
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+const mockPaymentUpdateMany = vi.hoisted(() => vi.fn());
+const mockReportSentryMessage = vi.hoisted(() => vi.fn());
+const mockExpertEarningsFindMany = vi.hoisted(() => vi.fn());
+const mockSystemEventFindMany = vi.hoisted(() => vi.fn());
+const mockCreateEarningsFromPayment = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -39,22 +40,22 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: (...a: unknown[]) => mockPaymentUpdateMany(...a),
     },
     expertEarnings: {
-      findMany: (...a: unknown[]) => mockConsultantEarningsFindMany(...a),
+      findMany: (...a: unknown[]) => mockExpertEarningsFindMany(...a),
     },
     systemEvent: {
       findMany: (...a: unknown[]) => mockSystemEventFindMany(...a),
     },
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/payments/payouts/earnings-service", () => ({
+vi.mock("../../lib/payments/payouts/earnings-service", () => ({
   createEarningsFromPayment: (...a: unknown[]) =>
     mockCreateEarningsFromPayment(...a),
   ParkedCaptureEarningsError: class extends Error {},
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemEvent: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
@@ -62,15 +63,15 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => mockReportSentryMessage(...a),
 }));
 
 // The lock is mutual exclusion, not correctness (#476/ADR 13); the sweep's
 // behaviour is what is under test.
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
   withCronLock: (
     _job: string,
@@ -84,9 +85,9 @@ import { notSettledElsewhereWhere } from "@/lib/payments/webhooks/auto-refund-ma
 import { matchesWhere, type Where } from "../fixtures/mem-db";
 
 const DAY = 24 * 60 * 60 * 1000;
-const CONSULTANT_PROFILE = "cp-1";
+const EXPERT_PROFILE = "cp-1";
 
-/** A SUCCEEDED payment on a consultation whose plan names a consultant. */
+/** A SUCCEEDED payment on a consultation whose plan names an expert. */
 function healablePayment(id: string, ageDays: number) {
   return {
     id,
@@ -98,7 +99,7 @@ function healablePayment(id: string, ageDays: number) {
     appointment: {
       appointmentType: "CONSULTATION",
       consultation: {
-        consultationPlan: { expertProfileId: CONSULTANT_PROFILE },
+        consultationPlan: { expertProfileId: EXPERT_PROFILE },
       },
       mentorship: null,
       webinar: null,
@@ -133,20 +134,20 @@ function servePayments(rows: unknown[]) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockLease.controller = new AbortController();
   mockPaymentCount.mockResolvedValue(0);
   mockPaymentFindFirst.mockResolvedValue(null);
   mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
-  mockConsultantEarningsFindMany.mockResolvedValue([]);
+  mockExpertEarningsFindMany.mockResolvedValue([]);
   mockSystemEventFindMany.mockResolvedValue([]);
   mockRecordSystemError.mockResolvedValue(undefined);
   mockCreateEarningsFromPayment.mockResolvedValue("earn-1");
-  jest.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("the cohort has no age window", () => {
@@ -165,8 +166,8 @@ describe("the cohort has no age window", () => {
       // Either kind of earnings row means the payment is settled.
       earnings: { none: {} },
       organizationEarnings: { none: {} },
-      // Money that already left is not owed to anyone.
-      refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
+      // A refund is no reason to stay out: the accrual takes its part off the shares itself.
+      goodwillCoveredPaise: 0,
       disputes: {
         none: {
           status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
@@ -183,19 +184,20 @@ describe("the cohort has no age window", () => {
     expect(where.createdAt).toBeUndefined();
   });
 
-  // #1583 C-P0-05 — a SUCCEEDED payment whose refund already cascaded has no
-  // earning to reverse against, so healing it would mint one nothing claws
-  // back. The cohort excludes it and the run reports the excluded volume once.
-  it("never passes a refunded payment to createEarningsFromPayment, and reports the excluded count once per run", async () => {
-    // The cohort query is what excludes the row; the mock honours the
-    // predicate the way the database would.
-    const refunded = {
-      ...healablePayment("pay-refunded", 3),
-      refunds: [{ status: "SUCCEEDED", amountPaise: 500_000 }],
+  it("never accrues a payment a dispute returned money on, and reports the excluded count once per run", async () => {
+    const lost = {
+      ...healablePayment("pay-lost", 3),
+      paymentStatus: "SUCCEEDED",
+      paymentMethod: "CARD",
+      isMockPayment: false,
+      description: null,
+      goodwillCoveredPaise: 0,
+      earnings: [],
+      organizationEarnings: [],
+      disputes: [{ status: "LOST", deductedAmountPaise: null }],
     };
-    mockPaymentFindMany.mockImplementation(
-      async (args: { where: { refunds?: { none: unknown } } }) =>
-        args.where.refunds?.none ? [] : [refunded],
+    mockPaymentFindMany.mockImplementation(async (args: { where: Where }) =>
+      [lost].filter((p) => matchesWhere(p, args.where)),
     );
     mockPaymentCount.mockResolvedValue(1);
 
@@ -205,16 +207,16 @@ describe("the cohort has no age window", () => {
     expect(result.createdCount).toBe(0);
     expect(mockReportSentryMessage).toHaveBeenCalledTimes(1);
     expect(mockReportSentryMessage.mock.calls[0][0]).toContain(
-      "EARNINGS_SKIPPED_REFUNDED: 1",
+      "EARNINGS_SKIPPED_RETURNED: 1",
     );
     expect(mockReportSentryMessage.mock.calls[0][1]).toMatchObject({
       expected: true,
-      extra: { skippedRefunded: 1 },
+      extra: { skippedReturned: 1 },
     });
   });
 
   it("#1766 — a payment with tranche rows is not a candidate, so no whole-plan row can be minted", async () => {
-    // A subscription accrues several ConsultantEarnings rows in one
+    // A mentorship accrues several ExpertEarnings rows in one
     // transaction (one per cycle). `earnings: { none: {} }` is a row-count
     // predicate, so one tranche is enough to keep the payment out of the
     // cohort; the table stub applies it the way the database would.
@@ -256,6 +258,7 @@ describe("the cohort has no age window", () => {
       paymentMethod,
       isMockPayment,
       description: null,
+      goodwillCoveredPaise: 0,
       earnings: [],
       organizationEarnings: [],
       refunds: [],
@@ -323,13 +326,12 @@ describe("the cohort has no age window", () => {
   });
 });
 
-// CodeRabbit r2 — the cohort read is one snapshot; a refund that lands after
-// it and before the earnings write is caught by a re-check of the same
-// predicate immediately before the create.
-describe("a refund that lands after the cohort read", () => {
+// The cohort read is one snapshot; a dispute lost after it and before the earnings write is caught by a
+// re-check of the same predicate immediately before the create.
+describe("a dispute lost after the cohort read", () => {
   it("is re-checked right before the create and skipped with the expected tag", async () => {
     servePayments([healablePayment("pay-late", 3)]);
-    mockPaymentFindFirst.mockResolvedValue({ id: "pay-late" }); // now refunded
+    mockPaymentFindFirst.mockResolvedValue({ id: "pay-late" }); // now lost
 
     const result = await syncPaymentEarnings();
 
@@ -345,7 +347,7 @@ describe("a refund that lands after the cohort read", () => {
     expect(result.createdCount).toBe(0);
     expect(result.skippedCount).toBe(1);
     expect(mockReportSentryMessage).toHaveBeenCalledWith(
-      "EARNINGS_SKIPPED_REFUNDED: payment(s) refunded or charged back after the cohort read; not accrued",
+      "EARNINGS_SKIPPED_RETURNED: payment(s) charged back or covered by goodwill after the cohort read; not accrued",
       expect.objectContaining({
         expected: true,
         extra: { paymentIds: ["pay-late"] },
@@ -372,7 +374,7 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
         appointmentId: "appt-pay-stuck",
       }),
     );
-    expect(call.message).toContain("EARNINGS_UNACCRUABLE_NO_CONSULTANT");
+    expect(call.message).toContain("EARNINGS_UNACCRUABLE_NO_EXPERT");
 
     // And it did not pretend to heal it.
     expect(mockCreateEarningsFromPayment).not.toHaveBeenCalled();
@@ -408,7 +410,7 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
     expect(mockRecordSystemError).toHaveBeenCalledTimes(3);
     expect(
       mockReportSentryMessage.mock.calls.filter(([m]) =>
-        String(m).startsWith("EARNINGS_UNACCRUABLE_NO_CONSULTANT"),
+        String(m).startsWith("EARNINGS_UNACCRUABLE_NO_EXPERT"),
       ),
     ).toHaveLength(1);
     expect(mockSystemEventFindMany).toHaveBeenCalledTimes(1);
@@ -436,7 +438,7 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
       }),
       data: {
         description: expect.stringMatching(
-          /^REQUIRES_MANUAL_RECOVERY: EARNINGS_UNACCRUABLE_NO_CONSULTANT/,
+          /^REQUIRES_MANUAL_RECOVERY: EARNINGS_UNACCRUABLE_NO_EXPERT/,
         ),
       },
     });
@@ -508,14 +510,12 @@ describe("the healed case still accrues", () => {
     expect(
       mockCreateEarningsFromPayment.mock.calls[0][0].payment.appointment
         .expertProfile,
-    ).toEqual({ id: CONSULTANT_PROFILE });
+    ).toEqual({ id: EXPERT_PROFILE });
   });
 
   it("skips a payment that already grew earnings between the read and now", async () => {
     servePayments([healablePayment("pay-raced", 10)]);
-    mockConsultantEarningsFindMany.mockResolvedValue([
-      { paymentId: "pay-raced" },
-    ]);
+    mockExpertEarningsFindMany.mockResolvedValue([{ paymentId: "pay-raced" }]);
 
     const result = await syncPaymentEarnings();
 

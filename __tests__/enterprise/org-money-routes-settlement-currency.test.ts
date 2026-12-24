@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,12 +9,12 @@
  * real query (projected onto a mocked Prisma).
  */
 
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { projectRow } from "../fixtures/prisma-projection";
 
 type Row = Record<string, unknown>;
-const mockAt = new Date("2026-10-01T10:00:00Z");
-const mockBa = {
+const mockAt = vi.hoisted(() => new Date("2026-10-01T10:00:00Z"));
+const mockBa = vi.hoisted(() => ({
   id: "ba-1",
   ownerOrgId: "org-1",
   fundingSource: "INVOICE",
@@ -25,8 +25,8 @@ const mockBa = {
   invoices: [],
   contracts: [],
   walletTopUps: [],
-};
-const mockPo = {
+}));
+const mockPo = vi.hoisted(() => ({
   id: "po-1",
   organizationId: "org-1",
   poNumber: "PO-1",
@@ -36,9 +36,13 @@ const mockPo = {
   createdAt: mockAt,
   contracts: [],
   invoices: [],
-};
-const mockPayment = { id: "pay-1", amountPaise: 50_000, createdAt: mockAt };
-const mockOrgEarning = {
+}));
+const mockPayment = vi.hoisted(() => ({
+  id: "pay-1",
+  amountPaise: 50_000,
+  createdAt: mockAt,
+}));
+const mockOrgEarning = vi.hoisted(() => ({
   id: "oe-1",
   organizationId: "org-1",
   paymentId: "pay-1",
@@ -56,8 +60,8 @@ const mockOrgEarning = {
     appointmentId: null,
   },
   orgPayout: null,
-};
-const mockRows: Record<string, Row> = {
+}));
+const mockRows: Record<string, Row> = vi.hoisted(() => ({
   organization: {
     id: "org-1",
     name: "Acme",
@@ -102,17 +106,21 @@ const mockRows: Record<string, Row> = {
     lineItems: [],
     creditNotes: [],
   },
-};
-const mockOps: Record<string, (model: string, args: Row) => unknown> = {
-  findMany: (model, args) =>
-    mockRows[model] ? [projectRow(mockRows[model], args)] : [],
-  findFirst: (model, args) =>
-    mockRows[model] ? projectRow(mockRows[model], args) : null,
-  count: (model) => (mockRows[model] ? 1 : 0),
-  aggregate: () => ({ _sum: {} }),
-  groupBy: () => [],
-};
-jest.mock("@/lib/prisma", () => ({
+}));
+const mockOps: Record<string, (model: string, args: Row) => unknown> =
+  await vi.hoisted(async () => {
+    const { projectRow } = await import("../fixtures/prisma-projection");
+    return {
+      findMany: (model, args) =>
+        mockRows[model] ? [projectRow(mockRows[model], args)] : [],
+      findFirst: (model, args) =>
+        mockRows[model] ? projectRow(mockRows[model], args) : null,
+      count: (model) => (mockRows[model] ? 1 : 0),
+      aggregate: () => ({ _sum: {} }),
+      groupBy: () => [],
+    };
+  });
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -136,30 +144,34 @@ jest.mock("@/lib/prisma", () => ({
     },
   ),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "u-1" } },
-    member: { id: "m-1", role: "OWNER", status: "ACTIVE" },
-    org: { id: "org-1", name: "Acme", canHost: true },
-  })),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-1" } },
+      member: { id: "m-1", role: "OWNER", status: "ACTIVE" },
+      org: { id: "org-1", name: "Acme", canHost: true },
+    };
+  }),
 }));
-jest.mock("@/lib/enterprise/config-lock", () => ({
-  getContractLockState: jest.fn(async () => ({ locked: false })),
+vi.mock("@/lib/enterprise/config-lock", () => ({
+  getContractLockState: vi.fn(async function () {
+    return { locked: false };
+  }),
 }));
-jest.mock("@/lib/payments/payouts/clawback-recovery", () => ({
-  clawbackRecoveredByPayout: jest.fn(async () => new Map()),
+vi.mock("@/lib/payments/payouts/clawback-recovery", () => ({
+  clawbackRecoveredByPayout: vi.fn(async () => new Map()),
 }));
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
-  invoiceOutstandingPaise: jest.fn(async () => 0),
-  outstandingPaiseByInvoice: jest.fn(async () => new Map()),
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+  invoiceOutstandingPaise: vi.fn(async () => 0),
+  outstandingPaiseByInvoice: vi.fn(async () => new Map()),
 }));
-jest.mock("@/lib/enterprise/feature-flag", () => ({
+vi.mock("@/lib/enterprise/feature-flag", () => ({
   isHostOrgsEnabled: () => true,
 }));
-jest.mock("@/lib/novu/org-workflows", () => ({}));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({}));
-jest.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@/lib/novu/org-workflows", () => ({}));
+vi.mock("@/lib/novu/stage-then-attempt", () => ({}));
+vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 /** Each `pick`ed money row's currency, read off the JSON as a client reads it. */
 const currencies = (body: Row, pick: (b: Row) => unknown[]) =>

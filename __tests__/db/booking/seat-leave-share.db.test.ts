@@ -9,6 +9,7 @@
  * The seat: ₹8,000 for eight ₹1,000 sessions, two delivered, the other six more
  * than a day out, so every one is quoted in full.
  */
+import { afterEach, expect, it, vi } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -32,7 +33,7 @@ import {
 } from "./harness-seat-leave-route";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 async function seatUnderWay() {
   const { cls, seat } = await paidClassSeat(EIGHT_SESSIONS_TWO_HELD);
@@ -75,6 +76,25 @@ it("A: session 3 already refunded under its own key — the leave refunds ₹5,0
   expect(await seatStatus(cls.appointmentId, buyer.userId)).toBe("CANCELLED");
   expect(await refundedPaise(buyer.paymentId)).toBe(600_000);
   expect(await operatorItems(buyer.paymentId)).toBe(0);
+});
+
+it("session 2 was held after its share went back: the leave refunds the six others in full, ₹7,000 in all", async () => {
+  const { cls, buyer } = await seatUnderWay();
+  await refundOnRows({
+    paymentId: buyer.paymentId,
+    amountPaise: 100_000,
+    dedupeKey: `occ:${cls.occurrenceIds[1]}:pay:${buyer.paymentId}`,
+  });
+  const shown = await shownSeatTerms({
+    kind: "class",
+    eventId: cls.classId,
+    userId: buyer.userId,
+  });
+  expect(shown.expectedRefundPaise).toBe(600_000);
+
+  expect(await leave(cls.classId, buyer.userId, shown)).toBe(200);
+
+  expect(await refundedPaise(buyer.paymentId)).toBe(700_000);
 });
 
 it("A, settled by hand: a recorded ₹1,000 hand refund for session 3 counts once — ₹5,000, ₹6,000 in all", async () => {

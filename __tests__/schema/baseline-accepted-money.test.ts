@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The money accepted items on the cutover baseline, read from the schema, the
  * sidecar and the money-column guard: the refund's seat decision is a column,
  * and a discount code's value is basis points or paise, never one number that
  * means either.
  */
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,16 +9,25 @@
  *   2. First paid organization invoice (`handleOrgPaymentSuccess` with `notes.type === "invoice_payment"`)
  */
 
-const orgEarningsUpdateMany = jest.fn().mockResolvedValue({ count: 2 });
-const consultantEarningsUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-const orgFindUnique = jest.fn();
-const orgFindUniqueOrThrow = jest.fn();
-const orgInvoiceFindUnique = jest.fn();
-const orgInvoiceUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
-const overageEventUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
-const orgAuditLogCreate = jest.fn().mockResolvedValue({});
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const orgEarningsUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 2 }),
+);
+const expertEarningsUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 1 }),
+);
+const orgFindUnique = vi.hoisted(() => vi.fn());
+const orgFindUniqueOrThrow = vi.hoisted(() => vi.fn());
+const orgInvoiceFindUnique = vi.hoisted(() => vi.fn());
+const orgInvoiceUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 1 }),
+);
+const overageEventUpdateMany = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ count: 0 }),
+);
+const orgAuditLogCreate = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 
-const tx = {
+const tx = vi.hoisted(() => ({
   organization: {
     findUnique: (...a: unknown[]) => orgFindUnique(...a),
     findUniqueOrThrow: (...a: unknown[]) => orgFindUniqueOrThrow(...a),
@@ -28,15 +37,20 @@ const tx = {
     findUniqueOrThrow: (...a: unknown[]) => orgInvoiceFindUnique(...a),
     updateMany: (...a: unknown[]) => orgInvoiceUpdateMany(...a),
   },
+  webhookEvent: { findMany: vi.fn(async () => []) },
   organizationInvoiceReceipt: {
-    findUnique: jest.fn(async () => null),
-    create: jest.fn(async () => ({ id: "rcpt_1" })),
-    groupBy: jest.fn(async () => []),
-    aggregate: jest.fn(async () => ({ _sum: { amountPaise: BigInt(50_000) } })),
+    findUnique: vi.fn(async () => null),
+    create: vi.fn(async function () {
+      return { id: "rcpt_1" };
+    }),
+    groupBy: vi.fn(async () => []),
+    aggregate: vi.fn(async function () {
+      return { _sum: { amountPaise: BigInt(50_000) } };
+    }),
   },
-  creditNote: { groupBy: jest.fn(async () => []) },
-  ledgerTransaction: { findUnique: jest.fn(async () => null) },
-  orgMembership: { findMany: jest.fn(async () => []) },
+  creditNote: { groupBy: vi.fn(async () => []) },
+  ledgerTransaction: { findUnique: vi.fn(async () => null) },
+  orgMembership: { findMany: vi.fn(async () => []) },
   overageEvent: {
     updateMany: (...a: unknown[]) => overageEventUpdateMany(...a),
   },
@@ -44,19 +58,23 @@ const tx = {
     updateMany: (...a: unknown[]) => orgEarningsUpdateMany(...a),
   },
   expertEarnings: {
-    updateMany: (...a: unknown[]) => consultantEarningsUpdateMany(...a),
+    updateMany: (...a: unknown[]) => expertEarningsUpdateMany(...a),
   },
-  platformIncident: { findMany: jest.fn(async () => []) },
+  platformIncident: { findMany: vi.fn(async () => []) },
   orgAuditLog: {
     create: (...a: unknown[]) => orgAuditLogCreate(...a),
   },
-  opsActionLog: { create: jest.fn(async () => ({ id: "ops_1" })) },
-};
+  opsActionLog: {
+    create: vi.fn(async function () {
+      return { id: "ops_1" };
+    }),
+  },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+    $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     organizationInvoice: {
       findUnique: (...a: unknown[]) => orgInvoiceFindUnique(...a),
     },
@@ -66,31 +84,33 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
 
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeOrgSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeOrgSurfaces: vi.fn(),
 }));
 
-jest.mock("../../lib/enterprise/transitions", () => ({
+vi.mock("../../lib/enterprise/transitions", () => ({
   IllegalTransitionError: class IllegalTransitionError extends Error {},
-  transitionOrganization: jest.fn().mockResolvedValue(undefined),
+  transitionOrganization: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../lib/novu/org-workflows", () => ({
-  notifyOrgInvoicePaid: jest.fn().mockResolvedValue([]),
-  notifyOrgWalletTopupConfirmed: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/novu/org-workflows", () => ({
+  notifyOrgInvoicePaid: vi.fn().mockResolvedValue([]),
+  notifyOrgWalletTopupConfirmed: vi.fn().mockResolvedValue([]),
 }));
 
 import { NextRequest } from "next/server";
@@ -98,7 +118,7 @@ import { POST as verifyOrg } from "../../app/api/admin/organizations/[orgId]/ver
 import { handleOrgPaymentSuccess } from "../../app/api/webhooks/utils";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("Inline PENDING_TRUST -> PENDING earnings promotion (#1915 P3)", () => {
@@ -136,7 +156,7 @@ describe("Inline PENDING_TRUST -> PENDING earnings promotion (#1915 P3)", () => 
       },
       data: { status: "PENDING" },
     });
-    expect(consultantEarningsUpdateMany).toHaveBeenCalledWith({
+    expect(expertEarningsUpdateMany).toHaveBeenCalledWith({
       where: {
         payment: { organizationId: "org_1" },
         status: "PENDING_TRUST",
@@ -212,7 +232,7 @@ describe("Inline PENDING_TRUST -> PENDING earnings promotion (#1915 P3)", () => 
       where: expectedWhere,
       data: { status: "PENDING" },
     });
-    expect(consultantEarningsUpdateMany).toHaveBeenCalledWith({
+    expect(expertEarningsUpdateMany).toHaveBeenCalledWith({
       where: expectedWhere,
       data: { status: "PENDING" },
     });

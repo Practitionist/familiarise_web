@@ -39,10 +39,7 @@ import {
   COLLABORATOR_ROLES_BY_PLAN_TYPE,
   MIN_SHARE_PERCENT,
 } from "@/schemas/collaborators";
-import {
-  ConsultantSearchInput,
-  type ExpertResult,
-} from "./ConsultantSearchInput";
+import { ExpertSearchInput, type ExpertResult } from "./ExpertSearchInput";
 import { RefusalNotice, TermsSummary } from "./TermsSummary";
 import { sharePercentOf, teamSharePercent } from "./format";
 import type { PlanType, TeamMember } from "./types";
@@ -302,7 +299,7 @@ export function InviteDialog({
 
           {step === "terms" ? (
             <>
-              <ConsultantSearchInput
+              <ExpertSearchInput
                 label="Expert"
                 selected={expert}
                 onSelect={setExpert}

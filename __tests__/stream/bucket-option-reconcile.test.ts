@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,20 +12,16 @@
  * video-only allow-list rejects it with a 415 that reads like a credentials
  * failure rather than a config one.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ALLOWED_FILE_MIME_TYPES,
   MAX_FILE_BYTES,
 } from "@/lib/documents/file-policy";
 
-const getBucket = jest.fn();
-const updateBucket = jest.fn().mockResolvedValue({ error: null });
-const createBucket = jest.fn();
-const list = jest.fn().mockResolvedValue({ data: [], error: null });
-
-jest.mock("../../lib/supabase-storage-core", () => {
-  const actual = jest.requireActual("../../lib/supabase-storage-core");
-  return actual;
-});
+const getBucket = vi.fn();
+const updateBucket = vi.fn().mockResolvedValue({ error: null });
+const createBucket = vi.fn();
+const list = vi.fn().mockResolvedValue({ data: [], error: null });
 
 describe("ensureBucketExists option reconciliation", () => {
   const BUCKET = "documents";
@@ -38,12 +34,12 @@ describe("ensureBucketExists option reconciliation", () => {
   ) => Promise<boolean>;
 
   beforeEach(async () => {
-    jest.resetModules();
+    vi.resetModules();
     getBucket.mockReset();
     updateBucket.mockReset().mockResolvedValue({ error: null });
     list.mockReset().mockResolvedValue({ data: [], error: null });
 
-    jest.doMock("@supabase/supabase-js", () => ({
+    vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         storage: {
           from: () => ({ list }),

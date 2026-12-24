@@ -4,6 +4,7 @@
  * generic fallback (which used to leave the sign-in page blank).
  */
 
+import { describe, expect, it } from "vitest";
 import {
   AUTH_ERROR_COPY,
   humanizeAuthError,
@@ -50,6 +51,7 @@ const MINTED_CODES = [
   "TWO_FACTOR_OPERATORS_ONLY",
   "TWO_FACTOR_SECRET_UNREADABLE",
   "SELF_RESET_FORBIDDEN",
+  "RECOVERY_LINK_INVALID",
   "ALREADY_ONBOARDED",
 ];
 

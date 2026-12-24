@@ -6,6 +6,7 @@
  * and `<main>` is the only scrollport. These tests pin that arithmetic.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 
@@ -34,7 +35,7 @@ const PORTED_SHELLS = [
  * dead over-scroll the shells otherwise make impossible.
  */
 const GATE_STATE_SOURCES = [
-  // Batch C3: the consultant/consultee layouts delegate all gate/loading/error
+  // Batch C3: the expert/learner layouts delegate all gate/loading/error
   // states to the shared core, which is where the viewport classes live.
   "components/dashboard/PersonalDashboardLayoutCore.tsx",
   "app/dashboard/organization/[orgId]/OrgDashboardShell.tsx",
@@ -107,7 +108,7 @@ describe("dashboard shell overflow contract", () => {
       // <input> with position:absolute and no offsets inside a <form>; with an
       // unpositioned <main> it anchors to the document at its UNSCROLLED
       // static position and grows the document past the shell — the dead
-      // white over-scroll on the consultant settings page.
+      // white over-scroll on the expert settings page.
       expect(scrollMains[0]).toMatch(/\brelative\b/);
       // Flex chain between shell and main must allow shrinking.
       expect(src).toContain("min-h-0");
@@ -176,7 +177,7 @@ describe("dashboard shell overflow contract", () => {
   );
 
   it("dashboard loading skeleton never reintroduces a 100vh floor", () => {
-    // The consultant/consultee loading branches render
+    // The expert/learner loading branches render
     // DashboardShellSkeleton -> CollapsibleSidebarSkeleton. The
     // gate-state checks above only read the layout FILES, so a min-h-screen
     // inside the skeleton component would slip past them and re-open the
@@ -244,8 +245,8 @@ describe("dashboard shell overflow contract", () => {
       extractCssRule(css, "main > div:has(> .content-flush-bottom)"),
     ).toContain("padding-bottom: 0");
     for (const rel of [
-      "app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/new/page.tsx",
-      "app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/[offeringId]/edit/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/offerings/[type]/new/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/offerings/[type]/[offeringId]/edit/page.tsx",
       // ORG-01 (#1527): the page is a server gate; the chrome is its client.
       "app/dashboard/organization/[orgId]/catalog/[type]/new/NewOrgOfferingClient.tsx",
     ]) {
@@ -266,8 +267,8 @@ describe("dashboard shell overflow contract", () => {
     expect(rule).toContain("--dashboard-banner-height");
     for (const rel of [
       "app/dashboard/organization/[orgId]/messages/page.tsx",
-      "app/dashboard/consultant/[consultantId]/(features)/messages/MessagesTab.tsx",
-      "app/dashboard/consultee/[consulteeId]/(features)/messages/MessagesTab.tsx",
+      "app/dashboard/expert/[expertId]/(features)/messages/MessagesTab.tsx",
+      "app/dashboard/learner/[learnerId]/(features)/messages/MessagesTab.tsx",
       "components/dashboard/DashboardViewportFill.tsx",
       "components/dashboard/DashboardSkeletons.tsx",
     ]) {
@@ -319,7 +320,7 @@ describe("dashboard shell overflow contract", () => {
     expect(editor).not.toContain("scrollIntoView");
     // The sticky band is the page's only title: no second h1 from the page.
     for (const rel of [
-      "app/dashboard/consultant/[consultantId]/(features)/offerings/[type]/new/page.tsx",
+      "app/dashboard/expert/[expertId]/(features)/offerings/[type]/new/page.tsx",
       // ORG-01 (#1527): the page is a server gate; the chrome is its client.
       "app/dashboard/organization/[orgId]/catalog/[type]/new/NewOrgOfferingClient.tsx",
     ]) {
@@ -338,7 +339,7 @@ describe("dashboard shell overflow contract", () => {
 
   it("ProfileSection summary column does not use h-full / % height", () => {
     const src = read(
-      "app/dashboard/consultant/[consultantId]/(features)/settings/sections/ProfileSection.tsx",
+      "app/dashboard/expert/[expertId]/(features)/settings/sections/ProfileSection.tsx",
     );
     const summaryIdx = src.indexOf("Professional Summary");
     expect(summaryIdx).toBeGreaterThan(0);

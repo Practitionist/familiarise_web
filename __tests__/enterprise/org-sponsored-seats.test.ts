@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,13 @@
  * its own money and nothing about anyone else on the session.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointmentParticipant: { count: jest.fn(), findMany: jest.fn() },
-    meetingPresence: { findMany: jest.fn() },
-    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    appointmentParticipant: { count: vi.fn(), findMany: vi.fn() },
+    meetingPresence: { findMany: vi.fn() },
+    $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
 
@@ -25,8 +26,8 @@ import {
 import { isOrgFundedLegs } from "../../lib/payments/org-funded";
 
 const m = prisma as unknown as {
-  appointmentParticipant: { count: jest.Mock; findMany: jest.Mock };
-  meetingPresence: { findMany: jest.Mock };
+  appointmentParticipant: { count: Mock; findMany: Mock };
+  meetingPresence: { findMany: Mock };
 };
 
 it("lists only the sponsor's own funded seats, with member, title, date and attended, and no other attendee", async () => {

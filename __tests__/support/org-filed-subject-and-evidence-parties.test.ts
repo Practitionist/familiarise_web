@@ -1,13 +1,14 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    supportCase: { findUnique: jest.fn() },
-    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
-    appointment: { findMany: jest.fn() },
-    expertProfile: { findMany: jest.fn() },
-    user: { findMany: jest.fn() },
+    supportCase: { findUnique: vi.fn() },
+    orgMembership: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
+    appointment: { findMany: vi.fn() },
+    expertProfile: { findMany: vi.fn() },
+    user: { findMany: vi.fn() },
   },
 }));
 
@@ -17,11 +18,11 @@ import { visibleCaseAccess } from "../../lib/support/case-access";
 import { evidenceRecipientsByAppointment } from "../../lib/support/case-actions";
 
 const db = prisma as unknown as {
-  supportCase: { findUnique: jest.Mock };
-  orgMembership: { findUnique: jest.Mock; findMany: jest.Mock };
-  appointment: { findMany: jest.Mock };
-  expertProfile: { findMany: jest.Mock };
-  user: { findMany: jest.Mock };
+  supportCase: { findUnique: Mock };
+  orgMembership: { findUnique: Mock; findMany: Mock };
+  appointment: { findMany: Mock };
+  expertProfile: { findMany: Mock };
+  user: { findMany: Mock };
 };
 
 const at = new Date("2026-10-01T00:00:00Z");
@@ -69,7 +70,7 @@ const orgFiled = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.findUnique.mockResolvedValue(orgFiled);
   db.appointment.findMany.mockResolvedValue([]);
   db.expertProfile.findMany.mockResolvedValue([]);
@@ -161,11 +162,11 @@ describe("reading an organization-filed case", () => {
 });
 
 describe("evidence parties", () => {
-  it("asks only presenters and the delivering consultant, never crew collaborators", async () => {
+  it("asks only presenters and the delivering expert, never crew collaborators", async () => {
     db.appointment.findMany.mockResolvedValue([
       {
         id: "appt-1",
-        participants: [{ userId: "consultant-user" }],
+        participants: [{ userId: "expert-user" }],
         consultation: null,
         mentorship: null,
         webinar: {
@@ -205,6 +206,6 @@ describe("evidence parties", () => {
         .get("appt-1")
         ?.map((u) => u.id)
         .sort(),
-    ).toEqual(["consultant-user", "host-user", "presenter-user"]);
+    ).toEqual(["expert-user", "host-user", "presenter-user"]);
   });
 });

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,6 +14,7 @@
  * the user verbatim. See UI.M.4 in enterprise-test-findings.txt.
  */
 
+import { describe, expect, it, test } from "vitest";
 import { humanizeOrgError, ORG_ERROR_COPY } from "@/lib/labels/org-errors";
 
 describe("humanizeOrgError", () => {

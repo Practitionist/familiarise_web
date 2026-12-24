@@ -6,6 +6,7 @@ import { COMPANY_INFO } from "@/lib/company";
 import { REVIEW_REPORT_REASONS } from "@/lib/labels/report-reasons";
 import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
 import { PUBLIC_REVIEWS_PAGE_SIZE } from "@/lib/data/expert-reviews";
+import { PRODUCT_REVIEWS_SHOWN } from "@/lib/data/digital-product-reviews";
 import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
 import { POLICY_DATES } from "../constants";
 
@@ -43,7 +44,7 @@ export default function ReviewsPolicyPage() {
           </h1>
           <p className="text-muted-foreground max-w-3xl mx-auto">
             How {COMPANY_INFO.name} collects, shows and moderates reviews of
-            experts.
+            experts and digital products.
           </p>
         </div>
 
@@ -63,8 +64,8 @@ export default function ReviewsPolicyPage() {
               </h2>
               <p>
                 You can review an expert after a session with them that took
-                place: a one-to-one consultation, a session of a subscription,
-                or a completed trial, free or paid. For a class or a webinar you
+                place: a one-to-one consultation, a session of a mentorship, or
+                a completed trial, free or paid. For a class or a webinar you
                 also need a seat you booked through checkout.
               </p>
               <p>
@@ -98,7 +99,7 @@ export default function ReviewsPolicyPage() {
               <Section title="3. One score per expert, and one per class or webinar">
                 <p>
                   Each expert has one score, from the counted reviews of all
-                  their consultations, subscriptions, trials, classes and
+                  their consultations, mentorships, trials, classes and
                   webinars. Each person who reviewed them has one vote: the
                   average of that person&apos;s counted reviews of the expert.
                   The score is the plain average of those votes, and it shows
@@ -122,7 +123,37 @@ export default function ReviewsPolicyPage() {
                 </p>
               </Section>
 
-              <Section title="4. How reviews are shown">
+              <Section title="4. Ratings of digital products">
+                <p>
+                  Digital products are rated apart from experts, and a product
+                  review never changes an expert&apos;s score. You can review a
+                  product once you have played or downloaded it, and you hold
+                  one review of it, which you can edit or delete from the
+                  product&apos;s page or your library. An edited one shows an
+                  &ldquo;Edited&rdquo; mark, and we keep the earlier version for
+                  moderation. My reviews in your dashboard lists reviews of
+                  experts only.
+                </p>
+                <p>
+                  Product reviews are listed on the product&apos;s page, newest
+                  first, {PRODUCT_REVIEWS_SHOWN} at a time, by first name and
+                  the first letter of the last name. They cannot be posted
+                  without a name.
+                </p>
+                <p>
+                  A product&apos;s average shows once {MIN_DISTINCT_REVIEWERS}{" "}
+                  different buyers have reviewed it. Until then its page and
+                  card say there are not enough ratings yet, and every review is
+                  still listed. Unlike an expert&apos;s score, a review of a
+                  free or refunded product counts. The seller can post one reply
+                  under a review, change or delete it, and report the review.
+                  Our moderators can remove a reply or a review; a removed
+                  review leaves the list and the average.
+                </p>
+                <p>Sections 5 to 7 are about reviews of experts.</p>
+              </Section>
+
+              <Section title="5. How reviews of experts are shown">
                 <ul>
                   <li>
                     Reviews are listed newest first, {PUBLIC_REVIEWS_PAGE_SIZE}{" "}
@@ -151,19 +182,19 @@ export default function ReviewsPolicyPage() {
                 </ul>
               </Section>
 
-              <Section title="5. Editing and deleting your review">
+              <Section title="6. Editing and deleting your review of an expert">
                 <p>
                   You can edit your review from the session&apos;s page. When
                   you change its stars or words, it shows an
                   &ldquo;Edited&rdquo; mark, and we keep the earlier version for
                   moderation. Under My reviews in your dashboard you can see
-                  every review you wrote, with the expert&apos;s reply, and edit
-                  or delete it. A review you deleted can be written again from
-                  the session.
+                  every review of an expert you wrote, with their reply, and
+                  edit or delete it. A review you deleted can be written again
+                  from the session.
                 </p>
               </Section>
 
-              <Section title="6. The expert's reply">
+              <Section title="7. The expert's reply">
                 <p>
                   The expert can post one public reply under your review, and
                   change or delete it. A reply cannot change your rating, hide
@@ -172,10 +203,11 @@ export default function ReviewsPolicyPage() {
                 </p>
               </Section>
 
-              <Section title="7. Reporting a review">
+              <Section title="8. Reporting a review">
                 <p>
-                  Anyone signed in can report a review they did not write, from
-                  the menu on the review, on one of these grounds:
+                  Anyone signed in can report a review of an expert that they
+                  did not write, from the menu on the review, on one of these
+                  grounds:
                 </p>
                 <ul>
                   {REVIEW_REPORT_REASONS.map((reason) => (
@@ -185,29 +217,41 @@ export default function ReviewsPolicyPage() {
                 <p>
                   You can have one open report on a review at a time. You get a
                   reference such as <code>RPT-XXXXXXXX</code>, and we tell you
-                  in the app and by email when it is decided. A person decides
-                  every report; no automated decision removes or hides a review.
+                  in the app and by email when it is decided.
+                </p>
+                <p>
+                  A review of a digital product can be reported by its seller. A
+                  person decides every report of either kind; no automated
+                  decision removes or hides a review.
                 </p>
               </Section>
 
-              <Section title="8. Removal">
+              <Section title="9. Removal">
                 <p>
-                  Only an administrator can remove a review. When one does, the
-                  author is told in the app and by email which review was
+                  A review of an expert can be removed only by an administrator.
+                  The author is told in the app and by email which review was
                   removed and how to ask us to look again; when a report led to
-                  the removal, the notice also names the report&apos;s ground. A
-                  removed review leaves the profile and the score, and cannot be
-                  posted again.
+                  the removal, the notice also names the report&apos;s ground.
+                  The review leaves the profile and the score.
                 </p>
                 <p>
+                  A review of a digital product can be removed by an
+                  administrator or a staff member. We send no message; the
+                  author sees that it was removed on the product page and in
+                  their library. The review leaves the product page and its
+                  average.
+                </p>
+                <p>A removed review of either kind cannot be posted again.</p>
+                <p>
                   If you disagree with a decision, open a request from{" "}
-                  <Link href="/support">Support</Link> within 6 months and quote
-                  its reference. You can also use our{" "}
+                  <Link href="/support">Support</Link> within 6 months, quoting
+                  the reference in our notice or, for a product review, naming
+                  the product. You can also use our{" "}
                   <Link href="/grievance">Grievance Redressal</Link> page.
                 </p>
               </Section>
 
-              <Section title="9. If you delete your account">
+              <Section title="10. If you delete your account">
                 <p>
                   Your reviews keep their stars, so no rating changes, but their
                   words and earlier versions are deleted and your name comes off

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,22 +8,23 @@
  * the liability back to PLATFORM_PROMO.
  */
 
-const mockPostLedgerTxn = jest.fn();
-jest.mock("@/lib/referrals/referral-notify", () => ({
-  stageReferralReward: jest.fn(),
+import { beforeEach, expect, it, vi } from "vitest";
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/referrals/referral-notify", () => ({
+  stageReferralReward: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-const tx = {
-  referralCredit: { findUnique: jest.fn(), updateMany: jest.fn() },
-};
-const mockFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const tx = vi.hoisted(() => ({
+  referralCredit: { findUnique: vi.fn(), updateMany: vi.fn() },
+}));
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     referralCredit: { findMany: (...a: unknown[]) => mockFindMany(...a) },
@@ -43,7 +44,7 @@ const credit = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMany.mockResolvedValueOnce([{ id: "rc_1" }]).mockResolvedValue([]);
   tx.referralCredit.updateMany.mockResolvedValue({ count: 1 });
 });

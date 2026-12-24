@@ -125,7 +125,7 @@ which is how staff onboarding calls `createUser` and step-up calls
 
 | Class                                  | Lifetime                                            |
 | -------------------------------------- | --------------------------------------------------- |
-| Consumer, consultant, org member       | 30 days, sliding (`updateAge` 1 day)                |
+| Consumer, expert, org member           | 30 days, sliding (`updateAge` 1 day)                |
 | Enrolled operator (STAFF, ADMIN + 2FA) | 12 h absolute from the original authentication      |
 | Any operator, idle                     | Ends after 2 h without a read                       |
 | Unenrolled operator                    | 1 h absolute, long enough to enrol                  |
@@ -238,7 +238,7 @@ outlives the `Session`), `userId`, the raw `ipAddress` and `userAgent`,
   delete with the caller's predicate, returning them as `ended`. The caller
   stamps them `REVOKED` with `stampSessionEnds` once its write is durable:
   straight away outside a transaction, after commit inside one (erasure,
-  account deletion, ban, staff 2FA reset, SSO sweeps, org member suspension
+  account deletion, ban, staff 2FA reset, email-link 2FA recovery, SSO sweeps, org member suspension
   and removal), so a log failure can never roll back the revoke. The operator
   lifetime policy passes `EXPIRED` when it ends a session on refresh.
 - `auth-tokens` deletes expired rows and stamps the ones it removed `EXPIRED`
@@ -418,6 +418,10 @@ sequenceDiagram
       BA-->>B: TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE, sign in again
     else 10 straight failures
       BA-->>B: ACCOUNT_TEMPORARILY_LOCKED (15 min), lockout email
+    else no authenticator or backup code (ADMIN)
+      B->>BA: POST /two-factor-recovery/request
+      BA-->>B: one answer for every account; an ADMIN gets a 15 min emailed link
+      Note right of BA: staff-onboarding.md §6
     else ok
       BA->>DB: session.create.before: path allowed, expiresAt = createdAt + 12 h
       BA-->>B: Set-Cookie
@@ -462,8 +466,12 @@ Challenge page (`/auth/two-factor`) codes:
   [rate-limiting-and-abuse.md §7](./rate-limiting-and-abuse.md#7-accepted-risks).
 - Security notices (`hooks.after` → `notifySecurityEvents`,
   `lib/auth/security-event-hook.ts`): passkey added, backup codes regenerated,
-  backup code used (with the count left) and 2FA lockout. Enrolment and admin
-  reset send theirs from `user.update.after` and the reset route.
+  backup code used (with the count left) and 2FA lockout at sign-in. Enrolment
+  sends its own from `user.update.after`. These follow a write Better Auth has
+  already committed, so a request that dies in between loses the notice. An
+  admin reset and a lockout by a wrong step-up code are our own writes, and
+  stage theirs in the same transaction (`stageSecurityEvent`,
+  `lib/auth/stage-security-event.ts`).
 
 ### 5.4 Passkey sign-in (operators)
 
@@ -516,7 +524,7 @@ sequenceDiagram
   G-->>B: result
 ```
 
-- **Proof.** Consumers and consultants give their password; social-only
+- **Proof.** Consumers and experts give their password; social-only
   accounts (`NO_PASSWORD`, 409) are told to sign in again. Operators give the
   password plus a TOTP code (`TOTP_REQUIRED` without one), or sign in again
   with a passkey, which mints a session that is fresh by creation. Failures
@@ -527,7 +535,7 @@ sequenceDiagram
   `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`,
   `/passkey/generate-register-options`. App routes (`requireFreshSession`):
   self-deletion (`DELETE /api/user/[id]`), an ADMIN's edit of another user
-  (`PUT` and `PATCH /api/user/[id]`, audited), consultant payout account and
+  (`PUT` and `PATCH /api/user/[id]`, audited), expert payout account and
   instant payout writes, org payout account, expert payout routing and payout
   writes, back-office payout processing and refunds. Back office
   (`withOpsAction({ stepUp: true })`): team member create, suspend,

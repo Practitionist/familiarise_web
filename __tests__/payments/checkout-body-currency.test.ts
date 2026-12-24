@@ -3,12 +3,13 @@
  * stale client's `displayCurrency` is stripped by the route's schema like any
  * other unknown key, so it neither refuses the checkout nor reaches the server.
  */
+import { expect, it } from "vitest";
 import { checkoutSchema, createCheckoutData } from "@/schemas/checkout";
 
 const seat = {
   appointmentType: "WEBINAR" as const,
-  planId: "plan-1",
-  eventId: "webinar-1",
+  planId: "0196f0a0-0000-7000-8000-000000000001",
+  eventId: "0196f0a0-0000-7000-8000-000000000002",
   paymentGateway: "RAZORPAY" as const,
   consumerStateCode: "29",
 };

@@ -1,11 +1,9 @@
 import type { Prisma } from "@prisma/client";
-import {
-  subscriptionIsOver,
-  type PlanEndShape,
-} from "@/lib/booking/entitlement";
+import { mentorshipIsOver, type PlanEndShape } from "@/lib/booking/entitlement";
 
 import type { BucketInput } from "./bucket";
-import { openProposalTarget } from "./consultee-affordances";
+import { openProposalTarget } from "./learner-affordances";
+import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
 
@@ -43,6 +41,20 @@ export const expiredEdgeInclude = {
   select: { fromStatus: true, toStatus: true, reason: true, createdAt: true },
 } satisfies Prisma.Appointment$statusHistoryArgs;
 
+/** The edge that cancelled a webinar or class; its reader turns the actor into a side before it leaves the server. */
+export const eventCancelEdgeInclude = {
+  where: { entity: { in: ["WEBINAR", "CLASS"] }, toStatus: "CANCELLED" },
+  orderBy: { createdAt: "desc" },
+  take: 1,
+  select: {
+    fromStatus: true,
+    toStatus: true,
+    reason: true,
+    actorUserId: true,
+    createdAt: true,
+  },
+} satisfies Prisma.Appointment$statusHistoryArgs;
+
 /** A hold lapsed only on evidence: nothing paid, nothing payable open, and a payment that expired or failed. */
 export function paymentsLapsed(
   payments: ReadonlyArray<{ paymentStatus: string }>,
@@ -58,9 +70,7 @@ export function paymentsLapsed(
 }
 
 const proposalSide = (p: { initiatorRole: string }) =>
-  p.initiatorRole === "EXPERT"
-    ? ("CONSULTANT" as const)
-    : ("REQUESTER" as const);
+  p.initiatorRole === "EXPERT" ? ("EXPERT" as const) : ("REQUESTER" as const);
 
 /** What a list row knows about payment and an open reschedule, for its status chip. */
 export function listStatusFacts(
@@ -72,6 +82,10 @@ export function listStatusFacts(
           expiresAt?: Date | string | null;
           amountPaise?: number | string | bigint;
           currency?: string;
+          /** Read with `legs`, which tell an organisation's payment apart. */
+          refundOwedPaise?: number | string | bigint | null;
+          paymentMethod?: string;
+          legs?: ReadonlyArray<{ source: string }>;
           refunds?: ReadonlyArray<{
             amountPaise: number | string | bigint;
             updatedAt: Date | string;
@@ -90,7 +104,7 @@ export function listStatusFacts(
     | undefined,
   occurrences: OccurrenceVM[],
   /** The list's side and the signed-in user, so an open move knows whose it is. */
-  viewer?: { side: "CONSULTANT" | "REQUESTER"; userId?: string | null },
+  viewer?: { side: "EXPERT" | "REQUESTER"; userId?: string | null },
 ): Pick<
   AppointmentVM,
   | "paid"
@@ -98,6 +112,7 @@ export function listStatusFacts(
   | "payLapsed"
   | "reschedule"
   | "refunded"
+  | "refundOnItsWay"
   | "unpaidLinkSeen"
   | "history"
   | "parkedSessions"
@@ -108,6 +123,24 @@ export function listStatusFacts(
   );
   const landed = charged.flatMap((p) => p.refunds ?? []);
   const refundedPaise = landed.reduce((t, r) => t + Number(r.amountPaise), 0);
+  const owedPaise = charged.reduce((total, p) => {
+    const back = (p.refunds ?? []).reduce(
+      (t, r) => t + Number(r.amountPaise),
+      0,
+    );
+    return (
+      total +
+      refundStillOwedPaise(
+        {
+          legs: p.legs ?? [],
+          paymentMethod: p.paymentMethod ?? "",
+          amountPaise: p.amountPaise ?? 0,
+          refundOwedPaise: p.refundOwedPaise,
+        },
+        back,
+      )
+    );
+  }, 0);
   const refundedAt = landed
     .map((r) => toDate(r.updatedAt))
     .sort((a, b) => b.getTime() - a.getTime())[0];
@@ -131,9 +164,14 @@ export function listStatusFacts(
       refundedPaise > 0
         ? {
             paise: refundedPaise,
+            paidPaise: charged.reduce((t, p) => t + Number(p.amountPaise), 0),
             currency: charged[0]?.currency ?? "INR",
             at: refundedAt ?? null,
           }
+        : null,
+    refundOnItsWay:
+      owedPaise > 0
+        ? { paise: owedPaise, currency: charged[0]?.currency ?? "INR" }
         : null,
     paid: payments.some((p) => p.paymentStatus === "SUCCEEDED"),
     // A read without payments says nothing: an unknown deadline is never a lapse.
@@ -157,7 +195,7 @@ export function listStatusFacts(
 }
 
 /**
- * A subscription row's plan end has passed, as its booking page reads it;
+ * A mentorship row's plan end has passed, as its booking page reads it;
  * undefined for other kinds and for a row whose end cannot be resolved.
  */
 export function planEndedOf(
@@ -170,10 +208,10 @@ export function planEndedOf(
   now: Date,
 ): boolean | undefined {
   if (!sub) return undefined;
-  const { mentorshipPlan: subscriptionPlan } = sub;
-  if (!sub.planEndsAt && !subscriptionPlan) return undefined;
-  return subscriptionIsOver(
-    { ...sub, mentorshipPlan: subscriptionPlan ?? { durationInMonths: 0 } },
+  const { mentorshipPlan } = sub;
+  if (!sub.planEndsAt && !mentorshipPlan) return undefined;
+  return mentorshipIsOver(
+    { ...sub, mentorshipPlan: mentorshipPlan ?? { durationInMonths: 0 } },
     now,
   );
 }
@@ -184,12 +222,13 @@ export function trialHoldFacts(trial: {
   appointment?: Parameters<typeof listStatusFacts>[0];
 }): Pick<
   AppointmentVM,
-  "paid" | "payDeadline" | "payLapsed" | "parkedSessions"
+  "paid" | "payDeadline" | "payLapsed" | "parkedSessions" | "refundOnItsWay"
 > {
   const facts = listStatusFacts(trial.appointment, []);
   return {
     paid: facts.paid,
     parkedSessions: facts.parkedSessions,
+    refundOnItsWay: facts.refundOnItsWay,
     payDeadline: trial.paymentDueAt
       ? toDate(trial.paymentDueAt)
       : facts.payDeadline,

@@ -2,14 +2,15 @@
  * The registered address an invoice needs can be entered in billing settings
  * and the create wizard, and Billing says when its absence holds invoices.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OrgRole } from "@prisma/client";
 import type { OrgSurface } from "@/lib/auth/org-permissions";
 
-let mockRole: OrgRole = "OWNER";
-jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
-  const { hasOrgPermission } = jest.requireActual(
-    "../../lib/auth/org-permissions",
-  );
+let mockRole: OrgRole = vi.hoisted(() => "OWNER");
+vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", async () => {
+  const { hasOrgPermission } = await vi.importActual<
+    typeof import("../../lib/auth/org-permissions")
+  >("../../lib/auth/org-permissions");
   return {
     useOrgRole: () => ({
       can: (surface: OrgSurface) =>
@@ -18,10 +19,10 @@ jest.mock("../../app/dashboard/organization/[orgId]/useOrgRole", () => {
     useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
   };
 });
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -64,16 +65,18 @@ const WHOLE_ADDRESS = {
 
 let settingsProfile: Record<string, unknown>;
 let invoices: unknown[];
-const mockFetch = jest.fn(async (url: string, init?: RequestInit) => ({
-  ok: true,
-  status: 200,
-  json: async () => {
-    if (init?.method === "PATCH") return {};
-    return url.includes("/settings")
-      ? { profile: settingsProfile }
-      : { data: invoices };
-  },
-}));
+const mockFetch = vi.fn(async function (url: string, init?: RequestInit) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => {
+      if (init?.method === "PATCH") return {};
+      return url.includes("/settings")
+        ? { profile: settingsProfile }
+        : { data: invoices };
+    },
+  };
+});
 
 beforeEach(() => {
   mockRole = "OWNER";
@@ -194,7 +197,7 @@ describe("the billing settings address form", () => {
 
 describe("the wizard's optional address", () => {
   const step = () => {
-    const onNext = jest.fn();
+    const onNext = vi.fn();
     show(
       <BillingStep
         onNext={onNext}

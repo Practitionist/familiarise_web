@@ -1,18 +1,12 @@
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
-import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
-import {
-  refundablePaymentPaise,
-  refundInFlightOr,
-} from "@/lib/backoffice/refund-doors";
+import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
 import { assertRefundDoorOpen } from "@/lib/backoffice/refund-eligibility";
 import {
-  assertNoOwedRefund,
-  assertNotClosedNothingOwed,
+  assertShareRefundFits,
   readUnrecordedShareRow,
-  shareRefundCapPaise,
   type UnrecordedShareRow,
 } from "@/lib/backoffice/unrecorded-share";
 import {
@@ -23,32 +17,17 @@ import prisma from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
-import { formatCurrencyAmount } from "@/utils/formatting";
 
-/** A replay of this row's refund, or the amount a new one may send once it fits the row's share and the balance. */
+/** A replay of this row's refund, or a new one that fits what the row may still send. */
 async function sizeShareRefund(
   row: UnrecordedShareRow,
   amountPaise: number,
 ): Promise<{ replay: boolean }> {
-  const replay = await assertRefundDoorOpen(
-    row.paymentId,
-    row.refundKey,
+  const replay = await assertRefundDoorOpen(row.paymentId, row.refundKey, {
     amountPaise,
-  );
+  });
   if (replay) return { replay: true };
-  await assertNotClosedNothingOwed(prisma, row);
-  await assertNoOwedRefund(prisma, row.paymentId);
-  const capPaise = shareRefundCapPaise(
-    row,
-    await refundablePaymentPaise(row.paymentId),
-  );
-  if (amountPaise > capPaise) {
-    throw new OpsRefusal(
-      "AMOUNT_OVER_SHARE",
-      `At most ${formatCurrencyAmount(capPaise, "INR")} can be refunded from this row: its share, within what is left on the payment.`,
-      422,
-    );
-  }
+  await assertShareRefundFits(prisma, row, amountPaise);
   return { replay: false };
 }
 
@@ -79,6 +58,7 @@ export const POST = withOpsAction(
         keepSeatIfPartial: true,
         settlesOwedByHand: true,
         replayOnly: priced?.replay === true || replay,
+        assertInTx: (tx) => assertShareRefundFits(tx, row, body.amountPaise),
       }).catch((err: unknown) =>
         refundInFlightOr(err, row.refundKey, {
           paymentId: row.paymentId,

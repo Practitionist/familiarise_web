@@ -54,7 +54,7 @@ function paidSeatWhere(userId?: string) {
   };
 }
 
-/** A trial is the plan's front door: once its call is confirmed or held, the consultee reads what a subscriber does. */
+/** A trial is the plan's front door: once its call is confirmed or held, the learner reads what a subscriber does. */
 function heldTrialWhere(userId?: string) {
   return {
     ...(userId ? { learnerProfile: { userId } } : {}),
@@ -92,7 +92,7 @@ export const NO_LEARNER_ENTITLED = {
   consultation: {
     consultations: { none: paidRequestWhere() },
   } satisfies Prisma.ConsultationPlanWhereInput,
-  subscription: {
+  mentorship: {
     mentorships: { none: paidRequestWhere() },
     trials: { none: heldTrialWhere() },
   } satisfies Prisma.MentorshipPlanWhereInput,

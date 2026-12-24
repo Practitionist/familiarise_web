@@ -6,18 +6,46 @@ import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import prisma from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
+import { eventMovesLeft } from "@/lib/booking/event-move-limit";
 import { retimeWebinar } from "@/lib/booking/event-retime";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
 } from "@/utils/appointmentlock";
-import { ConsultantScheduleConflictError } from "@/lib/collaborators/availability";
+import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import { apiError } from "@/lib/errors/api-error";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 const RetimeSchema = z.object({
   startsAt: z.string().datetime({ offset: true }),
 });
+
+type Params = Promise<{ appointmentId: string }>;
+
+/** GET — how many more times the host may move this webinar while it is sold. */
+export async function GET(_request: Request, { params }: { params: Params }) {
+  const auth = await requireApiAuth({ expectUser: true });
+  if (auth.error) return auth.error;
+  const { appointmentId } = await params;
+  const appointment = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    select: { webinarId: true },
+  });
+  const host = appointment?.webinarId
+    ? await resolveEventHostActor(
+        auth.session,
+        "webinar",
+        appointment.webinarId,
+      )
+    : null;
+  if (!host) {
+    return NextResponse.json({ error: "Webinar not found" }, { status: 404 });
+  }
+  return NextResponse.json(
+    { movesLeft: await eventMovesLeft(prisma, appointmentId) },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
+}
 
 /**
  * POST /api/appointments/[appointmentId]/retime { startsAt }
@@ -28,7 +56,7 @@ const RetimeSchema = z.object({
  */
 export async function POST(
   request: NextRequest,
-  { params }: { params: Promise<{ appointmentId: string }> },
+  { params }: { params: Params },
 ) {
   try {
     const auth = await requireApiAuth({ expectUser: true });
@@ -63,7 +91,7 @@ export async function POST(
         { status: 403 },
       );
     }
-    if (host !== "consultant" && host !== "host-org") {
+    if (host !== "expert" && host !== "host-org") {
       return NextResponse.json(
         {
           error: "Only the webinar's host can re-time it.",
@@ -91,7 +119,7 @@ export async function POST(
         { status: error.httpStatus },
       );
     }
-    if (error instanceof ConsultantScheduleConflictError) {
+    if (error instanceof ExpertScheduleConflictError) {
       return NextResponse.json(
         { error: error.message, code: "SCHEDULE_CONFLICT" },
         { status: 409 },

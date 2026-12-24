@@ -2,6 +2,15 @@
  * The personal nav badge starts from Stream's own unread total, so it covers
  * channels outside the loaded sidebar page, and still excludes org-tagged ones.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
 type Handler = (event: Record<string, unknown>) => void;
@@ -18,24 +27,24 @@ const channel = (
   data: Record<string, unknown> = {},
 ): FakeChannel => ({ cid, initialized: true, data, countUnread: () => unread });
 
-const handlers = new Set<Handler>();
-const mockClient = {
+const handlers = vi.hoisted(() => new Set<Handler>());
+const mockClient = vi.hoisted(() => ({
   userID: "u1",
   user: { total_unread_count: 0 } as { total_unread_count: number },
   activeChannels: {} as Record<string, FakeChannel>,
-  getUnreadCount: jest.fn(),
-  queryChannels: jest.fn(),
+  getUnreadCount: vi.fn(),
+  queryChannels: vi.fn(),
   on: (handler: Handler) => {
     handlers.add(handler);
     return { unsubscribe: () => handlers.delete(handler) };
   },
-};
+}));
 
-jest.mock("stream-chat", () => ({
+vi.mock("stream-chat", () => ({
   StreamChat: { getInstance: () => mockClient },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 type HookModule = typeof import("@/hooks/useChatUnreadCount");
@@ -48,7 +57,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   handlers.clear();
   mockClient.activeChannels = {};
   mockClient.user = { total_unread_count: 0 };
@@ -57,12 +66,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 async function flush() {
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(300);
   });
 }
 
@@ -145,7 +154,7 @@ describe("useChatUnreadCount", () => {
         channel("messaging:a", 4),
         channel("messaging:org", 3, { organization_id: "o1" }),
       ]);
-      await jest.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(0);
     });
 
     expect(result.current).toBe(7);

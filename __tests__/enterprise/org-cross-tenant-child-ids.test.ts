@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,9 +10,10 @@
  * either acts on the foreign row (a recorded write) or answers non-404.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const ORG_A = "org-A";
   const writes: Array<{ model: string; op: string; args: unknown }> = [];
   const scopedToA = (args: unknown) =>
@@ -86,23 +87,26 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: client, prisma: client };
 });
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
-  requireBackofficeSurface: jest.fn(),
-  requireApiAuth: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
+  requireBackofficeSurface: vi.fn(),
+  requireApiAuth: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
+  orgWebhookLimiter: undefined,
   __esModule: true,
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
 
-import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 
-const ORG_A = "org-A";
+const ORG_A = vi.hoisted(() => "org-A");
 const CHILD = "00000000-0000-4000-8000-0000000000b1";
-const writes = (prisma as unknown as { __writes: unknown[] }).__writes;
+const writes = await vi.hoisted(async () => {
+  const { default: prisma } = await import("@/lib/prisma");
+  return (prisma as unknown as { __writes: unknown[] }).__writes;
+});
 
 // `never` params accept every route's own params shape without a cast per route.
 type Handler = (
@@ -149,6 +153,13 @@ const CASES: Array<
       (
         await import("@/app/api/organizations/[orgId]/invitations/[invitationId]/route")
       ).DELETE,
+  ],
+  [
+    "invitations/[invitationId]/resend POST",
+    async () =>
+      (
+        await import("@/app/api/organizations/[orgId]/invitations/[invitationId]/resend/route")
+      ).POST,
   ],
   [
     "billing-account/invoices/[invoiceId] PATCH",
@@ -251,12 +262,12 @@ const CASES: Array<
 ];
 
 // Each case imports a fresh route graph on first use.
-jest.setTimeout(120_000);
+vi.setConfig({ testTimeout: 120_000 });
 
 describe("an org-A OWNER cannot reach org B's child resources", () => {
   beforeEach(() => {
     writes.length = 0;
-    (requireOrgAccess as jest.Mock).mockResolvedValue({
+    (requireOrgAccess as Mock).mockResolvedValue({
       session: {
         user: { id: "user-A", email: "owner@a.test", role: "USER" },
         session: { createdAt: new Date(), reauthenticatedAt: null },
@@ -280,7 +291,7 @@ describe("an org-A OWNER cannot reach org B's child resources", () => {
     });
   });
 
-  // Three entries per row, so jest never reads a short row's third argument as `done`.
+  // Three entries per row, so a short row never shifts the third argument.
   const rows = CASES.map(
     ([name, load, body]) => [name, load, body ?? null] as const,
   );

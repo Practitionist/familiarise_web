@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Local wall times on a clock-change day: a skipped time moves forward by the
  * gap, a repeated time means its first occurrence, and every host reads the
- * same instant. Jest cannot change its own host zone, so the host check runs
+ * same instant. A test cannot change its own host zone, so the host check runs
  * the same probe in child processes with TZ set.
  */
 
+import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 

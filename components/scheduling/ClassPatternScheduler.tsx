@@ -68,7 +68,7 @@ export function defaultRows(
 
 export interface ClassPatternSchedulerProps {
   classId: string;
-  consultantId: string;
+  expertId: string;
   /** The host's zone: the pattern is wall-clock time there. */
   zone: string;
   sessionMinutes: number;
@@ -96,7 +96,7 @@ export interface ClassPatternSchedulerProps {
  */
 export function ClassPatternScheduler({
   classId,
-  consultantId,
+  expertId,
   zone,
   sessionMinutes,
   totalSessions,
@@ -151,7 +151,7 @@ export function ClassPatternScheduler({
     previewStart.getTime() + PREVIEW_DAYS * 86_400_000,
   );
   const availability = useAvailabilityWindow({
-    consultantId,
+    expertId,
     startUtc: previewStart,
     endUtc: previewEnd,
     timezone: zone,
@@ -236,6 +236,7 @@ export function ClassPatternScheduler({
                 slots: sessionAtoms(starts, sessionMinutes),
                 // Waives the host's own published hours, never a co-host's.
                 override: true,
+                displayZone: zone,
                 ...(hasSessions ? {} : { initialAllocation: true }),
               }),
             });

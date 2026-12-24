@@ -47,7 +47,7 @@ const SYNONYMS: Record<string, string[]> = {
     "ebooks",
     "templates",
   ],
-  sessions: ["offerings", "consultations", "subscriptions", "1:1"],
+  sessions: ["offerings", "consultations", "mentorships", "1:1"],
   programs: ["offerings", "webinars", "classes", "cohorts"],
   products: ["offerings", "digital products", "downloads", "ebooks", "files"],
   moderation: ["reports", "flagged", "products", "takedown"],
@@ -91,19 +91,19 @@ const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
     programs: ["sponsorship", "sponsor", "seats"],
     library: ["purchases", "recordings", "documents", "downloads"],
   },
-  consultee: {
+  learner: {
     payments: ["invoice", "receipts", "charges", "credits"],
   },
 };
 
-/** `/dashboard/<tree>/…` → the tree's segment ("organization", "consultant"). */
+/** `/dashboard/<tree>/…` → the tree's segment ("organization", "expert"). */
 const treeOf = (basePath: string) => basePath.split("/")[2] ?? "";
 
 const lastSegment = (path: string) =>
   path.split(/[/?#]/).findLast(Boolean) ?? path;
 
 // A personal tree's own Library is the buyer Library that go/library opens.
-const PERSONAL_BASE = /^\/dashboard\/(consultant|consultee)\//;
+const PERSONAL_BASE = /^\/dashboard\/(expert|learner)\//;
 
 export function buildFindIndex({
   nav,

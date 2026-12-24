@@ -333,7 +333,7 @@ export function OfferingCard({
                     href={scheduleHref}
                     className="font-medium text-primary underline-offset-4 hover:underline"
                   >
-                    Schedule now
+                    Set times
                   </Link>
                 </>
               )}

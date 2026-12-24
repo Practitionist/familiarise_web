@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -26,7 +27,7 @@ describe("pre-push-checks.sh", () => {
       fs.chmodSync(copy, 0o755);
     }
     // The first step waits to be interrupted; every tool records that it ran.
-    for (const tool of "prisma tsc eslint prettier tsx jest".split(" ")) {
+    for (const tool of "prisma tsc eslint prettier tsx vitest".split(" ")) {
       const wait = tool === "prisma" ? "sleep 30" : "";
       fs.writeFileSync(
         path.join(repo, "node_modules/.bin", tool),

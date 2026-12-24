@@ -2,16 +2,17 @@
  * The monthly grievance summary is a Compliance tab: four figures for one
  * India-time month and the month's cases as a CSV.
  */
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/compliance",
   useSearchParams: () => new URLSearchParams("tab=grievances"),
   useRouter: () => ({
-    push: jest.fn(),
-    replace: jest.fn(),
-    refresh: jest.fn(),
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
   }),
 }));
 
@@ -19,11 +20,11 @@ import { CompliancePageClient } from "@/app/dashboard/(backoffice)/[tree]/compli
 import { operatorYearMonth } from "@/lib/time/operator-zone";
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 
 beforeAll(() => {
-  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
   window.matchMedia = ((query: string) => ({
     matches: true,
     media: query,
@@ -37,25 +38,27 @@ afterEach(() => {
 
 function renderPage(cases: unknown[], legacyGrievances = 0) {
   mockFetch.mockReset();
-  mockFetch.mockImplementation(async (url: string) => ({
-    ok: true,
-    json: async () =>
-      String(url).startsWith("/api/admin/support/compliance-report")
-        ? {
-            data: {
-              year: 2026,
-              month: 12,
-              received: 12,
-              acknowledgedWithin24h: 11,
-              resolvedWithinDeadline: 9,
-              grievances: 2,
-              appealed: 1,
-              cases,
-              legacyGrievances,
-            },
-          }
-        : { data: [], total: 0, page: 1, pageSize: 20 },
-  }));
+  mockFetch.mockImplementation(async function (url: string) {
+    return {
+      ok: true,
+      json: async () =>
+        String(url).startsWith("/api/admin/support/compliance-report")
+          ? {
+              data: {
+                year: 2026,
+                month: 12,
+                received: 12,
+                acknowledgedWithin24h: 11,
+                resolvedWithinDeadline: 9,
+                grievances: 2,
+                appealed: 1,
+                cases,
+                legacyGrievances,
+              },
+            }
+          : { data: [], total: 0, page: 1, pageSize: 20 },
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
     <QueryClientProvider

@@ -1,83 +1,98 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Reminder fanout, staged-email replay, and required lease admission. */
 
-const slotFindMany = jest.fn(async (..._args: unknown[]) => [
-  {
-    id: "slot-1",
-    startsAt: new Date(Date.now() + 60 * 60_000),
-    appointment: {
-      id: "appt-1",
-      organizationId: null as string | null,
-      participants: [{ userId: "u-attendee" }],
-      consultation: null,
-      mentorship: null,
-      class: null,
-      webinar: {
-        id: "web-1",
-        webinarPlanId: "wp-1",
-        webinarPlan: {
-          title: "W",
-          expertProfile: { userId: "u-host", user: { name: "Host" } },
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const slotFindMany = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [
+    {
+      id: "slot-1",
+      startsAt: new Date(Date.now() + 60 * 60_000),
+      appointment: {
+        id: "appt-1",
+        organizationId: null as string | null,
+        participants: [{ userId: "u-attendee" }],
+        consultation: null,
+        mentorship: null,
+        class: null,
+        webinar: {
+          id: "web-1",
+          webinarPlanId: "wp-1",
+          webinarPlan: {
+            title: "W",
+            expertProfile: { userId: "u-host", user: { name: "Host" } },
+          },
         },
       },
     },
-  },
-]);
-jest.mock("../../lib/prisma", () => ({
+  ]),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
       findMany: (...a: unknown[]) => slotFindMany(...a),
-      findFirst: jest.fn(async () => ({ id: "slot-1" })),
+      findFirst: vi.fn(async function () {
+        return { id: "slot-1" };
+      }),
     },
     collaborator: {
-      findMany: jest.fn(async () => [
-        { expertProfile: { userId: "u-cohost" } },
-      ]),
+      findMany: vi.fn(async () => [{ expertProfile: { userId: "u-cohost" } }]),
     },
     // The staged-email set the sweep reads back before it sends anything. It is
     // read INSIDE the per-window scan, ahead of the bell, so a mock without
     // this model throws there and no recipient is ever reached — which is how
     // this file failed while the sweep was being reordered.
-    emailOutbox: { findMany: jest.fn(async () => []) },
-    $disconnect: jest.fn(),
+    emailOutbox: { findMany: vi.fn(async () => []) },
+    $disconnect: vi.fn(),
   },
 }));
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   default: {
     // Reminder delivery must work without a Redis claim.
-    set: jest.fn(async () => {
+    set: vi.fn(async () => {
       throw new Error("the reminder sweep must not depend on Redis");
     }),
-    del: jest.fn(async () => undefined),
+    del: vi.fn(async () => undefined),
   },
 }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentReminder: jest.fn(async () => undefined),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentReminder: vi.fn(async () => undefined),
 }));
 /** The refs the email twin staged, so a second run reads back what the first wrote. */
-const mockStagedRefs: string[] = [];
+const mockStagedRefs: string[] = vi.hoisted(() => []);
 /**
  * The email twin has its own suite; its sender is stubbed here, and each send
  * records the `entityRef` the real reminder spec stages under.
  */
-jest.mock("../../lib/email", () => {
-  const booking = jest.requireActual("../../lib/email/senders/booking");
+vi.mock("../../lib/email", async () => {
+  const booking = await vi.importActual<
+    typeof import("../../lib/email/senders/booking")
+  >("../../lib/email/senders/booking");
   return {
     APPOINTMENT_REMINDER_EMAIL_TYPE: booking.APPOINTMENT_REMINDER_EMAIL_TYPE,
     EMAIL_BUDGET_MS: { JOB: 1 },
-    sendAppointmentReminderEmail: jest.fn(async (args: unknown) => {
-      mockStagedRefs.push(booking.reminderSpec(args).entityRef);
-      return { sent: 1, skipped: 0, failed: 0 };
-    }),
+    sendAppointmentReminderEmail: vi.fn(
+      async (args: Parameters<typeof booking.reminderSpec>[0]) => {
+        mockStagedRefs.push(booking.reminderSpec(args).entityRef);
+        return { sent: 1, skipped: 0, failed: 0 };
+      },
+    ),
   };
 });
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
+vi.mock("../../lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(
     (_name: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
   ),
 }));
@@ -97,12 +112,11 @@ import { TARGET_EVERY_MINUTES } from "@/lib/cron/schedule";
 import { appointmentReminderEntityRef } from "@/lib/notifications/reminder-key";
 import { SWEEP_START_DEADLINE_MS } from "@/lib/cron/run-deadline";
 
-const bell = notifyAppointmentReminder as jest.Mock;
-const redisSet = (redis as unknown as { set: jest.Mock }).set;
-const redisDel = (redis as unknown as { del: jest.Mock }).del;
-const stagedEmails = (
-  prisma as unknown as { emailOutbox: { findMany: jest.Mock } }
-).emailOutbox;
+const bell = notifyAppointmentReminder as Mock;
+const redisSet = (redis as unknown as { set: Mock }).set;
+const redisDel = (redis as unknown as { del: Mock }).del;
+const stagedEmails = (prisma as unknown as { emailOutbox: { findMany: Mock } })
+  .emailOutbox;
 
 /** The cohort read as Postgres answers it: window bounds, staged `NOT` pairs (id and start second), the run's seen ids, `take`. */
 function serveCohort<T extends { id: string; startsAt: Date }>(sessions: T[]) {
@@ -146,11 +160,9 @@ beforeEach(() => {
   // set inside one case is inherited by the next case in this file. The empty
   // staged-set is therefore re-pinned here rather than left in the factory.
   stagedEmails.findMany.mockResolvedValue([]);
-  jest
-    .mocked(withCronLock)
-    .mockImplementation((_name, _opts, fn) =>
-      fn({ signal: new AbortController().signal }),
-    );
+  vi.mocked(withCronLock, { deep: true }).mockImplementation(
+    (_name, _opts, fn) => fn({ signal: new AbortController().signal }),
+  );
 });
 
 it("reminds the attendee, the host and the accepted collaborator of a webinar", async () => {
@@ -197,7 +209,7 @@ it("skips the window whose email is already staged and still sends the other", a
 
 it("skips staged sessions in the cohort read, so a full window still reaches its tail", async () => {
   const window = await sessionsInOneHourWindow(30);
-  const original = slotFindMany.getMockImplementation();
+  const original = slotFindMany.getMockImplementation()!;
   slotFindMany.mockImplementation(serveCohort(window));
   stagedEmails.findMany.mockResolvedValue(
     window.slice(0, 25).map((s) => ({
@@ -212,7 +224,7 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
 });
 
 it("pages a window holding more sessions than one page until every reminder is staged", async () => {
-  const original = slotFindMany.getMockImplementation();
+  const original = slotFindMany.getMockImplementation()!;
   // No staged row is read back here, so only the run's own id exclusion moves the page on.
   slotFindMany.mockImplementation(
     serveCohort(await sessionsInOneHourWindow(60)),
@@ -228,19 +240,19 @@ it("pages a window holding more sessions than one page until every reminder is s
 });
 
 it("starts no session once the start deadline has passed", async () => {
-  const original = slotFindMany.getMockImplementation();
+  const original = slotFindMany.getMockImplementation()!;
   slotFindMany.mockImplementation(
     serveCohort(await sessionsInOneHourWindow(60)),
   );
   const startedAt = Date.now();
   let clock = startedAt;
-  const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+  const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
   // The first session's bell outlasts the whole start budget.
   bell.mockImplementationOnce(async () => {
     clock += SWEEP_START_DEADLINE_MS;
   });
 
-  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
   const result = await sendAppointmentReminders({ pageSize: 25, startedAt });
   now.mockRestore();
@@ -258,13 +270,12 @@ it("starts no session once the start deadline has passed", async () => {
 });
 
 it("refuses overlapping runs without a database lease and retries after recovery", async () => {
-  jest
-    .mocked(withCronLock)
-    .mockImplementation((name, opts, fn) =>
+  vi.mocked(withCronLock, { deep: true }).mockImplementation(
+    (name, opts, fn) =>
       opts.failMode === "closed"
         ? Promise.reject(new CronLockUnavailableError(name))
         : fn({ signal: new AbortController().signal }),
-    );
+  );
 
   const results = await Promise.allSettled([
     sendAppointmentReminders(),
@@ -278,11 +289,9 @@ it("refuses overlapping runs without a database lease and retries after recovery
   expect(bell).not.toHaveBeenCalled();
   expect(sendAppointmentReminderEmail).not.toHaveBeenCalled();
 
-  jest
-    .mocked(withCronLock)
-    .mockImplementation((_name, _opts, fn) =>
-      fn({ signal: new AbortController().signal }),
-    );
+  vi.mocked(withCronLock, { deep: true }).mockImplementation(
+    (_name, _opts, fn) => fn({ signal: new AbortController().signal }),
+  );
   await expect(sendAppointmentReminders()).resolves.toMatchObject({
     success: true,
     reminders1h: 1,
@@ -352,7 +361,9 @@ describe("a moved session", () => {
           .map((entityRef) => ({ entityRef })),
     );
   }
-  let original: ReturnType<typeof slotFindMany.getMockImplementation>;
+  let original: NonNullable<
+    ReturnType<typeof slotFindMany.getMockImplementation>
+  >;
   let template: Awaited<ReturnType<typeof slotFindMany>>[number];
   /** One sweep with the session at `startsAt`, served through the cohort filter. */
   async function runAt(startsAt: Date) {
@@ -362,7 +373,7 @@ describe("a moved session", () => {
 
   beforeEach(async () => {
     [template] = await slotFindMany();
-    original = slotFindMany.getMockImplementation();
+    original = slotFindMany.getMockImplementation()!;
     mockStagedRefs.length = 0;
     readStagedRefs();
   });
@@ -404,5 +415,42 @@ describe("a moved session", () => {
     expect(mockStagedRefs.sort()).toEqual(
       bellKeys.map((key) => `occurrence:${key}`).sort(),
     );
+  });
+});
+
+it("reminds the class's paid seats, host and co-host of an extra session", async () => {
+  const [template] = await slotFindMany();
+  const extra = {
+    ...template,
+    appointment: {
+      ...template.appointment,
+      id: "extra-1",
+      // The seat copies on the extra itself decide nothing.
+      participants: [{ userId: "u-copy" }],
+      webinar: null,
+      extraOf: {
+        participants: [{ userId: "u-attendee" }],
+        mentorship: null,
+        class: {
+          classPlanId: "cp-1",
+          classPlan: {
+            title: "Algebra",
+            expertProfile: { userId: "u-host", user: { name: "Host" } },
+          },
+        },
+      },
+    },
+  };
+  const read = slotFindMany as unknown as Mock;
+  const original = read.getMockImplementation()!;
+  read.mockImplementation(async () => [extra]);
+  await sendAppointmentReminders();
+  read.mockImplementation(original);
+
+  const [recipients, payload] = bell.mock.calls[0];
+  expect([...recipients].sort()).toEqual(["u-attendee", "u-cohost", "u-host"]);
+  expect(payload).toMatchObject({
+    appointmentId: "extra-1",
+    planTitle: "Algebra",
   });
 });

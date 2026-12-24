@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,11 +9,12 @@
  * into ~4,000 Sentry events (the whole monthly error budget) in ~25h.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as Sentry from "@sentry/nextjs";
 import {
@@ -21,10 +22,10 @@ import {
   resetThrottledCaptureForTesting,
 } from "../../lib/observability/throttled-capture";
 
-const mockCapture = Sentry.captureException as jest.Mock;
+const mockCapture = Sentry.captureException as Mock;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   resetThrottledCaptureForTesting();
 });
 
@@ -49,10 +50,10 @@ describe("captureThrottled", () => {
   });
 
   it("reports again once the window has elapsed", () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       captureThrottled("k", new Error("first"), { subsystem: "test" }, 60_000);
-      jest.advanceTimersByTime(60_001);
+      vi.advanceTimersByTime(60_001);
       const sent = captureThrottled(
         "k",
         new Error("second"),
@@ -63,7 +64,7 @@ describe("captureThrottled", () => {
       expect(sent).toBe(true);
       expect(mockCapture).toHaveBeenCalledTimes(2);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 

@@ -1,18 +1,19 @@
 /**
- * Org appointment detail reuses the consultee adapter but its URL has orgId,
- * not consulteeId. Without an override the Reschedule overflow never appears.
+ * Org appointment detail reuses the learner adapter but its URL has orgId,
+ * not learnerId. Without an override the Reschedule overflow never appears.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { safeReturnTo } from "@/lib/navigation/safe-path";
 
 const root = process.cwd();
-const FALLBACK = "/dashboard/consultee/c1/appointments";
+const FALLBACK = "/dashboard/learner/c1/appointments";
 
 describe("org appointment detail Reschedule affordance", () => {
-  it("passes SSR consulteeId into the shared adapter", () => {
+  it("passes SSR learnerId into the shared adapter", () => {
     const client = readFileSync(
       path.join(
         root,
@@ -27,9 +28,9 @@ describe("org appointment detail Reschedule affordance", () => {
       ),
       "utf8",
     );
-    expect(client).toContain("useConsulteeAppointmentsAdapter({");
-    expect(client).toContain("consulteeId,");
-    expect(page).toContain("consulteeId={profile.id}");
+    expect(client).toContain("useLearnerAppointmentsAdapter({");
+    expect(client).toContain("learnerId,");
+    expect(page).toContain("learnerId={profile.id}");
     // Stay under org for detail navigation; reschedule still deep-links out,
     // but carries a returnTo back to this page (#1166).
     expect(client).toContain("detailHref");
@@ -41,20 +42,20 @@ describe("org appointment detail Reschedule affordance", () => {
     );
   });
 
-  it("adapter accepts an optional consulteeId and falls back to params/session", () => {
+  it("adapter accepts an optional learnerId and falls back to params/session", () => {
     const src = readFileSync(
       path.join(
         root,
-        "components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx",
+        "components/appointments/learner/LearnerAppointmentsAdapter.tsx",
       ),
       "utf8",
     );
-    expect(src).toContain("options?.consulteeId");
+    expect(src).toContain("options?.learnerId");
     expect(src).toContain("session?.user?.learnerProfileId");
     // #1166 — the reschedule URL gained an optional returnTo, so the template
     // no longer ends at /reschedule; pin the path and the threading instead.
     expect(src).toContain(
-      "/dashboard/consultee/${consulteeId}/appointments/${vm.appointmentId}/reschedule",
+      "/dashboard/learner/${learnerId}/appointments/${vm.appointmentId}/reschedule",
     );
     expect(src).toContain("options?.rescheduleReturnTo");
     expect(src).toContain("encodeURIComponent(options.rescheduleReturnTo)");
@@ -104,26 +105,26 @@ describe("returnTo hop safety (#1166)", () => {
   });
 });
 
-describe("consultant reschedule legend wiring", () => {
-  it("TimePicker sets showConsultantLegend for consultant propose, not consultee", () => {
+describe("expert reschedule legend wiring", () => {
+  it("TimePicker sets showExpertLegend for expert propose, not learner", () => {
     const src = readFileSync(
       path.join(root, "components/scheduling/TimePicker.tsx"),
       "utf8",
     );
-    expect(src).toContain('policy.kind === "RESCHEDULE_CONSULTANT"');
-    expect(src).toContain("showConsultantLegend");
-    // Must not key the consultant legend solely on eventId (consultee also has it).
+    expect(src).toContain('policy.kind === "RESCHEDULE_EXPERT"');
+    expect(src).toContain("showExpertLegend");
+    // Must not key the expert legend solely on eventId (learner also has it).
     expect(src).not.toMatch(
-      /showConsultantLegend=\{\s*Boolean\(subject\.eventId\)\s*\}/,
+      /showExpertLegend=\{\s*Boolean\(subject\.eventId\)\s*\}/,
     );
   });
 
-  it("SafeUnifiedCalendar honours showConsultantLegend over mode alone", () => {
+  it("SafeUnifiedCalendar honours showExpertLegend over mode alone", () => {
     const src = readFileSync(
       path.join(root, "components/scheduling/SafeUnifiedCalendar.tsx"),
       "utf8",
     );
-    expect(src).toContain("showConsultantLegend");
-    expect(src).toContain("CONSULTANT_LEGEND_KEYS");
+    expect(src).toContain("showExpertLegend");
+    expect(src).toContain("EXPERT_LEGEND_KEYS");
   });
 });

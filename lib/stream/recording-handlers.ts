@@ -4,7 +4,7 @@
  */
 
 import type { z } from "zod";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   type Prisma,
   RecordingStatus,
@@ -33,7 +33,12 @@ import {
   discardRecording,
   recordingDiscardReason,
 } from "@/lib/stream/recording-decline";
+import { meetingHostIds } from "@/lib/stream/recording-consent";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
+import {
+  orderRecordingStop,
+  recordRecordingStopped,
+} from "@/lib/stream/recording-stop";
 import type {
   streamRecordingFailedSchema,
   streamRecordingReadySchema,
@@ -164,26 +169,6 @@ function eventTime(value: string): Date {
   return Number.isNaN(at.getTime()) ? new Date() : at;
 }
 
-/**
- * Clear the REC flag only for the meeting's current call and a segment that
- * began no later than `at`, so a late event for an earlier segment or a
- * rotated call never clears a live one.
- */
-function clearRecordingFlag(
-  meetingId: string,
-  streamCallId: string,
-  at: Date,
-): Promise<{ count: number }> {
-  return prisma.meeting.updateMany({
-    where: {
-      id: meetingId,
-      streamCallId,
-      OR: [{ recordingStartedAt: null }, { recordingStartedAt: { lte: at } }],
-    },
-    data: { isRecording: false },
-  });
-}
-
 /** Statuses a ready notice may describe; a removed or expired row is never announced. */
 const NOTIFIABLE_STATUSES: RecordingStatus[] = [
   RecordingStatus.READY,
@@ -193,6 +178,7 @@ const NOTIFIABLE_STATUSES: RecordingStatus[] = [
 
 /** Claims outlive the webhook sweeper's 168-hour retry horizon. */
 const NOTICE_CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const READY_NOTICE_SCOPE = "stream.recording-ready";
 
 // Types for Stream webhook payloads
 export interface StreamRecordingStartedEvent {
@@ -264,20 +250,34 @@ export async function handleRecordingStarted(
         : {}),
     };
 
-    // Guard isRecording=true via CAS on endedAt=null so out-of-order starts never re-arm ended meetings.
-    const activated = await prisma.meeting.updateMany({
-      where: { id: meeting.id, streamCallId, endedAt: null },
-      data: {
-        isRecording: true,
-        ...metadataUpdate,
-      },
-    });
-
-    if (activated.count === 0 && Object.keys(metadataUpdate).length > 0) {
+    if (Object.keys(metadataUpdate).length > 0) {
       await prisma.meeting.updateMany({
         where: { id: meeting.id },
         data: metadataUpdate,
       });
+    }
+
+    // Only our start route records, and it claims the room first: a recording nobody claimed was started by a
+    // request that gave up on it, so nobody's answer covers it. An old event finds nothing running and clears itself.
+    const unclaimed = await prisma.meeting.count({
+      where: {
+        id: meeting.id,
+        streamCallId,
+        endedAt: null,
+        isRecording: false,
+      },
+    });
+    if (unclaimed > 0) {
+      const [host] = await meetingHostIds(meeting.id);
+      const owedBy = meeting.recordingStartedBy ?? host;
+      if (!owedBy) throw new Error("An unclaimed recording has nobody to owe");
+      const stopped = await orderRecordingStop(meeting.id, owedBy);
+      streamLogger.warn("An unclaimed recording was ordered to stop", {
+        sessionId: meeting.id,
+        streamCallId,
+        stopped,
+      });
+      return;
     }
 
     streamLogger.info("Meeting session updated - recording started", {
@@ -320,12 +320,12 @@ export async function handleRecordingStopped(
       return;
     }
 
-    const cleared = await clearRecordingFlag(
+    const cleared = await recordRecordingStopped(
       meeting.id,
       streamCallId,
       eventTime(event.created_at),
     );
-    if (cleared.count === 0) {
+    if (!cleared) {
       streamLogger.info(
         "Stale recording stop ignored; a later segment is live",
         {
@@ -335,16 +335,6 @@ export async function handleRecordingStopped(
       );
       return;
     }
-
-    await prisma.recording.updateMany({
-      where: {
-        meetingId: meeting.id,
-        status: RecordingStatus.RECORDING,
-      },
-      data: {
-        status: RecordingStatus.PROCESSING,
-      },
-    });
 
     streamLogger.info("Meeting session updated - recording stopped", {
       sessionId: meeting.id,
@@ -357,13 +347,6 @@ export async function handleRecordingStopped(
     throw error;
   }
 }
-
-/** Statuses a recording_ready may promote to READY. */
-const PRE_READY_STATUSES: RecordingStatus[] = [
-  RecordingStatus.RECORDING,
-  RecordingStatus.PROCESSING,
-  RecordingStatus.FAILED,
-];
 
 /**
  * Handle call.recording_ready event
@@ -402,57 +385,81 @@ type RecordingNotificationAppointment = Parameters<
 
 function resolveRecordingNotificationMeta(
   appointment: RecordingNotificationAppointment | null | undefined,
-): { appointmentType: string; consultantName: string } {
+): { appointmentType: string; expertName: string } {
   if (appointment?.consultation) {
     return {
       appointmentType: "consultation",
-      consultantName:
+      expertName:
         appointment.consultation.consultationPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.mentorship) {
     return {
       appointmentType: "MENTORSHIP",
-      consultantName:
+      expertName:
         appointment.mentorship.mentorshipPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.trial) {
     return {
       appointmentType: "trial",
-      consultantName:
+      expertName:
         appointment.trial.mentorshipPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.webinar) {
     return {
       appointmentType: "webinar",
-      consultantName:
+      expertName:
         appointment.webinar.webinarPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   if (appointment?.class) {
     return {
       appointmentType: "class",
-      consultantName:
+      expertName:
         appointment.class.classPlan?.expertProfile?.user?.name ??
-        "Unknown Consultant",
+        "Unknown Expert",
     };
   }
   return {
     appointmentType: "consultation",
-    consultantName: "Unknown Consultant",
+    expertName: "Unknown Expert",
   };
+}
+
+/** Claims the ready bell for each of `userIds` not yet rung for this recording and returns those. */
+async function claimReadyBells(
+  tx: Pick<Tx, "idempotencyRecord">,
+  recordingId: string,
+  userIds: string[],
+): Promise<string[]> {
+  const claimed = await tx.idempotencyRecord.createManyAndReturn({
+    data: userIds.map((userId) => {
+      const key = `bell:${recordingId}:${userId}`;
+      return {
+        scope: READY_NOTICE_SCOPE,
+        key,
+        userId,
+        requestHash: key,
+        completedAt: new Date(),
+        expiresAt: new Date(Date.now() + NOTICE_CLAIM_TTL_MS),
+      };
+    }),
+    skipDuplicates: true,
+    select: { userId: true },
+  });
+  return claimed.map((row) => row.userId);
 }
 
 /**
  * Announce a live recording. A removed or expired row is never announced, and
- * the bell (`transactionId`) and email (per-recipient claim) are each
- * at-most-once, so a repeated ready event or a reconciler pass stays silent.
+ * the bell and the email each claim every recipient once, so a repeated ready
+ * event or a reconciler pass tells only a seat that joined in between.
  */
 export async function stageAndSendRecordingReadyNotifications(
   appointment: RecordingNotificationAppointment | null | undefined,
@@ -460,34 +467,44 @@ export async function stageAndSendRecordingReadyNotifications(
 ): Promise<void> {
   const row = await prisma.recording.findUnique({
     where: { id: recordingId },
-    select: { status: true, removedAt: true },
+    select: {
+      status: true,
+      removedAt: true,
+      meeting: { select: { occurrence: { select: { ordinal: true } } } },
+    },
   });
   if (!row || row.removedAt || !NOTIFIABLE_STATUSES.includes(row.status)) {
     return;
   }
   if (!appointment) return;
-  const userIds = await getEventAttendeeIds(appointment);
+  const userIds = await getEventAttendeeIds(
+    appointment,
+    row.meeting.occurrence.ordinal,
+  );
   if (userIds.length === 0) return;
 
-  const { appointmentType, consultantName } =
+  const { appointmentType, expertName } =
     resolveRecordingNotificationMeta(appointment);
   const dashboardUrl = appointmentRecordingsHref(appointment.id);
 
   // Sequential: the email claim runs in a transaction, which holds the only
   // pooled connection under PG_POOL_MAX=1.
   const [bellOutcome] = await Promise.allSettled([
-    notifyRecordingAvailable(
-      userIds,
-      {
-        ...notificationScope(appointment.organizationId),
-        appointmentId: appointment.id,
-        appointmentType,
-        consultantName,
-        dashboardUrl,
-      },
-      `recording.ready:${recordingId}`,
-      { deferAttempt: true, entityRef: `recording:${recordingId}` },
-    ),
+    prisma.$transaction(async (tx) => {
+      const unrung = await claimReadyBells(tx, recordingId, userIds);
+      return notifyRecordingAvailable(
+        unrung,
+        {
+          ...notificationScope(appointment.organizationId),
+          appointmentId: appointment.id,
+          appointmentType,
+          expertName,
+          dashboardUrl,
+        },
+        `recording.ready:${recordingId}`,
+        { tx, entityRef: `recording:${recordingId}` },
+      );
+    }),
   ]);
   const [emailOutcome] = await Promise.allSettled([
     stageDocumentAndRecordingEmailOnce(
@@ -499,7 +516,7 @@ export async function stageAndSendRecordingReadyNotifications(
         dashboardUrl,
       },
       {
-        scope: "stream.recording-ready",
+        scope: READY_NOTICE_SCOPE,
         key: (userId) => `recording-ready:${recordingId}:${userId}`,
         ttlMs: NOTICE_CLAIM_TTL_MS,
       },
@@ -566,7 +583,7 @@ const ERASED_BEFORE_READY = {
 } satisfies Prisma.RecordingWhereInput;
 
 /**
- * Stamps a ready file onto one erased pre-ready row of the meeting, which
+ * Stamps a ready file onto one erased, unnamed row of the meeting, which
  * stays EXPIRED, then deletes Stream's copy. A failed delete leaves the
  * filename on the row for expire-recordings. Null when no such row is left.
  */
@@ -681,12 +698,7 @@ async function resolveReadyRecordingRecord(
   const existingRecording =
     byFilename ??
     (await prisma.recording.findFirst({
-      where: {
-        meetingId: params.meetingId,
-        status: {
-          in: PRE_READY_STATUSES,
-        },
-      },
+      where: { meetingId: params.meetingId, status: RecordingStatus.FAILED },
       orderBy: { createdAt: "desc" },
     }));
 
@@ -694,11 +706,10 @@ async function resolveReadyRecordingRecord(
     return createReadyRecordingOrAdoptRace(params);
   }
 
+  // Only a FAILED row is promoted to READY; any other is adopted as it stands.
   const canPromote =
     existingRecording.storageType !== "PLATFORM" &&
-    existingRecording.status !== "AVAILABLE" &&
-    existingRecording.status !== "TRANSFERRING" &&
-    PRE_READY_STATUSES.includes(existingRecording.status);
+    existingRecording.status === RecordingStatus.FAILED;
 
   if (!canPromote) {
     streamLogger.info("Recording already exists, adopting existing row", {
@@ -711,7 +722,7 @@ async function resolveReadyRecordingRecord(
   const [adopted] = await prisma.recording.updateManyAndReturn({
     where: {
       id: existingRecording.id,
-      status: { in: PRE_READY_STATUSES },
+      status: RecordingStatus.FAILED,
     },
     data: {
       title: params.title,
@@ -784,7 +795,7 @@ export async function handleRecordingReady(
         filename,
         reason: discard,
       });
-      await clearRecordingFlag(meeting.id, streamCallId, endDate);
+      await recordRecordingStopped(meeting.id, streamCallId, endDate);
       return;
     }
 
@@ -802,7 +813,7 @@ export async function handleRecordingReady(
     });
 
     if (meeting.isRecording) {
-      await clearRecordingFlag(meeting.id, streamCallId, endDate);
+      await recordRecordingStopped(meeting.id, streamCallId, endDate);
     }
 
     const recordingId = recording.id;
@@ -920,7 +931,7 @@ async function notifyRecordingFailedChunked(
 
 /**
  * Handle call.recording_failed event
- * Logs the error and optionally notifies the consultant
+ * Logs the error and optionally notifies the expert
  */
 export async function handleRecordingFailed(
   event: StreamRecordingFailedEvent,
@@ -950,7 +961,7 @@ export async function handleRecordingFailed(
       return;
     }
 
-    await clearRecordingFlag(
+    await recordRecordingStopped(
       meeting.id,
       streamCallId,
       eventTime(event.created_at),
@@ -981,7 +992,9 @@ export async function handleRecordingFailed(
       }));
 
     const appointment = meeting.occurrence.appointment;
-    const userIds = appointment ? await getEventAttendeeIds(appointment) : [];
+    const userIds = appointment
+      ? await getEventAttendeeIds(appointment, meeting.occurrence.ordinal)
+      : [];
 
     if (appointment) {
       await notifyRecordingFailedChunked(

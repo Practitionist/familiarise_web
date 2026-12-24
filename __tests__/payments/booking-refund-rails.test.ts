@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,7 +10,7 @@
  * that no gateway can resolve, so every org-funded 1:1 cancellation died on
  * UNKNOWN_GATEWAY in Phase 2 — before the cascade ran. Nothing was reversed:
  * the wallet was never credited back, the invoice accrual never netted down,
- * the program engagement never returned to the cap, and the consultant's
+ * the program engagement never returned to the cap, and the expert's
  * earnings stayed payable. The cancel route swallowed it as "refunded 0".
  *
  * Pinned here:
@@ -27,57 +27,64 @@
  * covered by `license-refund-ledger.test.ts`, which runs the real cascade.
  */
 
-const mockRefundPayment = jest.fn();
-const mockApplyReversal = jest.fn();
-const mockReverseCredits = jest.fn();
-const mockPaymentFindUnique = jest.fn();
-const mockRefundFindMany = jest.fn();
-const mockRefundCreate = jest.fn();
-const mockRefundUpdate = jest.fn();
-const mockRefundFindUnique = jest.fn();
-const mockFindDedupedRefund = jest.fn(
-  async (_key?: string): Promise<unknown> => null,
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockRefundPayment = vi.hoisted(() => vi.fn());
+const mockApplyReversal = vi.hoisted(() => vi.fn());
+const mockReverseCredits = vi.hoisted(() => vi.fn());
+const mockPaymentFindUnique = vi.hoisted(() => vi.fn());
+const mockRefundFindMany = vi.hoisted(() => vi.fn());
+const mockRefundCreate = vi.hoisted(() => vi.fn());
+const mockRefundUpdate = vi.hoisted(() => vi.fn());
+const mockRefundFindUnique = vi.hoisted(() => vi.fn());
+const mockFindDedupedRefund = vi.hoisted(() =>
+  vi.fn(async (_key?: string): Promise<unknown> => null),
 );
 /** Revocation rows a transaction wrote, kept only once its callback returns. */
-const mockCommittedRetryRows: unknown[] = [];
-const mockTxRetryCreateMany = jest.fn();
+const mockCommittedRetryRows: unknown[] = vi.hoisted(() => []);
+const mockTxRetryCreateMany = vi.hoisted(() => vi.fn());
 /** The owed marker a hand refund reads inside its transaction. */
-const mockTxPaymentFindUnique = jest.fn(async (..._a: unknown[]) => ({
-  refundOwedKey: null as string | null,
-  refundOwedPaise: null as bigint | null,
-  refundOwedReason: null as string | null,
-  refundOwedAttempts: 0,
-}));
-const mockGlobalRetryWrite = jest.fn();
+const mockTxPaymentFindUnique = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      refundOwedKey: null as string | null,
+      refundOwedPaise: null as bigint | null,
+      refundOwedReason: null as string | null,
+      refundOwedAttempts: 0,
+    };
+  }),
+);
+const mockGlobalRetryWrite = vi.hoisted(() => vi.fn());
 type CreatedRefund = {
   paymentId: string;
   amountPaise: number;
   metadata: Record<string, unknown>;
 };
 /** The settle hook's read of the row the internal rail created, against its prior refunds. */
-const mockSettleRow = jest.fn(async (): Promise<unknown> => {
-  const created = (
-    mockRefundCreate.mock.calls.at(-1)?.[0] as
-      { data: CreatedRefund } | undefined
-  )?.data;
-  if (!created) return null;
-  const prior = ((await mockRefundFindMany()) ?? []) as {
-    amountPaise: number;
-  }[];
-  // The row is created PENDING and reads SUCCEEDED only once the rail's status write flipped it.
-  const flipped = mockRefundUpdate.mock.calls.some(
-    ([args]) =>
-      (args as { data?: { status?: string } } | undefined)?.data?.status ===
-      "SUCCEEDED",
-  );
-  return {
-    ...settledRow(
-      created.metadata,
-      [...prior, created].map((r) => r.amountPaise),
-    ),
-    status: flipped ? "SUCCEEDED" : "PENDING",
-  };
-});
+const mockSettleRow = await vi.hoisted(async () =>
+  vi.fn(async (): Promise<unknown> => {
+    const created = (
+      mockRefundCreate.mock.calls.at(-1)?.[0] as
+        { data: CreatedRefund } | undefined
+    )?.data;
+    if (!created) return null;
+    const prior = ((await mockRefundFindMany()) ?? []) as {
+      amountPaise: number;
+    }[];
+    // The row is created PENDING and reads SUCCEEDED only once the rail's status write flipped it.
+    const flipped = mockRefundUpdate.mock.calls.some(
+      ([args]) =>
+        (args as { data?: { status?: string } } | undefined)?.data?.status ===
+        "SUCCEEDED",
+    );
+    return {
+      ...settledRow(
+        created.metadata,
+        [...prior, created].map((r) => r.amountPaise),
+      ),
+      status: flipped ? "SUCCEEDED" : "PENDING",
+    };
+  }),
+);
 /** A SUCCEEDED row on the ₹1,000 payment, its payment's SUCCEEDED refunds and lost chargebacks. */
 function settledRow(
   metadata: Record<string, unknown>,
@@ -100,7 +107,7 @@ function settledRow(
   };
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findUnique: (...a: unknown[]) => mockPaymentFindUnique(...a) },
@@ -108,7 +115,7 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockRefundFindMany(...a),
       findUnique: (...a: unknown[]) => mockRefundFindUnique(...a),
     },
-    chatChannelDirtyMark: { createMany: jest.fn() },
+    chatChannelDirtyMark: { createMany: vi.fn() },
     streamRevocationOutbox: {
       updateMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
       createMany: (...a: unknown[]) => mockGlobalRetryWrite(...a),
@@ -121,7 +128,7 @@ jest.mock("../../lib/prisma", () => ({
           updateMany: async () => ({ count: 1 }),
         },
         appointmentParticipant: {
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         },
         refund: {
           findMany: (...a: unknown[]) => mockRefundFindMany(...a),
@@ -133,7 +140,7 @@ jest.mock("../../lib/prisma", () => ({
             return { count: 1 };
           },
         },
-        chatChannelDirtyMark: { createMany: jest.fn() },
+        chatChannelDirtyMark: { createMany: vi.fn() },
         streamRevocationOutbox: {
           updateMany: async () => ({ count: 0 }),
           createMany: async (args: { data: unknown[] }) => {
@@ -149,11 +156,11 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   refundPayment: (...a: unknown[]) => mockRefundPayment(...a),
   findDedupedRefund: (key?: string) => mockFindDedupedRefund(key),
   isDedupeKeyConflict: () => false,
@@ -168,45 +175,49 @@ jest.mock("../../lib/payments/operations/refund", () => ({
   },
 }));
 
-jest.mock("../../lib/payments/operations/reversal-engine", () => ({
+vi.mock("../../lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
 }));
 
-jest.mock("../../lib/referrals/service", () => ({
+vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => mockReverseCredits(...a),
 }));
 
 // #1589 N-P0-01 — the in-tx notice pair and its post-commit attempts.
-const mockNotifyRefundProcessed = jest.fn();
-const mockAttemptTrigger = jest.fn();
-const mockStageRefundProcessedEmail = jest.fn();
-const mockAttemptStagedEmails = jest.fn();
-jest.mock("../../lib/novu", () => ({
+const mockNotifyRefundProcessed = vi.hoisted(() => vi.fn());
+const mockAttemptTrigger = vi.hoisted(() => vi.fn());
+const mockStageRefundProcessedEmail = vi.hoisted(() => vi.fn());
+const mockAttemptStagedEmails = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu", () => ({
   notifyRefundProcessed: (...a: unknown[]) => mockNotifyRefundProcessed(...a),
   attemptTrigger: (...a: unknown[]) => mockAttemptTrigger(...a),
 }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 1 },
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "REFUND_PROCESSED" },
   stageRefundProcessedEmail: (...a: unknown[]) =>
     mockStageRefundProcessedEmail(...a),
-  prepareRefundProcessedEmail: jest.fn(async () => null),
+  prepareRefundProcessedEmail: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/send-to-recipients", () => ({
+vi.mock("../../lib/email/send-to-recipients", () => ({
   attemptStaged: (...a: unknown[]) => mockAttemptStagedEmails(...a),
 }));
-const mockTransitionParticipant = jest.fn(async (..._a: unknown[]) => 1);
-jest.mock("../../lib/booking/participants", () => ({
-  ...jest.requireActual("../../lib/booking/participants"),
+const mockTransitionParticipant = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 1),
+);
+vi.mock("../../lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/participants")>(
+    "../../lib/booking/participants",
+  )),
   transitionParticipant: (...a: unknown[]) => mockTransitionParticipant(...a),
 }));
 type RefundIntent = { refundId: string; payerUserId: string };
-const mockRevokeRefundedSeatAccess = jest.fn(
-  async (_intent: RefundIntent, _generation?: Date | null) => undefined,
+const mockRevokeRefundedSeatAccess = vi.hoisted(() =>
+  vi.fn(async (_intent: RefundIntent, _generation?: Date | null) => undefined),
 );
 /** The generation a gateway settle's revocation intent was written at. */
 const SETTLED_GENERATION = new Date("2026-11-22T10:00:00Z");
-jest.mock("../../lib/stream/access-revocation", () => ({
+vi.mock("../../lib/stream/access-revocation", () => ({
   revokeRefundedSeatAccess: (intent: RefundIntent, generation?: Date | null) =>
     mockRevokeRefundedSeatAccess(intent, generation),
 }));
@@ -221,6 +232,7 @@ const PAYMENT_ID = "pay-1";
 function orgFundedPayment(intent: string) {
   return {
     id: PAYMENT_ID,
+    refunds: [],
     amountPaise: 100_000,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
@@ -230,7 +242,7 @@ function orgFundedPayment(intent: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPaymentFindUnique.mockReset();
   mockCommittedRetryRows.length = 0;
   mockRefundFindMany.mockResolvedValue([]);
@@ -510,7 +522,11 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     expect(mockNotifyRefundProcessed).toHaveBeenCalledTimes(1);
     const [userId, payload, opts] = mockNotifyRefundProcessed.mock.calls[0];
     expect(userId).toBe("user-1");
-    expect(payload).toMatchObject({ amount: 100_000, currency: "INR" });
+    expect(payload).toMatchObject({
+      amount: 100_000,
+      currency: "INR",
+      returnedTo: "ORGANISATION",
+    });
     expect(opts).toMatchObject({
       entityRef: `payment:${PAYMENT_ID}`,
       tx: expect.anything(),
@@ -529,7 +545,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     mockTxPaymentFindUnique.mockResolvedValueOnce({
       refundOwedKey: "cancel:appt-1:pay-1",
       refundOwedPaise: null,
-      refundOwedReason: cancelRefundReason(100, "consultant"),
+      refundOwedReason: cancelRefundReason(100, "expert"),
       refundOwedAttempts: 0,
     });
 
@@ -557,7 +573,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     await refundBookingPayment({
       paymentId: PAYMENT_ID,
       amountPaise: 40_000,
-      reason: cancelRefundReason(40, "consultee", {
+      reason: cancelRefundReason(40, "learner", {
         sessions: 2,
         refundPaise: 40_000,
       }),
@@ -569,7 +585,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
     expect(mockStageRefundProcessedEmail.mock.calls[0][1]).toMatchObject({
       amountPaise: 40_000,
-      reason: cancelRefundReason(40, "consultee", {
+      reason: cancelRefundReason(40, "learner", {
         sessions: 2,
         refundPaise: 40_000,
       }),

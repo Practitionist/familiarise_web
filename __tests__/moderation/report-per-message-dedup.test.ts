@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 interface ReportRow {
   id: string;
   reportedById: string;
@@ -18,43 +19,45 @@ interface ReportWhere {
   streamMessageId: string | null;
   status: { in: string[] };
 }
-const rows: ReportRow[] = [];
-const mockGetMessage = jest.fn();
-const mockQueryChannels = jest.fn();
-const mockCreate = jest.fn();
-const mockReview = jest.fn();
-const mockMembership = jest.fn();
-const mockSession = jest.fn();
-const mockFindFirst = jest.fn(
-  async ({ where }: { where: ReportWhere }) =>
-    rows.find(
-      (row) =>
-        row.reportedById === where.reportedById &&
-        row.targetUserId === where.targetUserId &&
-        row.type === where.type &&
-        row.reviewId === where.reviewId &&
-        row.streamMessageId === where.streamMessageId &&
-        where.status.in.includes(row.status),
-    ) ?? null,
+const rows: ReportRow[] = vi.hoisted(() => []);
+const mockGetMessage = vi.hoisted(() => vi.fn());
+const mockQueryChannels = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockReview = vi.hoisted(() => vi.fn());
+const mockMembership = vi.hoisted(() => vi.fn());
+const mockSession = vi.hoisted(() => vi.fn());
+const mockFindFirst = vi.hoisted(() =>
+  vi.fn(
+    async ({ where }: { where: ReportWhere }) =>
+      rows.find(
+        (row) =>
+          row.reportedById === where.reportedById &&
+          row.targetUserId === where.targetUserId &&
+          row.type === where.type &&
+          row.reviewId === where.reviewId &&
+          row.streamMessageId === where.streamMessageId &&
+          where.status.in.includes(row.status),
+      ) ?? null,
+  ),
 );
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     getMessage: mockGetMessage,
     queryChannels: mockQueryChannels,
   }),
   withStreamCircuitBreaker: (fn: () => Promise<unknown>) => fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { warn: vi.fn() },
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: () => mockSession() }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/auth-server", () => ({ getSession: () => mockSession() }));
+vi.mock("../../lib/rate-limit", () => ({
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     moderationReport: {
@@ -62,7 +65,11 @@ jest.mock("../../lib/prisma", () => ({
         mockFindFirst(arg),
       create: (...args: unknown[]) => mockCreate(...args),
     },
-    user: { findUnique: jest.fn(async () => ({ id: "target" })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { id: "target" };
+      }),
+    },
     expertReview: {
       findFirst: (...args: unknown[]) => mockReview(...args),
     },
@@ -91,17 +98,19 @@ const post = (overrides: Record<string, unknown> = {}) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   rows.length = 0;
   mockSession.mockResolvedValue({ user: { id: "reporter" } });
-  mockGetMessage.mockImplementation(async (id: string) => ({
-    message: {
-      id,
-      cid: "messaging:canonical",
-      text: "canonical text",
-      user: { id: "target" },
-    },
-  }));
+  mockGetMessage.mockImplementation(async function (id: string) {
+    return {
+      message: {
+        id,
+        cid: "messaging:canonical",
+        text: "canonical text",
+        user: { id: "target" },
+      },
+    };
+  });
   mockQueryChannels.mockResolvedValue([{ data: {} }]);
   mockReview.mockResolvedValue({
     reviewDescription: "Review snapshot",

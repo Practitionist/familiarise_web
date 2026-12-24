@@ -47,7 +47,7 @@ The numbered files (`00` through `20`) follow strict contiguous numbering and ar
 | [15-enterprise-and-maker-account.md](./15-enterprise-and-maker-account.md)       | Plan tiers, enterprise org wind-down, and Maker account capabilities.                                                                                                                                                              |
 | [16-product-concepts-and-addons.md](./16-product-concepts-and-addons.md)         | Stream product concepts, SFU capabilities, and paid add-on boundaries.                                                                                                                                                             |
 | [17-channel-lifecycle.md](./17-channel-lifecycle.md)                             | Chat channel provisioning, post-session freeze windows, and automated deletion.                                                                                                                                                    |
-| [18-architecture-decision-records.md](./18-architecture-decision-records.md)     | Authoritative ADRs (`ADR-01`..`ADR-11`): call isolation, ID rotation, CAS termination, extensions, UX, the attendance witness, the participant cap, video quality, the chat digest, synchronous revocation and the recording copy. |
+| [18-architecture-decision-records.md](./18-architecture-decision-records.md)     | Authoritative ADRs (`ADR-01`..`ADR-12`): call isolation, ID rotation, CAS termination, extensions, UX, the attendance witness, the participant cap, video quality, the chat digest, synchronous revocation and the recording copy. |
 | [19-recordings-lifecycle-and-access.md](./19-recordings-lifecycle-and-access.md) | Recording lifecycle, retention, and own-batch plus catch-up access across runs and batches.                                                                                                                                        |
 | [20-uploaded-recordings.md](./20-uploaded-recordings.md)                         | Host upload of a recording to a finished session, its gates and consent, the verify transaction, the sweeps, and host-pinned batch sharing across batches.                                                                         |
 | [troubleshooting.md](./troubleshooting.md)                                       | Production diagnostic runbook for symptoms, root causes, and live MCP checks.                                                                                                                                                      |
@@ -67,7 +67,7 @@ Each invariant below is strictly enforced across `lib/stream/`, `lib/meetings/`,
 ## Related
 
 - [Session documents and recordings ADR](../decisions/2026-10-12-session-documents-and-recordings.md) and [session documents architecture](../documents/README.md)
-- [18. Architecture Decision Records (`ADR-01` through `ADR-11`)](./18-architecture-decision-records.md)
+- [18. Architecture Decision Records (`ADR-01` through `ADR-12`)](./18-architecture-decision-records.md)
 - `.claude/skills/stream/SKILL.md` — Operational engineering skill synchronized with the live codebase.
 
 ## Deprecated & Superseded Approaches

@@ -35,7 +35,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-17 — `MAX_RESCHEDULES_EXCEEDED` (422)
 
-**Trigger:** CO-53 (consultee's third move of one session) and TR-20 (learner's second trial move).
+**Trigger:** CO-53 (learner's third move of one session) and TR-20 (learner's second trial move).
 
 **Expect:** consultation "You can move each session at most 2 times."; trial "You can move a trial once. If this time doesn't work either, cancel the trial."
 
@@ -111,7 +111,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "This booking is still waiting for payment. Pay for it or cancel it first, then reschedule." The block covers any booking with a `PENDING` payment whose `expiresAt` is still ahead (or null), not only an approved request; a lapsed link no longer blocks.
 
-**Probe further:** does the consultee page hide Reschedule while a pay link is live (better than refusing)? For H1, "Pay or cancel it first" is addressed to the buyer.
+**Probe further:** does the learner page hide Reschedule while a pay link is live (better than refusing)? For H1, "Pay or cancel it first" is addressed to the buyer.
 
 ## UX-27 — `NOT_RESCHEDULABLE` (409)
 
@@ -253,6 +253,6 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** TR-12 (second trial), TR-05 (held time; two buyers in parallel for 423), a PATCH accept of an unpaid trial, a non-learner linking a trial to an org.
 
-**Expect:** "You have already requested a trial with this consultant"; "Someone else is booking that time right now. Pick another time or try again." (423 and 409 share it); "This trial has not been paid yet — it can be accepted once the learner's payment is confirmed."; "Only learners in an organisation can link a trial to it. Request the trial without the organisation."
+**Expect:** "You have already requested a trial with this expert"; "Someone else is booking that time right now. Pick another time or try again." (423 and 409 share it); "This trial has not been paid yet — it can be accepted once the learner's payment is confirmed."; "Only learners in an organisation can link a trial to it. Request the trial without the organisation."
 
-**Probe further:** "requested a trial" for a flow where the buyer books it; "consultant" vs "expert" on the same modal. 423 is an unusual status; does the client treat it like 409 (refresh slots)?
+**Probe further:** "requested a trial" for a flow where the buyer books it; "expert" vs "expert" on the same modal. 423 is an unusual status; does the client treat it like 409 (refresh slots)?

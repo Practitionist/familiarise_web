@@ -1,12 +1,12 @@
-# Dynamic Tags Strategy for Consultant Profiles
+# Dynamic Tags Strategy for Expert Profiles
 
 ## Problem
 
-Tags/skills for consultant profiles are currently seeded from a hardcoded list in `prisma/seedFiles/1a-create-users.ts`. This is limiting because:
+Tags/skills for expert profiles are currently seeded from a hardcoded list in `prisma/seedFiles/1a-create-users.ts`. This is limiting because:
 
 - Tags can't grow beyond the seed list
 - New domains require code changes
-- Consultants with niche skills can't represent them
+- Experts with niche skills can't represent them
 
 ## APIs Evaluated (and Why They Don't Work)
 
@@ -31,31 +31,33 @@ Tags/skills for consultant profiles are currently seeded from a hardcoded list i
 
 - US Department of Labor, 17,000+ occupations
 - Skills are mapped to occupations, not domains/industries
-- Good for job matching, not for consultant profile tags
+- Good for job matching, not for expert profile tags
 
 ## Chosen Strategy: Curated Seeds + Custom Free-Text Tags
 
 ### How It Works
 
-1. **Curated seed tags** — High-quality, hand-picked tags per domain (already in place via seed file). These serve as the "starter" tags that most consultants will recognize
-2. **Custom tag input** — Consultants can type and add their own tags. New tags are created in the DB on the fly (upserted by `name + domainId`)
-3. **Organic growth** — As consultants add custom tags, the tag pool grows. Popular custom tags naturally become "standard" for that domain
+1. **Curated seed tags** — High-quality, hand-picked tags per domain (already in place via seed file). These serve as the "starter" tags that most experts will recognize
+2. **Custom tag input** — Experts can type and add their own tags. New tags are created in the DB on the fly (upserted by `name + domainId`)
+3. **Organic growth** — As experts add custom tags, the tag pool grows. Popular custom tags naturally become "standard" for that domain
 
 ### Why This Is Better Than an API
 
 - **Relevance**: Curated tags are 100% relevant to the domain (vs. ESCO's keyword-matching noise)
-- **Platform-specific**: Tags reflect what *our* consultants actually offer, not a generic EU labor classification
-- **Indian market fit**: Tags like "UPSC Preparation", "CAT Coaching", "GST Compliance" can be added by consultants — no API would have these
+- **Platform-specific**: Tags reflect what _our_ experts actually offer, not a generic EU labor classification
+- **Indian market fit**: Tags like "UPSC Preparation", "CAT Coaching", "GST Compliance" can be added by experts — no API would have these
 - **Zero latency**: No external API calls, no dependency on third-party uptime
 - **Cost**: Free forever
 
 ### Implementation
 
 **Files changed:**
-- `app/form/onboarding/components/ConsultantProfileForm.tsx` — Add free-text input for custom tags
+
+- `app/form/onboarding/components/ExpertProfileForm.tsx` — Add free-text input for custom tags
 - `app/api/user/content/tags/route.ts` — Extended with POST for custom tag upsert
 
 **Frontend UX:**
+
 1. Existing DB tags shown as checkboxes (unchanged)
 2. Below the checkbox grid: text input with "Add custom skill" placeholder
 3. On Enter/click: upsert tag via API, add to selection
@@ -71,11 +73,12 @@ enforced at **both** the frontend (instant feedback) and the API (defense in dep
 3. **Gibberish detection**: reuses `isMeaningfulText()` — catches keyboard smashing, repeated characters, no-vowel strings
 4. **Profanity filter**: reuses `isProfanityFree()` backed by `bad-words` library + custom blocklist
 
-**What it doesn't catch**: semantically irrelevant but real words (e.g., "Farming" under Technology). This is acceptable for launch — founding consultants are vetted. Phase 2 option: admin moderation queue with a `verified` flag on custom tags.
+**What it doesn't catch**: semantically irrelevant but real words (e.g., "Farming" under Technology). This is acceptable for launch — founding experts are vetted. Phase 2 option: admin moderation queue with a `verified` flag on custom tags.
 
 ### Seed Quality Improvement (Future)
 
 The current seed tags in `1a-create-users.ts` could be expanded with better coverage. For the tech domain specifically, good sources for tag lists:
+
 - Stack Overflow Developer Survey skill categories
 - LinkedIn's skill endorsement categories (publicly visible on profiles)
 - Job posting platforms (Naukri, LinkedIn Jobs) — common required skills
@@ -84,10 +87,10 @@ This is a curation task, not an API integration task.
 
 ## Decision Log
 
-| Date | Decision | Rationale |
-|------|----------|-----------|
-| 2026-03-17 | Rejected ESCO API | Search returns irrelevant skills (keyword-in-description, not domain-categorized) |
-| 2026-03-17 | Rejected Lightcast | Paid partnership required |
-| 2026-03-17 | Chose curated seeds + custom input | Best relevance, zero cost, Indian market fit, no external dependency |
-| 2026-03-17 | Added content validation layer | Profanity, gibberish, format checks on custom tags — shared between frontend and API |
-| 2026-03-17 | Cleaned ESCO junk from DB | Deleted ~30 irrelevant tags upserted during ESCO testing, restored original 19 seed tags for Technology |
+| Date       | Decision                           | Rationale                                                                                               |
+| ---------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 2026-03-17 | Rejected ESCO API                  | Search returns irrelevant skills (keyword-in-description, not domain-categorized)                       |
+| 2026-03-17 | Rejected Lightcast                 | Paid partnership required                                                                               |
+| 2026-03-17 | Chose curated seeds + custom input | Best relevance, zero cost, Indian market fit, no external dependency                                    |
+| 2026-03-17 | Added content validation layer     | Profanity, gibberish, format checks on custom tags — shared between frontend and API                    |
+| 2026-03-17 | Cleaned ESCO junk from DB          | Deleted ~30 irrelevant tags upserted during ESCO testing, restored original 19 seed tags for Technology |

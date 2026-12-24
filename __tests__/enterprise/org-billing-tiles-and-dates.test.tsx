@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 // Org Billing: every date reads in one zone (invoice dates in IST, moments in
@@ -7,15 +7,18 @@
 // Angeles laptop print one day for one instant; money tiles never share a
 // phone-width row, so no amount is cut off.
 
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/text-encoding";
 
 // The reads reach payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () =>
-  jest
-    .requireActual("../fixtures/requests-inbox-mocks")
-    .clawbackNoticesModule(),
+vi.mock("@/lib/payments/payouts/clawback-notifications", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).clawbackNoticesModule(),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   // One posting at 23:33 UTC on 19 Oct: 20 Oct in India.
   const posting = {
     id: "entry-late",
@@ -46,12 +49,16 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-jest.mock("../../lib/auth-client", () =>
-  jest.requireActual("../fixtures/requests-inbox-mocks").signedOutAuthModule(),
+vi.mock("../../lib/auth-client", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/requests-inbox-mocks")>(
+      "../fixtures/requests-inbox-mocks",
+    )
+  ).signedOutAuthModule(),
 );
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -71,7 +78,7 @@ const PROFILE_ZONE = "Asia/Kolkata";
 /** Locale date APIs print in `zone`, as they would in a runtime set to it. */
 function runtimeZone(zone: string) {
   const original = Date.prototype.toLocaleDateString;
-  return jest
+  return vi
     .spyOn(Date.prototype, "toLocaleDateString")
     .mockImplementation(function (this: Date, locales, options) {
       return original.call(this, locales, { timeZone: zone, ...options });
@@ -90,7 +97,7 @@ async function usagePanel() {
 }
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   mockSearch = "";
 });
 
@@ -100,11 +107,11 @@ it("hydrates the Activity date a UTC server printed in an IST browser", async ()
   runtimeZone("UTC");
   container.innerHTML = renderToString(page);
   document.body.appendChild(container);
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 
   runtimeZone(PROFILE_ZONE);
   const errors: unknown[] = [];
-  jest.spyOn(console, "error").mockImplementation((e) => errors.push(e));
+  vi.spyOn(console, "error").mockImplementation((e) => errors.push(e));
   await act(async () => {
     hydrateRoot(container, page, {
       onRecoverableError: (error) => errors.push(error),
@@ -190,12 +197,14 @@ describe("one instant prints one day in a Los Angeles browser", () => {
         },
       },
     };
-    global.fetch = jest.fn(async (url: string) => ({
-      ok: true,
-      status: 200,
-      headers: new Headers({ "content-type": "application/json" }),
-      json: async () => bodies[url],
-    })) as unknown as typeof fetch;
+    global.fetch = vi.fn(async function (url: string) {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "application/json" }),
+        json: async () => bodies[url],
+      };
+    }) as unknown as typeof fetch;
 
     render(invoicesPanel());
 

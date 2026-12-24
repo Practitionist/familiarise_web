@@ -143,7 +143,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const appointment = meeting.occurrence?.appointment;
 
     // Authorization check - verify user has access to this meeting
-    const consultantProfileId =
+    const expertProfileId =
       meeting.occurrence?.expertProfileId ||
       appointment?.webinar?.webinarPlan?.expertProfileId ||
       appointment?.class?.classPlan?.expertProfileId ||
@@ -173,12 +173,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       hasAccess = seat !== null;
     }
 
-    // Provider path: owns the consultant profile that delivered the session, or
+    // Provider path: owns the expert profile that delivered the session, or
     // co-presents it — the same predicate the start/stop routes use, so the room
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
       !hasAccess &&
-      (session.user.expertProfileId === consultantProfileId ||
+      (session.user.expertProfileId === expertProfileId ||
         isAppointmentOwner(
           appointment,
           session.user.expertProfileId,
@@ -190,11 +190,11 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // Attendee path: the requestedBy user for consultation/subscription/trial.
     if (!hasAccess) {
-      const consulteeUserId =
+      const learnerUserId =
         appointment?.consultation?.requestedBy?.userId ||
         appointment?.mentorship?.requestedBy?.userId ||
         appointment?.trial?.learnerProfile?.userId;
-      hasAccess = consulteeUserId === session.user.id;
+      hasAccess = learnerUserId === session.user.id;
     }
 
     // Attendee path: paid enrollment for webinars/classes.
@@ -264,7 +264,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // #1134 P1-6 — one resolver for all four plan kinds. This used to be a
     // hand-rolled if/else over webinar and class with a comment explaining that
-    // consultations and subscriptions "don't have recordingEnabled on their
+    // consultations and mentorships "don't have recordingEnabled on their
     // plans" — true at the time, and the reason 1:1 recording was impossible
     // rather than merely off. They have it now, and the shared helper means
     // this can no longer disagree with the ownership check beside it.

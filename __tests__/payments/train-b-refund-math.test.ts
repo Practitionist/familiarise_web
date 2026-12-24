@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,13 +9,14 @@
  * floor(A × unused / T) − already returned with T = the sessions sold, so the
  * two never pay a session twice.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { planEndMarker } from "../../scripts/appointments/settle-cancelled-sessions";
 import {
   purchaseTermsOf,
   sessionShareOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
 } from "../../lib/booking/entitlement";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "../../lib/support/staff-refund-limits";
 import { quoteBookingRefund } from "../../lib/payments/operations/cancellation-policy";
@@ -31,17 +32,22 @@ const plan = {
 };
 const T = purchaseTermsOf(plan, START, ZONE).sessionsTotal;
 
-const payment = (refunds: { amountPaise: number; status: string }[] = []) => ({
+type SentRefund = {
+  amountPaise: number;
+  status: string;
+  purpose?: "GOODWILL";
+};
+
+const payment = (refunds: SentRefund[] = []) => ({
   id: "pay-1",
   amountPaise: A,
-  refunds,
+  goodwillCoveredPaise: 0,
+  refunds: refunds.map((r) => ({ ...r, purpose: r.purpose ?? null })),
   disputes: [],
 });
 
-const marker = (
-  unused: number,
-  refunds: { amountPaise: number; status: string }[] = [],
-) => planEndMarker("sub-1", payment(refunds), unused, T)?.amountPaise ?? 0;
+const marker = (unused: number, refunds: SentRefund[] = []) =>
+  planEndMarker("sub-1", payment(refunds), unused, T)?.amountPaise ?? 0;
 
 describe("the worked plan sells 78 sessions", () => {
   it("is 26 weeks × 3 a week at ₹200 each", () => {
@@ -73,7 +79,7 @@ describe("support partial refund of 9 missed sessions in week 10", () => {
   });
 
   it("leaves 69 schedulable sessions", () => {
-    const entitlement = subscriptionEntitlement({
+    const entitlement = mentorshipEntitlement({
       sessionsTotal: T,
       sessionsRefunded: 9,
       sessionsPerWeek: 3,
@@ -112,8 +118,8 @@ const cancelQuote = (delivered: number, refunded: number, returned: number) =>
     hoursUntilNextSession: null,
     slotsTotal: delivered,
     sessionsRemaining: 0,
-    isSubscription: true,
-    isConsultantInitiated: true,
+    isMentorship: true,
+    isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: A,
     refundablePaise: A - returned,

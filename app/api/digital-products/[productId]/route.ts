@@ -18,6 +18,9 @@ import {
 } from "@/lib/digital-products/creator";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
+import { emptyProductPrefix } from "@/lib/digital-products/erasure";
+import { digitalProductsBucket } from "@/lib/digital-products/storage";
+import { reportSentryError } from "@/lib/observability/report";
 import { writeListingEditTx } from "@/lib/digital-products/price-history";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
 import {
@@ -30,6 +33,9 @@ type RouteParams = { params: Promise<{ productId: string }> };
 
 /** Rejected uploads the owner still sees, newest first. */
 const OWNER_REJECTED_LIMIT = 10;
+
+/** How long a delete request waits on R2 before the rest is left to the storage sweep. */
+const FILE_CLEANUP_DEADLINE_MS = 15_000;
 
 const OWNER_ASSET_SELECT = {
   id: true,
@@ -320,6 +326,19 @@ export async function DELETE(_request: Request, { params }: RouteParams) {
       "Someone started a checkout for this product, so it can't be deleted; archive it instead",
     );
   }
-  // Its objects lose their rows and the storage sweep deletes them.
+  // The rows are gone with the product; an object this misses is left to the storage sweep.
+  try {
+    await emptyProductPrefix(
+      digitalProductsBucket(),
+      productId,
+      AbortSignal.timeout(FILE_CLEANUP_DEADLINE_MS),
+    );
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "storage",
+      op: "digital-product-delete",
+      extra: { productId },
+    });
+  }
   return NextResponse.json({ data: { id: productId, deleted: true } });
 }

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,8 +7,8 @@
  * a refund by the obligation it paid: its own key, or for a hand refund what its
  * record says it settled or paid; never its outer key alone. An ₹8,000 seat.
  */
-import { occurrenceRefundsPaise } from "@/lib/booking/class-series";
-import type { Tx } from "@/lib/prisma";
+import { describe, expect, it } from "vitest";
+import { sessionsOwedPaiseFrom } from "@/lib/booking/class-series";
 
 const PAY = "pay-1";
 
@@ -19,11 +19,7 @@ type Row = {
   metadata: unknown;
 };
 
-const read = (rows: Row[]) =>
-  occurrenceRefundsPaise(
-    { refund: { findMany: async () => rows } } as unknown as Pick<Tx, "refund">,
-    PAY,
-  );
+const read = (rows: Row[]) => sessionsOwedPaiseFrom(PAY, rows, null);
 
 const hand = (amountPaise: number, metadata: unknown): Row => ({
   paymentId: PAY,
@@ -32,8 +28,8 @@ const hand = (amountPaise: number, metadata: unknown): Row => ({
   metadata,
 });
 
-describe("occurrenceRefundsPaise", () => {
-  it("counts a refund under a session, seat or admin whole-event key, and an incident's", async () => {
+describe("sessionsOwedPaiseFrom", () => {
+  it("counts a refund under a session, seat or admin whole-event key, and not an incident's, whose session left the plan", async () => {
     expect(
       await read([
         {
@@ -55,7 +51,7 @@ describe("occurrenceRefundsPaise", () => {
           metadata: null,
         },
       ]),
-    ).toBe(400_000);
+    ).toBe(300_000);
   });
 
   it("counts ₹6,000 an operator sent by hand to settle the admin door's owed refund", async () => {

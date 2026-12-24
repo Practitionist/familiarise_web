@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The learner arm of material access and the erasure predicate share one seat
 // rule: a live LEARNER row. A host's own row or a collaborator's old row
 // passes neither; the owner and an accepted co-host read through the host arm.
+import { describe, expect, it } from "vitest";
 import type { Prisma } from "@prisma/client";
 
 import {

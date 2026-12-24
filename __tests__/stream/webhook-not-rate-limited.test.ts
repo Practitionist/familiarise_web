@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -29,6 +29,7 @@
  * store.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -51,7 +52,7 @@ describe("the stream: api rate-limit rule", () => {
     for (const p of [
       "/api/stream/channels/search-appointments",
       "/api/stream/recordings/start",
-      "/api/stream/search-consultees",
+      "/api/stream/search-learners",
       "/api/stream/debug",
     ]) {
       expect(streamApiMatches(p)).toBe(true);

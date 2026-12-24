@@ -71,11 +71,14 @@ import {
   SLOT_RESCHEDULABLE_FROM,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
-import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
+import {
+  isNamedExpertOfPlan,
+  trialPlanOf,
+} from "@/lib/enterprise/membership-guards";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedError,
@@ -84,10 +87,10 @@ import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
-  MAX_CONSULTEE_RESCHEDULES,
+  MAX_LEARNER_RESCHEDULES,
   expertProposalRefusedMessage,
   expertRescheduleCapMessage,
-  consulteeCapReached,
+  learnerCapReached,
   expertCapReached,
   priorReschedules as priorRescheduleCount,
   trialCapReached,
@@ -150,22 +153,22 @@ function trialTakenStarts(
 }
 
 function roleOf(
-  isConsultee: boolean,
-  isConsultant: boolean,
+  isLearner: boolean,
+  isExpert: boolean,
 ): RescheduleInitiatorRole | null {
-  if (isConsultee) return "LEARNER";
-  if (isConsultant) return "EXPERT";
+  if (isLearner) return "LEARNER";
+  if (isExpert) return "EXPERT";
   return null;
 }
 
 /**
  * POST /api/appointments/[appointmentId]/reschedule
  *
- * Releases a consultation, a whole subscription, chosen subscription sessions
+ * Releases a consultation, a whole mentorship, chosen mentorship sessions
  * (`slotIds`) or a trial's one session, and opens the booking's one
  * reschedule request: with
- * `proposedSlots` it is a proposal (a consultee's may auto-confirm), without
- * them it is preference-only ("any time works") and the consultant places the
+ * `proposedSlots` it is a proposal (a learner's may auto-confirm), without
+ * them it is preference-only ("any time works") and the expert places the
  * time; a trial always names its one new window and moves once per side.
  * Either way the request expires back to the original time. Webinars
  * re-time and class sessions cancel + make-up instead. A 1:1 move from or to a
@@ -408,6 +411,7 @@ async function requestReschedule(
                   status: true,
                   expertProfileId: true,
                   learnerProfileId: true,
+                  mentorshipPlan: { select: { organizationId: true } },
                 },
               },
             },
@@ -417,63 +421,63 @@ async function requestReschedule(
             throw new AppointmentNotFoundError("appointment", appointmentId);
           }
 
-          const consultantProfileId = session.user.expertProfileId;
+          const expertProfileId = session.user.expertProfileId;
           const learnerProfileId = session.user.learnerProfileId;
 
           let isParticipant = false;
           let initiatorRole: RescheduleInitiatorRole | null = null;
 
-          // On an organisation's 1:1 or mentorship plan the named expert moves
-          // the booking only while its active expert.
+          // On an organisation's plan the named expert, a trial's included,
+          // moves the booking only while its active expert.
           if (appointment.consultation) {
-            const isConsultant =
+            const isExpert =
               (await isNamedExpertOfPlan(
                 tx,
                 appointment.consultation.consultationPlan,
-                consultantProfileId,
+                expertProfileId,
               )) || isHostOrgOperator;
-            const isConsultee =
+            const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.consultation.requestedById;
-            isParticipant = isConsultant || isConsultee;
-            initiatorRole = roleOf(isConsultee, isConsultant);
+            isParticipant = isExpert || isLearner;
+            initiatorRole = roleOf(isLearner, isExpert);
           } else if (appointment.mentorship) {
-            const isConsultant =
+            const isExpert =
               (await isNamedExpertOfPlan(
                 tx,
                 appointment.mentorship.mentorshipPlan,
-                consultantProfileId,
+                expertProfileId,
               )) || isHostOrgOperator;
-            const isConsultee =
+            const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.mentorship.requestedById;
-            isParticipant = isConsultant || isConsultee;
-            initiatorRole = roleOf(isConsultee, isConsultant);
+            isParticipant = isExpert || isLearner;
+            initiatorRole = roleOf(isLearner, isExpert);
           } else if (appointment.webinar) {
-            const webinarConsultantId =
+            const webinarExpertId =
               appointment.webinar.webinarPlan?.expertProfileId;
             isParticipant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === webinarConsultantId) ||
+              (Boolean(expertProfileId) &&
+                expertProfileId === webinarExpertId) ||
               isHostOrgOperator;
           } else if (appointment.class) {
-            const classConsultantId =
-              appointment.class.classPlan?.expertProfileId;
+            const classExpertId = appointment.class.classPlan?.expertProfileId;
             isParticipant =
-              (Boolean(consultantProfileId) &&
-                consultantProfileId === classConsultantId) ||
+              (Boolean(expertProfileId) && expertProfileId === classExpertId) ||
               isHostOrgOperator;
           } else if (appointment.trial) {
             // Only the trial's own two parties move it, as only they can
             // answer the move or cancel the trial.
-            const isConsultant =
-              Boolean(consultantProfileId) &&
-              consultantProfileId === appointment.trial.expertProfileId;
-            const isConsultee =
+            const isExpert = await isNamedExpertOfPlan(
+              tx,
+              trialPlanOf(appointment.trial),
+              expertProfileId,
+            );
+            const isLearner =
               Boolean(learnerProfileId) &&
               learnerProfileId === appointment.trial.learnerProfileId;
-            isParticipant = isConsultant || isConsultee;
-            initiatorRole = roleOf(isConsultee, isConsultant);
+            isParticipant = isExpert || isLearner;
+            initiatorRole = roleOf(isLearner, isExpert);
             if (!initiatorRole) {
               throw Object.assign(
                 new Error(
@@ -773,11 +777,11 @@ async function requestReschedule(
             }
             if (
               initiatorRole === "LEARNER" &&
-              consulteeCapReached(prior, ordinals)
+              learnerCapReached(prior, ordinals)
             ) {
               throw Object.assign(
                 new Error(
-                  `You can move each session at most ${MAX_CONSULTEE_RESCHEDULES} times.`,
+                  `You can move each session at most ${MAX_LEARNER_RESCHEDULES} times.`,
                 ),
                 { httpStatus: 422, code: "MAX_RESCHEDULES_EXCEEDED" },
               );
@@ -852,7 +856,7 @@ async function requestReschedule(
             const rescheduledHoldUntil = new Date(
               anchorMs + holdHours * 60 * 60 * 1000,
             );
-            // A subscription tranche keeps the date its delivered cycle stamped.
+            // A mentorship tranche keeps the date its delivered cycle stamped.
             const pendingEarningsWhere = {
               status: "PENDING" as const,
               holdUntilAt: { not: null, lt: rescheduledHoldUntil },
@@ -895,7 +899,7 @@ async function requestReschedule(
                 fromIn: [appointment.consultation.status],
               });
             } else if (appointment.mentorship) {
-              // #448 — a per-session reschedule leaves the subscription's
+              // #448 — a per-session reschedule leaves the mentorship's
               // status alone (the sessions carry RESCHEDULED); only a
               // whole-plan release re-enters PENDING.
               if (isPerSessionReschedule) {
@@ -910,10 +914,10 @@ async function requestReschedule(
                   data: { updatedAt: new Date() },
                 });
                 if (live.count === 0) {
-                  throw new IllegalTransitionError("Subscription", "PENDING");
+                  throw new IllegalTransitionError("Mentorship", "PENDING");
                 }
               } else {
-                await transitionSubscriptionRequest(tx, {
+                await transitionMentorshipRequest(tx, {
                   ...auditMeta,
                   appointmentId,
                   where: { id: appointment.mentorship.id },
@@ -1066,15 +1070,15 @@ async function requestReschedule(
       throw asOutOfTime(err, "reschedule");
     });
 
-    // A consultee's proposal that lands in published availability and finds both
+    // A learner's proposal that lands in published availability and finds both
     // calendars free needs no approval, so take it now. Deliberately AFTER the
     // transaction: validating inside it would pin a pooled connection through
     // the whole availability check, which is the shape #908 documents as having
     // 500'd with "Unable to start a transaction in the given time".
     //
     // Failure here is an ordinary outcome, not an error: a transient one leaves
-    // the proposal for the consultant to answer, and a refusal of the times
-    // themselves drops them so the consultant places the session instead.
+    // the proposal for the expert to answer, and a refusal of the times
+    // themselves drops them so the expert places the session instead.
     let autoConfirmed = false;
     let timesStillOffered = Boolean(result.rescheduleRequestId);
     // #FAMILIARISE_WEB-2W — the refusal reason used to be discarded, which
@@ -1131,7 +1135,7 @@ async function requestReschedule(
         proposal ??
         (result.logContext.mentorshipId
           ? {
-              type: "subscription" as const,
+              type: "mentorship" as const,
               id: result.logContext.mentorshipId,
             }
           : null);
@@ -1148,7 +1152,7 @@ async function requestReschedule(
           autoConfirmReason = outcome.confirmed ? null : outcome.reason;
           // An expert's proposal is checked as the client's Accept would check
           // it; times that Accept would refuse are withdrawn now, not later.
-          if (!outcome.confirmed && outcome.reason === "CONSULTANT_INITIATED") {
+          if (!outcome.confirmed && outcome.reason === "EXPERT_INITIATED") {
             const check = await checkProposalPlaceable(
               result.rescheduleRequestId,
               proposalTarget.type,
@@ -1180,7 +1184,7 @@ async function requestReschedule(
             }
           }
           // Someone took those times a moment ago: put the booking back and
-          // let the consultee pick again rather than leave a dead proposal.
+          // let the learner pick again rather than leave a dead proposal.
           if (!outcome.confirmed && autoConfirmTimesTaken(outcome.reason)) {
             const undone = await withdrawRescheduleRequest({
               rescheduleRequestId: result.rescheduleRequestId,
@@ -1281,17 +1285,17 @@ async function requestReschedule(
 
       if (appointment) {
         const consultation = appointment.consultation;
-        const subscription = appointment.mentorship;
+        const mentorship = appointment.mentorship;
         const trial = appointment.trial;
 
         const plan =
           consultation?.consultationPlan ??
-          subscription?.mentorshipPlan ??
+          mentorship?.mentorshipPlan ??
           trial?.mentorshipPlan ??
           null;
         const requestedBy =
           consultation?.requestedBy ??
-          subscription?.requestedBy ??
+          mentorship?.requestedBy ??
           trial?.learnerProfile ??
           null;
 
@@ -1353,8 +1357,8 @@ async function requestReschedule(
                   ? { respondBy: result.proposalExpiresAt.toISOString() }
                   : {}),
                 appointmentType,
-                consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
-                consulteeName: requestedBy?.user?.name ?? "Participant",
+                expertName: plan?.expertProfile?.user?.name ?? "Expert",
+                learnerName: requestedBy?.user?.name ?? "Participant",
                 planTitle: planTitleOrSessionLabel(
                   plan?.title,
                   appointmentType,
@@ -1410,7 +1414,7 @@ async function requestReschedule(
 
     // The outcomes read very differently to a user — you're moved, we've asked,
     // we could not place that time, or nothing was proposed — and the previous
-    // two-branch version answered "sent to the consultant" for every one of
+    // two-branch version answered "sent to the expert" for every one of
     // them, asserting a cause the server had just detected was something else.
     // The policy module owns the mapping so the code and the sentence cannot
     // disagree.
@@ -1430,7 +1434,7 @@ async function requestReschedule(
       // The stable half of the answer: a client branches on this and never on
       // the sentence beside it. The proposal's own status is not on the wire,
       // so before this there was nothing to branch on that could tell "waiting
-      // for the consultant" from "nothing is pending any more".
+      // for the expert" from "nothing is pending any more".
       outcome: outcome.code,
       message: outcome.message,
     });

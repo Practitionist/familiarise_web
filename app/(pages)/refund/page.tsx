@@ -73,15 +73,15 @@ export default function RefundPolicyPage() {
               <p>
                 Our cancellation and refund policies vary depending on the type
                 of service you have booked. We strive to be fair to both
-                students and consultants while maintaining the integrity of
+                learners and experts while maintaining the integrity of
                 scheduled services.
               </p>
               <div className="bg-muted border border-border p-4 rounded-lg mt-4">
                 <p className="text-sm">
                   <strong>Important:</strong> All cancellation requests must be
                   submitted through the platform. Cancellations made outside the
-                  platform or via direct communication with the consultant will
-                  not be eligible for refunds.
+                  platform or via direct communication with the expert will not
+                  be eligible for refunds.
                 </p>
               </div>
 
@@ -97,7 +97,7 @@ export default function RefundPolicyPage() {
               <div className="space-y-3">
                 <div>
                   <p>
-                    <strong>Cancellation by Student:</strong>
+                    <strong>Cancellation by Learner:</strong>
                   </p>
                   <ul>
                     {REFUND_POLICY_COPY.consultationTiers.map((line) => (
@@ -117,7 +117,7 @@ export default function RefundPolicyPage() {
                 </div>
                 <div>
                   <p>
-                    <strong>Cancellation by Consultant:</strong>
+                    <strong>Cancellation by Expert:</strong>
                   </p>
                   <ul>
                     <li>
@@ -144,10 +144,11 @@ export default function RefundPolicyPage() {
                   <li>
                     <strong>Leaving a class:</strong>{" "}
                     {REFUND_POLICY_COPY.classLeave}{" "}
-                    {REFUND_POLICY_COPY.classSeries}
+                    {REFUND_POLICY_COPY.classSeries}{" "}
+                    {REFUND_POLICY_COPY.classOutageMakeUp}
                   </li>
                   <li>
-                    Missed sessions due to student absence are not refundable
+                    Missed sessions due to learner absence are not refundable
                   </li>
                   <li>
                     <strong>Cancellation by the host:</strong>{" "}
@@ -162,7 +163,7 @@ export default function RefundPolicyPage() {
               <div className="space-y-3">
                 <ul>
                   <li>
-                    <strong>Cancellation by Student:</strong>{" "}
+                    <strong>Cancellation by Learner:</strong>{" "}
                     {REFUND_POLICY_COPY.eventWindow}
                   </li>
                   <li>
@@ -178,14 +179,14 @@ export default function RefundPolicyPage() {
               </div>
 
               <h3 className="text-xl font-semibold mt-4 mb-2">
-                3.4 Subscription Plans
+                3.4 Mentorship Plans
               </h3>
               <div className="space-y-3">
                 <ul>
-                  <li>{REFUND_POLICY_COPY.subscription}</li>
+                  <li>{REFUND_POLICY_COPY.mentorship}</li>
                   <li>{REFUND_POLICY_COPY.freezeRule}</li>
-                  <li>{REFUND_POLICY_COPY.subscriptionExpertCancel}</li>
-                  <li>{REFUND_POLICY_COPY.subscriptionOutage}</li>
+                  <li>{REFUND_POLICY_COPY.mentorshipExpertCancel}</li>
+                  <li>{REFUND_POLICY_COPY.mentorshipOutage}</li>
                 </ul>
               </div>
 
@@ -250,7 +251,7 @@ export default function RefundPolicyPage() {
                       what we recorded.
                     </li>
                     <li>
-                      Subscription plans: a voided session returns to your
+                      Mentorship plans: a voided session returns to your
                       plan&apos;s allowance so you can use it later. Any voided
                       session still unused when your plan or billing cycle ends
                       is refunded automatically.
@@ -288,9 +289,7 @@ export default function RefundPolicyPage() {
                   Cancellations made within the allowed timeframe as per service
                   type
                 </li>
-                <li>
-                  Consultant cancels or fails to attend the scheduled session
-                </li>
+                <li>Expert cancels or fails to attend the scheduled session</li>
                 <li>
                   A session is voided under the rule in 3.5 and its remedy there
                   is a refund: you ask for the refund before a class&apos;s
@@ -320,13 +319,13 @@ export default function RefundPolicyPage() {
               </h3>
               <ul>
                 <li>Late cancellations outside the allowed timeframe</li>
-                <li>No-shows or missed sessions by students</li>
+                <li>No-shows or missed sessions by learners</li>
                 <li>
                   A seat whose removal for conduct support upholds, unless
                   support decides a partial refund (see Terms 6.4)
                 </li>
                 <li>
-                  Technical issues on the student's side (internet, device,
+                  Technical issues on the learner's side (internet, device,
                   etc.)
                 </li>
                 <li>Change of mind after attending sessions</li>
@@ -347,7 +346,7 @@ export default function RefundPolicyPage() {
               </h3>
               <ol>
                 <li>Log in to your Familiarise account</li>
-                <li>Navigate to "My Bookings" or "My Subscriptions"</li>
+                <li>Open "Appointments" in your dashboard</li>
                 <li>Select the booking you wish to cancel</li>
                 <li>Click "Request Cancellation" or "Request Refund"</li>
                 <li>
@@ -366,7 +365,7 @@ export default function RefundPolicyPage() {
                 with:
               </p>
               <ul>
-                <li>Your booking ID or subscription ID</li>
+                <li>Your booking ID or mentorship ID</li>
                 <li>Reason for cancellation/refund request</li>
                 <li>Any supporting documentation (if applicable)</li>
               </ul>
@@ -469,9 +468,7 @@ export default function RefundPolicyPage() {
                   Late cancellations within specific timeframes (as outlined
                   above)
                 </li>
-                <li>
-                  Subscription cancellations with remaining unused sessions
-                </li>
+                <li>Mentorship cancellations with remaining unused sessions</li>
                 <li>
                   Service quality issues affecting only part of the booked
                   service
@@ -529,9 +526,9 @@ export default function RefundPolicyPage() {
                   5.2)
                 </li>
                 <li>
-                  Subscription: the session goes back in your plan, and after a
+                  Mentorship: the session goes back in your plan, and after a
                   platform incident we declare, your plan&apos;s end date also
-                  moves 7 days later. {REFUND_POLICY_COPY.subscriptionOutage}
+                  moves 7 days later. {REFUND_POLICY_COPY.mentorshipOutage}
                 </li>
                 <li>
                   A seat counts for a voided session only if it was held before
@@ -553,7 +550,7 @@ export default function RefundPolicyPage() {
               <ul>
                 <li>No refund is applicable</li>
                 <li>
-                  Consultant may offer a partial make-up session (at their
+                  Expert may offer a partial make-up session (at their
                   discretion)
                 </li>
                 <li>
@@ -619,23 +616,23 @@ export default function RefundPolicyPage() {
               <Separator className="my-6" />
 
               <h2 className="text-2xl font-semibold mt-6 mb-4">
-                11. Consultant-Initiated Refunds
+                11. Expert-Initiated Refunds
               </h2>
               <p>
-                Refund decisions are made by Familiarise, not by the consultant.
-                A consultant may ask us to refund, or offer alternative
-                compensation, in the following situations:
+                Refund decisions are made by Familiarise, not by the expert. An
+                expert may ask us to refund, or offer alternative compensation,
+                in the following situations:
               </p>
               <ul>
                 <li>If they are unable to fulfill the service as described</li>
                 <li>If they need to cancel or reschedule multiple times</li>
                 <li>
-                  If the student is not satisfied with the session quality
+                  If the learner is not satisfied with the session quality
                 </li>
               </ul>
               <p>
-                Consultant-initiated refunds follow the same processing timeline
-                and methods as standard refunds.
+                Expert-initiated refunds follow the same processing timeline and
+                methods as standard refunds.
               </p>
 
               <Separator className="my-6" />
@@ -645,9 +642,7 @@ export default function RefundPolicyPage() {
               </h2>
               <p>You can track the status of your refund request by:</p>
               <ul>
-                <li>
-                  Checking the "My Bookings" section in your account dashboard
-                </li>
+                <li>Checking "Appointments" in your dashboard</li>
                 <li>Viewing refund status updates via email notifications</li>
                 <li>Contacting support for detailed status information</li>
               </ul>
@@ -754,11 +749,11 @@ export default function RefundPolicyPage() {
                 </h3>
                 <p className="text-sm">
                   Our cancellation and refund policies are designed to be fair
-                  to both students and consultants. We encourage clear
-                  communication between all parties and are here to help
-                  facilitate positive outcomes. If you have any concerns about a
-                  booking or service, please reach out to us before requesting a
-                  refund so we can explore all available options.
+                  to both learners and experts. We encourage clear communication
+                  between all parties and are here to help facilitate positive
+                  outcomes. If you have any concerns about a booking or service,
+                  please reach out to us before requesting a refund so we can
+                  explore all available options.
                 </p>
               </div>
             </CardContent>

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,40 +7,45 @@
  * (refund present, void on refund, budget exhaustion, liability journal) and the credit cap.
  */
 
-const mockPostLedgerTxn = jest.fn();
-jest.mock("@/lib/referrals/referral-notify", () => ({
-  readCreditsApplied: jest.fn(async () => null),
-  prepareCreditsAppliedEmail: jest.fn(),
-  stageCreditsApplied: jest.fn(async () => ({})),
-  stageReferralReward: jest.fn(async () => ({})),
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/referrals/referral-notify", () => ({
+  readCreditsApplied: vi.fn(async () => null),
+  prepareCreditsAppliedEmail: vi.fn(),
+  stageCreditsApplied: vi.fn(async function () {
+    return {};
+  }),
+  stageReferralReward: vi.fn(async function () {
+    return {};
+  }),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
+vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 
-const tx = {
-  referral: { findUnique: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
-  referralProgramConfig: { findUnique: jest.fn(), updateMany: jest.fn() },
+const tx = vi.hoisted(() => ({
+  referral: { findUnique: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
+  referralProgramConfig: { findUnique: vi.fn(), updateMany: vi.fn() },
   referralCredit: {
-    findFirst: jest.fn(),
-    aggregate: jest.fn(),
-    updateMany: jest.fn(),
+    findFirst: vi.fn(),
+    aggregate: vi.fn(),
+    updateMany: vi.fn(),
   },
-  referralCode: { updateMany: jest.fn(), findUnique: jest.fn() },
-  appointmentOccurrence: { findFirst: jest.fn(), findUnique: jest.fn() },
-  platformFeeSchedule: { findFirst: jest.fn() },
-  expertFeeWaiver: { findFirst: jest.fn(), updateMany: jest.fn() },
-  expertCustomerRelationship: { findUnique: jest.fn() },
+  referralCode: { updateMany: vi.fn(), findUnique: vi.fn() },
+  appointmentOccurrence: { findFirst: vi.fn(), findUnique: vi.fn() },
+  platformFeeSchedule: { findFirst: vi.fn() },
+  expertFeeWaiver: { findFirst: vi.fn(), updateMany: vi.fn() },
+  expertCustomerRelationship: { findUnique: vi.fn() },
   payment: {
-    updateMany: jest.fn(),
-    findFirst: jest.fn(),
-    findUnique: jest.fn(),
+    updateMany: vi.fn(),
+    findFirst: vi.fn(),
+    findUnique: vi.fn(),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
 }));
@@ -111,7 +116,7 @@ const qualifying = (refunds: { status: string }[] = []) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.referralProgramConfig.findUnique.mockResolvedValue(config());
   tx.referralProgramConfig.updateMany.mockResolvedValue({ count: 1 });
   tx.referralCredit.findFirst.mockResolvedValue({

@@ -22,10 +22,10 @@ type ConsultationPlanDetail = NonNullable<
 export function ConsultationDetails({
   plan,
 }: Readonly<{ plan: ConsultationPlanDetail }>) {
-  const consultant = plan.expertProfile;
-  const expertName = consultant?.user?.name ?? "This expert";
-  const pickSlotHref = consultant
-    ? `${expertPlanHref(consultant.id, "consultation", plan.id)}&action=book`
+  const expert = plan.expertProfile;
+  const expertName = expert?.user?.name ?? "This expert";
+  const pickSlotHref = expert
+    ? `${expertPlanHref(expert.id, "consultation", plan.id)}&action=book`
     : "/explore/experts";
 
   return (
@@ -113,24 +113,18 @@ export function ConsultationDetails({
                   <Link href={pickSlotHref}>Pick a slot</Link>
                 </Button>
 
-                {consultant && (
+                {expert && (
                   <div className="pt-5 border-t border-border">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground mb-3">
                       Your expert
                     </p>
                     <Link
-                      href={expertPlanHref(
-                        consultant.id,
-                        "consultation",
-                        plan.id,
-                      )}
+                      href={expertPlanHref(expert.id, "consultation", plan.id)}
                       className="flex items-center gap-3 group"
                     >
                       <div className="relative w-11 h-11 flex-shrink-0">
                         <Image
-                          src={
-                            consultant.user?.image ?? "/placeholder-user.jpg"
-                          }
+                          src={expert.user?.image ?? "/placeholder-user.jpg"}
                           alt={expertName}
                           fill
                           className="rounded-xl object-cover"
@@ -140,9 +134,9 @@ export function ConsultationDetails({
                         <p className="font-medium text-sm text-foreground group-hover:underline truncate">
                           {expertName}
                         </p>
-                        {consultant.headline && (
+                        {expert.headline && (
                           <p className="text-xs text-muted-foreground truncate">
-                            {consultant.headline}
+                            {expert.headline}
                           </p>
                         )}
                       </div>

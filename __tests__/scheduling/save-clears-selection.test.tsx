@@ -3,17 +3,18 @@
  * selection: the hook clears them before announcing success, so a refetch
  * that paints them booked can never be read as "just taken".
  */
+import { describe, expect, it, vi } from "vitest";
 import React, { useEffect } from "react";
 import { act, render } from "@testing-library/react";
 
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
 
-jest.mock("@/components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/scheduling/allocationAlgorithms", () => ({
+vi.mock("@/lib/scheduling/allocationAlgorithms", () => ({
   AllocationAlgorithms: {
-    manualAllocate: jest.fn(() =>
+    manualAllocate: vi.fn(() =>
       Promise.resolve({ success: true, selectedSlots: [] }),
     ),
   },
@@ -40,7 +41,7 @@ function Probe({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
   const value = useEventSlotAllocation({
     eventType: "consultation",
     eventId: "consultation-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     durationInHours: 1,
     onSuccess,
   });

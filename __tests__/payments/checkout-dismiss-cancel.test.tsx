@@ -5,25 +5,28 @@
  * a lapsed-hold refusal ends the attempt, so the next press sends a new key.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("../../app/checkout/plans/utils", () => ({
-  loadScript: jest.fn(async () => true),
-  busyRetryToast: jest.fn(),
+vi.mock("../../app/checkout/plans/utils", async () => ({
+  loadScript: vi.fn(async () => true),
+  busyRetryToast: vi.fn(),
   checkoutNeedsGateway: () => true,
   fetchCheckoutWithBusyRetry: (call: () => Promise<unknown>) => call(),
-  useCheckoutAttemptKey: jest.requireActual<
-    typeof import("../../app/checkout/plans/utils")
-  >("../../app/checkout/plans/utils").useCheckoutAttemptKey,
-  reportPaymentsError: jest.fn(),
+  useCheckoutAttemptKey: (
+    await vi.importActual<typeof import("../../app/checkout/plans/utils")>(
+      "../../app/checkout/plans/utils",
+    )
+  ).useCheckoutAttemptKey,
+  reportPaymentsError: vi.fn(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -38,24 +41,28 @@ type SheetOptions = { modal?: { ondismiss?: () => void } };
 async function openAndDismiss(
   props: Partial<React.ComponentProps<typeof RazorpayCheckout>>,
 ) {
-  const Razorpay = jest.fn(() => ({ on: jest.fn(), open: jest.fn() }));
+  const Razorpay = vi.fn(function () {
+    return { on: vi.fn(), open: vi.fn() };
+  });
   Object.assign(window, { Razorpay });
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-  const fetchMock = jest.fn(async (url: string) => ({
-    ok: true,
+  const fetchMock = vi.fn(async function (url: string) {
+    return {
+      ok: true,
 
-    status: 200,
+      status: 200,
 
-    headers: new Headers({ "content-type": "application/json" }),
-    json: async () =>
-      url === "/api/checkout"
-        ? {
-            success: true,
-            paymentId: "pay-1",
-            paymentIntent: { id: "order_1", amount: 500000, currency: "INR" },
-          }
-        : {},
-  }));
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () =>
+        url === "/api/checkout"
+          ? {
+              success: true,
+              paymentId: "pay-1",
+              paymentIntent: { id: "order_1", amount: 500000, currency: "INR" },
+            }
+          : {},
+    };
+  });
   global.fetch = fetchMock as unknown as typeof fetch;
 
   const container = document.createElement("div");
@@ -64,8 +71,8 @@ async function openAndDismiss(
     root.render(
       <RazorpayCheckout
         {...(props as React.ComponentProps<typeof RazorpayCheckout>)}
-        onPaymentSuccess={jest.fn()}
-        onPaymentError={jest.fn()}
+        onPaymentSuccess={vi.fn()}
+        onPaymentError={vi.fn()}
       />,
     ),
   );
@@ -79,7 +86,9 @@ async function openAndDismiss(
   return { dismissToast, fetchMock };
 }
 
-beforeEach(() => mockToast.mockReset());
+beforeEach(() => {
+  mockToast.mockReset();
+});
 
 it("offers to cancel a fresh checkout and releases its own payment's hold", async () => {
   const { dismissToast, fetchMock } = await openAndDismiss({
@@ -122,7 +131,7 @@ it("never offers to cancel a pay-link order minted elsewhere", async () => {
 
 it("shows the button busy from the click and ignores a second press while the pre-check runs", async () => {
   let release: (ok: boolean) => void = () => undefined;
-  const onBeforeCheckout = jest.fn(
+  const onBeforeCheckout = vi.fn(
     () => new Promise<boolean>((resolve) => (release = resolve)),
   );
   const container = document.createElement("div");
@@ -132,8 +141,8 @@ it("shows the button busy from the click and ignores a second press while the pr
       <RazorpayCheckout
         checkoutData={{} as CheckoutInput}
         onBeforeCheckout={onBeforeCheckout}
-        onPaymentSuccess={jest.fn()}
-        onPaymentError={jest.fn()}
+        onPaymentSuccess={vi.fn()}
+        onPaymentError={vi.fn()}
       />,
     ),
   );
@@ -148,32 +157,34 @@ it("shows the button busy from the click and ignores a second press while the pr
 });
 
 it("passes a resumed order's amount and currency to the price-change notice, opening nothing", async () => {
-  const Razorpay = jest.fn();
+  const Razorpay = vi.fn();
   Object.assign(window, { Razorpay });
-  global.fetch = jest.fn(async () => ({
-    ok: true,
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
 
-    status: 200,
+      status: 200,
 
-    headers: new Headers({ "content-type": "application/json" }),
-    json: async () => ({
-      success: true,
-      reused: true,
-      paymentId: "pay-1",
-      paymentIntent: { id: "order_1", client_secret: null },
-      amount: 117941,
-      currency: "INR",
-    }),
-  })) as unknown as typeof fetch;
-  const onPaidWhenFree = jest.fn();
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({
+        success: true,
+        reused: true,
+        paymentId: "pay-1",
+        paymentIntent: { id: "order_1", client_secret: null },
+        amount: 117941,
+        currency: "INR",
+      }),
+    };
+  }) as unknown as typeof fetch;
+  const onPaidWhenFree = vi.fn();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () =>
     root.render(
       <RazorpayCheckout
         checkoutData={{} as CheckoutInput}
-        onPaymentSuccess={jest.fn()}
-        onPaymentError={jest.fn()}
+        onPaymentSuccess={vi.fn()}
+        onPaymentError={vi.fn()}
         onPaidWhenFree={onPaidWhenFree}
         label="Confirm booking"
       />,
@@ -204,12 +215,12 @@ it("hands a refused checkout's whole body to the page, so a typed refusal can ca
     headers: new Headers({ "content-type": "application/json" }),
     json: async () => refusal,
   };
-  global.fetch = jest.fn().mockResolvedValue(answer);
-  const refused = jest.fn();
+  global.fetch = vi.fn().mockResolvedValue(answer);
+  const refused = vi.fn();
   const page = render(
     <RazorpayCheckout
       checkoutData={{} as CheckoutInput}
-      onPaymentSuccess={jest.fn()}
+      onPaymentSuccess={vi.fn()}
       onPaymentError={refused}
     />,
   );
@@ -240,8 +251,8 @@ const orderMinted = answer(200, {
 });
 const seatCheckout = {
   appointmentType: "WEBINAR",
-  planId: "wplan-1",
-  eventId: "evt-1",
+  planId: "0196f0a0-0000-7000-8000-000000000001",
+  eventId: "0196f0a0-0000-7000-8000-000000000002",
 } as CheckoutInput;
 
 /** Two Pay presses on one mount, with `between` run after the first; returns the keys each POST sent. */
@@ -251,14 +262,16 @@ async function twoPresses(
     action?: ReactElement<{ onClick: () => void }>;
   }) => Promise<void>,
 ) {
-  const Razorpay = jest.fn((options: SheetOptions) => ({
-    on: jest.fn(),
-    open: () => options.modal?.ondismiss?.(),
-  }));
+  const Razorpay = vi.fn(function (options: SheetOptions) {
+    return {
+      on: vi.fn(),
+      open: () => options.modal?.ondismiss?.(),
+    };
+  });
   Object.assign(window, { Razorpay });
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
   const checkoutAnswers = [...answers.checkout];
-  const fetchMock = jest.fn(async (url: string, _init?: RequestInit) =>
+  const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
     url === "/api/checkout"
       ? checkoutAnswers.shift()
       : (answers.cancel ?? (async () => answer(200, { success: true })))(),
@@ -270,8 +283,8 @@ async function twoPresses(
     root.render(
       <RazorpayCheckout
         checkoutData={seatCheckout}
-        onPaymentSuccess={jest.fn()}
-        onPaymentError={jest.fn()}
+        onPaymentSuccess={vi.fn()}
+        onPaymentError={vi.fn()}
       />,
     ),
   );

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,9 +8,10 @@
  * body, the same membership read.
  */
 
-const mockFindMemberships = jest.fn();
-const mockFindProfile = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindMemberships = vi.hoisted(() => vi.fn());
+const mockFindProfile = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: { findMany: (...a: unknown[]) => mockFindMemberships(...a) },
@@ -26,10 +27,10 @@ import {
   bookingListOrgFilter,
   resolveCallerScope,
 } from "@/lib/api/scope/caller-scope";
-import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
+import { openLearnerRead } from "@/lib/api/scope/learner-access";
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockFindMemberships.mockResolvedValue([]);
 });
 
@@ -101,7 +102,7 @@ describe("readEventListQuery", () => {
   ) =>
     readEventListQuery({
       searchParams: new URLSearchParams(query),
-      user: { id: "u1", role: "CONSULTANT", ...user },
+      user: { id: "u1", role: "EXPERT", ...user },
       noun: options.noun ?? "webinars",
       refuseDatesOnUnscheduled: options.refuse ?? true,
     });
@@ -201,11 +202,11 @@ describe("readEventListQuery", () => {
   });
 });
 
-describe("openConsulteeRead", () => {
+describe("openLearnerRead", () => {
   const open = (
-    consulteeId: string,
-    user: Parameters<typeof openConsulteeRead>[0]["user"],
-  ) => openConsulteeRead({ consulteeId, user, deniedMessage: "Not yours" });
+    learnerId: string,
+    user: Parameters<typeof openLearnerRead>[0]["user"],
+  ) => openLearnerRead({ learnerId, user, deniedMessage: "Not yours" });
 
   it("refuses a learner reading someone else's profile before it reads anything", async () => {
     const out = await open("ce-2", {
@@ -229,11 +230,11 @@ describe("openConsulteeRead", () => {
     if (missing.ok || gone.ok) throw new Error("expected refusals");
     expect(await body(missing.response)).toEqual({
       status: 400,
-      json: { error: "Consultee ID is required" },
+      json: { error: "Learner ID is required" },
     });
     expect(await body(gone.response)).toEqual({
       status: 404,
-      json: { error: "Consultee profile not found" },
+      json: { error: "Learner profile not found" },
     });
   });
 

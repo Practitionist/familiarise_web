@@ -47,7 +47,7 @@ export function resolveCatalogExpertName(
   row: CatalogRow,
   expertNamesById?: Record<string, string>,
 ): string {
-  if (row.consultantName) return row.consultantName;
+  if (row.expertName) return row.expertName;
   if (row.expertProfile?.user?.name) return row.expertProfile.user.name;
   if (row.expertProfile?.user?.email) {
     return row.expertProfile.user.email;
@@ -57,6 +57,13 @@ export function resolveCatalogExpertName(
   }
   return "—";
 }
+
+const KIND_NOUN: Record<Kind, string> = {
+  CONSULTATION: "consultations",
+  MENTORSHIP: "mentorships",
+  WEBINAR: "webinars",
+  CLASS: "classes",
+};
 
 function RowStatusBadge({ row }: Readonly<{ row: CatalogRow }>) {
   if (row.archivedAt) {
@@ -230,7 +237,7 @@ export function CatalogPanel({
       {
         key: "seats",
         header: "Seats",
-        cell: (r) => r.maxParticipants,
+        cell: (r) => r.maxParticipants ?? "—",
       },
       {
         key: "actions",
@@ -283,7 +290,7 @@ export function CatalogPanel({
     );
   }
 
-  const noun = kind === "WEBINAR" ? "webinars" : "classes";
+  const noun = KIND_NOUN[kind];
 
   if (filter === "ARCHIVED" && !hasArchived) {
     return (

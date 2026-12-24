@@ -4,34 +4,35 @@
  * that POST /api/trials parses, leaving the profile to the route.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { CreateTrialSchema } from "@/schemas/trials";
 
-const mockToast = jest.fn();
+const mockToast = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u-expert" } } }),
 }));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/explore/experts/cp-other",
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
 }));
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
+vi.mock("@/components/pricing/BuyerPriceProvider", () => ({
   useBuyerPrice: () => ({ formatBuyerPriceLabel: () => "₹0" }),
 }));
-jest.mock("@/lib/scheduling/use-availability-window", () => ({
-  invalidateAvailability: jest.fn(),
+vi.mock("@/lib/scheduling/use-availability-window", () => ({
+  invalidateAvailability: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 // The picker hands back one window of the trial's length.
-jest.mock("@/components/scheduling/SingleTimePicker", () => ({
+vi.mock("@/components/scheduling/SingleTimePicker", () => ({
   SingleTimePicker: ({
     onChange,
   }: {
@@ -51,7 +52,7 @@ jest.mock("@/components/scheduling/SingleTimePicker", () => ({
   ),
 }));
 
-import { MentorshipTrialStep } from "@/app/explore/experts/[consultantId]/components/MentorshipTrialStep";
+import { MentorshipTrialStep } from "@/app/explore/experts/[expertId]/components/MentorshipTrialStep";
 
 type Call = { url: string; method: string; body: unknown };
 const calls: Call[] = [];
@@ -70,7 +71,7 @@ const json = (status: number, body: unknown) => ({
 beforeEach(() => {
   calls.length = 0;
   mockToast.mockClear();
-  const fetchMock = jest.fn(async (input: string, init?: RequestInit) => {
+  const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
     calls.push({
@@ -78,8 +79,8 @@ beforeEach(() => {
       method,
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     });
-    if (url.startsWith("/api/profiles/consultee")) {
-      return json(404, { error: "Consultee profile not found" });
+    if (url.startsWith("/api/profiles/learner")) {
+      return json(404, { error: "Learner profile not found" });
     }
     if (url === "/api/trials" && method === "POST") {
       return json(201, { success: true });
@@ -93,14 +94,14 @@ it("posts the first trial without a learner profile, and the route's schema acce
   render(
     <MentorshipTrialStep
       expertProfileId="cp-other"
-      consultantName="Other Expert"
+      expertName="Other Expert"
       mentorshipPlanId="plan-1"
       planTitle="Mentorship"
       trialDurationMinutes={30}
       trialPricePaise={0}
       zone="Asia/Kolkata"
-      onBack={jest.fn()}
-      onDone={jest.fn()}
+      onBack={vi.fn()}
+      onDone={vi.fn()}
     />,
   );
   fireEvent.click(screen.getByText("Pick a time"));

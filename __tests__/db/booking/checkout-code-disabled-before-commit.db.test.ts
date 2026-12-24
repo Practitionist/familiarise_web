@@ -3,6 +3,7 @@
  * the booking commit: the checkout answers 409 with the order's new total, no
  * payable order or booking is left, and the code's use is not spent.
  */
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
 import prisma from "../../../lib/prisma";
@@ -16,25 +17,34 @@ import {
   seedConsultationPlan,
 } from "./harness-host";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
+import * as paymentGateway from "../../../lib/payments/index";
 
 const gateway = () =>
-  jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
+  paymentGateway as unknown as {
+    createPaymentIntent: Mock;
   };
 
-beforeEach(() => jest.clearAllMocks());
-afterEach(() => jest.useRealTimers());
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.useRealTimers());
 
 /** What the ₹1,000 consultation costs with no code: 18% GST is added only while registered. */
 const noCodeTotalPaise = () =>
@@ -188,7 +198,7 @@ it("a commit that waits for the code's row lock until after the code's expiry is
     seeded,
     'SELECT 1 FROM "DiscountCode" WHERE id = $1 FOR NO KEY UPDATE',
     async (holder) => {
-      jest.setSystemTime(expiresAt.getTime() + 1_000);
+      vi.setSystemTime(expiresAt.getTime() + 1_000);
       await holder.query("ROLLBACK");
     },
   );

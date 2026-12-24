@@ -46,7 +46,7 @@ import {
 // Slot with tentative status. completionStatus distinguishes a fresh
 // REQUEST_SUBMITTED hold (tentative + SCHEDULED — the requested times ARE the
 // offer) from a reschedule release (tentative + RESCHEDULED — the stored times
-// are what the consultee asked to move away from).
+// are what the learner asked to move away from).
 interface SlotWithStatus {
   startsAt: string;
   isTentative: boolean;
@@ -57,8 +57,12 @@ type ValidationResult = ValidationVerdictSource;
 
 /** What the host reports once the allocation has been written (#1703 F5). */
 export interface RequestedSlotsConfirmation {
-  /** The consultant's own detail page for the new appointment, when known. */
+  /** The expert's own detail page for the new appointment, when known. */
   appointmentHref: string | null;
+  /** The learner still has to pay: the times are held, not booked. */
+  awaitingPayment: boolean;
+  /** When the pay window closes, when the response carried it. */
+  payExpiresAt: Date | null;
 }
 
 interface RequestedSlotsDialogProps {
@@ -85,7 +89,7 @@ interface RequestedSlotsDialogProps {
    */
   refusal?: { message: string; attempt: number } | null;
   /**
-   * A reschedule with no answerable consultee proposal cannot confirm its
+   * A reschedule with no answerable learner proposal cannot confirm its
    * stored times: those rows still carry the times being moved AWAY from
    * (the reschedule route never rewrites startsAt), so the server's
    * requested-slots mode refuses them by design. When set, the confirm
@@ -96,7 +100,7 @@ interface RequestedSlotsDialogProps {
   /** The allocate page for this request — every "pick another time" exit
    * in the dialog is a real link there, never a disabled button. #1705 */
   allocateHref: string;
-  /** The consultant's detail page for a conflicting booking they own (#1703 C8). */
+  /** The expert's detail page for a conflicting booking they own. */
   appointmentHrefFor?: (appointmentId: string) => string;
   onConfirm: (override: boolean) => Promise<void>;
   onCancel: () => void;
@@ -116,6 +120,28 @@ function primaryLabel(state: {
   return state.outsideHours > 0
     ? "Override and Allocate"
     : "Allocate requested times";
+}
+
+/** The success state's header: Booked only when nothing is left to pay. */
+function confirmedCopy(
+  confirmation: RequestedSlotsConfirmation,
+  viewer: ViewerZone,
+): { title: string; description: string; summary: string } {
+  if (!confirmation.awaitingPayment) {
+    return {
+      title: "Booked",
+      description: "The learner has been told.",
+      summary: "Times confirmed",
+    };
+  }
+  const by = confirmation.payExpiresAt;
+  return {
+    title: "Times held",
+    description: by
+      ? `The learner has until ${formatDateTimeLabel(by, { zone: viewer.zone })} ${zoneLabel(by, viewer.zone)} to pay. The booking is confirmed once they do.`
+      : "The booking is confirmed once the learner pays.",
+    summary: "Awaiting payment",
+  };
 }
 
 /** "Thu 24 Sep, 2:00 pm IST" in the viewer's zone. */
@@ -234,7 +260,7 @@ export function RequestedSlotsDialog({
 
       const eventType =
         requestType === AppointmentsType.MENTORSHIP
-          ? "subscription"
+          ? "mentorship"
           : "consultation";
 
       // Convert requested slots to CalendarInterval objects
@@ -323,6 +349,7 @@ export function RequestedSlotsDialog({
     refusalAttempt,
   ]);
 
+  const confirmed = confirmation ? confirmedCopy(confirmation, viewer) : null;
   const verdicts = requestedSlots.map((slot) =>
     verdictFor(slot, validationResult),
   );
@@ -390,7 +417,7 @@ export function RequestedSlotsDialog({
             )}
             {verdict.kind === "outsidePeriod" && (
               <span className="text-muted-foreground">
-                Outside the subscription&apos;s scheduling period
+                Outside the mentorship&apos;s scheduling period
               </span>
             )}
             {needsAnotherTime && (
@@ -408,7 +435,7 @@ export function RequestedSlotsDialog({
   );
 
   const renderDialogContent = () => {
-    if (confirmation) {
+    if (confirmed) {
       return (
         <div
           role="status"
@@ -418,7 +445,7 @@ export function RequestedSlotsDialog({
             className="h-8 w-8 text-emerald-700 dark:text-emerald-300"
             aria-hidden
           />
-          <p className="text-base font-semibold">Times confirmed</p>
+          <p className="text-base font-semibold">{confirmed.summary}</p>
           <ul className="text-sm text-muted-foreground">
             {requestedSlots.map((slot, index) => (
               <li key={`${slot}-${index}`}>{slotLabel(slot, viewer)}</li>
@@ -489,7 +516,7 @@ export function RequestedSlotsDialog({
       );
     }
     if (rescheduleNeedsAllocator) {
-      // The stored times are what the consultee asked to MOVE AWAY from —
+      // The stored times are what the learner asked to MOVE AWAY from —
       // confirming them here would re-book the very times the reschedule is
       // trying to leave, and the server refuses it. A real link to the
       // surface that places replacement times.
@@ -537,12 +564,11 @@ export function RequestedSlotsDialog({
       <ResponsiveModalContent className="flex max-h-[90dvh] max-w-2xl flex-col overflow-hidden">
         <ResponsiveModalHeader className="shrink-0">
           <ResponsiveModalTitle>
-            {confirmation ? "Booked" : "Confirm requested times"}
+            {confirmed?.title ?? "Confirm requested times"}
           </ResponsiveModalTitle>
           <ResponsiveModalDescription>
-            {confirmation
-              ? "The learner has been told."
-              : "Check the requested times before booking them."}
+            {confirmed?.description ??
+              "Check the requested times before booking them."}
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 

@@ -1,25 +1,38 @@
 /**
- * `jest.mock` factories for the edges a database-tier route suite stubs, and
+ * `vi.mock` factories for the edges a database-tier route suite stubs, and
  * the handle on the refund door `../setup.ts` stubs. A factory module must not
  * import the route under test, so nothing here does.
  */
 
 /** The user `requireApiAuth` answers with; a suite sets it per test. */
+import { vi, type Mock } from "vitest";
 export const sessionUser = { current: null as null | Record<string, unknown> };
 
-/** Auth answers `sessionUser`, never privileged. */
-export function authHelpersMock(): object {
+/** What `requireOrgAccess` answers with; a suite that drives an organisation's routes sets it. */
+export const orgOperator = { current: null as null | object };
+
+/** Auth answers `sessionUser` and `orgOperator`, never privileged. */
+export async function authHelpersMock(): Promise<object> {
+  const actual: typeof import("../../../lib/auth-helpers") =
+    await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+      "../../../lib/auth-helpers",
+    );
   return {
-    ...jest.requireActual("../../../lib/auth-helpers"),
+    ...actual,
+    requireOrgAccess: async (
+      ...args: Parameters<typeof actual.requireOrgAccess>
+    ) => orgOperator.current ?? actual.requireOrgAccess(...args),
     requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
     isPrivileged: () => false,
   };
 }
 
 /** No rate limit. */
-export function rateLimitMock(): object {
+export async function rateLimitMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/rate-limit"),
+    ...(await vi.importActual<typeof import("../../../lib/rate-limit")>(
+      "../../../lib/rate-limit",
+    )),
     applyRateLimit: async () => null,
   };
 }
@@ -28,19 +41,19 @@ export function rateLimitMock(): object {
 export function gatewayMock(): object {
   return {
     __esModule: true,
-    createPaymentIntent: jest.fn(),
-    cancelPaymentIntent: jest.fn(async () => undefined),
+    createPaymentIntent: vi.fn(),
+    cancelPaymentIntent: vi.fn(async () => undefined),
   };
 }
 
 /** Chat access revocation does nothing. */
 export function chatRevocationMock(): object {
   return {
-    revokeEndedSeatAccess: jest.fn(async () => undefined),
-    persistSeatRevocation: jest.fn(async () => undefined),
-    persistSeatRevocationInTx: jest.fn(async () => null),
+    revokeEndedSeatAccess: vi.fn(async () => undefined),
+    persistSeatRevocation: vi.fn(async () => undefined),
+    persistSeatRevocationInTx: vi.fn(async () => null),
     // A due revocation another suite left in the shared database is drained as done.
-    redriveAccessRevocation: jest.fn(async () => null),
+    redriveAccessRevocation: vi.fn(async () => null),
   };
 }
 
@@ -48,27 +61,24 @@ export function chatRevocationMock(): object {
 export function noFlushMock(): object {
   return {
     __esModule: true,
-    flushNotificationsAfter: jest.fn(async () => undefined),
-    stageNowAttemptAfter: jest.fn(
-      async (_label: string, stage: () => Promise<unknown>) => {
-        await stage();
-      },
-    ),
+    flushNotificationsAfter: vi.fn(async () => undefined),
   };
 }
 
 /** The gateway reads a discovery suite answers: one payment, and a page of each list. */
 export const gatewayReads = {
-  fetchPayment: jest.fn(),
-  listRefunds: jest.fn(),
-  fetchRefund: jest.fn(),
-  listDisputes: jest.fn(),
+  fetchPayment: vi.fn(),
+  listRefunds: vi.fn(),
+  fetchRefund: vi.fn(),
+  listDisputes: vi.fn(),
 };
 
 /** The Razorpay core with a client that only reads a payment, the refund list from `gatewayReads`, and no breaker. */
-export function razorpayCoreMock(): object {
+export async function razorpayCoreMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/payments/core/razorpay")
+    >("../../../lib/payments/core/razorpay")),
     listRazorpayRefundsCreatedBetween: (...a: unknown[]) =>
       gatewayReads.listRefunds(...a),
     fetchRazorpayRefundEntity: (...a: unknown[]) =>
@@ -82,17 +92,20 @@ export function razorpayCoreMock(): object {
 }
 
 /** The dispute client with its list read from `gatewayReads`. */
-export function razorpayDisputesMock(): object {
+export async function razorpayDisputesMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/payments/core/razorpay-disputes")
+    >("../../../lib/payments/core/razorpay-disputes")),
     listRazorpayDisputes: (...a: unknown[]) => gatewayReads.listDisputes(...a),
   };
 }
 
 /** The stubbed refund door every suite shares (see `../setup.ts`). */
-export const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+export const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 /** The back-office operator an Ops door suite acts as; a suite seeds the user and sets `id` (and `role` for STAFF). */
 export const opsAdmin: { id: string; role: "ADMIN" | "STAFF" } = {
@@ -101,9 +114,11 @@ export const opsAdmin: { id: string; role: "ADMIN" | "STAFF" } = {
 };
 
 /** Back-office auth answers `opsAdmin`, freshly signed in, so step-up passes. */
-export function opsAdminAuthMock(): object {
+export async function opsAdminAuthMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/auth-helpers"),
+    ...(await vi.importActual<typeof import("../../../lib/auth-helpers")>(
+      "../../../lib/auth-helpers",
+    )),
     requireBackofficeSurface: async () => ({
       session: {
         user: { id: opsAdmin.id, role: opsAdmin.role },
@@ -117,7 +132,7 @@ export function opsAdminAuthMock(): object {
 export function moneyBudgetMock(): object {
   return {
     __esModule: true,
-    assertMoneyOpsBudget: jest.fn(async () => undefined),
+    assertMoneyOpsBudget: vi.fn(async () => undefined),
   };
 }
 
@@ -125,17 +140,19 @@ export function moneyBudgetMock(): object {
 export function orderGatewayMock(): object {
   return {
     __esModule: true,
-    createPaymentIntent: jest.fn(async () => ({
-      id: `order_${globalThis.crypto.randomUUID()}`,
-      client_secret: null,
-    })),
-    cancelPaymentIntent: jest.fn(async () => undefined),
+    createPaymentIntent: vi.fn(async function () {
+      return {
+        id: `order_${globalThis.crypto.randomUUID()}`,
+        client_secret: null,
+      };
+    }),
+    cancelPaymentIntent: vi.fn(async () => undefined),
   };
 }
 
 /** Every consent check passes. */
 export function consentGrantedMock(): object {
-  return { __esModule: true, checkConsent: jest.fn(async () => true) };
+  return { __esModule: true, checkConsent: vi.fn(async () => true) };
 }
 
 /** While on, every email's template throws, as a broken template would. */
@@ -165,9 +182,11 @@ const writeFault = (emailType: string) =>
     : null;
 
 /** `lib/email/deliver` whose outbox writes, one at a time or in bulk, throw for `stageFault.emailType`. */
-export function stageFaultMock(): object {
+export async function stageFaultMock(): Promise<object> {
   const actual: typeof import("../../../lib/email/deliver") =
-    jest.requireActual("../../../lib/email/deliver");
+    await vi.importActual<typeof import("../../../lib/email/deliver")>(
+      "../../../lib/email/deliver",
+    );
   return {
     ...actual,
     stage: (...args: Parameters<typeof actual.stage>) =>
@@ -178,9 +197,11 @@ export function stageFaultMock(): object {
 }
 
 /** Emails render to their real markup without React Email's ESM renderer, so a suite can read the copy it stages. */
-export function markupEmailMock(): object {
+export async function markupEmailMock(): Promise<object> {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     __esModule: true,
     renderEmail: async (element: import("react").ReactElement) => {
@@ -198,11 +219,15 @@ export const priorSeatRead = {
 };
 
 /** The checkout's seat reads, with {@link priorSeatRead} gating the prior-seat read. */
-export function priorSeatReadMock(): object {
-  const actual = jest.requireActual("../../../lib/payments/checkout/seats");
+export async function priorSeatReadMock(): Promise<object> {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/seats")
+  >("../../../lib/payments/checkout/seats");
   return {
     ...actual,
-    findPriorSeatPayment: async (...args: unknown[]) => {
+    findPriorSeatPayment: async (
+      ...args: Parameters<typeof actual.findPriorSeatPayment>
+    ) => {
       const prior = await actual.findPriorSeatPayment(...args);
       if (priorSeatRead.skip > 0) {
         priorSeatRead.skip -= 1;
@@ -222,8 +247,8 @@ export const nextTransactionHook = {
 };
 
 /** `withSerializableRetry` that first runs and clears `nextTransactionHook`. */
-export function serializableRetryWithHookMock(): object {
-  const actual = jest.requireActual<
+export async function serializableRetryWithHookMock(): Promise<object> {
+  const actual = await vi.importActual<
     typeof import("../../../lib/db/serializable-retry")
   >("../../../lib/db/serializable-retry");
   return {
@@ -244,17 +269,22 @@ export function serializableRetryWithHookMock(): object {
 export const commitWrites = { written: [] as string[], conflictFirst: false };
 
 /** `commit/payment-row` recording into `commitWrites`, the first write answering P2034 when `conflictFirst` is set. */
-export function conflictingPaymentRowMock(): object {
-  const actual = jest.requireActual(
-    "../../../lib/payments/checkout/commit/payment-row",
-  );
+export async function conflictingPaymentRowMock(): Promise<object> {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/checkout/commit/payment-row")
+  >("../../../lib/payments/checkout/commit/payment-row");
   return {
     ...actual,
-    writeCheckoutPayment: async (...args: unknown[]) => {
+    writeCheckoutPayment: async (
+      ...args: Parameters<typeof actual.writeCheckoutPayment>
+    ) => {
       const row = await actual.writeCheckoutPayment(...args);
       commitWrites.written.push(row.id);
       if (commitWrites.conflictFirst && commitWrites.written.length === 1) {
-        const { Prisma } = jest.requireActual("@prisma/client");
+        const { Prisma } =
+          await vi.importActual<typeof import("@prisma/client")>(
+            "@prisma/client",
+          );
         throw new Prisma.PrismaClientKnownRequestError(
           "serialization failure",
           {
@@ -269,25 +299,31 @@ export function conflictingPaymentRowMock(): object {
 }
 
 /** The money doors are open: the maintenance flag lives in Redis, which the database tier does not run. */
-export function moneyDoorsOpenMock(): object {
+export async function moneyDoorsOpenMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/backoffice/maintenance-gate")
+    >("../../../lib/backoffice/maintenance-gate")),
     assertMoneyDoorsOpen: async () => undefined,
   };
 }
 
 /** Review surfaces are never purged from the public cache. */
-export function reviewCacheKeptMock(): object {
+export async function reviewCacheKeptMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/data/public-cache"),
-    purgeReviewSurfaces: jest.fn(),
+    ...(await vi.importActual<typeof import("../../../lib/data/public-cache")>(
+      "../../../lib/data/public-cache",
+    )),
+    purgeReviewSurfaces: vi.fn(),
   };
 }
 
 /** A job runs without its cron lease. */
-export function cronLockPassThroughMock(): object {
+export async function cronLockPassThroughMock(): Promise<object> {
   return {
-    ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+    ...(await vi.importActual<
+      typeof import("../../../lib/cron/with-cron-lock")
+    >("../../../lib/cron/with-cron-lock")),
     withCronLock: (
       _job: string,
       _opts: unknown,
@@ -317,9 +353,11 @@ async function runPause(slot: WritePause, to: string): Promise<void> {
 }
 
 /** `lib/booking/transitions` whose occurrence writes honour {@link occurrenceWritePauses}. */
-export function pausingTransitionsMock(): object {
+export async function pausingTransitionsMock(): Promise<object> {
   const actual: typeof import("../../../lib/booking/transitions") =
-    jest.requireActual("../../../lib/booking/transitions");
+    await vi.importActual<typeof import("../../../lib/booking/transitions")>(
+      "../../../lib/booking/transitions",
+    );
   return {
     ...actual,
     transitionOccurrenceCompletion: async (

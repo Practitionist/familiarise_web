@@ -39,7 +39,7 @@ interface ProgramBreakdownRow {
   overagePaise?: number;
 }
 
-interface FeedbackConsultantRow {
+interface FeedbackExpertRow {
   expertProfileId: string;
   name: string | null;
   average: number | null;
@@ -56,8 +56,8 @@ interface OrgFeedbackSummary {
     responses30d: number | null;
     respondents30d: number | null;
     minRespondents: number;
-    byConsultant: FeedbackConsultantRow[];
-    consultantsSuppressed: number;
+    byExpert: FeedbackExpertRow[];
+    expertsSuppressed: number;
   };
 }
 
@@ -177,7 +177,7 @@ function downloadUtilizationCsv(
   URL.revokeObjectURL(url);
 }
 
-const feedbackConsultantColumns: ResponsiveColumn<FeedbackConsultantRow>[] = [
+const feedbackExpertColumns: ResponsiveColumn<FeedbackExpertRow>[] = [
   {
     key: "name",
     header: "Expert",
@@ -565,14 +565,14 @@ export function AnalyticsPageClient({ orgId }: { orgId: string }) {
                   />
                   <Stat
                     label="Suppressed expert cohorts"
-                    value={quality.consultantsSuppressed}
+                    value={quality.expertsSuppressed}
                     hint="Cohorts below respondent floor"
                   />
                 </StatRow>
-                {quality.byConsultant.length > 0 && (
-                  <ResponsiveTable<FeedbackConsultantRow>
-                    columns={feedbackConsultantColumns}
-                    rows={quality.byConsultant}
+                {quality.byExpert.length > 0 && (
+                  <ResponsiveTable<FeedbackExpertRow>
+                    columns={feedbackExpertColumns}
+                    rows={quality.byExpert}
                     getRowId={(r) => r.expertProfileId}
                   />
                 )}

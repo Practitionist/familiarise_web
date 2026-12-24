@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,27 +9,32 @@
  * products with an open report, the longest-waiting first.
  */
 
+import type { PlatformRole } from "@prisma/client";
+import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/moderation/review-context", () => ({
+vi.mock("../../lib/moderation/review-context", () => ({
   readReviewReportSignals: async () => ({}),
   readReviewReportContext: async () => null,
   readExclusionDropsBelowGate: async () => false,
 }));
 
-let mockRole = "ADMIN";
-jest.mock("../../lib/auth-helpers", () => ({
+// Also a role no platform account has, which the real matrix must refuse.
+let mockRole: string = vi.hoisted(() => "ADMIN");
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
-  requireBackofficeSurface: async (surface: string) => {
-    const { hasBackofficePermission } = jest.requireActual(
-      "../../lib/auth/backoffice-permissions",
-    );
-    if (!hasBackofficePermission(mockRole, surface)) {
-      const { NextResponse } = jest.requireActual("next/server");
+  requireBackofficeSurface: async (surface: BackofficeSurface) => {
+    const { hasBackofficePermission } = await vi.importActual<
+      typeof import("../../lib/auth/backoffice-permissions")
+    >("../../lib/auth/backoffice-permissions");
+    if (!hasBackofficePermission(mockRole as PlatformRole, surface)) {
+      const { NextResponse } =
+        await vi.importActual<typeof import("next/server")>("next/server");
       return {
         error: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
       };
@@ -38,15 +43,15 @@ jest.mock("../../lib/auth-helpers", () => ({
   },
 }));
 
-const mockReports = {
-  count: jest.fn(),
-  groupBy: jest.fn(),
-  findMany: jest.fn(),
-  findUnique: jest.fn(),
-};
-const mockProducts = { count: jest.fn(), findMany: jest.fn() };
-const mockProductReports = { groupBy: jest.fn() };
-jest.mock("../../lib/prisma", () => ({
+const mockReports = vi.hoisted(() => ({
+  count: vi.fn(),
+  groupBy: vi.fn(),
+  findMany: vi.fn(),
+  findUnique: vi.fn(),
+}));
+const mockProducts = vi.hoisted(() => ({ count: vi.fn(), findMany: vi.fn() }));
+const mockProductReports = vi.hoisted(() => ({ groupBy: vi.fn() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get moderationReport() {

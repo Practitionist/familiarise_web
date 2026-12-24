@@ -1,95 +1,103 @@
-/** @jest-environment node */
-const mockCaptureException = jest.fn();
-const mockCaptureMessage = jest.fn();
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockCaptureException = vi.hoisted(() => vi.fn());
+const mockCaptureMessage = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
   captureException: (...args: unknown[]) => mockCaptureException(...args),
   captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  isPrivileged: jest.fn(),
-  requireApiAuth: jest.fn(),
-  requireBackofficeSurface: jest.fn(),
+  isPrivileged: vi.fn(),
+  requireApiAuth: vi.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/auth/org-permissions", () => ({
+vi.mock("../../lib/auth/org-permissions", () => ({
   __esModule: true,
-  hasOrgPermission: jest.fn(),
+  hasOrgPermission: vi.fn(),
 }));
-jest.mock("../../lib/data/appointment-detail", () => ({
+vi.mock("../../lib/data/appointment-detail", () => ({
   __esModule: true,
-  readAppointmentDetail: jest.fn(),
-  canAccessAppointment: jest.fn(),
+  readAppointmentDetail: vi.fn(),
+  canAccessAppointment: vi.fn(),
 }));
-jest.mock("../../lib/api/appointment-access", () => ({
+vi.mock("../../lib/api/appointment-access", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/api/appointment-access"),
-  authorizeAppointment: jest.fn(),
+  ...(await vi.importActual<typeof import("../../lib/api/appointment-access")>(
+    "../../lib/api/appointment-access",
+  )),
+  authorizeAppointment: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: { id: "spamLimiter" },
   supportTurnLimiter: { id: "supportTurnLimiter" },
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/service", () => ({
+vi.mock("../../lib/support/service", () => ({
   __esModule: true,
-  runSupportTurn: jest.fn(),
+  runSupportTurn: vi.fn(),
   ORG_PARTY_CATEGORIES: new Set(["ORG_ADMIN_DISPUTE", "SPONSORSHIP_BILLING"]),
 }));
-jest.mock("../../lib/support/context", () => ({
+vi.mock("../../lib/support/context", () => ({
   __esModule: true,
-  buildSupportContext: jest.fn(),
+  buildSupportContext: vi.fn(),
 }));
-jest.mock("../../lib/support/case-service", () => ({
+vi.mock("../../lib/support/case-service", async () => ({
   __esModule: true,
-  ...jest.requireActual("../../lib/support/case-service"),
-  appendSupportCaseTurn: jest.fn(),
-  readSupportCaseForViewer: jest.fn(),
-  patchSupportCaseLifecycle: jest.fn(),
-  latestCaseDecisionTx: jest.fn(),
+  ...(await vi.importActual<typeof import("../../lib/support/case-service")>(
+    "../../lib/support/case-service",
+  )),
+  appendSupportCaseTurn: vi.fn(),
+  readSupportCaseForViewer: vi.fn(),
+  patchSupportCaseLifecycle: vi.fn(),
+  latestCaseDecisionTx: vi.fn(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
+vi.mock("../../lib/support/case-access", () => ({
   __esModule: true,
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  notifySupportTicketUpdate: jest.fn(async () => ({ staged: { id: "bell" } })),
+  notifySupportTicketUpdate: vi.fn(async function () {
+    return { staged: { id: "bell" } };
+  }),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   __esModule: true,
-  stageBell: jest.fn(async () => null),
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/reference", () => ({
+vi.mock("../../lib/support/reference", () => ({
   __esModule: true,
-  allocateTicketReference: jest.fn(async () => "FAM-2026-000099"),
+  allocateTicketReference: vi.fn(async () => "FAM-2026-000099"),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
-  flushNotificationsAfter: jest.fn(async () => undefined),
+  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/email/senders/people", () => ({
+vi.mock("../../lib/email/senders/people", () => ({
   __esModule: true,
-  stageSupportTicketUpdateEmail: jest.fn(async () => []),
+  stageSupportTicketUpdateEmail: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      create: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      create: vi.fn(),
     },
-    supportCaseDecision: { findUnique: jest.fn() },
-    supportCaseEvidenceRequest: { findFirst: jest.fn() },
-    user: { findMany: jest.fn() },
-    $transaction: jest.fn(),
+    supportCaseDecision: { findUnique: vi.fn() },
+    supportCaseEvidenceRequest: { findFirst: vi.fn() },
+    user: { findMany: vi.fn() },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) =>
     fn(db),
@@ -98,7 +106,6 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import { NextRequest } from "next/server";
-import prisma from "../../lib/prisma";
 import {
   requireApiAuth,
   requireBackofficeSurface,
@@ -124,7 +131,10 @@ import { PATCH as patchCase } from "../../app/api/support/cases/[caseId]/route";
 import { POST as postTurn } from "../../app/api/appointments/[appointmentId]/support/route";
 import { POST as postAppeal } from "../../app/api/support/appeals/route";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const signedIn = (role: string) => ({
   session: {
     user: { id: role === "LEARNER" ? "customer" : "staff", role },
@@ -142,13 +152,13 @@ const caseParams = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.mocked(requireApiAuth).mockResolvedValue(signedIn("LEARNER") as never);
-  jest.mocked(readSupportCaseForViewer).mockResolvedValue({
+  vi.clearAllMocks();
+  vi.mocked(requireApiAuth).mockResolvedValue(signedIn("LEARNER") as never);
+  vi.mocked(readSupportCaseForViewer).mockResolvedValue({
     id: "0193a8b2-0000-7000-8000-000000000011",
     filedByOrganizationNotice: false,
   } as never);
-  jest.mocked(appendSupportCaseTurn).mockResolvedValue({
+  vi.mocked(appendSupportCaseTurn).mockResolvedValue({
     ok: true,
     replayed: false,
     messages: [],
@@ -175,7 +185,7 @@ describe("POST /api/support/cases/[caseId]/messages", () => {
   });
 
   it("never lets an operator reopen through a reply", async () => {
-    jest.mocked(requireApiAuth).mockResolvedValue(signedIn("STAFF") as never);
+    vi.mocked(requireApiAuth).mockResolvedValue(signedIn("STAFF") as never);
     await postMessage(
       json(
         "http://test/api/support/cases/0193a8b2-0000-7000-8000-000000000011/messages",
@@ -193,7 +203,7 @@ describe("POST /api/support/cases/[caseId]/messages", () => {
   });
 
   it("returns a refused reopen with its appeal deadline and no Sentry event", async () => {
-    jest.mocked(appendSupportCaseTurn).mockResolvedValue({
+    vi.mocked(appendSupportCaseTurn).mockResolvedValue({
       ok: false,
       status: 409,
       code: "CASE_DECIDED",
@@ -226,9 +236,9 @@ describe("POST /api/support/cases/[caseId]/messages", () => {
 
 describe("PATCH /api/support/cases/[caseId]", () => {
   beforeEach(() => {
-    jest
-      .mocked(requireBackofficeSurface)
-      .mockResolvedValue(signedIn("STAFF") as never);
+    vi.mocked(requireBackofficeSurface).mockResolvedValue(
+      signedIn("STAFF") as never,
+    );
   });
   const patch = (body: Record<string, unknown>) =>
     patchCase(
@@ -250,10 +260,10 @@ describe("PATCH /api/support/cases/[caseId]", () => {
   });
 
   it("lets an admin place a legal hold", async () => {
-    jest
-      .mocked(requireBackofficeSurface)
-      .mockResolvedValue(signedIn("ADMIN") as never);
-    jest.mocked(patchSupportCaseLifecycle).mockResolvedValue({
+    vi.mocked(requireBackofficeSurface).mockResolvedValue(
+      signedIn("ADMIN") as never,
+    );
+    vi.mocked(patchSupportCaseLifecycle).mockResolvedValue({
       ok: true,
       previousStatus: "CLOSED",
       supportCase: {
@@ -271,7 +281,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
   });
 
   it("names the open case a reopen collided with", async () => {
-    jest.mocked(patchSupportCaseLifecycle).mockResolvedValue({
+    vi.mocked(patchSupportCaseLifecycle).mockResolvedValue({
       ok: false,
       status: 409,
       code: "OPEN_CASE_EXISTS",
@@ -292,9 +302,10 @@ describe("PATCH /api/support/cases/[caseId]", () => {
   });
 
   it("notifies presenters of a status change without leaking resolution or refund text", async () => {
-    jest
-      .mocked(caseCorrespondentIds)
-      .mockResolvedValue(["customer", "presenter"]);
+    vi.mocked(caseCorrespondentIds).mockResolvedValue([
+      "customer",
+      "presenter",
+    ]);
     db.supportCase.findUnique.mockResolvedValue({
       id: "0193a8b2-0000-7000-8000-000000000011",
       referenceNumber: "FAM-1",
@@ -302,7 +313,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
       ownershipScope: "PERSONAL",
       externalRequesterEmail: null,
     } as never);
-    jest.mocked(patchSupportCaseLifecycle).mockResolvedValue({
+    vi.mocked(patchSupportCaseLifecycle).mockResolvedValue({
       ok: true,
       previousStatus: "OPEN",
       supportCase: {
@@ -323,12 +334,11 @@ describe("PATCH /api/support/cases/[caseId]", () => {
     expect(caseCorrespondentIds).toHaveBeenCalled();
     expect(notifySupportTicketUpdate).toHaveBeenCalledTimes(2);
     expect(stageSupportTicketUpdateEmail).toHaveBeenCalledTimes(2);
-    const recipientIds = jest
+    const recipientIds = vi
       .mocked(notifySupportTicketUpdate)
       .mock.calls.map((call) => call[0]);
     expect(recipientIds).toEqual(["customer", "presenter"]);
-    for (const [, payload] of jest.mocked(notifySupportTicketUpdate).mock
-      .calls) {
+    for (const [, payload] of vi.mocked(notifySupportTicketUpdate).mock.calls) {
       expect(Object.keys(payload).sort()).toEqual([
         "dashboardUrl",
         "organizationId",
@@ -350,7 +360,7 @@ describe("PATCH /api/support/cases/[caseId]", () => {
       expect(JSON.stringify(payload)).not.toContain("5000");
       expect(JSON.stringify(payload)).not.toContain("Refund of");
     }
-    for (const [, email] of jest.mocked(stageSupportTicketUpdateEmail).mock
+    for (const [, email] of vi.mocked(stageSupportTicketUpdateEmail).mock
       .calls) {
       expect(email).toMatchObject({
         ticketId: "0193a8b2-0000-7000-8000-000000000011",
@@ -370,11 +380,11 @@ describe("PATCH /api/support/cases/[caseId]", () => {
 
 describe("POST /api/appointments/[appointmentId]/support", () => {
   it("returns a lifecycle conflict as a plain 409", async () => {
-    jest.mocked(authorizeAppointment).mockResolvedValue({
+    vi.mocked(authorizeAppointment).mockResolvedValue({
       userId: "customer",
       isOrgParty: false,
     } as never);
-    jest.mocked(runSupportTurn).mockRejectedValue(
+    vi.mocked(runSupportTurn).mockRejectedValue(
       new CaseConflictError({
         code: "REOPEN_WINDOW_EXPIRED",
         error: "Resolved more than 14 days ago.",
@@ -401,7 +411,7 @@ describe("POST /api/appointments/[appointmentId]/support", () => {
   });
 
   it("requires a message with a reopen", async () => {
-    jest.mocked(authorizeAppointment).mockResolvedValue({
+    vi.mocked(authorizeAppointment).mockResolvedValue({
       userId: "customer",
       isOrgParty: false,
     } as never);
@@ -434,9 +444,9 @@ describe("POST /api/support/appeals", () => {
       },
       supersededBy: { id: "decision-2" },
     } as never);
-    jest
-      .mocked(latestCaseDecisionTx)
-      .mockResolvedValue({ id: "decision-3" } as never);
+    vi.mocked(latestCaseDecisionTx).mockResolvedValue({
+      id: "decision-3",
+    } as never);
     const res = await postAppeal(
       json("http://test/api/support/appeals", "POST", {
         decisionId: "decision-1",
@@ -452,10 +462,10 @@ describe("POST /api/support/appeals", () => {
   });
 
   it("lets a collaborator asked for evidence appeal a conduct-removal decision as a personal case, and tells every operator, the original decider included", async () => {
-    jest.mocked(requireApiAuth).mockResolvedValue({
+    vi.mocked(requireApiAuth).mockResolvedValue({
       session: { user: { id: "presenter", role: "USER" } },
     } as never);
-    jest.mocked(canCorrespondOnCase).mockResolvedValueOnce(false);
+    vi.mocked(canCorrespondOnCase).mockResolvedValueOnce(false);
     db.supportCase.findFirst.mockResolvedValue(null);
     db.supportCaseDecision.findUnique.mockResolvedValue({
       id: "removal-decision",
@@ -505,7 +515,7 @@ describe("POST /api/support/appeals", () => {
       where: { role: { in: ["STAFF", "ADMIN"] }, banned: false },
       select: { id: true },
     });
-    expect(jest.mocked(stageBell).mock.calls[0][1]).toMatchObject({
+    expect(vi.mocked(stageBell).mock.calls[0][1]).toMatchObject({
       recipients: ["admin"],
       payload: { status: "Appeal review needed" },
     });

@@ -38,6 +38,7 @@ import {
   verifyCohostsFreeForMove,
   verifyHostFreeForMove,
 } from "./class-sessions";
+import { claimEventMove } from "./event-move-limit";
 import {
   attendeeClashes,
   extendRetimeLeave,
@@ -45,9 +46,6 @@ import {
   retimeLeaveUntil,
   splitByClash,
 } from "./retime-leave";
-
-/** The history reason of a session moved in place; it keeps its status, so the row needs words. */
-export const RETIMED_REASON = "Moved to a new time";
 
 export type RetimeResult = {
   occurrenceId: string;
@@ -129,6 +127,12 @@ export async function retimeWebinar(args: {
       `A webinar can't be re-timed within ${RESCHEDULE_MIN_LEAD_HOURS} hours of its start. Cancel it instead — everyone is refunded in full.`,
     );
   }
+  if (startsAt.getTime() === session.startsAt.getTime()) {
+    throw refuse(
+      "RETIME_NOT_ALLOWED",
+      "This webinar is already at that time. Pick another.",
+    );
+  }
   if (tooSoon(startsAt) || startsAt.getTime() % SCHEDULING_INTERVAL_MS !== 0) {
     throw refuse(
       "RETIME_TOO_SOON",
@@ -162,6 +166,7 @@ export async function retimeWebinar(args: {
                 hostBatchEntries(profiles, [{ startsAt, endsAt }]),
               );
               await lockPlanForMove(tx, "WEBINAR", plan.id, profiles);
+              const reason = await claimEventMove(tx, "webinar", appointmentId);
               await verifyCohostsFreeForMove(tx, {
                 planType: "WEBINAR",
                 planId: plan.id,
@@ -172,7 +177,7 @@ export async function retimeWebinar(args: {
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
                   expertProfileId: hostProfileId,
-                  consultantUserId: plan.expertProfile?.user.id ?? "",
+                  expertUserId: plan.expertProfile?.user.id ?? "",
                   startsAt,
                   endsAt,
                   appointmentId,
@@ -197,7 +202,7 @@ export async function retimeWebinar(args: {
                 // Same status, new time: the helper writes the history row.
                 moved = await transitionOccurrenceCompletion(tx, {
                   actorUserId: args.actorUserId,
-                  reason: RETIMED_REASON,
+                  reason,
                   organizationId: pre.organizationId,
                   appointmentId,
                   at: now,
@@ -247,8 +252,8 @@ export async function retimeWebinar(args: {
                 oldDateTime: session.startsAt.toISOString(),
                 newDateTime: startsAt.toISOString(),
                 appointmentType: "webinar" as const,
-                consultantName: plan.expertProfile?.user.name ?? "Your host",
-                consulteeName: "Participant",
+                expertName: plan.expertProfile?.user.name ?? "Your host",
+                learnerName: "Participant",
                 planTitle: planTitleOrSessionLabel(plan.title, "webinar"),
                 dashboardUrl,
               };

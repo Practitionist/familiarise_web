@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,8 @@
  * editor's Sentry gate (`isExpectedRefusal`) skips it and a 422 PLAN_NOT_FEASIBLE
  * shows its reasons; a 5xx still reads as a fault.
  */
-jest.mock("../../utils/contentValidation", () => ({
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   validateTitle: () => true,
   validateDescription: () => true,
@@ -26,7 +27,7 @@ import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 
 const answer = (status: number, body: unknown) =>
-  jest.spyOn(global, "fetch").mockResolvedValue(
+  vi.spyOn(global, "fetch").mockResolvedValue(
     new Response(JSON.stringify(body), {
       status,
       headers: { "Content-Type": "application/json" },
@@ -40,8 +41,8 @@ const saves = {
     saveDigitalProduct({ ...DIGITAL_PRODUCT_DEFAULTS, title: "Guide" }),
 };
 
-beforeEach(() => jest.spyOn(console, "error").mockImplementation(() => {}));
-afterEach(() => jest.restoreAllMocks());
+beforeEach(() => vi.spyOn(console, "error").mockImplementation(() => {}));
+afterEach(() => vi.restoreAllMocks());
 
 describe.each(Object.entries(saves))("saving a %s", (_kind, save) => {
   it.each([403, 422])("treats a %i as the server's answer", async (status) => {

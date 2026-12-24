@@ -3,7 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
+import type { HostedSession } from "@/lib/enterprise/removal-obligations";
 import { removeMember } from "@/lib/enterprise/member-removal";
+import { LeavePageSchema } from "@/schemas/organizations";
 
 export async function POST(
   req: NextRequest,
@@ -14,11 +16,18 @@ export async function POST(
   const respondError = (
     message: string,
     status: number,
-    extra?: { code?: string; counts?: Record<string, number> },
+    extra?: {
+      code?: string;
+      counts?: Record<string, number>;
+      sessions?: readonly HostedSession[];
+    },
   ) => {
     if (acceptsHtml) {
+      const page = LeavePageSchema.catch("my-program").parse(
+        new URL(req.url).searchParams.get("from"),
+      );
       const target = new URL(
-        `/dashboard/organization/${orgId}/my-program`,
+        `/dashboard/organization/${orgId}/${page}`,
         req.url,
       );
       target.searchParams.set("leaveError", extra?.code ?? "LEAVE_FAILED");
@@ -86,6 +95,7 @@ export async function POST(
       return respondError(err.message, err.httpStatus, {
         code: err.code,
         ...(err.counts && { counts: err.counts }),
+        ...(err.sessions && { sessions: err.sessions }),
       });
     }
     if (err instanceof Error && "httpStatus" in err) {

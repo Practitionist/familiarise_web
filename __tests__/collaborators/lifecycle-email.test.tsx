@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The lifecycle email states the terms on an accept to both sides, reads a
 // withdrawn invitation and an ended place on the team differently, claims no
 // access or money fact, and tells a seat holder only that the co-host changed.
 
+import { expect, it } from "vitest";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import CollaborationLifecycleEmail, {

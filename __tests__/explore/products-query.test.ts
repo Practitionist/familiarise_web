@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { DigitalProductCategory } from "@prisma/client";
 
 import { SELECTABLE_DIGITAL_PRODUCT_CATEGORIES } from "@/lib/digital-products/constants";

@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProductsFilters } from "@/components/explore/ProductsFilters";
 import { parseProductsQuery } from "@/lib/explore/products-query";

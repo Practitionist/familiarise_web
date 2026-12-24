@@ -61,6 +61,10 @@ calls `router.replace` once:
 | Not onboarded                             | `/form/onboarding?callbackUrl=…` |
 | On the verify page, `emailVerified` false | Stay and show the code form      |
 
+`returnTo` is separate from `callbackUrl`: it is the way back for a visitor who
+picked a 1:1 time and has not signed in. Sign-in and sign-up pass it to each other
+(`authHref`) and never redirect to it.
+
 Compute `callbackUrl` during render (never in delayed state): a target that
 changes between two renders fires two navigations and flashes the first one.
 
@@ -89,7 +93,7 @@ copy. Only providers with configured credentials render, from the
 ### Rule 5: dashboard entry points redirect server-side
 
 `app/dashboard/(index)/page.tsx` resolves the role or capability home and calls
-`redirect()` from the server component, as do the admin and consultee/consultant
+`redirect()` from the server component, as do the admin and learner/expert
 `[id]` entry pages. A client stub paints a skeleton, hydrates, then replaces: a
 three-frame flash, stretched to seconds by cold starts. Do not reintroduce
 "render `<Skeleton/>` + `useEffect(() => router.replace(...))`" pages.

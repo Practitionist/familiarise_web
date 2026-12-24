@@ -1,5 +1,6 @@
 import type { SecurityEvent } from "@/lib/email";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
+import type { Tx } from "@/lib/prisma";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { goHref } from "@/lib/dashboard/go";
 import { getAppUrl } from "@/lib/url";
@@ -23,8 +24,11 @@ function securityBellKind(
     case "authenticator-added":
       return "TWO_FACTOR_ENABLED";
     case "two-factor-reset-by-admin":
+    case "two-factor-reset-by-email-link":
       return "TWO_FACTOR_DISABLED";
     case "backup-codes-regenerated":
+    case "two-factor-recovery-unavailable":
+    case "admin-two-factor-reset-by-email-link":
     case "backup-code-used":
     case "two-factor-locked":
     case "payout-account-changed":
@@ -40,13 +44,36 @@ function securityBellMessage(event: SecurityEvent): string | undefined {
       return "A backup code was used to sign in to your account.";
     case "two-factor-locked":
       return "Two-factor authentication was temporarily locked after repeated failed attempts.";
+    case "two-factor-recovery-unavailable":
+      return "Email recovery of your two-factor sign-in was refused because your password changed recently.";
     default:
       return undefined;
   }
 }
 
+/** Rings the event's bell; the key's instant makes one event one bell. */
+export function securityBell(
+  userId: string,
+  event: SecurityEvent,
+  occurredAt: Date,
+  opts: { tx: Tx } | { deferAttempt: true },
+) {
+  const message = securityBellMessage(event);
+  return notifyAccountSecurityNotice(
+    userId,
+    {
+      kind: securityBellKind(event),
+      ...(message ? { message } : {}),
+      dashboardUrl: `${getAppUrl()}${goHref("auto", "settings/account")}`,
+    },
+    `security-event:${event.kind}:${userId}:${occurredAt.getTime()}`,
+    opts,
+  );
+}
+
 /**
  * Sends the account-security notice for `event` across both Novu bell and email.
+ * Only for a change Better Auth commits itself; one of ours stages with `stageSecurityEvent`.
  * The sender re-reads address, name and zone from the user row; this never throws.
  */
 export async function sendSecurityEventEmail(
@@ -55,8 +82,6 @@ export async function sendSecurityEventEmail(
 ): Promise<void> {
   try {
     const occurredAt = new Date();
-    const bellKind = securityBellKind(event);
-    const message = securityBellMessage(event);
     const [, bellResults] = await Promise.all([
       // Loaded on send so the email stack stays out of every route's auth graph.
       import("@/lib/email")
@@ -67,19 +92,12 @@ export async function sendSecurityEventEmail(
           console.error("[auth] Failed to send security notice email:", err);
           return undefined;
         }),
-      notifyAccountSecurityNotice(
-        user.id,
-        {
-          kind: bellKind,
-          ...(message ? { message } : {}),
-          dashboardUrl: `${getAppUrl()}${goHref("auto", "settings/account")}`,
+      securityBell(user.id, event, occurredAt, { deferAttempt: true }).catch(
+        (err) => {
+          console.error("[auth] Failed to stage security notice bell:", err);
+          return [];
         },
-        `security-event:${event.kind}:${user.id}:${occurredAt.getTime()}`,
-        { deferAttempt: true },
-      ).catch((err) => {
-        console.error("[auth] Failed to stage security notice bell:", err);
-        return [];
-      }),
+      ),
     ]);
     if (bellResults.length > 0) {
       await flushNotificationsAfter(

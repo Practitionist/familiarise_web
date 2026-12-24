@@ -10,7 +10,7 @@ import {
   PENDING_CONSULTATION_EXPIRATION_HOURS,
   PENDING_EXPIRATION_DAYS,
   stalePendingConsultationWhere,
-  stalePendingSubscriptionWhere,
+  stalePendingMentorshipWhere,
 } from "@/scripts/appointments/expire-stale-requests";
 import { streamRevocationDueWhere } from "@/scripts/cleanup/retry-moderation-enforcement";
 
@@ -126,7 +126,7 @@ const READS: readonly {
     gauge: "staleRequests",
     oldestDue: async (tx, now) => {
       const request = await tx.mentorship.findFirst({
-        where: stalePendingSubscriptionWhere(after(now, -MENTORSHIP_HOLD_MS)),
+        where: stalePendingMentorshipWhere(after(now, -MENTORSHIP_HOLD_MS)),
         orderBy: { requestedAt: "asc" },
         select: { requestedAt: true },
       });
