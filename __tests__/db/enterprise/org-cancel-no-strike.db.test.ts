@@ -241,7 +241,7 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
       listed: booking.refundNamesSide ? undefined : "the host.",
       bells: ["expert"],
       learnerBell: toldAlways(booking.learnerUserId),
-      email: "Database tier consultant",
+      email: "Database tier expert",
     });
   });
 });

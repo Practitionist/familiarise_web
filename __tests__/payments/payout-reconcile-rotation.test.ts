@@ -68,11 +68,12 @@ type FindArgs = {
   orderBy: Record<string, unknown>[];
 };
 
-const tables: Record<"ConsultantPayout" | "OrganizationPayout", Row[]> =
-  vi.hoisted(() => ({
+const tables: Record<"ExpertPayout" | "OrganizationPayout", Row[]> = vi.hoisted(
+  () => ({
     ExpertPayout: [],
     OrganizationPayout: [],
-  }));
+  }),
+);
 /** Per cohort, the ids each run stamped, indexed by `runNo`. */
 const visits: Record<string, string[][]> = vi.hoisted(() => ({}));
 let clock = vi.hoisted(() => 0);
@@ -111,7 +112,7 @@ const db = vi.hoisted(() => ({
     async (sql: TemplateStringsArray, ids: string[]): Promise<number> => {
       const table = sql.join("").includes('"OrganizationPayout"')
         ? "OrganizationPayout"
-        : "ConsultantPayout";
+        : "ExpertPayout";
       clock += 1;
       const batch = tables[table].filter((r) => ids.includes(r.id));
       for (const row of batch) row.lastReconciledAt = new Date(clock);

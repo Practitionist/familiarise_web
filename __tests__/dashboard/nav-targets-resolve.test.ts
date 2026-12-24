@@ -95,7 +95,7 @@ describe("back-office nav targets resolve", () => {
 
 describe("personal + workspace nav targets resolve", () => {
   it.each([
-    ["expert", buildExpertNav("cp-1"), "consultant/[expertId]/(features)"],
+    ["expert", buildExpertNav("cp-1"), "expert/[expertId]/(features)"],
     ["learner", buildLearnerNav("ce-1"), "learner/[learnerId]/(features)"],
     [
       "org-workspace",
