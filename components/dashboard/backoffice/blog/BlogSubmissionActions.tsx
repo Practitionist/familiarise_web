@@ -42,6 +42,7 @@ function DecisionForm({
   );
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [declining, setDeclining] = useState(false);
   const feedbackId = useId();
   const noteId = useId();
   const adminId = useId();
@@ -49,14 +50,15 @@ function DecisionForm({
   const adminOnly = submission.isSensitive && !submission.viewerIsAdmin;
   const capped = submission.round > MAX_CHANGE_ROUNDS;
 
+  const hasFeedback = () => {
+    const written = feedback.trim() !== "";
+    setError(written ? null : "Write feedback first: the expert reads it.");
+    return written;
+  };
+
   const decide = async (decision: BlogDecision) => {
-    if (decision !== "APPROVED" && !feedback.trim()) {
-      setError("Write feedback first: the expert reads it.");
-      return;
-    }
-    setError(null);
     setSending(true);
-    await send(
+    const refused = await send(
       BLOG_SUBMISSION_ENDPOINTS.review(submission.id),
       {
         decision,
@@ -67,6 +69,7 @@ function DecisionForm({
       DECIDED[decision],
     );
     setSending(false);
+    return refused;
   };
 
   return (
@@ -105,7 +108,10 @@ function DecisionForm({
         <Button
           disabled={sending || adminOnly}
           aria-describedby={adminOnly ? adminId : undefined}
-          onClick={() => void decide("APPROVED")}
+          onClick={() => {
+            setError(null);
+            void decide("APPROVED");
+          }}
         >
           Approve
         </Button>
@@ -113,17 +119,31 @@ function DecisionForm({
           variant="outline"
           disabled={sending || capped}
           aria-describedby={capped ? capId : undefined}
-          onClick={() => void decide("CHANGES_REQUESTED")}
+          onClick={() => {
+            if (hasFeedback()) void decide("CHANGES_REQUESTED");
+          }}
         >
           Request changes
         </Button>
         <Button
           variant="destructive"
           disabled={sending}
-          onClick={() => void decide("DECLINED")}
+          onClick={() => setDeclining(hasFeedback())}
         >
           Decline
         </Button>
+        <ConfirmDialog
+          open={declining}
+          onOpenChange={setDeclining}
+          title="Decline this article?"
+          description="The expert is told and reads your feedback. This cannot be undone."
+          confirmLabel="Decline article"
+          tone="destructive"
+          onConfirm={async () => {
+            const refused = await decide("DECLINED");
+            if (refused) throw new Error(refused.message);
+          }}
+        />
       </div>
       {adminOnly && (
         <p id={adminId} className="text-sm text-muted-foreground">
@@ -210,6 +230,17 @@ function PublishForm({
         }
         setError(null);
         setSending(true);
+        // Published is final and tells the expert, so a mistyped address is refused first.
+        const page = await fetch(publishedPath, { method: "HEAD" }).catch(
+          () => null,
+        );
+        if (page?.status === 404) {
+          setError(
+            "No article is live at this address. Check the spelling, or wait for the release.",
+          );
+          setSending(false);
+          return;
+        }
         const refused = await send(
           BLOG_SUBMISSION_ENDPOINTS.publish(submission.id),
           { publishedPath },

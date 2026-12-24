@@ -1,6 +1,6 @@
 /** The expert form's checks and prefill, and when the page shows an explanation instead of the form. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BlogWorkspace } from "@/components/dashboard/blog/BlogWorkspace";
@@ -8,6 +8,7 @@ import type {
   ExpertBlogSubmission,
   ExpertBlogSubmissionsResponse,
 } from "@/lib/blog-submissions/contract";
+import { blogFileRefusal } from "@/lib/blog-submissions/upload-client";
 import {
   EMPTY_DRAFT,
   draftFrom,
@@ -109,6 +110,18 @@ describe("the form's checks", () => {
   });
 });
 
+describe("a refused file", () => {
+  it("says why, from a file route's code or the limiter's sentence", () => {
+    expect(
+      blogFileRefusal({ code: "STORAGE_UNAVAILABLE", message: "x" }, "failed"),
+    ).toMatch("File storage is unavailable");
+    expect(blogFileRefusal({ error: "Too many requests." }, "failed")).toBe(
+      "Too many requests.",
+    );
+    expect(blogFileRefusal({ code: "SERVER_ERROR" }, "failed")).toBe("failed");
+  });
+});
+
 describe("the page", () => {
   // jsdom has neither; the checkboxes and the confirm dialog ask for them.
   beforeEach(() => {
@@ -120,6 +133,7 @@ describe("the page", () => {
         disconnect() {}
       },
     );
+    Element.prototype.scrollIntoView = vi.fn();
     vi.stubGlobal("matchMedia", () => ({
       matches: true,
       addEventListener: () => {},
@@ -181,5 +195,51 @@ describe("the page", () => {
       await screen.findByRole("button", { name: "Send a new version" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  it("moves focus to the first problem of a refused form", async () => {
+    show({});
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Submit article" }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText("Title")),
+    );
+  });
+
+  it("moves to the form when a new version is started", async () => {
+    show({ submissions: [submission] });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send a new version" }),
+    );
+    const page = screen.getByRole("region", { name: "Write for the blog" });
+    expect(document.activeElement).toBe(page);
+    expect(page.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("keeps focus on the page after a withdrawal", async () => {
+    let submissions = [submission];
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") submissions = [];
+      return Response.json({
+        submissions,
+        pendingFiles: [],
+        canSubmit: true,
+        isApprovedExpert: true,
+      });
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <BlogWorkspace />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Withdraw" }));
+    await screen.findByText("Nothing submitted yet");
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("region", { name: "Write for the blog" }),
+      ),
+    );
   });
 });

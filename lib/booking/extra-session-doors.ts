@@ -1,5 +1,5 @@
 /**
- * The host adds a free extra session to a sold class or mentorship, and may cancel it before it starts. An extra is a
+ * The host adds a free extra session to a sold class or mentorship, and may move or cancel it before it starts. An extra is a
  * booking of its own linked to the sold one (`extra-sessions.ts`): it changes no refund, earning, strike or session of it.
  *
  * Lock order is the class move's: event checkout → appointment → host and co-host slot batch, then the plan row.
@@ -8,12 +8,16 @@ import type { Prisma } from "@prisma/client";
 
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
-import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
+import {
+  stageAppointmentCancelledEmail,
+  stageAppointmentRescheduledEmail,
+} from "@/lib/email/senders/booking";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import {
   notifyAppointmentBooked,
   notifyAppointmentCancelled,
+  notifyAppointmentRescheduled,
 } from "@/lib/novu/service";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -47,7 +51,13 @@ import {
   lockPlanForMove,
   withHostSlotBatch,
 } from "./host-slot-batch";
-import { attendeeClashes, RETIME_TX_OPTIONS } from "./retime-leave";
+import { RESCHEDULE_LEAD_TIME_MS } from "./lead-time";
+import {
+  attendeeClashes,
+  RETIME_TX_OPTIONS,
+  splitByClash,
+} from "./retime-leave";
+import { sessionMoveReason } from "./session-move-record";
 import {
   appendCreationHistory,
   transitionOccurrenceCompletion,
@@ -69,7 +79,7 @@ type ExtraSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof EXTRA_SESSION_SELECT;
 }>;
 
-export interface AddedExtraSession {
+export interface PlacedExtraSession {
   extra: {
     id: string;
     occurrenceId: string;
@@ -131,6 +141,38 @@ const invalidTime = (message: string) =>
   new BookingRuleError("EVENT_TIME_INVALID", message, 400);
 const notCancellable = (message: string) =>
   new BookingRuleError("SESSION_NOT_CANCELLABLE", message);
+const notMovable = (message: string) =>
+  new BookingRuleError("RETIME_NOT_ALLOWED", message);
+
+/** The extra asked for, or the door's own refusal when it belongs to another booking. */
+function findExtra(
+  { extras }: Awaited<ReturnType<typeof readState>>,
+  { kind }: ExtraParent,
+  extraId: string,
+  refusal: (message: string) => BookingRuleError,
+) {
+  const extra = extras.find(({ id }) => id === extraId);
+  if (!extra) {
+    throw refusal(`That extra session isn't part of this ${parentWord(kind)}.`);
+  }
+  return extra;
+}
+
+/** Runs the write that takes a time, with the database's own overlap refusal in words. */
+async function orTaken<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isExclusionViolation(error)) {
+      throw new BookingRuleError(
+        "SCHEDULE_CONFLICT",
+        "That time conflicts with another confirmed session on your calendar.",
+        409,
+      );
+    }
+    throw error;
+  }
+}
 
 const seatedLearners = async (
   db: Pick<Tx, "appointmentParticipant">,
@@ -181,7 +223,7 @@ export async function addExtraSession(args: {
   actorUserId: string;
   /** The zone a refusal names a time in. */
   viewer?: ViewerZone;
-}): Promise<AddedExtraSession> {
+}): Promise<PlacedExtraSession> {
   const { parent, startsAt, minutes, actorUserId, viewer } = args;
   const { appointmentId, plan } = parent;
   const hostProfileId = plan.expertProfileId;
@@ -194,7 +236,7 @@ export async function addExtraSession(args: {
   const { bells, ...result } = await withExtraTime(
     parent,
     window,
-    async (tx): Promise<AddedExtraSession & StagedBells> => {
+    async (tx): Promise<PlacedExtraSession & StagedBells> => {
       const now = new Date();
       const learners = await seatedLearners(tx, appointmentId);
       const state = await readState(tx, parent);
@@ -216,7 +258,7 @@ export async function addExtraSession(args: {
       }
       const refusal = extraSessionLengthRefusal(minutes, state.longestMinutes);
       if (refusal) throw invalidTime(refusal);
-      const attendeesWithClash = await assertExtraTime(tx, {
+      const busy = await assertExtraTime(tx, {
         parent,
         window,
         learners,
@@ -263,7 +305,7 @@ export async function addExtraSession(args: {
         bells.push(...staged.map((r) => r.staged));
       }
       return {
-        ...answer(added, { allowed, used: used + 1 }, attendeesWithClash),
+        ...answer(added, { allowed, used: used + 1 }, busy.length),
         bells,
       };
     },
@@ -312,21 +354,23 @@ async function withExtraTime<T>(
 }
 
 /**
- * Refuses a time an extra can't have: too soon, too late, or not open for the host and co-hosts. Answers how many
+ * Refuses a time an extra can't have: too soon, too late, or not open for the host and co-hosts. Answers which
  * learners are busy then; a mentorship's one learner being busy refuses it, because nobody else would come.
  */
 async function assertExtraTime(
   tx: Tx,
   args: {
     parent: ExtraParent;
+    /** The extra being moved: its own old time is no conflict. */
+    extraId?: string;
     window: { startsAt: Date; endsAt: Date };
     learners: string[];
     soldEndsAt: Date;
     now: Date;
     viewer?: ViewerZone;
   },
-): Promise<number> {
-  const { parent, window, learners, now, viewer } = args;
+): Promise<string[]> {
+  const { parent, extraId, window, learners, now, viewer } = args;
   const { kind, plan, appointmentId } = parent;
   const refusal = extraSessionTimeRefusal({
     startsAt: window.startsAt,
@@ -340,7 +384,7 @@ async function assertExtraTime(
       planType: "CLASS",
       planId: plan.id,
       windows: [window],
-      appointmentId: null,
+      appointmentId: extraId ?? null,
       viewer,
     });
   }
@@ -350,10 +394,15 @@ async function assertExtraTime(
       expertProfileId: plan.expertProfileId,
       expertUserId: plan.expertProfile?.user.id ?? "",
       ...window,
-      appointmentId: null,
+      appointmentId: extraId ?? null,
     });
   }
-  const busy = await attendeeClashes(tx, appointmentId, learners, window);
+  const busy = await attendeeClashes(
+    tx,
+    extraId ?? appointmentId,
+    learners,
+    window,
+  );
   if (kind === "mentorship" && busy.length > 0) {
     throw new BookingRuleError(
       "SCHEDULE_CONFLICT",
@@ -361,14 +410,14 @@ async function assertExtraTime(
       409,
     );
   }
-  return busy.length;
+  return busy;
 }
 
 function answer(
   { id, session }: { id: string; session: ExtraSession },
   use: { allowed: number; used: number },
   attendeesWithClash: number,
-): AddedExtraSession {
+): PlacedExtraSession {
   return {
     extra: {
       id,
@@ -393,8 +442,8 @@ async function createExtra(
     expertProfileId: string | null;
   },
 ): Promise<{ id: string; session: ExtraSession }> {
-  try {
-    const { id, occurrences } = await tx.appointment.create({
+  const { id, occurrences } = await orTaken(() =>
+    tx.appointment.create({
       data: {
         appointmentType: EXTRA_KIND,
         extraOfAppointmentId: parent.appointmentId,
@@ -402,18 +451,171 @@ async function createExtra(
         occurrences: { create: { ...session, isTentative: false } },
       },
       select: { id: true, occurrences: { select: EXTRA_SESSION_SELECT } },
-    });
-    return { id, session: occurrences[0] };
-  } catch (error) {
-    if (isExclusionViolation(error)) {
-      throw new BookingRuleError(
-        "SCHEDULE_CONFLICT",
-        "That time conflicts with another confirmed session on your calendar.",
-        409,
+    }),
+  );
+  return { id, session: occurrences[0] };
+}
+
+/**
+ * Moves an extra to another time and keeps its number, its length and its place in the allowance. The time it is at
+ * already answers the same and tells nobody.
+ */
+export async function moveExtraSession(args: {
+  parent: ExtraParent;
+  extraId: string;
+  startsAt: Date;
+  actorUserId: string;
+  /** The zone a refusal names a time in. */
+  viewer?: ViewerZone;
+}): Promise<PlacedExtraSession> {
+  const { parent, extraId, startsAt, actorUserId, viewer } = args;
+  // Read first to size the window and its locks; the transaction reads it again.
+  const { session: seen } = findExtra(
+    await readState(prisma, parent),
+    parent,
+    extraId,
+    notMovable,
+  );
+  const window = {
+    startsAt,
+    endsAt: new Date(
+      startsAt.getTime() + seen.endsAt.getTime() - seen.startsAt.getTime(),
+    ),
+  };
+  const { result, staged } = await withExtraTime(parent, window, async (tx) => {
+    const now = new Date();
+    const state = await readState(tx, parent);
+    const { session } = findExtra(state, parent, extraId, notMovable);
+    const { completionStatus, startsAt: from } = session;
+    if (completionStatus !== "SCHEDULED") {
+      throw notMovable(
+        completionStatus === "CANCELLED"
+          ? "This extra session was cancelled. Add another one instead."
+          : "This extra session is over, so it can't move.",
       );
     }
-    throw error;
+    const learners = await seatedLearners(tx, parent.appointmentId);
+    const placed = (busy: number) =>
+      answer(
+        { id: extraId, session: { ...session, ...window } },
+        state.use,
+        busy,
+      );
+    if (from.getTime() === startsAt.getTime()) {
+      const busy = await attendeeClashes(tx, extraId, learners, window);
+      return { result: placed(busy.length), staged: null };
+    }
+    if (from.getTime() < now.getTime() + RESCHEDULE_LEAD_TIME_MS) {
+      throw notMovable(
+        "An extra session can only move while it is at least 24 hours away. Cancel it and add another one instead.",
+      );
+    }
+    await assertStillSold(tx, parent, learners.length);
+    const busy = await assertExtraTime(tx, {
+      parent,
+      extraId,
+      window,
+      learners,
+      soldEndsAt: state.endsAt,
+      now,
+      viewer,
+    });
+    const moved = await orTaken(() =>
+      transitionOccurrenceCompletion(tx, {
+        actorUserId,
+        organizationId: parent.organizationId,
+        appointmentId: extraId,
+        reason: sessionMoveReason(from),
+        at: now,
+        where: {
+          id: session.id,
+          appointmentId: extraId,
+          startsAt: from,
+          deletedAt: null,
+        },
+        to: "SCHEDULED",
+        fromIn: ["SCHEDULED"],
+        data: window,
+        allowZero: true,
+      }),
+    );
+    if (moved === 0) {
+      throw notMovable(
+        "This extra session changed while you were moving it. Refresh and try again.",
+      );
+    }
+    const audiences = splitByClash(
+      learners.filter((id) => id !== actorUserId),
+      new Set(busy),
+    );
+    return {
+      result: placed(busy.length),
+      staged: await stageMovedNotices(tx, parent, {
+        extraId,
+        from,
+        to: startsAt,
+        audiences,
+        hostSide: await hostSideToTell(tx, parent, [actorUserId, ...learners]),
+      }),
+    };
+  });
+  if (staged) await flushNotificationsAfter(staged, "extra-moved");
+  return result;
+}
+
+/** The learners get the required bell and email with both times; the host side only the bell. */
+async function stageMovedNotices(
+  tx: Tx,
+  parent: ExtraParent,
+  move: {
+    extraId: string;
+    from: Date;
+    to: Date;
+    audiences: ReturnType<typeof splitByClash>;
+    hostSide: string[];
+  },
+): Promise<Parameters<typeof flushNotificationsAfter>[0]> {
+  const { extraId, from, to, audiences, hostSide } = move;
+  const bell = {
+    ...extraBell(parent, to),
+    outcome: "MOVED" as const,
+    oldDateTime: from.toISOString(),
+    newDateTime: to.toISOString(),
+  };
+  // No dedupe key: a second move between the same two times is news again.
+  const opts = {
+    tx,
+    deferAttempt: true,
+    entityRef: `appointment:${extraId}`,
+  };
+  const bells: StagedBells["bells"] = [];
+  const rows = [];
+  for (const { userIds, clash } of audiences) {
+    const staged = await notifyAppointmentRescheduled(
+      userIds,
+      { ...bell, clash },
+      { ...opts, required: { kind: "EVENT_MOVED", recipients: userIds } },
+    );
+    bells.push(...staged.map((r) => r.staged));
+    rows.push(
+      ...(await stageAppointmentRescheduledEmail(tx, {
+        appointmentId: extraId,
+        userIds,
+        outcome: "MOVED",
+        appointmentType: EXTRA_KIND,
+        oldStartsAt: from,
+        newStartsAt: to,
+        clash,
+        requiredFor: userIds,
+        dashboardUrl: bell.dashboardUrl,
+      })),
+    );
   }
+  if (hostSide.length > 0) {
+    const staged = await notifyAppointmentRescheduled(hostSide, bell, opts);
+    bells.push(...staged.map((r) => r.staged));
+  }
+  return { bells, emails: [{ rows, emailType: "APPOINTMENT_RESCHEDULED" }] };
 }
 
 /** Cancels an extra that has not started, which gives its place back; a second cancel answers the same. */
@@ -430,11 +632,7 @@ export async function cancelExtraSession(args: {
   const write = async (tx: Tx) => {
     const now = new Date();
     const before = await readState(tx, parent);
-    const extra = before.extras.find(({ id }) => id === extraId);
-    if (!extra) {
-      throw notCancellable(`That extra session isn't part of this ${word}.`);
-    }
-    const { session } = extra;
+    const { session } = findExtra(before, parent, extraId, notCancellable);
     if (session.completionStatus === "CANCELLED") {
       return { use: before.use, staged: null };
     }

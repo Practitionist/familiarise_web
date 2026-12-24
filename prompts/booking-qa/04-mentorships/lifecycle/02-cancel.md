@@ -174,7 +174,7 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 
 1. As H1, open the plan and find **Extra sessions**. Choose **Add an extra session**, read the box, and try the time B1 is booked elsewhere. Then add a free time.
 2. As B1, open the plan. Fifteen minutes before the extra, join as both.
-3. As H1, add two more, then try a fourth. Cancel one still ahead.
+3. As H1, add two more, then try a fourth. Move one that is more than a day away, first onto B1's other booking. Cancel one still ahead.
 4. As support, refund two of B1's sessions, then read the "used" line again.
 5. As H1, cancel the whole plan while an extra is ahead.
 6. On another plan that has completed, add an extra within 14 days of its end, then try day 15.
@@ -183,7 +183,7 @@ The other 3 sessions stay more than 24 h away; 6 sessions were never scheduled.
 
 - Step 1: "0 of 3 used". The box says it is free, for your learner, and that they are told now. B1's busy time answers 409 `SCHEDULE_CONFLICT`: "Your learner already has another booking at that time", with no detail of it. The other time is added and B1 gets one bell that opens the plan.
 - Step 2: B1 sees **Extra 1** with its time and no host control. Both enter the same 1:1 room.
-- Step 3: the fourth is greyed ("You've used all 3"). The cancel sends B1 a bell and an email saying the plan itself goes ahead, and gives the place back.
+- Step 3: the fourth is greyed ("You've used all 3"). The move onto B1's booking is refused as in step 1; the other one keeps the number and place, and B1 gets a bell and an email with both times. The cancel sends B1 a bell and an email saying the plan itself goes ahead, and gives the place back.
 - Step 4: eight sessions left allow 2.
 - Step 5: the extra is cancelled with the plan and B1's cancel notice says so. The refund counts sold sessions only.
 - Step 6: day 14 is accepted, day 15 is refused. The plan completing did not cancel an extra already added.

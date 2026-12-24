@@ -43,7 +43,9 @@ export function SubmissionCard({
       {feedback && status !== "PUBLISHED" && (
         <div className="rounded-lg bg-muted/50 px-3 py-2 text-sm">
           <p className="text-xs font-medium text-muted-foreground">
-            Feedback from our team
+            {status === "SUBMITTED"
+              ? "Feedback on your previous version"
+              : "Feedback from our team"}
           </p>
           <p className="whitespace-pre-wrap break-words">{feedback}</p>
         </div>
