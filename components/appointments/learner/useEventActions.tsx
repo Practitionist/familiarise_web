@@ -46,7 +46,7 @@ interface UseEventActionsOptions {
   title: string;
   consultant: string;
   type: "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial";
-  /** #1163 — the org detail route has no `[learnerId]` param, so a caller
+  /** the org detail route has no `[learnerId]` param, so a caller
    * that resolved the id another way must thread it or invalidation no-ops. */
   learnerId?: string;
 }

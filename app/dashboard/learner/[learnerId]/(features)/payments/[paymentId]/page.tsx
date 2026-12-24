@@ -10,7 +10,7 @@ type PageProps = {
 };
 
 /**
- * /dashboard/learner/[learnerId]/payments/[paymentId] — #1527 Q5.
+ * /dashboard/learner/[learnerId]/payments/[paymentId].
  *
  * Ownership is enforced HERE, not by the layout (a client component): the
  * session must own the profile, and the read only answers for a charge that

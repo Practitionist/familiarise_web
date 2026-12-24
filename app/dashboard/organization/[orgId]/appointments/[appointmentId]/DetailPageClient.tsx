@@ -26,7 +26,7 @@ import { LEARNER_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
  * Reschedule still deep-links to the personal learner reschedule heatmap
  * (no org-native picker yet), but carries a `returnTo` back to THIS page so
  * finishing or abandoning the flow no longer ejects the member into the
- * personal dashboard (#1166). `learnerId` is passed from the SSR page
+ * personal dashboard. `learnerId` is passed from the SSR page
  * (already loaded for the participation check) because this URL has `orgId`,
  * not `learnerId`.
  *
