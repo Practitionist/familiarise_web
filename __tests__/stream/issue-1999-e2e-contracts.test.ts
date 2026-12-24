@@ -21,6 +21,8 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: {
       findMany: (...a: unknown[]) => mockCollaboratorFindMany(...a),
     },
+    // Nobody these cases target is an expert.
+    expertProfile: { findUnique: async () => null },
   },
 }));
 

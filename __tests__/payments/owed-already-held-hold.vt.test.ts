@@ -21,7 +21,7 @@ import {
   type Mock,
 } from "vitest";
 const mockRecordSystemEvent = vi.hoisted(() => vi.fn(async () => undefined));
-const mockPlaceEarningsHolds = vi.hoisted(() => vi.fn(async () => ["placed"]));
+const mockPlaceHolds = vi.hoisted(() => vi.fn(async () => ["placed"]));
 
 vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...(a as [])),
@@ -42,7 +42,7 @@ vi.mock("../../lib/payments/payouts/earnings-holds", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/payments/payouts/earnings-holds")
   >("../../lib/payments/payouts/earnings-holds")),
-  placeEarningsHolds: (...a: unknown[]) => mockPlaceEarningsHolds(...(a as [])),
+  placeHoldPerEarning: (...a: unknown[]) => mockPlaceHolds(...(a as [])),
 }));
 vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: vi.fn(),
@@ -75,6 +75,8 @@ const store = vi.hoisted(() => ({
   amount: 100_000,
   /** The holding marker as it stands on the payment now (null once cleared). */
   marker: null as { key: string; paise: number } | null,
+  /** The class the payment's seat is on, if any. */
+  classId: null as string | null,
 }));
 const mockEventRead = vi.hoisted(() => vi.fn());
 type EventQuery = {
@@ -148,6 +150,7 @@ vi.mock("../../lib/prisma", () => ({
                 amountPaise: store.amount,
                 refundOwedKey: store.marker?.key ?? null,
                 refundOwedPaise: store.marker?.paise ?? null,
+                appointment: { classId: store.classId },
                 refunds: store.refunds,
                 disputes: [],
               },
@@ -214,8 +217,12 @@ function txWith(opts: {
     systemEvent: {
       findFirst: vi.fn(async () => (opts.standing ? { id: "evt-1" } : null)),
     },
-    expertEarnings: { findMany: vi.fn(async () => [{ id: "ce-1" }]) },
-    organizationEarnings: { findMany: vi.fn(async () => [{ id: "oe-1" }]) },
+    expertEarnings: {
+      findMany: vi.fn(async () => [{ id: "ce-1", paymentId: "pay-1" }]),
+    },
+    organizationEarnings: {
+      findMany: vi.fn(async () => [{ id: "oe-1", paymentId: "pay-1" }]),
+    },
   } as unknown as Tx;
 }
 
@@ -226,6 +233,7 @@ beforeEach(() => {
   store.refunds = [];
   store.amount = 100_000;
   store.marker = null;
+  store.classId = null;
 });
 
 describe("stampOwedOrHeld when another door's marker holds the payment", () => {
@@ -240,21 +248,20 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
       }),
     );
     const hold = {
-      reason: "OPERATOR",
       sourceRef: CORRELATION,
       note: "Another refund is still owed on this payment; refund the remaining ₹250.00 by hand, then release the hold.",
     };
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledWith(
+    expect(mockPlaceHolds).toHaveBeenCalledWith(
       expect.anything(),
       "consultant",
-      ["ce-1"],
-      hold,
+      new Map([["ce-1", hold]]),
+      "OPERATOR",
     );
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledWith(
+    expect(mockPlaceHolds).toHaveBeenCalledWith(
       expect.anything(),
       "org",
-      ["oe-1"],
-      hold,
+      new Map([["oe-1", hold]]),
+      "OPERATOR",
     );
   });
 
@@ -264,11 +271,11 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
       MARKER,
     );
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledTimes(2);
+    expect(mockPlaceHolds).toHaveBeenCalledTimes(2);
   });
 
   it("an earning that keeps moving rolls the door back with a plain retryable 409", async () => {
-    mockPlaceEarningsHolds.mockRejectedValueOnce(
+    mockPlaceHolds.mockRejectedValueOnce(
       new EarningsHoldRaceError("consultant", ["ce-1"]),
     );
     await expect(
@@ -288,7 +295,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
     );
     expect(held).toMatchObject({ heldKey: HELD_KEY, heldPaise: null });
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+    expect(mockPlaceHolds).not.toHaveBeenCalled();
   });
 
   it("a full-balance losing door owes what the holding marker leaves", async () => {
@@ -313,7 +320,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
     vi.clearAllMocks();
     await stampOwedOrHeld(txWith({ heldKey: HELD_KEY, amount: 1_000 }), MARKER);
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+    expect(mockPlaceHolds).not.toHaveBeenCalled();
   });
 
   it("a holding refund already in flight is not subtracted twice: the door still records and holds", async () => {
@@ -331,7 +338,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
         context: expect.objectContaining({ owedPaise: 20_000 }),
       }),
     );
-    expect(mockPlaceEarningsHolds).toHaveBeenCalledTimes(2);
+    expect(mockPlaceHolds).toHaveBeenCalledTimes(2);
   });
 
   it("a full-balance door with the holding refund in flight owes the whole remaining balance", async () => {
@@ -354,7 +361,7 @@ describe("stampOwedOrHeld when another door's marker holds the payment", () => {
   it("a door that owns the marker records nothing and holds nothing", async () => {
     expect(await stampOwedOrHeld(txWith({ heldKey: null }), MARKER)).toBeNull();
     expect(mockRecordSystemEvent).not.toHaveBeenCalled();
-    expect(mockPlaceEarningsHolds).not.toHaveBeenCalled();
+    expect(mockPlaceHolds).not.toHaveBeenCalled();
   });
 });
 
@@ -604,6 +611,50 @@ describe("the needs-human list of held top-ups", () => {
     ]);
   });
 
+  it("a part settled inside a seat's share leaves the rest offered", async () => {
+    store.events = [
+      event(at, 20_000),
+      {
+        ...event(later(90_000)),
+        id: "evt-settled",
+        context: {
+          paymentId: "pay-1",
+          ref: CORRELATION,
+          settledPaise: 15_000,
+          leftPaise: 5_000,
+        },
+        correlationId: `${TOP_UP_SETTLED_PREFIX}${CORRELATION}`,
+      },
+    ];
+    expect(await read()).toEqual([
+      expect.objectContaining({ amountPaise: 5_000 }),
+    ]);
+  });
+
+  it("on a class seat a refund that names another obligation pays nothing toward the top-up, and one that names none does", async () => {
+    store.classId = "cls-1";
+    store.events = [event(at)];
+    store.refunds = [
+      refund("event-cancel:cls-1:pay:pay-1", 40_000, 1),
+      {
+        ...refund("ops:hand", 12_000, 2),
+        metadata: {
+          settledOwed: {
+            key: "event-cancel:cls-1:pay:pay-1",
+            reason: "ops",
+            owedPaise: null,
+            settledPaise: 2_000,
+            stillOwedPaise: 0,
+            note: "settled by hand",
+          },
+        },
+      },
+    ];
+    expect(await read()).toEqual([
+      expect.objectContaining({ amountPaise: 15_000 }),
+    ]);
+  });
+
   it("closes when the payment has nothing left to refund", async () => {
     store.events = [event(at)];
     store.amount = 0;
@@ -638,11 +689,18 @@ describe("settling held top-ups inside a released seat's share", async () => {
     organizationEarnings: { findMany: async () => [] },
   } as unknown as Tx;
   const settle = () =>
-    settleTopUpsIntoSeatSharesTx(
-      tx,
-      [{ paymentId: "pay-1", cause: "payment dispute lost" }],
-      (key) => returnsUndeliveredSessionsOf(key, "pay-1"),
-    );
+    settleTopUpsIntoSeatSharesTx(tx, [
+      {
+        paymentId: "pay-1",
+        cause: "payment dispute lost",
+        includes: (held) =>
+          held.map((t) =>
+            returnsUndeliveredSessionsOf(t.doorKey, "pay-1")
+              ? t.unpaidPaise
+              : 0,
+          ),
+      },
+    ]);
 
   beforeEach(() => {
     store.events = [

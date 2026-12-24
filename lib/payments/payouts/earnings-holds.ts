@@ -172,19 +172,50 @@ export async function placeEarningsHolds(
   ids: string[],
   hold: HoldSpec,
 ): Promise<string[]> {
-  if (ids.length === 0) return [];
+  return placeHoldPerEarning(
+    db,
+    side,
+    new Map(ids.map((id) => [id, hold])),
+    hold.reason,
+  );
+}
+
+/** {@link placeEarningsHolds} with each earning's own hold, all of one reason, in a fixed number of statements whatever their count. */
+export async function placeHoldPerEarning(
+  db: EarningsHoldDb,
+  side: EarningsSide,
+  holds: ReadonlyMap<string, Omit<HoldSpec, "reason">>,
+  reason: EarningsHoldReason,
+): Promise<string[]> {
+  if (holds.size === 0) return [];
+  const ids = [...holds.keys()];
   const rail = railOf(db, side);
+  // Row lock first, as a release takes it, so a hold being released is never read as still active.
+  await rail.cas(
+    { ids, status: EarningStatus.HELD },
+    { status: EarningStatus.HELD },
+  );
   const already = await db.earningsHold.findMany({
     where: {
       ...rail.holdWhere(ids),
-      reason: hold.reason,
-      sourceRef: hold.sourceRef,
+      reason,
+      sourceRef: {
+        in: [...new Set([...holds.values()].map((h) => h.sourceRef))],
+      },
       releasedAt: null,
     },
-    select: { expertEarningsId: true, organizationEarningsId: true },
+    select: {
+      expertEarningsId: true,
+      organizationEarningsId: true,
+      sourceRef: true,
+    },
   });
-  const skip = new Set(already.map(rail.idOf));
-  let pending = [...new Set(ids)].filter((id) => !skip.has(id));
+  let pending = ids.filter(
+    (id) =>
+      !already.some(
+        (h) => rail.idOf(h) === id && h.sourceRef === holds.get(id)?.sourceRef,
+      ),
+  );
   const placed: string[] = [];
 
   for (let attempt = 0; attempt < 2 && pending.length > 0; attempt++) {
@@ -196,12 +227,19 @@ export async function placeEarningsHolds(
 
   if (placed.length > 0) {
     await db.earningsHold.createMany({
-      data: placed.map((id) => ({
-        ...rail.holdRow(id),
-        reason: hold.reason,
-        sourceRef: hold.sourceRef,
-        note: hold.note ?? null,
-      })),
+      data: placed.flatMap((id) => {
+        const hold = holds.get(id);
+        return hold
+          ? [
+              {
+                ...rail.holdRow(id),
+                reason,
+                sourceRef: hold.sourceRef,
+                note: hold.note ?? null,
+              },
+            ]
+          : [];
+      }),
     });
   }
   return placed;
@@ -213,8 +251,8 @@ export interface ReleaseMatch {
   sourceRef?: string;
   /** Only holds placed under one of these sources. */
   sourceRefs?: readonly string[];
-  /** Holds whose source starts with this stay: another owner releases them. */
-  exceptSourceRefPrefix?: string;
+  /** Holds whose source starts with one of these stay: another owner releases them. */
+  exceptSourceRefPrefixes?: readonly string[];
 }
 
 export interface ReleaseOutcome {
@@ -255,8 +293,12 @@ export async function releaseEarningsHolds(
       ...(match.sourceRefs !== undefined && {
         sourceRef: { in: [...match.sourceRefs] },
       }),
-      ...(match.exceptSourceRefPrefix !== undefined && {
-        NOT: { sourceRef: { startsWith: match.exceptSourceRefPrefix } },
+      ...(match.exceptSourceRefPrefixes !== undefined && {
+        NOT: {
+          OR: match.exceptSourceRefPrefixes.map((prefix) => ({
+            sourceRef: { startsWith: prefix },
+          })),
+        },
       }),
       releasedAt: null,
     },

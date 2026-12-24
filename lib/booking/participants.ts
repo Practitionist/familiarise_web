@@ -280,6 +280,13 @@ export const NOT_COLLABORATOR_ROW = {
   role: { not: "COLLABORATOR" },
 } satisfies Prisma.AppointmentParticipantWhereInput;
 
+/** An account that may sign in: not erased, not banned, and past the end of any suspension. */
+export const accountInStanding = () =>
+  ({
+    erasedAt: null,
+    OR: [{ banned: false }, { banExpires: { lte: new Date() } }],
+  }) satisfies Prisma.UserWhereInput;
+
 /** Release one user's seat on the appointments `where` selects (#1554). */
 export async function releaseParticipant(
   tx: SeatTx,

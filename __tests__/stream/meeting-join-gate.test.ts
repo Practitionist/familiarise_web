@@ -5,7 +5,7 @@
 /**
  * The admit route authorizes before it touches Stream, never creates the call
  * (provisioning is the only creator), refuses a missing room with a typed 409,
- * assigns co_presenter role to accepted co-presenters, and enforces Stream SDK
+ * writes the call role each person's access earns, and enforces Stream SDK
  * enum contracts on updateCallMembers and updateUserPermissions.
  */
 
@@ -175,14 +175,15 @@ describe("POST /api/meetings/[meetingId]/join", () => {
       appointment: { appointmentType: "WEBINAR" },
     });
     mockQueryMembers.mockResolvedValue({
-      members: [{ user_id: "user_1", role: "call_member" }],
+      members: [{ user_id: "user_1", role: "viewer" }],
     });
 
     const res = await POST(req, { params });
 
     expect(res.status).toBe(200);
     expect(mockUpdateCallMembers).not.toHaveBeenCalled();
-    expect(mockUpdateUserPermissions).toHaveBeenCalled();
+    // A stage grant the learner holds is a permission of its own, so nothing here may undo it.
+    expect(mockUpdateUserPermissions).not.toHaveBeenCalled();
   });
 
   it("writes the membership when a webinar attendee is not yet a member", async () => {
@@ -196,10 +197,45 @@ describe("POST /api/meetings/[meetingId]/join", () => {
 
     await POST(req, { params });
 
-    expect(mockUpdateCallMembers).toHaveBeenCalledTimes(1);
+    expect(mockUpdateCallMembers.mock.calls).toEqual([
+      [{ update_members: [{ user_id: "user_1", role: "viewer" }] }],
+    ]);
+    expect(mockUpdateUserPermissions).not.toHaveBeenCalled();
   });
 
-  it("falls back to the membership write when the member read fails", async () => {
+  it("takes the publish rights of a former role away with it", async () => {
+    mockResolveMeetingAccess.mockResolvedValue({
+      hasAccess: true,
+      role: "participant",
+      reason: "granted",
+      streamCallId: "slot-abc",
+      appointment: { appointmentType: "CLASS" },
+    });
+    mockQueryMembers.mockResolvedValue({
+      members: [{ user_id: "user_1", role: "co_presenter" }],
+    });
+    // The former role stays until the revoke lands, so a failed one is tried again.
+    mockUpdateUserPermissions.mockRejectedValueOnce(new Error("timeout"));
+    expect((await POST(req, { params })).status).toBe(500);
+    expect(mockUpdateCallMembers).not.toHaveBeenCalled();
+    mockUpdateUserPermissions.mockClear();
+
+    await POST(req, { params });
+
+    expect(mockUpdateCallMembers).toHaveBeenCalledWith({
+      update_members: [{ user_id: "user_1", role: "viewer" }],
+    });
+    expect(mockUpdateUserPermissions.mock.calls).toEqual([
+      [
+        {
+          user_id: "user_1",
+          revoke_permissions: ["send-audio", "send-video", "screenshare"],
+        },
+      ],
+    ]);
+  });
+
+  it("treats a failed member read as a possible former role: publish is revoked before the viewer role is written", async () => {
     mockResolveMeetingAccess.mockResolvedValue({
       hasAccess: true,
       role: "participant",
@@ -207,12 +243,55 @@ describe("POST /api/meetings/[meetingId]/join", () => {
       streamCallId: "slot-abc",
       appointment: { appointmentType: "WEBINAR" },
     });
-    mockQueryMembers.mockRejectedValue(new Error("stream down"));
+    mockQueryMembers.mockRejectedValueOnce(new Error("stream down"));
+    const revoke = {
+      user_id: "user_1",
+      revoke_permissions: ["send-audio", "send-video", "screenshare"],
+    };
 
-    const res = await POST(req, { params });
+    // A revoke that fails leaves the old role in place, so nothing hides it from the next join.
+    mockUpdateUserPermissions.mockRejectedValueOnce(new Error("timeout"));
+    expect((await POST(req, { params })).status).toBe(500);
+    expect(mockUpdateCallMembers).not.toHaveBeenCalled();
 
-    expect(res.status).toBe(200);
-    expect(mockUpdateCallMembers).toHaveBeenCalledTimes(1);
+    mockQueryMembers.mockRejectedValueOnce(new Error("stream down"));
+    expect((await POST(req, { params })).status).toBe(200);
+    expect(mockUpdateUserPermissions).toHaveBeenLastCalledWith(revoke);
+    expect(mockUpdateCallMembers.mock.calls).toEqual([
+      [{ update_members: [{ user_id: "user_1", role: "viewer" }] }],
+    ]);
+    expect(mockUpdateUserPermissions.mock.invocationCallOrder[1]).toBeLessThan(
+      mockUpdateCallMembers.mock.invocationCallOrder[0],
+    );
+
+    // The next join reads the viewer role and has nothing left to take back.
+    mockQueryMembers.mockResolvedValue({
+      members: [{ user_id: "user_1", role: "viewer" }],
+    });
+    expect((await POST(req, { params })).status).toBe(200);
+    expect(mockUpdateUserPermissions).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers a missing room with the typed 409 when the member read failed for the same reason", async () => {
+    const missing = Object.assign(new Error("Can't find call"), {
+      status: 404,
+      code: 16,
+    });
+    mockResolveMeetingAccess.mockResolvedValue({
+      hasAccess: true,
+      role: "participant",
+      reason: "granted",
+      streamCallId: "slot-abc",
+      appointment: { appointmentType: "WEBINAR" },
+    });
+    mockQueryMembers.mockRejectedValue(missing);
+    mockUpdateUserPermissions.mockRejectedValue(missing);
+
+    const res = await POST(req, {
+      params: Promise.resolve({ meetingId: "slot-missing-room" }),
+    });
+
+    expect(res.status).toBe(409);
   });
 
   it("writes when an existing member holds a different role", async () => {
@@ -374,12 +453,52 @@ describe("POST /api/meetings/[meetingId]/join", () => {
     expect(res.status).toBe(404);
   });
 
-  it("grants call_member — never `host`, which is not a role on this app", async () => {
+  it("a 1:1 learner is written as call_member", async () => {
     await POST(req, { params });
 
     expect(mockUpdateCallMembers).toHaveBeenCalledWith({
       update_members: [{ user_id: "user_1", role: "call_member" }],
     });
+  });
+
+  it("a host is written as host", async () => {
+    mockResolveMeetingAccess.mockResolvedValue({
+      hasAccess: true,
+      role: "host",
+      reason: "granted",
+      streamCallId: "slot-abc",
+      appointment: { appointmentType: "CONSULTATION" },
+    });
+
+    await POST(req, { params });
+
+    expect(mockUpdateCallMembers).toHaveBeenCalledWith({
+      update_members: [{ user_id: "user_1", role: "host" }],
+    });
+  });
+
+  it.each([
+    ["a presenter falls back to call_member, never host", true, 200],
+    ["a learner is never given a publishing role instead", false, 500],
+  ])("on a role the app lacks, %s", async (_name, coPresenter, status) => {
+    mockResolveMeetingAccess.mockResolvedValue({
+      hasAccess: true,
+      role: coPresenter ? "host" : "participant",
+      coPresenter,
+      reason: "granted",
+      streamCallId: "slot-abc",
+      appointment: { appointmentType: "WEBINAR" },
+    });
+    mockUpdateCallMembers.mockRejectedValueOnce(
+      Object.assign(new Error("role does not exist"), { status: 400 }),
+    );
+
+    const res = await POST(req, { params });
+
+    expect(res.status).toBe(status);
+    expect(
+      mockUpdateCallMembers.mock.calls.map(([w]) => w.update_members[0].role),
+    ).toEqual(coPresenter ? ["co_presenter", "call_member"] : ["viewer"]);
   });
 
   it("grants an accepted co-presenter the co_presenter call role", async () => {
@@ -410,11 +529,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
       { role: "participant", speakingCrew: true },
       [{ grant_permissions: ["send-audio", "send-video", "screenshare"] }],
     ],
-    [
-      "support crew join as attendees",
-      { role: "participant" },
-      [{ revoke_permissions: ["send-audio", "send-video", "screenshare"] }],
-    ],
+    ["support crew join as attendees", { role: "participant" }, []],
   ])("on joining a webinar, %s", async (_name, tier, permissionWrites) => {
     mockResolveMeetingAccess.mockResolvedValue({
       hasAccess: true,
@@ -526,7 +641,7 @@ describe("POST /api/meetings/[meetingId]/join", () => {
     expect(sequence).toEqual([]);
   });
 
-  it("grants publish permissions to a webinar host/co-presenter and revokes them for webinar attendees (#1999)", async () => {
+  it("grants publish permissions to a webinar host or co-presenter and leaves an attendee a viewer", async () => {
     const startsAt = new Date(Date.now() + 5 * 60 * 1000);
     const endsAt = new Date(Date.now() + 65 * 60 * 1000);
     mockGetSession.mockResolvedValue({
@@ -569,7 +684,6 @@ describe("POST /api/meetings/[meetingId]/join", () => {
       grant_permissions: ["send-audio", "send-video", "screenshare"],
     });
 
-    // Now verify a webinar attendee has publish permissions revoked on join
     mockUpdateUserPermissions.mockClear();
     mockGetSession.mockResolvedValue({
       user: { id: "attendee_1", banned: false },
@@ -601,10 +715,10 @@ describe("POST /api/meetings/[meetingId]/join", () => {
 
     const attendeeRes = await POST(req, { params });
     expect(attendeeRes.status).toBe(200);
-    expect(mockUpdateUserPermissions).toHaveBeenCalledWith({
-      user_id: "attendee_1",
-      revoke_permissions: ["send-audio", "send-video", "screenshare"],
+    expect(mockUpdateCallMembers).toHaveBeenLastCalledWith({
+      update_members: [{ user_id: "attendee_1", role: "viewer" }],
     });
+    expect(mockUpdateUserPermissions).not.toHaveBeenCalled();
   });
 });
 

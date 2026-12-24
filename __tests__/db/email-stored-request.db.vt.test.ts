@@ -46,7 +46,7 @@ afterAll(() => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
 });
-beforeEach(() => mockInlineSend.mockReset());
+beforeEach(() => void mockInlineSend.mockReset());
 
 const unavailable = {
   data: null,

@@ -60,7 +60,6 @@ The database tier comes first, because its Jest half has its own config and scri
 
 - `jest.db.config.ts`, and `DB_TIER_PATTERNS` with it; the Jest half of `db-tier-local.sh` and of the `db-tests` job.
 - `__tests__/db/**` and its harnesses, converted; the `db-tests` job in `.github/workflows/ci.yaml`; `scripts/dev/db-tier-local.sh`.
-- `scripts/dev/cutover-rehearsals/07-money-path.sh`, `08-time-zone.sh`, `rehearsal-7.scenario.ts` and `rehearsal-8.scenario.ts`.
 
 Then the rest:
 

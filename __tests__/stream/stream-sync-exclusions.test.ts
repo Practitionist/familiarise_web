@@ -34,6 +34,7 @@ jest.mock("../../lib/prisma", () => ({
 
 import { readJobCheckpoint } from "../../lib/cron/with-cron-lock";
 import { SUPPORT_STREAM_USER_ID } from "../../lib/stream/support-user";
+import { SYSTEM_VIDEO_USER_ID } from "../../lib/stream/system-users";
 import { performStreamUserSync } from "../../scripts/stream/stream-sync";
 
 beforeEach(() => {
@@ -47,10 +48,14 @@ beforeAll(() => {
   jest.spyOn(console, "log").mockImplementation(() => {});
 });
 
-it("never deletes the Familiarise Support Stream user, which has no DB row", async () => {
+it("never deletes the support user or the calls' owner, which have no DB row", async () => {
   mockQueryUsers
     .mockResolvedValueOnce({
-      users: [{ id: SUPPORT_STREAM_USER_ID }, { id: "gone-user" }],
+      users: [
+        { id: SUPPORT_STREAM_USER_ID },
+        { id: SYSTEM_VIDEO_USER_ID },
+        { id: "gone-user" },
+      ],
     })
     .mockResolvedValueOnce({ users: [] });
 

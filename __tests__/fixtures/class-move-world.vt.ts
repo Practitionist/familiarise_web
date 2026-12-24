@@ -230,7 +230,13 @@ export function buildWorld(
     appointmentParticipant: memTable(seats.map(({ seat }) => seat)),
     payment: memTable(seats.map(({ payment }) => payment)),
     bookingStatusHistory: memTable([]),
+    // The payment row lock a credit seat's item takes.
+    $queryRaw: async () => [],
     systemEvent: memTable([]),
+    referralCreditUsage: {
+      ...memTable([]),
+      aggregate: async () => ({ _sum: { amountPaise: null } }),
+    },
     refund: memTable([]),
     dispute: memTable([]),
   };
