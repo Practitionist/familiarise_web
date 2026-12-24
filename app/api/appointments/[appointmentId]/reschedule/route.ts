@@ -71,7 +71,7 @@ import {
   SLOT_RESCHEDULABLE_FROM,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
@@ -916,10 +916,10 @@ async function requestReschedule(
                   data: { updatedAt: new Date() },
                 });
                 if (live.count === 0) {
-                  throw new IllegalTransitionError("Subscription", "PENDING");
+                  throw new IllegalTransitionError("Mentorship", "PENDING");
                 }
               } else {
-                await transitionSubscriptionRequest(tx, {
+                await transitionMentorshipRequest(tx, {
                   ...auditMeta,
                   appointmentId,
                   where: { id: appointment.mentorship.id },
@@ -1137,7 +1137,7 @@ async function requestReschedule(
         proposal ??
         (result.logContext.mentorshipId
           ? {
-              type: "subscription" as const,
+              type: "mentorship" as const,
               id: result.logContext.mentorshipId,
             }
           : null);
@@ -1287,17 +1287,17 @@ async function requestReschedule(
 
       if (appointment) {
         const consultation = appointment.consultation;
-        const subscription = appointment.mentorship;
+        const mentorship = appointment.mentorship;
         const trial = appointment.trial;
 
         const plan =
           consultation?.consultationPlan ??
-          subscription?.mentorshipPlan ??
+          mentorship?.mentorshipPlan ??
           trial?.mentorshipPlan ??
           null;
         const requestedBy =
           consultation?.requestedBy ??
-          subscription?.requestedBy ??
+          mentorship?.requestedBy ??
           trial?.learnerProfile ??
           null;
 

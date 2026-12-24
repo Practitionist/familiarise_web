@@ -11,7 +11,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const stampTranchesOnCancel = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => 2),
 );
-vi.mock("../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
 const recordSystemEvent = vi.hoisted(() =>

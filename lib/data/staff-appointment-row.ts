@@ -27,7 +27,7 @@ type StaffIssueType = (typeof STAFF_ISSUE_TYPES)[number];
 
 const STAFF_TYPE: Record<AppointmentsType, StaffAppointmentType> = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription",
+  MENTORSHIP: "mentorship",
   WEBINAR: "webinar",
   CLASS: "class",
   TRIAL: "trial",

@@ -94,12 +94,12 @@ const nonEmpty = (value: unknown): value is string =>
 /** The inbox tab a request bell's row sits on. */
 function requestKind(
   payload: Record<string, unknown>,
-): "consultation" | "subscription" {
+): "consultation" | "mentorship" {
   const type = String(
     payload.appointmentTypeCode ?? payload.appointmentType ?? "",
   ).toUpperCase();
-  return type === "MENTORSHIP" || type === "SUBSCRIPTION"
-    ? "subscription"
+  return type === "MENTORSHIP" || type === "MENTORSHIP"
+    ? "mentorship"
     : "consultation";
 }
 

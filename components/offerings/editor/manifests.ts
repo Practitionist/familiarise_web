@@ -206,7 +206,7 @@ const priceField = (
 });
 
 /** When a mentorship's expert is paid: the mentorship hold, and the new-expert days on top. */
-const SUBSCRIPTION_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
+const MENTORSHIP_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
@@ -380,18 +380,18 @@ export const CONSULTATION_MANIFEST: OfferingManifest = {
   ],
 };
 
-export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
-  type: "subscription",
-  noun: "subscription",
+export const MENTORSHIP_MANIFEST: OfferingManifest = {
+  type: "mentorship",
+  noun: "mentorship",
   sections: [
-    basicsSection("subscription"),
+    basicsSection("mentorship"),
     {
       id: "pricing",
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
         priceField(2, {
-          description: SUBSCRIPTION_PAY_NOTE,
+          description: MENTORSHIP_PAY_NOTE,
           leadFor: mentorshipPriceLead,
         }),
         sessionsPerWeekField,
@@ -401,7 +401,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       ],
     },
     trialSection,
-    contentSection("subscription"),
+    contentSection("mentorship"),
     extrasSection(),
     {
       id: "roadmap",
@@ -621,7 +621,7 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
 
 export const OFFERING_MANIFESTS = {
   consultation: CONSULTATION_MANIFEST,
-  subscription: SUBSCRIPTION_MANIFEST,
+  mentorship: MENTORSHIP_MANIFEST,
   webinar: WEBINAR_MANIFEST,
   class: CLASS_MANIFEST,
 } as const;

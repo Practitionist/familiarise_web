@@ -261,7 +261,7 @@ export interface LiveBookings {
   /** Consultations still pending, approved or awaiting payment. */
   activeConsultations: number;
   /** Plans still pending, approved or awaiting payment. */
-  activeSubscriptions: number;
+  activeMentorships: number;
   /** Trials scheduled or awaiting payment. */
   activeTrials: number;
   /** Class or webinar seats on an event with a session ahead or under way. */
@@ -289,7 +289,7 @@ export async function liveBookingsForUser(
 ): Promise<LiveBookings> {
   const [
     activeConsultations,
-    activeSubscriptions,
+    activeMentorships,
     activeTrials,
     activeEventSeats,
     openSeatOrders,
@@ -347,7 +347,7 @@ export async function liveBookingsForUser(
   ]);
   return {
     activeConsultations,
-    activeSubscriptions,
+    activeMentorships,
     activeTrials,
     activeEventSeats,
     openSeatOrders,
@@ -529,7 +529,7 @@ export function describeLiveBookings(counts: LiveBookings): string {
     n > 0 ? [`${n} ${n === 1 ? one : many}`] : [];
   return [
     ...part(counts.activeConsultations, "consultation", "consultations"),
-    ...part(counts.activeSubscriptions, "plan", "plans"),
+    ...part(counts.activeMentorships, "plan", "plans"),
     ...part(counts.activeTrials, "trial", "trials"),
     ...part(
       counts.activeEventSeats,

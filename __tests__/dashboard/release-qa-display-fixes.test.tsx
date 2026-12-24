@@ -261,7 +261,7 @@ const NO_EVENTS: TLearnerEventsResponse = {
   classes: [],
   webinars: [],
   consultations: [],
-  subscriptions: [],
+  mentorships: [],
 };
 
 describe("learner Home empty state", () => {

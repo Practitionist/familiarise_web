@@ -62,7 +62,7 @@ async function seedPlanCase() {
       expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -78,7 +78,7 @@ async function seedPlanCase() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
   });
   for (const ordinal of [1, 2]) {
     const startsAt = new Date(now - (20 - ordinal * 7) * DAY_MS);
@@ -103,7 +103,7 @@ async function seedPlanCase() {
     ],
   });
   return {
-    mentorshipId: subscription.id,
+    mentorshipId: mentorship.id,
     paymentId: payment.id,
     caseId: supportCase.id,
   };
@@ -160,20 +160,20 @@ async function bindRefund(
   return refund.id;
 }
 
-const subscriptionOf = (id: string) =>
+const mentorshipOf = (id: string) =>
   prisma.mentorship.findUniqueOrThrow({ where: { id } });
 
-const endPlan = (subscriptionId: string) =>
+const endPlan = (mentorshipId: string) =>
   prisma.mentorship.update({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
     data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
   });
 
-const planEndCalls = (subscriptionId: string, paymentId: string) =>
+const planEndCalls = (mentorshipId: string, paymentId: string) =>
   refundDoor.refundBookingPayment.mock.calls
     .map(([args]) => args as { dedupeKey?: string; amountPaise?: number })
     .filter(
-      (args) => args.dedupeKey === planEndRefundKey(subscriptionId, paymentId),
+      (args) => args.dedupeKey === planEndRefundKey(mentorshipId, paymentId),
     )
     .map((args) => args.amountPaise);
 
@@ -249,14 +249,14 @@ describe("plan end vs a session-count remedy", () => {
     await endPlan(plan.mentorshipId);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("APPROVED");
+    expect((await mentorshipOf(plan.mentorshipId)).status).toBe("APPROVED");
     expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([]);
 
     await voidAs(plan.caseId, recommendationId);
-    expect((await subscriptionOf(plan.mentorshipId)).sessionsRefunded).toBe(0);
+    expect((await mentorshipOf(plan.mentorshipId)).sessionsRefunded).toBe(0);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("COMPLETED");
+    expect((await mentorshipOf(plan.mentorshipId)).status).toBe("COMPLETED");
     // 2 of 4 undelivered at ₹250, nothing returned.
     expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([50_000]);
   });
@@ -267,7 +267,7 @@ describe("plan end vs a session-count remedy", () => {
     await endPlan(plan.mentorshipId);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("APPROVED");
+    expect((await mentorshipOf(plan.mentorshipId)).status).toBe("APPROVED");
     expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([]);
   });
 
@@ -285,7 +285,7 @@ describe("plan end vs a session-count remedy", () => {
     await endPlan(plan.mentorshipId);
 
     await settleCancelledSessions();
-    expect((await subscriptionOf(plan.mentorshipId)).status).toBe("COMPLETED");
+    expect((await mentorshipOf(plan.mentorshipId)).status).toBe("COMPLETED");
     // floor(100,000 × 2 / 4) − 25,000 already returned.
     expect(planEndCalls(plan.mentorshipId, plan.paymentId)).toEqual([25_000]);
 
@@ -330,7 +330,7 @@ describe("cancel vs a session-count remedy", () => {
       sessionsCompleted: ctx.sessionsCompleted,
       scheduledStarts: ctx.scheduledStarts,
       alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-      isSubscription: true,
+      isMentorship: true,
       isConsultantInitiated: true,
       isFreeCreditFunded: false,
       grossPaise: ctx.paidPayment?.amountPaise ?? 0,

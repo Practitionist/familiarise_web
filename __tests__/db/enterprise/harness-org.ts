@@ -55,7 +55,7 @@ export async function seedBookedOneToOne(
   {
     kind = "consultation",
     startsAt = futureAt(5, 9),
-  }: { kind?: "consultation" | "subscription"; startsAt?: Date } = {},
+  }: { kind?: "consultation" | "mentorship"; startsAt?: Date } = {},
 ) {
   const learner = await seedLearner();
   const booking = await seedOneToOne(

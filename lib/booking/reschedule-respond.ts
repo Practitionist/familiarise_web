@@ -17,7 +17,7 @@
  * that left a paid booking in the one shape the refunding sweeps select: a
  * whole-booking reschedule puts the parent in PENDING, a decline leaves the
  * released sessions tentative, and the proposal — no longer open — stops being
- * the thing that kept `expireUnallocatedPaidSubscriptions` off it, so a
+ * the thing that kept `expireUnallocatedPaidMentorships` off it, so a
  * expert saying "no, not that time" ended with the platform refunding the
  * buyer in full and the sessions sitting in an allocate queue nobody is told
  * about. Restoring is withdraw's and expiry's path, unchanged
@@ -304,7 +304,7 @@ export async function declineProposal(args: {
   // this closes — a concurrent cancel or reschedule could take the appointment
   // between the rollback and the park, so the park's CAS matched nothing and
   // the booking was left PENDING with released sessions: precisely the shape
-  // `expireUnallocatedPaidSubscriptions` refunds in full, arrived at by a race
+  // `expireUnallocatedPaidMentorships` refunds in full, arrived at by a race
   // rather than by a decision. The fallback is the RARE path, so holding the
   // atom across it costs contention nothing anyone will feel.
   //

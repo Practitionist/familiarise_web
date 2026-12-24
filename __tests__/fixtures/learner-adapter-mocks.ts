@@ -52,7 +52,7 @@ export async function learnerListPrismaModule(): Promise<object> {
         findUnique: () => Promise.resolve({ userId: "u-l" }),
       },
       consultation: { findMany: find("consultation") },
-      mentorship: { findMany: find("subscription") },
+      mentorship: { findMany: find("mentorship") },
       webinar: { findMany: find("webinar") },
       class: { findMany: find("class") },
       trial: { findMany: find("trial") },

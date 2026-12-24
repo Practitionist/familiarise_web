@@ -86,7 +86,7 @@ async function seedEndedPlan() {
       expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -100,7 +100,7 @@ async function seedEndedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
   });
   const shapes = ["COMPLETED", "COMPLETED", "VOIDED", "COMPLETED"] as const;
   for (const [i, shape] of shapes.entries()) {
@@ -159,7 +159,7 @@ async function seedEndedPlan() {
     },
   });
   return {
-    mentorshipId: subscription.id,
+    mentorshipId: mentorship.id,
     paymentId: payment.id,
     consultantEarningId: consultantEarning.id,
     orgEarningId: orgEarning.id,

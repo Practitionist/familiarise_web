@@ -186,7 +186,7 @@ export const mentorshipListItemSchema = z.object({
 export type MentorshipListItem = z.infer<typeof mentorshipListItemSchema>;
 
 export const mentorshipListPageSchema = z.object({
-  subscriptions: z.array(mentorshipListItemSchema),
+  mentorships: z.array(mentorshipListItemSchema),
   stats: z.object({
     activeCount: z.number().int().nonnegative(),
     expiringCount: z.number().int().nonnegative(),

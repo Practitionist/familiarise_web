@@ -163,7 +163,7 @@ vi.mock("../../lib/stream/access-revocation", () => ({
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const mockConsultationCount = vi.hoisted(() => vi.fn(async () => 0));
-const mockSubscriptionCount = vi.hoisted(() => vi.fn(async () => 0));
+const mockMentorshipCount = vi.hoisted(() => vi.fn(async () => 0));
 const mockTrialCount = vi.hoisted(() => vi.fn(async () => 0));
 const mockProfile = await vi.hoisted(async () => {
   const { requestDoorProfile } = await import("../fixtures/request-door-db");
@@ -184,7 +184,7 @@ vi.mock("../../lib/prisma", async () => ({
     () => mockProfile,
     {
       consultation: (...a: unknown[]) => mockConsultationCount(...(a as [])),
-      subscription: (...a: unknown[]) => mockSubscriptionCount(...(a as [])),
+      mentorship: (...a: unknown[]) => mockMentorshipCount(...(a as [])),
       trial: (...a: unknown[]) => mockTrialCount(...(a as [])),
     },
     {
@@ -337,7 +337,7 @@ describe("expert request gate", () => {
     mockProfile.maxOpenRequests = 3;
     // The per-consultee count answers first (0), then the expert count.
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
-    mockSubscriptionCount.mockResolvedValueOnce(1);
+    mockMentorshipCount.mockResolvedValueOnce(1);
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("CONSULTANT_AT_CAPACITY");
@@ -353,7 +353,7 @@ describe("expert request gate", () => {
   it("counts real submitted requests, never checkout holds or trials", async () => {
     mockProfile.maxOpenRequests = 3;
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
-    mockSubscriptionCount.mockResolvedValueOnce(2);
+    mockMentorshipCount.mockResolvedValueOnce(2);
     const res = await POST(request());
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("CONSULTANT_AT_CAPACITY");
@@ -413,7 +413,7 @@ describe("expert request gate", () => {
   it("below cap → 201", async () => {
     mockProfile.maxOpenRequests = 3;
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
-    mockSubscriptionCount.mockResolvedValueOnce(1);
+    mockMentorshipCount.mockResolvedValueOnce(1);
     const res = await POST(request());
     expect(res.status).toBe(201);
   });

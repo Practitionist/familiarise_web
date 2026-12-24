@@ -14,7 +14,7 @@ export const PLAN_IMAGE_TYPES = [
   "webinar-plans",
   "class-plans",
   "consultation-plans",
-  "subscription-plans",
+  "mentorship-plans",
   "digital-products",
 ] as const;
 export type PlanImageType = (typeof PLAN_IMAGE_TYPES)[number];

@@ -374,7 +374,7 @@ export const partiallyScheduled = (
  * has a time, or no free time fits the ones still missing.
  */
 export const nothingScheduled = (
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   counts: { requiredSessions?: number; unplacedSessions?: number },
 ): AllocationToast => {
   const required = counts.requiredSessions ?? 0;
@@ -402,7 +402,7 @@ export const nothingScheduled = (
 
 /** The toast for an auto-schedule the server accepted. */
 export const autoScheduleOutcome = (
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   response: {
     noChange?: boolean;
     partial?: boolean;

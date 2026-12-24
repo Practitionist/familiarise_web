@@ -4,7 +4,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { useToast } from "@/components/ui/use-toast";
 import {
   TConsultation,
-  TSubscription,
+  TMentorship,
   TWebinar,
   TClass,
   TAppointment,
@@ -14,7 +14,7 @@ export type TConsultationWithPlan = TConsultation & {
   appointment: TAppointment | null;
 };
 
-export type TSubscriptionWithPlan = TSubscription & {
+export type TMentorshipWithPlan = TMentorship & {
   appointments: TAppointment[];
 };
 
@@ -64,7 +64,7 @@ type TEventQueryMode =
 
 interface IEventsResult {
   consultations: TConsultationWithPlan[];
-  subscriptions: TSubscriptionWithPlan[];
+  mentorships: TMentorshipWithPlan[];
   webinars: TWebinarWithPlan[];
   classes: TClassWithPlan[];
   isLoading: boolean;
@@ -96,9 +96,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
   const [consultations, setConsultations] = useState<TConsultationWithPlan[]>(
     [],
   );
-  const [subscriptions, setSubscriptions] = useState<TSubscriptionWithPlan[]>(
-    [],
-  );
+  const [mentorships, setMentorships] = useState<TMentorshipWithPlan[]>([]);
   const [webinars, setWebinars] = useState<TWebinarWithPlan[]>([]);
   const [classes, setClasses] = useState<TClassWithPlan[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -145,7 +143,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
             // No persona yet: nothing to list.
             if (cancelled) return;
             setConsultations([]);
-            setSubscriptions([]);
+            setMentorships([]);
             setWebinars([]);
             setClasses([]);
             setIsLoading(false);
@@ -157,7 +155,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
           queryParam = `learnerProfileId=${identifier}`;
         }
 
-        const [consultationsRes, subscriptionsRes, webinarsRes, classesRes] =
+        const [consultationsRes, mentorshipsRes, webinarsRes, classesRes] =
           await Promise.all([
             fetch(`/api/bookings/consultations?${queryParam}`),
             fetch(`/api/bookings/subscriptions?${queryParam}`),
@@ -167,7 +165,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
 
         if (
           !consultationsRes.ok ||
-          !subscriptionsRes.ok ||
+          !mentorshipsRes.ok ||
           !webinarsRes.ok ||
           !classesRes.ok
         ) {
@@ -175,13 +173,13 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
         }
 
         const consultationsData = await consultationsRes.json();
-        const subscriptionsData = await subscriptionsRes.json();
+        const mentorshipsData = await mentorshipsRes.json();
         const webinarsData = await webinarsRes.json();
         const classesData = await classesRes.json();
 
         if (cancelled) return;
         setConsultations(consultationsData.data);
-        setSubscriptions(subscriptionsData.data);
+        setMentorships(mentorshipsData.data);
         setWebinars(webinarsData.data);
         setClasses(classesData.data);
       } catch (err: unknown) {
@@ -210,7 +208,7 @@ function useEventsInternal(mode: TEventQueryMode): IEventsResult {
     };
   }, [modeType, identifier, toast]);
 
-  return { consultations, subscriptions, webinars, classes, isLoading, error };
+  return { consultations, mentorships, webinars, classes, isLoading, error };
 }
 
 // --- Public API (signatures unchanged) ---

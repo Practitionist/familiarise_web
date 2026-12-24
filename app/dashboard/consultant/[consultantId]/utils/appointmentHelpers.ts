@@ -8,7 +8,7 @@ import {
   occurrencesOfAppointment,
 } from "@/lib/appointments/occurrences";
 import { normalizeStatus } from "@/lib/appointments/status";
-import { planProgressOf } from "@/lib/appointments/subscription-progress";
+import { planProgressOf } from "@/lib/appointments/mentorship-progress";
 import { classSessionCount } from "@/lib/appointments/class-progress";
 
 /**
@@ -256,7 +256,7 @@ export const calculateSessionProgress = (
   const sub = groupAppointments[0]?.mentorship;
   const { total: totalSessions, completed: completedSessions } = sub
     ? planProgressOf({
-        subscription: sub,
+        mentorship: sub,
         status: normalizeStatus(sub.status?.toString()),
         appointments: groupAppointments,
         live: sessions,

@@ -72,7 +72,7 @@ const BadgeRow = ({
   </div>
 );
 
-interface SubscriptionPlanCardData {
+interface MentorshipPlanCardData {
   pricePaise: number;
   durationInMonths: number;
   sessionsPerWeek: number | null;
@@ -93,7 +93,7 @@ const isMeaningfulText = (
   return !/^(none|n\/?a|na|null|nil|tbd|-+|\.+)$/i.test(trimmed);
 };
 
-const SubscriptionPlanCard = ({ plan }: { plan: SubscriptionPlanCardData }) => {
+const MentorshipPlanCard = ({ plan }: { plan: MentorshipPlanCardData }) => {
   const formatDuration = (months: number) => {
     switch (months) {
       case 1:
@@ -462,7 +462,7 @@ export const ConsultantCard = memo(function ConsultantCard({
                     key={`${consultant.id}-tab-content-${plan.id}`}
                     value={plan.id}
                   >
-                    <SubscriptionPlanCard plan={plan} />
+                    <MentorshipPlanCard plan={plan} />
                   </TabsContent>
                 ))}
               </Tabs>

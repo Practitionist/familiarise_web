@@ -90,8 +90,8 @@ const paymentFindUnique = vi.hoisted(() => vi.fn());
 const paymentUpdateMany = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ count: 1 }),
 );
-const subscriptionFindUnique = vi.hoisted(() => vi.fn());
-const subscriptionUpdateMany = vi.hoisted(() =>
+const mentorshipFindUnique = vi.hoisted(() => vi.fn());
+const mentorshipUpdateMany = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ count: 0 }),
 );
 const historyCreate = vi.hoisted(() => vi.fn().mockResolvedValue({}));
@@ -152,8 +152,8 @@ const txStub = await vi.hoisted(async () => ({
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   // A-P0-01 — the mentorship confirm arm and its history row.
   mentorship: {
-    findUnique: subscriptionFindUnique,
-    updateMany: subscriptionUpdateMany,
+    findUnique: mentorshipFindUnique,
+    updateMany: mentorshipUpdateMany,
   },
   chatChannelDirtyMark: { createMany: vi.fn() },
   bookingStatusHistory: { createMany: vi.fn(), create: historyCreate },
@@ -492,7 +492,7 @@ describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
   it.each(["REJECTED", "EXPIRED"])(
     "a fresh %s mentorship is flagged and Phase 2 refunds it",
     async (status) => {
-      subscriptionFindUnique.mockResolvedValue({ status });
+      mentorshipFindUnique.mockResolvedValue({ status });
 
       await handlePaymentSuccess(
         "order1",
@@ -500,7 +500,7 @@ describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
         10000,
       );
 
-      expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+      expect(mentorshipUpdateMany).not.toHaveBeenCalled();
       expect(refundPayment).toHaveBeenCalledWith(
         expect.objectContaining({
           paymentId: "pay1",
@@ -511,7 +511,7 @@ describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
   );
 
   it("a fresh PENDING mentorship writes nothing and is not refunded", async () => {
-    subscriptionFindUnique.mockResolvedValue({ status: "PENDING" });
+    mentorshipFindUnique.mockResolvedValue({ status: "PENDING" });
 
     await handlePaymentSuccess(
       "order1",
@@ -519,7 +519,7 @@ describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
       10000,
     );
 
-    expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+    expect(mentorshipUpdateMany).not.toHaveBeenCalled();
     expect(historyCreate).not.toHaveBeenCalled();
     expect(refundPayment).not.toHaveBeenCalled();
   });

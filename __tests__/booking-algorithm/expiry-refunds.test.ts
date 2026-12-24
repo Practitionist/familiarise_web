@@ -86,7 +86,7 @@ vi.mock("../../lib/prisma", async () => {
 // #1703 — the nudge pass imports the Novu service and outbox directly; both
 // pull @novu/api, whose Request global the jsdom environment lacks.
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi.fn().mockResolvedValue({
+  notifyUnscheduledMentorshipNudge: vi.fn().mockResolvedValue({
     success: true,
   }),
 }));
@@ -109,7 +109,7 @@ vi.mock("../../lib/novu/outbox", () => ({
 }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: vi.fn().mockResolvedValue({
+  stageUnscheduledMentorshipNudgeEmail: vi.fn().mockResolvedValue({
     staged: [],
     renderFailures: 0,
   }),
@@ -128,7 +128,7 @@ import prisma from "../../lib/prisma";
 import { expireStaleRequests } from "../../scripts/appointments/expire-stale-requests";
 import { AppointmentStatus } from "@prisma/client";
 
-type SubscriptionExpiryRead = {
+type MentorshipExpiryRead = {
   where: {
     status?: string;
     updatedAt?: unknown;
@@ -142,19 +142,19 @@ type SubscriptionExpiryRead = {
 const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
   select?.id === true && Object.keys(select).length === 1;
 
-const isApprovedUnallocatedQuery = (where: SubscriptionExpiryRead["where"]) =>
+const isApprovedUnallocatedQuery = (where: MentorshipExpiryRead["where"]) =>
   (where.status === AppointmentStatus.APPROVED && "updatedAt" in where) ||
   where.AND?.some(
     (clause) =>
       clause.status === AppointmentStatus.APPROVED && "updatedAt" in clause,
   ) === true;
 
-function mockSubscriptionExpiryReads(
+function mockMentorshipExpiryReads(
   pendingRows: unknown[],
   approvedRows: unknown[] = [],
 ) {
   (prisma.mentorship.findMany as Mock).mockImplementation(
-    async ({ where, select }: SubscriptionExpiryRead) => {
+    async ({ where, select }: MentorshipExpiryRead) => {
       if (isApprovedUnallocatedQuery(where)) {
         return isIdOnlyProjection(select) ? [] : approvedRows;
       }
@@ -189,7 +189,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
         expertProfile: { user: { name: "Consultant", email: "" } },
       },
     };
-    mockSubscriptionExpiryReads([richRow]);
+    mockMentorshipExpiryReads([richRow]);
     (prisma.mentorship.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
@@ -217,7 +217,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
   });
 
   it("counts a front-door refusal as a failure without stalling the sweep", async () => {
-    mockSubscriptionExpiryReads([
+    mockMentorshipExpiryReads([
       {
         id: "sub-1",
         requestedAt: new Date("2026-01-01"),
@@ -245,7 +245,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
   });
 
   it("drains the immortal APPROVED-unallocated cohort (zero live confirmed slots)", async () => {
-    mockSubscriptionExpiryReads([], [{ id: "sub-immortal" }]);
+    mockMentorshipExpiryReads([], [{ id: "sub-immortal" }]);
     (prisma.mentorship.updateMany as Mock).mockResolvedValue({
       count: 1,
     });
@@ -293,7 +293,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     );
     expect(guards).toContain('"rescheduleRequests":{"none":{"status":{"in":');
     expect(JSON.stringify(cohortCall.where.AND)).toContain(guards);
-    expect(result.subscriptionsExpired).toBe(1);
+    expect(result.mentorshipsExpired).toBe(1);
     expect(result.refundsIssued).toBe(1);
     expect(mockDriveRefundOwed).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -320,7 +320,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
         expertProfile: { user: { name: "Consultant", email: "" } },
       },
     };
-    mockSubscriptionExpiryReads([readRow]);
+    mockMentorshipExpiryReads([readRow]);
     // "sub-latecomer" crosses the 30-day line between the read and the write.
     // A predicate-shaped write would sweep it up; an id-scoped CAS cannot.
     (prisma.mentorship.updateMany as Mock).mockImplementation(async function ({
@@ -371,7 +371,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
-    expect(result.subscriptionsExpired).toBe(1);
+    expect(result.mentorshipsExpired).toBe(1);
     expect(result.refundsIssued).toBe(1);
   });
 });

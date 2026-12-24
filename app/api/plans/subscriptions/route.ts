@@ -7,9 +7,9 @@ import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
 import { NextRequest, NextResponse } from "next/server";
-import { SubscriptionPlanBodySchema } from "@/schemas/plans";
+import { MentorshipPlanBodySchema } from "@/schemas/plans";
 import { planPublishFeasibility } from "@/lib/booking/feasibility";
-import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
+import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import {
   curriculumCreateNested,
   faqCreateNested,
@@ -18,11 +18,11 @@ import {
 import { findOrCreateTopics } from "@/lib/topics";
 import { planJson } from "@/lib/api/plans/plan-json";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
-import { subscriptionPlanTotals } from "@/lib/booking/entitlement";
+import { mentorshipPlanTotals } from "@/lib/booking/entitlement";
 
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
 import {
-  assertSubscriptionPlanFloor,
+  assertMentorshipPlanFloor,
   planEditRefusal,
 } from "@/lib/api/plans/plan-edit-guard";
 
@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     const list = await readOneOnOnePlanList(new URL(request.url).searchParams);
     const { where, skip, limit } = list;
 
-    const [subscriptionPlans, total] = await Promise.all([
+    const [mentorshipPlans, total] = await Promise.all([
       prisma.mentorshipPlan.findMany({
         relationLoadStrategy: "join",
         where,
@@ -53,7 +53,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     // Transform topics from objects to strings
-    const transformedPlans = subscriptionPlans.map(planJson);
+    const transformedPlans = mentorshipPlans.map(planJson);
 
     return oneOnOnePlanListResponse(transformedPlans, list, total);
   } catch (error) {
@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     const { expertProfileId: consultantProfileId, planData } = opened;
 
     // Validate input with Zod schema
-    const validationResult = SubscriptionPlanBodySchema.safeParse(planData);
+    const validationResult = MentorshipPlanBodySchema.safeParse(planData);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -96,14 +96,14 @@ export async function POST(request: NextRequest) {
     // Sessions = weeks × sessions a week; a weeks plan derives its months.
     const sessionDurationInHours = validatedData.sessionDurationInHours ?? 1.0;
     const durationInWeeks = validatedData.durationInWeeks ?? null;
-    const { durationInMonths, totalSessions } = subscriptionPlanTotals({
+    const { durationInMonths, totalSessions } = mentorshipPlanTotals({
       sessionsPerWeek: validatedData.sessionsPerWeek || 1,
       durationInMonths: validatedData.durationInMonths,
       durationInWeeks,
       sessionDurationInHours,
     });
 
-    assertSubscriptionPlanFloor({
+    assertMentorshipPlanFloor({
       pricePaise: Math.round(validatedData.pricePaise),
       sessionDurationInHours,
       totalSessions,
@@ -115,7 +115,7 @@ export async function POST(request: NextRequest) {
       expertProfileId: consultantProfileId,
       sessionsPerWeek: validatedData.sessionsPerWeek,
       sessionMinutes: Math.round(sessionDurationInHours * 60),
-      perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+      perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
       publishing: (validatedData.status ?? "PUBLISHED") === "PUBLISHED",
     });
     if (feasibility.refusal) {
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Handle mentorship contents (roadmap)
-    const subscriptionContents = planData.mentorshipContents as
+    const mentorshipContents = planData.mentorshipContents as
       | Array<{
           title: string;
           description: string;
@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
         }>
       | undefined;
 
-    const newSubscriptionPlan = await prisma.mentorshipPlan.create({
+    const newMentorshipPlan = await prisma.mentorshipPlan.create({
       data: {
         title: validatedData.title,
         description: validatedData.description,
@@ -186,9 +186,9 @@ export async function POST(request: NextRequest) {
             ? { connect: topicIds.map((id) => ({ id })) }
             : undefined,
         mentorshipContents:
-          subscriptionContents && subscriptionContents.length > 0
+          mentorshipContents && mentorshipContents.length > 0
             ? curriculumCreateNested(
-                subscriptionContents.map((c) => ({
+                mentorshipContents.map((c) => ({
                   ...c,
                   hoursAllotted: c.hoursAllotted ?? 1.0,
                 })),
@@ -205,11 +205,11 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    await purgePlanSurfaces(newSubscriptionPlan);
+    await purgePlanSurfaces(newMentorshipPlan);
     // Transform topics to strings in response
     return NextResponse.json(
       {
-        data: planJson(newSubscriptionPlan),
+        data: planJson(newMentorshipPlan),
         feasibilityWarnings: feasibility.warnings,
       },
       { status: 201 },

@@ -15,7 +15,7 @@ export const ANSWERABLE_CONSULTATION = {
   ],
 } satisfies Prisma.ConsultationWhereInput;
 
-export const ANSWERABLE_SUBSCRIPTION = {
+export const ANSWERABLE_MENTORSHIP = {
   OR: [
     { bookingSource: { not: "DIRECT_CHECKOUT" } },
     { appointment: { payments: { some: SUCCEEDED } } },
@@ -73,7 +73,7 @@ type HoldCounters = {
 /** Refuses (409 CHECKOUT_IN_PROGRESS) while the buyer's own checkout is still live. */
 export async function assertNoLiveCheckoutHold(
   db: HoldCounters,
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   id: string,
   now: Date = new Date(),
 ): Promise<void> {

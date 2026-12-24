@@ -25,10 +25,10 @@ import {
   type DocumentAndRecordingEmailKind,
 } from "@/emails/booking/DocumentAndRecordingEmail";
 import {
-  TrialAndSubscriptionEmail,
-  trialAndSubscriptionSubject,
-  type TrialAndSubscriptionEmailKind,
-} from "@/emails/booking/TrialAndSubscriptionEmail";
+  TrialAndMentorshipEmail,
+  trialAndMentorshipSubject,
+  type TrialAndMentorshipEmailKind,
+} from "@/emails/booking/TrialAndMentorshipEmail";
 import {
   OrgContractAndSeatEmail,
   orgContractAndSeatSubject,
@@ -375,7 +375,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
       }
     });
 
-    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndSubscriptionEmail kinds", () => {
+    it("renders all 8 DocumentAndRecordingEmail and 6 TrialAndMentorshipEmail kinds", () => {
       const docKinds: DocumentAndRecordingEmailKind[] = [
         "DOCUMENT_UPLOADED",
         "DOCUMENT_REVIEWED",
@@ -408,21 +408,21 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         expect(html).toContain(subject);
       }
 
-      const trialKinds: TrialAndSubscriptionEmailKind[] = [
+      const trialKinds: TrialAndMentorshipEmailKind[] = [
         "TRIAL_COMPLETED",
         "TRIAL_CANCELLED",
         "SUBSCRIPTION_STARTED",
         "SUBSCRIPTION_RENEWED",
       ];
       for (const kind of trialKinds) {
-        const subject = trialAndSubscriptionSubject({
+        const subject = trialAndMentorshipSubject({
           kind,
           planTitle: "Backend Mentorship",
           consultantName: "Vikram",
           learnerName: "Rohan",
         });
         const html = renderToStaticMarkup(
-          React.createElement(TrialAndSubscriptionEmail, {
+          React.createElement(TrialAndMentorshipEmail, {
             kind,
             recipientName: "Diya",
             planTitle: "Backend Mentorship",

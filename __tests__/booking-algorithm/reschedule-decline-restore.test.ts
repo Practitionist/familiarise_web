@@ -18,7 +18,7 @@
  *   in atoms on both sides.
  *
  * - A decline was a status transition and nothing else, which left the parent
- *   in the PENDING that `expireUnallocatedPaidSubscriptions` selects: paid,
+ *   in the PENDING that `expireUnallocatedPaidMentorships` selects: paid,
  *   zero live sessions, no open proposal. The decline is what removed the
  *   proposal from that cohort, so an expert saying "no, not that time" ended
  *   with the platform refunding the buyer in full 48 hours later.
@@ -330,7 +330,7 @@ function seed(
     consultationId: string | null;
     mentorshipId: string | null;
     consultationStatus: string;
-    subscriptionStatus: string;
+    mentorshipStatus: string;
     origin: string;
     requestStatus: string;
   }> = {},
@@ -340,7 +340,7 @@ function seed(
     overrides.consultationId === undefined
       ? "cons-1"
       : overrides.consultationId;
-  const subscriptionId = overrides.mentorshipId ?? null;
+  const mentorshipId = overrides.mentorshipId ?? null;
   const releasedOccurrenceIds = slots.map((s) => s.id);
 
   state = {
@@ -352,7 +352,7 @@ function seed(
       appointmentId: "appt-1",
       openForAppointmentId: "appt-1",
       createdAt: at("2026-09-19T10:00:00Z"),
-      appointment: { consultationId, mentorshipId: subscriptionId },
+      appointment: { consultationId, mentorshipId },
     },
     slots,
     // The common case: the request was APPROVED when the reschedule opened.
@@ -363,10 +363,10 @@ function seed(
           status: overrides.consultationStatus ?? "PENDING",
         }
       : null,
-    mentorship: subscriptionId
+    mentorship: mentorshipId
       ? {
-          id: subscriptionId,
-          status: overrides.subscriptionStatus ?? "PENDING",
+          id: mentorshipId,
+          status: overrides.mentorshipStatus ?? "PENDING",
         }
       : null,
     notify: {
@@ -375,7 +375,7 @@ function seed(
         organizationId: null,
         appointmentType: consultationId ? "CONSULTATION" : "MENTORSHIP",
         consultation: consultationId ? consultationSide() : null,
-        mentorship: subscriptionId
+        mentorship: mentorshipId
           ? {
               requestedBy: { user: { id: INITIATOR, name: "Learner" } },
               mentorshipPlan: {
@@ -399,7 +399,7 @@ function seed(
         ...state.request,
         appointment: {
           consultationId,
-          mentorshipId: subscriptionId,
+          mentorshipId,
           ...state.notify.appointment,
         },
       };
@@ -745,7 +745,7 @@ describe("a decline whose original time is gone parks instead of failing", () =>
 
   it("takes the parent out of the shape the refunding sweep selects", async () => {
     // THE money bug. PENDING + zero live sessions + no open proposal + a
-    // payment captured over 48h ago is `expireUnallocatedPaidSubscriptions`,
+    // payment captured over 48h ago is `expireUnallocatedPaidMentorships`,
     // which refunds the plan in full. A DECLINED proposal is no longer open, so
     // the decline is exactly what made the booking match that cohort.
     await seedWithOverlappingClaim();

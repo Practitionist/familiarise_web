@@ -56,7 +56,7 @@ describe("allocateSlots with non-JSON error bodies", () => {
     });
 
     const result = await AllocationService.allocateSlots(
-      "subscription",
+      "mentorship",
       EVENT_ID,
       [],
       { isAuto: true },
@@ -79,7 +79,7 @@ describe("allocateSlots with non-JSON error bodies", () => {
     });
 
     const result = await AllocationService.allocateSlots(
-      "subscription",
+      "mentorship",
       EVENT_ID,
       [],
       { isAuto: true },

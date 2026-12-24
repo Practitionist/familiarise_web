@@ -16,10 +16,10 @@ import { PLAN_CLIENTS_FULL_MESSAGE } from "@/schemas/plan-clients";
 import {
   soldSessionMinutes,
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionPlanEnd,
+  mentorshipEntitlement,
+  mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
-import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
+import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import { buildDeadHoldFilter } from "@/utils/scheduling-engine/occupancyPolicy";
 
 /** The expert's plans that hold a buyer at `now`: paid, or a checkout hold still open. */
@@ -29,7 +29,7 @@ export function heldPlanWhere(
 ): Prisma.MentorshipWhereInput {
   return {
     deletedAt: null,
-    status: { in: LIVE_SUBSCRIPTION_STATUSES },
+    status: { in: LIVE_MENTORSHIP_STATUSES },
     mentorshipPlan: { expertProfileId: consultantProfileId },
     NOT: { appointment: buildDeadHoldFilter(now) },
   };
@@ -46,7 +46,7 @@ export async function readUnplacedPlanSessions(
     expertProfileId: string;
     /** Week boundaries, `weeks + 1` instants. */
     weekStarts: readonly number[];
-    excludeSubscriptionIds: readonly string[];
+    excludeMentorshipIds: readonly string[];
     now: Date;
   },
 ): Promise<ReservedSessions[]> {
@@ -58,7 +58,7 @@ export async function readUnplacedPlanSessions(
   const rows = await db.mentorship.findMany({
     where: {
       ...heldPlanWhere(params.expertProfileId, now),
-      id: { notIn: [...params.excludeSubscriptionIds] },
+      id: { notIn: [...params.excludeMentorshipIds] },
       schedulingPeriodStartsAt: { lt: new Date(weekStarts[weeks]) },
       OR: [
         { planEndsAt: null },
@@ -102,8 +102,8 @@ export async function readUnplacedPlanSessions(
     const occurrences = row.appointment?.occurrences ?? [];
     const terms = soldTermsOf(row);
     const planStartMs = row.schedulingPeriodStartsAt.getTime();
-    const planEndMs = subscriptionPlanEnd(row).getTime();
-    let unplaced = subscriptionEntitlement({
+    const planEndMs = mentorshipPlanEnd(row).getTime();
+    let unplaced = mentorshipEntitlement({
       ...terms,
       occurrences,
       schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
@@ -141,12 +141,12 @@ export async function activePlanClientIds(
   db: Pick<Tx, "mentorship">,
   consultantProfileId: string,
   now: Date = new Date(),
-  excludeSubscriptionIds: readonly string[] = [],
+  excludeMentorshipIds: readonly string[] = [],
 ): Promise<string[]> {
   const rows = await db.mentorship.findMany({
     where: {
       ...heldPlanWhere(consultantProfileId, now),
-      id: { notIn: [...excludeSubscriptionIds] },
+      id: { notIn: [...excludeMentorshipIds] },
     },
     distinct: ["requestedById"],
     select: { requestedById: true },
@@ -212,7 +212,7 @@ export async function assertPlanClientRoom(
     learnerProfileId: string;
     now?: Date;
     /** Plans a checkout is about to release; they hold no place. */
-    excludeSubscriptionIds?: readonly string[];
+    excludeMentorshipIds?: readonly string[];
   },
 ): Promise<void> {
   const profile = await tx.expertProfile.findUnique({
@@ -225,7 +225,7 @@ export async function assertPlanClientRoom(
     tx,
     params.expertProfileId,
     params.now,
-    params.excludeSubscriptionIds,
+    params.excludeMentorshipIds,
   );
   if (clients.includes(params.learnerProfileId)) return;
   if (clients.length >= limit) {

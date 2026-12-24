@@ -53,9 +53,9 @@ import { CalendarGridSkeleton } from "@/components/scheduling/CalendarSkeletons"
 import { useCalendarData } from "@/hooks/scheduling/useCalendarData";
 import {
   lastInstantBefore,
-  subscriptionCycleHeading,
-  subscriptionEntitlement,
-  type SubscriptionEntitlement,
+  mentorshipCycleHeading,
+  mentorshipEntitlement,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import {
   earliestSelectedSlot,
@@ -200,8 +200,8 @@ function eventTypeLabel(eventType: UnifiedCalendarProps["eventType"]): string {
   switch (eventType) {
     case "consultation":
       return "Consultation";
-    case "subscription":
-      return "Subscription";
+    case "mentorship":
+      return "Mentorship";
     case "webinar":
       return "Webinar";
     case "class":
@@ -230,7 +230,7 @@ function inPeriodDays(
 }
 
 /** Footer text for a mentorship; the legacy progress line when no window. */
-function subscriptionFooterText(
+function mentorshipFooterText(
   params: Readonly<{
     selectedSlots: CalendarInterval[];
     allowedStart?: Date;
@@ -241,7 +241,7 @@ function subscriptionFooterText(
     pastEventSlotCount: number;
     maxSlots: number;
     schedulingTimezone?: string;
-    entitlement: SubscriptionEntitlement | null;
+    entitlement: MentorshipEntitlement | null;
     zone: string;
   }>,
 ): string {
@@ -253,7 +253,7 @@ function subscriptionFooterText(
       params.zone,
     );
   }
-  const computed = computeSubscriptionFooter({
+  const computed = computeMentorshipFooter({
     selectedSlots: params.selectedSlots,
     allowedStart: params.allowedStart,
     allowedEnd: params.allowedEnd,
@@ -304,7 +304,7 @@ export function weekStartFor(subject: {
   /** The zone the grid is drawn in; the cycle's start day is read there. */
   zone: string;
 }): Day {
-  return subject.eventType === "subscription" && subject.cycleStart
+  return subject.eventType === "mentorship" && subject.cycleStart
     ? (getDay(calendarDayOf(subject.cycleStart, subject.zone)) as Day)
     : 0;
 }
@@ -313,7 +313,7 @@ export function weekStartFor(subject: {
 function bookingDatesLabel(
   eventType: UnifiedCalendarProps["eventType"],
 ): string {
-  if (eventType === "subscription") return "Plan week";
+  if (eventType === "mentorship") return "Plan week";
   if (eventType === "consultation") return "Requested window";
   return "Scheduling period";
 }
@@ -344,12 +344,12 @@ function formatAllowedRange(
  * heading while nothing is selected, then the selection against this cycle.
  */
 function cycleFooterText(
-  entitlement: SubscriptionEntitlement,
+  entitlement: MentorshipEntitlement,
   selectedSessions: number,
   zone: string,
 ): string {
   if (selectedSessions === 0) {
-    return subscriptionCycleHeading(entitlement, { zone });
+    return mentorshipCycleHeading(entitlement, { zone });
   }
   const { nextBatch } = entitlement.cycle;
   const plan = `${entitlement.held + selectedSessions} of ${entitlement.total} scheduled`;
@@ -359,7 +359,7 @@ function cycleFooterText(
   return `${selectedSessions} of ${nextBatch} picked for this cycle · ${plan}`;
 }
 
-function computeSubscriptionFooter(
+function computeMentorshipFooter(
   params: Readonly<{
     selectedSlots: CalendarInterval[];
     allowedStart?: Date;
@@ -474,7 +474,7 @@ function computeClassFooter(params: {
 
 export interface UnifiedCalendarProps {
   consultantId: string;
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   eventId?: string;
   durationInMonths?: number;
   /** Consultations and webinars: the one session's length. */
@@ -554,7 +554,7 @@ export interface UnifiedCalendarProps {
  * select mode totalSessions is the exact number of sessions being moved.
  */
 function resolveMaxTotalCalls(
-  entitlement: SubscriptionEntitlement | null,
+  entitlement: MentorshipEntitlement | null,
   eventType: UnifiedCalendarProps["eventType"],
   totalSessions: number | undefined,
   allowedStart: Date | undefined,
@@ -584,7 +584,7 @@ function resolveMaxTotalCalls(
 }
 
 function resolvePastConfirmedSlotCount(
-  entitlement: SubscriptionEntitlement | null,
+  entitlement: MentorshipEntitlement | null,
   eventType: UnifiedCalendarProps["eventType"],
   slotsPerCallForCycle: number,
   pastEventSlotCount: number,
@@ -714,7 +714,7 @@ export function UnifiedCalendar({
     eventSlots,
     eventTentativeSlots,
     eventOccurrences,
-    subscriptionMeta,
+    mentorshipMeta,
     quota,
     leadMs,
     loading,
@@ -797,14 +797,14 @@ export function UnifiedCalendar({
   // The one counter: what this cycle still takes and what the plan holds.
   const entitlement = useMemo(
     () =>
-      eventType === "subscription" && subscriptionMeta
-        ? subscriptionEntitlement({
-            ...subscriptionMeta,
+      eventType === "mentorship" && mentorshipMeta
+        ? mentorshipEntitlement({
+            ...mentorshipMeta,
             occurrences: eventOccurrences,
             now: new Date(matrixNowMs),
           })
         : null,
-    [eventType, subscriptionMeta, eventOccurrences, matrixNowMs],
+    [eventType, mentorshipMeta, eventOccurrences, matrixNowMs],
   );
   const slotsPerCallForCycle = getSlotsPerCall(sessionDurationInHours);
   const hasReschedule =
@@ -1228,7 +1228,7 @@ export function UnifiedCalendar({
         : null;
     }
     return !sessionDurationInHours || sessionDurationInHours <= 0
-      ? `${eventType === "subscription" ? "Session" : "Class"} length isn't set, so 1 hour is assumed.`
+      ? `${eventType === "mentorship" ? "Session" : "Class"} length isn't set, so 1 hour is assumed.`
       : null;
   }, [eventType, durationInHours, sessionDurationInHours]);
 
@@ -1761,7 +1761,7 @@ export function UnifiedCalendar({
   // the loaded cells cover every one of those dates. Picks do not change it.
   const perDayCap =
     quota?.perDayCap ??
-    (eventType === "class" || eventType === "subscription"
+    (eventType === "class" || eventType === "mentorship"
       ? maxSessionsPerDayFor(eventType)
       : undefined);
   const capZone =
@@ -1983,7 +1983,7 @@ export function UnifiedCalendar({
   // placed later, except while released sessions are being re-placed.
   const savesPart =
     mode === "allocate" &&
-    eventType === "subscription" &&
+    eventType === "mentorship" &&
     !hasReschedule &&
     missingSessions > 0 &&
     pickedSessions > 0 &&
@@ -2177,8 +2177,8 @@ export function UnifiedCalendar({
 
   const footerText = (() => {
     try {
-      if (eventType === "subscription") {
-        return subscriptionFooterText({
+      if (eventType === "mentorship") {
+        return mentorshipFooterText({
           selectedSlots,
           allowedStart,
           allowedEnd,
@@ -2565,7 +2565,7 @@ export function UnifiedCalendar({
                     title={autoScheduleHint}
                   >
                     <Zap className="mr-2 h-4 w-4" />
-                    {eventType === "subscription"
+                    {eventType === "mentorship"
                       ? "Auto-schedule this week"
                       : "Auto-schedule"}
                   </Button>

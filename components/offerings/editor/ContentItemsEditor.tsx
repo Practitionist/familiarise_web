@@ -3,7 +3,7 @@
 /**
  * The curriculum / roadmap builder.
  *
- * One component serves both, because `SubscriptionContentSchema` is literally
+ * One component serves both, because `MentorshipContentSchema` is literally
  * `ClassContentSchema` with the parent key swapped — yet the two dialogs built
  * separate editors, and the mentorship one quietly lacked `outcomes` and a
  * resource URL. Sharing it is what stops that happening again.

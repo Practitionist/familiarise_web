@@ -80,7 +80,7 @@ function hasLiveRenewal(
   return st !== "CANCELLED" && st !== "REJECTED" && st !== "EXPIRED";
 }
 
-function readSubscriptionRenewal(sub: object | null | undefined): {
+function readMentorshipRenewal(sub: object | null | undefined): {
   id?: string;
   status?: string;
   deletedAt?: Date | string | null;
@@ -232,16 +232,16 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
 
   const expertUserId = seatGone ? null : consultantUserIdOf(vm);
 
-  const subscriptionPlanId =
+  const mentorshipPlanId =
     rawSub?.mentorshipPlan?.id ?? rawSub?.mentorshipPlanId ?? null;
-  const subscriptionId = rawSub?.id ?? null;
+  const mentorshipId = rawSub?.id ?? null;
 
-  const canRenewSubscription =
+  const canRenewMentorship =
     vm.kind === "MENTORSHIP" &&
     (vm.status === "APPROVED" || vm.status === "COMPLETED") &&
-    !hasLiveRenewal(readSubscriptionRenewal(rawSub)) &&
-    Boolean(subscriptionPlanId) &&
-    Boolean(subscriptionId);
+    !hasLiveRenewal(readMentorshipRenewal(rawSub)) &&
+    Boolean(mentorshipPlanId) &&
+    Boolean(mentorshipId);
 
   // A mentorship's detail view always carries its held-sessions progress.
   const remainingSessions =
@@ -250,9 +250,7 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
       : null;
 
   const showLowSessionRenewalNudge =
-    canRenewSubscription &&
-    remainingSessions !== null &&
-    remainingSessions <= 1;
+    canRenewMentorship && remainingSessions !== null && remainingSessions <= 1;
 
   const isCompletedOneOnOne =
     vm.kind === "CONSULTATION" &&
@@ -281,9 +279,9 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
     canAddToCalendar,
     expertName,
     expertUserId,
-    mentorshipPlanId: subscriptionPlanId,
-    mentorshipId: subscriptionId,
-    canRenewSubscription,
+    mentorshipPlanId,
+    mentorshipId,
+    canRenewMentorship,
     remainingSessions,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
@@ -311,9 +309,9 @@ export function LearnerExtraActions({
     canAddToCalendar,
     expertName,
     expertUserId,
-    mentorshipPlanId: subscriptionPlanId,
-    mentorshipId: subscriptionId,
-    canRenewSubscription,
+    mentorshipPlanId,
+    mentorshipId,
+    canRenewMentorship,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
     rebookPayments,
@@ -345,10 +343,10 @@ export function LearnerExtraActions({
           Message {expertName}
         </Button>
       )}
-      {canRenewSubscription && !showLowSessionRenewalNudge && (
+      {canRenewMentorship && !showLowSessionRenewalNudge && (
         <Button variant="outline" size="sm" asChild>
           <Link
-            href={`/checkout/plans/subscription/${subscriptionPlanId}?renewsSubscriptionId=${subscriptionId}`}
+            href={`/checkout/plans/subscription/${mentorshipPlanId}?renewsMentorshipId=${mentorshipId}`}
           >
             <RotateCcw className="mr-1.5 h-4 w-4" />
             Renew Mentorship
@@ -431,8 +429,8 @@ function LearnerNotices({
 }>) {
   const {
     expertName,
-    mentorshipPlanId: subscriptionPlanId,
-    mentorshipId: subscriptionId,
+    mentorshipPlanId,
+    mentorshipId,
     remainingSessions,
     showLowSessionRenewalNudge,
     isUnpaidRequested,
@@ -454,7 +452,7 @@ function LearnerNotices({
           <span>{renewalNudgeMessage}</span>
           <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
             <Link
-              href={`/checkout/plans/subscription/${subscriptionPlanId}?renewsSubscriptionId=${subscriptionId}`}
+              href={`/checkout/plans/subscription/${mentorshipPlanId}?renewsMentorshipId=${mentorshipId}`}
             >
               <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
               Renew now

@@ -63,7 +63,7 @@ async function seedDeliveredPlanSession(
 ) {
   const host = await seedHost();
   const buyer = await seedLearner();
-  const booking = await seedOneToOne("subscription", host, buyer, window, {
+  const booking = await seedOneToOne("mentorship", host, buyer, window, {
     status,
     isTentative: false,
     completionStatus: "COMPLETED",

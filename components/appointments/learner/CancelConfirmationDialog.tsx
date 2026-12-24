@@ -515,7 +515,7 @@ export function CancelConfirmationDialog({
                   )}
                   {previewEnabled ||
                   appointmentType === "Consultation" ||
-                  appointmentType === "Subscription" ||
+                  appointmentType === "Mentorship" ||
                   appointmentType === "Trial"
                     ? renderRefundLine()
                     : null}

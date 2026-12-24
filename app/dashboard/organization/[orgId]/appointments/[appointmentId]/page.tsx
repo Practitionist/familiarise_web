@@ -272,7 +272,7 @@ export default async function OrgAppointmentDetailPage({
         booking !== null &&
         !hasConfirmedLiveSession
       }
-      isSubscription={appointment.mentorship !== null}
+      isMentorship={appointment.mentorship !== null}
       trialId={appointment.trial?.id ?? null}
       // Branches 1 and 2 returned every party, so an operator here is not one.
       opsHref={operatorOpsHref(access.session.user, false, appointmentId)}

@@ -55,7 +55,7 @@ import {
 import { lockAutoAllocate as mockLockAutoAllocate } from "../../utils/appointmentlock";
 // Mocked in ./setup; the B-9 pins read whether the booked bell was staged.
 import { notifyAppointmentBooked } from "../../lib/novu";
-import { UNPAID_SUBSCRIPTION } from "@/lib/booking/approve-request";
+import { UNPAID_MENTORSHIP } from "@/lib/booking/approve-request";
 import { requestDeadline } from "@/lib/api/request-budget";
 import { ALLOCATION_GRANT_TTL_MS } from "@/lib/booking/allocation/budget";
 
@@ -186,7 +186,7 @@ function makeConsultationEvent(overrides: Record<string, unknown> = {}) {
 // #1766 — the allocator places ONE CYCLE (`sessionsPerWeek` sessions) at a
 // time against the frozen entitlement, so a fixture's period no longer sets
 // the required count: `sessionsPerWeek` does.
-function makeSubscriptionEvent(overrides: Record<string, unknown> = {}) {
+function makeMentorshipEvent(overrides: Record<string, unknown> = {}) {
   return {
     id: "sub-1",
     sessionsTotal: null,
@@ -209,7 +209,7 @@ function makeSubscriptionEvent(overrides: Record<string, unknown> = {}) {
 }
 
 /** A plan whose first cycle takes `sessionsPerWeek` sessions (#1766). */
-function subscriptionPlanOf(
+function mentorshipPlanOf(
   sessionsPerWeek: number,
   overrides: Record<string, unknown> = {},
 ) {
@@ -291,7 +291,7 @@ beforeEach(() => {
   // consultantProfileId + requestedBy.user.id those pre-fetches read). Tests
   // override per type as needed (including null for not-found cases).
   mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-  mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+  mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
   mockTx.webinar.findUnique.mockResolvedValue(makeWebinarEvent());
   mockTx.class.findUnique.mockResolvedValue(makeClassEvent());
 
@@ -688,10 +688,10 @@ describe("Manual allocation", () => {
   });
 
   it("should handle mentorship manual allocation with correct appointment type", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -704,13 +704,13 @@ describe("Manual allocation", () => {
 
   it("creates ONE wrapper with one occurrence per call for a multi-call mentorship", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({ mentorshipPlan: subscriptionPlanOf(2) }),
+      makeMentorshipEvent({ mentorshipPlan: mentorshipPlanOf(2) }),
     );
 
     // #1554 — 4 slots → one Appointment carrying 2 occurrences (1hr sessions),
     // ordinal 1..N, each spanning its real end. #1766 — both in cycle one.
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [
@@ -742,7 +742,7 @@ describe("Manual allocation", () => {
     // replacement must be call 2 again — max+1 would read 1,3,4 and break
     // every "N of M" display.
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         schedulingPeriodEndsAt: new Date("2025-01-24T00:00:00Z"),
       }),
     );
@@ -785,7 +785,7 @@ describe("Manual allocation", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-14T10:00:00Z", "2025-01-14T10:30:00Z"],
@@ -1669,8 +1669,8 @@ describe("Auto allocation", () => {
 
   it("still caps mentorships at one session per day", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
-        mentorshipPlan: subscriptionPlanOf(3, {
+      makeMentorshipEvent({
+        mentorshipPlan: mentorshipPlanOf(3, {
           expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 12),
@@ -1685,14 +1685,14 @@ describe("Auto allocation", () => {
     mockTx.appointment.findMany.mockResolvedValue([]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
 
     // One cycle of 3 sessions × 2 slots = 6 slots demanded (#1766), but a
     // mentorship holds at most ONE session per day
-    // (MAX_SUBSCRIPTION_SESSIONS_PER_DAY) and only one Monday exists in the
+    // (MAX_MENTORSHIP_SESSIONS_PER_DAY) and only one Monday exists in the
     // window → auto must refuse rather than stack same-day sessions the
     // validator would reject.
     expect(result.success).toBe(false);
@@ -1787,7 +1787,7 @@ describe("Auto allocation", () => {
 
   it("rolls a lapsed first-cycle end forward to now while the plan runs (#1766)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         // The first cycle ended long ago, but the plan end (moved by returns
         // or an incident) is still ahead, so the cycle rolls to now.
         // A Wednesday: 52 plan weeks on, the plan week starts at "now".
@@ -1798,7 +1798,7 @@ describe("Auto allocation", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
@@ -1872,14 +1872,14 @@ describe("fetchEventData - config extraction", () => {
 
   it("ignores a reversed stored period: the window is derived (#1766)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         schedulingPeriodStartsAt: new Date("2025-02-01T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2025-01-01T00:00:00Z"), // before start!
       }),
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -1915,10 +1915,10 @@ describe("fetchEventData - config extraction", () => {
   });
 
   it("should extract mentorship config including sessionsPerWeek and scheduling period", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -1926,7 +1926,7 @@ describe("fetchEventData - config extraction", () => {
 
     // Validate that the validator received the correct config
     expect(mockValidateFn).toHaveBeenCalledWith(
-      "subscription",
+      "mentorship",
       "sub-1",
       expect.any(Array),
       expect.objectContaining({ userId: "consultant-1" }),
@@ -2050,10 +2050,10 @@ describe("fetchEventData - config extraction", () => {
 
 describe("updateEventStatus", () => {
   it("should set APPROVED for mentorship with existing scheduling period", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -2074,7 +2074,7 @@ describe("updateEventStatus", () => {
 
   it("never rewrites the stored period from a slot (#1766: the window is derived)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         schedulingPeriodStartsAt: new Date("2024-12-30T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2025-01-06T00:00:00Z"),
         planEndsAt: new Date("2025-03-01T00:00:00Z"),
@@ -2082,7 +2082,7 @@ describe("updateEventStatus", () => {
     );
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -2222,11 +2222,11 @@ describe("updateEventStatus", () => {
 describe("createAppointments - grouping and validation", () => {
   it("should group 4 slots into 2 occurrences on one wrapper for 1-hour sessions", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({ mentorshipPlan: subscriptionPlanOf(2) }),
+      makeMentorshipEvent({ mentorshipPlan: mentorshipPlanOf(2) }),
     );
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [
@@ -2248,16 +2248,16 @@ describe("createAppointments - grouping and validation", () => {
 
   it("should group 6 slots into 2 occurrences on one wrapper for 1.5-hour sessions", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         // 3 slots per call
-        mentorshipPlan: subscriptionPlanOf(2, {
+        mentorshipPlan: mentorshipPlanOf(2, {
           sessionDurationInHours: 1.5,
         }),
       }),
     );
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [
@@ -2748,11 +2748,11 @@ describe("deleteExistingAppointments", () => {
   // ConsultantEarnings → FK violation. This is the real mentorship bug: the
   // checkout placeholder (zero slots, signup Payment) reaches full-delete on
   // initial allocation. Preserve it; just strip its slots. Mentorship is 1:N
-  // (subscriptionId not @unique), so createAppointments adds a fresh row — no
+  // (mentorshipId not @unique), so createAppointments adds a fresh row — no
   // REUSE (contrast the consultation/webinar REUSE tests below). #898 moved
   // this off the consultation fixture, which now exercises REUSE instead.
   it("B8: preserves a payment-bearing mentorship placeholder on full-delete, deletes only its slots", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
 
     // Placeholder: zero slots, carries the signup Payment.
     mockTx.appointment.findMany.mockResolvedValue([
@@ -2765,7 +2765,7 @@ describe("deleteExistingAppointments", () => {
     ]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -2792,7 +2792,7 @@ describe("deleteExistingAppointments", () => {
   });
 
   it("keeps a non-payment appointment on a full re-plan and strips only its sessions", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
 
     mockTx.appointment.findMany.mockResolvedValue([
       {
@@ -2804,7 +2804,7 @@ describe("deleteExistingAppointments", () => {
     ]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -2986,7 +2986,7 @@ describe("deleteExistingAppointments", () => {
       endsAt: new Date("2024-12-30T11:00:00Z"),
     };
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         appointment: { occurrences: [pastSession], payments: [] },
       }),
     );
@@ -3017,7 +3017,7 @@ describe("deleteExistingAppointments", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-13T10:00:00Z", "2025-01-13T10:30:00Z"],
@@ -3045,7 +3045,7 @@ describe("partial reschedule slot count", () => {
   // 0.5h mentorship (slotsPerCall = 1) with 10 total sessions; only 2 of its
   // appointments carry tentative slots → a partial reschedule of 2 sessions.
   const partialReschedSub = () =>
-    makeSubscriptionEvent({
+    makeMentorshipEvent({
       mentorshipPlan: {
         expertProfileId: "consultant-profile-1",
         durationInMonths: 1,
@@ -3098,7 +3098,7 @@ describe("partial reschedule slot count", () => {
     // Provide the WRONG count (3). The error must reference the PARTIAL expected
     // count (2), proving it no longer demands the full session total (10).
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [
@@ -3119,7 +3119,7 @@ describe("partial reschedule slot count", () => {
 
     // Provide the correct partial count (2) → no longer rejected.
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T09:00:00Z", "2025-01-06T09:30:00Z"],
@@ -3156,7 +3156,7 @@ describe("partial reschedule slot count", () => {
     ]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T09:00:00Z", "2025-01-06T09:30:00Z"],
@@ -3282,11 +3282,11 @@ describe("Edge cases", () => {
     // Test each event type routes to the correct Prisma model
     for (const eventType of [
       "consultation",
-      "subscription",
+      "mentorship",
       "webinar",
       "class",
     ] as const) {
-      const model = eventType === "subscription" ? "mentorship" : eventType;
+      const model = eventType === "mentorship" ? "mentorship" : eventType;
       const freshTx = makeMockTx();
       (prisma.$transaction as Mock).mockImplementation(
         async (cb: (tx: unknown) => unknown) => cb(freshTx),
@@ -3294,7 +3294,7 @@ describe("Edge cases", () => {
 
       const eventFactories = {
         consultation: makeConsultationEvent,
-        subscription: makeSubscriptionEvent,
+        mentorship: makeMentorshipEvent,
         webinar: makeWebinarEvent,
         class: makeClassEvent,
       };
@@ -3441,10 +3441,10 @@ describe("Manual allocation - distributed lock", () => {
 
   /** A weekly cap is a count the slot batch cannot see, so the key is consultant-wide. */
   it("takes the consultant-wide lock when a weekly cap applies", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
 
     await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
@@ -3594,8 +3594,8 @@ describe("Auto allocation - timezone day shift", () => {
 describe("allocation resilience — error codes", () => {
   it("a lapsed first-cycle end is not PERIOD_ENDED while the plan runs (#1766)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
-        mentorshipPlan: subscriptionPlanOf(1, {
+      makeMentorshipEvent({
+        mentorshipPlan: mentorshipPlanOf(1, {
           expertProfile: makeConsultantProfile({
             availabilityWindowsWeekly: [
               makeWeeklyAvailabilitySlot(DayOfWeek.MONDAY, 9, 10),
@@ -3613,7 +3613,7 @@ describe("allocation resilience — error codes", () => {
     mockTx.appointment.findMany.mockResolvedValue([]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
@@ -3624,7 +3624,7 @@ describe("allocation resilience — error codes", () => {
 
   it("an ended plan is PERIOD_ENDED: nothing is placed past the plan end", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         schedulingPeriodStartsAt: new Date("2024-01-01T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2024-01-08T00:00:00Z"),
         appointment: null,
@@ -3633,7 +3633,7 @@ describe("allocation resilience — error codes", () => {
     mockTx.appointment.findMany.mockResolvedValue([]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
@@ -3644,7 +3644,7 @@ describe("allocation resilience — error codes", () => {
 
   it("SLOT_SHORTAGE when period is future but availability falls short", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
-      makeSubscriptionEvent({
+      makeMentorshipEvent({
         mentorshipPlan: {
           expertProfileId: "consultant-profile-1",
           durationInMonths: 1,
@@ -3665,7 +3665,7 @@ describe("allocation resilience — error codes", () => {
     mockTx.appointment.findMany.mockResolvedValue([]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
@@ -3682,7 +3682,7 @@ describe("#1206 partial allocation", () => {
   // A plan sold 6 sessions at 3 a week; the expert published one hour a
   // week. #1766 — the first CYCLE asks for 3; only one of them fits.
   const shortOnAvailability = () =>
-    makeSubscriptionEvent({
+    makeMentorshipEvent({
       mentorshipPlan: {
         expertProfileId: "consultant-profile-1",
         durationInMonths: 1,
@@ -3707,7 +3707,7 @@ describe("#1206 partial allocation", () => {
 
   it("refuses by default and reports how many sessions WOULD fit", async () => {
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
@@ -3723,14 +3723,14 @@ describe("#1206 partial allocation", () => {
 
   it("places exactly the advertised count when the expert allows it", async () => {
     const refusal = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
     });
     mockTx.appointment.create.mockClear();
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       allowPartial: true,
@@ -4385,7 +4385,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
 
   it("a mentorship placed by the allocator confirms the seats its request held", async () => {
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: TWO_SLOTS,
@@ -4473,21 +4473,21 @@ describe("#1775 B-9 — allocation lands by money", () => {
     expect(mockTx.consultation.updateMany).toHaveBeenCalledTimes(2);
   });
 
-  it("an unpaid mentorship is refused SUBSCRIPTION_UNPAID, never parked awaiting payment", async () => {
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
+  it("an unpaid mentorship is refused MENTORSHIP_UNPAID, never parked awaiting payment", async () => {
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorshipEvent());
     mockTx.mentorship.updateMany.mockResolvedValue({ count: 0 });
     const unpaidCount = vi.fn().mockResolvedValue(1);
     Object.assign(mockTx.mentorship, { count: unpaidCount });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: TWO_SLOTS,
     });
 
     expect(result.success).toBe(false);
-    expect(result.errorCode).toBe("SUBSCRIPTION_UNPAID");
+    expect(result.errorCode).toBe("MENTORSHIP_UNPAID");
     // Only the settled CAS ran; the awaiting-payment edge is never tried.
     expect(mockTx.mentorship.updateMany).toHaveBeenCalledTimes(1);
     expect(mockTx.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
@@ -4495,7 +4495,7 @@ describe("#1775 B-9 — allocation lands by money", () => {
     );
     expect(unpaidCount.mock.calls[0][0].where).toMatchObject({
       id: "sub-1",
-      ...UNPAID_SUBSCRIPTION,
+      ...UNPAID_MENTORSHIP,
     });
   });
 });

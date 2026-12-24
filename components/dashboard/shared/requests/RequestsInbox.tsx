@@ -141,14 +141,14 @@ async function postLifecycle(
 }
 
 const requestType = (row: InboxRowInput): AppointmentsType =>
-  row.kind === "subscription" || row.kind === "next-cycle"
+  row.kind === "mentorship" || row.kind === "next-cycle"
     ? AppointmentsType.MENTORSHIP
     : AppointmentsType.CONSULTATION;
 
 const requestPath = (row: InboxRowInput) =>
   `/api/bookings/${
     requestType(row) === AppointmentsType.MENTORSHIP
-      ? "subscriptions"
+      ? "mentorships"
       : "consultations"
   }/${encodeURIComponent(row.id)}`;
 

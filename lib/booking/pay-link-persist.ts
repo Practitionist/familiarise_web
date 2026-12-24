@@ -3,7 +3,7 @@ import { AppointmentStatus, PaymentStatus, TrialStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { reportSentryMessage } from "@/lib/observability/report";
 
-export type PayLinkKind = "trial" | "consultation" | "subscription";
+export type PayLinkKind = "trial" | "consultation" | "mentorship";
 
 /**
  * What a caller may hand the learner after its pay-link persist CAS matched

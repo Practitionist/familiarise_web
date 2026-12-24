@@ -275,14 +275,14 @@ describe("buildDirections is shared, not duplicated", () => {
 
     const consultationOr =
       mockPrisma.consultation.findFirst.mock.calls[0][0].where.OR;
-    const subscriptionOr =
+    const mentorshipOr =
       mockPrisma.mentorship.findFirst.mock.calls[0][0].where.OR;
 
-    expect(consultationOr).toHaveLength(subscriptionOr.length);
+    expect(consultationOr).toHaveLength(mentorshipOr.length);
     expect(
       consultationOr.map((d: { requestedById: string }) => d.requestedById),
     ).toEqual(
-      subscriptionOr.map((d: { requestedById: string }) => d.requestedById),
+      mentorshipOr.map((d: { requestedById: string }) => d.requestedById),
     );
   });
 });

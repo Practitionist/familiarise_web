@@ -40,12 +40,12 @@ export interface OrgPlanOption {
 
 /** The lowercase plan-kind label: "mentorship" is the MENTORSHIP plan type. */
 function planKindLabel(planType: MaterialPlanType): string {
-  return planType === "MENTORSHIP" ? "subscription" : planType.toLowerCase();
+  return planType === "MENTORSHIP" ? "mentorship" : planType.toLowerCase();
 }
 
 const PlanKindSchema = z.enum([
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
 ]);

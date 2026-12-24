@@ -121,7 +121,7 @@ const mockOrgMembership: { status: string; persona: string | null } =
     persona: "LEARNER",
   }));
 const mockConsultationCount = vi.hoisted(() => vi.fn(async () => 0));
-const mockSubscriptionCount = vi.hoisted(() => vi.fn(async () => 0));
+const mockMentorshipCount = vi.hoisted(() => vi.fn(async () => 0));
 const mockTrialCount = vi.hoisted(() => vi.fn(async () => 0));
 const mockProfile = await vi.hoisted(async () => {
   const { requestDoorProfile } = await import("../fixtures/request-door-db");
@@ -144,7 +144,7 @@ vi.mock("../../lib/prisma", async () => ({
     () => mockProfile,
     {
       consultation: (...a: unknown[]) => mockConsultationCount(...(a as [])),
-      subscription: (...a: unknown[]) => mockSubscriptionCount(...(a as [])),
+      mentorship: (...a: unknown[]) => mockMentorshipCount(...(a as [])),
       trial: (...a: unknown[]) => mockTrialCount(...(a as [])),
     },
     {

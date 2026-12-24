@@ -44,7 +44,7 @@ import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
 export interface UseCalendarDataOptions {
   consultantId: string;
-  eventType?: "consultation" | "subscription" | "webinar" | "class";
+  eventType?: "consultation" | "mentorship" | "webinar" | "class";
   eventId?: string;
   autoLoad?: boolean;
   view: "week" | "month";
@@ -80,7 +80,7 @@ interface AppointmentConsultation {
   requestedBy?: { user?: { name?: string } };
 }
 
-interface AppointmentSubscription {
+interface AppointmentMentorship {
   id?: string;
   status?: string;
   mentorshipPlan?: EventPlanInfo & {
@@ -102,7 +102,7 @@ interface AppointmentSubscription {
 }
 
 /** What the cycle heading needs from the mentorship row. */
-export interface SubscriptionMeta {
+export interface MentorshipMeta {
   sessionsTotal: number;
   sessionsRefunded: number;
   sessionsPerWeek: number;
@@ -149,34 +149,34 @@ interface Appointment {
   appointmentType: string;
   occurrences?: AppointmentSlotRaw[];
   consultation?: AppointmentConsultation;
-  mentorship?: AppointmentSubscription;
+  mentorship?: AppointmentMentorship;
   webinar?: AppointmentWebinar;
   class?: AppointmentClass;
 }
 
 /** The entitlement inputs, or null when the payload predates them. */
-function subscriptionMetaOf(
-  subscription: AppointmentSubscription | undefined,
-): SubscriptionMeta | null {
-  const plan = subscription?.mentorshipPlan;
+function mentorshipMetaOf(
+  mentorship: AppointmentMentorship | undefined,
+): MentorshipMeta | null {
+  const plan = mentorship?.mentorshipPlan;
   if (
-    !subscription?.schedulingPeriodStartsAt ||
-    !subscription.schedulingTimezone ||
+    !mentorship?.schedulingPeriodStartsAt ||
+    !mentorship.schedulingTimezone ||
     plan?.sessionsPerWeek === undefined ||
     plan.durationInMonths === undefined ||
     plan.totalSessions === undefined ||
-    subscription.sessionsRefunded === undefined
+    mentorship.sessionsRefunded === undefined
   ) {
     return null;
   }
   return {
-    sessionsTotal: subscription.sessionsTotal ?? plan.totalSessions,
-    sessionsRefunded: subscription.sessionsRefunded,
-    sessionsPerWeek: subscription.sessionsPerWeek ?? plan.sessionsPerWeek,
+    sessionsTotal: mentorship.sessionsTotal ?? plan.totalSessions,
+    sessionsRefunded: mentorship.sessionsRefunded,
+    sessionsPerWeek: mentorship.sessionsPerWeek ?? plan.sessionsPerWeek,
     durationInMonths: plan.durationInMonths,
-    schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-    schedulingTimezone: subscription.schedulingTimezone,
-    planEndsAt: subscription.planEndsAt ?? null,
+    schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+    schedulingTimezone: mentorship.schedulingTimezone,
+    planEndsAt: mentorship.planEndsAt ?? null,
   };
 }
 
@@ -219,7 +219,7 @@ interface CalendarData {
   /** This event's own sessions released for a reschedule ("Being moved"). */
   eventTentativeSlots: BookableInterval[];
   eventOccurrences: EventOccurrence[];
-  subscriptionMeta: SubscriptionMeta | null;
+  mentorshipMeta: MentorshipMeta | null;
   /** The plan's weekly/day limit for the mentorship being booked, if any. */
   quota: GridQuota | null;
   /** The half-open window `serverCells` answers for; null before the first answer. */
@@ -290,8 +290,9 @@ export function useCalendarData(
   const [eventOccurrences, setEventOccurrences] = useState<EventOccurrence[]>(
     [],
   );
-  const [subscriptionMeta, setSubscriptionMeta] =
-    useState<SubscriptionMeta | null>(null);
+  const [mentorshipMeta, setMentorshipMeta] = useState<MentorshipMeta | null>(
+    null,
+  );
   const [eventSlotsFailed, setEventSlotsFailed] = useState(false);
   const [eventSlotsLoaded, setEventSlotsLoaded] = useState(false);
   const [settled, setSettled] = useState({
@@ -443,7 +444,7 @@ export function useCalendarData(
           {
             webinarId: eventType === "webinar" ? eventId : undefined,
             classId: eventType === "class" ? eventId : undefined,
-            mentorshipId: eventType === "subscription" ? eventId : undefined,
+            mentorshipId: eventType === "mentorship" ? eventId : undefined,
             releasing,
             lead: leadPurpose
               ? { purpose: leadPurpose, unpaid: leadUnpaid }
@@ -540,7 +541,7 @@ export function useCalendarData(
       setEventSlots([]);
       setEventTentativeSlots([]);
       setEventOccurrences([]);
-      setSubscriptionMeta(null);
+      setMentorshipMeta(null);
       setEventSlotsFailed(false);
       setEventSlotsLoaded(true);
       return;
@@ -621,7 +622,7 @@ export function useCalendarData(
           })),
         ),
       );
-      setSubscriptionMeta(subscriptionMetaOf(activeData[0]?.mentorship));
+      setMentorshipMeta(mentorshipMetaOf(activeData[0]?.mentorship));
       setEventSlotsFailed(false);
       setEventSlotsLoaded(true);
     } catch (fetchError) {
@@ -728,7 +729,7 @@ export function useCalendarData(
     eventSlots,
     eventTentativeSlots,
     eventOccurrences,
-    subscriptionMeta,
+    mentorshipMeta,
     quota,
     leadMs,
     cellsWindow,

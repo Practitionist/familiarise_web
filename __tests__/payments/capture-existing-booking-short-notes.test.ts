@@ -138,7 +138,7 @@ vi.mock("../../lib/booking/transitions", () => ({
   transitionClassEvent: vi.fn(),
   transitionConsultationRequest: vi.fn(async () => undefined),
   transitionOccurrenceCompletion: vi.fn(),
-  transitionSubscriptionRequest: vi.fn(),
+  transitionMentorshipRequest: vi.fn(),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
   transitionWebinarEvent: vi.fn(),
 }));
@@ -270,7 +270,7 @@ function checkoutNotes(
 }
 
 /** The mentorship hook's payload: the period start, and a renewal source when renewing. */
-const subscriptionNotes = (extra: { renewsSubscriptionId?: string } = {}) =>
+const mentorshipNotes = (extra: { renewsMentorshipId?: string } = {}) =>
   checkoutNotes({
     appointmentType: AppointmentsType.MENTORSHIP,
     planId: PLAN,
@@ -483,7 +483,7 @@ describe("a lock timeout inside a Phase 1 savepoint fails the whole capture", ()
 
 describe("a capture on a booking that already exists", () => {
   it("confirms a mentorship whose minted notes carry the period start and no end", async () => {
-    const notes = subscriptionNotes();
+    const notes = mentorshipNotes();
     expect(notes.schedulingPeriodStartsAt).toBeDefined();
     expect(notes).not.toHaveProperty("schedulingPeriodEndsAt");
     primeBooking("MENTORSHIP");
@@ -503,14 +503,11 @@ describe("a capture on a booking that already exists", () => {
   });
 
   it.each([
-    [
-      "the start only",
-      () => subscriptionNotes({ renewsSubscriptionId: RENEWED }),
-    ],
+    ["the start only", () => mentorshipNotes({ renewsMentorshipId: RENEWED })],
     [
       "neither period key",
       () => {
-        const notes = subscriptionNotes({ renewsSubscriptionId: RENEWED });
+        const notes = mentorshipNotes({ renewsMentorshipId: RENEWED });
         delete notes.schedulingPeriodStartsAt;
         return notes;
       },
@@ -637,7 +634,7 @@ describe("a capture on a booking that already exists", () => {
     expectConfirmed(
       await handlePaymentSuccess(
         "order_1",
-        { ...subscriptionNotes(), trialId: OTHER_TRIAL },
+        { ...mentorshipNotes(), trialId: OTHER_TRIAL },
         599400,
         "pay_1",
       ),
@@ -742,12 +739,7 @@ describe("a capture with no booking yet", () => {
     primePayment(null);
 
     expect(
-      await handlePaymentSuccess(
-        "order_1",
-        subscriptionNotes(),
-        599400,
-        "pay_1",
-      ),
+      await handlePaymentSuccess("order_1", mentorshipNotes(), 599400, "pay_1"),
     ).toBeNull();
     expect(stampDescriptions()[0]).toMatch(
       /^REQUIRES_MANUAL_RECOVERY: Metadata validation failed: .*Customer charged but appointment NOT created\.$/,

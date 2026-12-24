@@ -26,7 +26,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 const userFindUnique = prisma.user.findUnique as Mock;
-const subscriptionFindUnique = prisma.mentorship.findUnique as Mock;
+const mentorshipFindUnique = prisma.mentorship.findUnique as Mock;
 
 const noEvent = {
   consultationId: null,
@@ -38,7 +38,7 @@ const noEvent = {
 describe("canReadEventSlots", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    subscriptionFindUnique.mockResolvedValue({
+    mentorshipFindUnique.mockResolvedValue({
       requestedById: "consultee-1",
       mentorshipPlan: { expertProfileId: "consultant-1" },
     });

@@ -36,14 +36,14 @@ vi.mock("../../lib/auth-server", () => ({
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 const mockGetConsultationPlanDetail = vi.hoisted(() => vi.fn());
-const mockGetSubscriptionPlanDetail = vi.hoisted(() => vi.fn());
+const mockGetMentorshipPlanDetail = vi.hoisted(() => vi.fn());
 const mockGetWebinarPlanDetail = vi.hoisted(() => vi.fn());
 const mockGetClassPlanDetail = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/data/plan-details", () => ({
   getConsultationPlanDetail: (...a: unknown[]) =>
     mockGetConsultationPlanDetail(...a),
-  getSubscriptionPlanDetail: (...a: unknown[]) =>
-    mockGetSubscriptionPlanDetail(...a),
+  getMentorshipPlanDetail: (...a: unknown[]) =>
+    mockGetMentorshipPlanDetail(...a),
   getPlanBuyBlockedFor: async () => false,
   getWebinarPlanDetail: (...a: unknown[]) => mockGetWebinarPlanDetail(...a),
   getClassPlanDetail: (...a: unknown[]) => mockGetClassPlanDetail(...a),
@@ -69,8 +69,8 @@ vi.mock(
   () => ({ ConsultationDetails: () => null }),
 );
 vi.mock(
-  "../../app/explore/programs/plans/subscriptions/[subscriptionPlanId]/components/SubscriptionDetails",
-  () => ({ SubscriptionDetails: () => null }),
+  "../../app/explore/programs/plans/subscriptions/[mentorshipPlanId]/components/MentorshipDetails",
+  () => ({ MentorshipDetails: () => null }),
 );
 vi.mock(
   "../../app/explore/programs/plans/webinars/[webinarPlanId]/components/WebinarDetails",
@@ -116,13 +116,13 @@ const PAGES = [
     params: { consultationPlanId: "plan-1" },
   },
   {
-    name: "subscription",
+    name: "mentorship",
     load: () =>
       asPage(
-        import("../../app/explore/programs/plans/subscriptions/[subscriptionPlanId]/page"),
+        import("../../app/explore/programs/plans/subscriptions/[mentorshipPlanId]/page"),
       ),
-    fetcher: mockGetSubscriptionPlanDetail,
-    params: { subscriptionPlanId: "plan-1" },
+    fetcher: mockGetMentorshipPlanDetail,
+    params: { mentorshipPlanId: "plan-1" },
   },
   {
     name: "webinar",

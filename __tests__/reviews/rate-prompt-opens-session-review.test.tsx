@@ -86,7 +86,7 @@ function renderHome() {
         viewerOwnsProfile
         eventsData={{
           consultations: [],
-          subscriptions: [],
+          mentorships: [],
           webinars: [],
           classes: [],
           trials: [],

@@ -377,7 +377,7 @@ async function seedCreditPlan(shape: {
     },
     select: { id: true },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -391,7 +391,7 @@ async function seedCreditPlan(shape: {
     select: { id: true },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
     select: { id: true },
   });
   for (let week = 0; week < shape.delivered; week++) {

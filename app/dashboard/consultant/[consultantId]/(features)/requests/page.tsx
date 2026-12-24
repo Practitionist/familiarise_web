@@ -92,9 +92,9 @@ export default async function RequestsPage({
   if (!isInboxType(param("type"))) {
     const toAnswer = await countRequestsToAnswerByTab({
       expertProfileId: consultantId,
-    }).catch(() => ({ consultation: 0, subscription: 0 }));
+    }).catch(() => ({ consultation: 0, mentorship: 0 }));
     landingType = landingInboxType(toAnswer);
-    if (toAnswer.consultation + toAnswer.subscription === 0) {
+    if (toAnswer.consultation + toAnswer.mentorship === 0) {
       const first = await seed(INBOX_DEFAULT_TYPE);
       landingType = landingInboxType(toAnswer, first?.meta.counts);
     }

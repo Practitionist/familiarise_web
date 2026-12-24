@@ -29,7 +29,7 @@ import {
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { goHref } from "@/lib/dashboard/go";
 import { BookingRuleError } from "./booking-rule-error";
-import { subscriptionPlanEnd } from "./entitlement";
+import { mentorshipPlanEnd } from "./entitlement";
 import {
   RETURN_BLOCK_COPY,
   RETURN_CAP,
@@ -241,9 +241,8 @@ export async function releaseToPlan(
 }
 
 /** The plan end one release moves to: 7 days after the end as it stands. */
-export const extendedPlanEnd = (
-  sub: Parameters<typeof subscriptionPlanEnd>[0],
-) => new Date(subscriptionPlanEnd(sub).getTime() + RETURN_EXTENSION_MS);
+export const extendedPlanEnd = (sub: Parameters<typeof mentorshipPlanEnd>[0]) =>
+  new Date(mentorshipPlanEnd(sub).getTime() + RETURN_EXTENSION_MS);
 
 export async function returnSessionToPlan(args: {
   appointmentId: string;

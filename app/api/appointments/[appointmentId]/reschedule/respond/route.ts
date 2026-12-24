@@ -223,7 +223,7 @@ export async function POST(
 
     let eventType: EventType | null = null;
     if (open.appointment?.consultationId) eventType = "consultation";
-    else if (open.appointment?.mentorshipId) eventType = "subscription";
+    else if (open.appointment?.mentorshipId) eventType = "mentorship";
     const eventId =
       open.appointment?.consultationId ?? open.appointment?.mentorshipId;
     if (!eventType || !eventId) {

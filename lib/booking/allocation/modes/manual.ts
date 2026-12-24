@@ -337,7 +337,7 @@ export async function manualAllocate(
       topUp,
       { config, slotsPerCall, pickedAtoms: slots.length },
     );
-    if (initialAllocation && eventType === "subscription" && !isTopUp) {
+    if (initialAllocation && eventType === "mentorship" && !isTopUp) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }
 

@@ -14,7 +14,7 @@ import type { SellableKind } from "@/lib/dashboard/sell-pages";
 
 const NEW_OFFERINGS: readonly { type: SellableKind; label: string }[] = [
   { type: "consultation", label: "1:1 consultation" },
-  { type: "subscription", label: "Subscription" },
+  { type: "mentorship", label: "Mentorship" },
   { type: "webinar", label: "Webinar" },
   { type: "class", label: "Class" },
   { type: "digital-product", label: "Digital product" },

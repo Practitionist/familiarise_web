@@ -108,7 +108,7 @@ import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signal
 import { previewRemediation } from "@/lib/maintenance-remediation";
 import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readReviewReportContext } from "@/lib/moderation/review-context";
-import { GET as subscriptionsList } from "@/app/api/bookings/subscriptions/route";
+import { GET as mentorshipsList } from "@/app/api/bookings/subscriptions/route";
 import { GET as orgMaterials } from "@/app/api/organizations/[orgId]/materials/route";
 import { GET as consultantByUser } from "@/app/api/profiles/consultant/route";
 import { GET as eventSeats } from "@/app/api/participants/event-seats/route";
@@ -346,7 +346,7 @@ const reads: Case[] = [
     "allocation mentorship",
     "mentorship",
     "findUnique",
-    () => readAllocationRequest(ID, "subscription"),
+    () => readAllocationRequest(ID, "mentorship"),
   ],
   [
     "allocation consultation",
@@ -435,7 +435,7 @@ const reads: Case[] = [
     "mentorships list",
     "mentorship",
     "findMany",
-    () => subscriptionsList(req("/api/bookings/subscriptions")),
+    () => mentorshipsList(req("/api/bookings/subscriptions")),
   ],
   [
     "org materials",

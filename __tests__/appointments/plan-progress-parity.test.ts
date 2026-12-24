@@ -98,7 +98,7 @@ const requestedBy = {
 it("the learner's list row", () => {
   const data = {
     consultations: [],
-    subscriptions: [
+    mentorships: [
       {
         ...mentorshipScalars,
         mentorshipPlan: plan,

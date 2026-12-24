@@ -244,7 +244,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         { status: 400 },
       );
     }
-    const { status, notes, mentorshipId: subscriptionId } = parseResult.data;
+    const { status, notes, mentorshipId } = parseResult.data;
 
     // Fetch the existing trial session
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
@@ -503,11 +503,11 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
       // Handle trial conversion — requires a linked mentorship
       if (status === TrialStatus.CONVERTED) {
-        if (!subscriptionId) {
+        if (!mentorshipId) {
           return NextResponse.json(
             {
               error:
-                "subscriptionId is required when converting a trial to a mentorship",
+                "mentorshipId is required when converting a trial to a mentorship",
               code: "VALIDATION_FAILED",
             },
             { status: 400 },
@@ -515,8 +515,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         }
 
         // Validate the mentorship exists and belongs to the same plan/consultee
-        const subscription = await prisma.mentorship.findUnique({
-          where: { id: subscriptionId },
+        const mentorship = await prisma.mentorship.findUnique({
+          where: { id: mentorshipId },
           select: {
             id: true,
             mentorshipPlanId: true,
@@ -525,14 +525,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           },
         });
 
-        if (!subscription) {
+        if (!mentorship) {
           return NextResponse.json(
             { error: "Mentorship not found", code: "NOT_FOUND" },
             { status: 404 },
           );
         }
 
-        if (subscription.mentorshipPlanId !== existingTrial.mentorshipPlanId) {
+        if (mentorship.mentorshipPlanId !== existingTrial.mentorshipPlanId) {
           return NextResponse.json(
             {
               error: "Mentorship must belong to the same plan as the trial",
@@ -542,7 +542,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           );
         }
 
-        if (subscription.requestedById !== existingTrial.learnerProfileId) {
+        if (mentorship.requestedById !== existingTrial.learnerProfileId) {
           return NextResponse.json(
             {
               error: "Mentorship must belong to the same learner as the trial",
@@ -553,8 +553,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         }
 
         if (
-          subscription.status &&
-          !["APPROVED", "COMPLETED"].includes(subscription.status)
+          mentorship.status &&
+          !["APPROVED", "COMPLETED"].includes(mentorship.status)
         ) {
           return NextResponse.json(
             {
@@ -568,7 +568,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
         // Link the mentorship to the trial
         updateData.convertedToMentorship = {
-          connect: { id: subscriptionId },
+          connect: { id: mentorshipId },
         };
       }
     }
@@ -579,16 +579,16 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // whole PATCH rolls back instead of clobbering it. The app-level
     // validTransitions check above is only the friendly error text.
     const { status: nextStatus, ...restUpdate } = updateData;
-    let subscriptionBecameInactive = false;
+    let mentorshipBecameInactive = false;
     let gatewayCancels: GatewayCancel[] = [];
     const updatedTrial = await prisma.$transaction(async (tx) => {
       if (
         nextStatus === TrialStatus.CONVERTED &&
-        subscriptionId &&
+        mentorshipId &&
         typeof tx.mentorship?.findUnique === "function"
       ) {
         const currentSub = await tx.mentorship.findUnique({
-          where: { id: subscriptionId },
+          where: { id: mentorshipId },
           select: { status: true, deletedAt: true },
         });
         if (
@@ -597,7 +597,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           (currentSub.status &&
             !["APPROVED", "COMPLETED"].includes(currentSub.status))
         ) {
-          subscriptionBecameInactive = true;
+          mentorshipBecameInactive = true;
           return null;
         }
       }
@@ -692,7 +692,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         },
       });
     });
-    if (subscriptionBecameInactive || !updatedTrial) {
+    if (mentorshipBecameInactive || !updatedTrial) {
       return NextResponse.json(
         {
           error:

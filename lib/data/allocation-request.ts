@@ -10,8 +10,8 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionEntitlement,
-  type SubscriptionEntitlement,
+  mentorshipEntitlement,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 
@@ -23,7 +23,7 @@ import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
  * one that has never been scheduled, which is the ordinary case here.
  */
 
-export type AllocationEventType = "consultation" | "subscription";
+export type AllocationEventType = "consultation" | "mentorship";
 
 export interface AllocationRequest {
   id: string;
@@ -45,7 +45,7 @@ export interface AllocationRequest {
   allowedStart?: Date;
   allowedEnd?: Date;
   /** #1766 — the one counter the page's heading and batch size read. */
-  entitlement?: SubscriptionEntitlement;
+  entitlement?: MentorshipEntitlement;
   /** Zone-midnight start of the plan week being filled. */
   cycleStartsAt?: Date;
   /**
@@ -118,8 +118,8 @@ async function readAllocationRequestOrThrow(
   requestId: string,
   eventType: AllocationEventType,
 ): Promise<AllocationRequest | null> {
-  if (eventType === "subscription") {
-    const subscription = await prisma.mentorship.findUnique({
+  if (eventType === "mentorship") {
+    const mentorship = await prisma.mentorship.findUnique({
       relationLoadStrategy: "join",
       where: { id: requestId },
       select: {
@@ -149,47 +149,47 @@ async function readAllocationRequestOrThrow(
         },
       },
     });
-    if (!subscription?.mentorshipPlan) return null;
+    if (!mentorship?.mentorshipPlan) return null;
 
-    const plan = subscription.mentorshipPlan;
-    const occurrences = subscription.appointment?.occurrences ?? [];
-    const entitlement = subscriptionEntitlement({
-      ...soldTermsOf(subscription),
+    const plan = mentorship.mentorshipPlan;
+    const occurrences = mentorship.appointment?.occurrences ?? [];
+    const entitlement = mentorshipEntitlement({
+      ...soldTermsOf(mentorship),
       occurrences,
-      schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-      schedulingTimezone: subscription.schedulingTimezone,
-      planEndsAt: subscription.planEndsAt,
+      schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+      schedulingTimezone: mentorship.schedulingTimezone,
+      planEndsAt: mentorship.planEndsAt,
     });
     return toPlain<AllocationRequest>({
-      id: subscription.id,
-      eventType: "subscription",
+      id: mentorship.id,
+      eventType: "mentorship",
       // A plan is allocated only once paid (an unpaid one is refused).
       settled: true,
       title: plan.title,
-      status: subscription.status,
+      status: mentorship.status,
       expertProfileId: plan.expertProfileId,
-      learnerUserId: subscription.requestedBy?.userId,
-      learnerName: subscription.requestedBy?.user?.name,
-      sessionDurationInHours: soldSessionMinutes(subscription) / 60,
-      sessionsPerWeek: soldSessionsPerWeek(subscription),
+      learnerUserId: mentorship.requestedBy?.userId,
+      learnerName: mentorship.requestedBy?.user?.name,
+      sessionDurationInHours: soldSessionMinutes(mentorship) / 60,
+      sessionsPerWeek: soldSessionsPerWeek(mentorship),
       durationInMonths: plan.durationInMonths,
       totalSessions: entitlement.total,
-      schedulingTimezone: subscription.schedulingTimezone,
+      schedulingTimezone: mentorship.schedulingTimezone,
       allowedStart: entitlement.cycle.windowStart,
       allowedEnd: entitlement.cycle.windowEnd,
       entitlement,
       cycleStartsAt: planWeekStartsAt(
         {
-          ...soldTermsOf(subscription),
-          schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-          schedulingTimezone: subscription.schedulingTimezone,
+          ...soldTermsOf(mentorship),
+          schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+          schedulingTimezone: mentorship.schedulingTimezone,
         },
         entitlement.cycle.ordinal,
       ),
       hasReleasedSlots:
-        subscription.appointment?.occurrences.some(isReleasedForReschedule) ??
+        mentorship.appointment?.occurrences.some(isReleasedForReschedule) ??
         false,
-      slots: subscription.appointment?.occurrences ?? [],
+      slots: mentorship.appointment?.occurrences ?? [],
     });
   }
 

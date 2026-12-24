@@ -181,7 +181,7 @@ export interface BookingRefundQuoteInput {
   /** Sessions still owed to the buyer — the proration numerator. */
   sessionsRemaining: number;
   /** Only a mentorship prorates; every other booking refunds off the whole price. */
-  isSubscription: boolean;
+  isMentorship: boolean;
   isConsultantInitiated: boolean;
   /** #1500 — the whole booking was paid with referral/free credit (`free_`, amount 0). */
   isFreeCreditFunded: boolean;
@@ -535,7 +535,7 @@ export function quoteBookingRefund(
   input: BookingRefundQuoteInput,
 ): BookingRefundQuote {
   if (
-    input.isSubscription &&
+    input.isMentorship &&
     input.sessionsTotal !== null &&
     input.sessionsTotal !== undefined &&
     input.sessionsTotal > 0
@@ -619,7 +619,7 @@ export function quoteBookingRefund(
   const creditRestoresInFull = input.isFreeCreditFunded && refundPct > 0;
   const effectivePct = creditRestoresInFull ? 100 : refundPct;
 
-  const isProratable = input.isSubscription && input.slotsTotal > 0;
+  const isProratable = input.isMentorship && input.slotsTotal > 0;
   // Integer paise in BigInt: the products can leave the safe-integer range
   // long before the amounts stop being real money (repo rule for lib/payments).
   const proratedBasePaise = isProratable

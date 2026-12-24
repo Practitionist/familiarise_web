@@ -84,10 +84,10 @@ export const consultationSearchParamsSchema = searchParamsSchema
   });
 
 // Subscription-specific validation
-export const subscriptionSearchParamsSchema = searchParamsSchema.extend({
+export const mentorshipSearchParamsSchema = searchParamsSchema.extend({
   schedulingPeriodStartsAt: z.string().datetime().optional(),
   schedulingPeriodEndsAt: z.string().datetime().optional(),
-  renewsSubscriptionId: z.string().optional(),
+  renewsMentorshipId: z.string().optional(),
 });
 
 // Webinar-specific validation
@@ -155,7 +155,7 @@ export const checkoutSchema = z
     organizationId: idSchema.optional(),
     // optional renewal link to an APPROVED or COMPLETED mentorship
     // for the same plan and learner.
-    renewsSubscriptionId: idSchema.optional(),
+    renewsMentorshipId: idSchema.optional(),
     // The total the page showed next to Pay; a higher fresh price is refused with the new total.
     shownTotalPaise: z.number().int().nonnegative().optional(),
     // The class session numbers the checkout page showed the buyer; the seat
@@ -194,7 +194,7 @@ export const checkoutSchema = z
       // `schedulingPeriodEndsAt` stays accepted for old clients and is ignored.
       // a renewal anchors its start to the prior mentorship's end.
       const hasSchedulingPeriod =
-        !!data.schedulingPeriodStartsAt || !!data.renewsSubscriptionId;
+        !!data.schedulingPeriodStartsAt || !!data.renewsMentorshipId;
 
       // Require EITHER slot data OR a scheduling start / renewal source
       if (!hasSlotData && !hasSchedulingPeriod) {
@@ -375,8 +375,8 @@ export type SearchParams = z.infer<typeof searchParamsSchema>;
 export type ConsultationSearchParams = z.infer<
   typeof consultationSearchParamsSchema
 >;
-export type SubscriptionSearchParams = z.infer<
-  typeof subscriptionSearchParamsSchema
+export type MentorshipSearchParams = z.infer<
+  typeof mentorshipSearchParamsSchema
 >;
 export type WebinarSearchParams = z.infer<typeof webinarSearchParamsSchema>;
 
@@ -389,7 +389,7 @@ export const validateSearchParamsForAppointmentType = (
     case "CONSULTATION":
       return consultationSearchParamsSchema.safeParse(searchParams);
     case "MENTORSHIP":
-      return subscriptionSearchParamsSchema.safeParse(searchParams);
+      return mentorshipSearchParamsSchema.safeParse(searchParams);
     case "WEBINAR":
       return webinarSearchParamsSchema.safeParse(searchParams);
     case "CLASS":
@@ -418,7 +418,7 @@ export const createCheckoutData = (params: {
   useReferralCredits?: boolean;
   organizationId?: string;
   consumerStateCode?: string;
-  renewsSubscriptionId?: string;
+  renewsMentorshipId?: string;
   shownTotalPaise?: number;
   classSessionsShown?: number[];
 }): CheckoutInput => {
@@ -438,7 +438,7 @@ export const createCheckoutData = (params: {
     useReferralCredits: params.useReferralCredits,
     organizationId: params.organizationId,
     consumerStateCode: params.consumerStateCode,
-    renewsSubscriptionId: params.renewsSubscriptionId,
+    renewsMentorshipId: params.renewsMentorshipId,
     shownTotalPaise: params.shownTotalPaise,
     classSessionsShown: params.classSessionsShown,
   };

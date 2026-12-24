@@ -214,7 +214,7 @@ export function ExpertProfileClient({
     [consultantDetails, session?.user?.id, router, toast],
   );
 
-  const handleSubscriptionBooking = useCallback(
+  const handleMentorshipBooking = useCallback(
     async (
       option: {
         id: string;
@@ -358,7 +358,7 @@ export function ExpertProfileClient({
               userDetails={userDetails}
               consultantDetails={consultantDetails}
               handleConsultationBooking={handleConsultationBooking}
-              handleSubscriptionBooking={handleSubscriptionBooking}
+              handleMentorshipBooking={handleMentorshipBooking}
               displayZone={displayZone}
               learnerUserId={learnerUserId}
               bypassRef={bypassCacheOnce}

@@ -44,7 +44,7 @@ const fetchEventSlots = AllocationService.fetchEventSlots as Mock;
 
 const OPTIONS: UseCalendarDataOptions = {
   consultantId: "consultant-1",
-  eventType: "subscription",
+  eventType: "mentorship",
   eventId: "sub-1",
   view: "week",
   currentDate: new Date(2026, 10, 25, 12, 0, 0, 0),

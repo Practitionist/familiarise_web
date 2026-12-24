@@ -9,12 +9,12 @@ import { pendingVoidVerdict } from "@/lib/booking/pending-void-verdict";
 import {
   sessionsTotalOf,
   soldTermsOf,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
   type SoldTermsShape,
-  type SubscriptionEntitlement,
+  type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import { isSponsoredPayment } from "./payment-display";
-import { isSoldPlan } from "./subscription-progress";
+import { isSoldPlan } from "./mentorship-progress";
 import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
@@ -80,7 +80,7 @@ export type EntitledBooking = {
 export function bookingEntitlement(
   a: EntitledBooking,
   now = new Date(),
-): SubscriptionEntitlement | null {
+): MentorshipEntitlement | null {
   const sub = a.mentorship;
   const plan = sub?.mentorshipPlan;
   if (
@@ -93,7 +93,7 @@ export function bookingEntitlement(
   ) {
     return null;
   }
-  return subscriptionEntitlement({
+  return mentorshipEntitlement({
     ...soldTermsOf({ ...sub, mentorshipPlan: plan }),
     occurrences: normalizeOccurrences(a.occurrences).map((o) => ({
       ...o,
@@ -342,7 +342,7 @@ function classSeriesSummary(a: Detail): BookingPresentationInput["series"] {
  * delivered: a placed session awaiting its outcome is not counted yet.
  */
 export function entitlementSummary(
-  e: SubscriptionEntitlement | null,
+  e: MentorshipEntitlement | null,
   now = new Date(),
 ): BookingPresentationInput["entitlement"] {
   return e

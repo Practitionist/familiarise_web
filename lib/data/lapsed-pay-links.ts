@@ -46,7 +46,7 @@ export async function readLapsedPayLinks(
     // clock is the history row's, applied in toLapsedPayLinks.
     updatedAt: { gte: since },
   } as const;
-  const [consultations, subscriptions] = await Promise.all([
+  const [consultations, mentorships] = await Promise.all([
     prisma.consultation.findMany({
       where: { ...recentlyExpired, appointment: { is: personalOrgPin } },
       select: { id: true, consultationPlan: PLAN_SELECT },
@@ -56,7 +56,7 @@ export async function readLapsedPayLinks(
       select: { id: true, mentorshipPlan: PLAN_SELECT },
     }),
   ]);
-  if (consultations.length === 0 && subscriptions.length === 0) return [];
+  if (consultations.length === 0 && mentorships.length === 0) return [];
 
   const history = await prisma.bookingStatusHistory.findMany({
     where: {
@@ -66,7 +66,7 @@ export async function readLapsedPayLinks(
           BookingHistoryEntity.MENTORSHIP,
         ],
       },
-      entityId: { in: [...consultations, ...subscriptions].map((r) => r.id) },
+      entityId: { in: [...consultations, ...mentorships].map((r) => r.id) },
       toStatus: AppointmentStatus.EXPIRED,
     },
     select: {
@@ -95,9 +95,9 @@ export async function readLapsedPayLinks(
       expertPublic: isPublicExpertProfile(c.consultationPlan.expertProfile),
       history: historyById.get(c.id) ?? [],
     })),
-    ...subscriptions.map((s) => ({
+    ...mentorships.map((s) => ({
       id: s.id,
-      type: "subscription" as const,
+      type: "mentorship" as const,
       title: s.mentorshipPlan.title,
       consultantName: s.mentorshipPlan.expertProfile.user.name ?? "your expert",
       expertProfileId: s.mentorshipPlan.expertProfileId,

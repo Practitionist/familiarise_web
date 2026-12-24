@@ -62,13 +62,13 @@ export function isLiveConfirmedOccurrence(
  * a mentorship with held (confirmed, live) sessions and no
  * reschedule in flight is placing its NEXT CYCLE: additive, never a replan.
  */
-export function isSubscriptionTopUp(
+export function isMentorshipTopUp(
   eventType: EventType,
   existingConfirmedSessionCount: number,
   isReschedule: boolean,
 ): boolean {
   return (
-    eventType === "subscription" &&
+    eventType === "mentorship" &&
     existingConfirmedSessionCount > 0 &&
     !isReschedule
   );
@@ -146,10 +146,7 @@ export function topUpTargetSessions(
   existingConfirmedSessionCount: number,
   slotsPerCall: number,
 ): number {
-  if (
-    eventType === "subscription" &&
-    config.cycleTargetSessions !== undefined
-  ) {
+  if (eventType === "mentorship" && config.cycleTargetSessions !== undefined) {
     return existingConfirmedSessionCount + config.cycleTargetSessions;
   }
   return Math.ceil(
@@ -318,7 +315,7 @@ export function resolveAllocationModeAndPastSlots(
     !isReschedule &&
     (topUp === true ||
       classAdds ||
-      isSubscriptionTopUp(
+      isMentorshipTopUp(
         eventType,
         existingConfirmedSessionCount,
         isReschedule,

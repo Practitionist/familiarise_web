@@ -162,7 +162,7 @@ export interface PreplannedEarningsContext {
     string,
     { sharePaise: number; orgSplit: OrgEarningsSplit }
   >;
-  tranches: SubscriptionTranches | null;
+  tranches: MentorshipTranches | null;
   legs: Array<{ source: string; amountPaise: number }>;
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
@@ -184,8 +184,8 @@ import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
   soldTermsOf,
-  subscriptionTranches,
-  type SubscriptionTranches,
+  mentorshipTranches,
+  type MentorshipTranches,
 } from "@/lib/booking/entitlement";
 
 /**
@@ -194,10 +194,10 @@ import {
  * last session completes. Null for anything that is not a mentorship with
  * a plan, so the caller falls back to the single whole-purchase row.
  */
-async function resolveSubscriptionTranches(
+async function resolveMentorshipTranches(
   tx: Tx | typeof prisma,
   appointmentId: string | null | undefined,
-): Promise<SubscriptionTranches | null> {
+): Promise<MentorshipTranches | null> {
   if (!appointmentId) return null;
   const appointment = await tx.appointment.findUnique({
     where: { id: appointmentId },
@@ -222,7 +222,7 @@ async function resolveSubscriptionTranches(
   if (!sub) return null;
   // The sessions sold at the frozen weekly cap; refunds never re-cut tranches.
   const terms = soldTermsOf(sub);
-  const tranches = subscriptionTranches(terms, terms.sessionsTotal);
+  const tranches = mentorshipTranches(terms, terms.sessionsTotal);
   return tranches.total > 0 ? tranches : null;
 }
 
@@ -1249,7 +1249,7 @@ export async function planEarningsForPayment(
 
   const tranches =
     splits.length === 0 && appointmentType === "MENTORSHIP"
-      ? await resolveSubscriptionTranches(db, payment.appointmentId)
+      ? await resolveMentorshipTranches(db, payment.appointmentId)
       : null;
 
   const legs = await db.paymentLeg.findMany({
@@ -1370,7 +1370,7 @@ async function resolveEffectiveTranches(
     return preplanned.tranches;
   }
   if (appointmentType === "MENTORSHIP") {
-    return resolveSubscriptionTranches(tx, appointmentId);
+    return resolveMentorshipTranches(tx, appointmentId);
   }
   return null;
 }

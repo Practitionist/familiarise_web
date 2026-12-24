@@ -10,7 +10,7 @@ import { Prisma } from "@prisma/client";
  * This ensures webhook uses NEW FLOW (confirm) not LEGACY FLOW (create duplicate)
  * Expert allocates specific slots later via Requests tab
  */
-export type SubscriptionCheckoutResult = {
+export type MentorshipCheckoutResult = {
   // Extended-client reads return pricePaise/trialPricePaise as number;
   // GetPayload says bigint.
   plan: Omit<

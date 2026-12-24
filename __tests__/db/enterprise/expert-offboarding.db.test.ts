@@ -16,7 +16,7 @@ import {
   gate,
   seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
   untilLockWaiter,
 } from "../booking/harness";
 import {
@@ -261,7 +261,7 @@ describe("an expert who still hosts a session of the organisation", () => {
     );
 
     const withPlan = await seedOrgWithExpert();
-    const plan = await seedPaidSubscription(
+    const plan = await seedPaidMentorship(
       withPlan.host,
       await seedLearner(),
       new Date(Date.now() - 24 * HOUR_MS),

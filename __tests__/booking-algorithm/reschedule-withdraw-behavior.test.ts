@@ -180,7 +180,7 @@ function seed(
     consultationId: string | null;
     mentorshipId: string | null;
     consultationStatus: string;
-    subscriptionStatus: string;
+    mentorshipStatus: string;
     origin: string;
   }> = {},
 ) {
@@ -219,7 +219,7 @@ function seed(
     mentorship: overrides.mentorshipId
       ? {
           id: overrides.mentorshipId,
-          status: overrides.subscriptionStatus ?? "PENDING",
+          status: overrides.mentorshipStatus ?? "PENDING",
         }
       : null,
   };
@@ -383,12 +383,12 @@ describe("withdrawRescheduleRequest", () => {
     // E2E-audit P1 fix. A whole-booking reschedule (no slotIds) flips the
     // mentorship to PENDING via the reschedule route. Withdrawing used to
     // leave it there, stranded in the expert's request queue, where
-    // expirePendingSubscriptions could EXPIRE + fully refund a plan that
+    // expirePendingMentorships could EXPIRE + fully refund a plan that
     // still owed — or had already delivered — sessions.
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "PENDING",
+      mentorshipStatus: "PENDING",
     });
 
     const result = await withdrawRescheduleRequest({
@@ -412,7 +412,7 @@ describe("withdrawRescheduleRequest", () => {
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "PENDING",
+      mentorshipStatus: "PENDING",
       origin: undefined,
     });
     state.origin = undefined;
@@ -435,7 +435,7 @@ describe("withdrawRescheduleRequest", () => {
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "APPROVED",
+      mentorshipStatus: "APPROVED",
     });
 
     const result = await withdrawRescheduleRequest({

@@ -438,7 +438,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
-    workflowId: W.SUBSCRIPTION_CANCELLED,
+    workflowId: W.MENTORSHIP_CANCELLED,
     name: "Mentorship cancelled",
     description: "Both parties.",
     category: "MENTORSHIPS",
@@ -463,7 +463,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     // #1775 C-6 — staged inside the 48 h sweep's CAS transaction.
-    workflowId: W.SUBSCRIPTION_UNALLOCATED_REFUNDED,
+    workflowId: W.MENTORSHIP_UNALLOCATED_REFUNDED,
     name: "Plan refunded — not scheduled",
     description:
       "Both parties, when a paid plan's first cycle was not scheduled within 48 h of payment.",

@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
   transitionClassEvent,
   transitionRescheduleRequest,
@@ -61,12 +61,12 @@ const cases: Array<{
       }),
   },
   {
-    name: "subscription",
+    name: "mentorship",
     model: "mentorship",
     entity: "MENTORSHIP",
     to: "CANCELLED",
     run: (tx) =>
-      transitionSubscriptionRequest(tx, {
+      transitionMentorshipRequest(tx, {
         where: { id: "s1" },
         to: "CANCELLED",
       }),

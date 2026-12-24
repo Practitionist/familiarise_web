@@ -6,14 +6,14 @@ import type {
 
 /** The row's lowercase wire label as the `AppointmentsType` value: "mentorship" is MENTORSHIP. */
 export function appointmentTypeOf(type: string): string {
-  return type === "subscription" ? "MENTORSHIP" : type.toUpperCase();
+  return type === "mentorship" ? "MENTORSHIP" : type.toUpperCase();
 }
 
 /** The kinds of booking in the operator's words; "all" is the type filter's no-filter value. */
 export const TYPE_OPTIONS = [
   { value: "all", label: "All types" },
   { value: "consultation", label: "Consultation" },
-  { value: "subscription", label: "Mentorship" },
+  { value: "mentorship", label: "Mentorship" },
   { value: "trial", label: "Trial" },
   { value: "webinar", label: "Webinar" },
   { value: "class", label: "Class" },
@@ -21,7 +21,7 @@ export const TYPE_OPTIONS = [
 
 const TYPE_LABEL: Record<StaffAppointmentType, string> = {
   consultation: "Consultation",
-  subscription: "Mentorship",
+  mentorship: "Mentorship",
   trial: "Trial",
   webinar: "Webinar",
   class: "Class",

@@ -61,16 +61,16 @@ vi.mock("../../../lib/stream/access-revocation", async () =>
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { resolveGoHref } from "../../../lib/dashboard/go";
 
 function decide(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   requestId: string,
   status: "REJECTED" | "APPROVED",
 ) {
-  const path = kind === "consultation" ? "consultations" : "subscriptions";
+  const path = kind === "consultation" ? "consultations" : "mentorships";
   const req = new NextRequest(
     `http://localhost/api/bookings/${path}/${requestId}`,
     {
@@ -83,8 +83,8 @@ function decide(
     ? patchConsultation(req, {
         params: Promise.resolve({ consultationId: requestId }),
       })
-    : patchSubscription(req, {
-        params: Promise.resolve({ subscriptionId: requestId }),
+    : patchMentorship(req, {
+        params: Promise.resolve({ mentorshipId: requestId }),
       });
 }
 
@@ -126,7 +126,7 @@ async function noticesFor(userId: string, appointmentId: string) {
 }
 
 async function request(
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   payment?: { status: "SUCCEEDED" },
 ) {
   const host = await seedHost();
@@ -159,7 +159,7 @@ beforeEach(() => {
 });
 
 describe("a declined request", () => {
-  it.each(["consultation", "subscription"] as const)(
+  it.each(["consultation", "mentorship"] as const)(
     "tells the unpaid buyer of a %s once, by bell and email, that nothing was charged",
     async (kind) => {
       const { host, buyer, booking, requestId } = await request(kind);

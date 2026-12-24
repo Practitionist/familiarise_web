@@ -20,7 +20,7 @@ import {
  * Query params:
  * - learnerProfileId: The learner's profile ID
  * - consultantProfileId: The expert's profile ID
- * - subscriptionPlanId: Optional - check if specific plan has trial enabled
+ * - mentorshipPlanId: Optional - check if specific plan has trial enabled
  */
 export async function GET(request: NextRequest) {
   const authResult = await requireApiAuth();
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const learnerProfileId = searchParams.get("learnerProfileId");
   const consultantProfileId = searchParams.get("expertProfileId");
-  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
+  const mentorshipPlanId = searchParams.get("mentorshipPlanId");
 
   if (!learnerProfileId || !consultantProfileId) {
     return NextResponse.json(
@@ -75,9 +75,9 @@ export async function GET(request: NextRequest) {
     // #1527 Q4 — a DRAFT plan takes no new trial requests.
     let planNotPublished = false;
 
-    if (subscriptionPlanId) {
+    if (mentorshipPlanId) {
       const plan = await prisma.mentorshipPlan.findFirst({
-        where: { id: subscriptionPlanId, expertProfileId: consultantProfileId },
+        where: { id: mentorshipPlanId, expertProfileId: consultantProfileId },
         select: {
           trialEnabled: true,
           trialDurationMinutes: true,
@@ -122,8 +122,7 @@ export async function GET(request: NextRequest) {
     });
 
     // Without a plan, a trial is on offer only through a plan the reader can see.
-    if (!subscriptionPlanId)
-      planTrialEnabled = plansWithTrialEnabled.length > 0;
+    if (!mentorshipPlanId) planTrialEnabled = plansWithTrialEnabled.length > 0;
     const isEligible = !blockingTrial && planTrialEnabled && !planNotPublished;
     let reason: string | null = null;
     if (blockingTrial) {
@@ -132,7 +131,7 @@ export async function GET(request: NextRequest) {
     } else if (planNotPublished) {
       reason = "This plan isn't available to book right now.";
     } else if (!planTrialEnabled) {
-      reason = subscriptionPlanId
+      reason = mentorshipPlanId
         ? "This plan does not offer trials"
         : "This expert isn't offering a trial right now.";
     }

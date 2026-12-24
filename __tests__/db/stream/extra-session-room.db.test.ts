@@ -119,7 +119,7 @@ it("opens a 1:1 room for an extra of a mentorship, with its learner", async () =
   const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 48 * HOUR_MS);
   const mentorship = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

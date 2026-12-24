@@ -622,7 +622,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           webinarsCompleted: r.webinarsCompleted,
           classesCompleted: r.classesCompleted,
           consultationsCompleted: r.consultationsCompleted,
-          subscriptionsCompleted: r.subscriptionsCompleted,
+          mentorshipsCompleted: r.mentorshipsCompleted,
           trialsCompleted: r.trialsCompleted,
           sessionsCompleted: r.sessionsCompleted,
           sessionsVoided: r.sessionsVoided,
@@ -639,7 +639,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.webinarsCompleted +
             r.classesCompleted +
             r.consultationsCompleted +
-            r.subscriptionsCompleted +
+            r.mentorshipsCompleted +
             r.trialsCompleted +
             r.sessionsCompleted +
             r.sessionsVoided +
@@ -1068,8 +1068,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           consultationsExpired: r.consultationsExpired,
           parkedConsultationsCancelled: r.parkedConsultationsCancelled,
-          subscriptionsExpired: r.subscriptionsExpired,
-          subscriptionNudgesSent: r.subscriptionNudgesSent,
+          mentorshipsExpired: r.mentorshipsExpired,
+          mentorshipNudgesSent: r.mentorshipNudgesSent,
           requestExpiryAlertsSent: r.requestExpiryAlertsSent,
           paymentPendingExpired: r.paymentPendingExpired,
           unallocatedHasMore: r.unallocatedHasMore,
@@ -1079,7 +1079,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           processed:
             r.consultationsExpired +
             r.parkedConsultationsCancelled +
-            r.subscriptionsExpired +
+            r.mentorshipsExpired +
             r.paymentPendingExpired,
         }),
         failureMessage: "Failed to expire stale requests",

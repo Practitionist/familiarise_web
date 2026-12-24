@@ -25,16 +25,16 @@ export default async function RequestRedirectPage({
     where: { id: requestId },
     select: { consultationPlan: { select: { expertProfileId: true } } },
   });
-  let type: "consultation" | "subscription" | null = null;
+  let type: "consultation" | "mentorship" | null = null;
   if (consultation?.consultationPlan.expertProfileId === consultantId) {
     type = "consultation";
   } else {
-    const subscription = await prisma.mentorship.findUnique({
+    const mentorship = await prisma.mentorship.findUnique({
       where: { id: requestId },
       select: { mentorshipPlan: { select: { expertProfileId: true } } },
     });
-    if (subscription?.mentorshipPlan.expertProfileId === consultantId) {
-      type = "subscription";
+    if (mentorship?.mentorshipPlan.expertProfileId === consultantId) {
+      type = "mentorship";
     }
   }
   if (!type) notFound();

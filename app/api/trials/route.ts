@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const consultantProfileId = searchParams.get("expertProfileId");
   const learnerProfileId = searchParams.get("learnerProfileId");
-  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
+  const mentorshipPlanId = searchParams.get("mentorshipPlanId");
   // An unknown or removed status is the caller's error, never a Prisma one.
   const statusParse = z
     .nativeEnum(TrialStatus)
@@ -187,8 +187,8 @@ export async function GET(request: NextRequest) {
         sides.length > 0 ? sides : [{ ...scopeToWhereOrgId(scope) }];
     }
 
-    if (subscriptionPlanId) {
-      whereClause.mentorshipPlanId = subscriptionPlanId;
+    if (mentorshipPlanId) {
+      whereClause.mentorshipPlanId = mentorshipPlanId;
     }
 
     if (status) {
@@ -374,7 +374,7 @@ export async function POST(request: NextRequest) {
     const {
       learnerProfileId: namedLearnerProfileId,
       expertProfileId: consultantProfileId,
-      mentorshipPlanId: subscriptionPlanId,
+      mentorshipPlanId,
       notes,
       organizationId,
       slot,
@@ -398,8 +398,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
-    const subscriptionPlan = await prisma.mentorshipPlan.findUnique({
-      where: { id: subscriptionPlanId },
+    const mentorshipPlan = await prisma.mentorshipPlan.findUnique({
+      where: { id: mentorshipPlanId },
       include: {
         expertProfile: {
           select: {
@@ -415,14 +415,14 @@ export async function POST(request: NextRequest) {
     });
 
     // A soft-deleted expert's plan answers as missing, as checkout does.
-    if (!subscriptionPlan || subscriptionPlan.expertProfile.deletedAt) {
+    if (!mentorshipPlan || mentorshipPlan.expertProfile.deletedAt) {
       return NextResponse.json(
         { error: "Mentorship plan not found" },
         { status: 404 },
       );
     }
 
-    if (subscriptionPlan.expertProfileId !== consultantProfileId) {
+    if (mentorshipPlan.expertProfileId !== consultantProfileId) {
       return NextResponse.json(
         { error: "Mentorship plan does not belong to this expert" },
         { status: 400 },
@@ -430,13 +430,13 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      assertNotSelfBooking(session.user.expertProfileId, subscriptionPlan);
+      assertNotSelfBooking(session.user.expertProfileId, mentorshipPlan);
     } catch (error) {
       return apiError({ tag: "[trials.POST]", error });
     }
 
     // #1527 Q4 — a DRAFT plan takes no new trial requests.
-    if (planSaleRefusal(subscriptionPlan)) {
+    if (planSaleRefusal(mentorshipPlan)) {
       return NextResponse.json(
         {
           error: "This plan isn't available to book right now.",
@@ -448,8 +448,8 @@ export async function POST(request: NextRequest) {
 
     // Checkout's sale gates: a verified expert, a plan on sale to this buyer.
     try {
-      assertExpertVerified(subscriptionPlan.expertProfile, "This trial");
-      assertPlanOnSale(subscriptionPlan, "This trial", organizationId);
+      assertExpertVerified(mentorshipPlan.expertProfile, "This trial");
+      assertPlanOnSale(mentorshipPlan, "This trial", organizationId);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
       if (isRefusal(error)) return apiError({ tag: "[trials.POST]", error });
@@ -457,11 +457,11 @@ export async function POST(request: NextRequest) {
     }
 
     // A paused expert takes no new booking, a trial included.
-    if (subscriptionPlan.expertProfile.isAcceptingRequests === false) {
+    if (mentorshipPlan.expertProfile.isAcceptingRequests === false) {
       return bookingRuleResponse(expertPausedError());
     }
 
-    if (!subscriptionPlan.trialEnabled) {
+    if (!mentorshipPlan.trialEnabled) {
       return NextResponse.json(
         { error: "A trial is not available for this plan" },
         { status: 400 },
@@ -470,16 +470,16 @@ export async function POST(request: NextRequest) {
 
     // A paid trial holds its time until the capture confirms it; a free one
     // is confirmed with this request.
-    const isPaidTrial = Number(subscriptionPlan.trialPricePaise ?? 0) > 0;
+    const isPaidTrial = Number(mentorshipPlan.trialPricePaise ?? 0) > 0;
     const startsAt = new Date(slot.startsAt);
     const endsAt = new Date(slot.endsAt);
     try {
       assertWindowMatchesPlanDuration(
-        { trialDurationMinutes: subscriptionPlan.trialDurationMinutes },
+        { trialDurationMinutes: mentorshipPlan.trialDurationMinutes },
         startsAt,
         endsAt,
       );
-      assertRequestLeadFits(subscriptionPlan.trialPricePaise ?? 0, startsAt);
+      assertRequestLeadFits(mentorshipPlan.trialPricePaise ?? 0, startsAt);
     } catch (error) {
       if (error instanceof BookingRuleError) return bookingRuleResponse(error);
       throw error;
@@ -560,7 +560,7 @@ export async function POST(request: NextRequest) {
     }
 
     const learnerUserId = learnerProfile.user.id;
-    const consultantUserId = subscriptionPlan.expertProfile.user.id;
+    const consultantUserId = mentorshipPlan.expertProfile.user.id;
     // An expert taking a trial with another expert is busy on their own calendar too.
     const buyerConsultantProfile = await prisma.expertProfile.findUnique({
       where: { userId: learnerUserId },
@@ -619,8 +619,8 @@ export async function POST(request: NextRequest) {
               consultantUserId,
               learnerName: learnerProfile.user.name || "User",
               consultantName:
-                subscriptionPlan.expertProfile.user.name || "Consultant",
-              planTitle: subscriptionPlan.title,
+                mentorshipPlan.expertProfile.user.name || "Consultant",
+              planTitle: mentorshipPlan.title,
               startsAt,
             });
         // Re-armed for this one attempt; a lease that is no longer ours writes nothing.
@@ -642,9 +642,9 @@ export async function POST(request: NextRequest) {
                 userIds: [learnerUserId, consultantUserId],
                 learnerProfileId,
                 organizationId: resolvedOrgId,
-                plan: { kind: "MENTORSHIP", id: subscriptionPlanId },
+                plan: { kind: "MENTORSHIP", id: mentorshipPlanId },
               });
-              await holdOrgPlanHostInTx(tx, subscriptionPlan, "This trial");
+              await holdOrgPlanHostInTx(tx, mentorshipPlan, "This trial");
               // Read under a share lock, so a reject that lands meanwhile waits for this write.
               const standing = await assertExpertStandsInTx(
                 tx,
@@ -653,7 +653,7 @@ export async function POST(request: NextRequest) {
               );
               // The pause and the cap are the locked row's: a change committed
               // while this request waited for its locks decides.
-              const settings = standing ?? subscriptionPlan.expertProfile;
+              const settings = standing ?? mentorshipPlan.expertProfile;
               if (settings.isAcceptingRequests === false) {
                 throw expertPausedError();
               }
@@ -671,7 +671,7 @@ export async function POST(request: NextRequest) {
               // The lead, the cap and the pay deadline are decided at one time, once every lock wait is over.
               const decidedAt = new Date();
               assertRequestLeadFits(
-                subscriptionPlan.trialPricePaise ?? 0,
+                mentorshipPlan.trialPricePaise ?? 0,
                 startsAt,
                 decidedAt,
               );
@@ -692,13 +692,13 @@ export async function POST(request: NextRequest) {
               const created = await bookTrialInTx(tx, {
                 learnerProfileId,
                 expertProfileId: consultantProfileId,
-                mentorshipPlanId: subscriptionPlanId,
+                mentorshipPlanId,
                 notes,
                 organizationId: resolvedOrgId,
                 learnerUserId,
                 consultantUserId,
                 paid: isPaidTrial,
-                agreedPricePaise: subscriptionPlan.trialPricePaise,
+                agreedPricePaise: mentorshipPlan.trialPricePaise,
                 startsAt,
                 endsAt,
                 now: decidedAt,
@@ -828,7 +828,7 @@ export async function POST(request: NextRequest) {
     const checkoutUrl = isPaidTrial
       ? await mintTrialRequestOrder(trial.id, trial.appointmentId, {
           userId: learnerUserId,
-          planId: subscriptionPlanId,
+          planId: mentorshipPlanId,
         })
       : null;
 

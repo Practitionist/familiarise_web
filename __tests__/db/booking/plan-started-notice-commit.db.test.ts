@@ -18,7 +18,7 @@ import {
   seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
   type SeededLearner,
   type SeededHost,
 } from "./harness";
@@ -90,7 +90,7 @@ vi.mock("../../../actions/stream/chat/channel.action", () => ({
 }));
 
 import { allocate } from "../../../lib/booking/allocation";
-import { PATCH as patchPlan } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchPlan } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { learnerCancels } from "./harness-class-series";
 
@@ -111,7 +111,7 @@ async function requestedPlan(organizationId?: string): Promise<Plan> {
   const learner = await seedLearner();
   const startsAt = futureAt(5, 10);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -140,7 +140,7 @@ async function unplacedPlan(): Promise<Plan> {
   const host = await seedHost();
   await publishEveryHour(host);
   const learner = await seedLearner();
-  const sub = await seedPaidSubscription(host, learner, futureAt(3, 0), {
+  const sub = await seedPaidMentorship(host, learner, futureAt(3, 0), {
     sessionsPerWeek: 1,
     totalSessions: 4,
     firstCycleDays: 7,
@@ -173,7 +173,7 @@ async function decide(plan: Plan, status: "APPROVED" | "REJECTED") {
         headers: { "Content-Type": "application/json" },
       },
     ),
-    { params: Promise.resolve({ subscriptionId: plan.mentorshipId }) },
+    { params: Promise.resolve({ mentorshipId: plan.mentorshipId }) },
   );
   return { status: res.status, body: (await res.json()) as unknown };
 }
@@ -182,7 +182,7 @@ const detailApprove = (plan: Plan) => decide(plan, "APPROVED");
 /** The allocator door the request inbox's Approve uses: the learner's requested times. */
 const approveRequested = (plan: Plan, idempotencyKey?: string) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: plan.mentorshipId,
     mode: "requested",
     idempotencyKey,
@@ -192,7 +192,7 @@ const approveRequested = (plan: Plan, idempotencyKey?: string) =>
 /** The expert places one session by hand, `days` ahead at 10:00 UTC. */
 const placeByHand = (plan: Plan, days: number, topUp = false) =>
   allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: plan.mentorshipId,
     mode: "manual",
     slots: halfHourStarts(futureAt(days, 10)),
@@ -491,7 +491,7 @@ describe("what a learner receives over a mentorship's life", () => {
       "automatically",
       (plan: Plan) =>
         allocate({
-          eventType: "subscription",
+          eventType: "mentorship",
           eventId: plan.mentorshipId,
           mode: "auto",
           actorUserId: plan.host.userId,

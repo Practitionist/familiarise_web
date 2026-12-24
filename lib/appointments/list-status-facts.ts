@@ -1,8 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import {
-  subscriptionIsOver,
-  type PlanEndShape,
-} from "@/lib/booking/entitlement";
+import { mentorshipIsOver, type PlanEndShape } from "@/lib/booking/entitlement";
 
 import type { BucketInput } from "./bucket";
 import { openProposalTarget } from "./learner-affordances";
@@ -213,10 +210,10 @@ export function planEndedOf(
   now: Date,
 ): boolean | undefined {
   if (!sub) return undefined;
-  const { mentorshipPlan: subscriptionPlan } = sub;
-  if (!sub.planEndsAt && !subscriptionPlan) return undefined;
-  return subscriptionIsOver(
-    { ...sub, mentorshipPlan: subscriptionPlan ?? { durationInMonths: 0 } },
+  const { mentorshipPlan } = sub;
+  if (!sub.planEndsAt && !mentorshipPlan) return undefined;
+  return mentorshipIsOver(
+    { ...sub, mentorshipPlan: mentorshipPlan ?? { durationInMonths: 0 } },
     now,
   );
 }

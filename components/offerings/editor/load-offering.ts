@@ -21,7 +21,7 @@ import type { OfferingType } from "./manifest";
 const PLAN_PATH: Record<OfferingType, (id: string) => string> = {
   consultation: (id) => `/api/plans/consultations/${id}`,
   // The author also learns how many live buyers keep their current terms.
-  subscription: (id) => `/api/plans/subscriptions/${id}?include=activeClients`,
+  mentorship: (id) => `/api/plans/subscriptions/${id}?include=activeClients`,
   // The host-only editor reads: the public plan GET is CDN-cached.
   webinar: (id) => `/api/plans/webinars/${id}/editor`,
   class: (id) => `/api/plans/classes/${id}/editor`,
@@ -71,8 +71,8 @@ export function wrapPlanAsEvent(
   if (type === "consultation") {
     return { type, id, consultationPlan: plan };
   }
-  if (type === "subscription") {
-    return { type, id, subscriptionPlan: plan };
+  if (type === "mentorship") {
+    return { type, id, mentorshipPlan: plan };
   }
   if (type === "webinar") {
     const webinar = pickInstance(

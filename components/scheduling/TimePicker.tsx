@@ -373,13 +373,13 @@ export function TimePicker({
     [movingSessions],
   );
   const isRecurring =
-    subject.eventType === "subscription" || subject.eventType === "class";
+    subject.eventType === "mentorship" || subject.eventType === "class";
   const dayCap = React.useMemo(
     () =>
       isRecurring
         ? {
             perDay: maxSessionsPerDayFor(
-              subject.eventType === "class" ? "class" : "subscription",
+              subject.eventType === "class" ? "class" : "mentorship",
             ),
             zone: subject.schedulingTimezone ?? listZone,
           }
@@ -507,7 +507,7 @@ export function TimePicker({
           mobileAction={
             policy.kind === "ALLOCATE" &&
             subject.eventId &&
-            (subject.eventType === "subscription" ||
+            (subject.eventType === "mentorship" ||
               subject.eventType === "consultation") ? (
               <MobileAutoSchedule
                 eventType={subject.eventType}
@@ -518,7 +518,7 @@ export function TimePicker({
                 releasing={subject.hasReleasedSlots}
                 initialAllocation={!subject.hasReleasedSlots}
                 topUp={
-                  subject.eventType === "subscription" &&
+                  subject.eventType === "mentorship" &&
                   !subject.hasReleasedSlots &&
                   (subject.slots ?? []).some((slot) => !slot.isTentative)
                 }
@@ -538,7 +538,7 @@ export function TimePicker({
           consultantId={subject.expertProfileId}
           learnerUserId={subject.counterpartUserId}
           mentorshipId={
-            subject.eventType === "subscription" ? subject.eventId : undefined
+            subject.eventType === "mentorship" ? subject.eventId : undefined
           }
           releasingIds={releasingIds}
           dayCap={dayCap}

@@ -13,7 +13,7 @@ import {
   restorePlanSessions,
 } from "../../../lib/booking/plan-refund";
 import { freezeSoldTerms } from "../../../lib/booking/sold-terms";
-import { handleSubscriptionCheckout } from "../../../lib/payments/checkout/handlers/subscription";
+import { handleMentorshipCheckout } from "../../../lib/payments/checkout/handlers/mentorship";
 import { planEndOf, weeksPlanEndOf } from "../../../lib/booking/entitlement";
 import { checkoutSchema } from "../../../schemas/checkout";
 import { resolveBookingRefundContext } from "../../../lib/booking/cancellation-scope";
@@ -33,7 +33,7 @@ import {
 import {
   seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
   type SeededHost,
 } from "./harness";
 
@@ -51,7 +51,7 @@ async function seedPlan(
   });
 }
 
-async function seedSubscription(
+async function seedMentorship(
   planId: string,
   learnerProfileId: string,
   data: Partial<Prisma.MentorshipUncheckedCreateInput> = {},
@@ -95,22 +95,22 @@ describe("sidecar constraints", () => {
     const learner = await seedLearner();
     const plan = await seedPlan(host);
     await expect(
-      seedSubscription(plan.id, learner.learnerProfileId, {
+      seedMentorship(plan.id, learner.learnerProfileId, {
         sessionsTotal: 8,
         sessionsRefunded: 9,
       }),
     ).rejects.toThrow(/subscription_sessions_refunded_range/);
     await expect(
-      seedSubscription(plan.id, learner.learnerProfileId, {
+      seedMentorship(plan.id, learner.learnerProfileId, {
         sessionsRefunded: -1,
       }),
     ).rejects.toThrow(/subscription_sessions_refunded_range/);
     await expect(
-      seedSubscription(plan.id, learner.learnerProfileId, {
+      seedMentorship(plan.id, learner.learnerProfileId, {
         sessionsPerWeek: 0,
       }),
     ).rejects.toThrow(/subscription_frozen_terms_positive/);
-    const ok = await seedSubscription(plan.id, learner.learnerProfileId, {
+    const ok = await seedMentorship(plan.id, learner.learnerProfileId, {
       sessionsTotal: 8,
       sessionsRefunded: 8,
       sessionsPerWeek: 2,
@@ -152,7 +152,7 @@ describe("frozen purchase terms", () => {
       schedulingPeriodStartsAt: start.toISOString(),
     });
     const result = await prisma.$transaction((tx) =>
-      handleSubscriptionCheckout(
+      handleMentorshipCheckout(
         tx,
         input,
         learner.learnerProfileId,
@@ -181,8 +181,8 @@ describe("frozen purchase terms", () => {
       sessionDurationInHours: 1,
       totalSessions: 8,
     });
-    const legacy = await seedSubscription(plan.id, learner.learnerProfileId);
-    const frozen = await seedSubscription(plan.id, learner.learnerProfileId, {
+    const legacy = await seedMentorship(plan.id, learner.learnerProfileId);
+    const frozen = await seedMentorship(plan.id, learner.learnerProfileId, {
       sessionsPerWeek: 1,
       sessionMinutes: 30,
       sessionsTotal: 4,
@@ -245,17 +245,16 @@ describe("sessionsRefunded CAS", () => {
   it("lets one of two racing removals win and refuses the other", async () => {
     const host = await seedHost();
     const learner = await seedLearner();
-    const { mentorshipId: subscriptionId, appointmentId } =
-      await seedPaidSubscription(
-        host,
-        learner,
-        new Date(Date.now() + 86_400_000),
-      );
+    const { mentorshipId, appointmentId } = await seedPaidMentorship(
+      host,
+      learner,
+      new Date(Date.now() + 86_400_000),
+    );
     const payment = await paymentOf(appointmentId);
     const remove = () =>
       prisma.$transaction((tx) => removePlanSessions(tx, payment.id, 5));
     const results = await raceBehindLock(
-      Prisma.sql`SELECT 1 FROM "Mentorship" WHERE id = ${subscriptionId} FOR UPDATE`,
+      Prisma.sql`SELECT 1 FROM "Mentorship" WHERE id = ${mentorshipId} FOR UPDATE`,
       [remove, remove],
     );
     const { fulfilled } = settledValues(results);
@@ -264,7 +263,7 @@ describe("sessionsRefunded CAS", () => {
       expect.objectContaining({ ok: false, reason: "RACED" }),
     ]);
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
     });
     expect(sub.sessionsRefunded).toBe(5);
   });
@@ -272,12 +271,11 @@ describe("sessionsRefunded CAS", () => {
   it("refuses more than the unheld sessions and restores on a void", async () => {
     const host = await seedHost();
     const learner = await seedLearner();
-    const { mentorshipId: subscriptionId, appointmentId } =
-      await seedPaidSubscription(
-        host,
-        learner,
-        new Date(Date.now() + 86_400_000),
-      );
+    const { mentorshipId, appointmentId } = await seedPaidMentorship(
+      host,
+      learner,
+      new Date(Date.now() + 86_400_000),
+    );
     const payment = await paymentOf(appointmentId);
     await expect(
       prisma.$transaction((tx) => removePlanSessions(tx, payment.id, 9)),
@@ -291,7 +289,7 @@ describe("sessionsRefunded CAS", () => {
     await prisma.$transaction((tx) => removePlanSessions(tx, payment.id, 3));
     await prisma.$transaction((tx) => restorePlanSessions(tx, payment.id, 3));
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
     });
     expect(sub.sessionsRefunded).toBe(0);
   });
@@ -301,12 +299,11 @@ describe("support partial refund priced in sessions", () => {
   async function planCase() {
     const host = await seedHost();
     const learner = await seedLearner();
-    const { mentorshipId: subscriptionId, appointmentId } =
-      await seedPaidSubscription(
-        host,
-        learner,
-        new Date(Date.now() + 86_400_000),
-      );
+    const { mentorshipId, appointmentId } = await seedPaidMentorship(
+      host,
+      learner,
+      new Date(Date.now() + 86_400_000),
+    );
     const payment = await paymentOf(appointmentId);
     const supportCase = await seedCase(learner.userId, {
       category: "PAYMENT_ISSUE",
@@ -315,18 +312,14 @@ describe("support partial refund priced in sessions", () => {
       ],
     });
     return {
-      mentorshipId: subscriptionId,
+      mentorshipId,
       paymentId: payment.id,
       caseId: supportCase.id,
     };
   }
 
   it("removes k sessions in the approval's commit, at floor(A × k / T)", async () => {
-    const {
-      mentorshipId: subscriptionId,
-      paymentId,
-      caseId,
-    } = await planCase();
+    const { mentorshipId, paymentId, caseId } = await planCase();
     const proposer = await seedUser("STAFF");
     const reviewer = await seedUser("STAFF");
     // ₹4,000 for 8 sessions: 3 sessions are ₹1,500.
@@ -341,7 +334,7 @@ describe("support partial refund priced in sessions", () => {
       sessions: 3,
     });
     const before = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
     });
     expect(before.sessionsRefunded).toBe(0);
     await performCaseAction(caseId, reviewer, {
@@ -354,7 +347,7 @@ describe("support partial refund priced in sessions", () => {
       expectedRefundablePaise: 400_000,
     });
     const after = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
     });
     expect(after.sessionsRefunded).toBe(3);
     const stored =
@@ -365,11 +358,7 @@ describe("support partial refund priced in sessions", () => {
   });
 
   it("gives the sessions back when the approved refund fails and is voided", async () => {
-    const {
-      mentorshipId: subscriptionId,
-      paymentId,
-      caseId,
-    } = await planCase();
+    const { mentorshipId, paymentId, caseId } = await planCase();
     const proposer = await seedUser("STAFF");
     const reviewer = await seedUser("STAFF");
     const admin = await seedUser("ADMIN");
@@ -411,7 +400,7 @@ describe("support partial refund priced in sessions", () => {
     expect(
       (
         await prisma.mentorship.findUniqueOrThrow({
-          where: { id: subscriptionId },
+          where: { id: mentorshipId },
         })
       ).sessionsRefunded,
     ).toBe(3);
@@ -425,7 +414,7 @@ describe("support partial refund priced in sessions", () => {
     });
 
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
     });
     expect(sub.sessionsRefunded).toBe(0);
     const voided =
@@ -457,13 +446,9 @@ describe("support partial refund priced in sessions", () => {
     ["cancelled", { status: "CANCELLED" as const }],
     ["ended", { planEndsAt: new Date(Date.now() - 3_600_000) }],
   ])("refuses a session count on a %s plan", async (_label, change) => {
-    const {
-      mentorshipId: subscriptionId,
-      paymentId,
-      caseId,
-    } = await planCase();
+    const { mentorshipId, paymentId, caseId } = await planCase();
     await prisma.mentorship.update({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       data: change,
     });
     await expect(
@@ -483,11 +468,7 @@ describe("support partial refund priced in sessions", () => {
   });
 
   it("re-checks at approval: a plan that ended after the recommendation is refused", async () => {
-    const {
-      mentorshipId: subscriptionId,
-      paymentId,
-      caseId,
-    } = await planCase();
+    const { mentorshipId, paymentId, caseId } = await planCase();
     const recommendation = await recommendSessions(
       caseId,
       paymentId,
@@ -495,7 +476,7 @@ describe("support partial refund priced in sessions", () => {
       100_000,
     );
     await prisma.mentorship.update({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       data: { planEndsAt: new Date(Date.now() - 3_600_000) },
     });
     await expect(
@@ -510,17 +491,13 @@ describe("support partial refund priced in sessions", () => {
       }),
     ).rejects.toEqual(expect.objectContaining({ code: "INVALID_SESSIONS" }));
     const sub = await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
     });
     expect(sub.sessionsRefunded).toBe(0);
   });
 
   it("a cancel after a session-count refund quotes only the sessions left", async () => {
-    const {
-      mentorshipId: subscriptionId,
-      paymentId,
-      caseId,
-    } = await planCase();
+    const { mentorshipId, paymentId, caseId } = await planCase();
     const recommendation = await recommendSessions(
       caseId,
       paymentId,
@@ -551,7 +528,7 @@ describe("support partial refund priced in sessions", () => {
       data: { refundId: sent.id },
     });
     const ctx = await resolveBookingRefundContext({
-      mentorshipId: subscriptionId,
+      mentorshipId,
     });
     expect(ctx.sessionsRefunded).toBe(3);
     expect(ctx.alreadyRefundedPaise).toBe(0);
@@ -565,7 +542,7 @@ describe("support partial refund priced in sessions", () => {
       sessionsCompleted: ctx.sessionsCompleted,
       scheduledStarts: ctx.scheduledStarts,
       alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-      isSubscription: true,
+      isMentorship: true,
       isConsultantInitiated: true,
       isFreeCreditFunded: false,
       grossPaise: ctx.paidPayment?.amountPaise ?? 0,

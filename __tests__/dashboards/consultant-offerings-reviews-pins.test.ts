@@ -40,7 +40,7 @@ it("offers Delete only where the server's own no-history guard would pass", () =
     { payments: { some: {} } },
     { participants: { some: { role: "LEARNER" } } },
   ]);
-  expect(UNTOUCHED_PLAN.subscription).toEqual({
+  expect(UNTOUCHED_PLAN.mentorship).toEqual({
     mentorships: { none: {} },
     trials: { none: {} },
   });

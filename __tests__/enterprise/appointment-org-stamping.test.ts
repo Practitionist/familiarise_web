@@ -82,7 +82,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
         payments: [{ organizationId: null }],
       },
     };
-    await expect(resolveOrg("mentorship", "subscription", event)).resolves.toBe(
+    await expect(resolveOrg("mentorship", "mentorship", event)).resolves.toBe(
       "wipro-org-id",
     );
   });
@@ -99,7 +99,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
         payments: [{ organizationId: "wipro-org-id" }],
       },
     };
-    await expect(resolveOrg("mentorship", "subscription", event)).resolves.toBe(
+    await expect(resolveOrg("mentorship", "mentorship", event)).resolves.toBe(
       "wipro-org-id",
     );
   });
@@ -115,7 +115,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       },
     };
     await expect(
-      resolveOrg("mentorship", "subscription", event),
+      resolveOrg("mentorship", "mentorship", event),
     ).resolves.toBeNull();
   });
 

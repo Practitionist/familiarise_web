@@ -37,7 +37,7 @@ import {
   NOW,
   hoursAhead,
   movingConsultation,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
   serveInboxFixture,
 } from "../fixtures/requests-inbox";
@@ -134,12 +134,12 @@ describe("Requests inbox rows for a booking being moved", () => {
   it("a mentorship keeps its count line, and headlines an open move by its times", async () => {
     const m = prisma as unknown as MockPrisma;
     serveInboxFixture(m);
-    const s = serve([paidUnallocatedSubscription]);
+    const s = serve([paidUnallocatedMentorship]);
     m.mentorship.findMany.mockImplementation(s.findMany);
     m.mentorship.count.mockImplementation(s.count);
     const { rows } = await readRequestsInbox({
       expertProfileId: CP,
-      type: "subscription",
+      type: "mentorship",
       sort: "priority",
       page: 1,
       now: NOW,

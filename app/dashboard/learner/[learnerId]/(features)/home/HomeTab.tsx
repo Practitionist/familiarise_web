@@ -2,7 +2,7 @@
 
 import { CONDUCT_REMOVAL_CATEGORY } from "@/lib/support/case-topic";
 import Link from "next/link";
-import { planProgressOf } from "@/lib/appointments/subscription-progress";
+import { planProgressOf } from "@/lib/appointments/mentorship-progress";
 import { useRouter } from "next/navigation";
 import {
   Calendar,
@@ -86,7 +86,7 @@ import {
 
 const KIND_OF: Record<ProcessedEvent["type"], AppointmentKind> = {
   consultation: "CONSULTATION",
-  subscription: "MENTORSHIP",
+  mentorship: "MENTORSHIP",
   webinar: "WEBINAR",
   class: "CLASS",
   trial: "TRIAL",
@@ -114,7 +114,7 @@ const RATE_PROMPT_LIMIT = 2;
 
 const TYPE_LABEL: Record<ProcessedEvent["type"], string> = {
   consultation: "Consultation",
-  subscription: "Subscription",
+  mentorship: "Mentorship",
   class: "Class",
   webinar: "Webinar",
   trial: "Trial",
@@ -371,9 +371,9 @@ function proposalsAwaiting(
       counterpartName:
         c.consultationPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
-    ...(eventsData.subscriptions ?? []).map((s) => ({
+    ...(eventsData.mentorships ?? []).map((s) => ({
       appointment: s.appointment as WithProposals | null | undefined,
-      title: s.mentorshipPlan?.title ?? "Subscription",
+      title: s.mentorshipPlan?.title ?? "Mentorship",
       counterpartName:
         s.mentorshipPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
@@ -407,7 +407,7 @@ function hasLiveRenewal(
   return st !== "CANCELLED" && st !== "REJECTED" && st !== "EXPIRED";
 }
 
-function readSubscriptionRenewal(sub: object): {
+function readMentorshipRenewal(sub: object): {
   id?: string;
   status?: string;
   deletedAt?: Date | string | null;
@@ -429,19 +429,19 @@ function readSubscriptionRenewal(sub: object): {
   return { id, status, deletedAt };
 }
 
-function lowSessionSubscriptions(eventsData: TLearnerEventsResponse) {
-  return (eventsData.subscriptions ?? []).flatMap((sub) => {
+function lowSessionMentorships(eventsData: TLearnerEventsResponse) {
+  return (eventsData.mentorships ?? []).flatMap((sub) => {
     const status = sub.status.toUpperCase();
     if (status !== "APPROVED" && status !== "COMPLETED") return [];
 
-    if (hasLiveRenewal(readSubscriptionRenewal(sub))) return [];
+    if (hasLiveRenewal(readMentorshipRenewal(sub))) return [];
 
     const planId = sub.mentorshipPlan.id ?? sub.mentorshipPlanId;
     if (!planId) return [];
 
     // Held sessions only: a voided or parked session is still owed.
     const { total, completed } = planProgressOf({
-      subscription: sub,
+      mentorship: sub,
       status,
       appointments: [sub.appointment],
       live: (sub.appointment?.occurrences ?? []).filter(
@@ -452,7 +452,7 @@ function lowSessionSubscriptions(eventsData: TLearnerEventsResponse) {
     const remaining = Math.max(0, total - completed);
 
     if (remaining > 1) return [];
-    const title = sub.mentorshipPlan.title || "Subscription";
+    const title = sub.mentorshipPlan.title || "Mentorship";
     const consultantName =
       sub.mentorshipPlan.expertProfile?.user?.name ?? "your expert";
     return [
@@ -465,7 +465,7 @@ function lowSessionSubscriptions(eventsData: TLearnerEventsResponse) {
             : `All sessions completed in ${title}`,
         body: `Continue working with ${consultantName} by renewing your mentorship.`,
         ctaLabel: "Renew mentorship",
-        ctaHref: `/checkout/plans/subscription/${planId}?renewsSubscriptionId=${sub.id}`,
+        ctaHref: `/checkout/plans/subscription/${planId}?renewsMentorshipId=${sub.id}`,
       },
     ];
   });
@@ -697,7 +697,7 @@ export default function HomeTab({
         now,
       }),
       // Renewing buys a new plan as the signed-in viewer: the owner's action only.
-      ...(isOwner ? lowSessionSubscriptions(eventsData) : []),
+      ...(isOwner ? lowSessionMentorships(eventsData) : []),
     ],
     [
       pendingPayments,

@@ -124,7 +124,7 @@ function consultationMatch(
   ];
 }
 
-function subscriptionMatch(
+function mentorshipMatch(
   query: string,
   userId: string,
   days: DayRange[],
@@ -207,7 +207,7 @@ function resolveCounterparty(
 }
 
 type DirectHit = {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   id: string;
   title: string;
   consultant: Party;
@@ -357,7 +357,7 @@ export async function GET(request: NextRequest) {
       searchParams,
       "consultationPlan",
     );
-    const subscriptionScopeWhere = buildBookingOrgScopeWhere(
+    const mentorshipScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
       "mentorshipPlan",
     );
@@ -410,11 +410,11 @@ export async function GET(request: NextRequest) {
       take: candidates,
     });
 
-    const subscriptionsPromise = prisma.mentorship.findMany({
+    const mentorshipsPromise = prisma.mentorship.findMany({
       relationLoadStrategy: "join",
       where: {
         AND: [
-          ...(query ? [{ OR: subscriptionMatch(query, userId, days) }] : []),
+          ...(query ? [{ OR: mentorshipMatch(query, userId, days) }] : []),
           { status: dmEligibleStatusFilter() },
           excludeNonDmDirectBooking(),
           {
@@ -423,7 +423,7 @@ export async function GET(request: NextRequest) {
               { mentorshipPlan: { expertProfile: { userId } } },
             ],
           },
-          ...(subscriptionScopeWhere ? [subscriptionScopeWhere] : []),
+          ...(mentorshipScopeWhere ? [mentorshipScopeWhere] : []),
         ],
       },
       select: {
@@ -546,14 +546,12 @@ export async function GET(request: NextRequest) {
         });
 
     // The four reads are independent, so they are issued together.
-    const [consultations, subscriptions, webinars, classes] = await Promise.all(
-      [
-        consultationsPromise,
-        subscriptionsPromise,
-        webinarsPromise,
-        classesPromise,
-      ],
-    );
+    const [consultations, mentorships, webinars, classes] = await Promise.all([
+      consultationsPromise,
+      mentorshipsPromise,
+      webinarsPromise,
+      classesPromise,
+    ]);
 
     const results: AppointmentSearchResult[] = [];
     // When each booking was made, so the picker can keep the newest connections.
@@ -583,22 +581,22 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    for (const subscription of subscriptions) {
+    for (const mentorship of mentorships) {
       push(
         directRow(
           {
-            kind: "subscription",
-            id: subscription.id,
-            title: subscription.mentorshipPlan.title,
-            consultant: subscription.mentorshipPlan.expertProfile.user,
-            learner: subscription.requestedBy.user,
-            organizationId: bookingOrgId(subscription),
-            startsAt: subscription.appointment?.occurrences[0]?.startsAt,
+            kind: "mentorship",
+            id: mentorship.id,
+            title: mentorship.mentorshipPlan.title,
+            consultant: mentorship.mentorshipPlan.expertProfile.user,
+            learner: mentorship.requestedBy.user,
+            organizationId: bookingOrgId(mentorship),
+            startsAt: mentorship.appointment?.occurrences[0]?.startsAt,
           },
           userId,
           query,
         ),
-        subscription.createdAt,
+        mentorship.createdAt,
       );
     }
 

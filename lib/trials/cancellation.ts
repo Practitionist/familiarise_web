@@ -292,7 +292,7 @@ export async function quoteTrialRefund(
         : (ctx?.slotsTotal ?? 0),
     sessionsRemaining: ctx?.sessionsRemaining ?? 0,
     sessionsRefunded: 0,
-    isSubscription: false,
+    isMentorship: false,
     isConsultantInitiated: args.isConsultantInitiated,
     // The rail alone is not enough: `free_` with a non-zero amount is a mixed
     // payment on the money arm.

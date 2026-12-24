@@ -67,7 +67,7 @@ export interface MenteesByArm {
   /** Users who completed a delivered consultation with this expert. */
   oneToOne: Iterable<string>;
   /** Users who completed a delivered mentorship session. */
-  subscription: Iterable<string>;
+  mentorship: Iterable<string>;
   /** Users whose trial reached a delivered session. */
   trial: Iterable<string>;
   /** Users holding a live seat on a webinar this expert hosts. */
@@ -89,7 +89,7 @@ export interface MenteesByArm {
 export function countDistinctMentees(arms: MenteesByArm): number {
   return new Set<string>([
     ...arms.oneToOne,
-    ...arms.subscription,
+    ...arms.mentorship,
     ...arms.trial,
     ...arms.webinar,
     ...arms.class,
@@ -198,7 +198,7 @@ export async function recomputeMenteesHelped(
   const delivered = deliveredOccurrence(now);
   const seat = attendeeSeat(hostSideUserIds);
 
-  const [consultations, subscriptions, trials, webinarSeats, classSeats] =
+  const [consultations, mentorships, trials, webinarSeats, classSeats] =
     await Promise.all([
       // 1:1 — the wrapper IS the relationship, so ownership is the gate.
       db.consultation.findMany({
@@ -253,7 +253,7 @@ export async function recomputeMenteesHelped(
 
   const total = countDistinctMentees({
     oneToOne: consultations.map((r) => r.requestedBy.userId),
-    subscription: subscriptions.map((r) => r.requestedBy.userId),
+    mentorship: mentorships.map((r) => r.requestedBy.userId),
     trial: trials.map((r) => r.learnerProfile.userId),
     webinar: webinarSeats.flatMap((a) => a.participants.map((p) => p.userId)),
     class: classSeats.flatMap((a) => a.participants.map((p) => p.userId)),

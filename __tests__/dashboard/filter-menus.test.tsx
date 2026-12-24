@@ -229,7 +229,7 @@ describe("AppointmentsFilterBar", () => {
     ).toEqual([
       "All types",
       "Consultations",
-      "Subscriptions",
+      "Mentorships",
       "Trials",
       "Webinars",
       "Classes",

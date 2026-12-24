@@ -7,7 +7,7 @@
 
 import type {
   TConsultationWithPlan,
-  TSubscriptionWithPlan,
+  TMentorshipWithPlan,
   TTrialWithPlan,
 } from "@/hooks/useEvents";
 import type {
@@ -63,7 +63,7 @@ export type BookingStatus = "CONFIRMED" | null;
 
 export interface ProcessedEvent {
   id: string;
-  type: "consultation" | "subscription" | "class" | "webinar" | "trial";
+  type: "consultation" | "mentorship" | "class" | "webinar" | "trial";
   title: string;
   consultantName: string;
   consultantImage?: string | null;
@@ -391,12 +391,12 @@ function processConsultation(
 /**
  * Process a mentorship into a ProcessedEvent
  */
-function processSubscription(
-  subscription: TSubscriptionWithPlan,
+function processMentorship(
+  mentorship: TMentorshipWithPlan,
   now: Date = new Date(),
 ): ProcessedEvent | null {
   // one wrapper per mentorship, N occurrences.
-  const nextAppointment = subscription.appointment;
+  const nextAppointment = mentorship.appointment;
   const allSlots: SlotWithContext[] = nextAppointment
     ? toSlotContexts(nextAppointment.occurrences ?? [], nextAppointment.id)
     : [];
@@ -405,13 +405,11 @@ function processSubscription(
   // A paid mentorship awaiting allocation has a wrapper and no occurrences;
   // it used to vanish from Home (#1703).
   const planFacts = listStatusFacts(nextAppointment, []);
-  if (
-    lapsedHold(subscription.status, planFacts, holdOpenFrom(planFacts, now))
-  ) {
+  if (lapsedHold(mentorship.status, planFacts, holdOpenFrom(planFacts, now))) {
     return null;
   }
-  const needsActionReason = awaitingReason(subscription.status, allSlots, now, {
-    source: subscription.bookingSource,
+  const needsActionReason = awaitingReason(mentorship.status, allSlots, now, {
+    source: mentorship.bookingSource,
     open: holdOpenFrom(planFacts, now),
     paid: planFacts.paid,
     moving: !!planFacts.reschedule,
@@ -432,27 +430,27 @@ function processSubscription(
       })) ?? [],
     mentorship: {
       mentorshipPlan: {
-        title: subscription.mentorshipPlan?.title,
+        title: mentorship.mentorshipPlan?.title,
       },
       requestedBy: {
         user: {
-          name: subscription.mentorshipPlan?.expertProfile?.user?.name,
+          name: mentorship.mentorshipPlan?.expertProfile?.user?.name,
         },
       },
     },
   };
 
   return {
-    id: subscription.id,
-    type: "subscription",
-    title: subscription.mentorshipPlan?.title ?? "Subscription",
+    id: mentorship.id,
+    type: "mentorship",
+    title: mentorship.mentorshipPlan?.title ?? "Mentorship",
     consultantName:
-      subscription.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
-    consultantImage: subscription.mentorshipPlan?.expertProfile?.user?.image,
+      mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Expert",
+    consultantImage: mentorship.mentorshipPlan?.expertProfile?.user?.image,
     startsAt: nextSlot?.startsAt ?? null,
     endsAt: nextSlot?.endsAt ?? null,
-    status: subscription.status ?? "PENDING",
-    bookingSource: subscription.bookingSource,
+    status: mentorship.status ?? "PENDING",
+    bookingSource: mentorship.bookingSource,
     paid: planFacts.paid,
     payDeadline: planFacts.payDeadline,
     payLapsed: planFacts.payLapsed,
@@ -462,7 +460,7 @@ function processSubscription(
     needsActionReason,
     pendingPaymentUrl: payLinkHref({
       paymentId: payablePaymentId(nextAppointment?.payments),
-      checkoutUrl: subscription.pendingPaymentUrl,
+      checkoutUrl: mentorship.pendingPaymentUrl,
     }),
     joinableAppointment: nextSlot ? joinableAppointment : undefined,
     joinableSlot: nextSlot?.rawSlot,
@@ -799,8 +797,8 @@ export function processAllEvents(
   });
 
   // Process mentorships
-  eventsData.subscriptions?.forEach((s) => {
-    const processed = processSubscription(s, now);
+  eventsData.mentorships?.forEach((s) => {
+    const processed = processMentorship(s, now);
     if (processed) events.push(processed);
   });
 

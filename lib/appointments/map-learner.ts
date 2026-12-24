@@ -13,7 +13,7 @@ import type {
 } from "@/types/learner-events";
 import type {
   TConsultationWithPlan,
-  TSubscriptionWithPlan,
+  TMentorshipWithPlan,
   TTrialWithPlan,
 } from "@/hooks/useEvents";
 import { deriveBucket } from "./bucket";
@@ -42,7 +42,7 @@ import {
 } from "./list-status-facts";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import { classSessionCount } from "./class-progress";
-import { planProgressOf } from "./subscription-progress";
+import { planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -147,8 +147,8 @@ function mapConsultation(
   };
 }
 
-function mapSubscription(
-  s: TSubscriptionWithPlan,
+function mapMentorship(
+  s: TMentorshipWithPlan,
   now: Date,
   viewerId?: string | null,
 ): AppointmentVM {
@@ -183,7 +183,7 @@ function mapSubscription(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: planProgressOf({
-      subscription: s,
+      mentorship: s,
       status,
       appointments: [target],
       live: liveOccurrences(occurrences),
@@ -415,8 +415,8 @@ export function mapLearnerEvents(
     ...(data.consultations ?? []).map((c) =>
       mapConsultation(withLapsedRequestRestored(c, now), now, viewerId),
     ),
-    ...(data.subscriptions ?? []).map((s) =>
-      mapSubscription(withLapsedRequestRestored(s, now), now, viewerId),
+    ...(data.mentorships ?? []).map((s) =>
+      mapMentorship(withLapsedRequestRestored(s, now), now, viewerId),
     ),
     ...(data.webinars ?? []).map((w) => mapWebinar(w, now, zone)),
     ...(data.classes ?? []).map((c) => mapClass(c, now, zone)),

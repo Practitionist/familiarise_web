@@ -55,7 +55,7 @@ vi.mock("../../lib/events/capacity", () => ({
 
 import "../fixtures/class-checkout-edges";
 import { assessExpertFeasibility } from "../../lib/booking/feasibility";
-import { handleSubscriptionCheckout } from "../../lib/payments/checkout/handlers/subscription";
+import { handleMentorshipCheckout } from "../../lib/payments/checkout/handlers/mentorship";
 import {
   classifyError,
   isBusinessErrorCode,
@@ -141,7 +141,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
 
 it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day client window", async () => {
   const tx = makeTx();
-  await handleSubscriptionCheckout(
+  await handleMentorshipCheckout(
     tx,
     {
       appointmentType: "MENTORSHIP",
@@ -173,7 +173,7 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
   // The first-week room also counts the expert's other sold, unplaced plans.
   expect(assessExpertFeasibility).toHaveBeenCalledWith(
     tx,
-    expect.objectContaining({ planDemand: { excludeSubscriptionIds: [] } }),
+    expect.objectContaining({ planDemand: { excludeMentorshipIds: [] } }),
   );
   // The buyer holds a seat on the placeholder from the moment of purchase.
   const seated = (tx.appointmentParticipant.createMany as Mock).mock.calls[0][0]
@@ -210,7 +210,7 @@ function trialTx() {
 }
 
 const checkout = (tx: ReturnType<typeof makeTx>, skipPayment: boolean) =>
-  handleSubscriptionCheckout(
+  handleMentorshipCheckout(
     tx,
     {
       appointmentType: "MENTORSHIP",
@@ -263,7 +263,7 @@ it("the Zod edge accepts a start alone and still refuses a reversed pair", () =>
 // #1766 — the double-buy guard follows the entitlement, not the window.
 describe("double-buy guard", () => {
   const checkout = (tx: Tx) =>
-    handleSubscriptionCheckout(
+    handleMentorshipCheckout(
       tx,
       {
         appointmentType: "MENTORSHIP",
@@ -299,17 +299,17 @@ describe("double-buy guard", () => {
 
     expect(error).toMatchObject({
       httpStatus: 409,
-      code: "SUBSCRIPTION_ALREADY_ACTIVE",
+      code: "MENTORSHIP_ALREADY_ACTIVE",
       message:
         "You already have this plan with 20 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
     });
     expect(tx.mentorship.create).not.toHaveBeenCalled();
     // The tx catch rethrows any registered code unchanged and the route
     // classifies it to its own status, type and the thrown sentence.
-    expect(isBusinessErrorCode("SUBSCRIPTION_ALREADY_ACTIVE")).toBe(true);
+    expect(isBusinessErrorCode("MENTORSHIP_ALREADY_ACTIVE")).toBe(true);
     expect(classifyError(error)).toMatchObject({
       httpStatus: 409,
-      errorType: "SUBSCRIPTION_ALREADY_ACTIVE_ERROR",
+      errorType: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
       errorMessage:
         "You already have this plan with 20 sessions left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.",
     });

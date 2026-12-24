@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
-  SubscriptionPlanSchema,
+  MentorshipPlanSchema,
   WebinarPlanSchema,
 } from "@/schemas/plans";
 
@@ -25,7 +25,7 @@ vi.mock("bad-words", () => ({
 
 describe.each([
   ["consultation", ConsultationPlanSchema],
-  ["mentorship", SubscriptionPlanSchema],
+  ["mentorship", MentorshipPlanSchema],
   ["webinar", WebinarPlanSchema],
   ["class", ClassPlanSchema],
 ])("the %s plan's free text", (_name, schema) => {

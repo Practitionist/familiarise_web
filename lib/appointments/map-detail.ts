@@ -29,7 +29,7 @@ import {
   occurrencesOfAppointment,
 } from "./occurrences";
 import { normalizeStatus } from "./status";
-import { planProgressOf } from "./subscription-progress";
+import { planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import {
@@ -66,7 +66,7 @@ function eventOf(appointment: TDetailAppointment): {
   collaborators: AppointmentVM["collaborators"];
 } {
   const consultation = appointment.consultation;
-  const subscription = appointment.mentorship;
+  const mentorship = appointment.mentorship;
   const webinar = appointment.webinar;
   const cls = appointment.class;
   const trial = appointment.trial;
@@ -99,17 +99,17 @@ function eventOf(appointment: TDetailAppointment): {
       collaborators: [],
     };
   }
-  if (subscription) {
+  if (mentorship) {
     return {
-      title: subscription.mentorshipPlan?.title ?? "Subscription",
-      status: normalizeStatus(subscription.status?.toString()),
+      title: mentorship.mentorshipPlan?.title ?? "Mentorship",
+      status: normalizeStatus(mentorship.status?.toString()),
       consultant: person(
-        subscription.mentorshipPlan?.expertProfile?.user,
+        mentorship.mentorshipPlan?.expertProfile?.user,
         "Unknown Expert",
       ),
-      expertProfileId: subscription.mentorshipPlan?.expertProfile?.id ?? null,
-      learner: person(subscription.requestedBy?.user, "Unknown User"),
-      pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
+      expertProfileId: mentorship.mentorshipPlan?.expertProfile?.id ?? null,
+      learner: person(mentorship.requestedBy?.user, "Unknown User"),
+      pendingPaymentUrl: mentorship.pendingPaymentUrl ?? null,
       collaborators: [],
     };
   }
@@ -150,10 +150,10 @@ export function mapAppointmentDetail(
   // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
   const entitlement = bookingEntitlement(appointment, now);
-  const subscriptionGroup =
+  const mentorshipGroup =
     appointment.appointmentType === "MENTORSHIP"
       ? planProgressOf({
-          subscription: appointment.mentorship,
+          mentorship: appointment.mentorship,
           status: facts.status,
           appointments: all,
           live,
@@ -276,7 +276,7 @@ export function mapAppointmentDetail(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: isGroup
-      ? (subscriptionGroup ??
+      ? (mentorshipGroup ??
         (classPlan
           ? {
               total: classPlan.total,

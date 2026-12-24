@@ -55,7 +55,7 @@ type DialogKind = "cancel" | "retime";
 
 const TYPE_LABEL: Record<AppointmentVM["kind"], string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -223,7 +223,7 @@ export function useConsultantAppointmentsAdapter(
     rawOccurrences,
     title: activeVm?.title ?? "",
     type: typeLabel as
-      "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial",
+      "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial",
   });
 
   const openDialog = (vm: AppointmentVM, kind: DialogKind) => {

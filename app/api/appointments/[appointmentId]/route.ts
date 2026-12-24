@@ -104,7 +104,7 @@ export async function PATCH(
     }
 
     const consultation = appointment.consultation;
-    const subscription = appointment.mentorship;
+    const mentorship = appointment.mentorship;
 
     if (consultation) {
       if (consultation.requestedBy.userId !== auth.userId) {
@@ -208,16 +208,16 @@ export async function PATCH(
       });
     }
 
-    if (subscription) {
-      if (subscription.requestedBy.userId !== auth.userId) {
+    if (mentorship) {
+      if (mentorship.requestedBy.userId !== auth.userId) {
         return supportError({
           status: 403,
           code: "FORBIDDEN",
           context: { route: DETAIL_ROUTE, action: "patch", appointmentId },
         });
       }
-      const consultantUserId = subscription.mentorshipPlan.expertProfile.userId;
-      const consultantProfileId = subscription.mentorshipPlan.expertProfile.id;
+      const consultantUserId = mentorship.mentorshipPlan.expertProfile.userId;
+      const consultantProfileId = mentorship.mentorshipPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
@@ -227,7 +227,7 @@ export async function PATCH(
       const updated = await prisma.$transaction(async (tx) => {
         const res = await tx.mentorship.updateMany({
           where: {
-            id: subscription.id,
+            id: mentorship.id,
             status: "PENDING",
             appointment: {
               is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
@@ -239,9 +239,9 @@ export async function PATCH(
           const dedupeKey = `request-notes-updated:${appointmentId}:${bucket}`;
           const payload = {
             ...notificationScope(appointment.organizationId),
-            requestId: subscription.id,
-            learnerName: subscription.requestedBy.user.name ?? "A learner",
-            planTitle: subscription.mentorshipPlan.title,
+            requestId: mentorship.id,
+            learnerName: mentorship.requestedBy.user.name ?? "A learner",
+            planTitle: mentorship.mentorshipPlan.title,
             appointmentType: "mentorship",
             dashboardUrl,
           };
@@ -280,13 +280,13 @@ export async function PATCH(
       const emailRows =
         consultantUserId && !updated.deduplicated
           ? await stageNewBookingRequestEmail(prisma, {
-              requestId: `${subscription.id}:notes:${bucket}`,
+              requestId: `${mentorship.id}:notes:${bucket}`,
               consultantUserId,
               consultantName:
-                subscription.mentorshipPlan.expertProfile.user?.name ??
+                mentorship.mentorshipPlan.expertProfile.user?.name ??
                 "Consultant",
-              learnerName: subscription.requestedBy.user.name ?? "A learner",
-              planTitle: subscription.mentorshipPlan.title,
+              learnerName: mentorship.requestedBy.user.name ?? "A learner",
+              planTitle: mentorship.mentorshipPlan.title,
               appointmentType: "mentorship",
               reviewUrl: dashboardUrl,
             }).catch(() => [])

@@ -147,8 +147,8 @@ const configs: PlanMaterialsConfig[] = [
     planModel: "consultationPlan",
   },
   {
-    planType: "subscription",
-    planIdField: "subscriptionPlanId",
+    planType: "mentorship",
+    planIdField: "mentorshipPlanId",
     planModel: "mentorshipPlan",
   },
   {

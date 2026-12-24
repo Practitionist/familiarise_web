@@ -7,7 +7,7 @@
 import { PaymentStatus } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {

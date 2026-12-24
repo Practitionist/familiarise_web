@@ -566,11 +566,11 @@ export async function lockConsultationApproval(
 
 export const APPROVAL_LOCK_TTL_MS = 45_000;
 
-export async function lockSubscriptionApproval(
-  subscriptionId: string,
+export async function lockMentorshipApproval(
+  mentorshipId: string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<ApprovalLock> {
-  const key = `subscription-approval:${subscriptionId}`;
+  const key = `subscription-approval:${mentorshipId}`;
   try {
     return await acquireGuarded(key, ttl, "subscription-approval");
   } catch (error) {
@@ -1056,7 +1056,7 @@ export function eventCheckoutKey(
   eventOrPlanId: string,
 ): string {
   const segment =
-    appointmentType === "MENTORSHIP" ? "SUBSCRIPTION" : appointmentType;
+    appointmentType === "MENTORSHIP" ? "MENTORSHIP" : appointmentType;
   return `event-checkout:${segment}:${eventOrPlanId}`;
 }
 

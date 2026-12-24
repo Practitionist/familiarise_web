@@ -72,7 +72,7 @@ it.each([
   ["a malformed plan", { planId: "undefined" }],
   ["a malformed event", { eventId: "undefined" }],
   ["a malformed organisation", { organizationId: "personal" }],
-  ["a malformed renewal", { renewsSubscriptionId: "abc" }],
+  ["a malformed renewal", { renewsMentorshipId: "abc" }],
   ["a malformed weekly window", { availabilityWindowWeeklyId: "abc" }],
   ["a malformed custom window", { availabilityWindowCustomId: "abc" }],
 ])("refuses %s id with a 400 and reports nothing", async (_what, over) => {

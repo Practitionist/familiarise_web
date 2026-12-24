@@ -77,7 +77,7 @@ function serve(appointmentId: string | null) {
         url.endsWith("/cancel/preview")
           ? QUOTE
           : {
-              subscriptions: [row(appointmentId)],
+              mentorships: [row(appointmentId)],
               stats: { activeCount: 1, expiringCount: 0, expiredCount: 0 },
               pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
             },
@@ -169,7 +169,7 @@ it("names the people Learner and Expert, shows no total tile and no audit wordin
   expect(text).toContain("Learner");
   expect(text).toContain("Expert");
   expect(text).toContain("Career coaching, monthly");
-  for (const gone of ["Consultee", "Consultant", "Subscription", "Audited"]) {
+  for (const gone of ["Consultee", "Consultant", "Mentorship", "Audited"]) {
     expect(text).not.toContain(gone);
   }
   expect(text).not.toMatch(/Total/);

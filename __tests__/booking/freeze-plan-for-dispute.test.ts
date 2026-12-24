@@ -46,7 +46,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/booking/transitions", () => ({
-  LIVE_SUBSCRIPTION_STATUSES: ["APPROVED"],
+  LIVE_MENTORSHIP_STATUSES: ["APPROVED"],
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...a),
   transitionRescheduleRequest: (...a: unknown[]) =>
@@ -146,7 +146,7 @@ function frozenTx(world: {
   /** The dispute the freeze acts for, as this transaction reads it; live unless set. */
   dispute?: { status: string } | null;
 }) {
-  const subscriptionUpdate = vi.fn();
+  const mentorshipUpdate = vi.fn();
   const writeMark = vi.fn(async function (_args: unknown) {
     return {};
   });
@@ -173,9 +173,9 @@ function frozenTx(world: {
     appointmentOccurrence: {
       findMany: vi.fn(async () => world.sessions ?? []),
     },
-    mentorship: { updateMany: subscriptionUpdate },
+    mentorship: { updateMany: mentorshipUpdate },
   } as unknown as Tx;
-  return { tx, subscriptionUpdate, writeMark };
+  return { tx, mentorshipUpdate, writeMark };
 }
 const freeze = (tx: Tx) =>
   freezePlanForDispute(tx, {
@@ -187,7 +187,7 @@ const freeze = (tx: Tx) =>
 beforeEach(() => vi.clearAllMocks());
 
 it("closes the open proposal at nobody's cost and returns every session ahead to the plan in one write", async () => {
-  const { tx, subscriptionUpdate } = frozenTx({
+  const { tx, mentorshipUpdate } = frozenTx({
     wrapper: planWrapper,
     proposal,
     sessions: [
@@ -221,7 +221,7 @@ it("closes the open proposal at nobody's cost and returns every session ahead to
   });
   expect(stageNoticesForFreedWindows).toHaveBeenCalledTimes(1);
   // No return allowance or plan end is touched, and no other table is reached.
-  expect(subscriptionUpdate).not.toHaveBeenCalled();
+  expect(mentorshipUpdate).not.toHaveBeenCalled();
 
   expect(stageBell.mock.calls.map(([, args]) => args)).toMatchObject([
     {

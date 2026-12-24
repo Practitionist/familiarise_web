@@ -81,7 +81,7 @@ export async function readOrgPendingRequests(
     select: { user: { select: { id: true, name: true } } },
   } as const;
 
-  const [consultations, subscriptions] = await Promise.all([
+  const [consultations, mentorships] = await Promise.all([
     prisma.consultation.findMany({
       relationLoadStrategy: "join",
       where: waitingWhere,
@@ -146,7 +146,7 @@ export async function readOrgPendingRequests(
       requestedAt: c.requestedAt.toISOString(),
       awaitingExpertApproval: c.status !== AppointmentStatus.APPROVED,
     })),
-    ...subscriptions.map((s) => ({
+    ...mentorships.map((s) => ({
       id: s.id,
       appointmentId: s.appointment?.id ?? null,
       kind: "MENTORSHIP" as const,

@@ -21,7 +21,7 @@ vi.mock("../../lib/novu", () => ({
   // iterable so the stage helper can collect `.staged` rows.
   notifyAppointmentBooked: vi.fn().mockResolvedValue([]),
   notifyAppointmentPartiallyScheduled: vi.fn().mockResolvedValue([]),
-  notifySubscriptionStarted: vi
+  notifyMentorshipStarted: vi
     .fn()
     .mockResolvedValue({ staged: "started-bell" }),
   attemptTrigger: vi.fn(),

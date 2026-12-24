@@ -108,7 +108,7 @@ export async function approveRequestedTimes(
 ): Promise<AllocationResponse> {
   const eventType =
     request.type === AppointmentsType.MENTORSHIP
-      ? "subscription"
+      ? "mentorship"
       : "consultation";
   // A guard change mints a fresh key so the server enforces it instead of
   // replaying the earlier batch (#1012).

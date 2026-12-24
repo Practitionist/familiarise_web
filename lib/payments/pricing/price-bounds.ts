@@ -34,7 +34,7 @@ export function isShortPack(durationInWeeks: number | null): boolean {
 export const SUGGESTED_DEFAULT_PRICE_PAISE = {
   WEBINAR_SEAT: 14_900,
   CLASS_ENROLMENT: 49_900,
-  SUBSCRIPTION_MONTH: 49_900,
+  MENTORSHIP_MONTH: 49_900,
   DIGITAL_PRODUCT: 9_900,
   REPLAY: 9_900,
 } as const;

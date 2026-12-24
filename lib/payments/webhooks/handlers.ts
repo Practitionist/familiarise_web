@@ -45,7 +45,7 @@ import {
   transitionClassEvent,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
@@ -2479,7 +2479,7 @@ async function reportUnseatedCapture(
 
 async function confirmApprovalStatus(
   tx: Tx,
-  entityType: "consultation" | "subscription",
+  entityType: "consultation" | "mentorship",
   entityId: string,
   appointmentId?: string,
 ): Promise<{ capturedAfterTerminal: boolean }> {
@@ -2531,12 +2531,12 @@ async function confirmApprovalStatus(
       }
     }
   } else {
-    const subscription = await tx.mentorship.findUnique({
+    const mentorship = await tx.mentorship.findUnique({
       where: { id: entityId },
       select: { status: true },
     });
 
-    if (!subscription) {
+    if (!mentorship) {
       throw new Error(`Mentorship ${entityId} not found`);
     }
 
@@ -2547,17 +2547,17 @@ async function confirmApprovalStatus(
         category: "PAYMENT",
         summary: `Payment captured for mentorship ${entityId} in terminal state ${status} — refund needed`,
         err: new Error("CAPTURE_AFTER_TERMINAL_STATE"),
-        context: { entityType: "subscription", entityId },
+        context: { entityType: "mentorship", entityId },
         db: tx,
       });
     };
 
     // A plan is paid at checkout: the capture moves no status, and allocation approves it.
-    if (!LIVE_REQUEST_STATUSES.has(subscription.status)) {
-      await flagTerminal(subscription.status);
+    if (!LIVE_REQUEST_STATUSES.has(mentorship.status)) {
+      await flagTerminal(mentorship.status);
     } else {
       console.log(
-        `ℹ️ Mentorship ${entityId} payment received - keeping status as ${subscription.status} (expert will allocate slots)`,
+        `ℹ️ Mentorship ${entityId} payment received - keeping status as ${mentorship.status} (expert will allocate slots)`,
       );
     }
     // A trial converts only once the plan is paid for.
@@ -2913,7 +2913,7 @@ export async function confirmExistingAppointment(
   if (appointment.mentorship) {
     const r = await confirmApprovalStatus(
       tx,
-      "subscription",
+      "mentorship",
       appointment.mentorship.id,
       appointmentId,
     );
@@ -3064,13 +3064,13 @@ async function cleanupFailedPaymentAppointment(tx: Tx, appointmentId: string) {
         }
         if (appointment.mentorship) {
           try {
-            await transitionSubscriptionRequest(tx, {
+            await transitionMentorshipRequest(tx, {
               where: { id: appointment.mentorship.id },
               ...expireArgs,
             });
           } catch (err) {
             if (!(err instanceof IllegalTransitionError)) throw err;
-            alreadyMovedOn("Subscription", appointment.mentorship.id);
+            alreadyMovedOn("Mentorship", appointment.mentorship.id);
           }
         }
       }
@@ -3112,7 +3112,7 @@ async function closeStartedBeforePayment(
         where: { id: appointment.consultation.id },
       });
     } else if (appointment.mentorship) {
-      await transitionSubscriptionRequest(tx, {
+      await transitionMentorshipRequest(tx, {
         ...meta,
         where: { id: appointment.mentorship.id },
       });

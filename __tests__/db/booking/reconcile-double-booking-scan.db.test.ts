@@ -108,7 +108,7 @@ describe("reconcile double-booking scan × freed host time", () => {
       },
     );
     await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       await seedLearner(),
       hourFrom(startsAt),
@@ -122,7 +122,7 @@ describe("reconcile double-booking scan × freed host time", () => {
     const host = await seedHost();
     const startsAt = futureAt(14, 10);
     const confirmed = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       await seedLearner(),
       hourFrom(startsAt),

@@ -45,7 +45,7 @@ interface UseEventActionsOptions {
   rawOccurrences: AppointmentOccurrence[];
   title: string;
   consultant: string;
-  type: "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial";
+  type: "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial";
   /** the org detail route has no `[learnerId]` param, so a caller
    * that resolved the id another way must thread it or invalidation no-ops. */
   learnerId?: string;
@@ -257,7 +257,7 @@ export function useEventActions({
 
     try {
       const url =
-        type === "Subscription"
+        type === "Mentorship"
           ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
           : `/api/appointments/${appointmentId}/reschedule`;
 

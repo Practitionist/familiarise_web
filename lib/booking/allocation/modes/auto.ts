@@ -285,7 +285,7 @@ export async function autoAllocate(
           slotsPerCall,
         )
       : 0;
-    if (initialAllocation && eventType === "subscription" && !isTopUp) {
+    if (initialAllocation && eventType === "mentorship" && !isTopUp) {
       await assertNoConfirmedSlots(prisma, eventType, eventId);
     }
     /**

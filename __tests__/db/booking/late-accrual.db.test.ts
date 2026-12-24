@@ -15,7 +15,7 @@ import {
   seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 import { banLearner } from "./harness-ban";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
@@ -135,7 +135,7 @@ const SALES: Record<string, () => Promise<Sale>> = {
     return sold(booking.payment!.id, "CONSULTATION");
   },
   "mentorship in cycles": async () => {
-    const { appointmentId } = await seedPaidSubscription(
+    const { appointmentId } = await seedPaidMentorship(
       await seedHost(),
       await seedLearner(),
       futureAt(2, 9),

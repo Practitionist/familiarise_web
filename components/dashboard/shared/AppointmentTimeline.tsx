@@ -33,7 +33,7 @@ import type {
  */
 const ENTITY_LABEL: Record<BookingHistoryEntity, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",

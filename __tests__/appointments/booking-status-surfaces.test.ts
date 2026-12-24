@@ -261,7 +261,7 @@ describe("a session parked for ops holds its booking's status", () => {
     const staffPlan = (planEnded: boolean) =>
       staffStatus(
         staffRow({
-          type: "subscription",
+          type: "mentorship",
           status: "approved",
           parkedSessions: 2,
           planEnded,

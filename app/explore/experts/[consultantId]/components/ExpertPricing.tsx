@@ -6,7 +6,7 @@ import type { ConsultantDetailData } from "../types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ConsultationPricingToggle from "./ConsultationPricingToggle";
-import SubscriptionPricingToggle from "./SubscriptionPricingToggle";
+import MentorshipPricingToggle from "./MentorshipPricingToggle";
 import {
   Shield,
   Calendar,
@@ -30,7 +30,7 @@ const getDurationLabel = (durationInHours: number): string => {
   return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
 };
 
-const getSubscriptionDurationLabel = (durationInMonths: number): string => {
+const getMentorshipDurationLabel = (durationInMonths: number): string => {
   return `${durationInMonths} Month${durationInMonths > 1 ? "s" : ""}`;
 };
 
@@ -41,7 +41,7 @@ interface ExpertPricingProps {
     consultationPlanId: string,
     pick: SingleTimeValue,
   ) => void;
-  handleSubscriptionBooking: (
+  handleMentorshipBooking: (
     option: PricingOption,
     schedulingPeriod: { startDate: Date; endDate: Date },
   ) => Promise<void>;
@@ -66,7 +66,7 @@ export function ExpertPricing({
   userDetails,
   consultantDetails,
   handleConsultationBooking,
-  handleSubscriptionBooking,
+  handleMentorshipBooking,
   displayZone,
   learnerUserId,
   bypassRef,
@@ -88,7 +88,7 @@ export function ExpertPricing({
       | ConsultantDetailData["consultationPlans"][number]
       | ConsultantDetailData["mentorshipPlans"][number]
     )[],
-    type: "consultation" | "subscription",
+    type: "consultation" | "mentorship",
   ): PricingOption[] => {
     return plans.map((plan) => {
       if (type === "consultation" && "durationInHours" in plan) {
@@ -105,8 +105,8 @@ export function ExpertPricing({
           // Only what the expert listed; a plan that lists nothing shows no list.
           features: plan.whatsIncluded ?? [],
         };
-      } else if (type === "subscription" && "durationInMonths" in plan) {
-        const length = getSubscriptionDurationLabel(plan.durationInMonths);
+      } else if (type === "mentorship" && "durationInMonths" in plan) {
+        const length = getMentorshipDurationLabel(plan.durationInMonths);
         const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
@@ -147,15 +147,15 @@ export function ExpertPricing({
     ),
     "consultation",
   );
-  const subscriptionOptions = formatPricingOptions(
+  const mentorshipOptions = formatPricingOptions(
     consultantDetails.mentorshipPlans.sort(
       (a, b) => a.durationInMonths - b.durationInMonths,
     ),
-    "subscription",
+    "mentorship",
   );
 
   const hasConsultations = consultationOptions.length > 0;
-  const hasSubscriptions = subscriptionOptions.length > 0;
+  const hasMentorships = mentorshipOptions.length > 0;
 
   return (
     <div className="sticky top-24 space-y-4">
@@ -189,7 +189,7 @@ export function ExpertPricing({
               (a plan is always paid at purchase). A pause stops new 1:1 bookings and trials, so it shows on every tab. */}
           {(consultantDetails.isAcceptingRequests === false ||
             (hasConsultations &&
-              (!hasSubscriptions || activeServiceTab === "consultation"))) && (
+              (!hasMentorships || activeServiceTab === "consultation"))) && (
             <span className="mt-3 inline-flex items-center rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {bookingModeBadge(
                 consultantDetails.bookingMode,
@@ -200,7 +200,7 @@ export function ExpertPricing({
           {nextAvailableLabel &&
             consultantDetails.isAcceptingRequests !== false &&
             hasConsultations &&
-            (!hasSubscriptions || activeServiceTab === "consultation") && (
+            (!hasMentorships || activeServiceTab === "consultation") && (
               <p className="mt-3 text-sm text-zinc-400">
                 Next available:{" "}
                 <span className="font-medium text-white">
@@ -210,7 +210,7 @@ export function ExpertPricing({
             )}
         </div>
 
-        {hasConsultations && hasSubscriptions ? (
+        {hasConsultations && hasMentorships ? (
           <Tabs
             value={activeServiceTab}
             onValueChange={(value) => {
@@ -265,12 +265,12 @@ export function ExpertPricing({
               />
             </TabsContent>
             <TabsContent value="mentorship">
-              <SubscriptionPricingToggle
-                subscriptionOptions={subscriptionOptions}
+              <MentorshipPricingToggle
+                mentorshipOptions={mentorshipOptions}
                 selectedPlanId={selectedMentorshipPlanId}
                 onSelectPlanId={onSelectMentorshipPlanId}
                 consultantDetails={consultantDetails}
-                handleSubscriptionBooking={handleSubscriptionBooking}
+                handleMentorshipBooking={handleMentorshipBooking}
                 timezone={displayZone.zone}
                 autoOpenTrial={autoOpenTrial}
               />
@@ -289,13 +289,13 @@ export function ExpertPricing({
             onRefreshSlots={onRefreshSlots}
             onDurationChange={onDurationChange}
           />
-        ) : hasSubscriptions ? (
-          <SubscriptionPricingToggle
-            subscriptionOptions={subscriptionOptions}
+        ) : hasMentorships ? (
+          <MentorshipPricingToggle
+            mentorshipOptions={mentorshipOptions}
             selectedPlanId={selectedMentorshipPlanId}
             onSelectPlanId={onSelectMentorshipPlanId}
             consultantDetails={consultantDetails}
-            handleSubscriptionBooking={handleSubscriptionBooking}
+            handleMentorshipBooking={handleMentorshipBooking}
             timezone={displayZone.zone}
             autoOpenTrial={autoOpenTrial}
           />

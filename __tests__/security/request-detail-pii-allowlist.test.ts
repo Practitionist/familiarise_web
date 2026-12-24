@@ -15,7 +15,7 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 const ROUTES = [
   "app/api/bookings/consultations/[consultationId]/route.ts",
-  "app/api/bookings/subscriptions/[subscriptionId]/route.ts",
+  "app/api/bookings/subscriptions/[mentorshipId]/route.ts",
 ];
 
 const PII_KEYS = [

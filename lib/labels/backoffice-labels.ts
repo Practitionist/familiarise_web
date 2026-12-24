@@ -88,7 +88,7 @@ export const orgStatus = (v: string | null | undefined) =>
   resolve(ORG_STATUS, v);
 
 /** The mentorship list's derived plan state, as the route sends it (lower case). */
-export const SUBSCRIPTION_DISPLAY_STATUS: Record<
+export const MENTORSHIP_DISPLAY_STATUS: Record<
   "active" | "expiring_soon" | "expired" | "cancelled",
   ToneLabel
 > = {
@@ -97,8 +97,8 @@ export const SUBSCRIPTION_DISPLAY_STATUS: Record<
   expired: { label: "Expired", tone: "neutral" },
   cancelled: { label: "Cancelled", tone: "neutral" },
 };
-export const subscriptionDisplayStatus = (v: string | null | undefined) =>
-  resolve(SUBSCRIPTION_DISPLAY_STATUS, v?.toLowerCase());
+export const mentorshipDisplayStatus = (v: string | null | undefined) =>
+  resolve(MENTORSHIP_DISPLAY_STATUS, v?.toLowerCase());
 
 export const ORG_INVOICE_STATUS: Record<OrgInvoiceStatus, ToneLabel> = {
   DRAFT: { label: "Draft", tone: "neutral" },

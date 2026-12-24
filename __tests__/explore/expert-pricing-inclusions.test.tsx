@@ -33,7 +33,7 @@ vi.mock(
   }),
 );
 vi.mock(
-  "@/app/explore/experts/[consultantId]/components/SubscriptionPricingToggle",
+  "@/app/explore/experts/[consultantId]/components/MentorshipPricingToggle",
   () => ({
     __esModule: true,
     default: ({ autoOpenTrial }: { autoOpenTrial?: boolean }) => (
@@ -92,7 +92,7 @@ function panel(
       userDetails={{ image: null }}
       consultantDetails={details}
       handleConsultationBooking={vi.fn()}
-      handleSubscriptionBooking={vi.fn(async () => undefined)}
+      handleMentorshipBooking={vi.fn(async () => undefined)}
       displayZone={{
         zone: "UTC",
         usingDeviceZone: false,

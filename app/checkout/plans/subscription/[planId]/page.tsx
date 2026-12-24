@@ -2,7 +2,7 @@
 
 import { use } from "react";
 
-import { useSubscriptionCheckout } from "../../adapters/use-subscription-checkout";
+import { useMentorshipCheckout } from "../../adapters/use-mentorship-checkout";
 import { PlanCheckoutShell } from "../../components/PlanCheckoutShell";
 
 type PageProps = {
@@ -10,7 +10,7 @@ type PageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 };
 
-export default function SubscriptionCheckoutPage({
+export default function MentorshipCheckoutPage({
   params,
   searchParams,
 }: Readonly<PageProps>) {
@@ -18,7 +18,7 @@ export default function SubscriptionCheckoutPage({
   const resolvedSearchParams = use(searchParams);
   return (
     <PlanCheckoutShell
-      useAdapter={useSubscriptionCheckout}
+      useAdapter={useMentorshipCheckout}
       planId={planId}
       searchParams={resolvedSearchParams}
     />

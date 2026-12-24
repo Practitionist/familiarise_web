@@ -26,7 +26,7 @@ import { payoutSettingsHref } from "@/lib/payments/payouts/payout-requirements";
 import { reportSentryError } from "@/lib/observability/report";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import type { Prisma } from "@prisma/client";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import {
   PARKED_SESSIONS_COUNT,
   markParked,
@@ -647,7 +647,7 @@ export async function getConsultantDashboard(
             startDate: new Date(
               appointment.mentorship.schedulingPeriodStartsAt,
             ).toISOString(),
-            endDate: subscriptionPlanEnd(appointment.mentorship).toISOString(),
+            endDate: mentorshipPlanEnd(appointment.mentorship).toISOString(),
             // #1766 — the entitlement inputs calculateSessionProgress reads.
             sessionsTotal: appointment.mentorship.sessionsTotal,
             sessionsPerWeek: appointment.mentorship.sessionsPerWeek,

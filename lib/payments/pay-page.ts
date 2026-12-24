@@ -205,13 +205,9 @@ const ENDED_REQUEST = new Set<AppointmentStatus>([
 
 /** The request or trial behind the order has ended. */
 function bookingEnded(row: PayPageRow): boolean {
-  const {
-    consultation,
-    mentorship: subscription,
-    trial,
-  } = row.appointment ?? {};
+  const { consultation, mentorship, trial } = row.appointment ?? {};
   if (consultation) return ENDED_REQUEST.has(consultation.status);
-  if (subscription) return ENDED_REQUEST.has(subscription.status);
+  if (mentorship) return ENDED_REQUEST.has(mentorship.status);
   return trial?.status === TrialStatus.CANCELLED;
 }
 
@@ -316,8 +312,8 @@ const NEVER_CONFIRMED = new Set<AppointmentStatus>([
 
 /** A 1:1 or mentorship booking that ended without ever confirming; a capture on it is refunded. */
 function neverConfirmed(row: PayPageRow): boolean {
-  const { consultation, mentorship: subscription } = row.appointment ?? {};
-  const status = consultation?.status ?? subscription?.status;
+  const { consultation, mentorship } = row.appointment ?? {};
+  const status = consultation?.status ?? mentorship?.status;
   return status !== undefined && NEVER_CONFIRMED.has(status);
 }
 

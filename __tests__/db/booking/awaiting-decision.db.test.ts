@@ -126,8 +126,8 @@ vi.mock("../../../lib/booking/transitions", async () => {
     transitionConsultationRequest: parkedFirst(
       actual.transitionConsultationRequest as unknown as Helper,
     ),
-    transitionSubscriptionRequest: parkedFirst(
-      actual.transitionSubscriptionRequest as unknown as Helper,
+    transitionMentorshipRequest: parkedFirst(
+      actual.transitionMentorshipRequest as unknown as Helper,
     ),
     transitionTrial: parkedFirst(actual.transitionTrial as unknown as Helper),
   };
@@ -279,7 +279,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
         (await prisma.consultation.findUniqueOrThrow({ where: { id } })).status,
     };
   },
-  async subscription() {
+  async mentorship() {
     const host = await seedHost();
     const buyer = await seedLearner();
     const now = Date.now();
@@ -293,7 +293,7 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
         expertProfileId: host.expertProfileId,
       },
     });
-    const subscription = await prisma.mentorship.create({
+    const mentorship = await prisma.mentorship.create({
       data: {
         mentorshipPlanId: plan.id,
         requestedById: buyer.learnerProfileId,
@@ -309,17 +309,17 @@ const SEEDS: Record<string, () => Promise<Seeded>> = {
     const appointment = await prisma.appointment.create({
       data: {
         appointmentType: "MENTORSHIP",
-        mentorshipId: subscription.id,
+        mentorshipId: mentorship.id,
       },
     });
     const occ = await deliveredSession(appointment.id, host.expertProfileId);
     return {
-      entityId: subscription.id,
+      entityId: mentorship.id,
       occurrenceId: occ.id,
       status: async () =>
         (
           await prisma.mentorship.findUniqueOrThrow({
-            where: { id: subscription.id },
+            where: { id: mentorship.id },
           })
         ).status,
     };
@@ -565,7 +565,7 @@ async function parkedPlan(planEnded: boolean) {
   const learner = await seedLearner();
   const start = Date.now() - 4 * DAY_MS;
   const seeded = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt: new Date(start), endsAt: new Date(start + HOUR_MS) },

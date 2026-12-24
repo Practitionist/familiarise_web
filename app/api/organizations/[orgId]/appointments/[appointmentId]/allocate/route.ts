@@ -9,7 +9,7 @@
  * Security & Integrity Guarantees:
  * - Requires active membership with `appointments.allocate.calendarRead`.
  * - Scopes the appointment lookup to `organizationId: orgId` (accepting either
- *   `Appointment.id` or the child `consultationId` / `subscriptionId` surfaced
+ *   `Appointment.id` or the child `consultationId` / `mentorshipId` surfaced
  *   in the Unscheduled queue).
  * - Verifies `isActForOrgBooking` and `isOrgFundedByOrg` so PERSONAL-rail
  *   bookings merely tagged with the organization cannot be mutated by org
@@ -158,7 +158,7 @@ export async function POST(
 
     const eventType = appointment.consultationId
       ? ("consultation" as const)
-      : ("subscription" as const);
+      : ("mentorship" as const);
     const eventId = (appointment.consultationId ?? appointment.mentorshipId)!;
     const mode = body.isAuto ? ("auto" as const) : ("manual" as const);
 

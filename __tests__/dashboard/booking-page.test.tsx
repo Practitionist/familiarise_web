@@ -65,7 +65,7 @@ const NEXT_END = new Date(Date.now() + 3 * DAY + 30 * 60 * 1000).toISOString();
 
 const booking: StaffAppointment = {
   id: ID,
-  type: "subscription",
+  type: "mentorship",
   title: "Career coaching",
   consultant: { id: "c1", name: "Asha", email: "asha@x.test", avatar: null },
   learner: { id: "u1", name: "Ravi", email: "ravi@x.test", avatar: null },

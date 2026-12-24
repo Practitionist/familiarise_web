@@ -46,7 +46,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { GET as consultations } from "@/app/api/bookings/consultations/check-duplicate-title/route";
-import { GET as subscriptions } from "@/app/api/bookings/subscriptions/check-duplicate-title/route";
+import { GET as mentorships } from "@/app/api/bookings/subscriptions/check-duplicate-title/route";
 import { GET as webinars } from "@/app/api/bookings/webinars/check-duplicate-title/route";
 import { GET as classes } from "@/app/api/bookings/classes/check-duplicate-title/route";
 
@@ -55,7 +55,7 @@ const req = (consultantProfileId: string) =>
     `http://localhost/x?title=Intro&expertProfileId=${consultantProfileId}`,
   );
 
-const ROUTES = { consultations, subscriptions, webinars, classes };
+const ROUTES = { consultations, mentorships, webinars, classes };
 
 beforeEach(() => {
   vi.clearAllMocks();

@@ -41,7 +41,7 @@ const HALF_HOUR = 30 * 60 * 1000;
 const mockedMarker = prisma.$queryRaw as unknown as Mock;
 const mockedProfile = prisma.expertProfile.findUnique as Mock;
 const mockedAppointments = prisma.appointment.findMany as Mock;
-const mockedSubscription = prisma.mentorship.findFirst as Mock;
+const mockedMentorship = prisma.mentorship.findFirst as Mock;
 const mockedMembership = prisma.orgMembership.findFirst as Mock;
 const mockedOccurrenceStats = prisma.appointmentOccurrence.aggregate as Mock;
 const mockedOccurrences = prisma.appointmentOccurrence.findMany as Mock;
@@ -246,7 +246,7 @@ describe("quota overlay", () => {
   });
 
   /** The mentorship row; its occurrences answer the aggregate and the 200-path read. */
-  function subscription(occurrences: ReturnType<typeof occurrence>[]) {
+  function mentorship(occurrences: ReturnType<typeof occurrence>[]) {
     mockedOccurrenceStats.mockResolvedValue({
       _count: { _all: occurrences.length },
       _max: {
@@ -297,7 +297,7 @@ describe("quota overlay", () => {
 
   it("refuses a caller who is not party to the plan", async () => {
     mockedSession.mockResolvedValue({ user: { id: "stranger", role: "USER" } });
-    mockedSubscription.mockResolvedValue(subscription([]));
+    mockedMentorship.mockResolvedValue(mentorship([]));
     const res = await GET(request(SUB_QUERY), { params });
     expect(res.status).toBe(403);
     await expect(res.json()).resolves.toMatchObject({
@@ -307,12 +307,12 @@ describe("quota overlay", () => {
   });
 
   it("refuses an anonymous caller and a plan under another expert", async () => {
-    mockedSubscription.mockResolvedValue(subscription([]));
+    mockedMentorship.mockResolvedValue(mentorship([]));
     expect((await GET(request(SUB_QUERY), { params })).status).toBe(403);
     mockedSession.mockResolvedValue({ user: { id: "user-consultee" } });
-    mockedSubscription.mockResolvedValue(null);
+    mockedMentorship.mockResolvedValue(null);
     expect((await GET(request(SUB_QUERY), { params })).status).toBe(403);
-    expect(mockedSubscription).toHaveBeenLastCalledWith(
+    expect(mockedMentorship).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           id: "sub-1",
@@ -327,8 +327,8 @@ describe("quota overlay", () => {
     mockedSession.mockResolvedValue({ user: { id: "user-consultee" } });
     // One session a week, held on 9 Sep and in the next plan week too: this
     // week and the next (the one opened early) are both full.
-    mockedSubscription.mockResolvedValue(
-      subscription([
+    mockedMentorship.mockResolvedValue(
+      mentorship([
         occurrence("2026-09-09T10:00:00.000Z"),
         occurrence("2026-09-16T10:00:00.000Z"),
       ]),
@@ -368,8 +368,8 @@ describe("quota overlay", () => {
 
   it("folds the mentorship's occurrences into the ETag", async () => {
     mockedSession.mockResolvedValue({ user: { id: "user-consultee" } });
-    mockedSubscription.mockResolvedValue(
-      subscription([occurrence("2026-09-20T10:00:00.000Z")]),
+    mockedMentorship.mockResolvedValue(
+      mentorship([occurrence("2026-09-20T10:00:00.000Z")]),
     );
     const first = await GET(request(SUB_QUERY), { params });
     const etag = first.headers.get("ETag") as string;
@@ -378,8 +378,8 @@ describe("quota overlay", () => {
     // The 304 path reads an aggregate, never the occurrence list.
     expect(mockedOccurrences).not.toHaveBeenCalled();
     // An occurrence outside the window moved: the in-window marker is unchanged.
-    mockedSubscription.mockResolvedValue(
-      subscription([
+    mockedMentorship.mockResolvedValue(
+      mentorship([
         occurrence("2026-09-21T10:00:00.000Z", {
           updatedAt: new Date("2026-09-07T09:00:00.000Z"),
         }),
@@ -391,7 +391,7 @@ describe("quota overlay", () => {
   it("counts the sessions a reschedule is releasing as free to re-pick", async () => {
     mockedSession.mockResolvedValue({ user: { id: "user-consultee" } });
     const held = occurrence("2026-09-09T10:00:00.000Z");
-    mockedSubscription.mockResolvedValue(subscription([held]));
+    mockedMentorship.mockResolvedValue(mentorship([held]));
     const res = await GET(
       request(`${SUB_QUERY}&releasing=${encodeURIComponent(held.id)}`),
       { params },
@@ -409,7 +409,7 @@ describe("quota overlay", () => {
     const res = await GET(request(DAY_QUERY), { params });
     const body = (await res.json()) as Record<string, unknown>;
     expect(body).not.toHaveProperty("quota");
-    expect(mockedSubscription).not.toHaveBeenCalled();
+    expect(mockedMentorship).not.toHaveBeenCalled();
   });
 });
 

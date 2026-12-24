@@ -29,7 +29,7 @@ import {
   type RejectionRefundPlan,
 } from "./rejection-refund";
 
-type RequestKind = "consultation" | "subscription";
+type RequestKind = "consultation" | "mentorship";
 type Decliner = "EXPERT" | "PLATFORM" | "LEARNER";
 
 const PARTY = {
@@ -70,7 +70,7 @@ const APPOINTMENT = {
 /** A request not yet scheduled has no appointment, so its kind names the session type. */
 const REQUEST_TYPE = {
   consultation: AppointmentsType.CONSULTATION,
-  subscription: AppointmentsType.MENTORSHIP,
+  mentorship: AppointmentsType.MENTORSHIP,
 } as const;
 
 /** Everything the notice names, in one joined statement. */

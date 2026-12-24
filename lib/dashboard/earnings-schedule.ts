@@ -35,7 +35,7 @@ import { payoutFailureMessage } from "@/lib/dashboard/payout-failure-words";
 
 export const SCHEDULE_PLAN_TYPES = [
   "class",
-  "subscription",
+  "mentorship",
   "webinar",
   "consultation",
   "product",

@@ -124,7 +124,7 @@ export function MentorshipsTab() {
     failure: "Failed to fetch mentorships",
     toRequest: mentorshipRequest,
     toPaging: offsetPaging,
-    rowsOf: (page) => page.subscriptions,
+    rowsOf: (page) => page.mentorships,
     totalOf: (page) => page.pagination.total,
     rowHref: (mentorship) => `${basePath}/payments/${mentorship.paymentId}`,
   });

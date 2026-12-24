@@ -13,7 +13,7 @@ import prisma from "@/lib/prisma";
 const TITLE_CHECK_FAILED = "We couldn't check that title. Try again.";
 
 export type DuplicateTitlePlanKind =
-  "consultation" | "subscription" | "webinar" | "class";
+  "consultation" | "mentorship" | "webinar" | "class";
 
 const Query = z.object({
   title: z.string().trim().min(1),
@@ -34,7 +34,7 @@ async function titleTaken(
   switch (kind) {
     case "consultation":
       return !!(await prisma.consultationPlan.findFirst({ where, select }));
-    case "subscription":
+    case "mentorship":
       return !!(await prisma.mentorshipPlan.findFirst({ where, select }));
     case "webinar":
       return !!(await prisma.webinarPlan.findFirst({ where, select }));

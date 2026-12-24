@@ -11,10 +11,10 @@ import {
   TWebinar,
   TClass,
   TConsultation,
-  TSubscription,
+  TMentorship,
 } from "@/types/appointment";
 import { PlanEmailSupport, PlanLevel } from "@prisma/client";
-import { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
+import { ConsultationPlan, MentorshipPlan } from "@/schemas/plans";
 
 // UI-focused event types with topics as string[] (transformed at service boundary)
 // Services convert Topic[] from Prisma to string[] before passing to components
@@ -83,21 +83,21 @@ export type ConsultationPlanEvent = {
   };
 };
 
-export type SubscriptionPlanEvent = {
-  type: "subscription";
+export type MentorshipPlanEvent = {
+  type: "mentorship";
   id?: string;
-  subscriptionPlan: SubscriptionPlan & {
+  mentorshipPlan: MentorshipPlan & {
     id?: string;
     // From the API; `price` and `trialPrice` are the editor form's rupees.
     pricePaise: number;
     trialPricePaise?: number;
     expertProfileId: string;
     expertProfile?: ConsultantProfileSummary | null;
-    mentorships?: TSubscription[];
+    mentorships?: TMentorship[];
     sessionDurationInHours?: number;
     // trialEnabled/trialDurationMinutes/trialPrice come from
-    // SubscriptionPlanSchema
-    mentorshipContents?: SubscriptionContentInput[];
+    // MentorshipPlanSchema
+    mentorshipContents?: MentorshipContentInput[];
     // #1494 — sole-owner archive/restore toggle.
     archivedAt?: Date | null;
     createdAt?: Date;
@@ -122,19 +122,19 @@ export type PlannerClassEvent = ClassEvent & {
 
 // Update base Event type to be a union
 export type Event =
-  WebinarEvent | ClassEvent | ConsultationPlanEvent | SubscriptionPlanEvent;
+  WebinarEvent | ClassEvent | ConsultationPlanEvent | MentorshipPlanEvent;
 
 export type EventPlannerProps = {
   isOpen: boolean;
   onClose: () => void;
-  eventType: "webinar" | "class" | "consultation" | "subscription";
+  eventType: "webinar" | "class" | "consultation" | "mentorship";
   initialData?: Event;
   onSave?: (
     event:
       | Partial<WebinarEvent>
       | Partial<ClassEvent>
       | Partial<ConsultationPlanEvent>
-      | Partial<SubscriptionPlanEvent>,
+      | Partial<MentorshipPlanEvent>,
   ) => void;
   isSaving?: boolean;
 };
@@ -195,7 +195,7 @@ interface BasePlannerProps {
   /**
    * Org that OWNS the plan. Absent or null means a personal B2C plan, which is
    * the default and what the expert planner passes. Only Webinar and Class
-   * accept a non-null value — `ConsultationPlan`/`SubscriptionPlan` require a
+   * accept a non-null value — `ConsultationPlan`/`MentorshipPlan` require a
    * `consultantProfileId` in the schema and so can never be solely org-owned.
    */
   organizationId?: string | null;
@@ -216,9 +216,9 @@ export interface ConsultationPlannerProps extends BasePlannerProps {
   onSave: (data: Partial<ConsultationPlanEvent>) => void | Promise<void>;
 }
 
-export interface SubscriptionPlannerProps extends BasePlannerProps {
-  initialData?: SubscriptionPlanEvent;
-  onSave: (data: Partial<SubscriptionPlanEvent>) => void | Promise<void>;
+export interface MentorshipPlannerProps extends BasePlannerProps {
+  initialData?: MentorshipPlanEvent;
+  onSave: (data: Partial<MentorshipPlanEvent>) => void | Promise<void>;
 }
 
 // Fields shared by both curriculum tables. They are separate models by
@@ -242,8 +242,8 @@ export type ClassContentInput = CurriculumItemInputBase & {
   classPlanId?: string;
 };
 
-// Define input type for SubscriptionContent (session roadmap)
-type SubscriptionContentInput = CurriculumItemInputBase & {
+// Define input type for MentorshipContent (session roadmap)
+type MentorshipContentInput = CurriculumItemInputBase & {
   mentorshipPlanId?: string;
 };
 

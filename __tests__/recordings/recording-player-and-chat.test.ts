@@ -10,7 +10,7 @@ const mockRecordingCount = vi.hoisted(() => vi.fn());
 const mockRecordingFindMany = vi.hoisted(() => vi.fn());
 const mockLearnerProfileFindUnique = vi.hoisted(() => vi.fn());
 const mockConsultationFindMany = vi.hoisted(() => vi.fn());
-const mockSubscriptionFindMany = vi.hoisted(() => vi.fn());
+const mockMentorshipFindMany = vi.hoisted(() => vi.fn());
 const mockWebinarFindMany = vi.hoisted(() => vi.fn());
 const mockClassFindMany = vi.hoisted(() => vi.fn());
 const mockTrialFindMany = vi.hoisted(() => vi.fn());
@@ -51,7 +51,7 @@ vi.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
     mentorship: {
-      findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
+      findMany: (...args: unknown[]) => mockMentorshipFindMany(...args),
     },
     webinar: {
       findMany: (...args: unknown[]) => mockWebinarFindMany(...args),

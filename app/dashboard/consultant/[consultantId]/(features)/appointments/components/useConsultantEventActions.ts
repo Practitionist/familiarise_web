@@ -45,7 +45,7 @@ interface UseConsultantEventActionsOptions {
   /** Kept for call-site parity with learner actions / reschedule modal. */
   rawOccurrences: OccurrenceLike[];
   title: string;
-  type: "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial";
+  type: "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial";
 }
 
 const RetimeAnswerSchema = z.object({
@@ -165,7 +165,7 @@ export function useConsultantEventActions({
     setIsLoading(true);
     try {
       const url =
-        type === "Subscription"
+        type === "Mentorship"
           ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
           : `/api/appointments/${appointmentId}/reschedule`;
 

@@ -30,8 +30,7 @@ import { config } from "./config";
 
 const NUM_OPEN_CONSULTATION =
   config.volumes.rescheduleProposals.openConsultation;
-const NUM_OPEN_SUBSCRIPTION =
-  config.volumes.rescheduleProposals.openSubscription;
+const NUM_OPEN_MENTORSHIP = config.volumes.rescheduleProposals.openMentorship;
 const NUM_RESOLVED = config.volumes.rescheduleProposals.resolved;
 
 const HOUR_MS = 3_600_000;
@@ -153,7 +152,7 @@ async function loadConsultationCandidates(
   });
 }
 
-async function loadSubscriptionCandidates(
+async function loadMentorshipCandidates(
   cutoff: Date,
   limit: number,
 ): Promise<Candidate[]> {
@@ -358,7 +357,7 @@ async function resolvedProposal(
 
 export async function createRescheduleProposals(): Promise<void> {
   console.log(
-    `Creating ${NUM_OPEN_CONSULTATION} consultation + ${NUM_OPEN_SUBSCRIPTION} mentorship open and ${NUM_RESOLVED} resolved reschedule proposals...`,
+    `Creating ${NUM_OPEN_CONSULTATION} consultation + ${NUM_OPEN_MENTORSHIP} mentorship open and ${NUM_RESOLVED} resolved reschedule proposals...`,
   );
 
   const cutoff = new Date(Date.now() + EARLIEST_RESCHEDULABLE_MS);
@@ -369,14 +368,14 @@ export async function createRescheduleProposals(): Promise<void> {
     cutoff,
     NUM_OPEN_CONSULTATION * 2,
   );
-  const subscriptionCandidates = await loadSubscriptionCandidates(
+  const mentorshipCandidates = await loadMentorshipCandidates(
     cutoff,
-    NUM_OPEN_SUBSCRIPTION * 2,
+    NUM_OPEN_MENTORSHIP * 2,
   );
 
   if (
     consultationCandidates.length === 0 &&
-    subscriptionCandidates.length === 0
+    mentorshipCandidates.length === 0
   ) {
     console.warn(
       "No approved future-dated appointments found — skipping reschedule proposals.",
@@ -400,16 +399,16 @@ export async function createRescheduleProposals(): Promise<void> {
   // Subscription-origiated open proposals. This cohort existed to produce
   // COUNTERED rows; it stays because it is the only coverage a mentorship
   // proposal gets, and it is the shape `checkActiveAppointments` counts.
-  let openedSubscription = 0;
-  for (const candidate of subscriptionCandidates) {
-    if (openedSubscription >= NUM_OPEN_SUBSCRIPTION) break;
+  let openedMentorship = 0;
+  for (const candidate of mentorshipCandidates) {
+    if (openedMentorship >= NUM_OPEN_MENTORSHIP) break;
     const created = await openProposal(candidate, {
       status: "PENDING_REVIEW",
       initiatorRole: "LEARNER",
     });
     if (created) {
       opened.push(candidate);
-      openedSubscription += 1;
+      openedMentorship += 1;
     }
   }
 
@@ -424,6 +423,6 @@ export async function createRescheduleProposals(): Promise<void> {
   }
 
   console.log(
-    `Created ${opened.length} open (${NUM_OPEN_CONSULTATION} consultation + ${openedSubscription} mentorship) and ${resolved} resolved reschedule proposals`,
+    `Created ${opened.length} open (${NUM_OPEN_CONSULTATION} consultation + ${openedMentorship} mentorship) and ${resolved} resolved reschedule proposals`,
   );
 }

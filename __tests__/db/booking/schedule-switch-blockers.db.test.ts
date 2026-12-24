@@ -13,7 +13,7 @@ import {
   seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
   type SeededHost,
 } from "./harness";
 
@@ -117,7 +117,7 @@ describe("the Weekly/Custom switch", () => {
 
   it("is blocked by a paid plan with no session placed yet", async () => {
     const host = await seedHost();
-    await seedPaidSubscription(host, await seedLearner(), futureAt(1, 0));
+    await seedPaidMentorship(host, await seedLearner(), futureAt(1, 0));
     expect((await bothReads(host)).details).toBe(
       "1 mentorship with a session ahead or still to be placed",
     );

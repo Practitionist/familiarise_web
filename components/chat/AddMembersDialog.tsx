@@ -204,8 +204,8 @@ export const AddMembersDialog = ({
     switch (type) {
       case "consultation":
         return "Consultation";
-      case "subscription":
-        return "Subscription";
+      case "mentorship":
+        return "Mentorship";
       case "webinar":
         return "Webinar";
       case "class":

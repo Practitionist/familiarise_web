@@ -80,7 +80,7 @@ it("holds Next request while picks are unsaved and lets it through once they are
     <AllocateClient
       subject={{
         expertProfileId: "c1",
-        eventType: "subscription",
+        eventType: "mentorship",
         eventId: "r1",
         sessionDurationInHours: 1,
       }}

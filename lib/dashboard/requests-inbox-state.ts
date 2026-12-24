@@ -8,13 +8,13 @@
 
 import { z } from "zod";
 
-import type { SubscriptionEntitlement } from "@/lib/booking/entitlement";
+import type { MentorshipEntitlement } from "@/lib/booking/entitlement";
 import type {
   BookingPresentationInput,
   BookingStateKind,
 } from "@/lib/dashboard/money-state";
 
-export const INBOX_TYPES = ["consultation", "subscription", "trial"] as const;
+export const INBOX_TYPES = ["consultation", "mentorship", "trial"] as const;
 export type InboxType = (typeof INBOX_TYPES)[number];
 
 export const INBOX_CHIPS = [
@@ -28,7 +28,7 @@ export type InboxChip = (typeof INBOX_CHIPS)[number];
 /** Which chips a tab offers; a next cycle only exists on a mentorship. */
 export const CHIPS_FOR_TYPE: Record<InboxType, InboxChip[]> = {
   consultation: ["answer-today", "awaiting-payment", "declined"],
-  subscription: ["answer-today", "next-cycle", "declined"],
+  mentorship: ["answer-today", "next-cycle", "declined"],
   trial: ["awaiting-payment"],
 };
 
@@ -56,7 +56,7 @@ export const isCursorSort = (sort: InboxSort): sort is InboxCursorSort =>
 export const INBOX_RANKED_WINDOW = 200;
 
 export type InboxRowKind =
-  "consultation" | "subscription" | "trial" | "next-cycle";
+  "consultation" | "mentorship" | "trial" | "next-cycle";
 
 /**
  * Where a row sits inside its tab. "Answer today" is under 24 h (or overdue)
@@ -146,7 +146,7 @@ export interface InboxRowInput {
   schedulingPeriod: { start: Stamp; end: Stamp } | null;
   schedulingTimezone: string | null;
   /** A mentorship's one counter; drives "Schedule the next N · a of b booked". */
-  entitlement: SubscriptionEntitlement | null;
+  entitlement: MentorshipEntitlement | null;
   /** The learner's user id lets the trial picker grey out their busy times. */
   trial: { durationMinutes: number; learnerUserId: string } | null;
   /**
@@ -183,7 +183,7 @@ export interface RequestsInboxPayload {
 
 const countsSchema = z.object({
   consultation: z.number(),
-  subscription: z.number(),
+  mentorship: z.number(),
   trial: z.number(),
 });
 
@@ -193,7 +193,7 @@ const records = z.array(z.record(z.string(), z.unknown()));
 /** Every field Home's card and the Requests rows read, to the depth they read it. */
 const inboxRowShape = z.object({
   id: z.string(),
-  kind: z.enum(["consultation", "subscription", "trial", "next-cycle"]),
+  kind: z.enum(["consultation", "mentorship", "trial", "next-cycle"]),
   appointmentId: z.string().nullable(),
   reminderExpiresAt: stampSchema.nullable(),
   planTitle: z.string(),
@@ -450,7 +450,7 @@ export function isRequestToAnswer(row: {
     own.initiatorRole === "EXPERT" &&
     own.proposedTimes.length > 0;
   return (
-    (row.kind === "consultation" || row.kind === "subscription") &&
+    (row.kind === "consultation" || row.kind === "mentorship") &&
     row.presentation.request?.status === "PENDING" &&
     !row.checkoutHold &&
     !ownMoveWithTimes

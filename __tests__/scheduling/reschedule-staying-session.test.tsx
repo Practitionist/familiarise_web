@@ -123,7 +123,7 @@ function calendarData() {
     eventSlots: [MOVING, MOVING + ATOM, STAYING, STAYING + ATOM].map(atom),
     eventTentativeSlots: [],
     eventOccurrences: OCCURRENCES,
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     leadMs: null,
     loading: false,
@@ -141,7 +141,7 @@ function renderReschedule() {
   return render(
     <UnifiedCalendar
       consultantId="c1"
-      eventType="subscription"
+      eventType="mentorship"
       eventId="sub-1"
       sessionDurationInHours={1}
       mode="select"

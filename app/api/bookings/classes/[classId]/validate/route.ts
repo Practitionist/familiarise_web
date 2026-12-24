@@ -163,7 +163,7 @@ export async function POST(
         viewer,
         resolveFallbackType: (message) =>
           message.includes("mentorship")
-            ? "Subscription"
+            ? "Mentorship"
             : message.includes("class")
               ? "Class"
               : "Consultation",

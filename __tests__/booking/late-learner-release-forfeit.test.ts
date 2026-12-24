@@ -22,7 +22,7 @@ import path from "node:path";
 
 import {
   isCompletedOccurrence,
-  subscriptionEntitlement,
+  mentorshipEntitlement,
 } from "@/lib/booking/entitlement";
 import {
   RETURN_BLOCK_COPY,
@@ -78,7 +78,7 @@ describe("a missed session stays delivered at plan end", () => {
       isTentative: false,
       deletedAt: null,
     }));
-    const ent = subscriptionEntitlement({
+    const ent = mentorshipEntitlement({
       sessionsTotal: 4,
       sessionsRefunded: 0,
       sessionsPerWeek: 1,

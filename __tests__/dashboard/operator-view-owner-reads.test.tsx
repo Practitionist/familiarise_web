@@ -44,7 +44,7 @@ import type { TLearnerEventsResponse } from "../../types/learner-events";
 
 const EMPTY_EVENTS: TLearnerEventsResponse = {
   consultations: [],
-  subscriptions: [],
+  mentorships: [],
   webinars: [],
   classes: [],
   trials: [],
@@ -116,7 +116,7 @@ describe("learner Home in operator view", () => {
 });
 
 // The renewal card reads only these fields; the Prisma payload type is wider.
-const lowSessionSubscription = {
+const lowSessionMentorship = {
   id: "sub_1",
   status: "COMPLETED",
   mentorshipPlanId: "plan_1",
@@ -130,7 +130,7 @@ const lowSessionSubscription = {
     expertProfile: { user: { name: "Michael Anderson", image: null } },
   },
   appointment: { id: "appt_sub", occurrences: [], payments: [] },
-} as unknown as TLearnerEventsResponse["subscriptions"][number];
+} as unknown as TLearnerEventsResponse["mentorships"][number];
 
 describe("learner Home renewal card", () => {
   it.each([
@@ -146,7 +146,7 @@ describe("learner Home renewal card", () => {
             viewerOwnsProfile={viewerOwnsProfile}
             eventsData={{
               ...EMPTY_EVENTS,
-              subscriptions: [lowSessionSubscription],
+              mentorships: [lowSessionMentorship],
             }}
             learnerId="cp_learner"
             viewerZone={{ zone: "Asia/Kolkata", own: viewerOwnsProfile }}

@@ -507,7 +507,7 @@ export function EarningsSummary({
 
 const OFFERING_TYPE_WORD = {
   consultation: "1:1",
-  subscription: "Subscription",
+  mentorship: "Mentorship",
   webinar: "Webinar",
   class: "Class",
 } as const;

@@ -10,7 +10,7 @@ import {
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
-  subscriptionPlanEnd,
+  mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
 
 /**
@@ -23,7 +23,7 @@ import {
  */
 
 export type BookingTypeLabel =
-  "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial";
+  "Consultation" | "Mentorship" | "Webinar" | "Class" | "Trial";
 
 export interface RescheduleSubject {
   subject: TimePickerSubject;
@@ -68,19 +68,19 @@ function liveFutureSlots(detail: TAppointmentDetail): OccurrenceLike[] {
  * schedulable total and the entitlement a reschedule window is cut from.
  */
 function soldPlanFields(appointment: TAppointmentDetail["appointment"]) {
-  const subscription = appointment.mentorship;
-  const plan = subscription?.mentorshipPlan;
-  if (!subscription || !plan) return {};
-  const sold = { ...subscription, mentorshipPlan: plan };
+  const mentorship = appointment.mentorship;
+  const plan = mentorship?.mentorshipPlan;
+  if (!mentorship || !plan) return {};
+  const sold = { ...mentorship, mentorshipPlan: plan };
   return {
     sessionDurationInHours: soldSessionMinutes(sold) / 60,
     sessionsPerWeek: soldSessionsPerWeek(sold),
-    totalSessions: sessionsTotalOf(sold) - subscription.sessionsRefunded,
+    totalSessions: sessionsTotalOf(sold) - mentorship.sessionsRefunded,
     rescheduleEntitlement: {
       ...soldTermsOf(sold),
-      schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-      schedulingTimezone: subscription.schedulingTimezone,
-      planEndsAt: subscription.planEndsAt ?? null,
+      schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+      schedulingTimezone: mentorship.schedulingTimezone,
+      planEndsAt: mentorship.planEndsAt ?? null,
       occurrences: appointment.occurrences.map((o) => ({
         id: o.id,
         startsAt: o.startsAt,
@@ -147,28 +147,26 @@ export function buildRescheduleSubject(
       }
       case "MENTORSHIP": {
         const plan = appointment.mentorship?.mentorshipPlan;
-        const subscription = appointment.mentorship;
+        const mentorship = appointment.mentorship;
         return {
           expertProfileId: plan?.expertProfile?.id,
-          learnerProfileId: subscription?.requestedBy?.id,
-          learnerUserId: subscription?.requestedBy?.userId,
+          learnerProfileId: mentorship?.requestedBy?.id,
+          learnerUserId: mentorship?.requestedBy?.userId,
           consultantName: plan?.expertProfile?.user?.name,
-          learnerName: subscription?.requestedBy?.user?.name,
-          title: plan?.title ?? "Subscription",
-          typeLabel: "Subscription",
-          eventType: "subscription",
-          eventId: subscription?.id ?? undefined,
+          learnerName: mentorship?.requestedBy?.user?.name,
+          title: plan?.title ?? "Mentorship",
+          typeLabel: "Mentorship",
+          eventType: "mentorship",
+          eventId: mentorship?.id ?? undefined,
           // The plan's scheduling period and cadence. Omitting these drew an
           // unclamped grid: the learner could pick a time outside the
           // period they bought, and only found out at submit, where the API
           // rejects it. The allocate subject has always passed them.
-          allowedStart: subscription?.schedulingPeriodStartsAt
-            ? new Date(subscription.schedulingPeriodStartsAt)
+          allowedStart: mentorship?.schedulingPeriodStartsAt
+            ? new Date(mentorship.schedulingPeriodStartsAt)
             : undefined,
-          allowedEnd: subscription
-            ? subscriptionPlanEnd(subscription)
-            : undefined,
-          schedulingTimezone: subscription?.schedulingTimezone,
+          allowedEnd: mentorship ? mentorshipPlanEnd(mentorship) : undefined,
+          schedulingTimezone: mentorship?.schedulingTimezone,
           ...soldPlanFields(appointment),
         };
       }

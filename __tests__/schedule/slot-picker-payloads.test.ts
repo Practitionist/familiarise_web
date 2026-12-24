@@ -275,13 +275,13 @@ describe("readAllocationRequest slot payload", () => {
     // A consultation id queried as a mentorship: the page tries the named
     // table first, then the other one, redirecting to ?type=<correct> — so
     // the miss must be a null, never a throw or a wrong-typed row.
-    const subscriptionFindUnique = prisma.mentorship.findUnique as Mock;
-    subscriptionFindUnique.mockResolvedValue(null);
+    const mentorshipFindUnique = prisma.mentorship.findUnique as Mock;
+    mentorshipFindUnique.mockResolvedValue(null);
 
     await expect(
-      readAllocationRequest("consultation-1", "subscription"),
+      readAllocationRequest("consultation-1", "mentorship"),
     ).resolves.toBeNull();
-    expect(subscriptionFindUnique).toHaveBeenCalledWith(
+    expect(mentorshipFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "consultation-1" } }),
     );
   });
@@ -344,7 +344,7 @@ describe("readAllocationRequest mentorship entitlement", () => {
   afterEach(() => vi.useRealTimers());
 
   it("returns the next cycle's window and batch off the frozen entitlement", async () => {
-    const request = await readAllocationRequest("sub-1", "subscription");
+    const request = await readAllocationRequest("sub-1", "mentorship");
 
     expect(findUnique.mock.calls[0][0].select.sessionsTotal).toBe(true);
     expect(request?.totalSessions).toBe(12);

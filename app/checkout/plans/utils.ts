@@ -183,7 +183,7 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.discountCode ?? null,
         input.useReferralCredits === true,
         input.organizationId ?? null,
-        input.renewsSubscriptionId ?? null,
+        input.renewsMentorshipId ?? null,
         // A class page that shows other sessions is another attempt.
         input.classSessionsShown
           ? sessionNumberSet(input.classSessionsShown)

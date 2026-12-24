@@ -32,7 +32,7 @@ function renderPage(nextRequestHref: string | null) {
     <AllocateClient
       subject={{
         expertProfileId: "c1",
-        eventType: "subscription",
+        eventType: "mentorship",
         eventId: "r1",
       }}
       settled

@@ -10,7 +10,7 @@ import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
  */
 export async function assertUnpaidApprovalVerified(
   tx: Pick<Tx, "consultation" | "mentorship" | "$queryRaw">,
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   id: string,
 ): Promise<void> {
   const select = {

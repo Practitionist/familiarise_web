@@ -115,8 +115,8 @@ import {
   storedSessionNumbers,
   makeUpOf,
 } from "@/lib/appointments/stored-session-numbers";
-import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
-import { useSubscriptionDropActions } from "./SubscriptionDropControls";
+import { useMentorshipReturnActions } from "./MentorshipReturnControls";
+import { useMentorshipDropActions } from "./MentorshipDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
 import { sessionTakesRating } from "@/components/appointments/SessionTimeline";
 import { SessionAttendance } from "./SessionAttendance";
@@ -459,7 +459,7 @@ export function AppointmentDetailClient({
     () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
     [classSessions],
   );
-  const returnActions = useSubscriptionReturnActions({
+  const returnActions = useMentorshipReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsReturned: detail?.appointment.mentorship?.sessionsReturned ?? 0,
@@ -469,7 +469,7 @@ export function AppointmentDetailClient({
       role === "learner" &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
-  const dropActions = useSubscriptionDropActions({
+  const dropActions = useMentorshipDropActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsDropped:
@@ -669,7 +669,7 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
+          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
           requestsHref: `/dashboard/consultant/${consultantId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({

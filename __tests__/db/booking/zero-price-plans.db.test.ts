@@ -78,7 +78,7 @@ afterAll(() => {
 beforeEach(() => vi.clearAllMocks());
 
 /** A ₹0 mentorship plan of the host's. */
-const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
+const seedFreeMentorshipPlan = (consultantProfileId: string, title: string) =>
   prisma.mentorshipPlan.create({
     data: {
       title,
@@ -92,7 +92,7 @@ const seedFreeSubscriptionPlan = (consultantProfileId: string, title: string) =>
   });
 
 /** A mentorship checkout body starting the plan's window `days` out. */
-const subscriptionCheckout = (planId: string, days: number) => ({
+const mentorshipCheckout = (planId: string, days: number) => ({
   appointmentType: "MENTORSHIP" as const,
   planId,
   schedulingPeriodStartsAt: futureAt(days, 0).toISOString(),
@@ -102,9 +102,9 @@ const subscriptionCheckout = (planId: string, days: number) => ({
 });
 
 /** Conversion is about the expert relationship, so a ₹0 plan after a trial still converts it. */
-const TRIAL_AFTER_FREE_PURCHASE = (subscriptionId: string | null) => ({
+const TRIAL_AFTER_FREE_PURCHASE = (mentorshipId: string | null) => ({
   status: "CONVERTED",
-  convertedToMentorshipId: subscriptionId,
+  convertedToMentorshipId: mentorshipId,
 });
 
 /** The buyer's one payment, after asserting it settled at ₹0 with nothing journalled or invoiced. */
@@ -138,7 +138,7 @@ async function expectFreeSettledPayment(userId: string) {
 it("a ₹0 mentorship is bought end to end through the checkout route", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
-  const plan = await seedFreeSubscriptionPlan(
+  const plan = await seedFreeMentorshipPlan(
     host.expertProfileId,
     "Free mentorship",
   );
@@ -154,7 +154,7 @@ it("a ₹0 mentorship is bought end to end through the checkout route", async ()
   const res = await checkout(
     new NextRequest("http://localhost/api/checkout", {
       method: "POST",
-      body: JSON.stringify(subscriptionCheckout(plan.id, 1)),
+      body: JSON.stringify(mentorshipCheckout(plan.id, 1)),
       headers: { "Content-Type": "application/json" },
     }),
   );
@@ -166,10 +166,10 @@ it("a ₹0 mentorship is bought end to end through the checkout route", async ()
     select: { mentorshipId: true },
   });
   expect(appointment.mentorshipId).not.toBeNull();
-  const subscription = await prisma.mentorship.findUniqueOrThrow({
+  const mentorship = await prisma.mentorship.findUniqueOrThrow({
     where: { id: appointment.mentorshipId! },
   });
-  expect(subscription.mentorshipPlanId).toBe(plan.id);
+  expect(mentorship.mentorshipPlanId).toBe(plan.id);
 
   // A fresh scope, so the run audits now instead of reusing today's verdict.
   const audit = await runReconcileLedgers({
@@ -242,7 +242,7 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
   const host = await seedHost();
   await publishEveryHour(host);
   const buyer = await seedBuyer();
-  const plan = await seedFreeSubscriptionPlan(
+  const plan = await seedFreeMentorshipPlan(
     host.expertProfileId,
     "Free plan after a trial",
   );
@@ -256,20 +256,19 @@ it("a completed trial bought at ₹0 is confirmed without a fault", async () => 
     },
   });
 
-  await handleCheckout(subscriptionCheckout(plan.id, 2), buyer.userId);
+  await handleCheckout(mentorshipCheckout(plan.id, 2), buyer.userId);
 
   const payment = await expectFreeSettledPayment(buyer.userId);
-  const { mentorshipId: subscriptionId } =
-    await prisma.appointment.findUniqueOrThrow({
-      where: { id: payment.appointmentId! },
-      select: { mentorshipId: true },
-    });
+  const { mentorshipId } = await prisma.appointment.findUniqueOrThrow({
+    where: { id: payment.appointmentId! },
+    select: { mentorshipId: true },
+  });
   expect(
     await prisma.trial.findUniqueOrThrow({
       where: { id: trial.id },
       select: { status: true, convertedToMentorshipId: true },
     }),
-  ).toEqual(TRIAL_AFTER_FREE_PURCHASE(subscriptionId));
+  ).toEqual(TRIAL_AFTER_FREE_PURCHASE(mentorshipId));
 });
 
 it("a charged payment whose earnings carry no gross still needs its journal", async () => {

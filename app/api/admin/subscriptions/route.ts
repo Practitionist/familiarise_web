@@ -11,11 +11,11 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import {
   schedulableSessionsOf,
-  subscriptionPlanEnd,
+  mentorshipPlanEnd,
 } from "@/lib/booking/entitlement";
 import {
   CANCELLABLE_FROM,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -63,7 +63,7 @@ async function nullEndBuckets(
       select: NULL_END_SELECT,
     });
     for (const row of rows) {
-      const end = subscriptionPlanEnd(row).getTime();
+      const end = mentorshipPlanEnd(row).getTime();
       if (end <= now.getTime()) buckets.expired.push(row.id);
       else if (end <= soonThreshold.getTime())
         buckets.expiring_soon.push(row.id);
@@ -83,7 +83,7 @@ async function nullEndBuckets(
 }
 
 // Plan-end filters read the stored `planEndsAt`, or the derived end of a row without one.
-function buildSubscriptionFilter(
+function buildMentorshipFilter(
   status: string | null,
   now: Date,
   soonThreshold: Date,
@@ -111,7 +111,7 @@ function buildSubscriptionFilter(
   return undefined;
 }
 
-function deriveSubscriptionDisplayStatus(
+function deriveMentorshipDisplayStatus(
   isCancelled: boolean,
   isActive: boolean,
   isExpiringSoon: boolean,
@@ -148,13 +148,13 @@ export async function GET(req: NextRequest) {
     const soonThreshold = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
     const nullEnds = await nullEndBuckets(now, soonThreshold);
     const filterFor = (s: string | null) =>
-      buildSubscriptionFilter(s, now, soonThreshold, nullEnds);
-    const subscriptionFilter = filterFor(status);
+      buildMentorshipFilter(s, now, soonThreshold, nullEnds);
+    const mentorshipFilter = filterFor(status);
 
     const where: Prisma.PaymentWhereInput = {
       appointment: {
         appointmentType: "MENTORSHIP",
-        mentorship: subscriptionFilter,
+        mentorship: mentorshipFilter,
       },
     };
 
@@ -193,7 +193,7 @@ export async function GET(req: NextRequest) {
         },
       });
 
-    const [subscriptions, total, activeCount, expiringCount, expiredCount] =
+    const [mentorships, total, activeCount, expiringCount, expiredCount] =
       await Promise.all([
         // join-loading: allow whole-row money read, deferred to an explicit-select rewrite
         prisma.payment.findMany({
@@ -241,9 +241,9 @@ export async function GET(req: NextRequest) {
         countIn("expired"),
       ]);
 
-    const formattedSubscriptions = subscriptions.map((s) => {
-      const subscription = s.appointment?.mentorship;
-      const plan = subscription?.mentorshipPlan;
+    const formattedMentorships = mentorships.map((s) => {
+      const mentorship = s.appointment?.mentorship;
+      const plan = mentorship?.mentorshipPlan;
       const consultantUser = plan?.expertProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
@@ -255,12 +255,12 @@ export async function GET(req: NextRequest) {
           o.completionStatus !== "CANCELLED",
       ).length;
       const sessionsScheduled = occurrences.length;
-      const sessionsTotal = subscription
-        ? (schedulableSessionsOf(subscription) ?? 0)
+      const sessionsTotal = mentorship
+        ? (schedulableSessionsOf(mentorship) ?? 0)
         : (plan?.totalSessions ?? 0);
 
-      const endDate = subscription ? subscriptionPlanEnd(subscription) : null;
-      const isCancelled = subscription?.status === "CANCELLED";
+      const endDate = mentorship ? mentorshipPlanEnd(mentorship) : null;
+      const isCancelled = mentorship?.status === "CANCELLED";
       const isActive = Boolean(
         !isCancelled && endDate && new Date(endDate) > now,
       );
@@ -272,7 +272,7 @@ export async function GET(req: NextRequest) {
         id: s.id,
         paymentId: s.id,
         appointmentId: s.appointment?.id ?? null,
-        mentorshipId: subscription?.id ?? null,
+        mentorshipId: mentorship?.id ?? null,
         amountPaise: s.amountPaise,
         currency: SETTLEMENT_CURRENCY,
         gateway: s.paymentGateway,
@@ -285,15 +285,15 @@ export async function GET(req: NextRequest) {
         planTitle: plan?.title ?? "Mentorship plan",
         durationInMonths: plan?.durationInMonths ?? 1,
         sessionsPerWeek:
-          subscription?.sessionsPerWeek ?? plan?.sessionsPerWeek ?? 1,
+          mentorship?.sessionsPerWeek ?? plan?.sessionsPerWeek ?? 1,
         sessionsTotal,
         sessionsCompleted,
         sessionsUpcoming,
         sessionsScheduled,
-        startDate: subscription?.schedulingPeriodStartsAt,
+        startDate: mentorship?.schedulingPeriodStartsAt,
         endDate,
-        subscriptionStatus: subscription?.status,
-        status: deriveSubscriptionDisplayStatus(
+        mentorshipStatus: mentorship?.status,
+        status: deriveMentorshipDisplayStatus(
           isCancelled,
           isActive,
           isExpiringSoon,
@@ -303,7 +303,7 @@ export async function GET(req: NextRequest) {
     });
 
     return NextResponse.json({
-      subscriptions: formattedSubscriptions,
+      mentorships: formattedMentorships,
       stats: {
         activeCount,
         expiringCount,
@@ -329,7 +329,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-const MutateSubscriptionShape = {
+const MutateMentorshipShape = {
   mentorshipId: z.string().trim().min(1),
   action: z.literal("CANCEL"),
 };
@@ -337,7 +337,7 @@ const MutateSubscriptionShape = {
 export const POST = withOpsAction(
   "subscriptions.manage",
   "subscriptions.ops.mutate",
-  MutateSubscriptionShape,
+  MutateMentorshipShape,
   {
     mode: "gateway",
     target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
@@ -356,7 +356,7 @@ export const POST = withOpsAction(
       });
       if (!existing) {
         throw new OpsRefusal(
-          "SUBSCRIPTION_NOT_FOUND",
+          "MENTORSHIP_NOT_FOUND",
           "Mentorship not found.",
           404,
         );
@@ -382,7 +382,7 @@ export const POST = withOpsAction(
       }
 
       await prisma.$transaction((tx) =>
-        transitionSubscriptionRequest(tx, {
+        transitionMentorshipRequest(tx, {
           actorUserId: actor.userId,
           reason: body.reason,
           organizationId: null,

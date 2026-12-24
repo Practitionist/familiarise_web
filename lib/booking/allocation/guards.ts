@@ -57,7 +57,7 @@ export async function guardAllocationInTx(
   // A 1:1 booking under a payment dispute takes no session; a class or a
   // webinar is placed for every seat, so one seat's dispute does not stop it.
   if (
-    (eventType === "consultation" || eventType === "subscription") &&
+    (eventType === "consultation" || eventType === "mentorship") &&
     (await bookingIsFrozen(tx, {
       appointment: { [`${getEventRelationField(eventType)}Id`]: eventId },
     }))
@@ -111,7 +111,7 @@ export function mustBeUnscheduled(
 ): boolean {
   return (
     eventType === "consultation" ||
-    (initialAllocation === true && eventType !== "subscription")
+    (initialAllocation === true && eventType !== "mentorship")
   );
 }
 

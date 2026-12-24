@@ -97,8 +97,8 @@ vi.mock("../../lib/payments/checkout/handlers/consultation", () => ({
     };
   }),
 }));
-vi.mock("../../lib/payments/checkout/handlers/subscription", () => ({
-  handleSubscriptionCheckout: vi.fn(async function () {
+vi.mock("../../lib/payments/checkout/handlers/mentorship", () => ({
+  handleMentorshipCheckout: vi.fn(async function () {
     return {
       appointment: { id: "appt-1" },
       plan: PLAN,

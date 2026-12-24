@@ -6,12 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
-import {
-  HOUR_MS,
-  seedLearner,
-  seedHost,
-  seedPaidSubscription,
-} from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedPaidMentorship } from "./harness";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
 vi.mock("../../../lib/novu", async () =>
@@ -39,7 +34,7 @@ const DAY_MS = 24 * HOUR_MS;
 async function seedStaleApproved() {
   const host = await seedHost();
   const subscriber = await seedLearner();
-  const sub = await seedPaidSubscription(
+  const sub = await seedPaidMentorship(
     host,
     subscriber,
     new Date(Date.now() - 31 * DAY_MS),
@@ -78,15 +73,15 @@ async function addRow(
 }
 
 /** Re-ages the plan after a seed write bumped its row. */
-async function age(subscriptionId: string) {
+async function age(mentorshipId: string) {
   const at = new Date(Date.now() - 31 * DAY_MS);
-  await prisma.$executeRaw`UPDATE "Mentorship" SET "updatedAt" = ${at} WHERE id = ${subscriptionId}`;
+  await prisma.$executeRaw`UPDATE "Mentorship" SET "updatedAt" = ${at} WHERE id = ${mentorshipId}`;
 }
 
-async function statusOf(subscriptionId: string) {
+async function statusOf(mentorshipId: string) {
   return (
     await prisma.mentorship.findUniqueOrThrow({
-      where: { id: subscriptionId },
+      where: { id: mentorshipId },
       select: { status: true },
     })
   ).status;

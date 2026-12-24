@@ -34,7 +34,7 @@ it("names the plan payment of a case opened on a mentorship, as its session refu
   const learner = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

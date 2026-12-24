@@ -91,7 +91,7 @@ async function seedPlan(
   const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     buyer,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

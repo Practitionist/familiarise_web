@@ -25,7 +25,7 @@ import {
   seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
   type SeededHost,
 } from "./harness";
 import { halfHourStarts, publishEveryHour, publishOnly } from "./harness-host";
@@ -481,7 +481,7 @@ describe("a draft class's saved sessions hold the host's time", () => {
       startsAt: held,
       endsAt: new Date(nextHour.getTime() + HOUR_MS),
     });
-    const sub = await seedPaidSubscription(
+    const sub = await seedPaidMentorship(
       host,
       await seedLearner(),
       futureAt(3, 0),
@@ -489,7 +489,7 @@ describe("a draft class's saved sessions hold the host's time", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: sub.mentorshipId,
       mode: "auto",
       allowPartial: true,

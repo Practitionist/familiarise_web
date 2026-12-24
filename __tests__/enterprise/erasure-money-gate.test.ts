@@ -265,7 +265,7 @@ describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
 
     expect(res.status).toBe(409);
     expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
-    expect(body.counts).toMatchObject({ activeSubscriptions: 1 });
+    expect(body.counts).toMatchObject({ activeMentorships: 1 });
     // The transaction threw before its later writes, so it rolls back whole.
     expect(tx.account.deleteMany).not.toHaveBeenCalled();
     expect(tx.erasureRequest.updateMany).toHaveBeenCalledWith({

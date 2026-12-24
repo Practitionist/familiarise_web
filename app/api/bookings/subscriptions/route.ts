@@ -15,13 +15,13 @@ import {
 import { Prisma, AppointmentStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { withPlanCurrency } from "@/lib/payments/settlement-currency";
-import { UpdateSubscriptionStatusSchema } from "@/schemas/subscriptions";
+import { UpdateMentorshipStatusSchema } from "@/schemas/mentorships";
 import {
   requireApiAuth,
   isPrivileged,
   forbiddenResponse,
 } from "@/lib/auth-helpers";
-import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
+import { transitionMentorshipRequest } from "@/lib/booking/transitions";
 import {
   soldSessionMinutes,
   soldSessionsPerWeek,
@@ -146,7 +146,7 @@ export async function GET(request: NextRequest) {
     // PII (email/role/phone) against the #946 allowlist direction. Field
     // superset verified across RequestSchedulingTab, the Mini tab,
     // and useEvents consumers.
-    const [subscriptions, total] = await Promise.all([
+    const [mentorships, total] = await Promise.all([
       prisma.mentorship.findMany({
         relationLoadStrategy: "join",
         where: whereClause,
@@ -192,7 +192,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       // Every consumer sizes a sold plan off the plan block, so it carries the
       // weekly cap and session length the buyer bought.
-      data: subscriptions.map(withListPaymentCurrency).map((sub) => ({
+      data: mentorships.map(withListPaymentCurrency).map((sub) => ({
         ...sub,
         mentorshipPlan: {
           ...sub.mentorshipPlan,
@@ -203,7 +203,7 @@ export async function GET(request: NextRequest) {
       meta: pageMeta(total, page, limit),
     });
   } catch (error) {
-    return bookingListFailure(error, "subscriptions");
+    return bookingListFailure(error, "mentorships");
   }
 }
 
@@ -212,7 +212,7 @@ export async function PATCH(request: NextRequest) {
     const opened = await openEventMutation(request);
     if (!opened.ok) return opened.response;
     const { session, body } = opened;
-    const result = UpdateSubscriptionStatusSchema.safeParse(body);
+    const result = UpdateMentorshipStatusSchema.safeParse(body);
     if (!result.success) {
       return NextResponse.json(
         {
@@ -227,7 +227,7 @@ export async function PATCH(request: NextRequest) {
 
     // First fetch the mentorship to validate it exists and get all necessary data
     // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
-    const existingSubscription = await prisma.mentorship.findUnique({
+    const existingMentorship = await prisma.mentorship.findUnique({
       where: { id },
       include: {
         mentorshipPlan: {
@@ -252,21 +252,21 @@ export async function PATCH(request: NextRequest) {
       },
     });
 
-    if (!existingSubscription) {
+    if (!existingMentorship) {
       return NextResponse.json(
         { error: "Mentorship not found" },
         { status: 404 },
       );
     }
 
-    if (!existingSubscription.mentorshipPlan?.expertProfile?.user?.id) {
+    if (!existingMentorship.mentorshipPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid mentorship: missing expert information" },
         { status: 400 },
       );
     }
 
-    if (!existingSubscription.requestedBy?.user?.id) {
+    if (!existingMentorship.requestedBy?.user?.id) {
       return NextResponse.json(
         { error: "Invalid mentorship: missing requestedBy information" },
         { status: 400 },
@@ -276,12 +276,12 @@ export async function PATCH(request: NextRequest) {
     // Check authorization: must be a participant or privileged
     const isConsultant = await answersAsPlanExpert(
       prisma,
-      existingSubscription.mentorshipPlan,
+      existingMentorship.mentorshipPlan,
       session.user.expertProfileId,
     );
     const isLearner =
-      !!existingSubscription.requestedById &&
-      existingSubscription.requestedById === session.user.learnerProfileId;
+      !!existingMentorship.requestedById &&
+      existingMentorship.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isConsultant && !isLearner) {
       return forbiddenResponse(
         "You can only modify mentorships you are a participant in",
@@ -307,7 +307,7 @@ export async function PATCH(request: NextRequest) {
     const preparedDecline =
       status === AppointmentStatus.REJECTED
         ? await prepareDeclineNotice({
-            kind: "subscription",
+            kind: "mentorship",
             requestId: id,
             actor,
           })
@@ -318,9 +318,9 @@ export async function PATCH(request: NextRequest) {
       // row, so re-read for the heavy include.
       const { holdNotices, rejectionPlan, declineNotice } =
         await prisma.$transaction(async (tx) => {
-          await assertNoLiveCheckoutHold(tx, "subscription", id);
+          await assertNoLiveCheckoutHold(tx, "mentorship", id);
           await assertNotBeingMoved(tx, { mentorshipId: id }, "decline");
-          await transitionSubscriptionRequest(tx, {
+          await transitionMentorshipRequest(tx, {
             where: { id, ...NOT_BEING_MOVED },
             to: status,
             data: { pendingPaymentUrl: null },
@@ -329,7 +329,7 @@ export async function PATCH(request: NextRequest) {
           const { rejectionPlan, declineNotice } =
             status === AppointmentStatus.REJECTED
               ? await stageDeclineTx(tx, {
-                  kind: "subscription",
+                  kind: "mentorship",
                   requestId: id,
                   actor,
                   prepared: preparedDecline,
@@ -354,7 +354,7 @@ export async function PATCH(request: NextRequest) {
       const rejectionRefund =
         status === AppointmentStatus.REJECTED
           ? await refundRejectedRequest({
-              kind: "subscription",
+              kind: "mentorship",
               requestId: id,
               initiatedByUserId: session.user.id,
               actor,
@@ -362,7 +362,7 @@ export async function PATCH(request: NextRequest) {
             })
           : null;
 
-      const subscription = await prisma.mentorship.findUniqueOrThrow({
+      const mentorship = await prisma.mentorship.findUniqueOrThrow({
         where: { id },
         include: {
           mentorshipPlan: {
@@ -375,7 +375,7 @@ export async function PATCH(request: NextRequest) {
       });
 
       return NextResponse.json({
-        data: withPlanCurrency(withListPaymentCurrency(subscription)),
+        data: withPlanCurrency(withListPaymentCurrency(mentorship)),
         rejectionRefund,
       });
     } catch (error) {

@@ -90,7 +90,7 @@ describe("archived plans leave public discovery", () => {
   it("every explore query for an event plan uses that helper", () => {
     const src = read(EXPLORE);
     // The plain visibility helper would let an archived plan through here; only
-    // ConsultationPlan / SubscriptionPlan surfaces may still use it, and this
+    // ConsultationPlan / MentorshipPlan surfaces may still use it, and this
     // file queries neither.
     expect(src).not.toContain("marketplaceVisibilityWhere(");
     expect(src).toContain("eventPlanDiscoverableWhere(");

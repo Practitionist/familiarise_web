@@ -76,8 +76,8 @@ import {
   PATCH as patchConsultation,
 } from "../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchConsultationList } from "../../app/api/bookings/consultations/route";
-import { PATCH as patchSubscription } from "../../app/api/bookings/subscriptions/[subscriptionId]/route";
-import { PATCH as patchSubscriptionList } from "../../app/api/bookings/subscriptions/route";
+import { PATCH as patchMentorship } from "../../app/api/bookings/subscriptions/[mentorshipId]/route";
+import { PATCH as patchMentorshipList } from "../../app/api/bookings/subscriptions/route";
 
 const patch = (url: string, body: unknown) =>
   new NextRequest(url, { method: "PATCH", body: JSON.stringify(body) });
@@ -90,9 +90,9 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
       params("consultationId") as never,
     ),
   "mentorship detail": () =>
-    patchSubscription(
+    patchMentorship(
       patch(`http://localhost/api/bookings/subscriptions/${ID}`, { status }),
-      params("subscriptionId") as never,
+      params("mentorshipId") as never,
     ),
   ...(status === "REJECTED"
     ? {
@@ -104,7 +104,7 @@ const routes = (status: "REJECTED" | "APPROVED") => ({
             }),
           ),
         "mentorship list": () =>
-          patchSubscriptionList(
+          patchMentorshipList(
             patch("http://localhost/api/bookings/subscriptions", {
               id: ID,
               status,

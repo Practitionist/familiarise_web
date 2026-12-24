@@ -179,7 +179,7 @@ export async function GET(req: NextRequest) {
       },
       database: {
         consultations: eventCounts[0],
-        subscriptions: eventCounts[1],
+        mentorships: eventCounts[1],
         webinars: eventCounts[2],
         classes: eventCounts[3],
       },

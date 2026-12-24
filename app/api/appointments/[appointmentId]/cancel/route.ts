@@ -99,7 +99,7 @@ import {
   pendingVoidCancelAction,
   pendingVoidRefusal,
 } from "@/lib/booking/pending-void-gate";
-import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import {
   classSeriesLedgers,
   refundWholeEventPayments,
@@ -128,7 +128,7 @@ import {
   transitionClassEvent,
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -1077,7 +1077,7 @@ export async function POST(
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
                       outageVoids: bookingCtx.outageVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
-                      isSubscription: !!appointment.mentorship,
+                      isMentorship: !!appointment.mentorship,
                       isConsultantInitiated,
                       // Both halves are load-bearing: `free_` with a
                       // non-zero amount is a mixed payment on the money arm.
@@ -1144,7 +1144,7 @@ export async function POST(
                   });
                   moved = true;
                 } else if (appointment.mentorship) {
-                  await transitionSubscriptionRequest(tx, {
+                  await transitionMentorshipRequest(tx, {
                     ...bookingAuditMeta,
                     appointmentId,
                     // Pinned to the removed-session count the quote read, so a

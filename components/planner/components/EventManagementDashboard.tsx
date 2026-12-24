@@ -28,9 +28,9 @@ import type {
   ConsultationPlanEvent,
   PlannerClassEvent,
   PlannerWebinarEvent,
-  SubscriptionPlanEvent,
+  MentorshipPlanEvent,
 } from "@/types/planner-events";
-import type { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
+import type { ConsultationPlan, MentorshipPlan } from "@/schemas/plans";
 import { useToast } from "@/hooks/use-toast";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
@@ -56,7 +56,7 @@ import {
   useArchiveOffering,
   useConsultationPlans,
   useDeleteOffering,
-  useSubscriptionPlans,
+  useMentorshipPlans,
 } from "../hooks/usePlanner";
 
 interface PlannerData {
@@ -86,7 +86,7 @@ const EMPTY_COPY: Record<
     description: "Create a 1:1 consultation to start taking bookings.",
     action: "New 1:1 consultation",
   },
-  subscription: {
+  mentorship: {
     title: "No mentorships yet",
     description: "Create a mentorship for clients who meet you every week.",
     action: "New mentorship",
@@ -360,9 +360,9 @@ export function EventManagementDashboard({
     consultantId,
     type === "consultation",
   );
-  const subscriptionPlans = useSubscriptionPlans(
+  const mentorshipPlans = useMentorshipPlans(
     consultantId,
-    type === "subscription",
+    type === "mentorship",
   );
   const expertShareHref = useExpertShareHref(consultantId);
   // The owner's own standing: unverified, their published offerings are hidden from learners.
@@ -374,7 +374,7 @@ export function EventManagementDashboard({
     ReturnType<typeof useArchiveOffering>
   > = {
     consultation: useArchiveOffering(consultantId, "consultation"),
-    subscription: useArchiveOffering(consultantId, "subscription"),
+    mentorship: useArchiveOffering(consultantId, "mentorship"),
     webinar: useArchiveOffering(consultantId, "webinar"),
     class: useArchiveOffering(consultantId, "class"),
   };
@@ -383,7 +383,7 @@ export function EventManagementDashboard({
     ReturnType<typeof useDeleteOffering>
   > = {
     consultation: useDeleteOffering(consultantId, "consultation"),
-    subscription: useDeleteOffering(consultantId, "subscription"),
+    mentorship: useDeleteOffering(consultantId, "mentorship"),
     webinar: useDeleteOffering(consultantId, "webinar"),
     class: useDeleteOffering(consultantId, "class"),
   };
@@ -399,11 +399,11 @@ export function EventManagementDashboard({
             consultationPlan: plan as ConsultationPlanEvent["consultationPlan"],
           }),
         ),
-        subscriptionPlans: (subscriptionPlans.data ?? []).map(
-          (plan: SubscriptionPlan & { id: string }): SubscriptionPlanEvent => ({
-            type: "subscription",
+        mentorshipPlans: (mentorshipPlans.data ?? []).map(
+          (plan: MentorshipPlan & { id: string }): MentorshipPlanEvent => ({
+            type: "mentorship",
             id: plan.id,
-            subscriptionPlan: plan as SubscriptionPlanEvent["subscriptionPlan"],
+            mentorshipPlan: plan as MentorshipPlanEvent["mentorshipPlan"],
           }),
         ),
         webinars,
@@ -412,7 +412,7 @@ export function EventManagementDashboard({
       }),
     [
       consultationPlans.data,
-      subscriptionPlans.data,
+      mentorshipPlans.data,
       webinars,
       classes,
       data.participantCounts,
@@ -457,7 +457,7 @@ export function EventManagementDashboard({
           ? `/dashboard/consultant/${consultantId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
           : null,
       trials:
-        row.type === "subscription" && planId
+        row.type === "mentorship" && planId
           ? {
               // Trials are a type tab of the Requests inbox.
               href: `${basePath}/requests?type=trial`,
@@ -479,8 +479,8 @@ export function EventManagementDashboard({
 
   const plansLoading =
     (consultationPlans.isLoading && !consultationPlans.data) ||
-    (subscriptionPlans.isLoading && !subscriptionPlans.data);
-  const plansError = consultationPlans.error ?? subscriptionPlans.error;
+    (mentorshipPlans.isLoading && !mentorshipPlans.data);
+  const plansError = consultationPlans.error ?? mentorshipPlans.error;
 
   let body: ReactNode;
   if (plansLoading) {
@@ -539,7 +539,7 @@ export function EventManagementDashboard({
           description="Your 1:1 and mentorship plans may be missing below."
           onRetry={() => {
             void consultationPlans.refetch();
-            void subscriptionPlans.refetch();
+            void mentorshipPlans.refetch();
           }}
         />
       )}

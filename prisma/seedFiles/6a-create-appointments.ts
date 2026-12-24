@@ -39,7 +39,7 @@ type PlanRead<T extends { pricePaise: bigint }> = {
 
 // Appointment volumes - configurable via SEED_MODE environment variable
 const NUM_CONSULTATION = config.volumes.appointments.consultation;
-const NUM_SUBSCRIPTION = config.volumes.appointments.subscription;
+const NUM_MENTORSHIP = config.volumes.appointments.mentorship;
 const NUM_WEBINAR = config.volumes.appointments.webinar;
 const NUM_APPOINTMENTS = getTotalAppointments();
 const BATCH_SIZE = config.batchSize;
@@ -47,15 +47,15 @@ const BATCH_SIZE = config.batchSize;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Mentorships are allocated this far ahead of their start, cycle by cycle. */
-const SUBSCRIPTION_ALLOCATED_HORIZON_MS = 28 * DAY_MS;
+const MENTORSHIP_ALLOCATED_HORIZON_MS = 28 * DAY_MS;
 
 // Distribution helpers - uses configurable volumes
 const getAppointmentType = (index: number): AppointmentsType => {
   // Distribution based on configured volumes
   if (index < NUM_CONSULTATION) return AppointmentsType.CONSULTATION;
-  if (index < NUM_CONSULTATION + NUM_SUBSCRIPTION)
+  if (index < NUM_CONSULTATION + NUM_MENTORSHIP)
     return AppointmentsType.MENTORSHIP;
-  if (index < NUM_CONSULTATION + NUM_SUBSCRIPTION + NUM_WEBINAR)
+  if (index < NUM_CONSULTATION + NUM_MENTORSHIP + NUM_WEBINAR)
     return AppointmentsType.WEBINAR;
   return AppointmentsType.CLASS;
 };
@@ -435,7 +435,7 @@ const createConsultationAppointment = (
   };
 };
 
-const createSubscriptionAppointment = (
+const createMentorshipAppointment = (
   args: RequestArgs & {
     plan: PlanRead<MentorshipPlan>;
     start: Date;
@@ -495,7 +495,7 @@ const createSubscriptionAppointment = (
  * week from the start, on the expert's weekly days (any day when they keep
  * none), inside the plan and the allocation horizon, never on a held time.
  */
-const subscriptionSessionStarts = (args: {
+const mentorshipSessionStarts = (args: {
   calendar: HostCalendar;
   plan: PlanRead<MentorshipPlan>;
   start: Date;
@@ -509,7 +509,7 @@ const subscriptionSessionStarts = (args: {
   const lengthMs = sessionMs(plan.sessionDurationInHours);
   const horizon = Math.min(
     args.planEndsAt.getTime(),
-    start.getTime() + SUBSCRIPTION_ALLOCATED_HORIZON_MS,
+    start.getTime() + MENTORSHIP_ALLOCATED_HORIZON_MS,
   );
   const perWeek = new Map<number, number>();
   const starts: Date[] = [];
@@ -711,13 +711,13 @@ async function createSessionGapCohort(args: {
   now: Date;
 }): Promise<number> {
   const buyers = args.learners.filter((c) => c.learnerProfile).slice(0, 4);
-  const subscriptionPlans = args.mentorshipPlans.slice(0, 3);
+  const mentorshipPlans = args.mentorshipPlans.slice(0, 3);
   const consultationPlan = args.consultationPlans[0];
-  if (buyers.length < 4 || subscriptionPlans.length < 3 || !consultationPlan) {
+  if (buyers.length < 4 || mentorshipPlans.length < 3 || !consultationPlan) {
     return 0;
   }
   const start = atGridTime(new Date(args.now.getTime() + DAY_MS), 9 * 60);
-  const rows = subscriptionPlans.map(
+  const rows = mentorshipPlans.map(
     (plan, index): Prisma.AppointmentCreateInput => {
       const learner = buyers[index];
       const consultant = args.consultants[plan.expertProfileId];
@@ -806,7 +806,7 @@ async function createAppointmentBatch(
   learners: UserWithProfiles[],
   allSlots: SlotData[],
   consultationPlans: PlanRead<ConsultationPlan>[],
-  subscriptionPlans: PlanRead<MentorshipPlan>[],
+  mentorshipPlans: PlanRead<MentorshipPlan>[],
   webinarPlans: PlanRead<WebinarPlan>[],
   classPlans: PlanRead<ClassPlan>[],
   weeklySlots: AvailabilityWindowWeekly[],
@@ -891,7 +891,7 @@ async function createAppointmentBatch(
         }
 
         case AppointmentsType.MENTORSHIP: {
-          const plans = subscriptionPlans.filter(
+          const plans = mentorshipPlans.filter(
             (p) => p.expertProfileId === slotConsultantId,
           );
           if (plans.length === 0) break;
@@ -900,7 +900,7 @@ async function createAppointmentBatch(
           const schedulingTimezone = resolveSchedulingTimezone(
             consultant?.timezone,
           );
-          const sessionStarts = subscriptionSessionStarts({
+          const sessionStarts = mentorshipSessionStarts({
             calendar,
             plan,
             start: startDate,
@@ -917,7 +917,7 @@ async function createAppointmentBatch(
             occupies: !RELEASED_REQUEST_STATUSES.has(status),
           });
           if (sessionStarts.length === 0) break;
-          appointmentData = createSubscriptionAppointment({
+          appointmentData = createMentorshipAppointment({
             learner,
             plan,
             status,
@@ -1047,7 +1047,7 @@ export async function createAppointments(learners: UserWithProfiles[]) {
     take: NUM_APPOINTMENTS / 2,
   });
   const consultationPlans = await prisma.consultationPlan.findMany();
-  const subscriptionPlans = await prisma.mentorshipPlan.findMany();
+  const mentorshipPlans = await prisma.mentorshipPlan.findMany();
   const webinarPlans = await prisma.webinarPlan.findMany();
   const classPlans = await prisma.classPlan.findMany();
 
@@ -1090,7 +1090,7 @@ export async function createAppointments(learners: UserWithProfiles[]) {
       learners,
       allSlots,
       consultationPlans,
-      subscriptionPlans,
+      mentorshipPlans,
       webinarPlans,
       classPlans,
       weeklySlots,
@@ -1121,7 +1121,7 @@ export async function createAppointments(learners: UserWithProfiles[]) {
   const cohort = await createSessionGapCohort({
     learners,
     consultationPlans,
-    mentorshipPlans: subscriptionPlans,
+    mentorshipPlans,
     consultants,
     now: new Date(),
   });

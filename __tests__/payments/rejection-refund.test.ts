@@ -6,7 +6,7 @@
  * Rejecting a paid request has to give the money back (#1004).
  *
  * Direct checkout captures BEFORE the request row exists — `createConsultation`
- * / `createSubscription` land it `PENDING` with a `SUCCEEDED` payment already
+ * / `createMentorship` land it `PENDING` with a `SUCCEEDED` payment already
  * attached. `REJECTED` is legally reachable from `PENDING`, so an expert
  * declining a direct-checkout booking left the buyer paid-up with nothing, and
  * with no way out: `REJECTED` is not in `CANCELLABLE_FROM`, so the cancel route
@@ -100,7 +100,7 @@ const tx = {
 
 /** The route's two halves: stamp in the reject commit, drive after it. */
 async function rejectAndRefund(args: {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   requestId: string;
   initiatedByUserId: string;
   actor: "EXPERT" | "PLATFORM" | "LEARNER";
@@ -249,7 +249,7 @@ describe("refundRejectedRequest", () => {
 
   it("looks the payment up by the whole booking, not one appointment", async () => {
     await rejectAndRefund({
-      kind: "subscription",
+      kind: "mentorship",
       requestId: "sub-1",
       initiatedByUserId: "consultant-1",
       actor: "EXPERT",

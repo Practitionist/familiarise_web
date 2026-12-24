@@ -391,7 +391,7 @@ async function detectDoubleBookings(now: Date): Promise<{
       // Resolve expert from all 5 appointment types
       const {
         consultation,
-        mentorship: subscription,
+        mentorship,
         webinar,
         class: classEvent,
         trial,
@@ -399,7 +399,7 @@ async function detectDoubleBookings(now: Date): Promise<{
 
       const expertProfile =
         consultation?.consultationPlan.expertProfile ||
-        subscription?.mentorshipPlan.expertProfile ||
+        mentorship?.mentorshipPlan.expertProfile ||
         webinar?.webinarPlan.expertProfile ||
         classEvent?.classPlan.expertProfile ||
         trial?.expertProfile;

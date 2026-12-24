@@ -272,7 +272,7 @@ describe("a consultation confirmed at checkout", () => {
 
 describe("a mentorship confirmed at checkout", () => {
   // The placeholder booking a mentorship is bought on has no session yet.
-  const subscriptionTx = {
+  const mentorshipTx = {
     appointment: {
       findUnique: async () => ({
         ...mockAppointment,
@@ -291,7 +291,7 @@ describe("a mentorship confirmed at checkout", () => {
 
   it("tells only the expert, keyed on the payment", async () => {
     await expect(
-      stageOneToOneNoticeTx(subscriptionTx, {
+      stageOneToOneNoticeTx(mentorshipTx, {
         appointmentId: "appt-s",
         appointmentType: "MENTORSHIP",
         userId: "u-1",
@@ -313,10 +313,10 @@ describe("a mentorship confirmed at checkout", () => {
         planTitle: "Weekly coaching",
       }),
       "subscription-bought:pay-1",
-      expect.objectContaining({ tx: subscriptionTx }),
+      expect.objectContaining({ tx: mentorshipTx }),
     );
     expect(mockStageEmails).toHaveBeenCalledWith(
-      subscriptionTx,
+      mentorshipTx,
       expect.objectContaining({ subscribed: true, startsAt: null }),
       undefined,
     );

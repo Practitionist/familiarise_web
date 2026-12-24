@@ -53,7 +53,7 @@ const expert = { id: "cp-1", user: { name: "Hannah", image: null } };
 const webinarEvents = (outcome: string) =>
   ({
     consultations: [],
-    subscriptions: [],
+    mentorships: [],
     classes: [],
     trials: [],
     webinars: [
@@ -266,7 +266,7 @@ it.each([
         },
       },
     ],
-    subscriptions: [],
+    mentorships: [],
     webinars: [],
     classes: [],
     trials: [],

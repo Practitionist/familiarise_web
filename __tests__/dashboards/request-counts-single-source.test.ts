@@ -194,8 +194,8 @@ describe("countOpenRequestsForCap", () => {
       requestedAt: { gte: new Date("2026-10-25T12:00:00Z") },
       NOT: { appointment: BEING_MOVED },
     });
-    const [{ where: subscription }] = tx.mentorship.count.mock.calls[0];
-    expect(subscription).toMatchObject({
+    const [{ where: mentorship }] = tx.mentorship.count.mock.calls[0];
+    expect(mentorship).toMatchObject({
       status: "PENDING",
       bookingSource: "REQUEST_SUBMITTED",
       deletedAt: null,
@@ -204,10 +204,8 @@ describe("countOpenRequestsForCap", () => {
     // The only appointment arm EXCLUDES a booking being moved (a NOT over a
     // to-one relation is true when there is no appointment), so an
     // unallocated request still counts in every tenant.
-    expect(subscription.NOT).toEqual({ appointment: BEING_MOVED });
-    expect(JSON.stringify([consultation, subscription])).not.toContain(
-      "payment",
-    );
+    expect(mentorship.NOT).toEqual({ appointment: BEING_MOVED });
+    expect(JSON.stringify([consultation, mentorship])).not.toContain("payment");
     expect(tx.trial.count).not.toHaveBeenCalled();
     // The global client is never touched when a transaction is passed.
     expect(m.consultation.count).not.toHaveBeenCalled();

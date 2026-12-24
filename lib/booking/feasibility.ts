@@ -13,7 +13,7 @@
  * space.
  */
 
-import { MAX_SUBSCRIPTION_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
+import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
 import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
@@ -478,7 +478,7 @@ export async function assessExpertFeasibility(
     /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
     countBookings: boolean;
     /** A buyer's checkout also counts other sold plans' unplaced sessions, except these. */
-    planDemand?: { excludeSubscriptionIds: readonly string[] };
+    planDemand?: { excludeMentorshipIds: readonly string[] };
   },
   now: Date = new Date(),
 ): Promise<FeasibilityReport> {
@@ -500,7 +500,7 @@ export async function assessExpertFeasibility(
             params.zone,
             params.weeks * 7,
           ).filter((_, day) => day % 7 === 0),
-          excludeSubscriptionIds: params.planDemand.excludeSubscriptionIds,
+          excludeMentorshipIds: params.planDemand.excludeMentorshipIds,
           now,
         })
       : undefined;
@@ -675,7 +675,7 @@ export async function openHoursFit(
       ...params,
       zone: resolveSchedulingTimezone(owner?.user?.timezone),
       sessionsPerWeek: 1,
-      perDayCap: MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+      perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
       notBeforeMs: now.getTime(),
       weeks: PLAN_FEASIBILITY_WEEKS,
       countBookings: false,

@@ -146,7 +146,7 @@ describe("#catalog-archive — withdrawn plans leave discovery", () => {
   });
 
   it("the plain helper does NOT carry the archive gate", () => {
-    // ConsultationPlan and SubscriptionPlan have no archivedAt column. If this
+    // ConsultationPlan and MentorshipPlan have no archivedAt column. If this
     // helper grew the filter, Prisma would reject every query that spreads it —
     // which is why the two helpers exist separately rather than one being
     // extended.

@@ -29,7 +29,7 @@ import {
 import { releaseParticipant } from "@/lib/booking/participants";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
 } from "@/lib/booking/transitions";
 import type { StagedBackupInterestNotices } from "@/lib/booking/backup-interest";
@@ -46,7 +46,7 @@ export const EXPERT_UNAVAILABLE_REASON = "EXPERT_UNAVAILABLE";
 
 /** One booking the reject ended: who to tell, and about what. */
 export interface EndedSale {
-  kind: "consultation" | "subscription" | "trial" | "seat";
+  kind: "consultation" | "mentorship" | "trial" | "seat";
   /** The booking's type, as the learner's notice names it. */
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
   id: string;
@@ -168,7 +168,7 @@ interface EndingContext {
 
 const NOTICE_TYPE = {
   consultation: "CONSULTATION",
-  subscription: "MENTORSHIP",
+  mentorship: "MENTORSHIP",
   trial: "MENTORSHIP",
 } as const;
 
@@ -265,7 +265,7 @@ async function oneOnOneSales(
     },
     select: { ...PARTIES, consultationPlan: PLAN },
   });
-  const subscriptions = await ctx.tx.mentorship.findMany({
+  const mentorships = await ctx.tx.mentorship.findMany({
     where: {
       ...where,
       mentorshipPlan: { expertProfileId: consultantProfileId },
@@ -278,8 +278,8 @@ async function oneOnOneSales(
       row: r,
       plan: r.consultationPlan,
     })),
-    ...subscriptions.map((r) => ({
-      kind: "subscription" as const,
+    ...mentorships.map((r) => ({
+      kind: "mentorship" as const,
       row: r,
       plan: r.mentorshipPlan,
     })),
@@ -346,7 +346,7 @@ async function declineOpenRequests(
       if (kind === "consultation") {
         await transitionConsultationRequest(ctx.tx, { ...cas, where });
       } else {
-        await transitionSubscriptionRequest(ctx.tx, { ...cas, where });
+        await transitionMentorshipRequest(ctx.tx, { ...cas, where });
       }
     } catch (error) {
       if (error instanceof IllegalTransitionError) continue;

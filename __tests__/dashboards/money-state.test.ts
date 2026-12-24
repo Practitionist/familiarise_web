@@ -18,7 +18,7 @@ import {
 } from "@/lib/dashboard/money-state";
 import { entitlementSummary } from "@/lib/appointments/presentation-input";
 import { exitThresholdFor } from "@/lib/booking/class-series";
-import { subscriptionEntitlement } from "@/lib/booking/entitlement";
+import { mentorshipEntitlement } from "@/lib/booking/entitlement";
 import { PLAN_END_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -534,7 +534,7 @@ describe("ALLOCATE (#1775 C-5)", () => {
         payments: paid,
         holdExpiresAt: null,
         entitlement: entitlementSummary(
-          subscriptionEntitlement({
+          mentorshipEntitlement({
             sessionsTotal: 8,
             sessionsRefunded: 0,
             sessionsPerWeek: 2,

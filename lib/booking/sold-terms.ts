@@ -4,7 +4,7 @@
  */
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { planEndOf, weeksPlanEndOf } from "@/lib/booking/entitlement";
-import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
+import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 
 /**
  * Stamps the plan's current cadence, length, entitlement and end onto every
@@ -13,10 +13,10 @@ import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
  */
 export async function freezeSoldTerms(
   tx: Pick<Tx, "mentorship" | "mentorshipPlan">,
-  subscriptionPlanId: string,
+  mentorshipPlanId: string,
 ): Promise<void> {
   const plan = await tx.mentorshipPlan.findUnique({
-    where: { id: subscriptionPlanId },
+    where: { id: mentorshipPlanId },
     select: {
       sessionsPerWeek: true,
       sessionDurationInHours: true,
@@ -29,7 +29,7 @@ export async function freezeSoldTerms(
   // A row with no stored end derives it from the plan's length; fix it from
   // the length it was sold at before the edit can move it.
   const unended = await tx.mentorship.findMany({
-    where: { mentorshipPlanId: subscriptionPlanId, planEndsAt: null },
+    where: { mentorshipPlanId, planEndsAt: null },
     select: {
       id: true,
       schedulingPeriodStartsAt: true,
@@ -58,15 +58,15 @@ export async function freezeSoldTerms(
     });
   }
   await tx.mentorship.updateMany({
-    where: { mentorshipPlanId: subscriptionPlanId, sessionsPerWeek: null },
+    where: { mentorshipPlanId, sessionsPerWeek: null },
     data: { sessionsPerWeek: plan.sessionsPerWeek },
   });
   await tx.mentorship.updateMany({
-    where: { mentorshipPlanId: subscriptionPlanId, sessionMinutes: null },
+    where: { mentorshipPlanId, sessionMinutes: null },
     data: { sessionMinutes: Math.round(plan.sessionDurationInHours * 60) },
   });
   await tx.mentorship.updateMany({
-    where: { mentorshipPlanId: subscriptionPlanId, sessionsTotal: null },
+    where: { mentorshipPlanId, sessionsTotal: null },
     data: { sessionsTotal: plan.totalSessions },
   });
 }
@@ -96,15 +96,15 @@ export async function freezeConsultationPrice(
  */
 export async function freezeTrialPrice(
   tx: Pick<Tx, "trial" | "mentorshipPlan">,
-  subscriptionPlanId: string,
+  mentorshipPlanId: string,
 ): Promise<void> {
   const plan = await tx.mentorshipPlan.findUnique({
-    where: { id: subscriptionPlanId },
+    where: { id: mentorshipPlanId },
     select: { trialPricePaise: true },
   });
   if (!plan) return;
   await tx.trial.updateMany({
-    where: { mentorshipPlanId: subscriptionPlanId, agreedPricePaise: null },
+    where: { mentorshipPlanId, agreedPricePaise: null },
     data: { agreedPricePaise: plan.trialPricePaise },
   });
 }
@@ -130,13 +130,13 @@ export function agreedTrialPricePaise(trial: {
 /** Live buyers of a plan: the clients a plan edit leaves on their own terms. */
 export function activeClientCount(
   db: PrismaLike,
-  subscriptionPlanId: string,
+  mentorshipPlanId: string,
 ): Promise<number> {
   return db.mentorship.count({
     where: {
-      mentorshipPlanId: subscriptionPlanId,
+      mentorshipPlanId,
       deletedAt: null,
-      status: { in: LIVE_SUBSCRIPTION_STATUSES },
+      status: { in: LIVE_MENTORSHIP_STATUSES },
     },
   });
 }

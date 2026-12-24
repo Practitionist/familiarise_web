@@ -19,7 +19,7 @@ import {
   getEventRelationField,
   getAppointmentType,
 } from "@/lib/booking/allocation/identity";
-import { recordSubscriptionAllocationCap } from "@/lib/booking/allocation/commit/subscription-cap";
+import { recordMentorshipAllocationCap } from "@/lib/booking/allocation/commit/mentorship-cap";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 
@@ -288,8 +288,8 @@ export async function createAppointments(
   // booking wasn't org-sponsored (no organizationId on the original
   // Payment) we skip silently.
   const overageNotice =
-    eventType === "subscription" && learnerUserId && newOccurrenceIds.length > 0
-      ? await recordSubscriptionAllocationCap(
+    eventType === "mentorship" && learnerUserId && newOccurrenceIds.length > 0
+      ? await recordMentorshipAllocationCap(
           tx,
           eventId,
           learnerUserId,

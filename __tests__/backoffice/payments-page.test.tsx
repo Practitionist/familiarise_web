@@ -90,7 +90,7 @@ function serve(payments: unknown[]) {
     requests.push(url);
     const body = url.startsWith("/api/admin/subscriptions")
       ? {
-          subscriptions: [],
+          mentorships: [],
           stats: { activeCount: 0, expiringCount: 0, expiredCount: 0 },
           pagination: { total: 0, limit: 20, offset: 0, hasMore: false },
         }

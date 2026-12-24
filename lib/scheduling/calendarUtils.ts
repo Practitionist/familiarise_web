@@ -28,7 +28,7 @@ export interface AppointmentDetail {
  * adapting the legacy parameter signature for backward compatibility.
  */
 export function calculateRequiredSlots(
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   durationInMonths?: number,
   sessionsPerWeek?: number,
   durationInHours?: number,

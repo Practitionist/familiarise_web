@@ -10,7 +10,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { OpenHoursNote } from "../../components/offerings/editor/OpenHoursNote";
 
 function show(
-  type: "consultation" | "subscription",
+  type: "consultation" | "mentorship",
   hours: { hasHours: boolean; sessionsAWeek: number } | null,
 ) {
   const fetcher = vi.fn(async () =>
@@ -43,7 +43,7 @@ afterEach(() => vi.unstubAllGlobals());
 const hoursLink = () => screen.getByRole("link").getAttribute("href");
 
 it("tells a mentorship how many sessions a week fit, for its session length", async () => {
-  const fetcher = show("subscription", { hasHours: true, sessionsAWeek: 6 });
+  const fetcher = show("mentorship", { hasHours: true, sessionsAWeek: 6 });
   expect(
     await screen.findByText(
       /Your open hours can fit about 6 sessions a week\./,
@@ -55,7 +55,7 @@ it("tells a mentorship how many sessions a week fit, for its session length", as
   );
 });
 
-it.each(["consultation", "subscription"] as const)(
+it.each(["consultation", "mentorship"] as const)(
   "warns a %s when there are no open hours at all",
   async (type) => {
     show(type, { hasHours: false, sessionsAWeek: 0 });
@@ -65,7 +65,7 @@ it.each(["consultation", "subscription"] as const)(
 );
 
 it("says when the hours are too short for one session", async () => {
-  show("subscription", { hasHours: true, sessionsAWeek: 0 });
+  show("mentorship", { hasHours: true, sessionsAWeek: 0 });
   expect(
     await screen.findByText(/too short for a session this long/),
   ).toBeTruthy();

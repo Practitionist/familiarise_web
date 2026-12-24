@@ -25,8 +25,8 @@ const read = (rel: string) =>
 const consultationsRoute = read(
   "app/api/bookings/consultations/[consultationId]/route.ts",
 );
-const subscriptionsRoute = read(
-  "app/api/bookings/subscriptions/[subscriptionId]/route.ts",
+const mentorshipsRoute = read(
+  "app/api/bookings/subscriptions/[mentorshipId]/route.ts",
 );
 // #1775 C-7 — a paid trial mints at request, not on accept.
 const trialRequestRoute = read("app/api/trials/route.ts");
@@ -59,7 +59,7 @@ describe("CORE-3 — no fabricated appointments on approval", () => {
 describe("approval confirm excludes RESCHEDULED slots", () => {
   it.each([
     ["consultations", consultationsRoute],
-    ["subscriptions", subscriptionsRoute],
+    ["mentorships", mentorshipsRoute],
   ])("%s route filters completionStatus on the confirm flip", (_name, src) => {
     const confirmBlocks = src
       .split("data: { isTentative: false }")
@@ -99,7 +99,7 @@ describe("#1165 — approval gateway unified on RAZORPAY", () => {
       expect(src).not.toContain("PaymentGateway.STRIPE");
       expect(src).toContain("PaymentGateway.RAZORPAY");
     }
-    expect(subscriptionsRoute).not.toContain("PaymentGateway.");
+    expect(mentorshipsRoute).not.toContain("PaymentGateway.");
     expect(consultationsRoute).not.toContain("PaymentGateway.");
     expect(consultationsRoute).toContain("mintApprovalPaymentAfterCommit({");
   });
@@ -127,7 +127,7 @@ describe("#1166 ORG-9 — org sponsorship survives the approval flow", () => {
 describe("#1775 — the detail PATCH refuses self-approval", () => {
   it.each([
     ["consultations", consultationsRoute, "existingConsultation"],
-    ["subscriptions", subscriptionsRoute, "existingSubscription"],
+    ["mentorships", mentorshipsRoute, "existingMentorship"],
   ])(
     "%s: same user on both sides → 403 SELF_APPROVAL before any transition",
     (_name, src, row) => {
@@ -146,10 +146,10 @@ describe("#1775 — the detail PATCH refuses self-approval", () => {
 });
 
 describe("#1775 C-1 — an unpaid plan is never approved", () => {
-  it("the detail PATCH refuses with SUBSCRIPTION_UNPAID and never parks the plan awaiting payment", () => {
-    expect(subscriptionsRoute).toContain("throw subscriptionUnpaidError()");
-    expect(subscriptionsRoute).toContain("...SETTLED_SUBSCRIPTION");
-    expect(subscriptionsRoute).not.toContain(
+  it("the detail PATCH refuses with MENTORSHIP_UNPAID and never parks the plan awaiting payment", () => {
+    expect(mentorshipsRoute).toContain("throw mentorshipUnpaidError()");
+    expect(mentorshipsRoute).toContain("...SETTLED_MENTORSHIP");
+    expect(mentorshipsRoute).not.toContain(
       "to: AppointmentStatus.APPROVED_PENDING_PAYMENT",
     );
   });

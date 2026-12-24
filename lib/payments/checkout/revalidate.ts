@@ -380,20 +380,20 @@ export async function revalidateInsideLock(
         // Only validate if there are slots
         if (data.startsAt && data.endsAt) {
           // FIX: Fetch plan to get expert user ID for filtering
-          const subscriptionPlan = await tx.mentorshipPlan.findUnique({
+          const mentorshipPlan = await tx.mentorshipPlan.findUnique({
             where: { id: data.planId },
             include: { expertProfile: { include: { user: true } } },
           });
-          if (!subscriptionPlan) throw new Error("Mentorship plan not found");
+          if (!mentorshipPlan) throw new Error("Mentorship plan not found");
 
           // #1463 — the buyer's User id; see the consultation arm above.
           const { selfHoldAppointmentIds } = await validateSlotAvailability(
             tx,
             data,
             userId,
-            subscriptionPlan.expertProfile.user.id,
+            mentorshipPlan.expertProfile.user.id,
             orgContext?.organizationId ?? null,
-            subscriptionPlan.expertProfile.id,
+            mentorshipPlan.expertProfile.id,
           );
 
           // Consultee-side conflict check for direct-slot mentorships.

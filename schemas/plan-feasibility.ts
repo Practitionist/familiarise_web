@@ -27,7 +27,7 @@ export const NOT_PLACEABLE_MESSAGE =
  * (fully booked, or they already have the plan) or finds no free time in the first week (NOT_PLACEABLE).
  * A renewal skips the first-week block: this read checks the current week, not the renewal's.
  */
-export function subscriptionCheckoutBlocked(
+export function mentorshipCheckoutBlocked(
   feasibility: PlanFeasibility | null,
   { renewal = false }: { renewal?: boolean } = {},
 ): boolean {
@@ -39,7 +39,7 @@ export function subscriptionCheckoutBlocked(
 }
 
 /** The disabled pay button's label, naming which of the blocks applies. */
-export function subscriptionCheckoutBlockedLabel(
+export function mentorshipCheckoutBlockedLabel(
   feasibility: PlanFeasibility | null,
 ): string {
   if (feasibility?.fullyBooked === true) return "Fully booked";

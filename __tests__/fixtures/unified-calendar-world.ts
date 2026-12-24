@@ -17,7 +17,7 @@ export function calendarAtRest(
     eventSlots: [],
     eventTentativeSlots: [],
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,

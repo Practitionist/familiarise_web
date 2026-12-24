@@ -25,7 +25,7 @@ const mockPrisma = prisma as unknown as {
 
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
-const richSubscription = {
+const richMentorship = {
   mentorshipPlan: {
     expertProfileId: "cp-1",
     expertProfile: {
@@ -50,7 +50,7 @@ const richSubscription = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockPrisma.mentorship.findUnique.mockResolvedValue(richSubscription);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(richMentorship);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointmentOccurrence.count.mockResolvedValue(0);
 });
@@ -75,7 +75,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     ]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -116,7 +116,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -148,7 +148,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -217,7 +217,7 @@ describe("#1012 expectedTentativeSlotCount", () => {
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,

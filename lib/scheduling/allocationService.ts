@@ -234,7 +234,7 @@ export function isNetworkFailure(error: unknown): boolean {
  * // Validate slots
  * const validation = await AllocationService.validateSlots(
  *   "mentorship",
- *   subscriptionId,
+ *   mentorshipId,
  *   slots
  * );
  * ```
@@ -426,14 +426,14 @@ export class AllocationService {
   /**
    * Validates slots for mentorships
    */
-  static async validateSubscriptionSlots(
-    subscriptionId: string,
+  static async validateMentorshipSlots(
+    mentorshipId: string,
     slots: string[],
   ): Promise<ValidationResponse> {
     return this.postForValidation(
-      `/api/bookings/subscriptions/${subscriptionId}/validate`,
+      `/api/bookings/subscriptions/${mentorshipId}/validate`,
       slots,
-      "subscription",
+      "mentorship",
       "Failed to validate mentorship slots",
     );
   }
@@ -442,7 +442,7 @@ export class AllocationService {
    * Generic allocation method that routes to the appropriate endpoint
    */
   static async allocateSlots(
-    eventType: "consultation" | "subscription" | "webinar" | "class",
+    eventType: "consultation" | "mentorship" | "webinar" | "class",
     eventId: string,
     slots: CalendarInterval[],
     allocationOptions?: AllocationCallOptions,
@@ -486,7 +486,7 @@ export class AllocationService {
 
     const paths = {
       consultation: "consultations",
-      subscription: "subscriptions",
+      mentorship: "mentorships",
       webinar: "webinars",
       class: "classes",
     } as const;
@@ -541,7 +541,7 @@ export class AllocationService {
    * Generic validation method that routes to the appropriate service
    */
   static async validateSlots(
-    eventType: "consultation" | "subscription" | "webinar" | "class",
+    eventType: "consultation" | "mentorship" | "webinar" | "class",
     eventId: string,
     slots: CalendarInterval[],
   ): Promise<ValidationResponse> {
@@ -551,8 +551,8 @@ export class AllocationService {
       case "consultation":
         return this.validateConsultationSlots(eventId, slotStrings);
 
-      case "subscription":
-        return this.validateSubscriptionSlots(eventId, slotStrings);
+      case "mentorship":
+        return this.validateMentorshipSlots(eventId, slotStrings);
 
       case "class":
         return this.validateClassSlots(eventId, slotStrings);
@@ -798,7 +798,7 @@ export class AllocationService {
    * than someone else's "Booked".
    */
   static async fetchEventSlots(
-    eventType: "consultation" | "subscription" | "webinar" | "class",
+    eventType: "consultation" | "mentorship" | "webinar" | "class",
     eventId: string,
     consultantProfileId: string,
     /** Lets the caller cancel on unmount; an aborted read is not a fault. */
@@ -807,7 +807,7 @@ export class AllocationService {
     try {
       const params = new URLSearchParams({
         type:
-          eventType === "subscription" ? "MENTORSHIP" : eventType.toUpperCase(),
+          eventType === "mentorship" ? "MENTORSHIP" : eventType.toUpperCase(),
         expertProfileId: consultantProfileId,
       });
 
@@ -816,7 +816,7 @@ export class AllocationService {
         params.append("webinarId", eventId);
       } else if (eventType === "class") {
         params.append("classId", eventId);
-      } else if (eventType === "subscription") {
+      } else if (eventType === "mentorship") {
         params.append("mentorshipId", eventId);
       } else if (eventType === "consultation") {
         params.append("consultationId", eventId);

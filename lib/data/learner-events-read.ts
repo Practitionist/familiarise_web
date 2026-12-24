@@ -219,7 +219,7 @@ export async function readLearnerEvents(
 
   // Each read is one joined statement: per-relation round trips, not row
   // counts, dominate this request under the single-connection pool.
-  const [consultations, subscriptions, webinars, classes, trials] =
+  const [consultations, mentorships, webinars, classes, trials] =
     await Promise.all([
       prisma.consultation.findMany({
         where: {
@@ -517,7 +517,7 @@ export async function readLearnerEvents(
   // A second read only for bookings with a parked session.
   const withParked = [
     ...consultations,
-    ...subscriptions,
+    ...mentorships,
     ...webinars,
     ...classes,
     ...trials,
@@ -531,7 +531,7 @@ export async function readLearnerEvents(
     consultations: consultations
       .map(stamp)
       .map((c) => withLapsedRequestRestored(c, now)),
-    subscriptions: subscriptions
+    mentorships: mentorships
       .map(stamp)
       .map((s) => withLapsedRequestRestored(s, now)),
     webinars: webinars

@@ -26,7 +26,7 @@ function txWithDispute(open: boolean) {
   return { tx, findFirst };
 }
 
-it.each(["consultation", "subscription"] as const)(
+it.each(["consultation", "mentorship"] as const)(
   "refuses a %s under a live dispute with DISPUTE_ACTIVE, on the transaction it was given",
   async (eventType) => {
     const { tx, findFirst } = txWithDispute(true);
@@ -39,7 +39,7 @@ it.each(["consultation", "subscription"] as const)(
         where: expect.objectContaining({
           payment: {
             appointment: {
-              [`${eventType === "subscription" ? "mentorship" : eventType}Id`]:
+              [`${eventType === "mentorship" ? "mentorship" : eventType}Id`]:
                 "event-1",
             },
           },
@@ -52,7 +52,7 @@ it.each(["consultation", "subscription"] as const)(
 it("lets a 1:1 booking with no live dispute through", async () => {
   const { tx } = txWithDispute(false);
   await expect(
-    guardAllocationInTx(tx, "subscription", "event-1", undefined, false),
+    guardAllocationInTx(tx, "mentorship", "event-1", undefined, false),
   ).resolves.toBeNull();
 });
 

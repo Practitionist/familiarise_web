@@ -109,7 +109,7 @@ describe("calculateRequiredSlots per event type", () => {
       for (const sessionDurationInHours of durations) {
         const slotsPerCall = Math.ceil(sessionDurationInHours / 0.5);
         expect(
-          ScheduleCalculationService.calculateRequiredSlots("subscription", {
+          ScheduleCalculationService.calculateRequiredSlots("mentorship", {
             schedulingPeriodStartsAt,
             schedulingPeriodEndsAt,
             sessionsPerWeek,
@@ -142,7 +142,7 @@ describe("calculateRequiredSlots per event type", () => {
     // Rolling 28-day window that touches 5 Sunday weeks — the plan's 4
     // sessions win over 5 × sessionsPerWeek.
     expect(
-      ScheduleCalculationService.calculateRequiredSlots("subscription", {
+      ScheduleCalculationService.calculateRequiredSlots("mentorship", {
         schedulingPeriodStartsAt: new Date("2026-06-24T00:00:00.000Z"), // Wednesday
         schedulingPeriodEndsAt: new Date("2026-07-21T23:59:59.000Z"),
         sessionsPerWeek: 1,
@@ -154,7 +154,7 @@ describe("calculateRequiredSlots per event type", () => {
 
   it("mentorship without a scheduling period throws (no silent 4-weeks/month guess)", () => {
     expect(() =>
-      ScheduleCalculationService.calculateRequiredSlots("subscription", {
+      ScheduleCalculationService.calculateRequiredSlots("mentorship", {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         durationInMonths: 1,

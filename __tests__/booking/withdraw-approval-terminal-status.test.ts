@@ -65,7 +65,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
 
     const out = await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -106,7 +106,7 @@ describe("lapseApprovedRequest — one body, two terminal words", () => {
     });
     db.mentorship.updateMany.mockResolvedValue({ count: 1 });
     await lapseApprovedRequest(prisma, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "s-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,

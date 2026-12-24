@@ -6,13 +6,13 @@ import { z } from "zod";
 import type { OfferingManifest } from "./manifest";
 
 const ActiveClientsSchema = z.object({
-  subscriptionPlan: z.object({ activeClients: z.number().int().nonnegative() }),
+  mentorshipPlan: z.object({ activeClients: z.number().int().nonnegative() }),
 });
 
 /** Live buyers of the plan being edited; the GET tells only its author. */
 export function activeClientsOf(event: unknown): number {
   const parsed = ActiveClientsSchema.safeParse(event);
-  return parsed.success ? parsed.data.subscriptionPlan.activeClients : 0;
+  return parsed.success ? parsed.data.mentorshipPlan.activeClients : 0;
 }
 
 /** Says on the pricing section that a terms edit spares existing buyers. */

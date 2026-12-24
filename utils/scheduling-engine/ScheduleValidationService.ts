@@ -40,7 +40,7 @@ import {
   EventConfig,
 } from "./types";
 import { ScheduleCalculationService } from "./ScheduleCalculationService";
-import { SubscriptionValidationService } from "../subscriptionValidation";
+import { MentorshipValidationService } from "../mentorshipValidation";
 import {
   buildCohostCommitmentFilter,
   buildConsultantOccupancyWhere,
@@ -52,7 +52,7 @@ import {
 } from "./occupancyPolicy";
 import {
   MAX_CLASS_SESSIONS_PER_DAY,
-  MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+  MAX_MENTORSHIP_SESSIONS_PER_DAY,
 } from "./sessionCaps";
 import {
   createWeeklyCoverage,
@@ -158,7 +158,7 @@ function conflictDetailOf(
 ): ConflictDetail {
   let type: ConflictDetail["type"] = "Booking";
   if (appointment.consultation) type = "Consultation";
-  else if (appointment.mentorship) type = "Subscription";
+  else if (appointment.mentorship) type = "Mentorship";
   else if (appointment.webinar) type = "Webinar";
   else if (appointment.class) type = "Class";
   return {
@@ -680,8 +680,8 @@ export class ScheduleValidationService {
       case "consultation":
         return this.validateConsultation(slots, config);
 
-      case "subscription":
-        return this.validateSubscription(
+      case "mentorship":
+        return this.validateMentorship(
           eventId,
           slots,
           config,
@@ -1225,10 +1225,10 @@ export class ScheduleValidationService {
 
   /**
    * EVENT-SPECIFIC: Validate mentorship slots
-   * Uses the existing SubscriptionValidationService
+   * Uses the existing MentorshipValidationService
    */
-  private async validateSubscription(
-    subscriptionId: string,
+  private async validateMentorship(
+    mentorshipId: string,
     slots: Date[],
     config: EventConfig,
     excludeAppointmentIds?: string[],
@@ -1272,7 +1272,7 @@ export class ScheduleValidationService {
       return { isValid: false, errors, warnings };
     }
 
-    const validationService = new SubscriptionValidationService(
+    const validationService = new MentorshipValidationService(
       this.prismaClient as PrismaLike,
     );
 
@@ -1281,10 +1281,10 @@ export class ScheduleValidationService {
     // during a re-allocation after a reschedule and would otherwise count as
     // "existing calls", causing a false cycle-cap violation when the
     // expert proposes the same number of new slots.
-    const subscriptionOccurrences =
+    const mentorshipOccurrences =
       await this.prismaClient.appointmentOccurrence.findMany({
         where: {
-          appointment: { mentorshipId: subscriptionId },
+          appointment: { mentorshipId },
           deletedAt: null,
         },
         select: {
@@ -1298,28 +1298,28 @@ export class ScheduleValidationService {
     const excludedAppointments = new Set(excludeAppointmentIds || []);
     const excludedOccurrences = new Set([
       ...(excludeOccurrenceIds || []),
-      ...subscriptionOccurrences.filter((o) => o.isTentative).map((o) => o.id),
+      ...mentorshipOccurrences.filter((o) => o.isTentative).map((o) => o.id),
     ]);
 
-    const result = await validationService.validateSubscriptionSlots(
-      subscriptionId,
+    const result = await validationService.validateMentorshipSlots(
+      mentorshipId,
       slots.map((s) => s.toISOString()),
       [...excludedAppointments],
       [...excludedOccurrences],
     );
 
     // #898 follow-up — server-side per-DAY cap (mentorship ≤1/day). The
-    // SubscriptionValidationService enforces the rolling cycle cap; the per-day
+    // MentorshipValidationService enforces the rolling cycle cap; the per-day
     // cap previously lived only in allocation selection + the client guard.
     // Constant shared with the allocator (utils/scheduling-engine/sessionCaps.ts)
     // so selection and validation can never disagree.
     const perDayErrors = this.validatePerDaySessionCap(
-      subscriptionOccurrences,
+      mentorshipOccurrences,
       excludedAppointments,
       excludedOccurrences,
       slots,
       slotsPerSession,
-      MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+      MAX_MENTORSHIP_SESSIONS_PER_DAY,
       config.schedulingTimezone,
     );
     return {

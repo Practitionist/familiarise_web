@@ -71,7 +71,7 @@ const pastWindow = () => {
 };
 
 /** A 1:1 booking whose one session was delivered three hours ago. */
-async function deliveredOneToOne(kind: "consultation" | "subscription") {
+async function deliveredOneToOne(kind: "consultation" | "mentorship") {
   const host = await seedHost();
   const learner = await seedLearner();
   const booking = await seedOneToOne(kind, host, learner, pastWindow(), {
@@ -151,9 +151,7 @@ const swept = (
 });
 
 /** The learner's required copy and the expert's switchable one, on the booking. */
-async function completedOneToOne(
-  kind: "consultation" | "subscription",
-): Promise<{
+async function completedOneToOne(kind: "consultation" | "mentorship"): Promise<{
   seeded: Awaited<ReturnType<typeof deliveredOneToOne>>;
   status: () => Promise<string>;
   rows: () => Promise<unknown[][]>;
@@ -207,7 +205,7 @@ const SWEPT: {
   {
     name: "a mentorship whose last session was delivered",
     arrange: async () => {
-      const done = await completedOneToOne("subscription");
+      const done = await completedOneToOne("mentorship");
       await prisma.mentorship.update({
         where: { id: done.seeded.booking.mentorshipId! },
         data: { sessionsTotal: 1, schedulingTimezone: "UTC" },

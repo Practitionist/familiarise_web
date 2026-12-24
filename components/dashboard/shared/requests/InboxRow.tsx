@@ -24,7 +24,7 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useHoldCountdown } from "@/hooks/useHoldCountdown";
 import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import { useIsDesktop } from "@/hooks/use-media-query";
-import { subscriptionCycleHeading } from "@/lib/booking/entitlement";
+import { mentorshipCycleHeading } from "@/lib/booking/entitlement";
 import {
   deriveBookingPresentation,
   toneBadge,
@@ -116,7 +116,7 @@ export function openProposal(row: InboxRowInput) {
  */
 export function isDialogFreeApproval(row: InboxRowInput): boolean {
   return (
-    (row.kind === "consultation" || row.kind === "subscription") &&
+    (row.kind === "consultation" || row.kind === "mentorship") &&
     row.bookingSource === "REQUEST_SUBMITTED" &&
     // Only a request still awaiting the expert's answer; an approved one awaits payment.
     row.presentation.request?.status === "PENDING" &&
@@ -281,13 +281,13 @@ export function moneyLine(
 /** The "when" line: the requested time, the cycle heading, or the trial length. */
 export function whenLine(row: InboxRowInput, viewer: ViewerZone): string {
   if (row.kind === "next-cycle" && row.entitlement) {
-    return subscriptionCycleHeading(reviveEntitlement(row.entitlement), {
+    return mentorshipCycleHeading(reviveEntitlement(row.entitlement), {
       zone: viewer.zone,
     });
   }
   const move = moveLine(row, viewer);
   if (move) return move;
-  if (row.kind === "subscription" && row.entitlement) {
+  if (row.kind === "mentorship" && row.entitlement) {
     return requestCountLine({ entitlement: row.entitlement });
   }
   const live = row.slots.filter((s) => s.completionStatus !== "RESCHEDULED");

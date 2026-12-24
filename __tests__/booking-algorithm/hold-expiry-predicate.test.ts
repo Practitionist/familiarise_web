@@ -270,7 +270,7 @@ describe("lock budgets and names (source pins)", () => {
     const src = read("lib/payments/operations/approval-payment.ts");
     expect(src).toMatch(/lockApprovalPaymentMint\(/);
     expect(src).not.toMatch(
-      /lockConsultationApproval\(|lockSubscriptionApproval\(/,
+      /lockConsultationApproval\(|lockMentorshipApproval\(/,
     );
     expect(src).not.toMatch(/from "@\/lib\/redis"/);
     const locks = read("utils/appointmentlock.ts");

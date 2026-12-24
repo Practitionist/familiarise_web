@@ -9,7 +9,7 @@ import {
   prepareBookedEmails,
   stageBookedBells,
   stageBookedEmails,
-  subscriptionBoughtKey,
+  mentorshipBoughtKey,
   type AppointmentForEmails,
   type Booker,
 } from "@/lib/payments/webhooks/staged-emails";
@@ -225,7 +225,7 @@ export async function stageOneToOneNoticeTx(
     ready.appointment,
     args.appointmentType,
     args.appointmentType === "MENTORSHIP"
-      ? subscriptionBoughtKey(args.paymentId)
+      ? mentorshipBoughtKey(args.paymentId)
       : checkoutBookedKey(args.paymentId),
   );
   return {

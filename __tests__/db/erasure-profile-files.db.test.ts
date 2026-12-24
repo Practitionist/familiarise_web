@@ -28,7 +28,7 @@ async function material(
       | "consultationPlanId"
       | "webinarPlanId"
       | "classPlanId"
-      | "subscriptionPlanId"
+      | "mentorshipPlanId"
       | "organizationId",
       string
     >

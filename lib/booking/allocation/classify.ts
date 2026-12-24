@@ -66,7 +66,7 @@ export function classifyError(error: unknown): {
   // #1775 C-1 — an unpaid plan; the allocation rolled back.
   if (
     error instanceof BookingRuleError &&
-    (error.code === "SUBSCRIPTION_UNPAID" ||
+    (error.code === "MENTORSHIP_UNPAID" ||
       error.code === "CHECKOUT_IN_PROGRESS" ||
       error.code === "TOO_CLOSE_TO_START" ||
       error.code === "EXPERT_NOT_VERIFIED")

@@ -26,7 +26,7 @@ let lastOrder = 0;
 /** A row of one earning, each newer than the last, unless `earnings` is given. */
 const row = (over: Partial<EarningsScheduleRow>): EarningsScheduleRow => {
   const base: Omit<EarningsScheduleRow, "earnings"> = {
-    planType: "subscription",
+    planType: "mentorship",
     planId: "plan_1",
     title: "Career mentorship",
     appointmentId: "appt_1",

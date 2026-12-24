@@ -102,7 +102,7 @@ export function requestItemHref(requestId: string): string {
 export function orgRequestHref(
   organizationId: string,
   requestId: string,
-  type: "consultation" | "subscription",
+  type: "consultation" | "mentorship",
 ): string {
   const query = new URLSearchParams({ type, focus: requestId });
   return `${getAppUrl()}/dashboard/organization/${organizationId}/requests?${query}`;

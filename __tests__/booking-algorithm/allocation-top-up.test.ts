@@ -101,9 +101,7 @@ const WEEK_2 = confirmedOccurrence(2, "2025-01-07T09:00:00.000Z");
 const WEEK_3 = confirmedOccurrence(3, "2025-01-13T09:00:00.000Z");
 const WEEK_4 = confirmedOccurrence(4, "2025-01-14T09:00:00.000Z");
 
-function makeSubscription(
-  occurrences: ReturnType<typeof confirmedOccurrence>[],
-) {
+function makeMentorship(occurrences: ReturnType<typeof confirmedOccurrence>[]) {
   return {
     id: "sub-topup",
     sessionsTotal: 4,
@@ -227,7 +225,7 @@ beforeEach(() => {
     (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
   );
   notifyBooked.mockResolvedValue([{ success: true, staged: STAGED_ROW }]);
-  mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription([WEEK_1]));
+  mockTx.mentorship.findUnique.mockResolvedValue(makeMentorship([WEEK_1]));
   mockPrisma.mentorship.findUnique.mockImplementation(() =>
     mockTx.mentorship.findUnique(),
   );
@@ -253,7 +251,7 @@ afterEach(() => {
 describe("#1206 top-up allocation", () => {
   it("places only the missing session of the cycle and deletes nothing", async () => {
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-topup",
       mode: "auto",
       topUp: true,
@@ -291,11 +289,11 @@ describe("#1206 top-up allocation", () => {
   it("returns noChange and notifies nobody once the plan is complete", async () => {
     // Both cycles placed: all four sessions confirmed.
     const complete = [WEEK_1, WEEK_2, WEEK_3, WEEK_4];
-    mockTx.mentorship.findUnique.mockResolvedValue(makeSubscription(complete));
+    mockTx.mentorship.findUnique.mockResolvedValue(makeMentorship(complete));
     mockPrisma.appointment.findMany.mockResolvedValue([wrapperWith(complete)]);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-topup",
       mode: "auto",
       topUp: true,
@@ -322,7 +320,7 @@ describe("#1206 top-up allocation", () => {
     // the additive arm whatever the flag says — and this transaction has no
     // delete members, so any regression throws instead of quietly passing.
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-topup",
       mode: "auto",
     });

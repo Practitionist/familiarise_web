@@ -77,7 +77,7 @@ let viewerId = vi.hoisted(() => "u-ethan");
 const user = (id: string, name: string) => ({ id, name, image: null });
 
 /** A six-session REQUEST-mode mentorship, Rachel → Ethan. */
-function subscriptionDetail(over: {
+function mentorshipDetail(over: {
   status: string;
   payments?: TAppointmentDetail["appointment"]["payments"];
   /** Sessions placed so far; six held rows when omitted. */
@@ -176,7 +176,7 @@ function render(role: "learner" | "consultant", operatorView = false) {
 describe("expert · REQUESTED mentorship", () => {
   it("Approve/Decline own the slot; no money word on a session row; no progress bar; no Cancel", () => {
     viewerId = "u-ethan";
-    currentDetail = subscriptionDetail({ status: "PENDING" });
+    currentDetail = mentorshipDetail({ status: "PENDING" });
     const html = render("consultant");
     expect(html).toContain("Requested");
     expect(html).toContain("Rachel Anderson is waiting for your answer.");
@@ -198,7 +198,7 @@ describe("expert · REQUESTED mentorship", () => {
 describe("learner · AWAITING_PAYMENT mentorship", () => {
   it("Pay ₹X with the GST split, the deadline and a countdown", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({
+    currentDetail = mentorshipDetail({
       status: "APPROVED_PENDING_PAYMENT",
       payments: [
         {
@@ -251,7 +251,7 @@ describe("learner · AWAITING_PAYMENT mentorship", () => {
 describe("learner · REQUESTED mentorship (#1675 owner decision 2026-09-20)", () => {
   it("says the wait in the reason line, draws no action banner, and puts Withdraw after Get help", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({ status: "PENDING" });
+    currentDetail = mentorshipDetail({ status: "PENDING" });
     const html = render("learner");
     // A wait is not an action: the badge's reason line says it, the banner stays away.
     expect(html).toContain("Waiting for Ethan to answer (within 48 hours).");
@@ -269,7 +269,7 @@ describe("learner · REQUESTED mentorship (#1675 owner decision 2026-09-20)", ()
 describe("learner · COMPLETED mentorship", () => {
   it("offers the review form in the page, never a link to the public profile", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({ status: "COMPLETED" });
+    currentDetail = mentorshipDetail({ status: "COMPLETED" });
     // The reviewable-sessions route's answer for this appointment.
     currentReviewable = [
       {
@@ -295,7 +295,7 @@ describe("learner · COMPLETED mentorship", () => {
 });
 
 function confirmedOneOfFour(): TAppointmentDetail {
-  const paid = subscriptionDetail({
+  const paid = mentorshipDetail({
     status: "APPROVED",
     payments: [
       {
@@ -361,7 +361,7 @@ describe("the next-session card at 390 px", () => {
 describe("expert · paid mentorship with no session scheduled yet", () => {
   it("counts down the time to schedule, never a held slot", () => {
     viewerId = "u-ethan";
-    currentDetail = subscriptionDetail({
+    currentDetail = mentorshipDetail({
       status: "PENDING",
       sessions: 0,
       payments: [
@@ -394,7 +394,7 @@ describe("expert · paid mentorship with no session scheduled yet", () => {
 
 /** A scheduled webinar Ethan hosts, with nobody registered. */
 function hostedWebinarDetail(): TAppointmentDetail {
-  const base = subscriptionDetail({ status: "PENDING", sessions: 1 });
+  const base = mentorshipDetail({ status: "PENDING", sessions: 1 });
   return {
     appointment: {
       ...base.appointment,
@@ -443,7 +443,7 @@ describe("expert · hosted webinar header", () => {
     expect(webinar).not.toContain("Registered attendees");
     expect(webinar).not.toMatch(/\bwith\b/);
 
-    currentDetail = subscriptionDetail({ status: "PENDING" });
+    currentDetail = mentorshipDetail({ status: "PENDING" });
     expect(headerText(render("consultant"))).toMatch(
       /\bwith Rachel Anderson\b/,
     );
@@ -543,7 +543,7 @@ describe("learner · a consultation whose one session has ended", () => {
 describe("learner · a cancelled plan that never had a session", () => {
   it("says the booking has ended, not that sessions are still to be scheduled", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({ status: "CANCELLED", sessions: 0 });
+    currentDetail = mentorshipDetail({ status: "CANCELLED", sessions: 0 });
     const html = render("learner");
     expect(html).toContain("This booking has ended, so it has no sessions.");
     expect(html).not.toContain("No sessions scheduled yet.");

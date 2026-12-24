@@ -28,7 +28,7 @@ export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
 export const LIBRARY_KIND_LABEL: Record<LibraryKind, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   TRIAL: "Trial",
   WEBINAR: "Webinar",
   CLASS: "Class",
@@ -296,9 +296,7 @@ export interface LibraryRecording {
 
 /** How long a booking's recordings are kept, said once in its header. */
 export type LibraryRetention =
-  | RetentionLabelDTO
-  | { kind: "SUBSCRIPTION_ACTIVE" }
-  | { kind: "CLASS_RUNNING" };
+  RetentionLabelDTO | { kind: "MENTORSHIP_ACTIVE" } | { kind: "CLASS_RUNNING" };
 
 /** A recordings card's header facts and the upcoming sessions it leaves out. */
 export interface LibraryTimeline {

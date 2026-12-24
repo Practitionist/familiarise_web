@@ -48,7 +48,7 @@ import {
 
 const LOG_LABEL: Record<EventType, string> = {
   consultation: "[Consultation Allocation]",
-  subscription: "[Subscription Allocation]",
+  mentorship: "[Subscription Allocation]",
   webinar: "[Webinar Allocation]",
   class: "[Class Allocation]",
 };

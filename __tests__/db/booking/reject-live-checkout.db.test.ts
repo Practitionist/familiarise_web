@@ -46,7 +46,7 @@ vi.mock("../../../lib/novu/service", async () =>
 );
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/subscriptions/[mentorshipId]/route";
 
 const patch = (url: string) =>
   new NextRequest(url, {
@@ -55,7 +55,7 @@ const patch = (url: string) =>
     headers: { "Content-Type": "application/json" },
   });
 
-describe.each(["consultation", "subscription"] as const)(
+describe.each(["consultation", "mentorship"] as const)(
   "rejecting a %s while its buyer is paying",
   (kind) => {
     it("answers 409 CHECKOUT_IN_PROGRESS and changes nothing", async () => {
@@ -97,13 +97,13 @@ describe.each(["consultation", "subscription"] as const)(
                 }),
               },
             )
-          : await patchSubscription(
+          : await patchMentorship(
               patch(
                 `http://localhost/api/bookings/subscriptions/${booking.mentorshipId}`,
               ),
               {
                 params: Promise.resolve({
-                  subscriptionId: booking.mentorshipId ?? "",
+                  mentorshipId: booking.mentorshipId ?? "",
                 }),
               },
             );

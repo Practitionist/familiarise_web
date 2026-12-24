@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  subscriptionEntitlement,
+  mentorshipEntitlement,
   type EntitlementOccurrence,
 } from "@/lib/booking/entitlement";
 import {
@@ -50,7 +50,7 @@ function quotaFor(
   } = {},
 ): GridQuota {
   const zone = opts.zone ?? IST;
-  const entitlement = subscriptionEntitlement({
+  const entitlement = mentorshipEntitlement({
     sessionsTotal: 12,
     sessionsRefunded: 0,
     sessionsPerWeek: 3,

@@ -4,7 +4,7 @@ import { SELL_TAB_SCHEMAS, type SessionsTab } from "@/lib/dashboard/sell-pages";
 
 const TABS: readonly { value: SessionsTab; label: string }[] = [
   { value: "consultations", label: "Consultations" },
-  { value: "subscriptions", label: "Subscriptions" },
+  { value: "mentorships", label: "Mentorships" },
 ];
 
 export default async function SellSessionsPage({
@@ -26,7 +26,7 @@ export default async function SellSessionsPage({
       <SellOfferingsList
         key={active}
         consultantId={consultantId}
-        type={active === "consultations" ? "consultation" : "subscription"}
+        type={active === "consultations" ? "consultation" : "mentorship"}
       />
     </SellPageShell>
   );

@@ -330,7 +330,7 @@ function isPlanPurchase(
 }
 
 /** One purchase, one expert notice, whichever rail confirms the payment. */
-export const subscriptionBoughtKey = (paymentId: string) =>
+export const mentorshipBoughtKey = (paymentId: string) =>
   `subscription-bought:${paymentId}`;
 
 function bookedEmailArgs(
@@ -532,7 +532,7 @@ export async function stagePaymentSuccessBells(
       appointment,
       appointmentType,
       isPlanPurchase(appointment, appointmentType)
-        ? subscriptionBoughtKey(payment.id)
+        ? mentorshipBoughtKey(payment.id)
         : undefined,
     )),
   );

@@ -320,7 +320,7 @@ describe("findAvailableSlots — an overnight row's post-midnight tail", () => {
       overnight,
       1,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 1,
         sessionDurationInHours: 0.5,
@@ -357,7 +357,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
       consultant,
       4,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 1,
         sessionDurationInHours: 0.5,
@@ -393,7 +393,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
       ]),
       6,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 2,
         sessionDurationInHours: 0.5,
@@ -433,7 +433,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
         twoDayConsultant,
         1,
         1,
-        "subscription",
+        "mentorship",
         config,
       )
     )[0];
@@ -443,7 +443,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
       twoDayConsultant,
       2,
       1,
-      "subscription",
+      "mentorship",
       config,
       [],
       [
@@ -470,7 +470,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
         consultant,
         1,
         1,
-        "subscription",
+        "mentorship",
         {
           sessionsPerWeek: 1,
           sessionDurationInHours: 0.5,
@@ -488,7 +488,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
     // answer; before the fix the search accepted the row start and emitted a
     // block running 30 minutes past the period end.
     await expect(
-      findAvailableSlots(dbOccupying([]), consultant, 2, 2, "subscription", {
+      findAvailableSlots(dbOccupying([]), consultant, 2, 2, "mentorship", {
         sessionsPerWeek: 1,
         sessionDurationInHours: 1,
         schedulingPeriodStartsAt: new Date(Date.now() + 60 * 60 * 1000),
@@ -512,7 +512,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
         consultant,
         1,
         1,
-        "subscription",
+        "mentorship",
         {
           sessionsPerWeek: 1,
           sessionDurationInHours: 0.5,
@@ -528,7 +528,7 @@ describe("findAvailableSlots — recurring placement buckets by scheduling timez
       consultant,
       2,
       1,
-      "subscription",
+      "mentorship",
       {
         sessionsPerWeek: 1,
         sessionDurationInHours: 0.5,

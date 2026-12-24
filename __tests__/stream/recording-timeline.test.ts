@@ -160,7 +160,7 @@ describe("recordings timeline", () => {
     });
     expect(
       header("MENTORSHIP", [slot(1, "recorded"), slot(2, "upcoming")]),
-    ).toEqual({ kind: "SUBSCRIPTION_ACTIVE" });
+    ).toEqual({ kind: "MENTORSHIP_ACTIVE" });
     expect(
       retentionText(
         header("CLASS", [slot(1, "recorded"), slot(2, "upcoming")])!,

@@ -72,7 +72,7 @@ export interface MentorshipTrialStepProps {
 export function MentorshipTrialStep({
   expertProfileId: consultantProfileId,
   consultantName,
-  mentorshipPlanId: subscriptionPlanId,
+  mentorshipPlanId,
   planTitle,
   trialDurationMinutes,
   trialPricePaise,
@@ -97,9 +97,9 @@ export function MentorshipTrialStep({
 
   // Back on this expert with this plan's trial step open after sign-in.
   const signInHref = useMemo(() => {
-    const returnTo = `${pathname}?${new URLSearchParams({ action: "trial", plan: subscriptionPlanId }).toString()}`;
+    const returnTo = `${pathname}?${new URLSearchParams({ action: "trial", plan: mentorshipPlanId }).toString()}`;
     return `/auth/signin?callbackUrl=${encodeURIComponent(returnTo)}`;
-  }, [pathname, subscriptionPlanId]);
+  }, [pathname, mentorshipPlanId]);
 
   const handleSubmit = async () => {
     if (!session?.user?.id) {
@@ -132,7 +132,7 @@ export function MentorshipTrialStep({
         const eligibility = eligibilityAnswerSchema.parse(
           await requireJsonResponse(
             await fetch(
-              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&expertProfileId=${consultantProfileId}&mentorshipPlanId=${subscriptionPlanId}`,
+              `/api/trials/check-eligibility?learnerProfileId=${learnerProfileId}&expertProfileId=${consultantProfileId}&mentorshipPlanId=${mentorshipPlanId}`,
             ),
             "Eligibility check failed",
           ),
@@ -156,7 +156,7 @@ export function MentorshipTrialStep({
           trialCreateBody({
             learnerProfileId,
             expertProfileId: consultantProfileId,
-            mentorshipPlanId: subscriptionPlanId,
+            mentorshipPlanId,
             notes: notes.trim() || undefined,
             pick,
           }),

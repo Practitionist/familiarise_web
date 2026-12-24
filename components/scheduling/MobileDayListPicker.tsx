@@ -116,7 +116,7 @@ function NoTimesNote({
 export function MobileDayListPicker({
   consultantId,
   learnerUserId,
-  mentorshipId: subscriptionId,
+  mentorshipId,
   releasingIds,
   dayCap,
   zone,
@@ -168,7 +168,7 @@ export function MobileDayListPicker({
     endUtc: range.end,
     timezone: zone,
     learnerUserId,
-    mentorshipId: subscriptionId,
+    mentorshipId,
     releasingIds,
     lead,
     // Midnight moves the window; keep the list instead of a skeleton.

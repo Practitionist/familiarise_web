@@ -192,7 +192,7 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "This expert books through their organisation",
     description: null,
   },
-  [ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE]: {
+  [ErrorTypes.MENTORSHIP_ALREADY_ACTIVE]: {
     title: "You already have this plan",
     description: null,
   },
@@ -408,8 +408,8 @@ const TYPED_CODE_TOAST_MAP: Record<string, ToastMessage> = {
     title: "Move this event instead",
     description: null,
   },
-  SUBSCRIPTION_ALREADY_ACTIVE:
-    ERROR_TOAST_MAP[ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE],
+  MENTORSHIP_ALREADY_ACTIVE:
+    ERROR_TOAST_MAP[ErrorTypes.MENTORSHIP_ALREADY_ACTIVE],
 };
 
 // ============================================================================

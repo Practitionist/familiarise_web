@@ -100,7 +100,7 @@ function setCalendarData(overrides: Record<string, unknown> = {}) {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
@@ -354,7 +354,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],
-      subscriptionMeta: {
+      mentorshipMeta: {
         sessionsTotal: 144,
         sessionsRefunded: 0,
         sessionsPerWeek: 3,
@@ -364,7 +364,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       },
     });
     render({
-      eventType: "subscription",
+      eventType: "mentorship",
       sessionDurationInHours: 1,
       sessionsPerWeek: 3,
       totalSessions: 144,
@@ -385,7 +385,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],
-      subscriptionMeta: {
+      mentorshipMeta: {
         sessionsTotal: 12,
         sessionsRefunded: 0,
         sessionsPerWeek: 3,
@@ -396,7 +396,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       },
     });
     render({
-      eventType: "subscription",
+      eventType: "mentorship",
       sessionDurationInHours: 1,
       sessionsPerWeek: 3,
       totalSessions: 12,
@@ -412,7 +412,7 @@ describe("weekStartFor (#1775)", () => {
     const wednesday = new Date(2026, 8, 23, 9, 0, 0); // 2026-09-23 is a Wednesday
     expect(
       weekStartFor({
-        eventType: "subscription",
+        eventType: "mentorship",
         cycleStart: wednesday,
         zone: gridTimeZone(),
       }),
@@ -426,7 +426,7 @@ describe("weekStartFor (#1775)", () => {
     ).toBe(0);
     expect(
       weekStartFor({
-        eventType: "subscription",
+        eventType: "mentorship",
         cycleStart: null,
         zone: "UTC",
       }),
@@ -440,13 +440,13 @@ describe("weekStartFor reads the cycle's start day in the grid zone", () => {
     const cycleStart = new Date("2026-09-20T18:30:00.000Z");
     expect(
       weekStartFor({
-        eventType: "subscription",
+        eventType: "mentorship",
         cycleStart,
         zone: "Asia/Kolkata",
       }),
     ).toBe(1);
     expect(
-      weekStartFor({ eventType: "subscription", cycleStart, zone: "UTC" }),
+      weekStartFor({ eventType: "mentorship", cycleStart, zone: "UTC" }),
     ).toBe(0);
   });
 });

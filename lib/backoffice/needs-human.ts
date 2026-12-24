@@ -30,8 +30,8 @@ import {
 import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
 import { SUPPORT_REFUND_SEND_GRACE_MS } from "@/lib/support/money-policy";
-import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
-import { subscriptionIsOver } from "@/lib/booking/entitlement";
+import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
+import { mentorshipIsOver } from "@/lib/booking/entitlement";
 import { handTopUpCopy } from "@/lib/payments/operations/refund-owed";
 import {
   MAX_REFUND_OWED_ATTEMPTS,
@@ -344,13 +344,13 @@ function planNote(
   now: Date,
 ): string {
   if (!sessionsRemoved || !plan) return "";
-  if (!LIVE_SUBSCRIPTION_STATUSES.includes(plan.status))
+  if (!LIVE_MENTORSHIP_STATUSES.includes(plan.status))
     return " The plan settled without these sessions, so this refund is still owed: retry it.";
   const back =
     sessionsRemoved === 1
       ? " 1 session goes back to the plan if you void this refund."
       : ` ${sessionsRemoved} sessions go back to the plan if you void this refund.`;
-  if (!subscriptionIsOver(plan, now)) return back;
+  if (!mentorshipIsOver(plan, now)) return back;
   return `${back} The plan end is waiting for this refund: retry it or void it.`;
 }
 

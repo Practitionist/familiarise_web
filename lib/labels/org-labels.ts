@@ -131,7 +131,7 @@ export const COVERED_PLAN_TYPE_LABEL: Record<CoveredPlanType, string> = {
   CONSULTATION: "Consultation",
   CLASS: "Class",
   WEBINAR: "Webinar",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
 };
 
 export const ORG_AUDIT_CATEGORY_LABEL: Record<OrgAuditCategory, string> = {

@@ -374,7 +374,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     );
     const planBuyer = await seedLearner();
     const boughtPlan = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       planBuyer,
       { startsAt: futureAt(9, 9), endsAt: futureAt(9, 10) },

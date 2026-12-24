@@ -67,7 +67,7 @@ async function seedRefundedPlan() {
       expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.mentorship.create({
+  const mentorship = await prisma.mentorship.create({
     data: {
       mentorshipPlanId: plan.id,
       requestedById: buyer.learnerProfileId,
@@ -84,7 +84,7 @@ async function seedRefundedPlan() {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: mentorship.id },
   });
   for (let i = 0; i < 10; i++) {
     const startsAt = new Date(now - (11 - i) * DAY_MS - 3 * HOUR_MS);
@@ -116,7 +116,7 @@ async function seedRefundedPlan() {
       },
     });
   }
-  return { mentorshipId: subscription.id, paymentId: payment.id };
+  return { mentorshipId: mentorship.id, paymentId: payment.id };
 }
 
 it("completion stamps every tranche once the sessions the buyer kept are delivered", async () => {

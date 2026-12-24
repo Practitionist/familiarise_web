@@ -1,7 +1,7 @@
 import type { AppointmentsType } from "@prisma/client";
 import type {
-  SubscriptionEntitlement,
-  SubscriptionEntitlementInput,
+  MentorshipEntitlement,
+  MentorshipEntitlementInput,
 } from "@/lib/booking/entitlement";
 import type { GridLead } from "@/lib/scheduling/allocationService";
 import type { OccurrenceLike } from "@/lib/appointments/view-model";
@@ -46,7 +46,7 @@ const APPOINTMENT_TYPE: Record<
   AppointmentsType
 > = {
   consultation: "CONSULTATION",
-  subscription: "MENTORSHIP",
+  mentorship: "MENTORSHIP",
   webinar: "WEBINAR",
   class: "CLASS",
 };
@@ -138,7 +138,7 @@ export interface TimePickerPolicy {
 export interface TimePickerSubject {
   /** Whose availability grid is drawn. */
   expertProfileId: string;
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   /** Consultation/Subscription/Webinar/Class id — what the grid keys on. */
   eventId?: string;
   /**
@@ -165,9 +165,9 @@ export interface TimePickerSubject {
    * to the plan week the server would place into once the moved sessions are
    * released (`rescheduleWindow`).
    */
-  rescheduleEntitlement?: Omit<SubscriptionEntitlementInput, "now">;
+  rescheduleEntitlement?: Omit<MentorshipEntitlementInput, "now">;
   /** A mentorship's counter as the page read it, for the phone's plan-week line. */
-  entitlement?: SubscriptionEntitlement;
+  entitlement?: MentorshipEntitlement;
   /** Existing sessions, for the release step. */
   slots?: OccurrenceLike[];
   /** A session is already released and awaiting a new time. */

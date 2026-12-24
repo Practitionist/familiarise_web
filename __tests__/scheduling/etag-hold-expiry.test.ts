@@ -13,7 +13,7 @@ import {
   availabilityGridEtag,
   leadTimeBucket,
   readAvailabilityGridMarker,
-  subscriptionQuotaFold,
+  mentorshipQuotaFold,
   type AvailabilityGridEtagKey,
   type AvailabilityGridMarker,
 } from "@/lib/scheduling/availabilityGridMarker";
@@ -115,20 +115,20 @@ describe("availabilityGridEtag clock folds", () => {
   it("changes when the mentorship's occurrences move outside the window", () => {
     const base = {
       mentorshipId: "sub-1",
-      subscriptionUpdatedAt: new Date("2026-09-01T00:00:00.000Z"),
+      mentorshipUpdatedAt: new Date("2026-09-01T00:00:00.000Z"),
       occurrenceCount: 1,
       occurrencesUpdatedAt: new Date("2026-09-02T00:00:00.000Z"),
       todayKey: "2026-09-07",
     };
-    const fold = subscriptionQuotaFold(base);
+    const fold = mentorshipQuotaFold(base);
     for (const changed of [
       { ...base, occurrencesUpdatedAt: new Date("2026-09-03T00:00:00.000Z") },
       { ...base, occurrenceCount: 2 },
       { ...base, releasingIds: ["occ-1"] },
       { ...base, todayKey: "2026-09-08" },
-      { ...base, subscriptionUpdatedAt: new Date("2026-09-04T00:00:00.000Z") },
+      { ...base, mentorshipUpdatedAt: new Date("2026-09-04T00:00:00.000Z") },
     ]) {
-      expect(subscriptionQuotaFold(changed)).not.toBe(fold);
+      expect(mentorshipQuotaFold(changed)).not.toBe(fold);
     }
     expect(availabilityGridEtag(marker(), key({ quotaFold: fold }))).not.toBe(
       availabilityGridEtag(marker(), key()),

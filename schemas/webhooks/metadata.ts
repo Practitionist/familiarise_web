@@ -37,7 +37,7 @@ export const consultationMetadataSchema = baseMetadataSchema.extend({
  * Mentorship metadata schema
  * Requires planId and either direct slots OR scheduling period
  */
-export const subscriptionMetadataSchema = baseMetadataSchema
+export const mentorshipMetadataSchema = baseMetadataSchema
   .extend({
     appointmentType: z.literal(AppointmentsType.MENTORSHIP),
     planId: idSchema,
@@ -155,7 +155,7 @@ export function validateWebhookMetadata(rawMetadata: Record<string, string>) {
     case AppointmentsType.CONSULTATION:
       return consultationMetadataSchema.parse(metadata);
     case AppointmentsType.MENTORSHIP:
-      return subscriptionMetadataSchema.parse(metadata);
+      return mentorshipMetadataSchema.parse(metadata);
     case AppointmentsType.WEBINAR:
       return webinarMetadataSchema.parse(metadata);
     case AppointmentsType.CLASS:

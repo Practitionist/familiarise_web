@@ -6,7 +6,7 @@ import { UTC_ZONE } from "./viewer-zone";
 import { zoneClock, type ZoneClock } from "./zone-clock";
 import { useProvidedZone } from "./zoned-format";
 
-const noSubscription = () => () => {};
+const noMentorship = () => () => {};
 const browserZone = () =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || null;
 const noServerZone = () => null;
@@ -20,11 +20,7 @@ const noServerZone = () => null;
  */
 export function useZoneClock(): ZoneClock {
   const provided = useProvidedZone();
-  const browser = useSyncExternalStore(
-    noSubscription,
-    browserZone,
-    noServerZone,
-  );
+  const browser = useSyncExternalStore(noMentorship, browserZone, noServerZone);
   const zone = provided ?? browser ?? UTC_ZONE;
   return useMemo(() => zoneClock(zone), [zone]);
 }

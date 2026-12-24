@@ -61,18 +61,15 @@ import {
   REQUEST_ALLOWED_FROM,
   transitionClassEvent,
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionTrial,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import {
   lockPlanTranches,
-  settleSubscriptionCycle,
-} from "@/lib/booking/subscription-cycle";
-import {
-  soldTermsOf,
-  subscriptionEntitlement,
-} from "@/lib/booking/entitlement";
+  settleMentorshipCycle,
+} from "@/lib/booking/mentorship-cycle";
+import { soldTermsOf, mentorshipEntitlement } from "@/lib/booking/entitlement";
 import {
   alertStaleNeedsHuman,
   confirmableVerdictWhere,
@@ -204,7 +201,7 @@ function completableConsultationWhere(bufferTime: Date) {
 }
 
 /** Every live session ended and decided, and no void left unsettled: otherwise plan-end settlement owns completion. */
-function completableSubscriptionWhere(settled: SettledAnd) {
+function completableMentorshipWhere(settled: SettledAnd) {
   return {
     status: AppointmentStatus.APPROVED,
     appointment: { AND: settled },
@@ -300,11 +297,11 @@ export async function hasAutoCompleteWork(
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.mentorship.findFirst({
-    where: completableSubscriptionWhere(settled),
+  const mentorship = await db.mentorship.findFirst({
+    where: completableMentorshipWhere(settled),
     select: { id: true },
   });
-  if (subscription) return true;
+  if (mentorship) return true;
   if (outOfTime()) return true;
   const trial = await db.trial.findFirst({
     where: completableTrialWhere(bufferTime),
@@ -332,7 +329,7 @@ export interface AutoCompleteResult {
   webinarsCompleted: number;
   classesCompleted: number;
   consultationsCompleted: number;
-  subscriptionsCompleted: number;
+  mentorshipsCompleted: number;
   trialsCompleted: number;
   sessionsCompleted: number;
   sessionsVoided: number;
@@ -816,7 +813,7 @@ async function completeConsultations(
 /**
  * Auto-complete mentorships that have ended (all sessions done)
  */
-async function completeSubscriptions(
+async function completeMentorships(
   maxParents: number,
   seen: string[],
   pastDeadline: () => boolean,
@@ -830,12 +827,12 @@ async function completeSubscriptions(
   );
 
   // Find APPROVED or SCHEDULED mentorships where all slots have ended
-  const subscriptionsToComplete = await prisma.mentorship.findMany({
+  const mentorshipsToComplete = await prisma.mentorship.findMany({
     orderBy: { updatedAt: "asc" },
     take: maxParents,
     where: {
       ...unseen(seen),
-      ...completableSubscriptionWhere(endedAndSettled(bufferTime)),
+      ...completableMentorshipWhere(endedAndSettled(bufferTime)),
     },
     include: {
       mentorshipPlan: {
@@ -870,35 +867,35 @@ async function completeSubscriptions(
   });
 
   console.log(
-    `Found ${subscriptionsToComplete.length} mentorships to auto-complete`,
+    `Found ${mentorshipsToComplete.length} mentorships to auto-complete`,
   );
 
-  for (const subscription of subscriptionsToComplete) {
+  for (const mentorship of mentorshipsToComplete) {
     if (pastDeadline()) break;
     try {
       // #1766 — COMPLETED is terminal: a plan whose live cycle ended but whose
       // entitlement is not spent is waiting for its next cycle, not finished.
-      const entitlement = subscriptionEntitlement({
-        ...soldTermsOf(subscription),
-        occurrences: subscription.appointment?.occurrences ?? [],
-        schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
-        schedulingTimezone: subscription.schedulingTimezone,
-        planEndsAt: subscription.planEndsAt,
+      const entitlement = mentorshipEntitlement({
+        ...soldTermsOf(mentorship),
+        occurrences: mentorship.appointment?.occurrences ?? [],
+        schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
+        schedulingTimezone: mentorship.schedulingTimezone,
+        planEndsAt: mentorship.planEndsAt,
       });
       if (entitlement.remaining > 0) {
         console.log(
-          `   ⏭️ Mentorship ${subscription.id} has ${entitlement.remaining} session(s) left — next cycle pending`,
+          `   ⏭️ Mentorship ${mentorship.id} has ${entitlement.remaining} session(s) left — next cycle pending`,
         );
         continue;
       }
 
       // The latest occurrence end on the wrapper
       const latestEnd: Date | null =
-        subscription.appointment?.occurrences[0]?.endsAt ?? null;
+        mentorship.appointment?.occurrences[0]?.endsAt ?? null;
 
-      console.log(`\nCompleting mentorship ${subscription.id}`);
-      console.log(`   Title: ${subscription.mentorshipPlan.title}`);
-      console.log(`   Previous status: ${subscription.status}`);
+      console.log(`\nCompleting mentorship ${mentorship.id}`);
+      console.log(`   Title: ${mentorship.mentorshipPlan.title}`);
+      console.log(`   Previous status: ${mentorship.status}`);
       console.log(
         `   Last slot ended: ${latestEnd?.toISOString() || "Unknown"}`,
       );
@@ -907,30 +904,29 @@ async function completeSubscriptions(
       // read and this write must not be overwritten by COMPLETED. The tranche
       // holds are stamped first in the same commit: a session-count refund
       // can end the entitlement with no delivery left to stamp them.
-      const appointmentId = subscription.appointment?.id;
-      const consultantUserId =
-        subscription.mentorshipPlan?.expertProfile?.userId;
-      const learnerUserId = subscription.requestedBy?.userId;
+      const appointmentId = mentorship.appointment?.id;
+      const consultantUserId = mentorship.mentorshipPlan?.expertProfile?.userId;
+      const learnerUserId = mentorship.requestedBy?.userId;
       const userIds = [consultantUserId, learnerUserId].filter(
         (id): id is string => !!id,
       );
-      const dashboardUrl = subscription.appointment
-        ? appointmentItemHref(subscription.appointment.id)
+      const dashboardUrl = mentorship.appointment
+        ? appointmentItemHref(mentorship.appointment.id)
         : notificationHref(null, "appointments");
       const email = await completionEmail(
         userIds.length > 0
           ? {
-              appointmentId: subscription.appointment?.id ?? subscription.id,
+              appointmentId: mentorship.appointment?.id ?? mentorship.id,
               userIds,
               attendeeUserIds: [learnerUserId],
-              planTitle: subscription.mentorshipPlan.title,
+              planTitle: mentorship.mentorshipPlan.title,
               appointmentType: "Mentorship",
               dashboardUrl,
             }
           : null,
       );
       // Whatever the settle stages goes out with the completion's own notices.
-      let cycle: Awaited<ReturnType<typeof settleSubscriptionCycle>> = {
+      let cycle: Awaited<ReturnType<typeof settleMentorshipCycle>> = {
         bells: [],
         emails: [],
       };
@@ -938,13 +934,13 @@ async function completeSubscriptions(
         prisma.$transaction(async (tx) => {
           if (appointmentId) {
             await lockPlanTranches(tx, appointmentId);
-            cycle = await settleSubscriptionCycle(tx, {
+            cycle = await settleMentorshipCycle(tx, {
               appointmentId,
               now: new Date(),
             });
           }
-          await transitionSubscriptionRequest(tx, {
-            where: { id: subscription.id, ...NO_PARKED_SESSION },
+          await transitionMentorshipRequest(tx, {
+            where: { id: mentorship.id, ...NO_PARKED_SESSION },
             to: AppointmentStatus.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
           });
@@ -963,14 +959,14 @@ async function completeSubscriptions(
         const bellResults = await notifyAppointmentCompleted(
           userIds,
           {
-            ...notificationScope(subscription.appointment?.organizationId),
-            appointmentId: subscription.appointment?.id,
+            ...notificationScope(mentorship.appointment?.organizationId),
+            appointmentId: mentorship.appointment?.id,
             appointmentType: "MENTORSHIP",
             consultantName:
-              subscription.mentorshipPlan?.expertProfile?.user?.name ??
+              mentorship.mentorshipPlan?.expertProfile?.user?.name ??
               "Consultant",
-            learnerName: subscription.requestedBy?.user?.name ?? "Learner",
-            planTitle: subscription.mentorshipPlan.title,
+            learnerName: mentorship.requestedBy?.user?.name ?? "Learner",
+            planTitle: mentorship.mentorshipPlan.title,
             dashboardUrl,
           },
           { deferAttempt: true },
@@ -996,7 +992,7 @@ async function completeSubscriptions(
         );
       }
     } catch (error) {
-      const msg = `Failed to complete mentorship ${subscription.id}: ${error}`;
+      const msg = `Failed to complete mentorship ${mentorship.id}: ${error}`;
       console.error(`   ❌ ${msg}`);
       errors.push(msg);
     }
@@ -1005,7 +1001,7 @@ async function completeSubscriptions(
   return {
     completed,
     errors,
-    read: subscriptionsToComplete.map((row) => row.id),
+    read: mentorshipsToComplete.map((row) => row.id),
   };
 }
 
@@ -1327,7 +1323,7 @@ const PARENT_PASSES = [
   { key: "webinars", run: completeWebinars },
   { key: "classes", run: completeClasses },
   { key: "consultations", run: completeConsultations },
-  { key: "subscriptions", run: completeSubscriptions },
+  { key: "mentorships", run: completeMentorships },
   { key: "trials", run: completeTrials },
 ] as const;
 
@@ -1612,7 +1608,7 @@ async function autoCompleteAppointmentsUnlocked(
   console.log(`   Webinars completed: ${completed("webinars")}`);
   console.log(`   Classes completed: ${completed("classes")}`);
   console.log(`   Consultations completed: ${completed("consultations")}`);
-  console.log(`   Mentorships completed: ${completed("subscriptions")}`);
+  console.log(`   Mentorships completed: ${completed("mentorships")}`);
   console.log(`   Trials completed: ${completed("trials")}`);
 
   if (allErrors.length > 0) {
@@ -1625,7 +1621,7 @@ async function autoCompleteAppointmentsUnlocked(
     webinarsCompleted: completed("webinars"),
     classesCompleted: completed("classes"),
     consultationsCompleted: completed("consultations"),
-    subscriptionsCompleted: completed("subscriptions"),
+    mentorshipsCompleted: completed("mentorships"),
     trialsCompleted: completed("trials"),
     sessionsCompleted: tally.completed,
     sessionsVoided: tally.voided,

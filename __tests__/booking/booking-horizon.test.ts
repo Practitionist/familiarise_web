@@ -154,7 +154,7 @@ describe("the buyer's doors", () => {
 
 describe("the allocator's validator", () => {
   const validate = (
-    eventType: "consultation" | "subscription",
+    eventType: "consultation" | "mentorship",
     start: Date,
     atoms = 1,
   ) =>
@@ -198,7 +198,7 @@ describe("the allocator's validator", () => {
   });
 
   it("never refuses a mentorship time for the horizon", async () => {
-    const result = await validate("subscription", pastHorizon);
+    const result = await validate("mentorship", pastHorizon);
     expect(result.errors.some((e) => e.startsWith("[TOO_FAR]"))).toBe(false);
   });
 });

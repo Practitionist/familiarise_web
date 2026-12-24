@@ -49,7 +49,7 @@ describe("refusal titles", () => {
     expect(getErrorToast(ErrorTypes.NOT_PLACEABLE).title).toBe(
       "No free time in the first week",
     );
-    expect(getErrorToast(ErrorTypes.SUBSCRIPTION_ALREADY_ACTIVE).title).toBe(
+    expect(getErrorToast(ErrorTypes.MENTORSHIP_ALREADY_ACTIVE).title).toBe(
       "You already have this plan",
     );
     expect(getErrorToast(ErrorTypes.EVENT_FULL).title).toBe(

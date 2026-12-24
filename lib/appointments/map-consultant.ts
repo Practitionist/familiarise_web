@@ -29,7 +29,7 @@ import {
 } from "./occurrences";
 import { bookingEntitlement } from "./presentation-input";
 import { normalizeStatus } from "./status";
-import { planProgressOf } from "./subscription-progress";
+import { planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
 import { bookingStatus, type BookingStatus } from "./booking-status";
 import {
@@ -147,7 +147,7 @@ function eventFacts(
       };
     case "MENTORSHIP":
       return {
-        title: appointment.mentorship?.mentorshipPlan?.title ?? "Subscription",
+        title: appointment.mentorship?.mentorshipPlan?.title ?? "Mentorship",
         counterpart: person(appointment.mentorship?.requestedBy?.user),
         status: normalizeStatus(appointment.mentorship?.status?.toString()),
       };
@@ -399,7 +399,7 @@ function mapGroup(
   const group =
     first.appointmentType === "MENTORSHIP"
       ? planProgressOf({
-          subscription: first.mentorship,
+          mentorship: first.mentorship,
           status,
           appointments: children,
           live,

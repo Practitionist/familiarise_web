@@ -68,7 +68,7 @@ export const staffAppointmentsKey = (args: StaffAppointmentsListArgs) =>
 /** The row's kind, lowercased from `AppointmentsType`. */
 export const STAFF_APPOINTMENT_TYPES = [
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
   "trial",

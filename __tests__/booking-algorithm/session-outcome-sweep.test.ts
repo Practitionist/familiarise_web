@@ -112,9 +112,9 @@ vi.mock("../../lib/novu/client", () => ({
     throw new Error("never sent here");
   },
 }));
-vi.mock("../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
   lockPlanTranches: (...a: unknown[]) => lockPlan(...a),
-  settleSubscriptionCycle: (...a: unknown[]) => settleCycle(...a),
+  settleMentorshipCycle: (...a: unknown[]) => settleCycle(...a),
 }));
 const recording = vi.hoisted(() => ({
   current: null as { id: string } | null,

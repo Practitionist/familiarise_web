@@ -329,7 +329,7 @@ it("a mentorship's reschedule request leaves a delivered cycle's stamped tranche
   const buyer = await seedLearner();
   const startsAt = futureAt(5, 3, 30);
   const booking = await seedOneToOne(
-    "subscription",
+    "mentorship",
     host,
     buyer,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },

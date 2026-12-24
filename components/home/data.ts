@@ -43,7 +43,7 @@ export const FEATURES = [
   },
   {
     icon: Calendar,
-    title: "Subscriptions",
+    title: "Mentorships",
     description:
       "Ongoing programs with regular live sessions over a set period.",
     gradient: "from-gray-600 to-gray-800",
