@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 2026-12-12 for issue #3413 ("Payments: a capture refunded by hand before we confirm it has no defined end, and the client doors book it in full"). The same day the owner accepted refunding the remainder automatically and extended the rule to every confirm door that does not read the gateway itself (decision 9).
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
-- **Related**: [The payment reconciler re-reads orders we closed](2026-11-21-reconciler-rereads-closed-orders.md), [Redrives page once per failure](../jobs/10-monitoring-and-tracing-failures.md#why-a-re-driven-row-pages-once-per-failure), [Capture confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md), [Webhook recovery](../finance/70-operations/04-webhook-recovery.md)
+- **Related**: [The payment reconciler re-reads orders we closed](2026-11-21-reconciler-rereads-closed-orders.md), [Redrives page once per failure](../jobs/08-monitoring-and-tracing-failures.md#why-a-re-driven-row-pages-once-per-failure), [Capture confirmation and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md), [Webhook recovery](../finance/70-operations/04-webhook-recovery.md)
 
 ## Context
 
