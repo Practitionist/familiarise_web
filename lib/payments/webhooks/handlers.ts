@@ -711,6 +711,7 @@ export async function handlePaymentSuccess(
               outcome: "captured_after_release",
               paymentId: payment.id,
               releasedBy: `payment ${payment.paymentStatus}`,
+              trialNotice: await closeLapsedTrial(tx, payment.appointmentId),
             };
           }
 
@@ -3383,6 +3384,32 @@ async function closeTrialAtCapture(
   }
   await softCancelTrialAppointmentInTx(tx, args.appointmentId);
   return { notice: await stageTrialCaptureCancelledNotice(tx, args.trialId) };
+}
+
+/**
+ * Ends the unpaid trial of a late capture that is being refunded. The payment
+ * now reads SUCCEEDED, so a trial left past its deadline would hold its time again.
+ */
+async function closeLapsedTrial(
+  tx: Tx,
+  appointmentId: string | null,
+): Promise<StagedNotificationBundle | null> {
+  if (!appointmentId) return null;
+  const trial = await tx.trial.findFirst({
+    where: {
+      appointmentId,
+      status: TrialStatus.AWAITING_PAYMENT,
+      paymentDueAt: { lt: new Date() },
+    },
+    select: { id: true },
+  });
+  if (!trial) return null;
+  const { notice } = await closeTrialAtCapture(tx, {
+    trialId: trial.id,
+    appointmentId,
+    reason: "paid after its deadline",
+  });
+  return notice;
 }
 
 /**

@@ -40,6 +40,8 @@ export interface BatchCard {
   /** The first live session's start, or null before scheduling. */
   startsAt: Date | null;
   endsAt: Date | null;
+  /** The next live session still to start, or null when none is left. */
+  nextSessionAt: Date | null;
   /** "Starts Mon 28 Sep · Mondays". */
   label: string;
   /** The batch's own limit, or the plan's when it sets none. */
@@ -156,6 +158,7 @@ export function deriveBatchCards(
         phase,
         startsAt,
         endsAt,
+        nextSessionAt: starts.find((start) => start > now) ?? null,
         label: labelOf(
           phase,
           startsAt,

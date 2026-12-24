@@ -62,7 +62,7 @@ ORDER BY "createdAt" DESC LIMIT 25;
 
 **Fix, in order.**
 
-1. **Wait for the healers**, unless the row is parked. `reconcile-orphaned-confirmations` re-runs slot confirmation after 15 minutes. `reconcile-orphaned-payments` takes payments 60 minutes to 7 days old: it links the booking when the buyer has exactly one tentative, unpaid one, refunds when there is none, and leaves two or more alone (step 6).
+1. **Wait for the healers**, unless the row is parked. `reconcile-orphaned-confirmations` re-runs slot confirmation after 15 minutes. `reconcile-orphaned-payments` takes payments 60 minutes to 7 days old: it links the booking when the buyer has exactly one tentative, unpaid one, refunds when there is none, and leaves two or more alone (step 6). It links a payment to a trial only when the trial's own learner paid the trial's agreed price; any other payment beside a waiting trial stays unlinked and is listed for an operator after 7 days (step 7).
 2. **A double booking.** Confirmation keeps the first confirmed booking and never force-confirms the second, which stays tentative and is counted in the job's `stillBlocked`. Find them, then the payment:
 
    ```sql

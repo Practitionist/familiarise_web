@@ -12,6 +12,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { followClassSessions } from "@/lib/booking/allocation/event-data";
+import { stageNoticesForFreedWindows } from "@/lib/booking/backup-interest";
 import prisma, { type Tx } from "@/lib/prisma";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
@@ -259,6 +260,15 @@ export async function commitClassMove<Outcome>(
         organizationId: hosted.appointment.organizationId,
       });
       await followClassSessions(tx, hosted.cls.id);
+      for (const profileId of profiles) {
+        await stageNoticesForFreedWindows(
+          tx,
+          profileId,
+          windows.map(({ session }) => session),
+          windows,
+          now,
+        );
+      }
 
       const seats = await tx.appointmentParticipant.findMany({
         where: { appointmentId, ...seatHoldingParticipant(now) },
