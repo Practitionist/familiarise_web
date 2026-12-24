@@ -9,3 +9,4 @@ Looks tried for `/use-cases/*` and the offer pages. The shipped one is described
 | [`product-first`](product-first/README.md)       | Large real screens on white with cobalt. Its layout became the shipped look.                                                             |
 | [`photo-story`](photo-story/README.md)           | A magazine feature that follows the days around an interview. Navy and rose, Gloock headlines. Works best with our own photos of people. |
 | [`students-desk`](students-desk/README.md)       | A drawn desk: hall ticket, resume, sticky notes and wall calendar the reader can tap. Sky blue and cherry red.                           |
+| [`before-redesign`](before-redesign/README.md)   | The dark-hero pages replaced in December 2026.                                                                                           |
