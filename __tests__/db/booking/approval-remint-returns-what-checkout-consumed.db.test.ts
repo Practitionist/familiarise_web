@@ -11,7 +11,7 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
@@ -66,13 +66,13 @@ async function seedApprovedCheckoutWithCredit(
   status: "PENDING" | "EXPIRED" = "PENDING",
 ) {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + 3 * 24 * 60 * MIN);
   startsAt.setUTCMinutes(0, 0, 0);
   const request = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
     {
       status: "APPROVED_PENDING_PAYMENT",
@@ -95,7 +95,7 @@ async function seedApprovedCheckoutWithCredit(
   ]);
   const credit = await prisma.referralCredit.create({
     data: {
-      userId: consultee.userId,
+      userId: learner.userId,
       amountPaise: BigInt(CREDIT_PAISE),
       usedAmountPaise: BigInt(CREDIT_PAISE),
       remainingAmountPaise: BigInt(0),
@@ -132,7 +132,7 @@ async function seedApprovedCheckoutWithCredit(
   });
   return {
     host,
-    consultee,
+    learner,
     request,
     creditId: credit.id,
     codeId: code.id,
@@ -157,7 +157,7 @@ async function anotherWelcomeOrder(seeded: Seeded) {
   const other = await seedOneToOne(
     "consultation",
     seeded.host,
-    seeded.consultee,
+    seeded.learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
     {
       status: "PENDING",

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-SaaS platform for consultants and consultees. Supports consultations, subscriptions, webinars, classes, payments (Stripe/Razorpay), video calls (Stream), chat (Stream), notifications (Novu).
+SaaS platform for experts and learners. Supports consultations, subscriptions, webinars, classes, payments (Stripe/Razorpay), video calls (Stream), chat (Stream), notifications (Novu).
 
 ## Tech Stack
 

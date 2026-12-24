@@ -47,7 +47,7 @@ vi.mock("../../lib/payments/payouts", () => {
   }
   return {
     approvePayout: (...a: unknown[]) => approvePayout(...(a as [])),
-    resolveParkedConsultantPayout: (...a: unknown[]) => resolveParked(...a),
+    resolveParkedExpertPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
     ParkedPayoutGatewayCheckError,

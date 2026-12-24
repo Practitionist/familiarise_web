@@ -10,7 +10,7 @@ import {
   futureAt,
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   untilLockWaiter,
@@ -50,7 +50,7 @@ import {
 
 it("an overage failing while the earnings writer holds for it leaves the earnings free", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(4, 9);
   const booking = await seedOneToOne(
     "consultation",

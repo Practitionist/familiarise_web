@@ -26,14 +26,14 @@ vi.mock("@/lib/prisma", () => ({
 import {
   fetchClassPlanDetail,
   fetchConsultationPlanDetail,
-  fetchSubscriptionPlanDetail,
+  fetchMentorshipPlanDetail,
   fetchWebinarPlanDetail,
 } from "@/lib/data/plan-details";
 
 const readers = [
   ["webinar", fetchWebinarPlanDetail],
   ["class", fetchClassPlanDetail],
-  ["subscription", fetchSubscriptionPlanDetail],
+  ["mentorship", fetchMentorshipPlanDetail],
   ["consultation", fetchConsultationPlanDetail],
 ] as const;
 

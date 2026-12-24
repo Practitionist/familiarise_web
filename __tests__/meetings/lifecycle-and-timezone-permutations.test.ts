@@ -222,7 +222,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         {
           appointmentType: "CONSULTATION",
           request: { kind: "CONSULTATION", status: "APPROVED" },
-          names: { consultant: "Dr. Rao", payer: "Ananya" },
+          names: { expert: "Dr. Rao", payer: "Ananya" },
           occurrences: [
             {
               ...baseOcc,
@@ -247,7 +247,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         {
           appointmentType: "CONSULTATION",
           request: { kind: "CONSULTATION", status: "APPROVED" },
-          names: { consultant: "Dr. Rao", payer: "Ananya" },
+          names: { expert: "Dr. Rao", payer: "Ananya" },
           occurrences: [
             {
               ...baseOcc,
@@ -289,7 +289,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               meeting: { id: "mtg-overrun", endedAt: null, endedReason: null },
             },
           ],
-          "dashboard/consultant/c-1/appointments",
+          "dashboard/expert/c-1/appointments",
           now,
         ),
       ).not.toBeNull();
@@ -311,7 +311,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               },
             },
           ],
-          "dashboard/consultant/c-1/appointments",
+          "dashboard/expert/c-1/appointments",
           now,
         ),
       ).toBeNull();
@@ -408,7 +408,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       });
     });
 
-    it("refuses consultees on POST /reopen with 403", async () => {
+    it("refuses learners on POST /reopen with 403", async () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
         role: "USER",

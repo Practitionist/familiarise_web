@@ -10,7 +10,7 @@
  * mocked updateMany counts.
  *
  * The asymmetry under test: a WITHDRAWAL restores the booking, a DECLINE does
- * not. Both end the same request, and collapsing them would leave a consultee
+ * not. Both end the same request, and collapsing them would leave a learner
  * who was declined silently back where they started.
  */
 
@@ -170,8 +170,8 @@ vi.mock("../../utils/appointmentlock", () => ({
 import "../fixtures/no-open-dispute";
 import { withdrawRescheduleRequest } from "../../lib/booking/reschedule-withdraw";
 
-const INITIATOR = "user-consultee";
-const OTHER = "user-consultant";
+const INITIATOR = "user-learner";
+const OTHER = "user-expert";
 
 function seed(
   overrides: Partial<{
@@ -180,7 +180,7 @@ function seed(
     consultationId: string | null;
     mentorshipId: string | null;
     consultationStatus: string;
-    subscriptionStatus: string;
+    mentorshipStatus: string;
     origin: string;
   }> = {},
 ) {
@@ -219,7 +219,7 @@ function seed(
     mentorship: overrides.mentorshipId
       ? {
           id: overrides.mentorshipId,
-          status: overrides.subscriptionStatus ?? "PENDING",
+          status: overrides.mentorshipStatus ?? "PENDING",
         }
       : null,
   };
@@ -381,14 +381,14 @@ describe("withdrawRescheduleRequest", () => {
 
   it("restores a WHOLE-subscription reschedule to APPROVED", async () => {
     // E2E-audit P1 fix. A whole-booking reschedule (no slotIds) flips the
-    // subscription to PENDING via the reschedule route. Withdrawing used to
-    // leave it there, stranded in the consultant's request queue, where
-    // expirePendingSubscriptions could EXPIRE + fully refund a plan that
+    // mentorship to PENDING via the reschedule route. Withdrawing used to
+    // leave it there, stranded in the expert's request queue, where
+    // expirePendingMentorships could EXPIRE + fully refund a plan that
     // still owed — or had already delivered — sessions.
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "PENDING",
+      mentorshipStatus: "PENDING",
     });
 
     const result = await withdrawRescheduleRequest({
@@ -405,14 +405,14 @@ describe("withdrawRescheduleRequest", () => {
     );
   });
 
-  it("never promotes a PENDING subscription when no origin row exists", async () => {
-    // A partial proposal on a never-approved subscription leaves the parent
+  it("never promotes a PENDING mentorship when no origin row exists", async () => {
+    // A partial proposal on a never-approved mentorship leaves the parent
     // PENDING and writes no origin row; the request row cannot tell it from a
     // whole-booking flip, so the safe direction is no write (reported once).
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "PENDING",
+      mentorshipStatus: "PENDING",
       origin: undefined,
     });
     state.origin = undefined;
@@ -428,14 +428,14 @@ describe("withdrawRescheduleRequest", () => {
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves a PARTIAL subscription proposal's parent alone (#448)", async () => {
+  it("leaves a PARTIAL mentorship proposal's parent alone (#448)", async () => {
     // #448's guarantee survives: a partial (per-session) proposal never
     // flipped the parent, so it sits at APPROVED and the restore must not
     // touch it. The PENDING-only read is what distinguishes the two.
     seed({
       consultationId: null,
       mentorshipId: "sub-1",
-      subscriptionStatus: "APPROVED",
+      mentorshipStatus: "APPROVED",
     });
 
     const result = await withdrawRescheduleRequest({

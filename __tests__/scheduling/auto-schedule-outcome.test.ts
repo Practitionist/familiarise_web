@@ -45,7 +45,7 @@ describe("autoScheduleOutcome", () => {
 
   it("a mentorship with nothing to place now does not claim a plan total", () => {
     expect(
-      autoScheduleOutcome("subscription", {
+      autoScheduleOutcome("mentorship", {
         noChange: true,
         partial: false,
         requiredSessions: 2,
@@ -53,7 +53,7 @@ describe("autoScheduleOutcome", () => {
       }).description,
     ).toBe("Every session that can be scheduled now already has a time.");
     expect(
-      autoScheduleOutcome("subscription", {
+      autoScheduleOutcome("mentorship", {
         noChange: true,
         partial: true,
         requiredSessions: 4,

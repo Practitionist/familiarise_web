@@ -5,7 +5,7 @@
 // holds the attendee list (`user[]`: id, name, image) and the session's
 // recording URLs. On a class or webinar every enrolled user is connected to
 // every slot, so spreading a term of sessions into an RSC payload ships the
-// whole roster several hundred times over. Same shape as the consultant-PII
+// whole roster several hundred times over. Same shape as the expert-PII
 // leak #946 fixed with a select-allowlist.
 
 import {
@@ -33,8 +33,8 @@ vi.mock("../../lib/data/appointment-detail", () => ({
 }));
 
 vi.mock("../../lib/booking/plan-owners", () => ({
-  resolvePlanOwnerIds: vi.fn(() => ["consultant-1"]),
-  resolvePrimaryPlanOwnerIds: vi.fn(() => ["consultant-1"]),
+  resolvePlanOwnerIds: vi.fn(() => ["expert-1"]),
+  resolvePrimaryPlanOwnerIds: vi.fn(() => ["expert-1"]),
 }));
 
 import prisma from "../../lib/prisma";
@@ -67,7 +67,7 @@ function pollutedSlot(id: string, startsAt: string) {
     isTentative: false,
     completionStatus: "SCHEDULED",
     completedAt: null,
-    expertProfileId: "consultant-1",
+    expertProfileId: "expert-1",
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -171,7 +171,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -217,7 +217,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -249,7 +249,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -272,25 +272,25 @@ describe("readAllocationRequest slot payload", () => {
   });
 
   it("misses cleanly when the id lives under the other product (canonical redirect relies on this)", async () => {
-    // A consultation id queried as a subscription: the page tries the named
+    // A consultation id queried as a mentorship: the page tries the named
     // table first, then the other one, redirecting to ?type=<correct> — so
     // the miss must be a null, never a throw or a wrong-typed row.
-    const subscriptionFindUnique = prisma.mentorship.findUnique as Mock;
-    subscriptionFindUnique.mockResolvedValue(null);
+    const mentorshipFindUnique = prisma.mentorship.findUnique as Mock;
+    mentorshipFindUnique.mockResolvedValue(null);
 
     await expect(
-      readAllocationRequest("consultation-1", "subscription"),
+      readAllocationRequest("consultation-1", "mentorship"),
     ).resolves.toBeNull();
-    expect(subscriptionFindUnique).toHaveBeenCalledWith(
+    expect(mentorshipFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "consultation-1" } }),
     );
   });
 });
 
-// #1766 — the subscription checkout page sends a START only; the window is
+// the mentorship checkout page sends a START only; the window is
 // the first cycle and the server derives it, so no client end travels.
-describe("subscription checkout payload", () => {
-  it("subscription payload carries start only", () => {
+describe("mentorship checkout payload", () => {
+  it("mentorship payload carries start only", () => {
     const start = "2026-03-02T09:00:00.000Z";
     const payload = createCheckoutData({
       appointmentType: "MENTORSHIP",
@@ -308,7 +308,7 @@ describe("subscription checkout payload", () => {
 // #1766 — the allocate page's window is the CURRENT CYCLE and its heading
 // reads the entitlement; the reader derives both from the row's frozen
 // `sessionsTotal`, the plan and the wrapper's rows.
-describe("readAllocationRequest subscription entitlement", () => {
+describe("readAllocationRequest mentorship entitlement", () => {
   const findUnique = prisma.mentorship.findUnique as Mock;
   const NOW = new Date("2026-03-02T09:00:00.000Z");
 
@@ -326,7 +326,7 @@ describe("readAllocationRequest subscription entitlement", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       mentorshipPlan: {
         title: "Intensive",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         sessionsPerWeek: 4,
         sessionDurationInHours: 1,
         durationInMonths: 3,
@@ -344,7 +344,7 @@ describe("readAllocationRequest subscription entitlement", () => {
   afterEach(() => vi.useRealTimers());
 
   it("returns the next cycle's window and batch off the frozen entitlement", async () => {
-    const request = await readAllocationRequest("sub-1", "subscription");
+    const request = await readAllocationRequest("sub-1", "mentorship");
 
     expect(findUnique.mock.calls[0][0].select.sessionsTotal).toBe(true);
     expect(request?.totalSessions).toBe(12);
@@ -361,7 +361,7 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
   const cls = {
     id: "class-1",
     schedulingTimezone: "America/New_York",
-    classPlan: { title: "Cohort", expertProfileId: "consultant-1" },
+    classPlan: { title: "Cohort", expertProfileId: "expert-1" },
   };
   vi.mocked(prisma.class.findUnique, { deep: true }).mockResolvedValueOnce(
     cls as never,
@@ -378,7 +378,7 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
     const target = await readManageTimingsTarget(id);
     if (target?.door !== "timings") throw new Error("no timings target");
     const { subject } = buildManageTimingsSubject(
-      "consultant-1",
+      "expert-1",
       target.appointment,
     );
     expect(subject.schedulingTimezone).toBe("America/New_York");

@@ -42,7 +42,7 @@ describe("GET /api/participants/event-seats", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it("asks only for the caller's own live consultee seats", async () => {
+  it("asks only for the caller's own live learner seats", async () => {
     mockRequireApiAuth.mockResolvedValue({ session: { user: { id: "u-1" } } });
     findMany.mockResolvedValue([]);
     await GET();

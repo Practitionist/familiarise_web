@@ -104,8 +104,8 @@ vi.mock("../../utils/appointmentlock", () => ({
   unlockSlotBooking: vi.fn(),
   lockEventCheckout: vi.fn(),
   unlockEventCheckout: vi.fn(),
-  lockConsulteeBooking: vi.fn(),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
   extendLock: vi.fn(),
   extendSlotInterval: vi.fn(),
 }));
@@ -135,7 +135,7 @@ function validateInsideTransaction(): Promise<{
     validateSlotAvailability(
       tx as unknown as Tx,
       slotInput(),
-      "consultee-user",
+      "learner-user",
       "expert-user",
     ),
   );
@@ -159,7 +159,7 @@ describe("#1421 checkout does not starve the single-connection pool", () => {
     expect(mockGlobalTouches).toEqual([]);
   });
 
-  it("still blocks a consultant who withdrew session-delivery consent", async () => {
+  it("still blocks an expert who withdrew session-delivery consent", async () => {
     mockTxClient.consentArtifact.findFirst.mockResolvedValue(
       null as unknown as { id: string },
     );

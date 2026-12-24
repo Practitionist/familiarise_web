@@ -192,7 +192,7 @@ const CLOSES: typeof LATER = {
     const cancel = async () => {
       sessionUser.current = {
         id: plan.host.userId,
-        role: "CONSULTANT",
+        role: "EXPERT",
         expertProfileId: plan.host.expertProfileId,
         learnerProfileId: null,
         name: "Host",

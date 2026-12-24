@@ -111,8 +111,8 @@ describe("cron-tick targetRequest", () => {
       url: "https://site.test/api/cleanup/auto-complete-appointments?limit=25",
       timeoutMs: 24_000,
     });
-    expect(targetRequest(base, "detect-consultant-no-shows")).toEqual({
-      url: "https://site.test/api/cleanup/detect-consultant-no-shows?limit=10",
+    expect(targetRequest(base, "detect-expert-no-shows")).toEqual({
+      url: "https://site.test/api/cleanup/detect-expert-no-shows?limit=10",
       timeoutMs: 24_000,
     });
   });
@@ -286,7 +286,7 @@ describe("cron-tick dueTargets cadence", () => {
         dueTargets(at(minute)).includes(name),
       );
     expect(firing("auto-complete-appointments")).toEqual([15, 45]);
-    expect(firing("detect-consultant-no-shows")).toEqual([20, 50]);
+    expect(firing("detect-expert-no-shows")).toEqual([20, 50]);
   });
 
   it("fires the Stream control-plane drift check once a day at 01:15 UTC, without a limit", () => {

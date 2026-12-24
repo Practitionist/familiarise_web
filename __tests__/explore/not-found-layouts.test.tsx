@@ -31,11 +31,11 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/data/plan-details", () => ({
   getClassPlanDetail: (id: string) => mockReader(id),
   getWebinarPlanDetail: (id: string) => mockReader(id),
-  getSubscriptionPlanDetail: (id: string) => mockReader(id),
+  getMentorshipPlanDetail: (id: string) => mockReader(id),
   getConsultationPlanDetail: (id: string) => mockReader(id),
 }));
-vi.mock("@/lib/data/consultant-detail", () => ({
-  getConsultantDetail: (id: string) => mockReader(id),
+vi.mock("@/lib/data/expert-detail", () => ({
+  getExpertDetail: (id: string) => mockReader(id),
 }));
 vi.mock("@/lib/data/digital-products-public", () => ({
   getDigitalProductForViewer: (id: string) => mockReader(id),
@@ -54,8 +54,8 @@ const PUBLIC_PLAN = {
 
 const SEGMENTS = [
   {
-    dir: "app/explore/experts/[consultantId]",
-    param: "consultantId",
+    dir: "app/explore/experts/[expertId]",
+    param: "expertId",
     found: { user: {} },
   },
   { dir: "app/explore/products/[slug]", param: "slug", found: { id: "p" } },
@@ -75,8 +75,8 @@ const SEGMENTS = [
     found: PUBLIC_PLAN,
   },
   {
-    dir: "app/explore/programs/plans/subscriptions/[subscriptionPlanId]",
-    param: "subscriptionPlanId",
+    dir: "app/explore/programs/plans/mentorships/[mentorshipPlanId]",
+    param: "mentorshipPlanId",
     found: PUBLIC_PLAN,
   },
   {

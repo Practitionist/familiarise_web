@@ -166,7 +166,7 @@ describe("an application's page", () => {
   it("shows the documents, the claimed details, one message field and three decisions", () => {
     renderApplication({
       item: application({
-        consultant: { linkedinUrl: "https://www.linkedin.com/in/aarav" },
+        expert: { linkedinUrl: "https://www.linkedin.com/in/aarav" },
       }),
     });
     expect(
@@ -202,7 +202,7 @@ describe("an application's page", () => {
     );
   });
 
-  it("never says Consultant, and its breadcrumb links back to Verification with the list's filters", () => {
+  it("never says Expert, and its breadcrumb links back to Verification with the list's filters", () => {
     renderApplication({ search: "status=NEEDS_INFO&q=aarav&page=2" });
     const crumbs = within(
       screen.getByRole("navigation", { name: "Breadcrumb" }),
@@ -244,7 +244,7 @@ describe("an application's page", () => {
     "data:text/html,<script>1</script>",
   ])("shows a stored LinkedIn value of %s as text, not as a link", (stored) => {
     renderApplication({
-      item: application({ consultant: { linkedinUrl: stored } }),
+      item: application({ expert: { linkedinUrl: stored } }),
     });
     expect(screen.queryByRole("link", { name: "LinkedIn profile" })).toBeNull();
     const shown = screen.getByText(stored);
@@ -257,7 +257,7 @@ describe("an application's page", () => {
   it("links a stored profile in any accepted form to its canonical https address", () => {
     renderApplication({
       item: application({
-        consultant: { linkedinUrl: "http://in.linkedin.com/in/aarav/?trk=x" },
+        expert: { linkedinUrl: "http://in.linkedin.com/in/aarav/?trk=x" },
       }),
     });
     expect(
@@ -268,7 +268,7 @@ describe("an application's page", () => {
   it("asks nothing of any other site, even for an applicant with a remote photo", async () => {
     renderApplication({
       item: application({
-        consultant: {
+        expert: {
           image: "https://lh3.googleusercontent.com/a/photo",
           linkedinUrl: "https://www.linkedin.com/in/aarav",
         },
@@ -453,7 +453,7 @@ describe("the decision", () => {
 describe("after a decision", () => {
   const next = application({
     id: NEXT_APPLICATION_ID,
-    consultant: { name: "Diya Shah" },
+    expert: { name: "Diya Shah" },
   });
 
   it("Approve opens the next pending application of the list the reviewer came from", async () => {

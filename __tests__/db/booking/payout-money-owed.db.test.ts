@@ -11,7 +11,7 @@
 import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 vi.mock("../../../lib/redis", async () => ({
@@ -53,7 +53,7 @@ openPayoutControlsForSuite();
 /** An expert with a verified default account and one READY earning on each of two card payments. */
 async function seedTwoReadyEarnings() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   await prisma.payoutAccount.create({
     data: {
       expertProfileId: host.expertProfileId,
@@ -222,7 +222,7 @@ it("a marker stamped on an earning already in an open payout cancels the payout,
 it("an earning written after its payment's dispute opened is neither released nor batched until the dispute is decided", async () => {
   const { host, owed, clean } = await seedTwoReadyEarnings();
   const cp = host.expertProfileId;
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const past = new Date(Date.now() - 10 * 24 * HOUR_MS);
   const booking = await seedOneToOne(
     "consultation",

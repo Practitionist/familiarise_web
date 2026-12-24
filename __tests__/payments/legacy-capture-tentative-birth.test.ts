@@ -14,7 +14,7 @@
  *     exactly like the NEW flow.
  *
  * #1319 changed how the seat itself is taken. `createClass` no longer births a
- * row at all: it connects the payer to the sessions the consultant already
+ * row at all: it connects the payer to the sessions the expert already
  * allocated, which is what `handleClassCheckout` has always done. So the
  * tentative-birth assertion below became an assertion that nothing is born.
  */
@@ -90,8 +90,8 @@ const paymentFindUnique = vi.hoisted(() => vi.fn());
 const paymentUpdateMany = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ count: 1 }),
 );
-const subscriptionFindUnique = vi.hoisted(() => vi.fn());
-const subscriptionUpdateMany = vi.hoisted(() =>
+const mentorshipFindUnique = vi.hoisted(() => vi.fn());
+const mentorshipUpdateMany = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ count: 0 }),
 );
 const historyCreate = vi.hoisted(() => vi.fn().mockResolvedValue({}));
@@ -110,14 +110,14 @@ const txStub = await vi.hoisted(async () => ({
     create: slotCreate,
     update: slotUpdate,
     updateMany: slotUpdateMany,
-    // A subscription placeholder holds no occurrence, so the #827 recheck
+    // A mentorship placeholder holds no occurrence, so the #827 recheck
     // reads an empty run.
     findMany: occurrenceFindMany,
   },
   consultationPlan: {
     findUnique: vi.fn().mockResolvedValue({
       expertProfileId: "expert-1",
-      expertProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "expert-10" },
     }),
   },
   // The capture recheck reads whether the payer is an expert too.
@@ -150,10 +150,10 @@ const txStub = await vi.hoisted(async () => ({
     findMany: vi.fn().mockResolvedValue([]),
   },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
-  // #1583 A-P0-01 — the subscription confirm arm and its history row.
+  // A-P0-01 — the mentorship confirm arm and its history row.
   mentorship: {
-    findUnique: subscriptionFindUnique,
-    updateMany: subscriptionUpdateMany,
+    findUnique: mentorshipFindUnique,
+    updateMany: mentorshipUpdateMany,
   },
   chatChannelDirtyMark: { createMany: vi.fn() },
   bookingStatusHistory: { createMany: vi.fn(), create: historyCreate },
@@ -277,7 +277,7 @@ function makeCancelledClass() {
       pricePaise: 10000,
       totalSessions: 2,
       lateJoinUntilSession: null,
-      expertProfile: { userId: "consultant-1" },
+      expertProfile: { userId: "expert-10" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -321,7 +321,7 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      learnerProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "learner-profile-1" },
     },
   });
   (validateWebhookMetadata as Mock).mockReturnValue(VALID_METADATA);
@@ -428,7 +428,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
     );
 
     // The confirm machinery flipped the payer's seat (#1554: the shared class
-    // occurrences are the consultant's allocation and are never flipped here).
+    // occurrences are the expert's allocation and are never flipped here).
     // #1846 SM-B9 — the capture's HELD scope is the first AND arm.
     expect(participantUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -447,12 +447,12 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
   });
 });
 
-// #1583 A-P0-01 — a capture that lands on a subscription the sweep has already
+// A-P0-01 — a capture that lands on a mentorship the sweep has already
 // REJECTED or EXPIRED is money for a booking nobody will deliver. The old arm
 // flagged only CANCELLED, so those two captures confirmed a dead request and
 // nobody refunded. PENDING stays the normal pre-allocation state and moves
 // nothing.
-describe("#1583 A-P0-01 — capture after a terminal subscription state", () => {
+describe("#1583 A-P0-01 — capture after a terminal mentorship state", () => {
   const SUB_METADATA = {
     appointmentType: "MENTORSHIP",
     userId: "user-1",
@@ -475,7 +475,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        learnerProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "learner-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
@@ -490,9 +490,9 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
   });
 
   it.each(["REJECTED", "EXPIRED"])(
-    "a fresh %s subscription is flagged and Phase 2 refunds it",
+    "a fresh %s mentorship is flagged and Phase 2 refunds it",
     async (status) => {
-      subscriptionFindUnique.mockResolvedValue({ status });
+      mentorshipFindUnique.mockResolvedValue({ status });
 
       await handlePaymentSuccess(
         "order1",
@@ -500,7 +500,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         10000,
       );
 
-      expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+      expect(mentorshipUpdateMany).not.toHaveBeenCalled();
       expect(refundPayment).toHaveBeenCalledWith(
         expect.objectContaining({
           paymentId: "pay1",
@@ -510,8 +510,8 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     },
   );
 
-  it("a fresh PENDING subscription writes nothing and is not refunded", async () => {
-    subscriptionFindUnique.mockResolvedValue({ status: "PENDING" });
+  it("a fresh PENDING mentorship writes nothing and is not refunded", async () => {
+    mentorshipFindUnique.mockResolvedValue({ status: "PENDING" });
 
     await handlePaymentSuccess(
       "order1",
@@ -519,7 +519,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
       10000,
     );
 
-    expect(subscriptionUpdateMany).not.toHaveBeenCalled();
+    expect(mentorshipUpdateMany).not.toHaveBeenCalled();
     expect(historyCreate).not.toHaveBeenCalled();
     expect(refundPayment).not.toHaveBeenCalled();
   });
@@ -564,7 +564,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        learnerProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "learner-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first

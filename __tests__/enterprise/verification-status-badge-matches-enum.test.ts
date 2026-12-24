@@ -7,7 +7,7 @@
  *
  * It switched on "VERIFIED", "PENDING_VERIFICATION" and "UNDER_REVIEW". None of
  * those are `ProfileVerificationStatus` values — only "REJECTED" happened to
- * match — so an APPROVED, PENDING or NEEDS_INFO consultant all fell through to
+ * match — so an APPROVED, PENDING or NEEDS_INFO expert all fell through to
  * the default and were reported to operators as "Not submitted".
  *
  * That is the same defect class as the ₹NaN money drift: a hand-written client
@@ -57,7 +57,7 @@ describe("the verification badge switches on real ProfileVerificationStatus valu
     expect(cases.length).toBeGreaterThan(0);
     const unknown = cases.filter((c) => !valid.includes(c));
     // An unknown case is dead code, and its real status silently takes the
-    // default branch — which here asserts the consultant never submitted.
+    // default branch — which here asserts the expert never submitted.
     expect(unknown).toEqual([]);
   });
 
@@ -70,7 +70,7 @@ describe("the verification badge switches on real ProfileVerificationStatus valu
     expect(valid.filter((v) => !cases.includes(v))).toEqual([]);
   });
 
-  it("the default branch still exists for a consultant with no submission", () => {
+  it("the default branch still exists for an expert with no submission", () => {
     // `verificationStatus` is nullable, and null genuinely means not submitted.
     expect(read(MODAL)).toContain("Not submitted");
   });

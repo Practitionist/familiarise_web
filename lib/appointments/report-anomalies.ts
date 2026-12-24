@@ -96,7 +96,7 @@ export interface BookingRowForAnomalies {
  * Everything wrong with these rows that a reader should not absorb in silence:
  * impossible session times and, when the caller knows which rows have an open
  * reschedule proposal (`openRescheduleIds`), an approved consultation or
- * subscription with no live session and no proposal to re-time it. A plan
+ * mentorship with no live session and no proposal to re-time it. A plan
  * awaiting its first session is not a finding.
  */
 export function bookingAnomalies(

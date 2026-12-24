@@ -3,7 +3,7 @@
  */
 
 /**
- * One subscription, one count on every screen: total is sold minus refunded,
+ * One mentorship, one count on every screen: total is sold minus refunded,
  * completed is held sessions only. Sold 8, refunded 1; A held, B learner
  * absent, C voided, D parked for ops, E ended 40 min ago but not yet swept,
  * F upcoming, G cancelled: 2 of 7 everywhere.
@@ -12,15 +12,15 @@
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { calculateSessionProgress } from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { calculateSessionProgress } from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { toPresentationInput } from "@/lib/appointments/presentation-input";
 import { deriveBookingPresentation } from "@/lib/dashboard/money-state";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
-import type { TConsulteeEventsResponse } from "@/types/consultee-events";
+import type { TLearnerEventsResponse } from "@/types/learner-events";
 
 const NOW = new Date("2026-09-14T12:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
@@ -98,7 +98,7 @@ const requestedBy = {
 it("the learner's list row", () => {
   const data = {
     consultations: [],
-    subscriptions: [
+    mentorships: [
       {
         ...mentorshipScalars,
         mentorshipPlan: plan,
@@ -116,8 +116,8 @@ it("the learner's list row", () => {
     webinars: [],
     classes: [],
     trials: [],
-  } as unknown as TConsulteeEventsResponse;
-  expect(mapConsulteeEvents(data, NOW)[0].group).toEqual(EXPECTED);
+  } as unknown as TLearnerEventsResponse;
+  expect(mapLearnerEvents(data, NOW)[0].group).toEqual(EXPECTED);
 });
 
 it("the host's list row", () => {
@@ -138,8 +138,8 @@ it("the host's list row", () => {
     class: null,
     mentorship: { ...mentorshipScalars, mentorshipPlan: plan, requestedBy },
   } as unknown as TAppointmentWithSeats;
-  const [vm] = mapConsultantAppointments(
-    { appointments: [row], consultantId: "cp-1" },
+  const [vm] = mapExpertAppointments(
+    { appointments: [row], expertId: "cp-1" },
     NOW,
   );
   expect(vm.group).toEqual(EXPECTED);
@@ -168,7 +168,7 @@ const detail = {
 } as unknown as TAppointmentDetail;
 
 it("the booking page's progress", () => {
-  const { vm } = mapAppointmentDetail(detail, "consultee", NOW, "cp-1", "u-l");
+  const { vm } = mapAppointmentDetail(detail, "learner", NOW, "cp-1", "u-l");
   expect(vm.group).toEqual(EXPECTED);
 });
 
@@ -176,7 +176,7 @@ it("the booking page's header line", () => {
   const { sessionProgress } = deriveBookingPresentation(
     toPresentationInput(detail, {
       viewerId: "u-l",
-      names: { payer: "Learner", consultant: "Coach" },
+      names: { payer: "Learner", expert: "Coach" },
       sponsorOrgName: null,
     }),
     "LEARNER",
@@ -192,7 +192,7 @@ it("the booking page's header line", () => {
 });
 
 it("the host's Home card", () => {
-  // getConsultantDashboard's transformed row: the occurrence fields Home selects.
+  // getExpertDashboard's transformed row: the occurrence fields Home selects.
   const home = {
     id: "appt-1",
     appointmentType: "MENTORSHIP",

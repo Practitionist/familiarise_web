@@ -13,7 +13,7 @@ vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: { user: { timezone: "UTC" } } }),
 }));
 
-import { CONSULTEE_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";
+import { LEARNER_JOIN_WINDOW_MS } from "../../lib/appointments/occurrences";
 import { MeetingLobbyGateCard } from "../../app/meetings/[id]/components/MeetingLobbyGateCard";
 
 const NOW = new Date("2026-10-24T10:00:00.000Z").getTime();
@@ -27,7 +27,7 @@ afterEach(() => vi.useRealTimers());
 describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
   it("re-arms after each refused check until the budget is spent", async () => {
     const onRetryJoin = vi.fn();
-    const startsAt = new Date(NOW + CONSULTEE_JOIN_WINDOW_MS + 2_000);
+    const startsAt = new Date(NOW + LEARNER_JOIN_WINDOW_MS + 2_000);
     render(
       <MeetingLobbyGateCard
         meetingId="m1"
@@ -57,7 +57,7 @@ describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
   });
 
   it("shows which check is running once the room is due to open", async () => {
-    const startsAt = new Date(NOW + CONSULTEE_JOIN_WINDOW_MS + 1_000);
+    const startsAt = new Date(NOW + LEARNER_JOIN_WINDOW_MS + 1_000);
     render(
       <MeetingLobbyGateCard
         meetingId="m1"

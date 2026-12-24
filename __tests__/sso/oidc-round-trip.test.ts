@@ -115,7 +115,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
 vi.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipPersonaEffects: async () => ({
     persona: "LEARNER",
-    learnerProfileId: "consultee_1",
+    learnerProfileId: "learner_1",
     expertProfileId: null,
     payoutRecipient: "SELF",
   }),
@@ -369,7 +369,7 @@ it("signs a user in through the IdP, creates the session and JIT-joins the org",
       role: "MEMBER",
       status: "ACTIVE",
       persona: "LEARNER",
-      learnerProfileId: "consultee_1",
+      learnerProfileId: "learner_1",
       expertProfileId: null,
       payoutRecipient: "SELF",
     },

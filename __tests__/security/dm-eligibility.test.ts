@@ -36,7 +36,7 @@ vi.mock("../../lib/prisma", () => ({
   default: mockPrisma,
 }));
 
-const CONSULTANT = {
+const EXPERT = {
   expertProfileId: "cp-1",
   learnerProfileId: null,
   expertProfile: { id: "cp-1" },
@@ -82,26 +82,22 @@ describe("canDirectMessage", () => {
   });
 
   it("permits a pair with a consultation", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
     mockPrisma.consultation.findFirst.mockResolvedValue({ id: "c-1" });
 
     const { canDirectMessage } = await load();
-    await expect(canDirectMessage("consultant-u", "consultee-u")).resolves.toBe(
-      true,
-    );
+    await expect(canDirectMessage("expert-u", "learner-u")).resolves.toBe(true);
   });
 
-  it("permits a pair with a subscription", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+  it("permits a pair with a mentorship", async () => {
+    bothUsersExist(EXPERT, LEARNER);
     mockPrisma.mentorship.findFirst.mockResolvedValue({ id: "s-1" });
 
     const { canDirectMessage } = await load();
-    await expect(canDirectMessage("consultant-u", "consultee-u")).resolves.toBe(
-      true,
-    );
+    await expect(canDirectMessage("expert-u", "learner-u")).resolves.toBe(true);
   });
 
-  it("refuses a pair sharing ONLY an event slot (no consultee↔consultee DMs)", async () => {
+  it("refuses a pair sharing ONLY an event slot (no learner↔learner DMs)", async () => {
     // The group arm was removed from the gate: with `POST /api/stream/channels/open`
     // live, co-membership of one event slot WOULD be a user-reachable path to a
     // peer DM, which the moderation ADR forbids. Host↔attendee DMs are not
@@ -120,7 +116,7 @@ describe("canDirectMessage", () => {
   });
 
   it("refuses two strangers", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
 
     const { canDirectMessage } = await load();
     await expect(canDirectMessage("stranger-a", "stranger-b")).resolves.toBe(
@@ -164,10 +160,10 @@ describe("the status set the gate queries", () => {
   });
 
   it("is the shared ever-transacted set, not a narrower literal", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
 
     const { canDirectMessage } = await load();
-    await canDirectMessage("consultant-u", "consultee-u");
+    await canDirectMessage("expert-u", "learner-u");
 
     expect(mockPrisma.consultation.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -189,14 +185,14 @@ describe("the status set the gate queries", () => {
     expect(DM_ELIGIBLE_STATUSES).not.toContain("PENDING");
   });
 
-  it("does not bound subscriptions by their scheduling window", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+  it("does not bound mentorships by their scheduling window", async () => {
+    bothUsersExist(EXPERT, LEARNER);
 
     const { canDirectMessage } = await load();
-    await canDirectMessage("consultant-u", "consultee-u");
+    await canDirectMessage("expert-u", "learner-u");
 
     const where = mockPrisma.mentorship.findFirst.mock.calls[0][0].where;
-    // A lapsed subscription is still a relationship that happened. The window
+    // A lapsed mentorship is still a relationship that happened. The window
     // filter used to make the thread unreachable at midnight on the renewal
     // date, mid-conversation and with no notice to either party.
     expect(where).not.toHaveProperty("schedulingPeriodEndsAt");
@@ -209,14 +205,12 @@ describe("both directions are checked", () => {
     noRelationships();
   });
 
-  it("finds the link when the caller is the consultee", async () => {
-    bothUsersExist(LEARNER, CONSULTANT);
+  it("finds the link when the caller is the learner", async () => {
+    bothUsersExist(LEARNER, EXPERT);
     mockPrisma.consultation.findFirst.mockResolvedValue({ id: "c-1" });
 
     const { canDirectMessage } = await load();
-    await expect(canDirectMessage("consultee-u", "consultant-u")).resolves.toBe(
-      true,
-    );
+    await expect(canDirectMessage("learner-u", "expert-u")).resolves.toBe(true);
   });
 
   it("builds both direction clauses for a dual-profile pair", async () => {
@@ -227,7 +221,7 @@ describe("both directions are checked", () => {
 
     const where = mockPrisma.consultation.findFirst.mock.calls[0][0].where;
     // Reading only one direction silently denied every pair where the
-    // "consultant" side happened to be listed second.
+    // "expert" side happened to be listed second.
     expect(where.OR).toHaveLength(2);
   });
 });
@@ -239,17 +233,17 @@ describe("assertCanDirectMessage", () => {
   });
 
   it("resolves quietly when permitted", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
     mockPrisma.consultation.findFirst.mockResolvedValue({ id: "c-1" });
 
     const { assertCanDirectMessage } = await load();
     await expect(
-      assertCanDirectMessage("consultant-u", "consultee-u"),
+      assertCanDirectMessage("expert-u", "learner-u"),
     ).resolves.toBeUndefined();
   });
 
   it("throws a typed error carrying both ids when refused", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
 
     const { assertCanDirectMessage, DmNotPermittedError } = await load();
     await expect(
@@ -267,7 +261,7 @@ describe("buildDirections is shared, not duplicated", () => {
   // The two link checks used to carry byte-identical copies of the
   // direction-building. Asserting both produce the same OR shape is what stops
   // a fix landing in one and not the other.
-  it("consultation and subscription build the same directions", async () => {
+  it("consultation and mentorship build the same directions", async () => {
     bothUsersExist(DUAL, DUAL);
 
     const { canDirectMessage } = await load();
@@ -275,14 +269,14 @@ describe("buildDirections is shared, not duplicated", () => {
 
     const consultationOr =
       mockPrisma.consultation.findFirst.mock.calls[0][0].where.OR;
-    const subscriptionOr =
+    const mentorshipOr =
       mockPrisma.mentorship.findFirst.mock.calls[0][0].where.OR;
 
-    expect(consultationOr).toHaveLength(subscriptionOr.length);
+    expect(consultationOr).toHaveLength(mentorshipOr.length);
     expect(
       consultationOr.map((d: { requestedById: string }) => d.requestedById),
     ).toEqual(
-      subscriptionOr.map((d: { requestedById: string }) => d.requestedById),
+      mentorshipOr.map((d: { requestedById: string }) => d.requestedById),
     );
   });
 });
@@ -294,7 +288,7 @@ describe("pairBookingContexts (org-forgery guard)", () => {
   });
 
   it("returns only org contexts the pair actually holds", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
     mockPrisma.consultation.findMany.mockResolvedValue([
       { consultationPlan: { organizationId: "org-real" }, appointment: null },
     ]);
@@ -312,7 +306,7 @@ describe("pairBookingContexts (org-forgery guard)", () => {
   });
 
   it("marks personal context when a booking has no org", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
     mockPrisma.consultation.findMany.mockResolvedValue([
       {
         consultationPlan: { organizationId: null },
@@ -339,7 +333,7 @@ describe("pairBookingContexts (org-forgery guard)", () => {
   });
 
   it("uses bookingOrgId precedence — plan org wins over appointment org", async () => {
-    bothUsersExist(CONSULTANT, LEARNER);
+    bothUsersExist(EXPERT, LEARNER);
     mockPrisma.consultation.findMany.mockResolvedValue([
       {
         consultationPlan: { organizationId: "org-plan" },

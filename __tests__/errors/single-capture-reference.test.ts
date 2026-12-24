@@ -49,7 +49,7 @@ vi.mock("next/cache", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { GET } from "@/app/api/user/consultants/route";
+import { GET } from "@/app/api/user/experts/route";
 
 beforeEach(() => {
   captureException.mockClear();
@@ -58,7 +58,7 @@ beforeEach(() => {
 
 it("captures an unrecognised failure once and shows that event's id as the reference", async () => {
   const res = await GET(
-    new NextRequest("http://localhost/api/user/consultants?page=1&limit=12"),
+    new NextRequest("http://localhost/api/user/experts?page=1&limit=12"),
   );
   const body = await res.json();
 

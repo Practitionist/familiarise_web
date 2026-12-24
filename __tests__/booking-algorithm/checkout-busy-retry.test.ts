@@ -40,7 +40,7 @@ vi.mock("@sentry/nextjs", () => ({
 
 import {
   CHECKOUT_WAIT_RETRY_CONFIG,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
   EventCheckoutBusyError,
   EventFullError,
 } from "../../utils/appointmentlock";
@@ -60,9 +60,9 @@ describe("bounded checkout lock budgets (B4/B8c)", () => {
     expect(eventBusy.httpStatus).toBe(409);
     expect(eventBusy.retryAfterSeconds).toBeGreaterThan(0);
 
-    const consulteeBusy = new ConsulteeBookingBusyError();
-    expect(consulteeBusy.httpStatus).toBe(409);
-    expect(consulteeBusy.retryAfterSeconds).toBeGreaterThan(0);
+    const learnerBusy = new LearnerBookingBusyError();
+    expect(learnerBusy.httpStatus).toBe(409);
+    expect(learnerBusy.retryAfterSeconds).toBeGreaterThan(0);
   });
 
   it("sold-out is terminal: 409 with no retryAfter offered", () => {
@@ -150,7 +150,7 @@ describe("fetchCheckoutWithBusyRetry (B5)", () => {
 
   it("caps the advised wait at 20s regardless of the server value", async () => {
     const attempt = vi.fn(() =>
-      Promise.resolve(busyResponse("CONSULTEE_BOOKING_BUSY", 120)),
+      Promise.resolve(busyResponse("LEARNER_BOOKING_BUSY", 120)),
     );
     const notify = vi.fn();
 
@@ -158,7 +158,7 @@ describe("fetchCheckoutWithBusyRetry (B5)", () => {
     await vi.advanceTimersByTimeAsync(3 * 21_100);
     await promise;
 
-    expect(notify).toHaveBeenCalledWith(20, "CONSULTEE_BOOKING_BUSY");
+    expect(notify).toHaveBeenCalledWith(20, "LEARNER_BOOKING_BUSY");
   });
 
   it("gives up after three automatic retries and returns the last BUSY answer", async () => {

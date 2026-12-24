@@ -3,12 +3,12 @@
  */
 
 // Invariant: Home's "today" and "this month" start at the first instant of the
-// consultant's calendar day, whatever the host zone (run with TZ set to check).
+// expert's calendar day, whatever the host zone (run with TZ set to check).
 
 import { expect, it, vi } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { homeBoundaries } from "@/lib/data/consultant-dashboard";
+import { homeBoundaries } from "@/lib/data/expert-dashboard";
 
 const iso = ({
   startOfToday,

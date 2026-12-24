@@ -10,7 +10,7 @@ const NOW = new Date("2026-10-23T12:00:00Z");
 const OLD = new Date("2026-06-01T12:00:00Z");
 const RECENT = new Date("2026-10-20T12:00:00Z");
 
-it.each(["ORG", "CONSULTANT"] as const)(
+it.each(["ORG", "EXPERT"] as const)(
   "keeps a %s clawback void when its originating payout has reversed",
   async (rail) => {
     const owedDirection = rail === "ORG" ? "CREDIT" : "DEBIT";
@@ -18,7 +18,7 @@ it.each(["ORG", "CONSULTANT"] as const)(
     const account =
       rail === "ORG"
         ? { organizationId: "org-1", expertProfileId: null }
-        : { expertProfileId: "consultant-1", organizationId: null };
+        : { expertProfileId: "expert-1", organizationId: null };
     const entries = [
       {
         direction: owedDirection,

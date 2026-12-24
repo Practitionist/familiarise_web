@@ -17,7 +17,7 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 import { ActiveCollaborationCard } from "@/components/collaborators/ActiveCollaborationCard";
 import { CollaboratorsTab } from "@/components/collaborators/CollaboratorsTab";
-import { ConsultantSearchInput } from "@/components/collaborators/ConsultantSearchInput";
+import { ExpertSearchInput } from "@/components/collaborators/ExpertSearchInput";
 import { EndCollaborationDialog } from "@/components/collaborators/EndCollaborationDialog";
 import {
   InviteDialog,
@@ -244,9 +244,7 @@ it("a plan the viewer helps deliver lists peers by name and role with no share, 
   const peer = screen.getByText("Arjun").closest("li");
   expect(peer).toHaveTextContent("Moderator");
   expect(peer).not.toHaveTextContent("%");
-  expect(
-    container.querySelector('a[href*="/dashboard/consultant/"]'),
-  ).toBeNull();
+  expect(container.querySelector('a[href*="/dashboard/expert/"]')).toBeNull();
   // The viewer's own share is the only one on the card.
   expect(screen.getByText("25%")).toBeInTheDocument();
 });
@@ -326,7 +324,7 @@ it("the editor tab says a failed load failed, and loads on a second try", async 
 });
 
 it("an invite is found by keyboard, reviewed with a rupee example, then sent as the route accepts it; a refusal says what is left", async () => {
-  answers["GET /api/consultants/search?q=pri"] = [
+  answers["GET /api/experts/search?q=pri"] = [
     {
       status: 200,
       body: {
@@ -428,7 +426,7 @@ it("an invite is found by keyboard, reviewed with a rupee example, then sent as 
 });
 
 it("the expert search opens finished results only while its field has focus", async () => {
-  answers["GET /api/consultants/search?q=pri"] = [
+  answers["GET /api/experts/search?q=pri"] = [
     {
       status: 200,
       body: {
@@ -438,7 +436,7 @@ it("the expert search opens finished results only while its field has focus", as
   ];
   const onListOpenChange = vi.fn();
   render(
-    <ConsultantSearchInput
+    <ExpertSearchInput
       label="Expert"
       selected={null}
       onSelect={vi.fn()}

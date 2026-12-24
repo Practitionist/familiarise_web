@@ -86,7 +86,7 @@ describe("synthesizeOrphanCells", () => {
           startsAt: "2026-09-07T14:00:00.000Z",
           endsAt: "2026-09-07T15:30:00.000Z",
         },
-        // A second row (consultee arm) over the same time paints nothing new.
+        // A second row (learner arm) over the same time paints nothing new.
         {
           startsAt: "2026-09-07T14:45:00.000Z",
           endsAt: "2026-09-07T15:15:00.000Z",

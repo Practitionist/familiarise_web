@@ -86,7 +86,7 @@ describe("slot occupancy while awaiting payment", () => {
   it("treats AWAITING_PAYMENT as occupying the slot", () => {
     // Otherwise another learner could book the same slot during the payment
     // window and the capture webhook would confirm into a double booking.
-    const filters = buildOccupiedAppointmentFilter("consultant-1");
+    const filters = buildOccupiedAppointmentFilter("expert-1");
 
     const trialFilter = filters.find((f) => "trial" in f) as {
       trial: { is: { status: { in: TrialStatus[] } } };

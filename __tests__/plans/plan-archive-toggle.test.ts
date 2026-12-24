@@ -76,9 +76,9 @@ import {
   PATCH as consultationPatch,
 } from "@/app/api/plans/consultations/[consultationPlanId]/route";
 import {
-  GET as subscriptionGet,
-  PATCH as subscriptionPatch,
-} from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
+  GET as mentorshipGet,
+  PATCH as mentorshipPatch,
+} from "@/app/api/plans/mentorships/[mentorshipPlanId]/route";
 import { PATCH as webinarPatch } from "@/app/api/plans/webinars/[webinarPlanId]/route";
 import { PATCH as classPatch } from "@/app/api/plans/classes/[classPlanId]/route";
 
@@ -104,10 +104,10 @@ const families = [
     paramKey: "consultationPlanId",
   },
   {
-    name: "subscription",
-    patch: subscriptionPatch,
+    name: "mentorship",
+    patch: mentorshipPatch,
     delegate: prisma.mentorshipPlan as unknown as Delegate,
-    paramKey: "subscriptionPlanId",
+    paramKey: "mentorshipPlanId",
   },
   {
     name: "webinar",
@@ -273,10 +273,10 @@ describe.each([
     paramKey: "consultationPlanId",
   },
   {
-    name: "subscription",
-    get: subscriptionGet,
+    name: "mentorship",
+    get: mentorshipGet,
     find: prisma.mentorshipPlan.findUniqueOrThrow as Mock,
-    paramKey: "subscriptionPlanId",
+    paramKey: "mentorshipPlanId",
   },
 ])("$name plan GET of an archived plan", ({ get, find, paramKey }) => {
   const read = () =>

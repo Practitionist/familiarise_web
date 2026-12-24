@@ -4,7 +4,7 @@ import { MP4_PROBE_REASONS, type Mp4Probe } from "@/lib/storage/mp4-probe";
 import { uploadRejectCopy } from "@/lib/storage/multipart-contract";
 
 /**
- * The wire contract of `/api/consultant/intro-video`, shared by the routes and
+ * The wire contract of `/api/expert/intro-video`, shared by the routes and
  * the settings uploader. Client-safe.
  */
 

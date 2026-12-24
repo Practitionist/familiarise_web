@@ -13,7 +13,7 @@ import prisma from "../../../lib/prisma";
 import {
   HOUR_MS,
   futureAt,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
@@ -118,7 +118,7 @@ vi.mock("../../../lib/payments/pricing/derive-checkout-amount", async () => {
 });
 
 import { POST as requestTrial } from "../../../app/api/trials/route";
-import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
+import { PATCH as patchMentorship } from "../../../app/api/bookings/mentorships/[mentorshipId]/route";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
 import { mintApprovalPaymentAfterCommit } from "../../../lib/booking/approve-request";
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -254,8 +254,8 @@ async function postRequest(host: SeededHost, status: ExpertVerificationStatus) {
     where: { expertProfileId: host.expertProfileId },
     select: { id: true },
   });
-  const consultee = await seedConsultee();
-  sessionUser.current = { id: consultee.userId };
+  const learner = await seedLearner();
+  sessionUser.current = { id: learner.userId };
   const startsAt = futureAt(6, 10);
   const res = await requestForApproval(
     new NextRequest("https://x.test/api/scheduling/request-for-approval", {
@@ -576,7 +576,7 @@ describe("a reject that lands mid-sale is seen by the write", () => {
     const unpaid = await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(9, 9), endsAt: futureAt(9, 10) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -609,9 +609,9 @@ describe("an approval refused for an unverified expert", () => {
   it("answers 409 and never reports the refusal to Sentry", async () => {
     const host = await seedHost();
     const request = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(7, 9), endsAt: futureAt(7, 10) },
       {
         status: "PENDING",
@@ -622,7 +622,7 @@ describe("an approval refused for an unverified expert", () => {
     await setStatus(host, "PENDING_VERIFICATION");
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: host.expertProfileId,
       learnerProfileId: null,
     };
@@ -631,16 +631,16 @@ describe("an approval refused for an unverified expert", () => {
     };
     sentry.captureException.mockClear();
 
-    const res = await patchSubscription(
+    const res = await patchMentorship(
       new NextRequest(
-        `https://x.test/api/bookings/subscriptions/${request.mentorshipId}`,
+        `https://x.test/api/bookings/mentorships/${request.mentorshipId}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: "APPROVED" }),
         },
       ),
-      { params: Promise.resolve({ subscriptionId: request.mentorshipId! }) },
+      { params: Promise.resolve({ mentorshipId: request.mentorshipId! }) },
     );
 
     expect(res.status).toBe(409);
@@ -655,7 +655,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
     const unpaid = await seedOneToOne(
       "consultation",
       host,
-      await seedConsultee(),
+      await seedLearner(),
       { startsAt: futureAt(9, 9), endsAt: futureAt(9, 10) },
       {
         status: "APPROVED_PENDING_PAYMENT",
@@ -683,7 +683,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
 
   it("expires the unpaid approved link and leaves the paid future session as it was", async () => {
     const host = await seedHost();
-    const paidBuyer = await seedConsultee();
+    const paidBuyer = await seedLearner();
     const paid = await seedOneToOne(
       "consultation",
       host,
@@ -695,7 +695,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
-    const unpaidBuyer = await seedConsultee();
+    const unpaidBuyer = await seedLearner();
     const unpaid = await seedOneToOne(
       "consultation",
       host,
@@ -707,7 +707,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
         isTentative: true,
       },
     );
-    const staff = await seedConsultee();
+    const staff = await seedLearner();
 
     // The reject as the action route runs it: the transaction, then phase 2.
     const input = {
@@ -742,7 +742,7 @@ describe("a moderation reject stops new sales and honours what is booked", () =>
       }),
     ).toBe(0);
 
-    expect(effects.unverifiedConsultantProfileId).toBe(host.expertProfileId);
+    expect(effects.unverifiedExpertProfileId).toBe(host.expertProfileId);
     const kept = await prisma.consultation.findUniqueOrThrow({
       where: { id: paid.consultationId! },
       select: {

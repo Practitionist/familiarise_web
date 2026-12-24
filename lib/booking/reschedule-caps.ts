@@ -10,8 +10,8 @@ import type { Tx } from "@/lib/prisma";
 import { countedReleases } from "@/lib/booking/released-sessions";
 import { EXPERT_CANCEL_RELIABILITY_LINE } from "@/lib/booking/expert-reliability-rules";
 
-/** Consultee reschedules per session (occurrence ordinal). */
-export const MAX_CONSULTEE_RESCHEDULES = 2;
+/** Learner reschedules per session (occurrence ordinal). */
+export const MAX_LEARNER_RESCHEDULES = 2;
 /** Expert reschedules per session (occurrence ordinal); the next move of that session answers 409. */
 export const MAX_EXPERT_RESCHEDULES = 2;
 
@@ -73,11 +73,11 @@ export function sessionCapReached(
   return ordinals.some((ordinal) => (prior.byOrdinal.get(ordinal) ?? 0) >= cap);
 }
 
-/** Whether the consultee side has already moved any of these sessions to the cap. */
-export const consulteeCapReached = (
+/** Whether the learner side has already moved any of these sessions to the cap. */
+export const learnerCapReached = (
   prior: PriorReschedules,
   ordinals: readonly number[],
-) => sessionCapReached(prior, ordinals, MAX_CONSULTEE_RESCHEDULES);
+) => sessionCapReached(prior, ordinals, MAX_LEARNER_RESCHEDULES);
 
 /** Whether the expert side has already moved any of these sessions to the cap. */
 export const expertCapReached = (

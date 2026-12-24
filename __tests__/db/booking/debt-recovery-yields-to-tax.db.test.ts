@@ -37,7 +37,7 @@ payoutDoublesForSuite();
 openPayoutControlsForSuite();
 
 const owed = (expertProfileId: string) =>
-  outstandingClawbackPaise(prisma, { rail: "CONSULTANT", expertProfileId });
+  outstandingClawbackPaise(prisma, { rail: "EXPERT", expertProfileId });
 
 /** An expert with a verified PAN who owes ₹15,000 and has one ready earning of `grossPaise`, all theirs. */
 async function indebtedExpert(

@@ -13,7 +13,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { EarningsSchedule } from "../../app/dashboard/consultant/[consultantId]/(features)/earnings/EarningsSchedule";
+import { EarningsSchedule } from "../../app/dashboard/expert/[expertId]/(features)/earnings/EarningsSchedule";
 import type { EarningsScheduleRead } from "../../lib/dashboard/earnings-schedule";
 
 const read: EarningsScheduleRead = {
@@ -104,7 +104,7 @@ it("dates a retried read from the response, not from the failed first request", 
     root.render(
       <QueryClientProvider client={client}>
         <EarningsSchedule
-          consultantId="c_1"
+          expertId="c_1"
           isOwnDashboard
           batchPayoutsCreatedAt={[]}
           payoutBlocked={false}

@@ -7,13 +7,13 @@
  *
  * An approval-pending item's charge was fixed onto its Payment row when the
  * pay-link was minted; the plan's price stays mutable underneath. Quoting the
- * plan meant a consultant who repriced after accepting turned this widget
+ * plan meant an expert who repriced after accepting turned this widget
  * into a number the gateway would not honour. Mirrors #1180's rule on the
  * trial checkout page: frozen payment first, plan only as the pre-mint quote.
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { GET } from "../../app/api/dashboard/consultee/[consulteeId]/pending-payments/route";
+import { GET } from "../../app/api/dashboard/learner/[learnerId]/pending-payments/route";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
@@ -46,7 +46,7 @@ vi.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as Mock;
 const mockedConsultations = prisma.consultation.findMany as Mock;
-const mockedSubscriptions = prisma.mentorship.findMany as Mock;
+const mockedMentorships = prisma.mentorship.findMany as Mock;
 const mockedGatewayPayments = prisma.payment.findMany as Mock;
 const mockedTrials = prisma.trial.findMany as Mock;
 
@@ -63,22 +63,22 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: {
-      user: { id: "user-1", role: "USER", learnerProfileId: "consultee-1" },
+      user: { id: "user-1", role: "USER", learnerProfileId: "learner-1" },
     },
   });
   mockedConsultations.mockResolvedValue([]);
-  mockedSubscriptions.mockResolvedValue([]);
+  mockedMentorships.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
   (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
-    id: "consultee-1",
+    id: "learner-1",
     userId: "user-1",
   });
 });
 
 async function getPendingPayments() {
   const res = await GET(new Request("http://localhost/api"), {
-    params: Promise.resolve({ consulteeId: "consultee-1" }),
+    params: Promise.resolve({ learnerId: "learner-1" }),
   });
   expect(res.status).toBe(200);
   return (await res.json()).pendingPayments as Array<{
@@ -136,8 +136,8 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     expect(items.find((i) => i.id === "cons-2")?.amountPaise).toBe(400_000);
   });
 
-  it("an approval-pending subscription shows its appointment's frozen amount and currency", async () => {
-    mockedSubscriptions.mockResolvedValue([
+  it("an approval-pending mentorship shows its appointment's frozen amount and currency", async () => {
+    mockedMentorships.mockResolvedValue([
       {
         id: "sub-1",
         updatedAt: approvedAt,
@@ -215,7 +215,7 @@ describe("pending-payments join-loads its four reads", () => {
 
     for (const mocked of [
       mockedConsultations,
-      mockedSubscriptions,
+      mockedMentorships,
       mockedGatewayPayments,
       mockedTrials,
     ]) {

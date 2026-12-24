@@ -58,7 +58,7 @@ const mockDb = vi.hoisted(() =>
       findMany: mockPaymentFindMany,
       count: vi.fn(async () => 0),
     }),
-    expertPayout: mockEmpty("consultantPayout"),
+    expertPayout: mockEmpty("expertPayout"),
     organizationPayout: mockEmpty("organizationPayout"),
     organizationInvoice: mockEmpty("organizationInvoice"),
     dispute: mockEmpty("dispute"),

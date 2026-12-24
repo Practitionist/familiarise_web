@@ -7,7 +7,7 @@ import { patchOf } from "../../schemas/common/patch";
 import {
   ClassPlanBodySchema,
   ConsultationPlanBodySchema,
-  SubscriptionPlanBodySchema,
+  MentorshipPlanBodySchema,
   WebinarPlanBodySchema,
 } from "../../schemas/plans";
 import { NotificationPreferenceUpdateSchema } from "../../schemas/user";
@@ -24,11 +24,7 @@ const EDITS: [string, z.ZodTypeAny, Record<string, unknown>][] = [
     patchOf(ConsultationPlanBodySchema),
     { pricePaise: 5000 },
   ],
-  [
-    "subscription plan",
-    patchOf(SubscriptionPlanBodySchema),
-    { pricePaise: 5000 },
-  ],
+  ["mentorship plan", patchOf(MentorshipPlanBodySchema), { pricePaise: 5000 }],
   ["webinar plan", patchOf(WebinarPlanBodySchema), { pricePaise: 5000 }],
   ["class plan", patchOf(ClassPlanBodySchema), { pricePaise: 5000 }],
   [

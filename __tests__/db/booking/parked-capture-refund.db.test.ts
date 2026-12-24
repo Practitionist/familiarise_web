@@ -30,7 +30,7 @@ import {
   rupeeJournalsOf,
 } from "./harness-parked";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
-import { seedConsultee } from "./harness";
+import { seedLearner } from "./harness";
 import { gatewayReads } from "./harness-edges";
 
 vi.mock("next/server", async () =>
@@ -299,7 +299,7 @@ describe("a refund of a payment that is not parked takes the path it always took
 
   it("a refund of a booking's captured payment is recorded on its Refund row", async () => {
     const { payment } = capturedOn(gatewayId("order_booked"));
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const row = await prisma.payment.create({
       data: {
         amountPaise: BigInt(SEAT_PRICE),

@@ -49,7 +49,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET as classDetail } from "@/app/api/bookings/classes/[classId]/route";
 import { GET as webinarDetail } from "@/app/api/bookings/webinars/[webinarId]/route";
-import { GET as subscriptionDetail } from "@/app/api/bookings/subscriptions/[subscriptionId]/route";
+import { GET as mentorshipDetail } from "@/app/api/bookings/mentorships/[mentorshipId]/route";
 import { GET as appointmentDetail } from "@/app/api/scheduling/appointments/[appointmentId]/route";
 import { GET as classList } from "@/app/api/bookings/classes/route";
 import { GET as webinarList } from "@/app/api/bookings/webinars/route";
@@ -64,12 +64,12 @@ const params = <K extends string>(key: K) => ({
 
 const learner: Caller = {
   id: "u1",
-  role: "CONSULTEE",
+  role: "LEARNER",
   learnerProfileId: "ce1",
 };
 const expert: Caller = {
   id: "u2",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp1",
 };
 const admin: Caller = { id: "u3", role: "ADMIN" };
@@ -113,11 +113,11 @@ const reads: Case[] = [
     () => webinarDetail(req("/x"), params("webinarId")),
   ],
   [
-    "subscription detail",
+    "mentorship detail",
     expert,
     "mentorship",
     "findUniqueOrThrow",
-    () => subscriptionDetail(req("/x"), params("subscriptionId")),
+    () => mentorshipDetail(req("/x"), params("mentorshipId")),
     () =>
       (rows["mentorship.findUniqueOrThrow"] = {
         requestedById: "ce9",

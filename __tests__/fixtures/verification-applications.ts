@@ -26,11 +26,11 @@ export const pdf = (id: string, description: string): Documents[number] => ({
 
 /** One pending expert application with a degree certificate attached. */
 export function application(
-  patch: Partial<Omit<VerificationItem, "consultant">> & {
-    consultant?: Partial<VerificationItem["consultant"]>;
+  patch: Partial<Omit<VerificationItem, "expert">> & {
+    expert?: Partial<VerificationItem["expert"]>;
   } = {},
 ): VerificationItem {
-  const { consultant, ...rest } = patch;
+  const { expert, ...rest } = patch;
   return {
     id: APPLICATION_ID,
     status: "PENDING",
@@ -38,7 +38,7 @@ export function application(
     notes: null,
     rejectionReason: null,
     feedbackDetails: null,
-    consultant: {
+    expert: {
       profileId: "cp-1",
       userId: "u-1",
       name: "Aarav Anderson",
@@ -56,7 +56,7 @@ export function application(
       workExperiences: [],
       education: [],
       certifications: [],
-      ...consultant,
+      ...expert,
     },
     documents: [pdf("doc-degree", "Degree certificate")],
     reviewedAt: null,

@@ -2,7 +2,7 @@
  * The allocator takes the slot atoms of every time it places, after its search
  * and never waiting: a held time is excluded and searched around (at most
  * twice, inside one shared search budget), then the answer is a retryable
- * ALLOCATION_RACE. The consultee lock is held only from the batch to the
+ * ALLOCATION_RACE. The learner lock is held only from the batch to the
  * write, never across a search, and the batch is released after the write.
  */
 import {
@@ -46,29 +46,28 @@ vi.mock("../../utils/appointmentlock", async () => ({
   slotBatchKeys: undefined,
   lockAutoAllocate: vi.fn().mockResolvedValue({ key: "auto" }),
   unlockAutoAllocate: vi.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: vi.fn().mockResolvedValue({ key: "consultee" }),
-  unlockConsulteeBooking: vi.fn().mockResolvedValue(undefined),
+  lockLearnerBooking: vi.fn().mockResolvedValue({ key: "learner" }),
+  unlockLearnerBooking: vi.fn().mockResolvedValue(undefined),
   tryLockSlotBatch: vi.fn(),
   extendSlotInterval: vi.fn().mockResolvedValue(true),
   unlockSlotInterval: vi.fn().mockResolvedValue(undefined),
   // `slot-booking:<cp>:<atomISO>`, the key shape a refused batch reports.
   parseSlotKey: (key: string) => {
-    const [, consultantProfileId, ...iso] = key.split(":");
+    const [, expertProfileId, ...iso] = key.split(":");
     const startsAt = new Date(iso.join(":"));
-    return { expertProfileId: consultantProfileId, startsAt, endsAt: startsAt };
+    return { expertProfileId, startsAt, endsAt: startsAt };
   },
 }));
 
 vi.mock("../../lib/booking/allocation/identity", () => ({
-  getConsultantProfileId: vi.fn().mockResolvedValue("cp-host"),
-  getConsulteeUserId: vi.fn().mockResolvedValue("u-buyer"),
-  getEventRelationField: () => "consultation",
+  getExpertProfileId: vi.fn().mockResolvedValue("cp-host"),
+  getLearnerUserId: vi.fn().mockResolvedValue("u-buyer"),
 }));
 vi.mock("../../lib/booking/allocation/event-data", () => ({
   fetchEventData: vi.fn().mockResolvedValue({
-    consultant: { userId: "u-host", scheduleType: "WEEKLY" },
+    expert: { userId: "u-host", scheduleType: "WEEKLY" },
     config: { durationInHours: 1 },
-    consulteeUserId: "u-buyer",
+    learnerUserId: "u-buyer",
     organizationId: null,
     planId: "plan-1",
   }),
@@ -131,10 +130,10 @@ vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import {
   lockAutoAllocate,
-  lockConsulteeBooking,
+  lockLearnerBooking,
   tryLockSlotBatch,
   unlockAutoAllocate,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
 } from "@/utils/appointmentlock";
 import prisma from "@/lib/prisma";
@@ -166,7 +165,7 @@ beforeEach(() => {
     .mockResolvedValue([T2, halfHour(T2)]);
 });
 
-it("takes the atoms of the chosen times after the search and the consultee lock", async () => {
+it("takes the atoms of the chosen times after the search and the learner lock", async () => {
   tryLock.mockResolvedValueOnce({ ok: true, grant: [{ key: "k" }] });
 
   const result = await autoAllocate("consultation", "cons-1");
@@ -181,10 +180,9 @@ it("takes the atoms of the chosen times after the search and the consultee lock"
     }),
   ]);
   const searchedAt = search.mock.invocationCallOrder[0];
-  const consulteeAt = (lockConsulteeBooking as Mock).mock
-    .invocationCallOrder[0];
-  expect(consulteeAt).toBeGreaterThan(searchedAt);
-  expect(tryLock.mock.invocationCallOrder[0]).toBeGreaterThan(consulteeAt);
+  const learnerAt = (lockLearnerBooking as Mock).mock.invocationCallOrder[0];
+  expect(learnerAt).toBeGreaterThan(searchedAt);
+  expect(tryLock.mock.invocationCallOrder[0]).toBeGreaterThan(learnerAt);
   expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
 });
 
@@ -217,17 +215,17 @@ it("answers a retryable ALLOCATION_RACE after two re-searches, never a partial",
   expect(unlockSlotInterval).not.toHaveBeenCalled();
 });
 
-it("gives the consultee lock back before it re-searches", async () => {
+it("gives the learner lock back before it re-searches", async () => {
   tryLock
     .mockResolvedValueOnce(heldAt(T1))
     .mockResolvedValueOnce({ ok: true, grant: [{ key: "k2" }] });
 
   await autoAllocate("consultation", "cons-1");
 
-  const released = (unlockConsulteeBooking as Mock).mock.invocationCallOrder[0];
+  const released = (unlockLearnerBooking as Mock).mock.invocationCallOrder[0];
   expect(released).toBeLessThan(search.mock.invocationCallOrder[1]);
-  expect(lockConsulteeBooking).toHaveBeenCalledTimes(2);
-  expect(unlockConsulteeBooking).toHaveBeenCalledTimes(2);
+  expect(lockLearnerBooking).toHaveBeenCalledTimes(2);
+  expect(unlockLearnerBooking).toHaveBeenCalledTimes(2);
 });
 
 it("shares one search budget across the first search and every re-search", async () => {
@@ -303,7 +301,7 @@ describe("under the request budget", () => {
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: T0 + 20_000 }),
     );
-    expect(lockConsulteeBooking).toHaveBeenCalledWith(
+    expect(lockLearnerBooking).toHaveBeenCalledWith(
       "u-buyer",
       ALLOCATION_GRANT_TTL_MS,
       expect.objectContaining({ deadlineAt: T0 + 20_000 }),
@@ -337,7 +335,7 @@ describe("under the request budget", () => {
     await expect(allocateUnderBudget()).rejects.toBeInstanceOf(
       RequestBudgetSpentError,
     );
-    expect(lockConsulteeBooking).not.toHaveBeenCalled();
+    expect(lockLearnerBooking).not.toHaveBeenCalled();
     expect(tryLock).not.toHaveBeenCalled();
     expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
   });
@@ -366,7 +364,7 @@ describe("under the request budget", () => {
     );
     expect(transaction).not.toHaveBeenCalled();
     expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
-    expect(unlockConsulteeBooking).toHaveBeenCalledTimes(1);
+    expect(unlockLearnerBooking).toHaveBeenCalledTimes(1);
     expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
   });
 });

@@ -40,7 +40,7 @@ vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 
 import { handleCheckout } from "../../lib/payments/checkout";
 import {
-  consulteeHasOverlappingSession,
+  learnerHasOverlappingSession,
   validateSlotAvailability,
 } from "../../lib/payments/checkout/occupancy-validate";
 import { db, resetDouble } from "../booking/repro/checkout-harness/setup";
@@ -262,7 +262,7 @@ describe("a draft class's session at checkout", () => {
   };
   /** Whether an expert buying any booking at that hour is busy on their own calendar. */
   const buyerBusy = (draftClass: Row, buyer: typeof HOST) =>
-    consulteeHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
+    learnerHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
       userId: buyer.userId,
       startsAt: at(0),
       endsAt: at(1),

@@ -29,9 +29,9 @@ import { render } from "@testing-library/react";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
-  ConsulteeExtraActions,
+  LearnerExtraActions,
   TrialContinueCard,
-} from "@/app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/DetailPageClient";
+} from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/DetailPageClient";
 
 const DAY = 86_400_000;
 const user = (id: string, name: string) => ({
@@ -114,7 +114,7 @@ async function vmFor(row: unknown) {
   findUnique.mockResolvedValue(row);
   const detail = await readAppointmentDetail("appt_1");
   if (!detail) throw new Error("no detail");
-  return { detail, vm: mapAppointmentDetail(detail, "consultee").vm };
+  return { detail, vm: mapAppointmentDetail(detail, "learner").vm };
 }
 
 const profileLinks = (container: HTMLElement) =>
@@ -136,9 +136,9 @@ it.each([
       /verificationStatus|PENDING_VERIFICATION/,
     );
     const { container } = render(
-      <ConsulteeExtraActions
+      <LearnerExtraActions
         vm={vm}
-        consulteeId="ce_daniel"
+        learnerId="ce_daniel"
         appointmentId="appt_1"
         hasOverflowMessageAction
         openChat={vi.fn()}

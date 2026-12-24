@@ -100,7 +100,7 @@ describe.each(["webinar", "trial"] as const)("a missed %s", (booking) => {
       expect.objectContaining({
         correlationId: "expert-reliability:xp-hannah",
         context: expect.objectContaining({
-          strike: "CONSULTANT_NO_SHOW",
+          strike: "EXPERT_NO_SHOW",
           appointmentId: "apt-1",
           occurrenceIds: ["occ-1"],
         }),

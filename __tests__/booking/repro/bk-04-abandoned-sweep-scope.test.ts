@@ -100,7 +100,7 @@ vi.mock("../../../lib/booking/backup-interest", () => ({
   stageNoticesForAppointmentHolds: async () => null,
 }));
 vi.mock("../../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
   PAY_LINK_LAPSED_REASON: "lapsed",
 }));
 vi.mock("../../../lib/email", () => ({

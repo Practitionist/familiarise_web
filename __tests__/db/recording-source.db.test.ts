@@ -20,7 +20,7 @@ import {
 import { recordingSourceOptionLabel } from "../../lib/stream/recording-sharing-contract";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   type SeededHost,
 } from "./booking/harness";
@@ -166,7 +166,7 @@ describe("loadRecordingSource", () => {
       prisma.appointmentParticipant.create({
         data: {
           appointmentId,
-          userId: (await seedConsultee()).userId,
+          userId: (await seedLearner()).userId,
           role: "LEARNER",
           status,
         },

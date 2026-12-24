@@ -14,7 +14,7 @@ vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: vi.fn(async function () {
     return {
       session: {
-        user: { id: "u-1", role: "CONSULTANT", expertProfileId: "cp-1" },
+        user: { id: "u-1", role: "EXPERT", expertProfileId: "cp-1" },
       },
     };
   }),

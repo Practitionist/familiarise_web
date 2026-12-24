@@ -147,7 +147,7 @@ function bookingOf(row: OutcomePartiesRow) {
     ["class", row.class?.classPlan],
     ["webinar", row.webinar?.webinarPlan],
     ["consultation", row.consultation?.consultationPlan],
-    ["subscription", row.mentorship?.mentorshipPlan],
+    ["mentorship", row.mentorship?.mentorshipPlan],
     ["trial", row.trial?.mentorshipPlan],
   ];
   const found = shapes.find(([, plan]) => plan !== undefined);
@@ -309,9 +309,9 @@ export function reportHref(
   const query = `?intent=NO_SHOW&occurrence=${encodeURIComponent(occurrenceId)}`;
   let base: string;
   if (party.side === "host" && party.expertProfileId) {
-    base = `/dashboard/consultant/${party.expertProfileId}/${page}`;
+    base = `/dashboard/expert/${party.expertProfileId}/${page}`;
   } else if (party.side === "learner" && party.learnerProfileId) {
-    base = `/dashboard/consultee/${party.learnerProfileId}/${page}`;
+    base = `/dashboard/learner/${party.learnerProfileId}/${page}`;
   } else {
     base = goHref("auto", page);
   }

@@ -896,7 +896,7 @@ async function seedCovers() {
   const webinarCover = putCover("webinar-plans", webinar.id);
   const classCover = putCover("class-plans", klass.id);
   const oneToOneCover = putCover("consultation-plans", oneToOne.id);
-  const mentorshipCover = putCover("subscription-plans", mentorship.id);
+  const mentorshipCover = putCover("mentorship-plans", mentorship.id);
   const soldCover = putCover("digital-products", sold.id);
   const orgCover = putCover("webinar-plans", orgPlan.id);
   const sharedCover = putCover("webinar-plans", sharedPlan.id);

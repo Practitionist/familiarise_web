@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { buildConsultantOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
+import { buildExpertOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
 import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 
 const PROFILE = "collaborator-profile";
@@ -33,7 +33,7 @@ const cohostedWebinar = (collaboratorStatus: string): Row => ({
 const busy = (appointment: Row) =>
   matchesWhere(
     appointment,
-    buildConsultantOccupancyWhere(PROFILE, USER, NOW) as Where,
+    buildExpertOccupancyWhere(PROFILE, USER, NOW) as Where,
   );
 
 describe("a staff participant row holds no time", () => {

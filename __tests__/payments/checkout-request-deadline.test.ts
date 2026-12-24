@@ -52,7 +52,7 @@ const PRICED = {
   learnerProfileId: "cp-1",
   gstRegime: "UNREGISTERED",
   discountCodeId: null,
-  subscriptionSchedulingPeriod: null,
+  mentorshipSchedulingPeriod: null,
 };
 const calculateAmountAndValidate = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/checkout/pricing", () => ({
@@ -81,8 +81,8 @@ vi.mock("../../utils/appointmentlock", async () => ({
   ...(await vi.importActual<typeof import("../../utils/appointmentlock")>(
     "../../utils/appointmentlock",
   )),
-  lockConsulteeBooking: vi.fn(async () => null),
-  unlockConsulteeBooking: vi.fn(),
+  lockLearnerBooking: vi.fn(async () => null),
+  unlockLearnerBooking: vi.fn(),
   extendLock: vi.fn(async () => {
     clock.now += delays.renew;
     return true;
@@ -95,7 +95,7 @@ vi.mock("../../lib/payments/checkout/order-reuse", () => ({
   findReusablePendingOrderPayment: (...a: unknown[]) =>
     findReusablePendingOrderPayment(...a),
   releaseSupersededHolds: (...a: unknown[]) => releaseSupersededHolds(...a),
-  ownOpenOrderSubscriptionIds: vi.fn(async () => []),
+  ownOpenOrderMentorshipIds: vi.fn(async () => []),
 }));
 vi.mock("../../lib/payments/checkout/handlers/webinar", () => ({
   assertWebinarOnSale: vi.fn(),
@@ -115,15 +115,15 @@ vi.mock("../../lib/payments/checkout/booked-notice", () => ({
     return null;
   }),
 }));
-vi.mock("../../lib/payments/checkout/subscription-demand", () => ({
-  resolveSubscriptionPurchase: vi.fn(async () => {
+vi.mock("../../lib/payments/checkout/mentorship-demand", () => ({
+  resolveMentorshipPurchase: vi.fn(async () => {
     clock.now += delays.admission;
     return {};
   }),
   assertPlanNotHeldWithSessionsLeft: vi.fn(async () => {
     clock.now += delays.admission;
   }),
-  assertSubscriptionDemandRoom: vi.fn(async () => {
+  assertMentorshipDemandRoom: vi.fn(async () => {
     clock.now += delays.admission;
   }),
 }));
@@ -198,8 +198,8 @@ import { Prisma } from "@prisma/client";
 import { POST } from "../../app/api/checkout/route";
 import { resolveOrgFunding } from "../../lib/payments/checkout/org-funding";
 import {
-  ConsulteeBookingBusyError,
-  lockConsulteeBooking,
+  LearnerBookingBusyError,
+  lockLearnerBooking,
 } from "../../utils/appointmentlock";
 import {
   checkoutDeadline,
@@ -276,7 +276,7 @@ const consultationCheckout = () =>
   });
 const webinarCheckout = () =>
   checkoutRequest({ appointmentType: "WEBINAR", eventId: "web-1" });
-const subscriptionCheckout = () =>
+const mentorshipCheckout = () =>
   checkoutRequest({ appointmentType: "MENTORSHIP" });
 const FREE = { ...PRICED, amount: 0, originalAmount: 0 };
 
@@ -434,10 +434,10 @@ describe("nothing irreversible starts once the checks' 12 s have passed", () => 
     expect(await outcome(consultationCheckout())).toEqual(STOPPED_CLEAN);
   });
 
-  it("a subscription whose admission reads cross the deadline mints no order", async () => {
+  it("a mentorship whose admission reads cross the deadline mints no order", async () => {
     stages(EARLY);
     delays.admission = 600;
-    expect(await outcome(subscriptionCheckout())).toEqual(STOPPED_CLEAN);
+    expect(await outcome(mentorshipCheckout())).toEqual(STOPPED_CLEAN);
   });
 
   it("a free seat that crosses the deadline while preparing its notice writes nothing", async () => {
@@ -518,21 +518,21 @@ describe("a lock wait the deadline cuts short", async () => {
       ([name]) => name === "checkout.conflict",
     ).length;
 
-  /** The consultee tier as a slow Redis call leaves it: cut at `at`, answering its busy error. */
-  function consulteeTierRefusedAt(
+  /** The learner tier as a slow Redis call leaves it: cut at `at`, answering its busy error. */
+  function learnerTierRefusedAt(
     at: (budget: { deadlineAt: number }) => number,
   ) {
-    vi.mocked(lockConsulteeBooking, { deep: true }).mockImplementationOnce(
+    vi.mocked(lockLearnerBooking, { deep: true }).mockImplementationOnce(
       async (_user, _ttl, budget) => {
         clock.now = at(budget as { deadlineAt: number });
-        throw new ConsulteeBookingBusyError();
+        throw new LearnerBookingBusyError();
       },
     );
   }
 
   it("at the checks' deadline answers the busy retry, not another device's checkout", async () => {
     stages({ pricing: 9_000 });
-    consulteeTierRefusedAt((budget) => budget.deadlineAt);
+    learnerTierRefusedAt((budget) => budget.deadlineAt);
 
     const res = await POST(consultationCheckout());
 
@@ -545,13 +545,13 @@ describe("a lock wait the deadline cuts short", async () => {
 
   it("before the checks' deadline is still the account's busy answer", async () => {
     stages({ pricing: 9_000 });
-    consulteeTierRefusedAt((budget) => budget.deadlineAt - 300);
+    learnerTierRefusedAt((budget) => budget.deadlineAt - 300);
 
     const res = await POST(consultationCheckout());
 
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      errorType: "CONSULTEE_BOOKING_BUSY",
+      errorType: "LEARNER_BOOKING_BUSY",
     });
     expect(conflictsCounted()).toBe(1);
   });

@@ -23,8 +23,8 @@ const booking = {
   organizationId: "org-buyer",
   scope: "org",
   appointmentType: "Consultation",
-  consultantName: "Asha",
-  consulteeName: "Ravi",
+  expertName: "Asha",
+  learnerName: "Ravi",
   planTitle: "Career review",
   dashboardUrl: `${APP}/dashboard/organization/org-buyer/appointments`,
 };
@@ -92,10 +92,10 @@ describe("booking lifecycle bells", () => {
 describe("the new-request bell", () => {
   const request = {
     requestId: "cons-1",
-    consulteeName: "Ravi",
+    learnerName: "Ravi",
     planTitle: "Career review",
     appointmentType: "Consultation",
-    dashboardUrl: `${APP}/dashboard/consultant/cp-1/requests`,
+    dashboardUrl: `${APP}/dashboard/expert/cp-1/requests`,
   };
 
   it("opens a personal request in the expert's inbox", () => {
@@ -120,8 +120,8 @@ describe("the new-request bell", () => {
     expect(orgRequest("Consultation")).toBe(
       `${APP}/dashboard/organization/org-1/requests?type=consultation&focus=cons-1`,
     );
-    expect(orgRequest("Subscription")).toBe(
-      `${APP}/dashboard/organization/org-1/requests?type=subscription&focus=cons-1`,
+    expect(orgRequest("Mentorship")).toBe(
+      `${APP}/dashboard/organization/org-1/requests?type=mentorship&focus=cons-1`,
     );
   });
 });

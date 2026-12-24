@@ -12,7 +12,7 @@ import prisma from "../../../lib/prisma";
 import { toPlain } from "../../../lib/data/serialize";
 import { EARNINGS_PAYMENT_INCLUDE } from "../../../lib/payments/payouts/earnings-service";
 import { APPOINTMENT_FOR_EMAILS_INCLUDE } from "../../../lib/payments/webhooks/staged-emails";
-import { futureAt, seedHost, type SeededConsultee } from "./harness";
+import { futureAt, seedHost, type SeededLearner } from "./harness";
 import {
   consultationCheckout,
   publishEveryHour,
@@ -277,7 +277,7 @@ describe("a consultation that checkout confirms itself", () => {
   /** Checks out a consultation on a fresh host who publishes every hour; `pricePaise` sets the plan's price. */
   async function checkoutConsultation(
     pricePaise: number,
-    fund?: (buyer: SeededConsultee) => Promise<{ orgId: string }>,
+    fund?: (buyer: SeededLearner) => Promise<{ orgId: string }>,
   ) {
     const host = await seedHost();
     await publishEveryHour(host);

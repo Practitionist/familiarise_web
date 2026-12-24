@@ -387,7 +387,7 @@ describe("the handled-event list and the switch cannot drift apart", () => {
     expect(isHandledEventType("call.invented")).toBe(false);
   });
 
-  it("covers the four categories the subscription depends on", () => {
+  it("covers the four categories the mentorship depends on", () => {
     // Verified against the live app's hook config: it was subscribed to six of
     // these, which is why attendance shipped dead. ensure-webhook-subscription.ts
     // widens it; this pins what it must widen to. The chat moderation events

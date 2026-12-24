@@ -41,7 +41,7 @@ function Probe({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
   const value = useEventSlotAllocation({
     eventType: "consultation",
     eventId: "consultation-1",
-    consultantId: "consultant-1",
+    expertId: "expert-1",
     durationInHours: 1,
     onSuccess,
   });

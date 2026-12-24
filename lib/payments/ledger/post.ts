@@ -37,7 +37,7 @@ export interface AccountRef {
   kind: LedgerAccountKind;
   /** Org-scoped accounts (WALLET, ORG_PAYABLE, ORG_RECEIVABLE). */
   organizationId?: string | null;
-  /** Consultant-scoped accounts (EXPERT_PAYABLE, EXPERT_RECEIVABLE). */
+  /** Expert-scoped accounts (EXPERT_PAYABLE, EXPERT_RECEIVABLE). */
   expertProfileId?: string | null;
 }
 

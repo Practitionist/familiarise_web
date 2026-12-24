@@ -20,14 +20,14 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
 import { TimePicker } from "@/components/scheduling/TimePicker";
 import {
   allocatePolicy,
-  rescheduleConsultantPolicy,
+  rescheduleExpertPolicy,
 } from "@/components/scheduling/time-picker-policy";
 
 const DAY = 86_400_000;
 const first = Date.UTC(2031, 2, 3, 10);
 const subject = {
   expertProfileId: "cp-1",
-  eventType: "subscription" as const,
+  eventType: "mentorship" as const,
   eventId: "sub-1",
   sessionDurationInHours: 1,
   slots: Array.from({ length: 20 }, (_, i) => ({
@@ -53,10 +53,7 @@ beforeEach(() => {
 function show() {
   return render(
     <TimePicker
-      policy={rescheduleConsultantPolicy(
-        { onSubmit: vi.fn() },
-        { settled: true },
-      )}
+      policy={rescheduleExpertPolicy({ onSubmit: vi.fn() }, { settled: true })}
       subject={subject as never}
       onCancel={vi.fn()}
     />,

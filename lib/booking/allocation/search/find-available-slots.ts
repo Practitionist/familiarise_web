@@ -7,7 +7,7 @@ import { Prisma, ScheduleType } from "@prisma/client";
 import { addMonths } from "date-fns";
 import {
   EventType,
-  ConsultantAllocationData,
+  ExpertAllocationData,
   EventConfig,
   isRecurringEventType,
 } from "@/utils/scheduling-engine/types";
@@ -24,7 +24,7 @@ import {
 } from "@/utils/scheduling-engine/preferenceScoring";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildOccupiedAppointmentFilter,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
@@ -32,7 +32,7 @@ import {
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   MAX_CLASS_SESSIONS_PER_DAY,
-  MAX_SUBSCRIPTION_SESSIONS_PER_DAY,
+  MAX_MENTORSHIP_SESSIONS_PER_DAY,
 } from "@/utils/scheduling-engine/sessionCaps";
 import {
   createSearchBudget,
@@ -144,7 +144,7 @@ export async function findAvailableSlots(
   // #908 — accepts the base client so slot discovery can run OUTSIDE the write
   // transaction (under the locks). Reads only — no writes happen here.
   db: PrismaLike,
-  consultant: ConsultantAllocationData,
+  expert: ExpertAllocationData,
   totalSlotsNeeded: number,
   slotsPerCall: number,
   eventType: EventType,
@@ -152,20 +152,20 @@ export async function findAvailableSlots(
   excludeAppointmentIds: string[] = [],
   eventOwnAppointments: AppointmentWithSlots[] = [],
   // #898 follow-up — when set, the LEARNER's existing bookings (across ANY
-  // consultant) are also treated as occupied, so auto-allocate picks
-  // mutually-free slots instead of consultant-free ones that then fail the
-  // consultee-conflict validation.
-  consulteeUserId?: string,
+  // expert) are also treated as occupied, so auto-allocate picks
+  // mutually-free slots instead of expert-free ones that then fail the
+  // learner-conflict validation.
+  learnerUserId?: string,
   // Lets the occupancy predicate include appointments delivered under this
-  // consultant's own plans, matching what the availability grid counts.
-  consultantProfileId?: string,
-  // #1065 — how the consultee would like the replacement placed. Scores
+  // expert's own plans, matching what the availability grid counts.
+  expertProfileId?: string,
+  // how the learner would like the replacement placed. Scores
   // candidates; absent (or all-null) leaves selection exactly as it was.
   preference?: AllocationPreference,
   // #1194 — identifies the walk in the truncation warning below.
   eventId?: string,
   // #1206 — return what fits instead of throwing SLOT_SHORTAGE. Only the
-  // consultant, having been shown the shortfall, can turn this on.
+  // expert, having been shown the shortfall, can turn this on.
   allowPartial = false,
   // #1554 — the tentative occurrences a reschedule replaces: left out of
   // bookedSlots and of the weekly/daily seeds while their wrapper stays.
@@ -182,33 +182,29 @@ export async function findAvailableSlots(
   const walk: AllocationWalkContext = {
     eventType,
     eventId,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     reportedTruncations: new Set(),
   };
-  if (consultant.scheduleType === ScheduleType.WEEKLY) {
+  if (expert.scheduleType === ScheduleType.WEEKLY) {
     reportIncompleteWeeklyRows(
-      partitionWeeklyRows(consultant.availabilityWindowsWeekly).refused,
-      { op: "auto-allocate", expertProfileId: consultantProfileId },
+      partitionWeeklyRows(expert.availabilityWindowsWeekly).refused,
+      { op: "auto-allocate", expertProfileId },
     );
   }
   // Only FUTURE occupancy can collide with a candidate: buildConsecutiveBlock
   // rejects any candidate start before `now`, so a slot that has already
   // ended can never block a placement. Bounding the read to live intervals
-  // keeps this query O(upcoming bookings) instead of O(entire consultant
+  // keeps this query O(upcoming bookings) instead of O(entire expert
   // history) — the pool-starvation shape documented in
   // docs/performance/05-allocation-500-investigation.md.
   const occupancyClock = new Date();
 
-  // Get all existing booked slots for this consultant
+  // Get all existing booked slots for this expert
   // FIX Bug #15: Use centralized occupancy policy for consistent conflict detection
   // Shared with the availability grid so the two cannot disagree about who
-  // is busy — see buildConsultantOccupancyWhere.
+  // is busy — see buildExpertOccupancyWhere.
   const appointmentFilter: Prisma.AppointmentWhereInput[] = [
-    buildConsultantOccupancyWhere(
-      consultantProfileId,
-      consultant.userId,
-      occupancyClock,
-    ),
+    buildExpertOccupancyWhere(expertProfileId, expert.userId, occupancyClock),
     // Bounded read — see occupancyClock above.
     {
       occurrences: {
@@ -274,20 +270,20 @@ export async function findAvailableSlots(
   );
 
   // #898 follow-up — also fold the LEARNER's existing bookings into
-  // bookedSlots so auto-allocate avoids slots where the consultee is already
-  // busy with ANOTHER consultant. Without this, selection picks
-  // consultant-free slots that then fail validateNoConflicts' consultee check
-  // (a graceful 400, but no placement and no retry). Mirrors the consultant
-  // query above, scoped to the consultee's seats (#1554) — bounded to
+  // bookedSlots so auto-allocate avoids slots where the learner is already
+  // busy with ANOTHER expert. Without this, selection picks
+  // expert-free slots that then fail validateNoConflicts' learner check
+  // (a graceful 400, but no placement and no retry). Mirrors the expert
+  // query above, scoped to the learner's seats — bounded to
   // live intervals for the same reason.
-  if (consulteeUserId) {
-    const consulteeAppointments = await db.appointment.findMany({
+  if (learnerUserId) {
+    const learnerAppointments = await db.appointment.findMany({
       where: {
         AND: [
           { OR: buildOccupiedAppointmentFilter() },
           {
             participants: {
-              some: timeHoldingParticipant(occupancyClock, consulteeUserId),
+              some: timeHoldingParticipant(occupancyClock, learnerUserId),
             },
           },
           {
@@ -307,7 +303,7 @@ export async function findAvailableSlots(
         ],
       },
       include: {
-        // Same tombstone exclusion as the consultant query above.
+        // Same tombstone exclusion as the expert query above.
         // endsAt bound keeps bookedSlots O(upcoming): past children can never
         // match a candidate (buildConsecutiveBlock rejects < now), so
         // materializing them only re-creates pool pressure on long-lived
@@ -324,7 +320,7 @@ export async function findAvailableSlots(
         ...LIVE_OCCUPANCY_READ,
       },
     });
-    consulteeAppointments
+    learnerAppointments
       .filter((appointment) =>
         isOccupiedByLiveAppointment(appointment, occupancyClock),
       )
@@ -338,16 +334,16 @@ export async function findAvailableSlots(
   for (const iso of heldSlotStarts) bookedSlots.add(iso);
 
   // Validate availability exists
-  const projectableWeekly = projectableWeeklyRows(consultant);
+  const projectableWeekly = projectableWeeklyRows(expert);
   const hasWeeklySlots = projectableWeekly.length > 0;
   const hasCustomSlots =
-    consultant.hasCustomRows ?? consultant.availabilityWindowsCustom.length > 0;
+    expert.hasCustomRows ?? expert.availabilityWindowsCustom.length > 0;
   if (
-    (consultant.scheduleType === ScheduleType.WEEKLY && !hasWeeklySlots) ||
-    (consultant.scheduleType === ScheduleType.CUSTOM && !hasCustomSlots)
+    (expert.scheduleType === ScheduleType.WEEKLY && !hasWeeklySlots) ||
+    (expert.scheduleType === ScheduleType.CUSTOM && !hasCustomSlots)
   ) {
     throw new AllocationValidationError(
-      "No availability slots configured for consultant",
+      "No availability slots configured for expert",
       "NO_AVAILABILITY",
     );
   }
@@ -367,7 +363,7 @@ export async function findAvailableSlots(
   // so auto-allocation picks the chronologically earliest slot first.
   // Without this, Tue 08:00 (480min) would sort before Mon 09:00 (540min).
   const sortedWeekly =
-    consultant.scheduleType === ScheduleType.WEEKLY
+    expert.scheduleType === ScheduleType.WEEKLY
       ? sortWeeklyByNextOccurrence(projectableWeekly, now)
       : [];
 
@@ -380,12 +376,12 @@ export async function findAvailableSlots(
   if (eventType === "consultation" || eventType === "webinar") {
     const singleSession = bestBlockForSingleSession(
       eventType,
-      consultant,
+      expert,
       slotsPerCall,
       bookedSlots,
       now,
       sortedWeekly,
-      consultant.availabilityWindowsCustom,
+      expert.availabilityWindowsCustom,
       config.schedulingTimezone,
       preference,
       walk,
@@ -468,7 +464,7 @@ export async function findAvailableSlots(
   const maxPerDay =
     eventType === "class"
       ? MAX_CLASS_SESSIONS_PER_DAY
-      : MAX_SUBSCRIPTION_SESSIONS_PER_DAY;
+      : MAX_MENTORSHIP_SESSIONS_PER_DAY;
 
   // Availability over the whole period, projected once and filed by the UTC day
   // each span starts on: weekly occurrences in `sortedWeekly` order, custom rows
@@ -486,7 +482,7 @@ export async function findAvailableSlots(
     spans.push(span);
     rowSpansByUtcDay.set(dayMs, spans);
   };
-  if (consultant.scheduleType === ScheduleType.WEEKLY) {
+  if (expert.scheduleType === ScheduleType.WEEKLY) {
     const periodEnd = new Date(endDate.getTime() + DAY_MS);
     for (const slot of sortedWeekly) {
       for (const occurrence of weeklyRowIntervalsInRange(
@@ -505,7 +501,7 @@ export async function findAvailableSlots(
     // period, it is walked as one slice per scheduling-zone day, so every day
     // it covers is a candidate, including the tail of a row begun earlier.
     for (const span of customSpansInStartOrder(
-      consultant.availabilityWindowsCustom,
+      expert.availabilityWindowsCustom,
       config.schedulingTimezone,
       { startMs: startDate.getTime(), endMs: endDate.getTime() },
     )) {
@@ -522,7 +518,7 @@ export async function findAvailableSlots(
 
   /**
    * Whether the per-day cap, and for a class the calendar-week cap, still
-   * have room for a call starting here. A subscription's weekly limit is its
+   * have room for a call starting here. A mentorship's weekly limit is its
    * rolling cycle, already applied as the window and `totalSlotsNeeded`.
    */
   const hasRoomOn = (candidateStart: Date): boolean =>
@@ -613,7 +609,7 @@ export async function findAvailableSlots(
       const candidate = bestFittingBlockInRow(
         rowStart,
         slotsPerCall,
-        consultant,
+        expert,
         bookedSlots,
         {
           now,
@@ -681,7 +677,7 @@ export async function findAvailableSlots(
    *
    * Each day hosts as many sessions as its per-day cap (sessionCaps.ts)
    * allows, not just one: a class whose sessionsPerWeek exceeds the
-   * consultant's available days per week can only be satisfied by stacking
+   * expert's available days per week can only be satisfied by stacking
    * sessions on a day, which is exactly what validatePerDaySessionCap
    * permits (≤2/day) and what the old one-placement-per-day cursor
    * made impossible. The while loop terminates because every successful
@@ -719,7 +715,7 @@ export async function findAvailableSlots(
     ) {
       if (searchBudget.exhausted()) {
         budgetSpent = true;
-        reportSearchBudgetSpent(searchBudget, consultant, walk);
+        reportSearchBudgetSpent(searchBudget, expert, walk);
         return;
       }
       if (preference && searchBudget.spentMs() >= preferenceCutoffMs) return;
@@ -734,7 +730,7 @@ export async function findAvailableSlots(
 
   // Skipped entirely when nothing was asked for, so the single sweep below is
   // the only one that runs and today's placements are reproduced exactly.
-  const recurring = eventType === "subscription" || eventType === "class";
+  const recurring = eventType === "mentorship" || eventType === "class";
   if (maxScore > 0) {
     if (recurring) sweepPeriod(true, "spaced");
     sweepPeriod(true);
@@ -752,9 +748,9 @@ export async function findAvailableSlots(
 
   if (selectedSlots.length < totalSlotsNeeded) {
     // A truncated sweep never saw the whole window, so neither a shortage nor a
-    // partial plan is the truth: the consultant retries or picks by hand.
+    // partial plan is the truth: the expert retries or picks by hand.
     if (searchBudget.exhausted()) throw searchTimeout(searchBudget, walk);
-    // PR 2c resilience (audit gap #6) — a consultant staring at "Could only
+    // PR 2c resilience (audit gap #6) — an expert staring at "Could only
     // find 0 of 12" deserves to know WHY: the scheduling period is over
     // (add availability or extend the period), vs everything is booked
     // (wait for cancellations), vs caps are unsatisfiable. The period check
@@ -770,14 +766,14 @@ export async function findAvailableSlots(
         },
       );
     }
-    // #1206 — whole SESSIONS, which is the unit the consultant reasons in
+    // whole SESSIONS, which is the unit the expert reasons in
     // and the only unit a partial schedule can be measured in. The sweep
     // only ever places complete sessions, so this division is exact.
     const placeableSessions = Math.floor(selectedSlots.length / slotsPerCall);
     const requiredSessions = Math.ceil(totalSlotsNeeded / slotsPerCall);
 
-    // The consultant said "place what fits and follow up with the rest".
-    // A paid subscription whose window cannot hold every session used to be
+    // The expert said "place what fits and follow up with the rest".
+    // A paid mentorship whose window cannot hold every session used to be
     // simply unallocatable — nothing was scheduled at all.
     if (allowPartial && placeableSessions > 0) {
       return selectedSlots

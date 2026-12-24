@@ -22,13 +22,13 @@
 
 ## The two rails
 
-The platform has two funding rails. **B2B** is organisation-sponsored: the organisation pays by invoice, wallet or licence and receives a consolidated GST invoice. **B2C** is the consumer marketplace: the consultee pays by card and the platform issues a consumer tax invoice as principal supplier. Rules that differ by rail are explained in the finance tax pages above; the DPDP, consumer-protection and grievance obligations apply to both.
+The platform has two funding rails. **B2B** is organisation-sponsored: the organisation pays by invoice, wallet or licence and receives a consolidated GST invoice. **B2C** is the consumer marketplace: the learner pays by card and the platform issues a consumer tax invoice as principal supplier. Rules that differ by rail are explained in the finance tax pages above; the DPDP, consumer-protection and grievance obligations apply to both.
 
 ## RBI payment-aggregator posture
 
-The platform is the merchant of record, not a payment aggregator. Consumer payments go through Razorpay's payment gateway, which holds the RBI payment-aggregator authorisation, and settle into the platform's own operating account. Consultants and organisations are then paid by a separate licensed rail, RazorpayX payouts, executed from that account. The platform never aggregates funds for merchants it has no contract with and never holds PA escrow.
+The platform is the merchant of record, not a payment aggregator. Consumer payments go through Razorpay's payment gateway, which holds the RBI payment-aggregator authorisation, and settle into the platform's own operating account. Experts and organisations are then paid by a separate licensed rail, RazorpayX payouts, executed from that account. The platform never aggregates funds for merchants it has no contract with and never holds PA escrow.
 
-The RBI (Regulation of Payment Aggregators) Directions, 2025 prohibit a PA from aggregating funds for, or settling to, parties it has no merchant contract with. That prohibition is why this split is believed to be permitted: the gateway settles only to its merchant, and the consultant relationship runs through the platform's own service contract and a different licensed rail. The architecture memo is not a legal opinion; a CA or RBI-compliance review is still the gate before treating it as final.
+The RBI (Regulation of Payment Aggregators) Directions, 2025 prohibit a PA from aggregating funds for, or settling to, parties it has no merchant contract with. That prohibition is why this split is believed to be permitted: the gateway settles only to its merchant, and the expert relationship runs through the platform's own service contract and a different licensed rail. The architecture memo is not a legal opinion; a CA or RBI-compliance review is still the gate before treating it as final.
 
 What the Directions still require on this architecture: the marketplace declaration to the gateway, refund timelines for consumers, prohibited-category monitoring, payment-data localisation (the 2018 RBI storage directive, met because the gateway holds the data in India), no card data in our systems (we hold only gateway tokens), and the chargeback evidence window. Cross-border collection is enabled through the gateway's own PA-CB approval.
 

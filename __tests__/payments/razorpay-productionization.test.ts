@@ -160,7 +160,7 @@ describe("RazorpayX payout idempotency header", () => {
   // Both real key shapes overshoot the gateway's 36-character ceiling, so the
   // bound is what stands between a deduplicated retry and a rejected payout.
   const orgKey = "payout_11111111-2222-4333-8444-555555555555";
-  const consultantKey =
+  const expertKey =
     "payout_11111111-2222-4333-8444-555555555555_batch_1756900000000_abcdef12";
 
   it("keeps a key the gateway already accepts", () => {
@@ -170,14 +170,14 @@ describe("RazorpayX payout idempotency header", () => {
   });
 
   it("folds an over-long key into the accepted length, deterministically", () => {
-    for (const key of [orgKey, consultantKey]) {
+    for (const key of [orgKey, expertKey]) {
       const bounded = boundPayoutIdempotencyKey(key);
       expect(bounded.length).toBeLessThanOrEqual(36);
       expect(bounded).toMatch(/^[A-Za-z0-9 _-]+$/);
       expect(boundPayoutIdempotencyKey(key)).toBe(bounded);
     }
     expect(boundPayoutIdempotencyKey(orgKey)).not.toBe(
-      boundPayoutIdempotencyKey(consultantKey),
+      boundPayoutIdempotencyKey(expertKey),
     );
   });
 });

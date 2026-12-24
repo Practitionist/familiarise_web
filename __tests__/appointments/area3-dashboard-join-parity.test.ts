@@ -10,17 +10,17 @@ import {
 import {
   processAllEvents,
   getUpcomingEvents,
-} from "@/app/dashboard/consultee/[consulteeId]/(features)/home/event-processor";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
+} from "@/app/dashboard/learner/[learnerId]/(features)/home/event-processor";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import {
   getAppointmentLifecycleStatus,
-  mapConsultantAppointments,
-} from "@/lib/appointments/map-consultant";
+  mapExpertAppointments,
+} from "@/lib/appointments/map-expert";
 import {
   getAppointmentTypeAndPlan,
   getConsumeeName,
   getTodayAppointments,
-} from "@/app/dashboard/consultant/[consultantId]/utils/appointmentHelpers";
+} from "@/app/dashboard/expert/[expertId]/utils/appointmentHelpers";
 import type { TAppointment } from "@/types/appointment";
 
 describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity", () => {
@@ -61,13 +61,13 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
     });
   });
 
-  describe("Consultee Home event-processor", () => {
+  describe("Learner Home event-processor", () => {
     const baseNow = new Date("2026-08-01T10:15:00.000Z");
 
     it("includes Trial sessions in processAllEvents and keeps in-progress sessions in getUpcomingEvents", () => {
       const trialEventsInput = {
         consultations: [],
-        subscriptions: [],
+        mentorships: [],
         webinars: [],
         classes: [],
         trials: [
@@ -160,7 +160,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               },
             } as never,
           ],
-          subscriptions: [],
+          mentorships: [],
           webinars: [],
           classes: [],
           trials: [],
@@ -178,9 +178,9 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
     });
   });
 
-  describe("mapConsulteeEvents — dead occurrences & trial payment URL", () => {
+  describe("mapLearnerEvents — dead occurrences & trial payment URL", () => {
     it("filters dead occurrences from rawOccurrences and populates pendingPaymentUrl on AWAITING_PAYMENT trials", () => {
-      const vms = mapConsulteeEvents(
+      const vms = mapLearnerEvents(
         {
           consultations: [
             {
@@ -222,7 +222,7 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
               },
             } as never,
           ],
-          subscriptions: [],
+          mentorships: [],
           webinars: [],
           classes: [],
           trials: [
@@ -275,11 +275,11 @@ describe("Area 3 — Dashboard Appointment Display & Join-Button Timing Parity",
     });
   });
 
-  describe("Consultant Trial helpers and VM mapping", () => {
+  describe("Expert Trial helpers and VM mapping", () => {
     it("populates raw.appointment on mapped trials and resolves TRIAL helper fields", () => {
-      const vms = mapConsultantAppointments(
+      const vms = mapExpertAppointments(
         {
-          consultantId: "cp-1",
+          expertId: "cp-1",
           appointments: [],
           scheduledTrials: [
             {

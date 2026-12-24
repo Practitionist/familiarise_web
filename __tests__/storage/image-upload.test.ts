@@ -393,9 +393,9 @@ describe("createImageUpload", () => {
       `profile-images/display/u1/${KEY}.png`,
     ],
     [
-      "the consultant cover",
+      "the expert cover",
       {
-        target: "CONSULTANT_COVER",
+        target: "EXPERT_COVER",
         expertProfileId: "cp1",
         userId: "u1",
       } as ImageOwner,

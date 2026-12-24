@@ -77,8 +77,8 @@ vi.mock("@/lib/appointments/report-anomalies", () => ({
 }));
 
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
-import { readConsulteePayments } from "@/lib/data/consultee-payments";
-import { readConsulteePaymentDetail } from "@/lib/data/consultee-payment-detail";
+import { readLearnerPayments } from "@/lib/data/learner-payments";
+import { readLearnerPaymentDetail } from "@/lib/data/learner-payment-detail";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import {
   presentationNames,
@@ -232,7 +232,7 @@ async function screens() {
     toPresentationInput(detail, {
       viewerId: "u-l",
       names: presentationNames(detail, {
-        role: "consultee",
+        role: "learner",
         name: "Charlotte",
       }),
       sponsorOrgName: null,
@@ -240,8 +240,8 @@ async function screens() {
     "LEARNER",
     { viewerZone: ZONE },
   ).moneyState;
-  const history = await readConsulteePayments({
-    consulteeId: "cee-1",
+  const history = await readLearnerPayments({
+    learnerId: "cee-1",
     userId: "u-l",
     orgScope: { kind: "personal" },
   });
@@ -250,9 +250,9 @@ async function screens() {
     "LEARNER",
     { viewerZone: ZONE },
   ).moneyState;
-  const paymentPage = await readConsulteePaymentDetail({
+  const paymentPage = await readLearnerPaymentDetail({
     paymentId: "pay-1",
-    consulteeId: "cee-1",
+    learnerId: "cee-1",
     userId: "u-l",
     viewerZone: ZONE,
   });
@@ -418,7 +418,7 @@ describe("every learner screen says the same thing about one payment", () => {
       const expertPage = deriveBookingPresentation(
         toPresentationInput(detail!, {
           viewerId: "u-e",
-          names: presentationNames(detail!, { role: "consultant", name: null }),
+          names: presentationNames(detail!, { role: "expert", name: null }),
           sponsorOrgName: null,
         }),
         "EXPERT",

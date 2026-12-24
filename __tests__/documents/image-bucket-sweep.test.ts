@@ -402,7 +402,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     ]);
   });
 
-  it("deletes a minutes-old intro video and cover copy of an erased consultant", async () => {
+  it("deletes a minutes-old intro video and cover copy of an erased expert", async () => {
     const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
     const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
@@ -663,7 +663,7 @@ describe("reconcileDocumentStorage over an erased owner's unreferenced public fi
     );
   });
 
-  it("keeps an erased consultant's intro video its own row still names", async () => {
+  it("keeps an erased expert's intro video its own row still names", async () => {
     const intro = `intro/0190a000-0000-7000-8000-000000000008/${G}.${C}.mp4`;
     const cover = `covers/0190a000-0000-7000-8000-000000000008/${G}.${C}.png`;
     bucketFiles["profile-media"] = [
@@ -1116,8 +1116,8 @@ describe("reconcileDocumentStorage over upload-staging", () => {
         { name: "22222222-2222-4333-8444-555555555555.pdf", created_at: YOUNG },
       ],
       "documents/appointments": [{ name: "apt-1", folder: true }],
-      "documents/appointments/apt-1": [{ name: "consultee-p1", folder: true }],
-      "documents/appointments/apt-1/consultee-p1": [
+      "documents/appointments/apt-1": [{ name: "learner-p1", folder: true }],
+      "documents/appointments/apt-1/learner-p1": [
         { name: "33333333-2222-4333-8444-555555555555.pdf", created_at: OLD },
       ],
       "profile-images": [{ name: "avatars", folder: true }],
@@ -1129,7 +1129,7 @@ describe("reconcileDocumentStorage over upload-staging", () => {
       const result = await reconcileDocumentStorage();
       expect(mockRemoveObjects).toHaveBeenCalledWith("upload-staging", [
         "documents/verification/0190a000-0000-7000-8000-000000000001/11111111-2222-4333-8444-555555555555.pdf",
-        "documents/appointments/apt-1/consultee-p1/33333333-2222-4333-8444-555555555555.pdf",
+        "documents/appointments/apt-1/learner-p1/33333333-2222-4333-8444-555555555555.pdf",
         "profile-images/avatars/44444444-2222-4333-8444-555555555555.png",
       ]);
       expect(result.uploadStaging).toEqual({

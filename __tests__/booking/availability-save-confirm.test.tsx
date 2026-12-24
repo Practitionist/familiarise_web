@@ -20,12 +20,12 @@ vi.mock("../../lib/time/use-viewer-zone", () => ({
 import {
   AvailabilitySaveConfirm,
   outsideHoursLinks,
-} from "../../app/dashboard/consultant/[consultantId]/(features)/settings/AvailabilitySaveConfirm";
+} from "../../app/dashboard/expert/[expertId]/(features)/settings/AvailabilitySaveConfirm";
 import {
   HOURS_CHANGED_TITLE,
   HOURS_RELOAD_ACTION,
   HOURS_RELOAD_FAILED_MESSAGE,
-} from "../../app/dashboard/consultant/[consultantId]/(features)/settings/use-consultant-settings-form";
+} from "../../app/dashboard/expert/[expertId]/(features)/settings/use-expert-settings-form";
 import {
   availabilitySavePreviewSchema,
   type AvailabilitySavePreview,
@@ -52,7 +52,7 @@ function Harness({
   });
   return (
     <AvailabilitySaveConfirm
-      consultantId="cp-1"
+      expertId="cp-1"
       preview={state ? preview : null}
       saved={state?.saved ?? false}
       onConfirm={async () => {
@@ -209,7 +209,7 @@ describe("AvailabilitySaveConfirm", () => {
     });
     render(
       <AvailabilitySaveConfirm
-        consultantId="cp-1"
+        expertId="cp-1"
         preview={{ sessions: [session("a-1")], customDatesRemoved: 0 }}
         saved={false}
         reloadFailed
@@ -239,12 +239,12 @@ describe("AvailabilitySaveConfirm", () => {
         process.cwd(),
         "app",
         href
-          .replace("/cp-1/", "/[consultantId]/(features)/")
+          .replace("/cp-1/", "/[expertId]/(features)/")
           .replace("/a-1", "/[appointmentId]"),
         "page.tsx",
       );
     expect(reschedule).toBe(
-      "/dashboard/consultant/cp-1/appointments/a-1/reschedule",
+      "/dashboard/expert/cp-1/appointments/a-1/reschedule",
     );
     expect(fs.existsSync(page(reschedule))).toBe(true);
     expect(fs.existsSync(page(cancel))).toBe(true);

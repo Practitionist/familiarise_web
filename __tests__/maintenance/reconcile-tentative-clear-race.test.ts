@@ -10,7 +10,7 @@
  * slot as `isTentative=true` / `completionStatus=RESCHEDULED` while leaving the
  * parent APPROVED, which the sweep's parent-status guard does not see; a slot
  * that moved that way between the read and the write was stamped confirmed and
- * blocked the consultant's calendar for a session nobody would ever deliver.
+ * blocked the expert's calendar for a session nobody would ever deliver.
  * ADR 21: a sweep repeats its own predicate in the WHERE it writes with.
  */
 
@@ -213,7 +213,7 @@ describe("reconcile-occurrence-availability result semantics (QA #1741)", () => 
       },
     });
     // First read: the tentative-clear cohort (empty); second: the double-
-    // booking page with two overlapping occurrences for one consultant.
+    // booking page with two overlapping occurrences for one expert.
     (prisma.appointmentOccurrence.findMany as Mock)
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -430,14 +430,14 @@ describe("reconcile-occurrence-availability × double-booking scan", () => {
       const result = await scan([draftClass(), UNPAID_TRIAL_HOLD]);
       expect(result.doubleBookings).toEqual([
         expect.objectContaining({
-          consultantId: HOST.userId,
+          expertId: HOST.userId,
           appointments: ["draft", "booking"],
         }),
       ]);
       expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);
       expect(recordSystemErrorSafe).toHaveBeenCalledWith(
         expect.objectContaining({
-          summary: `double-booking detected for consultant ${HOST.profileId}`,
+          summary: `double-booking detected for expert ${HOST.profileId}`,
           context: expect.objectContaining({ eventStatuses: ["DRAFT", null] }),
         }),
       );
@@ -461,7 +461,7 @@ describe("reconcile-occurrence-availability × double-booking scan", () => {
 
     expect(result.doubleBookingsDetected).toBe(1);
     expect(result.doubleBookings[0]).toMatchObject({
-      consultantId: "u-host",
+      expertId: "u-host",
       appointments: ["apt-confirmed", "apt-held"],
     });
     expect(recordSystemErrorSafe).toHaveBeenCalledTimes(1);

@@ -102,9 +102,9 @@ async function openPage(
     <SwitchableZoneProvider zone={profileZone}>
       <AppointmentDetailClient
         appointmentId="appt-1"
-        role="consultant"
+        role="expert"
         adapter={{
-          role: "consultant",
+          role: "expert",
           detailHref: () => null,
           primaryAction: () => ({ kind: "view", label: "View" }),
           overflowItems: () => [],
@@ -114,7 +114,7 @@ async function openPage(
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
         operatorView={false}
-        consultantId={expert.id}
+        expertId={expert.id}
         renderNotices={() => <ControlZone />}
       />
     </SwitchableZoneProvider>,

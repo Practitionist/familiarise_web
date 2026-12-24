@@ -7,7 +7,7 @@
  *
  * `end-call` is granted to `call_member` on the live `default` call type, and
  * the join route hands `call_member` to every participant. So `call.endCall()`
- * from a consultee's devtools ended the consultation for everyone; the only
+ * from a learner's devtools ended the consultation for everyone; the only
  * barrier was `EndCallButton` not rendering for them, which is a React
  * conditional over call data.
  *

@@ -1,6 +1,6 @@
 /**
  * A completion's email commits with the completion, on real Postgres:
- * auto-complete's consultation, subscription and trial passes and the trial
+ * auto-complete's consultation, mentorship and trial passes and the trial
  * PATCH write it in the completing transaction, so a failed write or a template
  * that throws leaves the booking open for the next run, the next run completes it with one email, and
  * a run after that writes nothing more. The learner's copy is required mail,
@@ -9,7 +9,7 @@
 import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { sessionUser } from "./harness-edges";
 import {
   bellRows,
@@ -71,9 +71,9 @@ const pastWindow = () => {
 };
 
 /** A 1:1 booking whose one session was delivered three hours ago. */
-async function deliveredOneToOne(kind: "consultation" | "subscription") {
+async function deliveredOneToOne(kind: "consultation" | "mentorship") {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const booking = await seedOneToOne(kind, host, learner, pastWindow(), {
     status: "APPROVED",
     isTentative: false,
@@ -86,7 +86,7 @@ async function deliveredOneToOne(kind: "consultation" | "subscription") {
 /** A scheduled trial whose session was delivered three hours ago. */
 async function deliveredTrial() {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Trial plan",
@@ -151,9 +151,7 @@ const swept = (
 });
 
 /** The learner's required copy and the expert's switchable one, on the booking. */
-async function completedOneToOne(
-  kind: "consultation" | "subscription",
-): Promise<{
+async function completedOneToOne(kind: "consultation" | "mentorship"): Promise<{
   seeded: Awaited<ReturnType<typeof deliveredOneToOne>>;
   status: () => Promise<string>;
   rows: () => Promise<unknown[][]>;
@@ -205,9 +203,9 @@ const SWEPT: {
     },
   },
   {
-    name: "a subscription whose last session was delivered",
+    name: "a mentorship whose last session was delivered",
     arrange: async () => {
-      const done = await completedOneToOne("subscription");
+      const done = await completedOneToOne("mentorship");
       await prisma.mentorship.update({
         where: { id: done.seeded.booking.mentorshipId! },
         data: { sessionsTotal: 1, schedulingTimezone: "UTC" },
@@ -238,7 +236,7 @@ it.each(EMAIL_FAULTS)(
     const trial = await deliveredTrial();
     sessionUser.current = {
       id: trial.host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       expertProfileId: trial.host.expertProfileId,
       learnerProfileId: null,
       name: "Expert",

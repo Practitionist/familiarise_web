@@ -39,7 +39,7 @@ import type { BookingRefundResult } from "@/lib/payments/operations/booking-refu
  * The cancellation quote with every rung replaced by `tierOverridePct`: the
  * same proration and the same clamp to the refundable balance, so an override
  * can lift or lower the percentage but never the base it applies to. The
- * override rides the consultant-initiated rung, which the ladder applies to
+ * override rides the expert-initiated rung, which the ladder applies to
  * every session whatever its notice.
  */
 export async function ladderOverrideAmount(
@@ -89,7 +89,7 @@ export async function ladderOverrideAmount(
     );
   }
   const quote = quoteBookingRefund({
-    policy: { ...ctx.policy, consultantInitiatedPct: tierOverridePct },
+    policy: { ...ctx.policy, expertInitiatedPct: tierOverridePct },
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     slotsTotal: ctx.slotsTotal,
     sessionsRemaining: ctx.sessionsRemaining,
@@ -99,8 +99,8 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.mentorshipId,
-    isConsultantInitiated: true,
+    isMentorship: !!appointment.mentorshipId,
+    isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
     refundablePaise: ctx.paidPayment.refundablePaise,

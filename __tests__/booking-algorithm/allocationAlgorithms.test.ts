@@ -121,10 +121,10 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     expect(result.success).toBe(true);
   });
 
-  it("should require sessionsPerWeek for subscription", async () => {
+  it("should require sessionsPerWeek for mentorship", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
     const result = await AllocationAlgorithms.manualAllocate(slots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "event-1",
       durationInHours: 1,
       startDate: new Date("2025-06-01"),
@@ -134,7 +134,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     expect(result.error).toContain("Calls per week is required");
   });
 
-  it("should validate slot distribution for subscriptions", async () => {
+  it("should validate slot distribution for mentorships", async () => {
     // 4 slots total (matches required: 0.5hr × 1 call/wk × 4 weeks = 4 slots)
     // but 3 are in the same week → exceeds sessionsPerWeek = 1
     const slots = [
@@ -145,7 +145,7 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     ];
 
     const result = await AllocationAlgorithms.manualAllocate(slots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "event-1",
       durationInHours: 0.5,
       sessionsPerWeek: 1,
@@ -223,13 +223,13 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     expect(result.error).toContain("Pick times for 2 sessions; 4 picked");
   });
 
-  it("should adjust required slots for in-progress subscription with past slots", async () => {
-    // Subscription: 2 calls/week × 4 weeks = 8 total required (1hr = 2 slots each)
+  it("should adjust required slots for in-progress mentorship with past slots", async () => {
+    // Mentorship: 2 calls/week × 4 weeks = 8 total required (1hr = 2 slots each)
     // Past: 4 slots (2 sessions completed)
     // Expected: 4 future slots needed
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 4);
     const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       sessionDurationInHours: 1,
       sessionsPerWeek: 2,
@@ -242,12 +242,12 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     expect(result.success).toBe(true);
   });
 
-  it("should reject wrong slot count for in-progress subscription", async () => {
-    // Subscription: 4 total sessions × 2 slots = 8 total required
+  it("should reject wrong slot count for in-progress mentorship", async () => {
+    // Mentorship: 4 total sessions × 2 slots = 8 total required
     // Past: 4 slots → need 4 future, but providing 8
     const futureSlots = makeFutureConsecutiveSlots("2025-06-02T09:00:00Z", 8);
     const result = await AllocationAlgorithms.manualAllocate(futureSlots, {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       sessionDurationInHours: 1,
       sessionsPerWeek: 2,

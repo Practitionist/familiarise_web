@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -36,7 +36,7 @@ async function seedPaid(
   opts: { completionStatus?: "SCHEDULED" | "COMPLETED" } = {},
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const booking = await seedOneToOne("consultation", host, buyer, window, {
     status: "APPROVED",
     isTentative: false,
@@ -96,7 +96,7 @@ describe("the cancel window on real rows", () => {
     expect(refundDoor.refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("refuses a held session even with a long-notice consultee reschedule on record", async () => {
+  it("refuses a held session even with a long-notice learner reschedule on record", async () => {
     const startsAt = new Date(Date.now() - 3 * HOUR_MS);
     const { booking, buyer } = await seedPaid(
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -243,7 +243,7 @@ describe("a voided session whose verdict is not yet confirmed", () => {
     const learner = await cancelRequest(booking.appointmentId);
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Host",
@@ -286,10 +286,10 @@ describe("a voided session whose verdict is not yet confirmed", () => {
 describe("a plan with a voided session whose verdict is not yet confirmed", () => {
   it("refuses the learner's cancel with nothing committed, and no longer refuses it for the verdict once that is confirmed", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = new Date(Date.now() - 3 * HOUR_MS);
     const plan = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       buyer,
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -357,7 +357,7 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
 describe("discount use on an unpaid end", () => {
   async function seedUnpaidWithCode() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(4, 9);
     const booking = await seedOneToOne(
       "consultation",

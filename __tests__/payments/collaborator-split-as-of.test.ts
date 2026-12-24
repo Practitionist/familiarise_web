@@ -89,10 +89,10 @@ const REMOVED = new Date("2026-03-20T09:00:00Z");
 
 function collaborator(over: Row): Row {
   const endedAt = (over.endedAt as Date | undefined) ?? null;
-  const consultantProfileId = String(over.expertProfileId ?? "cp-collab");
+  const expertProfileId = String(over.expertProfileId ?? "cp-collab");
   return {
-    id: `collab-${consultantProfileId}`,
-    expertProfileId: consultantProfileId,
+    id: `collab-${expertProfileId}`,
+    expertProfileId,
     classPlanId: "plan-1",
     webinarPlanId: null,
     role: "CO_INSTRUCTOR",
@@ -100,7 +100,7 @@ function collaborator(over: Row): Row {
     revenueShareBps: 2000,
     acceptedAt: ACCEPTED,
     status: endedAt ? "REMOVED" : "ACCEPTED",
-    expertProfile: { userId: `u-${consultantProfileId}`, deletedAt: null },
+    expertProfile: { userId: `u-${expertProfileId}`, deletedAt: null },
     ...over,
     endedAt,
   };

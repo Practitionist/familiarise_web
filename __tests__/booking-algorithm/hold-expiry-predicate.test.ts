@@ -16,7 +16,7 @@ import "./setup";
 // needs-you is read for BEING_MOVED and the cap count only; its client and
 // payout reads never run here.
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-vi.mock("../../lib/data/consultant-payout-setup", () => ({
+vi.mock("../../lib/data/expert-payout-setup", () => ({
   __esModule: true,
   readPayoutRequirements: vi.fn(),
 }));
@@ -111,7 +111,7 @@ describe("an unanswered request stops holding at the caps' clock", () => {
     const count = vi.fn().mockResolvedValue(0);
     await countActiveConsultationRequests(
       { consultation: { count } },
-      "consultee-1",
+      "learner-1",
       NOW,
     );
     return count.mock.calls[0][0].where;
@@ -270,7 +270,7 @@ describe("lock budgets and names (source pins)", () => {
     const src = read("lib/payments/operations/approval-payment.ts");
     expect(src).toMatch(/lockApprovalPaymentMint\(/);
     expect(src).not.toMatch(
-      /lockConsultationApproval\(|lockSubscriptionApproval\(/,
+      /lockConsultationApproval\(|lockMentorshipApproval\(/,
     );
     expect(src).not.toMatch(/from "@\/lib\/redis"/);
     const locks = read("utils/appointmentlock.ts");

@@ -42,7 +42,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { purgeReviewSurfaces } from "@/lib/data/public-cache";
-import { DELETE } from "@/app/api/user/consultants/[id]/route";
+import { DELETE } from "@/app/api/user/experts/[id]/route";
 
 const db = prisma as unknown as {
   expertProfile: { findUnique: Mock };
@@ -50,7 +50,7 @@ const db = prisma as unknown as {
 };
 const params = { params: Promise.resolve({ id: "cp-1" }) };
 const call = () =>
-  new NextRequest("http://localhost/api/user/consultants/cp-1", {
+  new NextRequest("http://localhost/api/user/experts/cp-1", {
     method: "DELETE",
   });
 

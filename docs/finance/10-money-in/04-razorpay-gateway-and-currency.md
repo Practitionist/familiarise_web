@@ -46,7 +46,7 @@ Every price the site shows is the INR amount the buyer will be charged. There is
 
 The card is charged ₹1,500.00 either way. An overseas card's issuer converts the INR charge at its own rate, outside the platform.
 
-Plans are priced in INR only and store no currency. The consultation, subscription, webinar and class body schemas in `schemas/plans.ts` strip a `priceCurrency` key that an old client still sends, and `assertInrSettlement` stays as the last gate at the gateway order.
+Plans are priced in INR only and store no currency. The consultation, mentorship, webinar and class body schemas in `schemas/plans.ts` strip a `priceCurrency` key that an old client still sends, and `assertInrSettlement` stays as the last gate at the gateway order.
 
 The checkout body has no currency field. A stale page that still sends `displayCurrency` is not refused: `checkoutSchema` (`schemas/checkout.ts`) strips unknown keys, so the field never reaches `handleCheckout`. Neither `Payment` nor `Refund` has a display-currency or exchange-rate column; the cutover baseline dropped all four (`docs/prisma/04-baseline-drops.md`, DR-05).
 

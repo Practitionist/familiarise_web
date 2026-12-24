@@ -1,5 +1,5 @@
 /**
- * Release by occurrence: a subscription is one appointment carrying many
+ * Release by occurrence: a mentorship is one appointment carrying many
  * sessions, so each live occurrence is one releasable session. And picking
  * times works on a phone: the day list replaces the grid, and the release
  * step plus "Any time works" stay reachable.
@@ -35,8 +35,8 @@ vi.mock("@/lib/time/use-viewer-zone", () => ({
 import { groupReleasableSessions } from "@/components/scheduling/SessionReleasePicker";
 import { TimePicker } from "@/components/scheduling/TimePicker";
 import {
-  rescheduleConsulteePolicy,
-  rescheduleConsultantPolicy,
+  rescheduleLearnerPolicy,
+  rescheduleExpertPolicy,
   type TimePickerSubject,
 } from "@/components/scheduling/time-picker-policy";
 
@@ -72,8 +72,8 @@ function setViewport(wide: boolean) {
 }
 
 const subject: TimePickerSubject = {
-  expertProfileId: "consultant-1",
-  eventType: "subscription",
+  expertProfileId: "expert-1",
+  eventType: "mentorship",
   eventId: "subscription-1",
   sessionDurationInHours: 1,
   slots: [occurrence(0), occurrence(1), occurrence(2)],
@@ -95,12 +95,12 @@ describe("groupReleasableSessions", () => {
   });
 });
 
-describe("TimePicker for a subscription reschedule", () => {
+describe("TimePicker for a mentorship reschedule", () => {
   it("offers the release step and asks for one time per session", async () => {
     setViewport(true);
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy(
+        policy={rescheduleLearnerPolicy(
           { onSubmit: vi.fn() },
           { settled: true },
         )}
@@ -126,7 +126,7 @@ describe("TimePicker for a subscription reschedule", () => {
     const onSubmit = vi.fn();
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy({ onSubmit }, { settled: true })}
+        policy={rescheduleLearnerPolicy({ onSubmit }, { settled: true })}
         subject={subject}
         viewerZone="Asia/Kolkata"
       />,
@@ -150,7 +150,7 @@ describe("TimePicker for a subscription reschedule", () => {
     setViewport(false);
     render(
       <TimePicker
-        policy={rescheduleConsulteePolicy(
+        policy={rescheduleLearnerPolicy(
           { onSubmit: vi.fn() },
           { settled: true },
         )}
@@ -184,10 +184,10 @@ describe("TimePicker for a subscription reschedule", () => {
 
 describe("the reschedule grid offers only what the route accepts", () => {
   it.each([
-    ["learner", rescheduleConsulteePolicy, true],
-    ["learner", rescheduleConsulteePolicy, false],
-    ["expert", rescheduleConsultantPolicy, true],
-    ["expert", rescheduleConsultantPolicy, false],
+    ["learner", rescheduleLearnerPolicy, true],
+    ["learner", rescheduleLearnerPolicy, false],
+    ["expert", rescheduleExpertPolicy, true],
+    ["expert", rescheduleExpertPolicy, false],
   ] as const)(
     "%s, settled %s: the grid's lead is the route's",
     (_side, policyFor, settled) => {
@@ -203,8 +203,8 @@ describe("the reschedule grid offers only what the route accepts", () => {
 
 describe("the reschedule pages agree with the server inside 24 hours", () => {
   it.each([
-    ["learner", rescheduleConsulteePolicy],
-    ["expert", rescheduleConsultantPolicy],
+    ["learner", rescheduleLearnerPolicy],
+    ["expert", rescheduleExpertPolicy],
   ])(
     "the %s may pick a session and a new time under 24 hours away",
     (_side, policyFor) => {
@@ -224,7 +224,7 @@ describe("the reschedule pages agree with the server inside 24 hours", () => {
 
   it("the expert always names times", () => {
     expect(
-      rescheduleConsultantPolicy({ onSubmit: vi.fn() }, { settled: true })
+      rescheduleExpertPolicy({ onSubmit: vi.fn() }, { settled: true })
         .allowReleaseWithoutTime,
     ).toBe(false);
   });

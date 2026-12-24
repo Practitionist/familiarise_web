@@ -65,8 +65,8 @@ describe("who-is-acting identity gates (#819)", () => {
 
   it("invitation-accept keeps the EXPERT strict gate but NOT a LEARNER gate", () => {
     const src = read("app/api/organizations/invitations/accept/route.ts");
-    expect(src).toContain("NOT_A_CONSULTANT");
-    expect(src).not.toContain("NOT_A_CONSULTEE");
+    expect(src).toContain("NOT_AN_EXPERT");
+    expect(src).not.toContain("NOT_A_LEARNER");
   });
 
   it("admin direct-add (POST /members) is retired: joining is invite + accept (#1846)", () => {

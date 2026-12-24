@@ -44,7 +44,7 @@ it("answers 409 PAYOUTS_STOPPED with the paused sentence", async () => {
     new NextRequest("https://x.test/api/admin/payouts", {
       method: "POST",
       body: JSON.stringify({
-        consultantProfileIds: ["0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"],
+        expertProfileIds: ["0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d"],
         reason: "canary batch for the owner",
       }),
     }),

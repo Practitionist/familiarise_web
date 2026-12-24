@@ -51,7 +51,7 @@ vi.mock("../../lib/payments/webhooks/handlers", () => ({
 }));
 vi.mock("../../lib/payments/operations/reversal-engine", () => ({
   applyReversal: vi.fn(),
-  consultantClawbackKey: vi.fn(),
+  expertClawbackKey: vi.fn(),
 }));
 vi.mock("../../lib/payments/tax/tds-service", () => ({
   recordTdsReversal: vi.fn(),

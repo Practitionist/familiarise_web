@@ -4,7 +4,7 @@
  * only where that page takes it.
  */
 import { describe, expect, it } from "vitest";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 import type { TAppointmentWithSeats } from "@/types/appointment";
@@ -21,12 +21,12 @@ const NOW = new Date("2026-10-07T06:00:00Z");
 const HOUR = 3_600_000;
 
 const listRow = (...args: Parameters<typeof mentorshipRow>) =>
-  mapConsultantAppointments(
+  mapExpertAppointments(
     {
       appointments: [
         mentorshipRow(...args) as unknown as TAppointmentWithSeats,
       ],
-      consultantId: "cp-1",
+      expertId: "cp-1",
     },
     NOW,
   )[0];
@@ -34,7 +34,7 @@ const listRow = (...args: Parameters<typeof mentorshipRow>) =>
 const detailRow = (...args: Parameters<typeof mentorshipRow>) =>
   mapAppointmentDetail(
     { appointment: mentorshipRow(...args) } as unknown as TAppointmentDetail,
-    "consultant",
+    "expert",
     NOW,
     "cp-1",
   ).vm;
@@ -114,7 +114,7 @@ it("is zero on a list row whose lapsed move the sweep has not restored yet", () 
 });
 
 it("is absent on a row that is not a mentorship", () => {
-  const [vm] = mapConsultantAppointments(
+  const [vm] = mapExpertAppointments(
     {
       appointments: [
         {
@@ -130,7 +130,7 @@ it("is absent on a row that is not a mentorship", () => {
           },
         } as unknown as TAppointmentWithSeats,
       ],
-      consultantId: "cp-1",
+      expertId: "cp-1",
     },
     NOW,
   );

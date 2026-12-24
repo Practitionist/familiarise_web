@@ -10,7 +10,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import prisma from "../../../lib/prisma";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
-import { seedConsultee } from "../booking/harness";
+import { seedLearner } from "../booking/harness";
 import { seedWalletMember } from "../booking/harness-overage";
 
 const FEE = 100_000;
@@ -48,7 +48,7 @@ async function seedBooking({
   onChild?: boolean;
   chargeStatus?: OverageChargeStatus;
 }) {
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const { orgId } = await seedWalletMember(learner.userId, 1_000_000);
   const { id: programAssignmentId } =
     await prisma.programAssignment.findFirstOrThrow({

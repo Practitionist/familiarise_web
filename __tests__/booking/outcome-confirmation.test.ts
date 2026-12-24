@@ -68,8 +68,8 @@ vi.mock("../../lib/observability/standing-finding", () => ({
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
 }));
-vi.mock("../../lib/booking/consultant-no-show", () => ({
-  confirmConsultantNoShow: vi.fn(async function () {
+vi.mock("../../lib/booking/expert-no-show", () => ({
+  confirmExpertNoShow: vi.fn(async function () {
     return {
       kind: "claimed",
       refunded: true,
@@ -124,14 +124,14 @@ import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 import { onClassVoidConfirmed } from "@/lib/booking/class-sessions";
 import {
   claimNoShowTx,
-  confirmConsultantNoShow,
+  confirmExpertNoShow,
   oweSessionNoShowRefundTx,
   readNoShowClaim,
   readOperatorNoShowClaim,
   readSessionNoShow,
   settleClaimedNoShow,
   settleSessionNoShowRefund,
-} from "@/lib/booking/consultant-no-show";
+} from "@/lib/booking/expert-no-show";
 
 type Table = ReturnType<typeof memTable>;
 const occurrences = prisma.appointmentOccurrence as unknown as Table;
@@ -208,7 +208,7 @@ describe("the predicates", () => {
     );
   });
 
-  it("an unconfirmed learner absence holds its booking's earnings, a subscription's included", () => {
+  it("an unconfirmed learner absence holds its booking's earnings, a mentorship's included", () => {
     const open = verdict("a");
     expect(matchesWhere(open, UNCONFIRMED_LEARNER_ABSENT)).toBe(true);
     expect(
@@ -420,7 +420,7 @@ describe("the window-close pass", () => {
     expect(run).toMatchObject({ confirmed: 2, claimed: 1 });
     expect(row("good").outcomeConfirmedAt).toEqual(NOW);
     expect(row("bad").outcomeConfirmedAt).toBeNull();
-    expect(confirmConsultantNoShow).toHaveBeenCalledTimes(1);
+    expect(confirmExpertNoShow).toHaveBeenCalledTimes(1);
     expect(run.errors).toEqual([
       "Failed to confirm the verdict on bad: the connection dropped",
     ]);
@@ -1003,13 +1003,13 @@ function proposal(id: string, overrides: Row = {}): Row {
   );
 }
 
-describe("a proposed consultant no-show", () => {
+describe("a proposed expert no-show", () => {
   it("is claimed at the window close on strong, silent evidence, with the pass's own guard", async () => {
     occurrences.rows.push(proposal("a"));
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run).toMatchObject({ confirmed: 1, claimed: 1, weak: 0 });
-    expect(confirmConsultantNoShow).toHaveBeenCalledTimes(1);
-    const [id, opts] = vi.mocked(confirmConsultantNoShow, { deep: true }).mock
+    expect(confirmExpertNoShow).toHaveBeenCalledTimes(1);
+    const [id, opts] = vi.mocked(confirmExpertNoShow, { deep: true }).mock
       .calls[0];
     expect(id).toBe("a");
     // The claim's CAS re-checks the candidate, the outcome and the dispute window, like a bare stamp.
@@ -1043,7 +1043,7 @@ describe("a proposed consultant no-show", () => {
     );
     await confirmClosedOutcomes(NOW, () => false);
     const call = vi
-      .mocked(confirmConsultantNoShow, { deep: true })
+      .mocked(confirmExpertNoShow, { deep: true })
       .mock.calls.find(([id]) => id === "a");
     const { siblingGuard } = call![1];
     expect(siblingGuard("agreed")).not.toBeNull();
@@ -1066,12 +1066,12 @@ describe("a proposed consultant no-show", () => {
     expect(run.claimed).toBe(1);
     expect(
       vi
-        .mocked(confirmConsultantNoShow, { deep: true })
+        .mocked(confirmExpertNoShow, { deep: true })
         .mock.calls.map((c) => c[0]),
     ).toEqual(["agreed"]);
   });
 
-  it("is never claimed when the consultant disputes it, or on weak evidence", async () => {
+  it("is never claimed when the expert disputes it, or on weak evidence", async () => {
     occurrences.rows.push(
       proposal("disputed", {
         supportCases: [filed("provider_attended", "hannah")],
@@ -1085,12 +1085,12 @@ describe("a proposed consultant no-show", () => {
     );
     const run = await confirmClosedOutcomes(NOW, () => false);
     expect(run).toMatchObject({ claimed: 0, disputed: 1, weak: 1 });
-    expect(confirmConsultantNoShow).not.toHaveBeenCalled();
+    expect(confirmExpertNoShow).not.toHaveBeenCalled();
   });
 
   it("counts a declined claim for ops, and keeps the cursor before a page whose claims the deadline cut", async () => {
     occurrences.rows.push(proposal("a"));
-    vi.mocked(confirmConsultantNoShow, { deep: true }).mockResolvedValueOnce({
+    vi.mocked(confirmExpertNoShow, { deep: true }).mockResolvedValueOnce({
       kind: "declined",
     });
     expect(await confirmClosedOutcomes(NOW, () => false)).toMatchObject({
@@ -1513,8 +1513,8 @@ describe("ops set-outcome", () => {
       expect(result.afterCommit).toBeUndefined();
       expect(strikes.rows.map((r) => r.context)).toEqual([
         {
-          strike: "CONSULTANT_NO_SHOW",
-          consultantProfileId: "cp-hannah",
+          strike: "EXPERT_NO_SHOW",
+          expertProfileId: "cp-hannah",
           appointmentId: "apt-a",
           occurrenceIds: ["a"],
         },

@@ -13,7 +13,7 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: vi.fn(),
+  notifyLearnerRequestExpired: vi.fn(),
 }));
 vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
   cancelPaymentIntent: vi.fn(),
@@ -82,10 +82,10 @@ describe("the pay-link sweep's lapse CAS", () => {
     });
   });
 
-  it("a subscription keeps its OR money predicate and adds the live-order clause", async () => {
+  it("a mentorship keeps its OR money predicate and adds the live-order clause", async () => {
     const tx = fakeTx();
     await lapseApprovedRequest(tx as unknown as Tx, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "m-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -111,7 +111,7 @@ describe("the pay-link sweep's lapse CAS", () => {
     await lapseApprovedRequest(tx as unknown as Tx, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-1",
     });
     expect(casWhere(tx.consultation)).not.toHaveProperty("NOT");

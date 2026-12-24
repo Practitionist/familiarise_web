@@ -25,7 +25,7 @@ import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   seedOneToOne,
@@ -197,7 +197,7 @@ const seedOrg = () =>
     },
   });
 
-const learner = async () => (await seedConsultee()).userId;
+const learner = async () => (await seedLearner()).userId;
 
 it("a webinar room is system-owned and admits each person under the role their access earns", async () => {
   const org = await seedOrg();
@@ -245,7 +245,7 @@ it("a webinar room is system-owned and admits each person under the role their a
 it("a 1:1 room holds its expert as host and an organisation-funded learner as a publishing member, and refuses the organisation's owner", async () => {
   const org = await seedOrg();
   const host = await seedHost();
-  const client = await seedConsultee();
+  const client = await seedLearner();
   const startsAt = inFiveMinutes();
   const booking = await seedOneToOne(
     "consultation",

@@ -22,7 +22,7 @@ vi.mock("@/components/scheduling/ClassPatternScheduler", () => ({
   ClassPatternScheduler: () => <p>weekly pattern</p>,
 }));
 
-import { ManageTimingsClient } from "@/app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient";
+import { ManageTimingsClient } from "@/app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient";
 
 const slots = (count: number) =>
   Array.from({ length: count }, (_, i) => ({

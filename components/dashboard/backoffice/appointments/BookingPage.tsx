@@ -35,16 +35,16 @@ function useBookingLinks(booking: StaffAppointment): HeaderLink[] {
   const { basePath, can } = useBackofficeCapability();
   const links: HeaderLink[] = [];
   const canOpenUsers = can("users.read");
-  if (canOpenUsers && booking.consultee?.id) {
+  if (canOpenUsers && booking.learner?.id) {
     links.push({
       label: "Open learner",
-      href: `${basePath}/users/${encodeURIComponent(booking.consultee.id)}`,
+      href: `${basePath}/users/${encodeURIComponent(booking.learner.id)}`,
     });
   }
-  if (canOpenUsers && booking.consultant?.id) {
+  if (canOpenUsers && booking.expert?.id) {
     links.push({
       label: "Open expert",
-      href: `${basePath}/users/${encodeURIComponent(booking.consultant.id)}`,
+      href: `${basePath}/users/${encodeURIComponent(booking.expert.id)}`,
     });
   }
   if (can("payments.read")) {
@@ -122,11 +122,11 @@ export function BookingPage({
           items={[
             {
               label: "Expert",
-              value: <BookingParty person={booking.consultant} />,
+              value: <BookingParty person={booking.expert} />,
             },
             {
               label: "Learner",
-              value: <BookingParty person={booking.consultee} />,
+              value: <BookingParty person={booking.learner} />,
             },
           ]}
         />

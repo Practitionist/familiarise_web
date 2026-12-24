@@ -104,8 +104,8 @@ import { POST } from "../../app/api/trials/route";
 import { bookTrialInTx, TrialPairHeldError } from "../../lib/trials/book-trial";
 import { TRIAL_REQUEST_BLOCKING_STATUSES } from "../../lib/trials/eligibility";
 
-const LEARNER = "consultee-1";
-const CONSULTANT = "consultant-1";
+const LEARNER = "learner-1";
+const EXPERT = "expert-10";
 const PLAN = "plan-1";
 
 const pickStart = new Date(
@@ -146,7 +146,7 @@ function storedTrial(status: TrialStatus): TrialRow {
     id: `trial-${status.toLowerCase()}`,
     status,
     learnerProfileId: LEARNER,
-    expertProfileId: CONSULTANT,
+    expertProfileId: EXPERT,
     appointmentId: `apt-${status.toLowerCase()}`,
     requestedAt: new Date("2026-11-01T10:00:00.000Z"),
   };
@@ -157,7 +157,7 @@ function request() {
     method: "POST",
     body: JSON.stringify({
       learnerProfileId: LEARNER,
-      expertProfileId: CONSULTANT,
+      expertProfileId: EXPERT,
       mentorshipPlanId: PLAN,
       slot: pickedSlot,
     }),
@@ -177,7 +177,7 @@ beforeEach(() => {
   (prisma.mentorshipPlan.findUnique as Mock).mockResolvedValue({
     id: PLAN,
     title: "Career Clarity",
-    expertProfileId: CONSULTANT,
+    expertProfileId: EXPERT,
     trialEnabled: true,
     trialDurationMinutes: 30,
     trialPricePaise: 0,
@@ -227,7 +227,7 @@ describe("POST /api/trials keeps the pair's history", () => {
 
       expect(res.status).toBe(409);
       expect(await res.json()).toEqual({
-        error: "You have already requested a trial with this consultant",
+        error: "You have already requested a trial with this expert",
         code: "TRIAL_ALREADY_REQUESTED",
       });
       expect(mockedCreate).not.toHaveBeenCalled();

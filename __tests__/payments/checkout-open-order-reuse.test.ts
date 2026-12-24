@@ -18,7 +18,7 @@
 
 import { beforeEach, describe, expect, it, test, vi, type Mock } from "vitest";
 type MockDelegate = Record<string, Mock>;
-/** The buyer's own ConsultantProfile, when they are an expert too. */
+/** The buyer's own ExpertProfile, when they are an expert too. */
 const mockBuyer = vi.hoisted(() => ({
   profile: null as { id: string } | null,
 }));
@@ -128,7 +128,7 @@ vi.mock("../../utils/appointmentlock", async () => ({
   BookingLockUnavailableError: class extends Error {},
   EventFullError: class extends Error {},
   EventCheckoutBusyError: class extends Error {},
-  ConsulteeBookingBusyError: class extends Error {},
+  LearnerBookingBusyError: class extends Error {},
   SlotLockError: class extends Error {},
   CHECKOUT_LOCK_TTL_MS: {
     CONSULTATION: 60_000,
@@ -151,16 +151,16 @@ vi.mock("../../utils/appointmentlock", async () => ({
     };
   }),
   unlockEventCheckout: vi.fn(async () => undefined),
-  lockConsulteeBooking: vi.fn(async function () {
+  lockLearnerBooking: vi.fn(async function () {
     return {
-      key: "consultee-booking",
+      key: "learner-booking",
       value: "v",
       ttl: 150000,
       acquiredAt: Date.now(),
       client: {},
     };
   }),
-  unlockConsulteeBooking: vi.fn(async () => undefined),
+  unlockLearnerBooking: vi.fn(async () => undefined),
   extendLock: vi.fn(async () => true),
   extendSlotInterval: vi.fn(async () => true),
   slotGrantEntries: vi.fn(() => []),
@@ -184,9 +184,9 @@ vi.mock("../../lib/booking/pending-payment-expiry", async () => ({
   >("../../lib/booking/pending-payment-expiry")),
   cancelGatewayOrders: vi.fn(async () => undefined),
 }));
-vi.mock("../../lib/profiles/ensure-consultee-profile", () => ({
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
   __esModule: true,
-  ensureConsulteeProfile: vi.fn(),
+  ensureLearnerProfile: vi.fn(),
 }));
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
@@ -310,7 +310,7 @@ import {
   resolvePaymentForEarnings,
 } from "../../lib/payments/payouts";
 import {
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockEventCheckout,
 } from "../../utils/appointmentlock";
 import { handleCheckout } from "../../lib/payments/checkout";
@@ -369,7 +369,7 @@ function webinarRow() {
       visibility: "PUBLIC",
       expertProfile: {
         id: "cp-1",
-        userId: "consultant-u1",
+        userId: "expert-u1",
         verificationStatus: "VERIFIED",
       },
     },
@@ -521,7 +521,7 @@ beforeEach(() => {
   });
 });
 
-/** The buyer. No consultant profile — nobody buys their own plan here. */
+/** The buyer. No expert profile — nobody buys their own plan here. */
 function userRow() {
   return {
     id: "user-1",
@@ -574,7 +574,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
 
     // Early return still releases both locks via the finally block.
     expect(unlockEventCheckout).toHaveBeenCalled();
-    expect(unlockConsulteeBooking).toHaveBeenCalled();
+    expect(unlockLearnerBooking).toHaveBeenCalled();
   });
 
   it.each([
@@ -1175,11 +1175,11 @@ function mentorshipPlanRow() {
     expertProfileId: "cp-1",
     expertProfile: {
       id: "cp-1",
-      userId: "consultant-u1",
+      userId: "expert-u1",
       deletedAt: null,
       verificationStatus: "VERIFIED",
       isAcceptingRequests: true,
-      user: { id: "consultant-u1", timezone: "Asia/Kolkata" },
+      user: { id: "expert-u1", timezone: "Asia/Kolkata" },
     },
   };
 }

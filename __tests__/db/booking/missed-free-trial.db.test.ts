@@ -16,11 +16,11 @@ vi.mock("../../../lib/email/render", () => ({
 
 import prisma from "../../../lib/prisma";
 import { confirmSessionOutcome } from "../../../lib/backoffice/session-outcomes";
-import { HOUR_MS, seedConsultee, seedHost } from "./harness";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
 
 async function missedTrial() {
   const host = await seedHost();
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Missed trial plan",

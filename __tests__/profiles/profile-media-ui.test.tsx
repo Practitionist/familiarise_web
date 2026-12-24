@@ -28,7 +28,7 @@ vi.mock("@/components/dashboard/account/AccountDetailsSection", () => ({
   AvatarEditor: () => null,
 }));
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ consultantId: "cp1" }),
+  useParams: () => ({ expertId: "cp1" }),
 }));
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
@@ -57,7 +57,7 @@ vi.mock("@/lib/profiles/intro-video-client", async () => ({
 import { CertificateFileRow } from "@/components/profile/CertificateFileRow";
 import { ProfileMediaSection } from "@/components/profile/ProfileMediaSection";
 import { AddCertificationModal } from "@/app/form/onboarding/components/experience/AddCertificationModal";
-import { ExperienceForm } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/experience/ExperienceForm";
+import { ExperienceForm } from "@/app/dashboard/expert/[expertId]/(features)/settings/experience/ExperienceForm";
 
 /** jsdom has no `Response`; the clients read only `ok`, `status`, `headers` and `json()`. */
 const reply = (status: number, body: unknown) =>
@@ -188,11 +188,10 @@ describe("ExperienceForm", () => {
     mockRemoveCertificate.mockResolvedValue(undefined);
     global.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url);
-      if (href === "/api/consultant/experience" && init?.method === "PUT") {
+      if (href === "/api/expert/experience" && init?.method === "PUT") {
         return save.promise;
       }
-      if (href === "/api/consultant/experience")
-        return reply(200, loaded(FILE));
+      if (href === "/api/expert/experience") return reply(200, loaded(FILE));
       return reply(404, {});
     }) as typeof fetch;
     const client = new QueryClient({

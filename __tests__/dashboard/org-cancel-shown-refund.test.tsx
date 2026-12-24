@@ -70,7 +70,7 @@ function openCancel(
         }}
         canCancel
         canReschedule={false}
-        isSubscription={false}
+        isMentorship={false}
         trialId={kind === "TRIAL" ? "trial-1" : null}
       />
     </QueryClientProvider>,

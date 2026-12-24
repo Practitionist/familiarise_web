@@ -142,7 +142,7 @@ describe("#788 → #1320 — mergeConsecutiveSlots merges across rows and keeps 
     expect(merged[0].endsAt).toBe("2026-06-26T16:00:00.000Z");
     // The first row's id stays for compatibility; the mis-bind #788 feared is
     // harmless now that checkout validates the window against the union of
-    // the consultant's rows, and the full set is available to any reader.
+    // the expert's rows, and the full set is available to any reader.
     expect(merged[0].availabilityWindowId).toBe("row-A");
     expect(merged[0].availabilityWindowIds).toEqual(["row-A", "row-B"]);
   });
@@ -193,7 +193,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           updateMany: vi.fn().mockResolvedValue({ count: 1 }),
           // #1554 — the roster read: both parties hold a live seat.
           findMany: vi.fn().mockResolvedValue(
-            (opts.roster ?? ["booker", "consultant"]).map((userId) => ({
+            (opts.roster ?? ["booker", "expert"]).map((userId) => ({
               userId,
             })),
           ),
@@ -277,7 +277,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
           appointment: expect.objectContaining({
             participants: {
               some: expect.objectContaining({
-                userId: { in: ["booker", "consultant"] },
+                userId: { in: ["booker", "expert"] },
                 status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
               }),
             },
@@ -295,7 +295,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     );
   });
 
-  it("blocks a capture when the payer booked another consultant for the same time during the hold", async () => {
+  it("blocks a capture when the payer booked another expert for the same time during the hold", async () => {
     const m = mockTx({ conflict: false });
     // Only the payer's own seat matches: their other booking at this time.
     m.conflictFindFirst.mockImplementation(
@@ -305,7 +305,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
         };
       }) =>
         args.where.appointment.participants.some.userId.in.includes("booker")
-          ? { id: "slot-elsewhere", appointmentId: "appt-other-consultant" }
+          ? { id: "slot-elsewhere", appointmentId: "appt-other-expert" }
           : null,
     );
     await expect(
@@ -386,7 +386,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     };
     const HOST_BUYS = {
       sellerProfileId: "another-expert",
-      roster: [HOST.userId, "consultant"],
+      roster: [HOST.userId, "expert"],
     };
     const HOST_SELLS = {
       sellerProfileId: HOST.profileId,
@@ -552,7 +552,7 @@ describe("#855 — capturedAfterTerminal signal on a cancelled booking", () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findMany: vi
           .fn()
-          .mockResolvedValue([{ userId: "booker" }, { userId: "consultant" }]),
+          .mockResolvedValue([{ userId: "booker" }, { userId: "expert" }]),
       },
       appointment: {
         findUnique: vi.fn().mockResolvedValue({

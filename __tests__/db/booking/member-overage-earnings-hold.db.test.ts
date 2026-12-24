@@ -12,10 +12,10 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  seedPaidSubscription,
+  seedPaidMentorship,
 } from "./harness";
 import {
   consultationCheckout,
@@ -71,7 +71,7 @@ import { runTimeoutMemberOverages } from "../../../jobs/billing/timeout-member-o
 import { replaceOccurrence } from "../../../lib/appointments/occurrences";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
 import { trackIncident } from "./harness-incident";
-import { settleSubscriptionCycle } from "../../../lib/booking/subscription-cycle";
+import { settleMentorshipCycle } from "../../../lib/booking/mentorship-cycle";
 import {
   computeHoldUntil,
   holdHoursFor,
@@ -238,7 +238,7 @@ describe("a licence-funded booking past its cap whose member pays the overage", 
 
 it("a gateway capture writes its earnings held while a member overage on the payment is unpaid", async () => {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(4, 9);
   const booking = await seedOneToOne(
     "consultation",
@@ -267,21 +267,25 @@ it("a gateway capture writes its earnings held while a member overage on the pay
 });
 
 /**
- * A paid two-session subscription whose tranches the deferred writer (the
+ * A paid two-session mentorship whose tranches the deferred writer (the
  * capture's post-commit retry, the heal sweep) mints; `held` leaves a member
  * overage unpaid on it first.
  */
-async function mintSubscription(held: boolean) {
+async function mintMentorship(held: boolean) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(host, buyer, periodStart, {
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    periodStart,
+    {
       sessionsPerWeek: 1,
       totalSessions: 2,
-    });
+    },
+  );
   await prisma.mentorship.update({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
     data: { status: "APPROVED" },
   });
   const parent = await prisma.payment.findFirstOrThrow({
@@ -302,10 +306,10 @@ async function mintSubscription(held: boolean) {
   return { host, appointmentId, periodStart, parent, side };
 }
 
-/** One confirmed hour-long session on the subscription. */
+/** One confirmed hour-long session on the mentorship. */
 const addSession = (
   appointmentId: string,
-  consultantProfileId: string,
+  expertProfileId: string,
   at: {
     ordinal: number;
     startsAt: Date;
@@ -318,13 +322,13 @@ const addSession = (
       ...at,
       endsAt: new Date(at.startsAt.getTime() + HOUR_MS),
       isTentative: false,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
     },
   });
 
-it("stamps a delivered subscription tranche while it is held, so paying the overage lets it release", async () => {
+it("stamps a delivered mentorship tranche while it is held, so paying the overage lets it release", async () => {
   const { host, appointmentId, periodStart, parent, side } =
-    await mintSubscription(true);
+    await mintMentorship(true);
   const minted = await earningsOf(parent.id);
   expect(minted.length).toBeGreaterThan(0);
   for (const tranche of minted) {
@@ -343,7 +347,7 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
     });
   }
   await prisma.$transaction((tx) =>
-    settleSubscriptionCycle(tx, { appointmentId, now: new Date() }),
+    settleMentorshipCycle(tx, { appointmentId, now: new Date() }),
   );
   await handleOverageMemberSuccess(
     side!.paymentIntent,
@@ -356,18 +360,18 @@ it("stamps a delivered subscription tranche while it is held, so paying the over
   }
 });
 
-describe("a delivered subscription tranche keeps its stamped date when a later cycle is scheduled", () => {
-  /** A two-cycle subscription whose first cycle is delivered and settled; `held` leaves a member overage unpaid on it. */
+describe("a delivered mentorship tranche keeps its stamped date when a later cycle is scheduled", () => {
+  /** A two-cycle mentorship whose first cycle is delivered and settled; `held` leaves a member overage unpaid on it. */
   async function deliverFirstCycle(held: boolean) {
     const { host, appointmentId, periodStart, parent, side } =
-      await mintSubscription(held);
+      await mintMentorship(held);
     await addSession(appointmentId, host.expertProfileId, {
       ordinal: 1,
       startsAt: new Date(periodStart.getTime() + 7 * DAY_MS),
       completionStatus: "COMPLETED",
     });
     await prisma.$transaction((tx) =>
-      settleSubscriptionCycle(tx, { appointmentId, now: new Date() }),
+      settleMentorshipCycle(tx, { appointmentId, now: new Date() }),
     );
     const [tranche] = await earningsOf(parent.id);
     expect(tranche).toMatchObject({ cycleOrdinal: 0 });
@@ -378,9 +382,9 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
   /** The expert places cycle 2 ten days out; allocation re-anchors the appointment's holds. */
   async function scheduleSecondCycle(
     appointmentId: string,
-    consultantProfileId: string,
+    expertProfileId: string,
   ) {
-    await addSession(appointmentId, consultantProfileId, {
+    await addSession(appointmentId, expertProfileId, {
       ordinal: 2,
       startsAt: new Date(Date.now() + 10 * DAY_MS),
       completionStatus: "SCHEDULED",
@@ -424,7 +428,7 @@ describe("a delivered subscription tranche keeps its stamped date when a later c
 
 it("a voided cycle's tranche and the plan's organisation earning lose their stamps and are stamped afresh when the make-up is delivered; a released tranche keeps its date", async () => {
   const { host, appointmentId, periodStart, parent } =
-    await mintSubscription(false);
+    await mintMentorship(false);
   // The buyer kept one of the two sessions, so one delivered session delivers the plan in full
   // and settlement dates the host organisation's earning along with the tranches.
   await prisma.appointment.update({
@@ -457,7 +461,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
     completionStatus: "COMPLETED",
   });
   await prisma.$transaction((tx) =>
-    settleSubscriptionCycle(tx, { appointmentId, now: new Date() }),
+    settleMentorshipCycle(tx, { appointmentId, now: new Date() }),
   );
   const stamped = (await earningsOf(parent.id))[0].holdUntilAt;
   expect(stamped).not.toBeNull();
@@ -528,7 +532,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
     data: { completionStatus: "COMPLETED", completedAt: makeUp.endsAt },
   });
   await prisma.$transaction((tx) =>
-    settleSubscriptionCycle(tx, { appointmentId, now: makeUp.endsAt }),
+    settleMentorshipCycle(tx, { appointmentId, now: makeUp.endsAt }),
   );
   const fresh = computeHoldUntil({
     capturedAt: makeUp.endsAt,

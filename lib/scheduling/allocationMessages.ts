@@ -350,7 +350,7 @@ export const timesConfirmed = (): AllocationToast => ({
 });
 
 /**
- * #1206 — the consultant asked for a partial placement and got one. Says how
+ * the expert asked for a partial placement and got one. Says how
  * many sessions are still unscheduled, because "scheduled" on its own would
  * read as the whole plan.
  */
@@ -360,7 +360,7 @@ export const partiallyScheduled = (
 ): AllocationToast => {
   // The remainder needs its own noun and its own agreement: a shortfall of one
   // is the common near-complete case, and "The remaining 1 stay unscheduled"
-  // is what the consultant read there.
+  // is what the expert read there.
   const remaining = Math.max(0, required - placed);
   return {
     variant: "default",
@@ -374,7 +374,7 @@ export const partiallyScheduled = (
  * has a time, or no free time fits the ones still missing.
  */
 export const nothingScheduled = (
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   counts: { requiredSessions?: number; unplacedSessions?: number },
 ): AllocationToast => {
   const required = counts.requiredSessions ?? 0;
@@ -402,7 +402,7 @@ export const nothingScheduled = (
 
 /** The toast for an auto-schedule the server accepted. */
 export const autoScheduleOutcome = (
-  eventType: "consultation" | "subscription" | "webinar" | "class",
+  eventType: "consultation" | "mentorship" | "webinar" | "class",
   response: {
     noChange?: boolean;
     partial?: boolean;
@@ -441,7 +441,7 @@ export const allocationFailed = (
 /**
  * PR 2c resilience (audit gap #5) — cause-specific toasts keyed by the
  * server's structured errorCode. The raw message still renders as the
- * description, but the title tells the consultant WHY without parsing
+ * description, but the title tells the expert WHY without parsing
  * internal error strings. Falls back to `allocationFailed` for unknown
  * codes so nothing silently loses its copy.
  */
@@ -493,11 +493,11 @@ const ALLOCATION_ERROR_TOASTS: Record<
   },
   // #1583 E-P1-03 — the client's own picked start, refused at the Zod edge
   // (schemas/slots.ts → request-for-approval, schemas/checkout.ts → the buy).
-  // These reach the allocate dialog too, because a consultant re-submitting a
-  // consultee's requested time hits the same edge. The server's sentence is the
+  // These reach the allocate dialog too, because an expert re-submitting a
+  // learner's requested time hits the same edge. The server's sentence is the
   // good one (it names the minutes left, or the :00/:30 grid), so it rides as
   // the description and only the title is added — "Couldn't save timings" under
-  // "that time is now too close" would send the consultant hunting for a
+  // "that time is now too close" would send the expert hunting for a
   // permissions problem they do not have.
   SLOT_TOO_SOON: {
     title: "That time is now too close",
@@ -665,7 +665,7 @@ export const planConfigIncomplete = (): AllocationToast => ({
 
 export const SIGN_IN_PATH = "/auth/signin";
 
-/** Sign-in with the current page as callbackUrl, so the consultant lands
+/** Sign-in with the current page as callbackUrl, so the expert lands
  * back on the request they were confirming. */
 export function signInHref(currentPath: string): string {
   return `${SIGN_IN_PATH}?callbackUrl=${encodeURIComponent(currentPath)}`;

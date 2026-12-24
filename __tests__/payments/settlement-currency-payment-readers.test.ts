@@ -192,7 +192,7 @@ vi.mock("@/lib/observability/sentry-issues", () => ({
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET as adminPaymentDetail } from "@/app/api/admin/payments/[paymentId]/route";
-import { readConsulteePayments } from "@/lib/data/consultee-payments";
+import { readLearnerPayments } from "@/lib/data/learner-payments";
 import {
   orgDetailsInclude,
   redactOrgDetailsForRole,
@@ -219,8 +219,8 @@ it("the admin payment detail names INR on the payment, its refunds and its dispu
 });
 
 it("the learner's payment history names INR on rows, presented payments and credits", async () => {
-  const history = await readConsulteePayments({
-    consulteeId: "cee-1",
+  const history = await readLearnerPayments({
+    learnerId: "cee-1",
     userId: "u-l",
     orgScope: { kind: "personal" },
   });

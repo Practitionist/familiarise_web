@@ -50,7 +50,7 @@ vi.mock("../../lib/supabase-storage-core", () => ({
 }));
 
 it("answers the second commit with the first commit's row and deletes the other copy", async () => {
-  const { userId } = await seedUser("USER", "consultant");
+  const { userId } = await seedUser("USER", "expert");
   const storagePath = `verification/${userId}/${randomUUID()}.pdf`;
   const input = {
     originalName: "degree.pdf",

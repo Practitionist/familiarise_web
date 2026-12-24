@@ -1,5 +1,5 @@
 /**
- * An in-memory world for racing money writers against each other: consultant
+ * An in-memory world for racing money writers against each other: expert
  * earnings with their holds, payouts, payments with their disputes and refunds,
  * and wallet accounts. Writers interleave by awaiting the same shared rows, so
  * the only thing standing between them is the predicate each CAS repeats in its
@@ -71,8 +71,8 @@ export const earningsTable = {
       }
       const floor = args.having?.expertSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
-        .map(([consultantProfileId, rows]) => ({
-          expertProfileId: consultantProfileId,
+        .map(([expertProfileId, rows]) => ({
+          expertProfileId,
           _sum: { expertSharePaise: sum(rows, "expertSharePaise") },
         }))
         .filter((g) => g._sum.expertSharePaise >= floor);

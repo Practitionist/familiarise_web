@@ -5,7 +5,7 @@
  * four offering types.
  *
  * There is one of these, not four. The bespoke sections each type needs — the
- * FAQ editor, the class curriculum, the subscription roadmap — arrive as slots,
+ * FAQ editor, the class curriculum, the mentorship roadmap — arrive as slots,
  * so adding a type means a manifest and an adapter, never another dialog.
  */
 
@@ -64,7 +64,7 @@ import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 
 interface OfferingEditorContainerProps {
   type: OfferingType;
-  consultantId: string;
+  expertId: string;
   /** The planner event being edited, or undefined when creating. */
   initialEvent?: unknown;
   /** #1527 Duplicate — a loaded offering to copy into a new, unsaved one. */
@@ -79,7 +79,7 @@ interface OfferingEditorContainerProps {
 
 /**
  * #1527 Q4 — the badge reads the real status: the plan's own column for 1:1
- * and subscription, the loaded instance's for webinar and class.
+ * and mentorship, the loaded instance's for webinar and class.
  */
 function editorStatus(
   plan: Record<string, unknown> | undefined,
@@ -131,7 +131,7 @@ function savedToast({
 
 export function OfferingEditorContainer({
   type,
-  consultantId,
+  expertId,
   initialEvent,
   duplicateOf,
   extraSlots,
@@ -183,7 +183,7 @@ export function OfferingEditorContainer({
       ? applySponsorPricingHintToManifest(manifest, sponsorPricingHint)
       : manifest;
   const soldTermsNotice =
-    type === "subscription"
+    type === "mentorship"
       ? activeClientsNotice(activeClientsOf(initialEvent))
       : null;
   const effectiveManifest = soldTermsNotice
@@ -239,7 +239,7 @@ export function OfferingEditorContainer({
   const unpublishCanStrand = !isEvent && status === "PUBLISHED" && !!planId;
   const tracksWaiting = isEvent && !!planId;
   const stats = useQuery({
-    queryKey: offeringStatsQueryKey(consultantId),
+    queryKey: offeringStatsQueryKey(expertId),
     queryFn: fetchOfferingStats,
     enabled: unpublishCanStrand || tracksWaiting,
     staleTime: 60_000,
@@ -336,7 +336,7 @@ export function OfferingEditorContainer({
         status: publish ? "SCHEDULED" : "DRAFT",
       };
 
-      const saved = await adapter.save(payload, consultantId, {
+      const saved = await adapter.save(payload, expertId, {
         ...saveCtx,
         capacityEdited:
           existingPlan?.maxParticipants === undefined ||
@@ -346,12 +346,12 @@ export function OfferingEditorContainer({
       });
       setPersistedStatus(publish ? "PUBLISHED" : "DRAFT");
       // Re-read before the image commit so a failed image still shows the saved status.
-      void invalidateOfferingQueries(queryClient, consultantId);
+      void invalidateOfferingQueries(queryClient, expertId);
       if (!(await commitStagedImage())) return;
 
       const timesHref = nextStepAfterSave({
         type,
-        consultantId,
+        expertId,
         saved,
         organizationId,
       });
@@ -369,7 +369,7 @@ export function OfferingEditorContainer({
             .join(" ") || undefined,
       });
 
-      router.push(timesHref ?? returnHref ?? sellHomeHref(consultantId, type));
+      router.push(timesHref ?? returnHref ?? sellHomeHref(expertId, type));
       router.refresh();
     } catch (error) {
       // A 4xx is the server's answer, not a fault.
@@ -401,12 +401,12 @@ export function OfferingEditorContainer({
       value={{ plan: planWaiting, instance: instanceWaiting }}
     >
       <SessionHostProvider
-        expertProfileId={consultantId}
+        expertProfileId={expertId}
         event={ownEvent}
         // Only the expert may go outside their own hours, as the server decides.
         ownHoursOnly={
           organizationId !== undefined &&
-          session?.user?.expertProfileId !== consultantId
+          session?.user?.expertProfileId !== expertId
         }
       >
         {publishRefusal && (
@@ -457,11 +457,9 @@ export function OfferingEditorContainer({
           sectionNotes={
             // An organisation's author is not the expert whose hours these are.
             !organizationId &&
-            (type === "consultation" || type === "subscription")
+            (type === "consultation" || type === "mentorship")
               ? {
-                  pricing: (
-                    <OpenHoursNote type={type} consultantId={consultantId} />
-                  ),
+                  pricing: <OpenHoursNote type={type} expertId={expertId} />,
                 }
               : undefined
           }

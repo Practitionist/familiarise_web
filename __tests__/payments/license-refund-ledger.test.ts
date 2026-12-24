@@ -10,7 +10,7 @@
  * money moves. So the refund cascade's `legAmounts` — which filters
  * `amountPaise > 0` — came back empty, `fundingTotal` was 0, and the whole
  * double-entry block was skipped. Steps 6 and 7 had already incremented the
- * consultant's and the org's refunded share and flipped them REFUNDED.
+ * expert's and the org's refunded share and flipped them REFUNDED.
  *
  * The booking journal DOES post for these: with no funding debit it debits
  * DISCOUNT for the gross and credits the payables and the platform fee
@@ -37,16 +37,16 @@ import { txDouble } from "../fixtures/tx-double";
 
 const PAYMENT_ID = "pay-license";
 const REFUND_ID = "refund-1";
-const CONSULTANT = "cp-1";
+const EXPERT = "cp-1";
 const ORG = "org-1";
 
 /**
- * ₹10,000 licence booking. Consultant keeps 7,000, the host org 2,000, the
+ * ₹10,000 licence booking. Expert keeps 7,000, the host org 2,000, the
  * platform 1,000. Its taxAmountPaise is 0: the licence invoice books the GST.
  */
 const GROSS = 1_000_000;
 const TAX = 0;
-const CONSULTANT_SHARE = 700_000;
+const EXPERT_SHARE = 700_000;
 const ORG_SHARE = 200_000;
 
 function paymentRow(overrides: Record<string, unknown> = {}) {
@@ -72,8 +72,8 @@ function paymentRow(overrides: Record<string, unknown> = {}) {
     earnings: [
       {
         id: "earn-1",
-        expertProfileId: CONSULTANT,
-        expertSharePaise: CONSULTANT_SHARE,
+        expertProfileId: EXPERT,
+        expertSharePaise: EXPERT_SHARE,
         refundedSharePaise: 0,
         status: "PENDING",
         payoutId: null,
@@ -193,11 +193,11 @@ describe("a full refund of a LICENSE-funded booking", () => {
       debits.map((d) => [d.account.kind, d.amountPaise]),
     );
 
-    expect(byKind.EXPERT_PAYABLE).toBe(CONSULTANT_SHARE);
+    expect(byKind.EXPERT_PAYABLE).toBe(EXPERT_SHARE);
     expect(byKind.ORG_PAYABLE).toBe(ORG_SHARE);
     expect(byKind.GST_PAYABLE).toBeUndefined();
     // The residual is the platform's own cut, returned in full.
-    expect(byKind.PLATFORM_FEE).toBe(GROSS - CONSULTANT_SHARE - ORG_SHARE);
+    expect(byKind.PLATFORM_FEE).toBe(GROSS - EXPERT_SHARE - ORG_SHARE);
   });
 
   it("still returns the engagement to the program cap", async () => {
@@ -215,21 +215,21 @@ describe("a full refund of a LICENSE-funded booking", () => {
   });
 });
 
-describe("a refund of a LICENSE-funded booking whose consultant was already paid", () => {
-  it("raises the consultant's receivable for the paid share, net of TDS, and keeps the organisation's refund audit entry", async () => {
+describe("a refund of a LICENSE-funded booking whose expert was already paid", () => {
+  it("raises the expert's receivable for the paid share, net of TDS, and keeps the organisation's refund audit entry", async () => {
     // The ₹7,000 share left in a COMPLETED payout that withheld ₹700.
     payment = paymentRow({
       earnings: [
         {
           id: "earn-1",
-          expertProfileId: CONSULTANT,
-          expertSharePaise: CONSULTANT_SHARE,
+          expertProfileId: EXPERT,
+          expertSharePaise: EXPERT_SHARE,
           refundedSharePaise: 0,
           status: "PAID",
           payoutId: "cpo-1",
           payout: {
             status: "COMPLETED",
-            amountPaise: CONSULTANT_SHARE,
+            amountPaise: EXPERT_SHARE,
             tdsAmountPaise: 70_000,
             clawbackInitiatedAt: null,
           },
@@ -277,7 +277,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           account: {
             kind: "EXPERT_RECEIVABLE",
-            expertProfileId: CONSULTANT,
+            expertProfileId: EXPERT,
           },
           direction: "DEBIT",
           amountPaise: 630_000,
@@ -285,7 +285,7 @@ describe("a refund of a LICENSE-funded booking whose consultant was already paid
         {
           account: {
             kind: "EXPERT_PAYABLE",
-            expertProfileId: CONSULTANT,
+            expertProfileId: EXPERT,
           },
           direction: "CREDIT",
           amountPaise: 630_000,
@@ -312,7 +312,7 @@ describe("a half refund of a LICENSE-funded booking", () => {
         .filter((p) => p.direction === "DEBIT")
         .map((d) => [d.account.kind, d.amountPaise]),
     );
-    expect(byKind.EXPERT_PAYABLE).toBe(CONSULTANT_SHARE / 2);
+    expect(byKind.EXPERT_PAYABLE).toBe(EXPERT_SHARE / 2);
     expect(byKind.ORG_PAYABLE).toBe(ORG_SHARE / 2);
     expect(byKind.GST_PAYABLE).toBeUndefined();
   });

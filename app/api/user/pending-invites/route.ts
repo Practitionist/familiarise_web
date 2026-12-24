@@ -4,7 +4,7 @@
  * #840 — checks whether the authenticated user's email has any pending
  * organization invitation. The onboarding role-picker fetches this before
  * rendering: if there's a pending invite, the invitee sees "You've been
- * invited" instead of being forced through Consultant/Consultee/OrgOwner
+ * invited" instead of being forced through Expert/Learner/OrgOwner
  * tiles that create unwanted profiles.
  */
 

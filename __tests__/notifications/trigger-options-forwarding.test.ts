@@ -46,7 +46,7 @@ vi.mock("@sentry/nextjs", () => ({
 import type { TriggerOptions } from "@/lib/novu/service";
 import {
   notifyAppointmentBooked,
-  notifySubscriptionStarted,
+  notifyMentorshipStarted,
 } from "@/lib/novu/service";
 
 type Tx = NonNullable<TriggerOptions["tx"]>;
@@ -72,8 +72,8 @@ const payload = {
   appointmentId: "appt-1",
   dateTime: "2026-12-01T10:00:00.000Z",
   appointmentType: "CONSULTATION",
-  consultantName: "Arjun",
-  consulteeName: "Riya",
+  expertName: "Arjun",
+  learnerName: "Riya",
   planTitle: "Intro call",
   dashboardUrl: "/dashboard/appointments",
 };
@@ -156,12 +156,12 @@ describe("notifier options forwarding", () => {
     mockGlobalUserFindMany.mockResolvedValue(USERS);
     mockGlobalUpsert.mockResolvedValue({ id: "nx-1", status: "PENDING" });
 
-    const result = await notifySubscriptionStarted(
+    const result = await notifyMentorshipStarted(
       "u1",
       {
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         planTitle: "Weekly",
-        consultantName: "Arjun",
+        expertName: "Arjun",
         dashboardUrl: "/dashboard/appointments",
       },
       undefined,

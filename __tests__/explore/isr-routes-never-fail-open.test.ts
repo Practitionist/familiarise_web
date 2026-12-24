@@ -118,12 +118,12 @@ describe("#1119 — a cacheable route must never fail open", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("the degraded consultant shell is deleted, not merely unreferenced", () => {
+  it("the degraded expert shell is deleted, not merely unreferenced", () => {
     // Rendered, not just mentioned — the fix's own comment cites the component by
     // name, and a comment is not a regression.
     const renders = files
       .filter((f) =>
-        /<ConsultantUnavailable|from ".*ConsultantUnavailable"/.test(f.src),
+        /<ExpertUnavailable|from ".*ExpertUnavailable"/.test(f.src),
       )
       .map((f) => f.rel);
     expect(renders).toEqual([]);
@@ -131,7 +131,7 @@ describe("#1119 — a cacheable route must never fail open", () => {
       existsSync(
         path.join(
           APP_DIR,
-          "explore/experts/[consultantId]/components/ConsultantUnavailable.tsx",
+          "explore/experts/[expertId]/components/ExpertUnavailable.tsx",
         ),
       ),
     ).toBe(false);

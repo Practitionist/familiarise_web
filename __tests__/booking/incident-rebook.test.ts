@@ -118,10 +118,10 @@ vi.mock("../../utils/appointmentlock", async () => ({
     )
   ).lockDoubles(),
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
-  lockConsulteeBooking: vi.fn(async function () {
+  lockLearnerBooking: vi.fn(async function () {
     return {};
   }),
-  unlockConsulteeBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
   lockSlotBatch: (...a: unknown[]) => lockSlotBatch(...a),
   unlockSlotInterval: vi.fn(),
 }));
@@ -291,7 +291,7 @@ describe("the rebook door", () => {
       }),
       { durationInHours: 1 },
       undefined,
-      { consulteeUserId: "learner", expertProfileId: "cp-1" },
+      { learnerUserId: "learner", expertProfileId: "cp-1" },
     );
     seed("consultation");
     await expect(

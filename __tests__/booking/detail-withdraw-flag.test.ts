@@ -19,7 +19,7 @@ vi.mock("../../utils/appointmentlock", () => ({
 vi.mock("../../lib/auth-helpers", () => ({
   resolveEventHostActor: vi.fn(
     async (session: { user: { expertProfileId: string | null } }) =>
-      session.user.expertProfileId === "cp-1" ? "consultant" : null,
+      session.user.expertProfileId === "cp-1" ? "expert" : null,
   ),
 }));
 vi.mock("../../lib/booking/org-actor", () => ({
@@ -40,9 +40,9 @@ import {
   type TAppointmentDetail,
 } from "@/lib/data/appointment-detail";
 
-const sessionOf = (id: string, consultantProfileId: string | null = null) =>
+const sessionOf = (id: string, expertProfileId: string | null = null) =>
   ({
-    user: { id, role: "LEARNER", expertProfileId: consultantProfileId },
+    user: { id, role: "LEARNER", expertProfileId },
   }) as unknown as Session;
 
 const LEARNER = sessionOf("u-buyer");

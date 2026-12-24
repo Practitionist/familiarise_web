@@ -328,7 +328,7 @@ it("refuses a learner with a live plan, names it and the cancel door, and never 
   expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
   expect(body.counts).toEqual({
     activeConsultations: 0,
-    activeSubscriptions: 1,
+    activeMentorships: 1,
     activeTrials: 0,
     activeEventSeats: 0,
     openSeatOrders: 0,

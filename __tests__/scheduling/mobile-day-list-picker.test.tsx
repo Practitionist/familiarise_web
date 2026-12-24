@@ -1,5 +1,5 @@
 /**
- * The consultee's mobile picker: day chips over the next two weeks and the
+ * The learner's mobile picker: day chips over the next two weeks and the
  * whole-session starts each day offers, from the same grid endpoint as the
  * desktop heat map.
  */
@@ -91,7 +91,7 @@ function Harness({
   initial = [],
   timesNeeded = 2,
   onChange,
-  mentorshipId: subscriptionId,
+  mentorshipId,
   releasingIds,
   dayCap,
   allowedStart,
@@ -119,12 +119,12 @@ function Harness({
   return (
     <QueryClientProvider client={client}>
       <MobileDayListPicker
-        consultantId="cp-1"
-        consulteeUserId="buyer-1"
+        expertId="cp-1"
+        learnerUserId="buyer-1"
         zone="UTC"
         sessionMinutes={sessionMinutes}
         timesNeeded={timesNeeded}
-        mentorshipId={subscriptionId}
+        mentorshipId={mentorshipId}
         releasingIds={releasingIds}
         dayCap={dayCap}
         allowedStart={allowedStart}
@@ -188,10 +188,10 @@ describe("MobileDayListPicker", () => {
     expect(root).not.toHaveClass("min-h-0");
   });
 
-  it("reads the grid for the consultee in the display zone and lists 14 days", async () => {
+  it("reads the grid for the learner in the display zone and lists 14 days", async () => {
     await mount();
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toContain("consulteeUserId=buyer-1");
+    expect(url).toContain("learnerUserId=buyer-1");
     expect(url).toContain("timezone=UTC");
     expect(url).toContain("startDateInUtc=2026-11-02T00:00:00.000Z");
     expect(url).toContain("endDateInUtc=2026-11-16T00:00:00.000Z");

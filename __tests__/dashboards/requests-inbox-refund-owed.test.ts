@@ -25,17 +25,17 @@ import { projectRow } from "../fixtures/prisma-projection";
 import {
   CP,
   NOW,
-  paidUnallocatedSubscription,
+  paidUnallocatedMentorship,
   serve,
 } from "../fixtures/requests-inbox";
 
 const PAID_PAISE = 2_400_000;
 
 async function moneyShown(refundOwedPaise: number | null) {
-  const { appointment } = paidUnallocatedSubscription;
+  const { appointment } = paidUnallocatedMentorship;
   const served = serve([
     {
-      ...paidUnallocatedSubscription,
+      ...paidUnallocatedMentorship,
       appointment: {
         ...appointment,
         payments: appointment.payments.map((p) => ({ ...p, refundOwedPaise })),
@@ -52,7 +52,7 @@ async function moneyShown(refundOwedPaise: number | null) {
   mentorship.count.mockImplementation(served.count);
   const { rows } = await readRequestsInbox({
     expertProfileId: CP,
-    type: "subscription",
+    type: "mentorship",
     sort: "priority",
     page: 1,
     now: NOW,

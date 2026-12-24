@@ -234,7 +234,7 @@ const COVERED_PLAN_TYPE_OPTIONS = [
   { value: "WEBINAR", label: "Webinar", description: "Live webinars" },
   {
     value: "MENTORSHIP",
-    label: "Subscription",
+    label: "Mentorship",
     description: "Recurring plans",
   },
 ] as const;

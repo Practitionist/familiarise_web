@@ -37,7 +37,7 @@ import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -50,7 +50,7 @@ export const never = () => false;
 /** A paid ₹500 consultation five days out whose row holds its captured gateway payment id. */
 export async function seedCapturedConsultation() {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = futureAt(5, 9);
   const booking = await seedOneToOne(
     "consultation",

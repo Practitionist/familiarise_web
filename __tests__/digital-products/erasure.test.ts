@@ -210,11 +210,11 @@ it.each([
   },
 );
 
-it("never reaches an organisation's products: every product filter is on the consultant owner", async () => {
+it("never reaches an organisation's products: every product filter is on the expert owner", async () => {
   await scrubDigitalProductsTx(db as unknown as Tx, "u_member", now);
   await purge("u_member");
 
-  // An organisation's product has no consultantProfile, so no filter below can match it.
+  // An organisation's product has no expertProfile, so no filter below can match it.
   const ownProducts = { expertProfile: { userId: "u_member" } };
   expect(db.digitalProduct.findMany).toHaveBeenCalledWith(
     expect.objectContaining({

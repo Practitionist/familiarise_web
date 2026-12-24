@@ -5,7 +5,7 @@ import type { Tx } from "@/lib/prisma";
  *
  * Same doctrine (docs/enterprise/70-design-decisions/13-postgres-native-concurrency.md):
  * the allowed-from set is baked into the UPDATE's WHERE clause, so an illegal
- * transition — a capture webhook racing a cancel, a stale consultant tab
+ * transition — a capture webhook racing a cancel, a stale expert tab
  * approving a cancelled request, a double-submitted decline — matches zero
  * rows instead of corrupting state. The WHERE clause is the state machine;
  * app-level pre-checks are only friendly error text.
@@ -156,7 +156,7 @@ function liveWrapperId(
   return appointment && !appointment.deletedAt ? appointment.id : null;
 }
 
-//////////////////////////////////////////////// Consultation / Subscription ////////////////////////////////////////////////
+//////////////////////////////////////////////// Consultation / Mentorship ////////////////////////////////////////////////
 
 // PENDING is the entry state; its only map re-entry is the payment-link reset.
 // Reschedule re-enters PENDING from RESCHEDULABLE_FROM through its own policy-gated edge.
@@ -171,7 +171,7 @@ export const REQUEST_ALLOWED_FROM: Record<
   REJECTED: ["PENDING", "APPROVED_PENDING_PAYMENT"],
   CANCELLED: ["PENDING", "APPROVED", "APPROVED_PENDING_PAYMENT"],
   // PR 2c (allocation-resilience money fix) — APPROVED joins EXPIRED's
-  // allowed-from: a PAID subscription whose consultant never allocated any
+  // allowed-from: a PAID mentorship whose expert never allocated any
   // session was previously immortal (no sweep cohort could touch it), leaving
   // a buyer paid with nothing scheduled forever. The sweep's cohort is
   // narrowed to APPROVED-with-zero-live-slots, so a legitimately approved
@@ -247,14 +247,14 @@ export async function transitionConsultationRequest(
   );
 }
 
-/** The statuses under which a subscription still holds its entitlement. */
-export const LIVE_SUBSCRIPTION_STATUSES: AppointmentStatus[] = [
+/** The statuses under which a mentorship still holds its entitlement. */
+export const LIVE_MENTORSHIP_STATUSES: AppointmentStatus[] = [
   "PENDING",
   "APPROVED",
 ];
 
 // A plan is paid at checkout, so it never awaits payment, and goes from APPROVED to COMPLETED.
-export const SUBSCRIPTION_ALLOWED_FROM: Record<
+export const MENTORSHIP_ALLOWED_FROM: Record<
   AppointmentStatus,
   AppointmentStatus[]
 > = {
@@ -267,7 +267,7 @@ export const SUBSCRIPTION_ALLOWED_FROM: Record<
   EXPIRED: ["PENDING", "APPROVED"],
 };
 
-export async function transitionSubscriptionRequest(
+export async function transitionMentorshipRequest(
   tx: Pick<Tx, "mentorship" | "bookingStatusHistory">,
   args: HistoryMeta & {
     /** Same idiom as the consultation helper: extra predicates that must still
@@ -291,13 +291,13 @@ export async function transitionSubscriptionRequest(
   const res = await tx.mentorship.updateMany({
     where: {
       ...args.where,
-      status: { in: args.fromIn ?? SUBSCRIPTION_ALLOWED_FROM[args.to] },
+      status: { in: args.fromIn ?? MENTORSHIP_ALLOWED_FROM[args.to] },
     },
     data: { status: args.to, ...args.data },
   });
   if (res.count === 0) {
     casMiss();
-    throw new IllegalTransitionError("Subscription", args.to, {
+    throw new IllegalTransitionError("Mentorship", args.to, {
       entityId: args.where.id,
       from: before?.status ?? null,
     });
@@ -436,7 +436,7 @@ export async function transitionClassEvent(
 // A reschedule may re-mark a SCHEDULED or already-RESCHEDULED slot tentative,
 // but must never resurrect COMPLETED/CANCELLED history or touch UNVERIFIED
 // past sessions (#837 — a COMPLETED past session inside a still-active
-// subscription stayed COMPLETED on cancel but was resurrected on reschedule).
+// mentorship stayed COMPLETED on cancel but was resurrected on reschedule).
 export const SLOT_RESCHEDULABLE_FROM: OccurrenceCompletionStatus[] = [
   "SCHEDULED",
   "RESCHEDULED",
@@ -622,11 +622,11 @@ export async function transitionTrial(
 
 //////////////////////////////////////////////// Reschedule proposals ////////////////////////////////////////////////
 
-// A proposal is a two-party negotiation with no counter-round: the consultant
+// A proposal is a two-party negotiation with no counter-round: the expert
 // accepts or declines, and a decline is terminal (it puts the original time back,
-// or leaves the released sessions in the consultant's allocate queue).
+// or leaves the released sessions in the expert's allocate queue).
 // AUTO_ACCEPTED has no allowed-from: it is only ever written at creation, when a
-// consultee's times land in the consultant's published availability and both
+// learner's times land in the expert's published availability and both
 // calendars are free, so there is no state to move out of. `COUNTERED` was
 // removed from this map with the enum member — the round-2 path was specified
 // and never built, so its allowed-from and reverse edge described a conversation

@@ -9,7 +9,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
+import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { quietRefundDiscovery } from "../../fixtures/quiet-discovery";
 
 const mockListRefunds = vi.hoisted(() => vi.fn());
@@ -45,7 +45,7 @@ const OWED_KEY = (paymentId: string) => `dbtier-owed:${paymentId}`;
 /** A delivered consultation paid by card (₹1,500 unless stated), with its expert's earning past its hold. */
 async function seedDeliveredBooking(amount = PRICE) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const startsAt = new Date(Date.now() - 3 * 24 * HOUR_MS);
   const booking = await seedOneToOne(
     "consultation",

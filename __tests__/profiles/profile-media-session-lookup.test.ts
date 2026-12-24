@@ -47,10 +47,10 @@ vi.mock("@/lib/profiles/intro-video", () => ({
 }));
 
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";
-import { DELETE as deleteCover } from "@/app/api/consultant/cover-image/route";
-import { DELETE as deleteVideo } from "@/app/api/consultant/intro-video/route";
-import { POST as videoUploadUrl } from "@/app/api/consultant/intro-video/upload-url/route";
-import { POST as commitVideo } from "@/app/api/consultant/intro-video/commit/route";
+import { DELETE as deleteCover } from "@/app/api/expert/cover-image/route";
+import { DELETE as deleteVideo } from "@/app/api/expert/intro-video/route";
+import { POST as videoUploadUrl } from "@/app/api/expert/intro-video/upload-url/route";
+import { POST as commitVideo } from "@/app/api/expert/intro-video/commit/route";
 
 const post = () =>
   new Request("http://localhost/x", {

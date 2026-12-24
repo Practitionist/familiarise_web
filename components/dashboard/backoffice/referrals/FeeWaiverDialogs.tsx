@@ -35,10 +35,10 @@ const REASON_TOO_SHORT = "Reason must be at least 5 characters.";
 
 type GrantableReason = "REFERRED_EXPERT" | "REFERRING_EXPERT";
 
-/** The grant as the route takes it; `consultantUserId` is the route's name for the expert. */
+/** The grant as the route takes it; `expertUserId` is the route's name for the expert. */
 interface GrantWaiverPayload extends Record<string, unknown> {
   action: "GRANT";
-  consultantUserId: string;
+  expertUserId: string;
   waiverReason: GrantableReason;
   sessionsGranted: number;
   expiresAt?: string;
@@ -72,7 +72,7 @@ function grantPayload(form: {
   }
   return {
     action: "GRANT",
-    consultantUserId: expert,
+    expertUserId: expert,
     waiverReason: form.waiverReason,
     sessionsGranted: sessions,
     expiresAt,

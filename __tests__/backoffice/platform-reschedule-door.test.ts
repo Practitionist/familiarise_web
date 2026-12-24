@@ -160,7 +160,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
   };
 }
 
-function subscriptionAppointment() {
+function mentorshipAppointment() {
   return {
     ...consultationAppointment(),
     appointmentType: "MENTORSHIP",
@@ -264,7 +264,7 @@ describe("platform reschedule door — authorization", () => {
     },
   );
 
-  it.each([["CONSULTANT"], ["LEARNER"]])(
+  it.each([["EXPERT"], ["LEARNER"]])(
     "refuses a %s before the booking is read",
     async (role) => {
       viewer.role = role;
@@ -385,8 +385,8 @@ describe("platform reschedule door — the shared reschedule path", () => {
     );
   });
 
-  it("releases only the named session of a subscription", async () => {
-    useAppointment(subscriptionAppointment());
+  it("releases only the named session of a mentorship", async () => {
+    useAppointment(mentorshipAppointment());
     tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
       { id: "slot-2" },
     ]);

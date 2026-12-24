@@ -16,7 +16,7 @@ import { createRoot } from "react-dom/client";
 import { DataProtectionNotice } from "../../components/compliance/DataProtectionNotice";
 import { SignupConsentCheckboxes } from "../../components/compliance/SignupConsentCheckboxes";
 import { LegalLink } from "../../components/compliance/LegalLink";
-import ConsulteeAgreementForm from "../../app/form/onboarding/components/ConsulteeAgreementForm";
+import LearnerAgreementForm from "../../app/form/onboarding/components/LearnerAgreementForm";
 import TermsAndPrivacyAgreement from "../../app/form/onboarding/components/TermsAndPrivacyAgreement";
 import {
   ALL_PURPOSE_CODES,
@@ -45,14 +45,11 @@ function expectPlainText(text: string) {
 
 describe("onboarding consent copy", () => {
   it.each([
-    ["consultee notice", <DataProtectionNotice key="a" audience="consultee" />],
+    ["learner notice", <DataProtectionNotice key="a" audience="learner" />],
+    ["expert notice", <DataProtectionNotice key="b" audience="expert" />],
     [
-      "consultant notice",
-      <DataProtectionNotice key="b" audience="consultant" />,
-    ],
-    [
-      "consultee agreement step",
-      <ConsulteeAgreementForm
+      "learner agreement step",
+      <LearnerAgreementForm
         key="c"
         onNext={vi.fn()}
         onBack={vi.fn()}
@@ -60,7 +57,7 @@ describe("onboarding consent copy", () => {
       />,
     ],
     [
-      "consultant agreement block",
+      "expert agreement block",
       <TermsAndPrivacyAgreement
         key="d"
         onTermsChange={vi.fn()}
@@ -78,7 +75,7 @@ describe("onboarding consent copy", () => {
   });
 
   it("states the data collected, the purposes, the rights and the Board", async () => {
-    const text = (await render(<DataProtectionNotice audience="consultee" />))
+    const text = (await render(<DataProtectionNotice audience="learner" />))
       .textContent;
     expect(text).toContain("How we use your information");
     expect(text).toContain("date of birth");

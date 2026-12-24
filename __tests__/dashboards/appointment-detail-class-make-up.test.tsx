@@ -161,12 +161,12 @@ function stored(
 
 async function page(
   row: Row,
-  role: "consultant" | "consultee",
-  consultantId = expert.id,
+  role: "expert" | "learner",
+  expertId = expert.id,
 ) {
   detailWorld.stored = row;
   detailWorld.detail = await readAppointmentDetail("appt-1");
-  detailWorld.viewerId = role === "consultant" ? expert.userId : learner.userId;
+  detailWorld.viewerId = role === "expert" ? expert.userId : learner.userId;
   return renderToStaticMarkup(
     <DisplayZoneProvider zone="Asia/Kolkata">
       <AppointmentDetailClient
@@ -183,7 +183,7 @@ async function page(
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
         operatorView={false}
-        consultantId={role === "consultant" ? consultantId : undefined}
+        expertId={role === "expert" ? expertId : undefined}
       />
     </DisplayZoneProvider>,
   ).replace(/<!-- -->/g, "");
@@ -195,7 +195,7 @@ const LEARNER_REFUND = "Can&#x27;t make it — refund this session";
 
 describe("a class with a session ahead, seen by its host", () => {
   it("offers the make-up, the session cancel and the series move", async () => {
-    const html = await page(stored([delivered, owed, ahead]), "consultant");
+    const html = await page(stored([delivered, owed, ahead]), "expert");
     expect(html).toContain(MAKE_UP);
     expect(html).toContain("occ-ahead: Cancel this session");
     expect(html).toContain(SERIES_MOVE);
@@ -206,7 +206,7 @@ describe("a class with no learner seat, seen by its host", () => {
   it("offers no session cancel, and keeps the make-up of a session already cancelled", async () => {
     const html = await page(
       stored([delivered, owed, ahead], "SCHEDULED", false),
-      "consultant",
+      "expert",
     );
     expect(html).not.toContain("Cancel this session");
     expect(html).toContain(MAKE_UP);
@@ -215,7 +215,7 @@ describe("a class with no learner seat, seen by its host", () => {
 
 describe("a class whose live sessions are all over, with a make-up owed", () => {
   it("keeps the host's make-up and offers no series move", async () => {
-    const html = await page(stored([delivered, owed]), "consultant");
+    const html = await page(stored([delivered, owed]), "expert");
     // Filed under Past: the only live session is over.
     expect(html).toContain("Last session");
     expect(html).toContain(MAKE_UP);
@@ -224,17 +224,13 @@ describe("a class whose live sessions are all over, with a make-up owed", () => 
   });
 
   it("offers a co-host nothing", async () => {
-    const html = await page(
-      stored([delivered, owed]),
-      "consultant",
-      "cp-cohost",
-    );
+    const html = await page(stored([delivered, owed]), "expert", "cp-cohost");
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
   });
 
   it("offers the learner no host action", async () => {
-    const html = await page(stored([delivered, owed]), "consultee");
+    const html = await page(stored([delivered, owed]), "learner");
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
   });
@@ -244,7 +240,7 @@ describe("a cancelled class", () => {
   it("offers its host neither the make-up nor the series move", async () => {
     const html = await page(
       stored([delivered, owed, ahead], "CANCELLED"),
-      "consultant",
+      "expert",
     );
     expect(html).not.toContain(MAKE_UP);
     expect(html).not.toContain(SERIES_MOVE);
@@ -254,7 +250,7 @@ describe("a cancelled class", () => {
 
 describe("a learner whose cancelled session has a make-up ahead", () => {
   it("is offered the refund in place of the make-up", async () => {
-    const html = await page(stored([delivered, owed, makeUp]), "consultee");
+    const html = await page(stored([delivered, owed, makeUp]), "learner");
     expect(html).toContain(LEARNER_REFUND);
   });
 });
@@ -263,7 +259,7 @@ describe("a learner whose seat has nothing to refund for a session", () => {
   const seat = (order: Row) =>
     page(
       stored([delivered, owed, makeUp], "SCHEDULED", true, order),
-      "consultee",
+      "learner",
     );
 
   it("a free seat of a zero-priced class is told of the make-up and offered no refund", async () => {
@@ -287,7 +283,7 @@ describe("a learner whose seat has nothing to refund for a session", () => {
 });
 
 describe("a class's session numbers on the booking page", () => {
-  it.each(["consultant", "consultee"] as const)(
+  it.each(["expert", "learner"] as const)(
     "gives the %s's schedule each session's stored number and marks the make-up",
     async (role) => {
       // By date the make-up is third and the last session fourth.

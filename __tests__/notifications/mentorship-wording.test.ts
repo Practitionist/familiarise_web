@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-/** A person never reads "subscription" for a mentorship in a bell, an email or a setting. */
+/** A person never reads "mentorship" for a mentorship in a bell, an email or a setting. */
 
 // The templates reach prisma for recipient timezones; nothing here does.
 vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
@@ -9,9 +9,9 @@ import * as React from "react";
 import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import AppointmentBookedEmail from "@/emails/booking/AppointmentBookedEmail";
-import TrialAndSubscriptionEmail, {
-  trialAndSubscriptionSubject,
-} from "@/emails/booking/TrialAndSubscriptionEmail";
+import TrialAndMentorshipEmail, {
+  trialAndMentorshipSubject,
+} from "@/emails/booking/TrialAndMentorshipEmail";
 import TrialScheduledEmail from "@/emails/booking/TrialScheduledEmail";
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
@@ -56,14 +56,14 @@ it("no mentorship or trial email says it", () => {
   const dashboardUrl = "https://app.test/dashboard";
   const planTitle = "Interview prep";
   const emails = [
-    React.createElement(TrialAndSubscriptionEmail, {
-      kind: "SUBSCRIPTION_STARTED",
+    React.createElement(TrialAndMentorshipEmail, {
+      kind: "MENTORSHIP_STARTED",
       planTitle,
-      consultantName: "Ravi",
+      expertName: "Ravi",
       dashboardUrl,
     }),
     React.createElement(AppointmentBookedEmail, {
-      role: "consultant",
+      role: "expert",
       recipientName: "Ravi",
       otherPartyName: "Asha",
       planTitle,
@@ -73,7 +73,7 @@ it("no mentorship or trial email says it", () => {
       dashboardUrl,
     }),
     React.createElement(TrialScheduledEmail, {
-      role: "consultee",
+      role: "learner",
       recipientName: "Asha",
       otherPartyName: "Ravi",
       planTitle,
@@ -83,7 +83,7 @@ it("no mentorship or trial email says it", () => {
     }),
   ].map((e) => renderToStaticMarkup(e));
   emails.push(
-    trialAndSubscriptionSubject({ kind: "SUBSCRIPTION_STARTED", planTitle }),
+    trialAndMentorshipSubject({ kind: "MENTORSHIP_STARTED", planTitle }),
   );
 
   expect(emails.filter((t) => RETIRED_WORD.test(t))).toEqual([]);

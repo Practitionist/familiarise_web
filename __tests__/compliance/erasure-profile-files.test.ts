@@ -582,10 +582,10 @@ describe("the erasure retry", () => {
 
   it("empties a booking's staged folder that a shift in the bucket listing would hide", async () => {
     const root = "documents/appointments";
-    const staged = `${root}/zz-own/consultee-x/s1.pdf`;
+    const staged = `${root}/zz-own/learner-x/s1.pdf`;
     const others = Array.from(
       { length: 1000 },
-      (_, i) => `${root}/b${String(i).padStart(4, "0")}/consultee-y/s.pdf`,
+      (_, i) => `${root}/b${String(i).padStart(4, "0")}/learner-y/s.pdf`,
     );
     store.set("upload-staging", new Set([...others, staged]));
     rows.erasedAt = new Date();

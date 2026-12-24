@@ -19,7 +19,7 @@ vi.mock("../../components/scheduling/TimePicker", () => ({
   TimePicker: () => <p>calendar</p>,
 }));
 
-import { ManageTimingsClient } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient";
+import { ManageTimingsClient } from "../../app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient";
 
 const page = (laterHref?: string) =>
   render(

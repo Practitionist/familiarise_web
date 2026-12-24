@@ -66,7 +66,7 @@ it("hides the webinar from a stranger", async () => {
 });
 
 it("lets the host move the webinar while one seat's payment is disputed", async () => {
-  mockActor.mockResolvedValue("consultant");
+  mockActor.mockResolvedValue("expert");
   mockRetime.mockResolvedValue({ moved: true });
   const res = await call();
   expect(res.status).toBe(200);

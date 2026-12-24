@@ -13,7 +13,7 @@ const mockModerationReport = vi.hoisted(() => ({
   updateMany: vi.fn(),
   count: vi.fn(),
 }));
-const mockConsultantReview = vi.hoisted(() => ({
+const mockExpertReview = vi.hoisted(() => ({
   findFirst: vi.fn(),
   findUnique: vi.fn(),
   updateMany: vi.fn(),
@@ -92,7 +92,7 @@ vi.mock("../../lib/prisma", () => ({
       return mockModerationReport;
     },
     get expertReview() {
-      return mockConsultantReview;
+      return mockExpertReview;
     },
     get user() {
       return mockUser;
@@ -181,7 +181,7 @@ vi.mock("../../lib/novu", () => ({
 }));
 
 vi.mock("../../lib/reviews", () => ({
-  recomputeConsultantRating: vi.fn().mockResolvedValue(undefined),
+  recomputeExpertRating: vi.fn().mockResolvedValue(undefined),
   heldOccurrence: vi.fn().mockReturnValue({}),
   settleRecentAttendance: vi.fn().mockResolvedValue(undefined),
 }));
@@ -222,18 +222,18 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("POST /api/report authorization and reference response", () => {
     const reviewId = "550e8400-e29b-41d4-a716-446655440000";
     const authorUserId = "550e8400-e29b-41d4-a716-446655440001";
-    const consultantUserId = "550e8400-e29b-41d4-a716-446655440002";
+    const expertUserId = "550e8400-e29b-41d4-a716-446655440002";
 
-    it("returns deterministic reportReference when reviewed consultant reports a review", async () => {
+    it("returns deterministic reportReference when reviewed expert reports a review", async () => {
       const createdReportId = "12345678-90ab-cdef-1234-567890abcdef";
       mockGetSession.mockResolvedValue({
-        user: { id: consultantUserId, role: "CONSULTANT" },
+        user: { id: expertUserId, role: "EXPERT" },
       });
-      mockConsultantReview.findFirst.mockResolvedValue({
+      mockExpertReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
         learnerProfile: { userId: authorUserId },
-        expertProfile: { userId: consultantUserId },
+        expertProfile: { userId: expertUserId },
         appointment: { organizationId: null },
       });
       mockModerationReport.findFirst.mockResolvedValue(null);
@@ -263,7 +263,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("GET /api/user/reports privacy and pagination", () => {
     it("returns reporter-safe fields with deterministic reference and never leaks staff notes", async () => {
       mockGetSession.mockResolvedValue({
-        user: { id: "reporter-1", role: "CONSULTANT" },
+        user: { id: "reporter-1", role: "EXPERT" },
       });
       mockModerationReport.findMany.mockResolvedValue([
         {
@@ -477,12 +477,12 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
   describe("Moderation side-effects reporter disposition & target notice copy", () => {
     it("stages reporter disposition bell inside tx and sends non-threatening content removal copy with per-action dedupeKey", async () => {
-      mockConsultantReview.findUnique.mockResolvedValue({
+      mockExpertReview.findUnique.mockResolvedValue({
         expertProfileId: "prof-1",
         deletedAt: null,
         removedBy: null,
       });
-      mockConsultantReview.updateMany.mockResolvedValue({
+      mockExpertReview.updateMany.mockResolvedValue({
         count: 1,
       });
 
@@ -550,14 +550,14 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     beforeEach(() => {
       mockStageTrigger.mockClear();
       mockNotifyModerationWarning.mockClear();
-      mockConsultantReview.findUnique.mockResolvedValue({
+      mockExpertReview.findUnique.mockResolvedValue({
         expertProfileId: "prof-1",
         expertProfile: { userId: "expert-1" },
       });
     });
 
     it("notifies the expert and a separate reporter, never the author", async () => {
-      mockConsultantReview.updateMany.mockResolvedValue({ count: 1 });
+      mockExpertReview.updateMany.mockResolvedValue({ count: 1 });
       const input = exclusion("reporter-2");
       const tx = await applyTransactionalEffects(prisma, input);
       expect(staged()).toEqual([
@@ -569,7 +569,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     });
 
     it("sends one message when the expert filed the report", async () => {
-      mockConsultantReview.updateMany.mockResolvedValue({ count: 1 });
+      mockExpertReview.updateMany.mockResolvedValue({ count: 1 });
       await applyTransactionalEffects(prisma, exclusion("expert-1"));
       expect(staged()).toEqual([
         `${NOVU_WORKFLOWS.REVIEW_EXCLUDED_FROM_RATING}>expert-1`,
@@ -577,7 +577,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     });
 
     it("stages nothing when the exclusion CAS loses (409)", async () => {
-      mockConsultantReview.updateMany.mockResolvedValue({ count: 0 });
+      mockExpertReview.updateMany.mockResolvedValue({ count: 0 });
       await expect(
         applyTransactionalEffects(prisma, exclusion("reporter-2")),
       ).rejects.toMatchObject({ httpStatus: 409 });
@@ -588,17 +588,17 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("GET /api/appointments/[appointmentId]/feedback supportOpen signal", () => {
     it("returns supportOpen=true when an unresolved AppointmentSupportThread exists", async () => {
       mockAuthorizeAppointment.mockResolvedValue({
-        userId: "consultee-1",
+        userId: "learner-1",
         detail: {
           appointment: { id: "550e8400-e29b-41d4-a716-446655440010" },
         },
       });
       mockAppointmentOccurrence.findMany.mockResolvedValue([]);
       mockAppointmentFeedback.findMany.mockResolvedValue([]);
-      // Only consultee-1's own case is open; another attendee's is not visible.
+      // Only learner-1's own case is open; another attendee's is not visible.
       mockSupportCase.findFirst.mockImplementation(
         async ({ where }: { where: { requesterUserId: string } }) =>
-          where.requesterUserId === "consultee-1" ? { id: "case-1" } : null,
+          where.requesterUserId === "learner-1" ? { id: "case-1" } : null,
       );
 
       const req = new NextRequest(

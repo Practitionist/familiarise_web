@@ -104,7 +104,7 @@ import { readSlotForCaller } from "@/lib/meetings/call-provisioning";
 const ID = "11111111-1111-4111-8111-111111111111";
 const expert: MockCaller = {
   id: "u2",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp1",
 };
 

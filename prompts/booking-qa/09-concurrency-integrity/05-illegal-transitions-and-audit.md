@@ -22,13 +22,13 @@ Already covered elsewhere (don't repeat): status PATCH to `CANCELLED` → `USE_C
 
 **Why it matters:** a move on a dead booking would recreate a live session.
 
-**Setup:** a cancelled B2 consultation (CO-71) and a cancelled subscription (SU-72).
+**Setup:** a cancelled B2 consultation (CO-71) and a cancelled mentorship (SU-72).
 
-**Steps:** open each reschedule page by URL (`/dashboard/consultee/[id]/appointments/[aid]/reschedule`); `POST …/reschedule` with a green time; for the subscription, `POST …/occurrences/[oid]/return`.
+**Steps:** open each reschedule page by URL (`/dashboard/learner/[id]/appointments/[aid]/reschedule`); `POST …/reschedule` with a green time; for the mentorship, `POST …/occurrences/[oid]/return`.
 
 **Expect:** the page shows a clear "this booking was cancelled" state, not a working grid; each POST is a typed `4xx` (record codes); no `RescheduleRequest`, no occurrence. R-03 unchanged.
 
-**Probe further:** the consultant's reschedule page for the same booking?
+**Probe further:** the expert's reschedule page for the same booking?
 
 ## CC-47 — An expired or rejected request can't be allocated
 
@@ -46,7 +46,7 @@ Already covered elsewhere (don't repeat): status PATCH to `CANCELLED` → `USE_C
 
 **Why it matters:** the PATCH door is the expert's approve/decline; every other status must go through its own door.
 
-**Setup:** a fresh pending B2 request to H1; DR with a consultant profile and a consultee profile (verify by R-01), and a DR request to DR's own plan if one can be created (CO-08 refuses self-booking; if it can't, skip that sub-step).
+**Setup:** a fresh pending B2 request to H1; DR with an expert profile and a learner profile (verify by R-01), and a DR request to DR's own plan if one can be created (CO-08 refuses self-booking; if it can't, skip that sub-step).
 
 **Steps:**
 
@@ -54,7 +54,7 @@ Already covered elsewhere (don't repeat): status PATCH to `CANCELLED` → `USE_C
 2. As H1 PATCH `{ "status": "SCHEDULED" }`, then `{ "status": "COMPLETED" }`.
 3. As DR approve DR's own request (if it exists).
 
-**Expect:** 1: `403` "Only the consultant can approve a request." and `403` "Only the consultant can decline a request. Cancel it instead.". 2: `400` (`UNSUPPORTED_STATUS_PATCH` or the detail door's equivalent; record the message). 3: `403` `SELF_APPROVAL` "You cannot approve your own request". No status change in any case.
+**Expect:** 1: `403` "Only the expert can approve a request." and `403` "Only the expert can decline a request. Cancel it instead.". 2: `400` (`UNSUPPORTED_STATUS_PATCH` or the detail door's equivalent; record the message). 3: `403` `SELF_APPROVAL` "You cannot approve your own request". No status change in any case.
 
 **Probe further:** the `USE_CANCEL_ENDPOINT` message names an API path ("Use POST /api/appointments/{appointmentId}/cancel instead."); if any UI surface shows it, that's COPY (developer text to a user).
 
@@ -103,7 +103,7 @@ FROM "BookingStatusHistory" h WHERE h."appointmentId" IN (:qaAppointments) ORDER
 
 **Expect:** each row's `fromStatus` equals the previous row's `toStatus` for the same entity; no illegal jumps (e.g. `EXPIRED → SCHEDULED`, `CANCELLED → anything`, `COMPLETED → CANCELLED`); every sweep transition has a reason (`auto-complete`, `PLAN_ENDED`, `STALE_RESCHEDULE_RETURNED`, the parked reason, "Proposal lapsed without an answer"); every user action has an `actorUserId`. A request whose current status has no history row is a DATA-INTEGRITY finding.
 
-**Probe further:** does any UI show this history (staff booking page, the consultant's booking timeline)? Does it match?
+**Probe further:** does any UI show this history (staff booking page, the expert's booking timeline)? Does it match?
 
 ## CC-53 — No host is double-booked anywhere after the whole run
 

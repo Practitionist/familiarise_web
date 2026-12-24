@@ -77,7 +77,7 @@ describe("re-plan hard delete (interim guard)", () => {
     expect(result.freedOrdinals).toEqual([1]);
   });
 
-  it.each(["class", "subscription"] as const)(
+  it.each(["class", "mentorship"] as const)(
     "keeps a %s wrapper no payment protects and frees only its replaceable sessions",
     async (eventType) => {
       const tx = txWith([

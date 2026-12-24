@@ -14,9 +14,9 @@ import {
   HOUR_MS,
   futureAt,
   gate,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
   untilLockWaiter,
 } from "../booking/harness";
 import {
@@ -261,9 +261,9 @@ describe("an expert who still hosts a session of the organisation", () => {
     );
 
     const withPlan = await seedOrgWithExpert();
-    const plan = await seedPaidSubscription(
+    const plan = await seedPaidMentorship(
       withPlan.host,
-      await seedConsultee(),
+      await seedLearner(),
       new Date(Date.now() - 24 * HOUR_MS),
     );
     const { mentorshipPlanId } = await prisma.mentorship.update({
@@ -395,7 +395,7 @@ async function postJson(
 }
 
 async function askForTime(org: Sellable) {
-  const learner = await seedConsultee();
+  const learner = await seedLearner();
   const { id: windowId } =
     await prisma.availabilityWindowCustom.findFirstOrThrow({
       where: { expertProfileId: org.host.expertProfileId },
@@ -605,7 +605,7 @@ describe("the organisation's plan once its expert is out", () => {
       where: { id: org.memberId },
       data: { status: "SUSPENDED" },
     });
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     sessionUser.current = {
       id: learner.userId,
       role: "USER",

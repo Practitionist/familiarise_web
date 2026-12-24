@@ -57,7 +57,7 @@ describe("refund execution is admin-only", () => {
       "refunds.manage",
       "disputes.manage",
       "invoices.manage",
-      "subscriptions.manage",
+      "mentorships.manage",
       "payouts.manage",
       "approvalPayments.manage",
     ];

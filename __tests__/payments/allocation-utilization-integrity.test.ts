@@ -2,7 +2,7 @@
  * Allocation-time org metering must resolve the same assignment checkout does.
  *
  * MENTORSHIP is the only event type whose engagements are debited lazily, at
- * allocation rather than at checkout, so `recordSubscriptionAllocationCap`
+ * allocation rather than at checkout, so `recordMentorshipAllocationCap`
  * re-resolves the ProgramAssignment itself. It re-implemented checkout's
  * resolver but dropped `status: "ACTIVE"` (#1132), so a ROLLED / CLOSED /
  * CANCELLED assignment whose period window still covered today could be
@@ -60,7 +60,7 @@ vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   __esModule: true,
   recordOverageAtCheckout: vi.fn(async function () {
     return {
-      userId: "consultee-1",
+      userId: "learner-1",
       programAssignmentId: "assign-live",
       marginalPaise: 50_000,
       currency: "INR",
@@ -94,21 +94,19 @@ function occurrence(id: string, ordinal: number) {
 
 /**
  * The org-funded purchase wrapper the lazy debit hangs off. #1554 — one
- * Appointment per subscription; its occurrence rows are the metered unit.
+ * Appointment per mentorship; its occurrence rows are the metered unit.
  */
-function subscriptionFixture(
-  occurrences: ReturnType<typeof occurrence>[] = [],
-) {
+function mentorshipFixture(occurrences: ReturnType<typeof occurrence>[] = []) {
   return {
     id: "sub-1",
     mentorshipPlan: {
-      expertProfileId: "consultant-profile-1",
+      expertProfileId: "expert-profile-1",
       durationInMonths: 1,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 1,
       expertProfile: {
-        user: { id: "consultant-user-1", timezone: "UTC" },
+        user: { id: "expert-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.WEEKLY,
         availabilityWindowsWeekly: [
           {
@@ -123,7 +121,7 @@ function subscriptionFixture(
         availabilityWindowsCustom: [],
       },
     },
-    requestedBy: { user: { id: "consultee-1" } },
+    requestedBy: { user: { id: "learner-1" } },
     schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
     schedulingPeriodEndsAt: new Date("2025-01-10T00:00:00Z"),
     appointment: {
@@ -142,7 +140,7 @@ const mockTx = {
     update: vi.fn(),
   },
   expertProfile: {
-    findFirst: vi.fn().mockResolvedValue({ id: "consultant-profile-1" }),
+    findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
   },
   collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   orgMembership: { findUnique: vi.fn() },
@@ -196,7 +194,7 @@ beforeEach(() => {
   base.mentorship.findUnique = mockTx.mentorship.findUnique;
   base.rescheduleRequest.findFirst.mockResolvedValue(null);
 
-  mockTx.mentorship.findUnique.mockResolvedValue(subscriptionFixture());
+  mockTx.mentorship.findUnique.mockResolvedValue(mentorshipFixture());
   mockTx.appointment.findMany.mockResolvedValue([]);
   // The wrapper comes back with the row this batch attached (ordinal 1).
   mockTx.appointment.update.mockResolvedValue({
@@ -233,7 +231,7 @@ afterEach(() => {
 
 async function allocateOneSession() {
   return allocate({
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "sub-1",
     mode: "manual",
     slots: [MON_0900, MON_0930],
@@ -248,8 +246,8 @@ async function allocateOneSession() {
 function wrapperAfterWrite(occurrences: ReturnType<typeof occurrence>[]) {
   mockTx.mentorship.findUnique.mockImplementation(async () =>
     mockTx.appointment.update.mock.calls.length > 0
-      ? subscriptionFixture(occurrences)
-      : subscriptionFixture(),
+      ? mentorshipFixture(occurrences)
+      : mentorshipFixture(),
   );
 }
 
@@ -289,7 +287,7 @@ describe("#1132 — a dead assignment cannot be debited at allocation time", () 
   });
 });
 
-describe("removed subscription sessions return the engagement", () => {
+describe("removed mentorship sessions return the engagement", () => {
   /**
    * Three sessions were metered; this allocation replaces them with one. The
    * substitution below cancels exactly one of them out — the other two were
@@ -377,7 +375,7 @@ describe("the member-due overage notice waits for the allocation to commit", () 
 
   it("sends nothing when a later step rolls the allocation back", async () => {
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [MON_0900, MON_0930],

@@ -64,7 +64,7 @@ describe("assertNoLiveCheckoutHold", () => {
 
   it("lets an answerable booking through", async () => {
     await expect(
-      assertNoLiveCheckoutHold(db(0), "subscription", "s-1", now),
+      assertNoLiveCheckoutHold(db(0), "mentorship", "s-1", now),
     ).resolves.toBeUndefined();
   });
 });

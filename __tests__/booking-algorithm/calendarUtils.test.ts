@@ -37,9 +37,9 @@ describe("calculateRequiredSlots (calendarUtils wrapper)", () => {
     ).toBe(2);
   });
 
-  it("should delegate to ScheduleCalculationService for subscriptions", () => {
+  it("should delegate to ScheduleCalculationService for mentorships", () => {
     const result = calculateRequiredSlots(
-      "subscription",
+      "mentorship",
       undefined,
       2,
       1,

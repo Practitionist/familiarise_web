@@ -5,7 +5,7 @@
  * Anti-scalper cap for request-for-approval holds (booking-journey audit B1)
  * and the 48h PENDING-consultation expiry that keeps it honest.
  *
- * A PENDING request pins a tentative slot that blocks the consultant's
+ * A PENDING request pins a tentative slot that blocks the expert's
  * calendar; nothing used to bound how many one account could accumulate or
  * how long a hold could live (30 days, swept daily). These tests pin the cap
  * constant, the count query shape, and the expiry's slot release.
@@ -37,7 +37,7 @@ vi.mock("../../lib/prisma", () => {
       updateMany: vi.fn(),
       count: vi.fn(),
     },
-    // The week-reminder scan sizes its consultant rotation first.
+    // The week-reminder scan sizes its expert rotation first.
     expertProfile: {
       count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([]),
@@ -80,18 +80,18 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
     refundBookingPayment(...(a as [never])),
 }));
 
-// #1703 D2 — the consultee's "nobody answered" notice rides after each commit.
+// the learner's "nobody answered" notice rides after each commit.
 const mockNotifyExpired = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
-  notifyConsulteeRequestExpired: (...a: unknown[]) =>
+  notifyLearnerRequestExpired: (...a: unknown[]) =>
     mockNotifyExpired(...(a as [])),
 }));
 
 // #1703 — the nudge pass imports the Novu service and outbox directly; both
 // pull @novu/api, whose Request global the jsdom environment lacks.
 vi.mock("../../lib/novu/service", () => ({
-  notifyUnscheduledSubscriptionNudge: vi.fn().mockResolvedValue({
+  notifyUnscheduledMentorshipNudge: vi.fn().mockResolvedValue({
     success: true,
   }),
 }));
@@ -100,7 +100,7 @@ vi.mock("../../lib/novu/outbox", () => ({
 }));
 vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  stageUnscheduledSubscriptionNudgeEmail: vi.fn().mockResolvedValue({
+  stageUnscheduledMentorshipNudgeEmail: vi.fn().mockResolvedValue({
     staged: [],
     renderFailures: 0,
   }),
@@ -135,7 +135,7 @@ const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
 
 // Source-text pin (same style as approval-path-correctness.test.ts): the RFA
 // route must acquire the LEARNER lock before the slot atoms — direct
-// checkout uses consultee → atoms, and the reverse order here would be a
+// checkout uses learner → atoms, and the reverse order here would be a
 // classic ABBA deadlock against it (audit B8a).
 const rfaRoute = readFileSync(
   resolve(__dirname, "../../app/api/scheduling/request-for-approval/route.ts"),
@@ -143,13 +143,13 @@ const rfaRoute = readFileSync(
 );
 
 describe("RFA route lock order", () => {
-  it("takes the request cap, then the consultee lock, then the slot atoms", () => {
+  it("takes the request cap, then the learner lock, then the slot atoms", () => {
     const capAt = rfaRoute.indexOf("await lockRequestCap(");
-    const consulteeAt = rfaRoute.indexOf("await lockConsulteeBooking(");
+    const learnerAt = rfaRoute.indexOf("await lockLearnerBooking(");
     const atomsAt = rfaRoute.indexOf("await lockSlotBatch(");
     expect(capAt).toBeGreaterThan(-1);
-    expect(consulteeAt).toBeGreaterThan(capAt);
-    expect(atomsAt).toBeGreaterThan(consulteeAt);
+    expect(learnerAt).toBeGreaterThan(capAt);
+    expect(atomsAt).toBeGreaterThan(learnerAt);
   });
 
   it("enforces the active-request cap before creating the hold", () => {
@@ -163,16 +163,16 @@ describe("RFA active-request cap", () => {
     expect(MAX_ACTIVE_REQUESTS_PER_USER).toBe(3);
   });
 
-  it("counts only PENDING submitted requests of this consultee", async () => {
+  it("counts only PENDING submitted requests of this learner", async () => {
     (prisma.consultation.count as Mock).mockResolvedValue(2);
     const n = await countActiveConsultationRequests(
       prisma as never,
-      "consultee-profile-1",
+      "learner-profile-1",
     );
     expect(n).toBe(2);
     expect(prisma.consultation.count).toHaveBeenCalledWith({
       where: {
-        requestedById: "consultee-profile-1",
+        requestedById: "learner-profile-1",
         status: "PENDING",
         bookingSource: "REQUEST_SUBMITTED",
         requestedAt: { gte: expect.any(Date) },
@@ -233,12 +233,12 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     expect(result.success).toBe(true);
     expect(result.consultationsExpired).toBe(3);
     expect(result.consultationSlotsReleased).toBe(5);
-    // #1703 D2 — the 48 h expiry tells the consultee (c1 carries a party).
+    // the 48 h expiry tells the learner (c1 carries a party).
     expect(mockNotifyExpired).toHaveBeenCalledTimes(1);
     expect(mockNotifyExpired).toHaveBeenCalledWith(
       expect.objectContaining({
         appointmentId: "apt-1",
-        consulteeUserId: "u1",
+        learnerUserId: "u1",
         reason: "unanswered",
       }),
     );

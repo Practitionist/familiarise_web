@@ -60,8 +60,8 @@ The current stack has enabled a single developer (with part-time help) to build:
 - **60+ database models** with a 2000+ line Prisma schema
 - **214 API routes** covering all business logic
 - **102 page components** across 4 user role dashboards
-- **4 user roles:** Consultant, Consultee, Staff, Admin
-- **4 service types:** Consultations, Subscriptions, Webinars, Classes
+- **4 user roles:** Expert, Learner, Staff, Admin
+- **4 service types:** Consultations, Mentorships, Webinars, Classes
 - **One payment gateway pair** (Razorpay for collections, RazorpayX for payouts), INR settlement
 - **Integrated video/chat** via Stream.io (not Zoom links — a key differentiator)
 - **Document review system**

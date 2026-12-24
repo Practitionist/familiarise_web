@@ -61,8 +61,8 @@ vi.mock("../../lib/auth-helpers", async () => ({
 vi.mock("../../lib/booking/active-appointments", () => ({
   checkActiveAppointments: async () => ({ hasActive: false, details: [] }),
 }));
-vi.mock("../../app/api/user/consultants/utils/consultee-bookings", () => ({
-  checkConsulteeActiveBookings: async () => ({
+vi.mock("../../app/api/user/experts/utils/learner-bookings", () => ({
+  checkLearnerActiveBookings: async () => ({
     hasActive: false,
     details: [],
   }),
@@ -71,8 +71,8 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
-import { DELETE as deleteExpert } from "@/app/api/user/consultants/[id]/route";
-import { DELETE as deleteLearner } from "@/app/api/user/consultees/[id]/route";
+import { DELETE as deleteExpert } from "@/app/api/user/experts/[id]/route";
+import { DELETE as deleteLearner } from "@/app/api/user/learners/[id]/route";
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const call = (path: string) =>
@@ -83,11 +83,11 @@ beforeEach(() => vi.clearAllMocks());
 it.each([
   [
     "expert",
-    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    () => deleteExpert(call("/api/user/experts/ep-1"), params("ep-1")),
   ],
   [
     "learner",
-    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    () => deleteLearner(call("/api/user/learners/lp-1"), params("lp-1")),
   ],
 ])(
   "refuses to hard-delete an %s profile a membership holds as its persona",
@@ -106,7 +106,7 @@ it("still deletes a learner profile no membership holds", async () => {
   mockMembershipCount.mockResolvedValue(0);
   mockLearnerDelete.mockResolvedValue({ id: "lp-1" });
   const res = await deleteLearner(
-    call("/api/user/consultees/lp-1"),
+    call("/api/user/learners/lp-1"),
     params("lp-1"),
   );
   expect(res.status).toBe(200);
@@ -126,12 +126,12 @@ const keyRefusal = (constraint: string) =>
 describe.each([
   [
     "expert",
-    () => deleteExpert(call("/api/user/consultants/ep-1"), params("ep-1")),
+    () => deleteExpert(call("/api/user/experts/ep-1"), params("ep-1")),
     (error: unknown) => mockTransaction.mockRejectedValue(error),
   ],
   [
     "learner",
-    () => deleteLearner(call("/api/user/consultees/lp-1"), params("lp-1")),
+    () => deleteLearner(call("/api/user/learners/lp-1"), params("lp-1")),
     (error: unknown) => mockLearnerDelete.mockRejectedValue(error),
   ],
 ])("a delete refused by a key after the counts, %s", (_kind, run, refuse) => {

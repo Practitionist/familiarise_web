@@ -1,11 +1,11 @@
 /**
  * Unit tests for Booking Wave 2 B1 backend fixes:
- * - #1688: Co-host busy check at checkout, trials & webhook revival
- * - #1689 / #1691 / #1723: Co-host availability validation, ETag key & CDN suffix matching
- * - #1692: Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
- * - #1690: Cross-midnight session week bucketing, subscription slotEnd boundary & timezone-aware countWeeks
- * - #1693: Unified SCHEDULING_INTERVAL_MS constant
- * - #1743: Subscription renewal schema & error classification
+ * - Co-host busy check at checkout, trials & webhook revival
+ * - Co-host availability validation, ETag key & CDN suffix matching
+ * - Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
+ * - Cross-midnight session week bucketing, mentorship slotEnd boundary & timezone-aware countWeeks
+ * - Unified SCHEDULING_INTERVAL_MS constant
+ * - Mentorship renewal schema & error classification
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -23,14 +23,14 @@ import { getSlotLimits } from "@/lib/scheduling/intervalSelectionValidation";
 import { checkoutSchema } from "@/schemas/checkout";
 import { allocationRequestSchema } from "@/schemas/slotAllocation/validationSchemas";
 import { THIRTY_MIN_MS } from "@/utils/scheduling-engine/intervals";
-import { buildConsultantOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
+import { buildExpertOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
-import { SubscriptionValidationService } from "@/utils/subscriptionValidation";
+import { MentorshipValidationService } from "@/utils/mentorshipValidation";
 import {
   makeMockPrisma,
-  makeSubscription,
-  makeSubscriptionPlan,
+  makeMentorship,
+  makeMentorshipPlan,
 } from "../fixtures/booking.mockData";
 
 describe("#1693 — Unified SCHEDULING_INTERVAL_MS", () => {
@@ -40,22 +40,21 @@ describe("#1693 — Unified SCHEDULING_INTERVAL_MS", () => {
   });
 });
 
-describe("#1688 — buildConsultantOccupancyWhere includes co-host commitments", () => {
-  it("includes collaborator filters when consultantProfileId is provided", () => {
+describe("#1688 — buildExpertOccupancyWhere includes co-host commitments", () => {
+  it("includes collaborator filters when expertProfileId is provided", () => {
     const now = new Date("2025-06-01T12:00:00.000Z");
-    const where = buildConsultantOccupancyWhere(
-      "consultant-profile-1",
-      "consultant-user-1",
+    const where = buildExpertOccupancyWhere(
+      "expert-profile-1",
+      "expert-user-1",
       now,
     ) as { AND: Array<{ OR?: Array<Record<string, unknown>> }> };
 
     expect(Array.isArray(where.AND)).toBe(true);
-    const reachesConsultant = where.AND[1]?.OR ?? [];
+    const reachesExpert = where.AND[1]?.OR ?? [];
     // 1 participant branch + 1 primary host OR branch + 1 cohost commitment OR branch = 3
-    expect(reachesConsultant).toHaveLength(3);
+    expect(reachesExpert).toHaveLength(3);
     const cohostOr =
-      (reachesConsultant[2] as { OR?: Array<Record<string, unknown>> })?.OR ??
-      [];
+      (reachesExpert[2] as { OR?: Array<Record<string, unknown>> })?.OR ?? [];
     expect(cohostOr).toHaveLength(3);
     expect(
       cohostOr.some(
@@ -80,7 +79,7 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
   it("distinguishes ETag keys by webinarId and classId (#1689)", () => {
     const marker: AvailabilityGridMarker = {
       profileUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
-      consultantDeletedAt: null,
+      expertDeletedAt: null,
       availabilityUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
       availabilityRowCount: 4,
       slotsUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
@@ -92,12 +91,12 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
     };
 
     const baseKey: AvailabilityGridEtagKey = {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       startIso: "2027-06-01T00:00:00.000Z",
       endIso: "2027-06-08T00:00:00.000Z",
       timezone: "Asia/Kolkata",
       includeAppointmentDetails: false,
-      consulteeUserId: null,
+      learnerUserId: null,
       leadBucket: 0,
       leadMs: 15 * 60_000,
     };
@@ -335,25 +334,25 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
     expect(result.errors).toEqual([]);
   });
 
-  it("SubscriptionValidationService counts an overnight call crossing midnight as 1 call and rejects slots extending past windowEnd", async () => {
+  it("MentorshipValidationService counts an overnight call crossing midnight as 1 call and rejects slots extending past windowEnd", async () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
 
-      const sub = makeSubscription({
+      const sub = makeMentorship({
         schedulingTimezone: "UTC",
         schedulingPeriodStartsAt: new Date("2025-01-05T00:00:00.000Z"),
         schedulingPeriodEndsAt: new Date("2025-02-02T00:00:00.000Z"),
-        mentorshipPlan: makeSubscriptionPlan({
+        mentorshipPlan: makeMentorshipPlan({
           sessionsPerWeek: 1,
           sessionDurationInHours: 1,
         }),
       });
       const mockPrisma = makeMockPrisma(sub, []);
-      const service = new SubscriptionValidationService(mockPrisma);
+      const service = new MentorshipValidationService(mockPrisma);
 
       // 1-hour call crossing midnight Mon Jan 6 23:30 UTC -> Tue Jan 7 00:30 UTC
-      const overnightRes = await service.validateSubscriptionSlots("sub-1", [
+      const overnightRes = await service.validateMentorshipSlots("sub-1", [
         "2025-01-06T23:30:00.000Z",
         "2025-01-07T00:00:00.000Z",
       ]);
@@ -361,8 +360,8 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
       expect(overnightRes.totalCallsScheduled).toBe(1);
 
       // Slot starting right at windowEnd (so slotEnd > windowEnd) is rejected
-      const endWindowIso = overnightRes.subscriptionPeriod.end.toISOString();
-      const pastEndRes = await service.validateSubscriptionSlots("sub-1", [
+      const endWindowIso = overnightRes.mentorshipPeriod.end.toISOString();
+      const pastEndRes = await service.validateMentorshipSlots("sub-1", [
         endWindowIso,
       ]);
       expect(pastEndRes.isValid).toBe(false);
@@ -412,23 +411,23 @@ describe("#1692 — Reschedule schema guard", () => {
   });
 });
 
-describe("#1743 — Subscription renewal schema and error classification", () => {
-  it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
+describe("#1743 — Mentorship renewal schema and error classification", () => {
+  it("accepts optional renewsMentorshipId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
       appointmentType: "MENTORSHIP",
       planId: "0196f0a0-0000-7000-8000-000000000001",
       paymentGateway: "RAZORPAY",
-      renewsSubscriptionId: "0196f0a0-0000-7000-8000-000000000002",
+      renewsMentorshipId: "0196f0a0-0000-7000-8000-000000000002",
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.success ? parsed.data.renewsSubscriptionId : null).toBe(
+    expect(parsed.success ? parsed.data.renewsMentorshipId : null).toBe(
       "0196f0a0-0000-7000-8000-000000000002",
     );
   });
 
   it("classifies ALREADY_RENEWED as 409 and INVALID_RENEWAL_SOURCE as 400", () => {
     const alreadyRenewedErr = Object.assign(
-      new Error("This subscription has already been renewed"),
+      new Error("This mentorship has already been renewed"),
       { code: "ALREADY_RENEWED" },
     );
     const invalidSourceErr = Object.assign(
@@ -441,9 +440,9 @@ describe("#1743 — Subscription renewal schema and error classification", () =>
   });
 });
 
-describe("#1715 Bug 4 — Subscription slot limits use 30-min slots and totalSessions", () => {
+describe("#1715 Bug 4 — Mentorship slot limits use 30-min slots and totalSessions", () => {
   it("computes minSlots and maxSlots in 30-min slots while preserving totalSessions as call count", () => {
-    const limits = getSlotLimits("subscription", {
+    const limits = getSlotLimits("mentorship", {
       sessionDurationInHours: 1.5,
       sessionsPerWeek: 1,
       durationInMonths: 1,

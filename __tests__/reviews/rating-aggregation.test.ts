@@ -25,7 +25,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import {
-  recomputeConsultantRating,
+  recomputeExpertRating,
   reviewPlan,
   reviewerVotes,
   scoreVotes,
@@ -83,7 +83,7 @@ async function recompute(rows: ScorableReview[]) {
     expertProfile: { update: profile },
     $executeRaw: executeRaw,
   };
-  await recomputeConsultantRating(tx, "expert-1", NOW);
+  await recomputeExpertRating(tx, "expert-1", NOW);
   const raw = executeRaw.mock.calls.map((c) => rawPlanWrites(c[0]));
   const planWrites = (kind: "webinar" | "class") =>
     raw.filter((w) => w.kind === kind).flatMap((w) => w.rows);

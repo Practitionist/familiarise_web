@@ -14,7 +14,7 @@ import {
 
 describe("resolveBackofficeCapability / can", () => {
   it("admits only operators, and never STAFF into the admin tree", () => {
-    expect(resolveBackofficeCapability("CONSULTANT", "staff")).toBeNull();
+    expect(resolveBackofficeCapability("EXPERT", "staff")).toBeNull();
     expect(resolveBackofficeCapability(null, "admin")).toBeNull();
     expect(resolveBackofficeCapability("STAFF", "admin")).toBeNull();
     expect(resolveBackofficeCapability("STAFF", "staff")).toEqual({
@@ -23,7 +23,7 @@ describe("resolveBackofficeCapability / can", () => {
       role: "STAFF",
       audience: "STAFF",
     });
-    expect(isBackofficeTree("consultant")).toBe(false);
+    expect(isBackofficeTree("expert")).toBe(false);
   });
 
   it.each([

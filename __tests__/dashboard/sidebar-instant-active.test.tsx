@@ -60,7 +60,7 @@ import {
 } from "@/components/dashboard/CollapsibleSidebar";
 import { MobileNav } from "@/components/dashboard/MobileNav";
 
-const BASE = "/dashboard/consultee/c1";
+const BASE = "/dashboard/learner/c1";
 const GROUPS: CollapsibleSidebarGroup[] = [
   {
     items: [

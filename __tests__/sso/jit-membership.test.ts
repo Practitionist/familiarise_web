@@ -51,20 +51,20 @@ const applyMembershipPersonaEffects = vi.hoisted(() =>
   vi.fn(async function (_tx: unknown, _input: unknown) {
     return {
       persona: "LEARNER" as const,
-      learnerProfileId: "consultee_1",
+      learnerProfileId: "learner_1",
       expertProfileId: null,
       payoutRecipient: "SELF" as const,
     };
   }),
 );
-const recomputeConsultantIsIndependent = vi.hoisted(() =>
+const recomputeExpertIsIndependent = vi.hoisted(() =>
   vi.fn(async (_tx: unknown, _id: string) => undefined),
 );
 vi.mock("../../lib/api/organizations/membership-transitions", () => ({
   applyMembershipPersonaEffects: (t: unknown, input: unknown) =>
     applyMembershipPersonaEffects(t, input),
-  recomputeConsultantIsIndependent: (t: unknown, id: string) =>
-    recomputeConsultantIsIndependent(t, id),
+  recomputeExpertIsIndependent: (t: unknown, id: string) =>
+    recomputeExpertIsIndependent(t, id),
 }));
 
 import { provisionSsoMembership } from "@/lib/sso/jit-membership";
@@ -106,7 +106,7 @@ it("creates an ACTIVE MEMBER with the org's auto-join persona in a Serializable 
   applyMembershipPersonaEffects.mockResolvedValueOnce({
     persona: "EXPERT",
     learnerProfileId: null,
-    expertProfileId: "consultant_1",
+    expertProfileId: "expert_1",
     payoutRecipient: "SELF",
   } as never);
 
@@ -131,17 +131,14 @@ it("creates an ACTIVE MEMBER with the org's auto-join persona in a Serializable 
       status: "ACTIVE",
       persona: "EXPERT",
       learnerProfileId: null,
-      expertProfileId: "consultant_1",
+      expertProfileId: "expert_1",
       payoutRecipient: "SELF",
     },
   });
   // Seat cap only applies to unverified orgs.
   expect(tx.orgMembership.count).not.toHaveBeenCalled();
   expect(recordSystemEvent).not.toHaveBeenCalled();
-  expect(recomputeConsultantIsIndependent).toHaveBeenCalledWith(
-    tx,
-    "consultant_1",
-  );
+  expect(recomputeExpertIsIndependent).toHaveBeenCalledWith(tx, "expert_1");
 });
 
 it.each(["REMOVED", "SUSPENDED", "PENDING"])(

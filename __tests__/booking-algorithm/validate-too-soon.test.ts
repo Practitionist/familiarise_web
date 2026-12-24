@@ -11,7 +11,7 @@ import { categorizeValidationErrors } from "@/lib/booking/validate-conflict-view
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { ScheduleType } from "@prisma/client";
 
-const viewer = { userId: "c-1", isEventConsultant: true };
+const viewer = { userId: "c-1", isEventExpert: true };
 const SOON = "2030-01-01T10:00:00.000Z";
 const LATER = "2030-01-02T10:00:00.000Z";
 

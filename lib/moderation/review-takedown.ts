@@ -1,6 +1,6 @@
 /** A staff takedown of a public review, and the notice its author receives in the same transaction. */
 import type { Tx } from "@/lib/prisma";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import { recomputeExpertRating } from "@/lib/reviews";
 import { stageAccountModerationEmail } from "@/lib/email/senders/people";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedTrigger } from "@/lib/novu/outbox";
@@ -125,7 +125,7 @@ export async function takeReviewDown(
     },
     select: { id: true },
   });
-  await recomputeConsultantRating(tx, review.expertProfileId);
+  await recomputeExpertRating(tx, review.expertProfileId);
   const notices = await stageReviewTakedownNotice(tx, {
     authorUserId: review.learnerProfile.userId,
     expertName: review.expertProfile.user.name,

@@ -22,10 +22,10 @@ import {
 } from "../../fixtures/chat-channel-harness";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
@@ -168,7 +168,7 @@ async function expiredChat(seed: ChatChannelSeed) {
 }
 
 async function expiredDm(organizationId: string | null = null) {
-  const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+  const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
   const chat = await expiredChat(
     directSeed(host.userId, learner.userId, organizationId),
   );
@@ -379,7 +379,7 @@ describe("a pair that books again", () => {
     learner,
   }: {
     host: SeededHost;
-    learner: SeededConsultee;
+    learner: SeededLearner;
   }) {
     const endsAt = daysAgo(1);
     await seedOneToOne(

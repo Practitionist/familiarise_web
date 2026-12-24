@@ -32,7 +32,7 @@ vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
-import { findConsulteeOverlaps } from "../../lib/payments/checkout/occupancy-validate";
+import { findLearnerOverlaps } from "../../lib/payments/checkout/occupancy-validate";
 import { classEnrolmentFrom } from "../../lib/booking/class-enrolment";
 import type { Tx } from "../../lib/prisma";
 import {
@@ -283,7 +283,7 @@ it("makes as many reads for a 32-session class as for a 4-session one", async ()
 it("names the windows that clash, and reads nothing for none", async () => {
   const db = occupancyDb([otherBooking(48), otherBooking(96.5)]);
   const ask = (hours: number[]) =>
-    findConsulteeOverlaps(db as unknown as Tx, {
+    findLearnerOverlaps(db as unknown as Tx, {
       userId: HOST.userId,
       windows: hours.map((hour) => ({ hour, ...hourAt(hour) })),
       selfHoldAppointmentIds: [],

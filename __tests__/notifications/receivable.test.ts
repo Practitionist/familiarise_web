@@ -47,7 +47,7 @@ const sorted = (set: ReadonlySet<string>) => [...set].sort();
 describe("receivableSwitches", () => {
   it.each([
     ["LEARNER", false, PERSONAL],
-    ["CONSULTANT", false, PERSONAL],
+    ["EXPERT", false, PERSONAL],
     ["LEARNER", true, [...PERSONAL, ...ORG]],
     ["ORG_OPERATOR", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
     ["STAFF", false, Object.values(EMAIL_CATEGORY_COLUMN)],

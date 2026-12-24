@@ -152,7 +152,7 @@ describe("the aged-park predicate", () => {
 });
 
 describe("cancelAgedParkedConsultations", () => {
-  it("cancels with the predicate in the CAS, owes the full balance, and strikes a consultant-started move", async () => {
+  it("cancels with the predicate in the CAS, owes the full balance, and strikes an expert-started move", async () => {
     mockFindMany.mockResolvedValue([parkedRow("EXPERT")]);
 
     const result = await cancelAgedParkedConsultations({ now: NOW });
@@ -217,7 +217,7 @@ describe("cancelAgedParkedConsultations", () => {
     expect(persistSeatRevocation).toHaveBeenCalledWith("appt-1", ["u-buyer"]);
   });
 
-  it("records no strike when the consultee started the move", async () => {
+  it("records no strike when the learner started the move", async () => {
     mockFindMany.mockResolvedValue([parkedRow("LEARNER")]);
     await cancelAgedParkedConsultations({ now: NOW });
     expect(mockStrike).not.toHaveBeenCalled();

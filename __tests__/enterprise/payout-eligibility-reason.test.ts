@@ -166,9 +166,7 @@ describe("Y2-0 payoutRequirements", () => {
       "GSTIN",
     ]);
     for (const r of out.eventuallyDue) {
-      expect(r.href).toMatch(
-        /^\/dashboard\/consultant\/cp-1\/settings\/get-paid#/,
-      );
+      expect(r.href).toMatch(/^\/dashboard\/expert\/cp-1\/settings\/get-paid#/);
     }
   });
 });

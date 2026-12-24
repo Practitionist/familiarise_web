@@ -85,7 +85,7 @@ vi.mock("@/lib/prisma", () => {
   };
 });
 
-import { DELETE } from "@/app/api/consultant/blog-submissions/[submissionId]/route";
+import { DELETE } from "@/app/api/expert/blog-submissions/[submissionId]/route";
 import { MAX_OPEN_SUBMISSIONS } from "@/lib/blog-submissions/contract";
 import { openSubmissionsOf } from "@/lib/blog-submissions/submit";
 

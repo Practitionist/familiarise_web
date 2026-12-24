@@ -53,7 +53,7 @@ const ISSUE_TYPE_BY_REASON: Readonly<Record<string, SupportIssueType>> = {
   // Attendance. Note there is deliberately NO entry for `attendee_no_show`:
   // that is the provider reporting an absent LEARNER, and the enum has no
   // member for it. Typing it EXPERT_NO_SHOW would invert the blame — a
-  // consultant who turned up and reported the other side missing would appear
+  // expert who turned up and reported the other side missing would appear
   // in the queue as the no-show. It resolves in-flow anyway ("the fee stays
   // with you"), so it reaches this map only via a policy escalation, where
   // unclassified is the honest answer.

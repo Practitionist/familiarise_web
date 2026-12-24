@@ -92,14 +92,14 @@ beforeEach(() => {
   toastMock.mockClear();
   window.sessionStorage.clear();
   calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
+    expertDetails: { id: "expert-1", name: "Ada" },
     serverCells: openDays(),
     cellsWindow: null,
     availableSlots: [],
     eventSlots: [],
     eventTentativeSlots: [],
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
@@ -133,7 +133,7 @@ beforeEach(() => {
 function gridElement(overrides: Partial<UnifiedCalendarProps> = {}) {
   return (
     <UnifiedCalendar
-      consultantId="consultant-1"
+      expertId="expert-1"
       eventType="consultation"
       eventId="consultation-1"
       mode="allocate"
@@ -502,8 +502,8 @@ describe("UnifiedCalendar N fit", () => {
     calendarData.serverCells = cells;
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
-        eventType="subscription"
+        expertId="expert-1"
+        eventType="mentorship"
         eventId="subscription-1"
         mode="allocate"
         sessionDurationInHours={1}
@@ -626,7 +626,7 @@ describe("UnifiedCalendar session tray", () => {
   it("holds the save actions, and leaves the legend to the Key button", () => {
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="expert-1"
         eventType="consultation"
         eventId="consultation-1"
         mode="allocate"
@@ -658,7 +658,7 @@ describe("UnifiedCalendar context row", () => {
     calendarData.leadMs = 2 * 60 * 60 * 1000;
     render(
       <UnifiedCalendar
-        consultantId="consultant-1"
+        expertId="expert-1"
         eventType="class"
         eventId="class-1"
         mode="allocate"
@@ -723,7 +723,7 @@ describe("UnifiedCalendar booking dates", () => {
       schedulingTimezone: ZONE,
     };
     renderGrid({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "subscription-1",
       sessionDurationInHours: 1,
       sessionsPerWeek: 2,
@@ -786,7 +786,7 @@ describe("UnifiedCalendar ways forward", () => {
   const tray = () => screen.getByTestId("session-tray");
   /** A mentorship whose plan week is Mon 10 to Sun 16 Jun, all of it loaded. */
   const PLAN_WEEK: Partial<UnifiedCalendarProps> = {
-    eventType: "subscription",
+    eventType: "mentorship",
     eventId: "subscription-1",
     sessionDurationInHours: 1,
     sessionsPerWeek: 3,
@@ -1106,7 +1106,7 @@ describe("UnifiedCalendar ways forward", () => {
       const link = within(tray()).getByRole("link", { name: /^Edit my hours/ });
       expect(link).toHaveAttribute(
         "href",
-        "/dashboard/consultant/consultant-1/availability",
+        "/dashboard/expert/expert-1/availability",
       );
       expect(link).toHaveAttribute("target", "_blank");
       expect(link.getAttribute("rel")).toContain("noopener");
@@ -1372,14 +1372,14 @@ describe("UnifiedCalendar saved picks", () => {
   it("brings back picks placed outside the hours with the switch on, only where it is offered", () => {
     // A mentorship: a 1:1 this far ahead is past its booking horizon.
     const plan: Partial<UnifiedCalendarProps> = {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "subscription-1",
       sessionDurationInHours: 1,
     };
     // 12:00 to 13:00 on Wed 12 Jun is the closed lunch hour.
     const storeOutside = () =>
       window.sessionStorage.setItem(
-        "scheduling-picks:subscription:subscription-1",
+        "scheduling-picks:mentorship:subscription-1",
         JSON.stringify({
           starts: [at(12, 12), at(12, 12, 30)].map((start) =>
             new Date(start).toISOString(),
@@ -1415,7 +1415,7 @@ describe("UnifiedCalendar saved picks", () => {
 
   it("treats a restored pick in a week not loaded as unverified: the override goes with it, the switch does not remove it", () => {
     const plan: Partial<UnifiedCalendarProps> = {
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "subscription-1",
       sessionDurationInHours: 1,
       outsideHoursAllowed: true,
@@ -1423,7 +1423,7 @@ describe("UnifiedCalendar saved picks", () => {
     // Thu 20 Jun, a week the grid has not loaded; the switch was on.
     const later = [at(20, 12), at(20, 12, 30)];
     window.sessionStorage.setItem(
-      "scheduling-picks:subscription:subscription-1",
+      "scheduling-picks:mentorship:subscription-1",
       JSON.stringify({
         starts: later.map((start) => new Date(start).toISOString()),
         outsideHours: true,

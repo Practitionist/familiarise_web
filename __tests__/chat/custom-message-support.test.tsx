@@ -15,7 +15,7 @@ import {
 let currentMessage: Record<string, unknown>;
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/abc/messages",
+  usePathname: () => "/dashboard/learner/abc/messages",
 }));
 vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: vi.fn() }),

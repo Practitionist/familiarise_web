@@ -4,10 +4,10 @@
 
 /**
  * A digital product sale settles through createEarningsFromPayment's real
- * output. An organisation-owned product (no consultant, organisation id on the
- * shim) writes one OrganizationEarnings OWNER row, no consultant row, and one
+ * output. An organisation-owned product (no expert, organisation id on the
+ * shim) writes one OrganizationEarnings OWNER row, no expert row, and one
  * balanced BOOKING journal; the fee follows the organisation's default rate
- * card or, without one, the default platform fee. A consultant-owned product
+ * card or, without one, the default platform fee. An expert-owned product
  * keeps its single-owner path, organisation expert or not.
  *
  * Worked example: ₹500 list price + 18% GST = 59,000 paise charged.
@@ -15,7 +15,7 @@
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const ORG = "org-seller";
-const AUTHOR = "consultant-author";
+const AUTHOR = "expert-author";
 const PAYMENT_ID = "pay-dp-1";
 const HOLD_MS = 168 * 3600_000;
 
@@ -50,7 +50,7 @@ type LedgerCreate = {
 
 const created = vi.hoisted(() => ({
   ledger: [] as LedgerCreate[],
-  consultant: [] as Array<Record<string, unknown>>,
+  expert: [] as Array<Record<string, unknown>>,
   org: [] as Array<Record<string, unknown>>,
 }));
 
@@ -91,8 +91,8 @@ vi.mock("../../lib/prisma", () => {
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 1),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        created.consultant.push(data);
-        return { id: `earn-${created.consultant.length}`, ...data };
+        created.expert.push(data);
+        return { id: `earn-${created.expert.length}`, ...data };
       }),
     },
     organizationEarnings: {
@@ -205,7 +205,7 @@ function amount(txn: LedgerCreate, direction: string, accountId: string) {
 
 beforeEach(() => {
   created.ledger = [];
-  created.consultant = [];
+  created.expert = [];
   created.org = [];
   tx.orgMembership.findFirst.mockResolvedValue(null);
   tx.organizationEarnings.findFirst.mockResolvedValue(null);
@@ -228,7 +228,7 @@ describe("an organisation-owned product sale", () => {
       tx,
       expect.objectContaining({ orgId: ORG, membershipOverrideId: null }),
     );
-    expect(created.consultant).toEqual([]);
+    expect(created.expert).toEqual([]);
     expect(created.org).toHaveLength(1);
     const row = created.org[0];
     expect(row).toMatchObject({
@@ -271,7 +271,7 @@ describe("an organisation-owned product sale", () => {
     rateCard.mockResolvedValue(NO_CARD);
     await createEarningsFromPayment(productSale({ organizationId: ORG }));
 
-    expect(created.consultant).toEqual([]);
+    expect(created.expert).toEqual([]);
     expect(created.org).toEqual([
       expect.objectContaining({
         organizationId: ORG,
@@ -302,7 +302,7 @@ describe("an organisation-owned product sale", () => {
     expect(created.ledger).toHaveLength(1);
   });
 
-  it("with neither a consultant nor an organisation writes nothing", async () => {
+  it("with neither an expert nor an organisation writes nothing", async () => {
     const sale = productSale({ organizationId: ORG });
     await expect(
       createEarningsFromPayment({
@@ -314,17 +314,17 @@ describe("an organisation-owned product sale", () => {
       }),
     ).resolves.toBeNull();
     expect(created.org).toEqual([]);
-    expect(created.consultant).toEqual([]);
+    expect(created.expert).toEqual([]);
     expect(created.ledger).toEqual([]);
   });
 });
 
-describe("a consultant-owned product sale (unchanged)", () => {
-  it("an independent author: one consultant row on the default fee", async () => {
+describe("an expert-owned product sale (unchanged)", () => {
+  it("an independent author: one expert row on the default fee", async () => {
     await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
     expect(created.org).toEqual([]);
-    expect(created.consultant).toEqual([
+    expect(created.expert).toEqual([
       expect.objectContaining({
         expertProfileId: AUTHOR,
         paymentId: PAYMENT_ID,
@@ -355,7 +355,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
     });
     await createEarningsFromPayment(productSale({ expertProfileId: AUTHOR }));
 
-    expect(created.consultant).toEqual([
+    expect(created.expert).toEqual([
       expect.objectContaining({
         expertProfileId: AUTHOR,
         platformFeePaise: 5_000,
@@ -378,7 +378,7 @@ describe("a consultant-owned product sale (unchanged)", () => {
   });
 });
 
-describe("a consultant-owned product sale on an approved fee schedule", () => {
+describe("an expert-owned product sale on an approved fee schedule", () => {
   const schedule = (
     tx as unknown as { platformFeeSchedule: { findFirst: Mock } }
   ).platformFeeSchedule.findFirst;
@@ -393,13 +393,13 @@ describe("a consultant-owned product sale on an approved fee schedule", () => {
       ["OWN_LINK", 5_000],
       ["MARKETPLACE", 10_000],
     ] as const) {
-      created.consultant = [];
+      created.expert = [];
       const sale = productSale({ expertProfileId: AUTHOR });
       await createEarningsFromPayment({
         ...sale,
         payment: { ...sale.payment, attributionSource: source },
       });
-      expect(created.consultant).toEqual([
+      expect(created.expert).toEqual([
         expect.objectContaining({
           platformFeePaise: feePaise,
           expertSharePaise: 50_000 - feePaise,

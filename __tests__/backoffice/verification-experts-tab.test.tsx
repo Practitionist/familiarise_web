@@ -123,7 +123,7 @@ const older = application({
 const newer = application({
   id: NEXT_APPLICATION_ID,
   submittedAt: "2026-11-20T09:00:00.000Z",
-  consultant: { name: "Diya Shah", email: "diya@example.test" },
+  expert: { name: "Diya Shah", email: "diya@example.test" },
 });
 
 describe("the Experts tab", () => {
@@ -196,7 +196,7 @@ describe("the Experts tab", () => {
     let pending = Array.from({ length: 21 }, (_, i) =>
       application({
         id: `0191a1b2-0000-7000-8000-${String(i).padStart(12, "0")}`,
-        consultant: { name: `Applicant ${i + 1}` },
+        expert: { name: `Applicant ${i + 1}` },
       }),
     );
     window.history.replaceState(

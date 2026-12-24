@@ -24,10 +24,10 @@ import { getDmChannelId } from "../../../lib/stream-utils";
 import { backfillChatChannelMarks } from "../../../scripts/backfill/backfill-chat-channel-marks";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
-  type SeededConsultee,
+  type SeededLearner,
   type SeededHost,
 } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
@@ -103,7 +103,7 @@ const pairRow = (
 /** A past consultation whose one session ended `endedDaysAgo` ago, optionally in an organisation. */
 async function pastConsultation(
   host: SeededHost,
-  learner: SeededConsultee,
+  learner: SeededLearner,
   endedDaysAgo: number,
   organizationId: string | null = null,
 ) {
@@ -158,8 +158,8 @@ describe("an event chat requires paid seats only", () => {
 });
 
 describe("a direct message's last session", () => {
-  it("ignores deleted and moved sessions, keeps scopes apart, and counts a paid subscription's period", async () => {
-    const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+  it("ignores deleted and moved sessions, keeps scopes apart, and counts a paid mentorship's period", async () => {
+    const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
     const org = await seedOrg();
     const live = await pastConsultation(host, learner, 40);
     for (const [ago, change] of [
@@ -189,9 +189,9 @@ describe("a direct message's last session", () => {
     const scoped = await stateOf(pairRow(host.userId, learner.userId, org.id));
     expect(scoped.frozen).toBeNull();
 
-    const subscriber = await seedConsultee();
+    const subscriber = await seedLearner();
     const sub = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       subscriber,
       {
@@ -213,7 +213,7 @@ describe("a direct message's last session", () => {
 
 describe("organisation and collaborator rules", () => {
   it("makes an organisation DM read-only on deactivation; a personal booking does not reopen it", async () => {
-    const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+    const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
     const org = await seedOrg("DEACTIVATED");
     await pastConsultation(host, learner, 3, org.id);
     await pastConsultation(host, learner, 1);
@@ -225,7 +225,7 @@ describe("organisation and collaborator rules", () => {
   });
 
   it("refuses a removed organisation member who tries to reopen its DM", async () => {
-    const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+    const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
     const org = await seedOrg();
     await pastConsultation(host, learner, 1, org.id);
     await prisma.orgMembership.create({
@@ -394,7 +394,7 @@ describe("a host or co-presenter leaving the organisation", () => {
 
 describe("folding marks into rows", () => {
   it("creates the pair's row, bumps its revision, and deletes exactly the marks it read", async () => {
-    const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+    const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
     const { appointmentId } = await pastConsultation(host, learner, 1);
     await prisma.chatChannelDirtyMark.deleteMany({
       where: { scope: "APPOINTMENT", scopeId: appointmentId },
@@ -434,7 +434,7 @@ describe("folding marks into rows", () => {
   });
 
   it("is seeded by the backfill, which writes nothing on a dry run", async () => {
-    const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
+    const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
     const { appointmentId } = await pastConsultation(host, learner, 1);
     await prisma.chatChannelDirtyMark.deleteMany({
       where: { scope: "APPOINTMENT", scopeId: appointmentId },

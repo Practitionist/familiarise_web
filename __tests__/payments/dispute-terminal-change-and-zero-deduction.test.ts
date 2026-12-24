@@ -131,7 +131,7 @@ vi.mock("@/lib/payments/payouts/cancel-open-payouts", () => ({
 }));
 vi.mock("@/lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
-  consultantClawbackKey: (refundId: string, payoutId: string) =>
+  expertClawbackKey: (refundId: string, payoutId: string) =>
     `clawback:${refundId}:${payoutId}`,
 }));
 vi.mock("@/lib/payments/payouts", () => ({
@@ -254,7 +254,7 @@ async function mockRunTransaction(fn: (t: Tx) => Promise<unknown>) {
   const before = structuredClone({
     disputes: world.disputes,
     events: world.events,
-    consultant: holds.consultant,
+    expert: holds.expert,
     holds: holds.holds,
   });
   txDepth++;
@@ -264,7 +264,7 @@ async function mockRunTransaction(fn: (t: Tx) => Promise<unknown>) {
       abortNextCommit = false;
       world.disputes.splice(0, Infinity, ...before.disputes);
       world.events.splice(0, Infinity, ...before.events);
-      holds.consultant.splice(0, Infinity, ...before.consultant);
+      holds.expert.splice(0, Infinity, ...before.expert);
       holds.holds.splice(0, Infinity, ...before.holds);
       throw new Prisma.PrismaClientKnownRequestError("could not serialize", {
         code: "P2034",
@@ -308,7 +308,7 @@ function bookingJournal(paymentId: string) {
   if (bookingJournalMissing) return null;
   const payment = world.payments.find((p) => p.id === paymentId);
   const amount = Number(payment?.amountPaise ?? 0);
-  const share = holds.consultant
+  const share = holds.expert
     .filter((e) => e.paymentId === paymentId)
     .reduce((s, e) => s + e.expertSharePaise, 0);
   const account = (kind: string) => ({
@@ -439,7 +439,7 @@ beforeEach(() => {
   mockBookingCalls.length = 0;
   abortNextCommit = false;
   bookingJournalMissing = false;
-  holds.consultant.length = 0;
+  holds.expert.length = 0;
   holds.org.length = 0;
   holds.holds.length = 0;
   tx = makeTx();
@@ -484,11 +484,11 @@ function earning(
   };
 }
 
-/** A ₹6,000 subscription payment with four PENDING shares. */
-function seedSubscription(): void {
+/** A ₹6,000 mentorship payment with four PENDING shares. */
+function seedMentorship(): void {
   seedPayment("pay_sub", 600_000);
   for (let i = 1; i <= 4; i++) {
-    holds.consultant.push(
+    holds.expert.push(
       earning(`ce_sub_${i}`, "pay_sub", { expertSharePaise: 120_000 }),
     );
   }
@@ -497,7 +497,7 @@ function seedSubscription(): void {
 /** A ₹113 trial payment whose 9,040-paise share was paid out. */
 function seedPaidTrial(): void {
   seedPayment("pay_trial", 11_300);
-  holds.consultant.push(
+  holds.expert.push(
     earning("ce_trial", "pay_trial", {
       status: "PAID",
       expertSharePaise: 9_040,
@@ -549,7 +549,7 @@ const infoEvents = () =>
   world.events.filter(
     (e) => e.severity === "INFO" && e.category === "razorpay_webhook",
   );
-const ce = (id: string) => holds.consultant.find((e) => e.id === id);
+const ce = (id: string) => holds.expert.find((e) => e.id === id);
 const disputeStatus = (disputeId: string) =>
   world.disputes.find((d) => d.disputeId === disputeId)?.status;
 
@@ -564,7 +564,7 @@ describe("a dispute first seen already decided", () => {
       (c) => (c[1] as { idempotencyKey: string }).idempotencyKey,
     );
   const shares = () =>
-    holds.consultant.map((e) => [e.status, e.refundedSharePaise]);
+    holds.expert.map((e) => [e.status, e.refundedSharePaise]);
   const firstSeen = (status: string, amountDeducted: number) =>
     deliver("payment.dispute.created", {
       ...SUB,
@@ -579,7 +579,7 @@ describe("a dispute first seen already decided", () => {
   ])(
     "first seen %s: one row, no hold, no chargeback, and the payer hears only the outcome",
     async (status, amountDeducted) => {
-      seedSubscription();
+      seedMentorship();
 
       await firstSeen(status, amountDeducted);
 
@@ -602,7 +602,7 @@ describe("a dispute first seen already decided", () => {
   ])(
     "first seen %s with %i deducted: the holds, the cancellation and the chargeback commit once, and a replay does nothing",
     async (status, amountDeducted, stored) => {
-      seedSubscription();
+      seedMentorship();
 
       await firstSeen(status, amountDeducted);
 
@@ -633,7 +633,7 @@ describe("a dispute first seen already decided", () => {
   ])(
     "first seen %s on a payment with no booking journal: deferred with nothing written, then imported whole once the journal is posted",
     async (status, stored) => {
-      seedSubscription();
+      seedMentorship();
       bookingJournalMissing = true;
 
       // A first delivery, not a redrive, so the deferral is paged.
@@ -675,7 +675,7 @@ describe("a dispute first seen already decided", () => {
   test.each([[0.5], [-1], [2 ** 53]])(
     "a created event whose amount_deducted is %s is a schema mismatch: nothing is recorded or settled",
     async (amountDeducted) => {
-      seedSubscription();
+      seedMentorship();
 
       const mark = await dispatch("payment.dispute.created", {
         ...SUB,
@@ -696,7 +696,7 @@ describe("a dispute first seen already decided", () => {
   test.each([[null], [undefined]])(
     "a created event closed with amount_deducted %s has no figure yet: recorded with the shares held and nothing booked",
     async (amountDeducted) => {
-      seedSubscription();
+      seedMentorship();
 
       await deliver("payment.dispute.created", {
         ...SUB,
@@ -713,7 +713,7 @@ describe("a dispute first seen already decided", () => {
   );
 
   test("first seen won on a payment with no booking journal is recorded: nothing is reversed", async () => {
-    seedSubscription();
+    seedMentorship();
     bookingJournalMissing = true;
 
     await firstSeen("won", 0);
@@ -723,7 +723,7 @@ describe("a dispute first seen already decided", () => {
   });
 
   test("first seen lost whose commit fails leaves nothing behind, and the retry imports it whole", async () => {
-    seedSubscription();
+    seedMentorship();
     abortNextCommit = true;
 
     await firstSeen("lost", 600_000);
@@ -763,7 +763,7 @@ describe("what a dispute event does to the booking its payment bought", () => {
   ])(
     "first seen %s with %i deducted: the booking's verdict runs once, in the transaction that records the dispute, nothing is frozen, and a replay runs nothing",
     async (status, amountDeducted) => {
-      seedSubscription();
+      seedMentorship();
 
       await created(status, amountDeducted);
 
@@ -786,7 +786,7 @@ describe("what a dispute event does to the booking its payment bought", () => {
   ])(
     "first seen %s: the booking is not touched, by a verdict or by a freeze",
     async (status, amountDeducted) => {
-      seedSubscription();
+      seedMentorship();
 
       await created(status, amountDeducted);
       await created(status, amountDeducted);
@@ -797,7 +797,7 @@ describe("what a dispute event does to the booking its payment bought", () => {
   );
 
   test("a first-seen loss deferred for its journal touches no booking; the delivery that records it runs the verdict once", async () => {
-    seedSubscription();
+    seedMentorship();
     bookingJournalMissing = true;
 
     const deferred = await handleDisputeCreated(
@@ -822,7 +822,7 @@ describe("what a dispute event does to the booking its payment bought", () => {
   });
 
   test("created live: the freeze is applied in the recording transaction, and the verdict that follows runs once", async () => {
-    seedSubscription();
+    seedMentorship();
 
     await created("open", 0);
 
@@ -1164,7 +1164,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
   const SUB = { id: "disp_sub", payment_id: "pay_gw_pay_sub", amount: 600_000 };
 
   test("won then lost on one id writes one ERROR event and moves no status or money", async () => {
-    seedSubscription();
+    seedMentorship();
     await deliver("payment.dispute.created", {
       ...SUB,
       status: "open",
@@ -1184,9 +1184,9 @@ describe("a terminal dispute that the gateway reports differently", () => {
     });
 
     expect(disputeStatus("disp_sub")).toBe("WON");
-    expect(
-      holds.consultant.map((e) => [e.status, e.refundedSharePaise]),
-    ).toEqual(Array(4).fill(["PENDING", 0]));
+    expect(holds.expert.map((e) => [e.status, e.refundedSharePaise])).toEqual(
+      Array(4).fill(["PENDING", 0]),
+    );
     expect(holds.holds.every((h) => h.releasedAt !== null)).toBe(true);
     expect(mockPostLedgerTxn).not.toHaveBeenCalled();
     expect(mockApplyReversal).not.toHaveBeenCalled();
@@ -1202,7 +1202,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
   });
 
   test("a created event in phase pre_arbitration on a won dispute writes the event", async () => {
-    seedSubscription();
+    seedMentorship();
     await deliver("payment.dispute.created", {
       ...SUB,
       status: "open",
@@ -1222,7 +1222,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
 
     expect(world.disputes).toHaveLength(1);
     expect(disputeStatus("disp_sub")).toBe("WON");
-    expect(holds.consultant.every((e) => e.status === "PENDING")).toBe(true);
+    expect(holds.expert.every((e) => e.status === "PENDING")).toBe(true);
     expect(errorEvents()).toHaveLength(1);
     expect(errorEvents()[0].context).toMatchObject({
       disputeId: "disp_sub",
@@ -1240,7 +1240,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
   ])(
     "a redelivered won in phase %s writes %i events",
     async (phase, expected) => {
-      seedSubscription();
+      seedMentorship();
       await deliver("payment.dispute.created", {
         ...SUB,
         status: "open",
@@ -1260,7 +1260,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
   );
 
   test("a terminal change retried at commit records once, and telemetry leaves after the commit", async () => {
-    seedSubscription();
+    seedMentorship();
     await deliver("payment.dispute.created", {
       ...SUB,
       status: "open",
@@ -1287,7 +1287,7 @@ describe("a terminal dispute that the gateway reports differently", () => {
   });
 
   test("the sweeper's re-drive of one delivery adds no event; another delivery does", async () => {
-    seedSubscription();
+    seedMentorship();
     await deliver("payment.dispute.created", {
       ...SUB,
       status: "open",
@@ -1525,7 +1525,7 @@ describe("the amount a lost dispute settles on, through each caller", () => {
   });
 
   test("a loss with no figure whose figure arrives as 0 releases the holds and settles the booking in the platform's favour, once", async () => {
-    seedSubscription();
+    seedMentorship();
     await deliver("payment.dispute.created", {
       ...SUB_DISPUTE,
       status: "open",

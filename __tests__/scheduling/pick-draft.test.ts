@@ -44,17 +44,17 @@ describe("the stored draft", () => {
   });
 
   it("is keyed by the booking, so two bookings never share picks", () => {
-    expect(pickDraftKey("subscription", "abc")).not.toBe(
-      pickDraftKey("subscription", "abd"),
+    expect(pickDraftKey("mentorship", "abc")).not.toBe(
+      pickDraftKey("mentorship", "abd"),
     );
-    expect(pickDraftKey("subscription", "abc")).not.toBe(
+    expect(pickDraftKey("mentorship", "abc")).not.toBe(
       pickDraftKey("consultation", "abc"),
     );
   });
 });
 
 describe("the draft in sessionStorage", () => {
-  const KEY = pickDraftKey("subscription", "request-1");
+  const KEY = pickDraftKey("mentorship", "request-1");
   beforeEach(() => window.sessionStorage.clear());
 
   it("round-trips a draft and removes it when the picks are gone", () => {

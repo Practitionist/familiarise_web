@@ -127,8 +127,8 @@ beforeEach(() => {
 });
 
 it.each([
-  ["the host", "CONSULTANT", "profile-host"],
-  ["an accepted co-host", "CONSULTANT", "profile-cohost"],
+  ["the host", "EXPERT", "profile-host"],
+  ["an accepted co-host", "EXPERT", "profile-cohost"],
   ["staff", "STAFF", null],
 ])("%s may remove", async (_who, role, profileId) => {
   mockSession.current = { id: "caller", role, expertProfileId: profileId };
@@ -152,7 +152,7 @@ it.each([
 });
 
 it.each([
-  ["a crew collaborator", "CONSULTANT", "profile-crew"],
+  ["a crew collaborator", "EXPERT", "profile-crew"],
   ["another attendee", "LEARNER", null],
 ])("%s may not remove", async (_who, role, profileId) => {
   mockSession.current = { id: "caller", role, expertProfileId: profileId };
