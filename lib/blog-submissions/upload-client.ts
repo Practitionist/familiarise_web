@@ -1,5 +1,6 @@
 import { putFileWithProgress } from "@/lib/documents/direct-upload";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import type { FileErrorCode } from "@/lib/documents/file-errors";
+import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
 import {
   BLOG_SUBMISSION_ENDPOINTS,
   BlogFileUploadUrlResponseSchema,
@@ -9,6 +10,27 @@ import {
 /** Browser side of a blog file upload: presign, PUT straight to storage with progress, then commit. */
 
 const FAILED = "The upload failed. Try again.";
+
+const REFUSALS: Partial<Record<FileErrorCode, string>> = {
+  FORBIDDEN: "Only an approved expert can add files.",
+  FILE_TOO_LARGE: "This file is too large.",
+  UNSUPPORTED_FILE_TYPE:
+    "The content does not match the file type. Save the file again in an accepted format.",
+  DOCUMENT_LIMIT_REACHED:
+    "You have too many unsent files. Remove one you don't need, then try again.",
+  STORAGE_UNAVAILABLE: "File storage is unavailable. Try again in a minute.",
+  STORAGE_MISSING: "The upload didn't reach storage. Try again.",
+};
+
+/** A file route answers `{ code, message }`, the rate limiter `{ error }`. */
+export function blogFileRefusal(body: unknown, fallback: string): string {
+  const parsed = apiErrorSchema.safeParse(body);
+  const code = parsed.success ? parsed.data.code : undefined;
+  return (
+    (code && REFUSALS[code as FileErrorCode]) ||
+    errorMessageFromBody(body, fallback)
+  );
+}
 
 async function postJson(url: string, body: unknown): Promise<Response> {
   return fetch(url, {
@@ -33,7 +55,7 @@ async function sendCommit(
   const json: unknown = await res.json().catch(() => null);
   if (res.ok) return json as BlogFileView;
   if (last || res.status < 500) {
-    throw new Error(errorMessageFromBody(json, FAILED));
+    throw new Error(blogFileRefusal(json, FAILED));
   }
   return null;
 }
@@ -49,7 +71,7 @@ export async function uploadBlogFile(
     fileSize: file.size,
   });
   const json: unknown = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(errorMessageFromBody(json, FAILED));
+  if (!res.ok) throw new Error(blogFileRefusal(json, FAILED));
   const presign = BlogFileUploadUrlResponseSchema.safeParse(json);
   if (!presign.success) throw new Error(FAILED);
   try {
