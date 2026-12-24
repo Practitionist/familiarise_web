@@ -437,7 +437,7 @@ sessions answers 409 `USE_RETIME`: `assertGroupEventUnsoldInTx`
 `guardAllocationInTx` takes the event's advisory lock, so a seat checkout that
 commits first is always seen. Only a request that itself carries `topUp` skips the
 check and appends sessions; the add the allocator derives for a partly scheduled
-class is refused like a re-plan.
+class is refused like a re-plan, also when auto-schedule finds no room for it.
 The move for a sold event is the webinar re-time (`retimeWebinar` in
 `lib/booking/event-retime.ts`, the "Move" button) or, for a class,
 the series move (`retimeClassSeries`, "Move"), which carry the

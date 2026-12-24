@@ -223,8 +223,10 @@ accepted co-hosts'), so a host may land a session on the time it already holds,
 and it paints the event's ACCEPTED co-hosts' busy time as busy. A free cell
 outside a co-host's published hours is flagged `outsideCoHostHours` and labelled
 (with the co-host's first name when exactly one is known). It cannot be picked,
-because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Anyone else sending the same parameters still sees the event's
-sessions as busy. The excluded appointment id is appended to the ETag input
+because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Co-hosts' busy time and hours go to
+whoever plans the event: the expert, an operator of an organisation the expert belongs to, and staff
+(`plansEvent` in the route). Anyone else sending the same parameters gets the expert's plain grid, with the event's
+sessions as busy and nothing about the co-hosts. The excluded appointment id is appended to the ETag input
 (`excludedAppointmentId` in `lib/scheduling/availabilityGridMarker.ts`) only
 when it is set, so every other request keeps its tag. The single-session picker
 (`SingleSessionPicker`, used by the webinar move dialog and the class make-up)
@@ -339,4 +341,5 @@ it. Revisit under #874 when capacity work provides one.
 
 ## Deprecated & Superseded Approaches
 
+- **Co-hosts' time for any caller.** The route is public, so anyone sending a `webinarId` or `classId` once read when that event's co-hosts were busy or closed, though never their names.
 - **Pickers that dropped the co-host flag.** The single-time picker and the class pattern form read only whether a cell was booked, so a time a co-host had not published read "Open".

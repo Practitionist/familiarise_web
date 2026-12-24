@@ -1037,7 +1037,7 @@ The request has one budget, 22 s from the instant it started (`requestDeadline()
 | `maxWait` | what is left less 4 s, between 500 ms and 2 s | A saturated pool is waited for only while the run after it can still finish.                          |
 | `timeout` | what is left after the connection wait        | The transaction never runs past the commit deadline, so the host never cuts it and strands its locks. |
 
-An attempt left under 2 s (3 s for a deadlock replay) is not started. Out of time before the commit, the route answers 423 `APPOINTMENT_BUSY`, "We couldn't finish this in time, so nothing was changed. Please try again in a moment." After the commit nothing fails for time: each durable step stops at 22 s and is left to its sweep ([Request budgets](./12-concurrency-and-locking.md#request-budgets)).
+An attempt left under 2 s (3 s for a deadlock replay) is not started. Out of time before the commit, the route answers 423 `APPOINTMENT_BUSY`, "We couldn't finish this in time, so nothing was changed. Please try again in a moment." On any 423 the learner's page reloads the booking, closes the dialog and asks them to check it first, because an expert approving it by hand may have just set a time. After the commit nothing fails for time: each durable step stops at 22 s and is left to its sweep ([Request budgets](./12-concurrency-and-locking.md#request-budgets)).
 
 ### Operation Order Within the Transaction
 
