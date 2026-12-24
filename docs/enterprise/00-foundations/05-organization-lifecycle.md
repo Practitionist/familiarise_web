@@ -94,7 +94,7 @@ sequenceDiagram
   A-->>W: organisation id (kept in the page)
   opt host organisation
     W->>A: POST rate-cards
-    A-->>W: 409 ORG_NOT_VERIFIED while pending
+    A-->>W: 409 ORG_NOT_VERIFIED while pending, launch stops
   end
   W->>A: POST invitations, in parallel
   A-->>W: result per email

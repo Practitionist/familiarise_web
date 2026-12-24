@@ -303,7 +303,7 @@ async function resolveSettlementContractId(
  * `Plan.organizationId`; it is reachable now.
  *
  * With no owning org (a personal B2C plan) the previous rule stands: the
- * oldest active canHost membership. ADR 18 records that as known-crude, and it
+ * oldest active canHost membership. It is known to be crude, and it
  * remains the fallback rather than the primary rule.
  */
 async function resolveOrgSplit(
@@ -322,7 +322,7 @@ async function resolveOrgSplit(
   plan: { id: string; kind: "webinar" | "class" } | null = null,
   /** #1335 — the booking this split settles, used only to widen the rate-card
    *  lookup beyond org scope when `RATE_CARD_SCOPED_RESOLUTION` is on. Null on
-   *  the collaborator leg: ADR 18 makes collaborations org-blind, so the
+   *  the collaborator leg: collaborations are org-blind, so the
    *  seller's contract and plan must not reach a collaborator's own org card. */
   booking: {
     paymentId: string;
