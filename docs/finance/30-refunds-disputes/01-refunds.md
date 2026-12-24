@@ -199,7 +199,7 @@ While a marker stands, the buyer's booking page and Billing say the refund is on
 
 ### Refunds the database never heard of
 
-A refund made in the dashboard, or one whose webhook was lost, is found by the last pass of `reconcile-refunds` (`lib/payments/discovery/refund-discovery.ts`).
+A refund made in the dashboard, or one whose webhook was lost, is found by the last pass of `reconcile-refunds` (`lib/payments/discovery/refund-discovery.ts`). When Razorpay answers the list with its rate limit (429), the read waits about 1 and then 3 seconds and tries again (`readRazorpayList`). If the limit still holds, the run is recorded as failed with the reason, and the next run continues from the same place.
 
 ```mermaid
 sequenceDiagram

@@ -131,6 +131,19 @@ export function getRazorpayClient(): Razorpay | null {
 // Bound every SDK call; the raw-HTTP refund path already uses AbortSignal.
 const SDK_CALL_TIMEOUT_MS = 30_000;
 
+/** The HTTP status a Razorpay SDK rejection carries, at either depth. */
+function razorpayStatusOf(error: object): unknown {
+  const nestedError = (error as { error?: unknown }).error;
+  return (
+    (error as { statusCode?: unknown }).statusCode ??
+    (error as { status?: unknown }).status ??
+    (nestedError && typeof nestedError === "object"
+      ? ((nestedError as { statusCode?: unknown; status?: unknown })
+          .statusCode ?? (nestedError as { status?: unknown }).status)
+      : undefined)
+  );
+}
+
 /**
  * #697 (INF-3) — 4xx client/validation errors (e.g. BAD_REQUEST_ERROR on an
  * unknown order/refund ID or invalid contact) prove Razorpay is reachable and
@@ -140,14 +153,7 @@ const SDK_CALL_TIMEOUT_MS = 30_000;
 export function shouldTripRazorpayCircuitBreaker(error: unknown): boolean {
   if (!error || typeof error !== "object") return true;
 
-  const nestedError = (error as { error?: unknown }).error;
-  const statusCode =
-    (error as { statusCode?: unknown; status?: unknown }).statusCode ??
-    (error as { status?: unknown }).status ??
-    (nestedError && typeof nestedError === "object"
-      ? ((nestedError as { statusCode?: unknown; status?: unknown })
-          .statusCode ?? (nestedError as { status?: unknown }).status)
-      : undefined);
+  const statusCode = razorpayStatusOf(error);
 
   if (typeof statusCode === "number") {
     if (statusCode === 429) {
@@ -268,6 +274,34 @@ export async function withRazorpaySdkTimeout<T>(
     undefined,
     shouldTripRazorpayCircuitBreaker,
   );
+}
+
+const RATE_LIMIT_WAITS_MS = [1_000, 3_000];
+
+/**
+ * A read that waits out Razorpay's rate limit (429) twice, with jitter, inside
+ * the one breaker call, so an answered retry never counts as a failure. Reads
+ * only: a repeated write could move money twice.
+ */
+export function readRazorpayList<T>(
+  op: string,
+  call: () => Promise<T>,
+): Promise<T> {
+  const attempt = async (tried: number): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      const wait = RATE_LIMIT_WAITS_MS[tried];
+      const limited =
+        !!error && typeof error === "object" && razorpayStatusOf(error) === 429;
+      if (!limited || wait === undefined) throw error;
+      await new Promise((resolve) =>
+        setTimeout(resolve, wait * (0.5 + Math.random() / 2)),
+      );
+      return attempt(tried + 1);
+    }
+  };
+  return withRazorpaySdkTimeout(op, () => attempt(0));
 }
 
 // ============================================================================
@@ -1221,7 +1255,7 @@ export async function listRazorpayRefundsCreatedBetween(
     );
   }
   try {
-    const page = await withRazorpaySdkTimeout("refunds.all", () =>
+    const page = await readRazorpayList("refunds.all", () =>
       razorpayClient.refunds.all({
         from: window.from,
         to: window.to,

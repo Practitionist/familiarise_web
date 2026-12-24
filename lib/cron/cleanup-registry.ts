@@ -1655,6 +1655,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           urgentCount: r.urgentCount,
           razorpayManualReviewCount: r.razorpayManualReviewCount,
           discovery: r.discovery,
+          errors: r.errors.slice(0, 5),
         }),
         failureMessage: "Failed to reconcile disputes",
       }),

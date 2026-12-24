@@ -35,6 +35,7 @@ vi.mock("razorpay", () => {
 import {
   fetchRazorpayRefundEntity,
   listRazorpayRefundsCreatedBetween,
+  resetRazorpayCircuitBreakerForTesting,
 } from "@/lib/payments/core/razorpay";
 import { listRazorpayDisputes } from "@/lib/payments/core/razorpay-disputes";
 
@@ -69,6 +70,69 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe.each([
+  {
+    list: "refunds",
+    sdk: rzp.refundsAll,
+    item: listedRefund,
+    read: () => listRazorpayRefundsCreatedBetween({ from: 1, to: 2 }, 100, 0),
+  },
+  {
+    list: "disputes",
+    sdk: rzp.disputesAll,
+    item: listedDispute,
+    read: () => listRazorpayDisputes(100, 0),
+  },
+])("a rate-limited $list list", ({ sdk, item, read }) => {
+  const limited = {
+    statusCode: 429,
+    error: { code: "BAD_REQUEST_ERROR", description: "Too many requests" },
+  };
+  /** The breaker loads lazily, so the first call lands after a real import. */
+  const waitOutTheLimit = async () => {
+    await vi.waitFor(() => expect(sdk).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(4_000);
+  };
+  beforeEach(() => {
+    resetRazorpayCircuitBreakerForTesting();
+    vi.useFakeTimers();
+    sdk.mockReset();
+  });
+
+  it("waits the limit out twice and answers", async () => {
+    sdk
+      .mockRejectedValueOnce(limited)
+      .mockRejectedValueOnce(limited)
+      .mockResolvedValueOnce({ items: [item] });
+
+    const page = read();
+    await waitOutTheLimit();
+
+    await expect(page).resolves.toHaveLength(1);
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it("gives up after the second wait, naming the limit", async () => {
+    sdk.mockRejectedValue(limited);
+
+    const refused = expect(read()).rejects.toThrow("Too many requests");
+    await waitOutTheLimit();
+
+    await refused;
+    expect(sdk).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not repeat any other refusal", async () => {
+    sdk.mockRejectedValue({
+      statusCode: 500,
+      error: { code: "SERVER_ERROR", description: "down" },
+    });
+
+    await expect(read()).rejects.toThrow("down");
+    expect(sdk).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("listRazorpayRefundsCreatedBetween", () => {
