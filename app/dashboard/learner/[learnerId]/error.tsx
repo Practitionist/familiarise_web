@@ -17,7 +17,7 @@ export default function LearnerDashboardError({
       error={error}
       reset={reset}
       scope="dashboard/learner"
-      event="consultee_dashboard_error"
+      event="learner_dashboard_error"
       entityKey="learnerId"
       entityId={params?.learnerId ?? "unknown"}
       title="Something went wrong in your dashboard"

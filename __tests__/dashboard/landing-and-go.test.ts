@@ -46,7 +46,7 @@ describe("resolveDashboardLanding", () => {
       const user = { role, expertProfileId, learnerProfileId };
       expect(resolveDashboardLanding(user)).toBe(home);
       const tree = home.replace(/\/home$/, "");
-      const personal = tree.startsWith("/dashboard/consult");
+      const personal = /^\/dashboard\/(learner|consultant)\//.test(tree);
       expect(supportRequestsHref(user)).toBe(
         personal ? `${tree}/support` : null,
       );

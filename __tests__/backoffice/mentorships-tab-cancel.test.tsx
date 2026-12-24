@@ -169,7 +169,7 @@ it("names the people Learner and Expert, shows no total tile and no audit wordin
   expect(text).toContain("Learner");
   expect(text).toContain("Expert");
   expect(text).toContain("Career coaching, monthly");
-  for (const gone of ["Learner", "Consultant", "Subscription", "Audited"]) {
+  for (const gone of ["Consultee", "Consultant", "Subscription", "Audited"]) {
     expect(text).not.toContain(gone);
   }
   expect(text).not.toMatch(/Total/);

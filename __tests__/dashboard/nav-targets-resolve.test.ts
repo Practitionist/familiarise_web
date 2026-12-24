@@ -100,7 +100,7 @@ describe("personal + workspace nav targets resolve", () => {
       buildConsultantNav("cp-1"),
       "consultant/[consultantId]/(features)",
     ],
-    ["learner", buildLearnerNav("ce-1"), "consultee/[learnerId]/(features)"],
+    ["learner", buildLearnerNav("ce-1"), "learner/[learnerId]/(features)"],
     [
       "org-workspace",
       buildWorkspaceNav("ow-1"),
