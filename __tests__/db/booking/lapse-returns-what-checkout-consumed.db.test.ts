@@ -6,16 +6,12 @@
  *  - a request whose order was captured, or is already EXPIRED, returns none;
  *  - a second lapse, sequential or concurrent, returns nothing more.
  */
+import "./harness-empty-orders";
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
-vi.mock("../../../lib/payments/core/razorpay", async () =>
-  (
-    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
-  ).emptyOrdersMock(),
-);
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createPaymentIntent: vi.fn(),

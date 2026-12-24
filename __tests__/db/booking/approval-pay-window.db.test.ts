@@ -5,17 +5,13 @@
  *  - a pay-link mint that can no longer open a window lapses the approval
  *    (EXPIRED, holds released) instead of leaving it awaiting payment.
  */
+import "./harness-empty-orders";
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedHost, seedOneToOne } from "./harness";
 
-vi.mock("../../../lib/payments/core/razorpay", async () =>
-  (
-    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
-  ).emptyOrdersMock(),
-);
 vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createPaymentIntent: vi.fn(async function () {

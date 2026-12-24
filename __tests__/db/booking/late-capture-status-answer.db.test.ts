@@ -6,6 +6,7 @@
  * tombstone. Another buyer's order id is refused. The refund door is stubbed
  * suite-wide, so each case gives it the answer the gateway would.
  */
+import "./harness-empty-orders";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -20,11 +21,6 @@ import {
 import { refundDoor, sessionUser } from "./harness-edges";
 import { LATE_CAPTURE_ANSWERS } from "../../fixtures/late-capture-status-answers";
 
-vi.mock("../../../lib/payments/core/razorpay", async () =>
-  (
-    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
-  ).emptyOrdersMock(),
-);
 vi.mock("../../../lib/novu", async () =>
   (
     await vi.importActual<typeof import("../../fixtures/noop-module")>(

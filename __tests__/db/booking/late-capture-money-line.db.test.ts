@@ -3,6 +3,7 @@
  * order still PENDING past its window confirms the booking while the time is
  * free, and an order the expiry sweep claimed is refunded.
  */
+import "./harness-empty-orders";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
@@ -13,11 +14,6 @@ import {
   seedOneToOne,
 } from "./harness";
 
-vi.mock("../../../lib/payments/core/razorpay", async () =>
-  (
-    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
-  ).emptyOrdersMock(),
-);
 vi.mock("../../../lib/novu", async () =>
   (
     await vi.importActual<typeof import("../../fixtures/noop-module")>(
