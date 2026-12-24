@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "../_components/EnterprisePageLayout";
-import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
+import EnterprisePageLayout from "../_components/EnterprisePage";
 import {
   EnterpriseAlternatingRows,
   EnterpriseFaqs,
   EnterpriseHowItWorks,
 } from "../_components/EnterpriseSections";
-import { orgBillingNotice } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Corporate Mentorship Programs | Familiarise Enterprise",
@@ -36,12 +34,14 @@ const FAQS = [
 export default function CorporateMentorshipPage() {
   return (
     <EnterprisePageLayout
-      hero={enterpriseHero({
+      hero={{
         eyebrow: "Enterprise · Corporate mentorship",
+        brandLine: "Familiarise Enterprise",
         titleLead: "Structured mentorship your",
         titleAccent: "organisation funds.",
         subtitle:
           "A credit pool for 1:1 expert sessions — your people choose who to learn from, and finance keeps a single budget instead of a trail of personal expenses.",
+        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
         secondaryCta: {
           label: "All enterprise options",
           href: "/enterprise",
@@ -62,18 +62,19 @@ export default function CorporateMentorshipPage() {
           footnote:
             "Credit sizing and renewal are set on the program contract during onboarding.",
         },
-      })}
+      }}
       faqsJsonLd={FAQS}
-      notice={orgBillingNotice}
-      closing={enterpriseClosing({
+      closing={{
         title: "Ready for organisation-funded mentorship?",
         description:
           "Tell us team size, monthly session volume, and domains. We will size a credit pool that matches how your people actually book.",
+        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
         secondaryCta: {
           label: "See team training",
           href: "/enterprise/team-training",
         },
-      })}
+        reassurance: "Sales-assisted setup for Indian organisations on INR.",
+      }}
     >
       <EnterpriseAlternatingRows
         eyebrow="Why credits"

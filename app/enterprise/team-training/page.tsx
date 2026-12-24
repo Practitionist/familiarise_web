@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "../_components/EnterprisePageLayout";
-import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
+import EnterprisePageLayout from "../_components/EnterprisePage";
 import {
   EnterpriseComparison,
   EnterpriseFaqs,
   EnterpriseVerticalTimeline,
 } from "../_components/EnterpriseSections";
-import { orgBillingNotice } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Team Training for Organisations | Familiarise Enterprise",
@@ -35,12 +33,14 @@ const FAQS = [
 export default function TeamTrainingPage() {
   return (
     <EnterprisePageLayout
-      hero={enterpriseHero({
+      hero={{
         eyebrow: "Enterprise · Team training",
+        brandLine: "Familiarise Enterprise",
         titleLead: "Upskill a whole team with",
         titleAccent: "one seat plan.",
         subtitle:
           "Licensed seats cover your cohort so managers stop chasing receipts and learners book vetted experts under your organisation.",
+        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
         secondaryCta: {
           label: "All enterprise options",
           href: "/enterprise",
@@ -61,18 +61,19 @@ export default function TeamTrainingPage() {
           footnote:
             "Seat counts, covered session types, and overage behaviour are agreed during onboarding.",
         },
-      })}
+      }}
       faqsJsonLd={FAQS}
-      notice={orgBillingNotice}
-      closing={enterpriseClosing({
+      closing={{
         title: "Want licensed seats for your team?",
         description:
           "Share headcount, domains, and cycle length. We will propose a seat program that fits how your L&D team actually runs.",
+        primaryCta: { label: "Book a demo", href: "/enterprise/demo" },
         secondaryCta: {
           label: "See corporate mentorship",
           href: "/enterprise/corporate-mentorship",
         },
-      })}
+        reassurance: "Sales-assisted setup for Indian organisations on INR.",
+      }}
     >
       <EnterpriseComparison
         eyebrow="Seats vs credits"

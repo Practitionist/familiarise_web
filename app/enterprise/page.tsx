@@ -1,17 +1,13 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "./_components/EnterprisePageLayout";
+import EnterprisePageLayout from "./_components/EnterprisePage";
 import {
   EnterpriseCapabilities,
   EnterpriseFaqs,
   EnterpriseHowItWorks,
   EnterprisePaths,
 } from "./_components/EnterpriseSections";
-import {
-  hostOrgsOpen,
-  orgBillingNotice,
-  orgBillingOpen,
-} from "@/lib/enterprise/availability";
+import { hostOrgsOpen, orgBillingOpen } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Familiarise for Enterprise | Team training & sponsored mentorship",
@@ -83,7 +79,6 @@ export default function EnterpriseLandingPage() {
         },
       }}
       faqsJsonLd={FAQS}
-      notice={orgBillingNotice}
       closing={{
         title: "Ready to bring Familiarise to your team?",
         description:

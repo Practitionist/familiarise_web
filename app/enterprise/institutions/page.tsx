@@ -1,16 +1,12 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "../_components/EnterprisePageLayout";
+import EnterprisePageLayout from "../_components/EnterprisePage";
 import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
 import {
   EnterpriseFaqs,
   EnterpriseVerticalTimeline,
 } from "../_components/EnterpriseSections";
-import {
-  hostOrgsOpen,
-  orgBillingNotice,
-  orgBillingOpen,
-} from "@/lib/enterprise/availability";
+import { hostOrgsOpen, orgBillingOpen } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "For colleges and institutions | Familiarise for business",
@@ -76,7 +72,6 @@ export default function EnterpriseInstitutionsPage() {
         demoHref: "/enterprise/demo?useCase=institution",
       })}
       faqsJsonLd={FAQS}
-      notice={orgBillingNotice}
       closing={enterpriseClosing({
         title: "Planning the next placement season?",
         description:

@@ -1,16 +1,13 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "../_components/EnterprisePageLayout";
+import EnterprisePageLayout from "../_components/EnterprisePage";
 import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
 import {
   EnterpriseAlternatingRows,
   EnterpriseComparison,
   EnterpriseFaqs,
 } from "../_components/EnterpriseSections";
-import {
-  orgBillingNotice,
-  orgBillingOpen,
-} from "@/lib/enterprise/availability";
+import { orgBillingOpen } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "How funding works | Familiarise for business",
@@ -77,7 +74,6 @@ export default function EnterpriseFundingPage() {
         },
       })}
       faqsJsonLd={FAQS}
-      notice={orgBillingNotice}
       closing={enterpriseClosing({
         title: "Not sure which combination fits?",
         description:

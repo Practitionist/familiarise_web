@@ -1,15 +1,12 @@
 import type { Metadata } from "next";
 
-import EnterprisePageLayout from "../_components/EnterprisePageLayout";
+import EnterprisePageLayout from "../_components/EnterprisePage";
 import { enterpriseClosing, enterpriseHero } from "../_components/page-data";
 import {
   EnterpriseAlternatingRows,
   EnterpriseFaqs,
 } from "../_components/EnterpriseSections";
-import {
-  orgBillingNotice,
-  orgBillingOpen,
-} from "@/lib/enterprise/availability";
+import { orgBillingOpen } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Security and compliance | Familiarise for business",
@@ -70,7 +67,6 @@ export default function EnterpriseSecurityPage() {
         },
       })}
       faqsJsonLd={FAQS}
-      notice={orgBillingNotice}
       closing={enterpriseClosing({
         title: "Running a security review?",
         description:
