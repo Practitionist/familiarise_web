@@ -8,10 +8,11 @@ import { programFacts } from "@/lib/explore/program-facts";
 import { parseProductsQuery } from "@/lib/explore/products-query";
 
 import { TextLink } from "./CtaLink";
-import { Section } from "./Section";
+import { Section, SHELF } from "./Section";
 import type { Cta } from "./types";
 
-const SHOWN = 3;
+const SHOWN = 6;
+const MINIMUM = 3;
 
 interface Listing {
   href: string;
@@ -26,15 +27,15 @@ function ListingCards({
   items,
   cta,
 }: Readonly<{ title: string; items: Listing[]; cta: Cta }>) {
-  if (items.length < SHOWN) return null;
+  if (items.length < MINIMUM) return null;
   return (
     <Section title={title}>
-      <div className="grid gap-5 md:grid-cols-3">
+      <div className={SHELF}>
         {items.map((item) => (
           <Link
             key={item.href}
             href={item.href}
-            className="flex min-h-[13.75rem] flex-col gap-2 rounded-[20px] bg-page-soft p-7 transition-shadow hover:shadow-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep"
+            className="flex min-h-[13.75rem] snap-center flex-col gap-2 rounded-[20px] bg-page-soft p-7 transition-shadow hover:shadow-lg focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-page-deep"
           >
             <h3 className="line-clamp-3 font-headline text-[1.75rem] font-extrabold leading-[1.1] tracking-[-0.03em]">
               {item.title}

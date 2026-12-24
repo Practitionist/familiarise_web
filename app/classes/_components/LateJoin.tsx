@@ -20,7 +20,7 @@ export function LateJoin() {
   return (
     <>
       <Stage caption="An example class. Move the slider below and watch it change.">
-        <div className="w-full max-w-[980px] rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950 shadow-[0_24px_70px_rgba(0,0,0,0.2)]">
+        <div className="w-full rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950 shadow-[0_24px_70px_rgba(0,0,0,0.2)]">
           <div className="flex flex-wrap justify-between gap-4">
             <div>
               <h2 className="text-2xl font-bold md:text-[1.75rem]">

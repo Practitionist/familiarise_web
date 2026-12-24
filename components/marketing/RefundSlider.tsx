@@ -19,7 +19,7 @@ export function RefundSlider() {
     <div className="grid items-end gap-8 lg:grid-cols-[1.15fr_1fr] lg:gap-[6vw]">
       <p
         aria-live="polite"
-        className="font-headline text-[clamp(6.25rem,16vw,15rem)] font-extrabold leading-[0.85] tracking-[-0.045em]"
+        className="font-headline text-[clamp(6.25rem,16vw,20rem)] font-extrabold leading-[0.85] tracking-[-0.045em]"
       >
         {percent}%
       </p>

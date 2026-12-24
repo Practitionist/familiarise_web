@@ -31,7 +31,7 @@ export function LiveRoom() {
     );
 
   return (
-    <div className="grid w-full max-w-[980px] overflow-hidden rounded-[20px] bg-[#160518] text-white shadow-[0_24px_70px_rgba(0,0,0,0.2)] md:grid-cols-[1.7fr_1fr]">
+    <div className="grid w-full overflow-hidden rounded-[20px] bg-[#160518] text-white shadow-[0_24px_70px_rgba(0,0,0,0.2)] md:grid-cols-[1.7fr_1fr]">
       <div className="relative isolate flex min-h-[18.75rem] min-w-0 flex-col items-start justify-between gap-6 bg-[#d85b9b] p-6 md:min-h-[29.375rem]">
         <Image
           src="/images/marketing/room.webp"

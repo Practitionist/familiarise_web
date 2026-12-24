@@ -10,7 +10,7 @@ export function PlanPicker() {
   const [selected, setSelected] = useState(0);
   const week = WEEKS[selected];
   return (
-    <div className="w-full max-w-[980px] rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] shadow-[0_24px_70px_rgba(0,0,0,0.15)]">
+    <div className="w-full rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] shadow-[0_24px_70px_rgba(0,0,0,0.15)]">
       <p>
         <strong>An example three-month plan</strong> · one session a week
       </p>

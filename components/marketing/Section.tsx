@@ -9,11 +9,16 @@ const TONES = {
 } as const;
 
 export const HEADING =
-  "text-balance font-headline text-[clamp(2.25rem,4.7vw,4.375rem)] font-extrabold leading-none tracking-[-0.045em]";
+  "text-balance font-headline text-[clamp(2.25rem,4.7vw,6rem)] font-extrabold leading-none tracking-[-0.045em]";
 export const SUBHEADING =
-  "text-balance font-headline text-[clamp(1.75rem,3vw,2.75rem)] font-extrabold leading-[1.05] tracking-[-0.04em]";
+  "text-balance font-headline text-[clamp(1.75rem,3vw,3.75rem)] font-extrabold leading-[1.05] tracking-[-0.04em]";
 export const LEAD = "max-w-[34em] text-fluid-lg md:text-xl md:leading-relaxed";
-export const WRAP = "mx-auto w-full max-w-[1280px] px-5 md:px-[4vw]";
+/** The same gutters as the navbar, so content lines up with it at any width. */
+export const WRAP = "w-full px-4 md:px-8 xl:px-12";
+
+/** A row of cards that fills the width, and scrolls sideways when they do not all fit. */
+export const SHELF =
+  "-mx-4 grid snap-x auto-cols-[78%] grid-flow-col gap-5 overflow-x-auto px-4 py-1 sm:auto-cols-[minmax(17rem,1fr)] md:-mx-8 md:px-8 xl:-mx-12 xl:px-12";
 
 export function Section({
   title,

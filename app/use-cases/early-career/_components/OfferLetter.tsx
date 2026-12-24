@@ -11,7 +11,7 @@ export function OfferLetter() {
   const [selected, setSelected] = useState(2);
   const line = OFFER[selected];
   return (
-    <div className="grid w-full max-w-[1080px] gap-5 text-zinc-950 lg:grid-cols-[1.15fr_1fr]">
+    <div className="grid w-full gap-5 text-zinc-950 lg:grid-cols-[1.15fr_1fr]">
       <div className="rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)]">
         <p className="text-sm">Your offer, a year</p>
         <p className="whitespace-nowrap border-b-2 border-zinc-950 pb-4 font-headline text-[clamp(2.5rem,5vw,4.25rem)] font-extrabold leading-none tracking-[-0.045em]">

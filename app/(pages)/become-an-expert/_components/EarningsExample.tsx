@@ -31,7 +31,7 @@ export function EarningsExample({
   const keepPaise = pricePaise * sessions - feePaise;
 
   return (
-    <div className="grid w-full max-w-[1080px] gap-5 text-zinc-950 lg:grid-cols-[1.15fr_1fr]">
+    <div className="grid w-full gap-5 text-zinc-950 lg:grid-cols-[1.15fr_1fr]">
       <div className="min-w-0 rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)]">
         <label htmlFor="price" className="flex justify-between gap-4">
           <span>Price per session</span>

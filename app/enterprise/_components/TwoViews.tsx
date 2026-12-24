@@ -28,7 +28,7 @@ const VIEWS = [
 export function TwoViews() {
   const [selected, setSelected] = useState(0);
   return (
-    <div className="w-full max-w-[980px] rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
+    <div className="w-full rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
       <PickerTabs
         label="Whose view"
         options={VIEWS.map((view) => view.name)}

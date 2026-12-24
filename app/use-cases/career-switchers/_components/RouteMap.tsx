@@ -10,7 +10,7 @@ export function RouteMap() {
   const [selected, setSelected] = useState(0);
   const route = ROUTES[selected];
   return (
-    <div className="grid w-full max-w-[1120px] gap-6 lg:grid-cols-[1fr_1.55fr]">
+    <div className="grid w-full gap-6 lg:grid-cols-[1fr_1.55fr]">
       <PickerTabs
         label="Kind of move"
         options={ROUTES.map((option) => option.name)}

@@ -1,10 +1,11 @@
-// Photographs pages at 1440 and 390 px and reports sideways overflow, broken pictures and page errors.
+// Photographs pages at 1920, 1440 and 390 px and reports sideways overflow, broken pictures and page errors.
 // node page-shots.cjs <base address> <output folder> <path> [path...]
 const { mkdirSync } = require("node:fs");
 const { join } = require("node:path");
 const { chromium } = require("playwright");
 
 const SIZES = [
+  [1920, 1080],
   [1440, 900],
   [390, 844],
 ];

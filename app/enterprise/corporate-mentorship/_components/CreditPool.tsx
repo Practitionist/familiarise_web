@@ -31,7 +31,7 @@ export function CreditPool() {
   );
 
   return (
-    <div className="w-full min-w-0 max-w-[980px] rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
+    <div className="w-full min-w-0 rounded-[20px] bg-white p-[clamp(1.25rem,3vw,2.5rem)] text-zinc-950">
       <div aria-live="polite">
         <p className="text-lg">Left in the pool</p>
         <p className="whitespace-nowrap font-headline text-[clamp(2.5rem,7vw,4.5rem)] font-extrabold leading-tight tracking-[-0.045em]">

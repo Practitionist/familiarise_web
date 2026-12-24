@@ -22,7 +22,7 @@ export function Hero({
 }>) {
   return (
     <header className={cn(WRAP, "pb-10 pt-8 md:pt-12")}>
-      <h1 className="max-w-[10.5em] text-balance font-headline text-[clamp(2.75rem,7.2vw,7rem)] font-extrabold leading-none tracking-[-0.045em]">
+      <h1 className="max-w-[10.5em] text-balance font-headline text-[clamp(2.75rem,7.2vw,10rem)] font-extrabold leading-none tracking-[-0.045em]">
         {title}
       </h1>
       <div className="mt-7 grid items-end gap-8 md:grid-cols-[minmax(0,1fr)_auto]">
@@ -98,9 +98,9 @@ export function Screen({
       width={width}
       height={height}
       priority={priority}
-      sizes="(min-width: 1024px) 980px, 92vw"
+      sizes="(min-width: 1500px) 1400px, 94vw"
       className={cn(
-        "h-auto w-full max-w-[980px] rounded-[18px] shadow-[0_30px_80px_rgba(0,0,0,0.45)]",
+        "h-auto w-full max-w-[1400px] rounded-[18px] shadow-[0_30px_80px_rgba(0,0,0,0.45)]",
         className,
       )}
     />
