@@ -14,7 +14,14 @@ import { ENTERPRISE_FEATURES } from "./data";
  * organisation — the enterprise subsystem (sponsored bookings, procurement
  * invoicing, hosted expert networks) was invisible from the landing page.
  */
-export function EnterpriseSection() {
+export function EnterpriseSection({
+  orgBillingOpen,
+  hostOrgsOpen,
+}: Readonly<{ orgBillingOpen: boolean; hostOrgsOpen: boolean }>) {
+  const features = ENTERPRISE_FEATURES.filter(
+    (feature) => hostOrgsOpen || !feature.needsHostOrgs,
+  );
+
   return (
     <section className="py-20 md:py-28 bg-zinc-950 relative overflow-hidden">
       <div className="absolute inset-0 grid-pattern opacity-20" />
@@ -40,14 +47,14 @@ export function EnterpriseSection() {
             <span className="silver-text">whole team</span>
           </h2>
           <p className="text-lg text-zinc-400 leading-relaxed">
-            Sponsor sessions for your people, run structured mentorship
-            programs, or host your own experts on the platform — with the
-            billing and compliance your finance team expects.
+            Plan sponsored sessions and structured mentorship programs for your
+            people, with roles and access your organisation controls.
+            {!orgBillingOpen && " Organisation billing opens soon."}
           </p>
         </motion.div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-12">
-          {ENTERPRISE_FEATURES.map((feature, index) => {
+          {features.map((feature, index) => {
             const Icon = feature.icon;
             return (
               <motion.div

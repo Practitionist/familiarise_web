@@ -6,6 +6,11 @@ import {
   EnterpriseFaqs,
   EnterpriseVerticalTimeline,
 } from "../_components/EnterpriseSections";
+import {
+  hostOrgsOpen,
+  orgBillingNotice,
+  orgBillingOpen,
+} from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "For colleges and institutions | Familiarise for business",
@@ -17,23 +22,27 @@ const FAQS = [
   {
     question: "Can a college sponsor sessions for its students?",
     answer:
-      "Yes. The institution is the sponsor organisation, students are its members, and covered bookings are paid by the program instead of the student.",
+      (orgBillingOpen ? "Yes. " : "Soon, when organisation billing opens. ") +
+      "The institution is the sponsor organisation, students are its members, and covered bookings are paid by the program instead of the student.",
   },
   {
     question: "How do we confirm who is a student?",
     answer:
-      "Your organisation verifies its email domain, and members join by invitation from an owner or manager. Only invited members are covered.",
+      "Your organisation verifies its email domain. Members join by invitation from an owner or manager, or through single sign-on if you turn it on. A booking is covered only for members assigned to a program.",
   },
   {
     question: "Can students choose their own expert?",
-    answer:
-      "By default they can book across the marketplace. If a placement cell wants a shortlist, a consultant allowlist can be set on the program.",
+    answer: "Yes. They can book any expert on the marketplace.",
   },
-  {
-    question: "Can our faculty or alumni be the experts?",
-    answer:
-      "Yes. An institution can also list its own experts and plans in the partner organisations directory.",
-  },
+  ...(hostOrgsOpen
+    ? [
+        {
+          question: "Can our faculty or alumni be the experts?",
+          answer:
+            "Yes. An institution can also list its own experts and plans in the partner organisations directory.",
+        },
+      ]
+    : []),
 ];
 
 export default function EnterpriseInstitutionsPage() {
@@ -52,7 +61,7 @@ export default function EnterpriseInstitutionsPage() {
         assurances: [
           "Invited student members",
           "Seats for a batch",
-          "Optional expert shortlist",
+          "Students choose their expert",
         ],
         card: {
           title: "A typical placement-season setup",
@@ -67,6 +76,7 @@ export default function EnterpriseInstitutionsPage() {
         demoHref: "/enterprise/demo?useCase=institution",
       })}
       faqsJsonLd={FAQS}
+      notice={orgBillingNotice}
       closing={enterpriseClosing({
         title: "Planning the next placement season?",
         description:

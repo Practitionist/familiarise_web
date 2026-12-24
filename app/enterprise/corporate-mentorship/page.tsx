@@ -6,6 +6,7 @@ import {
   EnterpriseFaqs,
   EnterpriseHowItWorks,
 } from "../_components/EnterpriseSections";
+import { orgBillingNotice } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Corporate Mentorship Programs | Familiarise Enterprise",
@@ -64,6 +65,7 @@ export default function CorporateMentorshipPage() {
         },
       }}
       faqsJsonLd={FAQS}
+      notice={orgBillingNotice}
       closing={{
         title: "Ready for organisation-funded mentorship?",
         description:
@@ -79,7 +81,7 @@ export default function CorporateMentorshipPage() {
       <EnterpriseAlternatingRows
         eyebrow="Why credits"
         title="When a shared budget beats equal seats"
-        intro="Fund demand, not empty seats — laid out as a narrative, not another feature grid."
+        intro="Pay for the sessions people book, not for seats that sit empty."
         rows={[
           {
             icon: "wallet",

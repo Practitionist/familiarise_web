@@ -7,11 +7,15 @@ import {
   EnterpriseComparison,
   EnterpriseFaqs,
 } from "../_components/EnterpriseSections";
+import {
+  orgBillingNotice,
+  orgBillingOpen,
+} from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "How funding works | Familiarise for business",
   description:
-    "Seats or a shared credit pool, paid by wallet, monthly invoice or licence: how an organisation funds expert sessions on Familiarise, and what happens when usage goes over.",
+    "Seats or a shared credit pool, and what happens when usage goes over: how funding works for organisations on Familiarise.",
 };
 
 const FAQS = [
@@ -28,12 +32,13 @@ const FAQS = [
   {
     question: "Can we require a purchase order?",
     answer:
-      "Yes. When a purchase order is required, bookings against that account stop until a valid one is on file, so spend cannot run ahead of procurement.",
+      "Yes. When a purchase order is required, a contract cannot be signed and an invoice is not issued without an active one.",
   },
   {
     question: "Do we get GST invoices?",
-    answer:
-      "Yes. Organisation billing produces GST-compliant invoices. E-invoice (IRN) generation is handled case by case, so tell us if your finance team needs it.",
+    answer: orgBillingOpen
+      ? "Yes. Organisation billing produces GST-compliant invoices. E-invoice (IRN) generation is handled case by case, so tell us if your finance team needs it."
+      : "Not yet. Organisation invoices with GST open together with organisation billing.",
   },
   {
     question: "Is there a price list?",
@@ -72,6 +77,7 @@ export default function EnterpriseFundingPage() {
         },
       })}
       faqsJsonLd={FAQS}
+      notice={orgBillingNotice}
       closing={enterpriseClosing({
         title: "Not sure which combination fits?",
         description:

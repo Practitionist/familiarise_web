@@ -7,11 +7,16 @@ import {
   EnterpriseHowItWorks,
   EnterprisePaths,
 } from "./_components/EnterpriseSections";
+import {
+  hostOrgsOpen,
+  orgBillingNotice,
+  orgBillingOpen,
+} from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Familiarise for Enterprise | Team training & sponsored mentorship",
   description:
-    "Sponsor expert sessions for your people, run licensed-seat training or credit-pool mentorship, and bill through wallet or invoice — built for Indian organisations on Familiarise.",
+    "Sponsor expert sessions for your people with licensed-seat training or credit-pool mentorship, built for Indian organisations on Familiarise.",
 };
 
 const FAQS = [
@@ -23,17 +28,24 @@ const FAQS = [
   {
     question: "How does billing work?",
     answer:
-      "Organisations can fund programs with a prepaid wallet, invoice terms with purchase orders, or licensed seats under a contract. Pricing and commercial terms are set with our team for your cohort size — there is no self-serve enterprise checkout on this page.",
+      (orgBillingOpen
+        ? "Organisations can fund programs with a prepaid wallet, invoice terms with purchase orders, or licensed seats under a contract."
+        : "Organisation billing opens soon, with a prepaid wallet, invoice terms with purchase orders, and licensed seats under a contract.") +
+      " Pricing and commercial terms are set with our team for your cohort size — there is no self-serve enterprise checkout on this page.",
   },
   {
     question: "Can we use the whole marketplace or only our own experts?",
     answer:
-      "Sponsor programs can fund bookings across the open Familiarise marketplace by default. If you need a curated panel, that can be configured per program. Public organisations that host their own experts are listed separately in the organisations directory.",
+      "Sponsor programs fund bookings across the open Familiarise marketplace." +
+      (hostOrgsOpen
+        ? " Public organisations that host their own experts are listed separately in the organisations directory."
+        : ""),
   },
   {
     question: "Is GST invoicing supported?",
-    answer:
-      "Yes for design-partner customers on domestic INR contracts. We issue GST-compliant organisation invoices; e-invoice (IRN) requirements for larger turnovers are handled case by case during onboarding.",
+    answer: orgBillingOpen
+      ? "Yes for design-partner customers on domestic INR contracts. We issue GST-compliant organisation invoices; e-invoice (IRN) requirements for larger turnovers are handled case by case during onboarding."
+      : "Not yet. Organisation invoices with GST open together with organisation billing.",
   },
 ];
 
@@ -61,15 +73,17 @@ export default function EnterpriseLandingPage() {
           title: "What an enterprise engagement usually covers",
           items: [
             "A program with seats or credits assigned to your learners.",
-            "Bookings against the Familiarise expert marketplace (or a curated allowlist).",
+            "Bookings against the Familiarise expert marketplace.",
             "One commercial relationship for finance — wallet top-ups or invoices with PO matching.",
             "Roles for owners, managers, and learners so ops stay inside your organisation.",
           ],
-          footnote:
-            "Host networks that sell their own experts on Familiarise are a separate path — start from the public organisations directory or talk to sales.",
+          footnote: hostOrgsOpen
+            ? "Host networks that sell their own experts on Familiarise are a separate path — start from the public organisations directory or talk to sales."
+            : undefined,
         },
       }}
       faqsJsonLd={FAQS}
+      notice={orgBillingNotice}
       closing={{
         title: "Ready to bring Familiarise to your team?",
         description:
@@ -141,16 +155,21 @@ export default function EnterpriseLandingPage() {
           {
             icon: "fileCheck",
             title: "Invoicing for procurement",
-            description:
-              "Purchase orders, GST-compliant organisation invoices, and Net terms — not a corporate card and a pile of receipts.",
+            description: orgBillingOpen
+              ? "Purchase orders, GST-compliant organisation invoices, and Net terms — not a corporate card and a pile of receipts."
+              : "Opening soon: purchase orders, organisation invoices and Net terms.",
           },
-          {
-            icon: "shield",
-            title: "Host expert networks",
-            description:
-              "Agencies and institutions that already run experts appear in the public directory when they opt in.",
-            href: "/explore/enterprise/organisations?type=EXPERT_NETWORK",
-          },
+          ...(hostOrgsOpen
+            ? [
+                {
+                  icon: "shield" as const,
+                  title: "Host expert networks",
+                  description:
+                    "Agencies and institutions that already run experts appear in the public directory when they opt in.",
+                  href: "/explore/enterprise/organisations?type=EXPERT_NETWORK",
+                },
+              ]
+            : []),
           {
             icon: "users",
             title: "Team training",

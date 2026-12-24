@@ -6,6 +6,10 @@ import {
   EnterpriseAlternatingRows,
   EnterpriseFaqs,
 } from "../_components/EnterpriseSections";
+import {
+  orgBillingNotice,
+  orgBillingOpen,
+} from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Security and compliance | Familiarise for business",
@@ -17,12 +21,12 @@ const FAQS = [
   {
     question: "Do you support single sign-on?",
     answer:
-      "Yes. An organisation can set up SSO for its members. The setup steps are in our help centre, and our team helps with the first connection.",
+      "Yes, over OpenID Connect (OIDC), once your email domain is verified. The setup steps are in our help centre, and our team helps with the first connection.",
   },
   {
     question: "How long are session recordings kept?",
     answer:
-      "Recordings are included with a booking and kept for 90 days for one-to-one and mentorship sessions, and 365 days for webinars and classes, then deleted. Hosts record only after a consent step.",
+      "Recording is off unless the plan turns it on. Recordings are kept for 90 days for one-to-one and mentorship sessions and 365 days for webinars and classes, then deleted. An organisation can set a shorter period. Hosts record only after a consent step.",
   },
   {
     question: "How do you handle personal data requests?",
@@ -44,20 +48,20 @@ export default function EnterpriseSecurityPage() {
         titleLead: "Control who gets in,",
         titleAccent: "and what is kept.",
         subtitle:
-          "Organisation access by invitation and role, consent before recording, and billing records finance can audit.",
+          "Organisation access by invitation or single sign-on, with roles, consent before recording, and records finance can audit.",
         secondaryCta: {
           label: "How funding works",
           href: "/enterprise/funding",
         },
         assurances: [
-          "Invitation-based membership",
+          "Invitation or SSO membership",
           "Consent before recording",
-          "GST-compliant invoices",
+          orgBillingOpen ? "GST-compliant invoices" : "Role-based access",
         ],
         card: {
           title: "What your security team can check",
           items: [
-            "Verified organisation email domain and billing consent.",
+            "Verified organisation email domain for single sign-on and invoicing.",
             "Roles for owners, managers, learners and experts.",
             "Recording retention windows by session type.",
             "Published terms, privacy policy and grievance process.",
@@ -66,6 +70,7 @@ export default function EnterpriseSecurityPage() {
         },
       })}
       faqsJsonLd={FAQS}
+      notice={orgBillingNotice}
       closing={enterpriseClosing({
         title: "Running a security review?",
         description:
@@ -80,26 +85,28 @@ export default function EnterpriseSecurityPage() {
         rows={[
           {
             icon: "shield",
-            title: "Access by invitation and role",
+            title: "Access by invitation, SSO and role",
             description:
-              "Members join an organisation by invitation. Owners, managers, learners and experts each see only what their role allows, and organisation actions are recorded in an audit log.",
+              "Members join an organisation by invitation, or through single sign-on if it is turned on. Owners, managers, learners and experts each see only what their role allows, and organisation actions are recorded in an audit log.",
           },
           {
             icon: "building",
-            title: "Verified domain and billing consent",
+            title: "Verified email domain",
             description:
-              "Funding turns on only after the organisation's email domain is verified and its billing consent is given.",
+              "Single sign-on and invoice funding need a verified email domain, and so does an organisation with more than five members.",
           },
           {
             icon: "users",
             title: "Single sign-on",
-            description: "Organisations can connect SSO for their members.",
+            description:
+              "Organisations with a verified domain can connect single sign-on over OpenID Connect.",
           },
           {
             icon: "fileCheck",
             title: "Records finance can audit",
-            description:
-              "GST-compliant invoices, purchase-order checks and a ledger behind every payment.",
+            description: orgBillingOpen
+              ? "GST-compliant invoices, purchase-order checks and a ledger behind every payment."
+              : "A ledger behind every payment. Organisation invoices open with organisation billing.",
           },
         ]}
       />

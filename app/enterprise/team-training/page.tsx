@@ -6,6 +6,7 @@ import {
   EnterpriseFaqs,
   EnterpriseVerticalTimeline,
 } from "../_components/EnterpriseSections";
+import { orgBillingNotice } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Team Training for Organisations | Familiarise Enterprise",
@@ -64,6 +65,7 @@ export default function TeamTrainingPage() {
         },
       }}
       faqsJsonLd={FAQS}
+      notice={orgBillingNotice}
       closing={{
         title: "Want licensed seats for your team?",
         description:
@@ -109,7 +111,7 @@ export default function TeamTrainingPage() {
       <EnterpriseVerticalTimeline
         eyebrow="Rollout"
         title="From seat count to first booking"
-        intro="A single vertical path — not another three-up card row."
+        intro="From the number of seats to the first booked session."
         steps={[
           {
             label: "Step 1",

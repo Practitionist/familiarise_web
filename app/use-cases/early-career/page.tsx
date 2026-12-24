@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 
 import UseCasePageLayout from "../UseCasePageLayout";
 import type { UseCasePageData } from "../UseCasePageLayout";
+import { orgBillingOpen } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
-  title: "Career Guidance for Early-Career Professionals in India | Familiarise",
+  title:
+    "Career Guidance for Early-Career Professionals in India | Familiarise",
   description:
     "CTC versus in-hand, variable pay, clawbacks, notice periods and whether your role is actually compounding. Book an hour with someone five years ahead of you. Rupee pricing, full refund 24 hours ahead.",
 };
@@ -224,7 +226,7 @@ const data: UseCasePageData = {
           "None, and nothing you can put through expenses.",
           "Varies by provider.",
         ],
-        ours: "A tax invoice, paid in ₹ by UPI, card, net banking or wallet.",
+        ours: `A ${orgBillingOpen ? "tax invoice" : "receipt"}, paid in ₹ by UPI, card, net banking or wallet.`,
       },
     ],
     footnote:
@@ -238,8 +240,14 @@ const data: UseCasePageData = {
       "Every listing shows price, session length and reviews from people who actually completed a session.",
     links: [
       { label: "System design", href: "/explore/experts?search=System+Design" },
-      { label: "Interview prep", href: "/explore/experts?search=Interview+Prep" },
-      { label: "Machine learning", href: "/explore/experts?search=Machine+Learning" },
+      {
+        label: "Interview prep",
+        href: "/explore/experts?search=Interview+Prep",
+      },
+      {
+        label: "Machine learning",
+        href: "/explore/experts?search=Machine+Learning",
+      },
       { label: "Cloud", href: "/explore/experts?search=Cloud" },
       { label: "DevOps", href: "/explore/experts?search=DevOps" },
       { label: "Technology", href: "/explore/experts?search=Technology" },
@@ -274,7 +282,10 @@ const data: UseCasePageData = {
       {
         question: "Can I expense it?",
         answer:
-          "You receive a tax invoice for the booking, with GST charged as Indian law requires for buyers in India. Whether your employer reimburses it is between you and them — but the paperwork will not be the reason they say no.",
+          (orgBillingOpen
+            ? "You receive a tax invoice for the booking, with GST charged as Indian law requires for buyers in India."
+            : "You receive a receipt for the booking. We cannot issue a tax invoice yet, so check what your employer needs before you book.") +
+          " Whether your employer reimburses it is between you and them.",
       },
       {
         question: "How do I know the price is fair?",

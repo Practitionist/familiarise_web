@@ -7,7 +7,7 @@ import { SUBSCRIPTION_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-
 export const metadata: Metadata = {
   title: "Long-Term 1:1 Mentorship in India | Familiarise",
   description:
-    "Monthly mentorship plans set by the expert — one to twenty-four months, an agreed number of calls, chat in between. Try the fit first where a trial is offered. Cancel a session 24 hours ahead for a full refund.",
+    "Mentorship plans set by the expert, running for weeks or months, with an agreed number of calls, chat in between. Try the fit first where a trial is offered. Cancel a session 24 hours ahead for a full refund.",
 };
 
 /**
@@ -43,8 +43,8 @@ const data: UseCasePageData = {
       href: "/explore/experts?sort=rating",
     },
     assurances: [
-      "Where an expert offers a trial session, it is free",
-      "Plans run one to twenty-four months — you choose",
+      "Some experts offer a trial session before you commit",
+      "Each plan shows its length and price before you subscribe",
       "Cancel a session 24 hours ahead for a full refund",
     ],
     card: {
@@ -56,7 +56,7 @@ const data: UseCasePageData = {
         "Chat between sessions, so a small blocking question does not have to wait three weeks.",
       ],
       footnote:
-        "Each expert sets their own plan: the number of calls, the session length, the term and the monthly price are all on their profile before you commit to anything.",
+        "Each expert sets their own plan: the number of calls, the session length, the term and the price are all on their profile before you commit to anything.",
     },
   },
 
@@ -98,7 +98,7 @@ const data: UseCasePageData = {
           "A single booking.",
           "Nothing — and there is no obligation on their side either.",
         ],
-        ours: "A term you choose, from one month to twenty-four.",
+        ours: "A term set out in the plan, from one week to twenty-four months.",
       },
       {
         criterion: "Cost",
@@ -106,7 +106,7 @@ const data: UseCasePageData = {
           "The session price, shown before you book.",
           "Free, and priced accordingly in reliability.",
         ],
-        ours: "A monthly price the expert sets, visible before you subscribe.",
+        ours: "A price the expert sets, visible before you subscribe.",
       },
     ],
     footnote:
@@ -156,7 +156,7 @@ const data: UseCasePageData = {
         label: "Session zero",
         title: "The trial, where the expert offers one",
         description:
-          "A short introductory session so both of you can test the fit before money changes hands. Not every expert enables it; where they do it is free, and it is much the cheapest way to avoid committing to the wrong person.",
+          "A short introductory session so both of you can test the fit before money changes hands. Not every expert enables it. Where they do, it is free or has its price shown up front, and it helps you avoid committing to the wrong person.",
       },
       {
         label: "First month",
@@ -244,12 +244,12 @@ const data: UseCasePageData = {
       {
         question: "How do I try someone before committing to months?",
         answer:
-          "Where an expert has enabled a trial session it is free and short — often around half an hour — and its only job is to test the fit. Where they have not, book a single consultation with them first; it does the same work at a price you can see up front.",
+          "Where an expert has enabled a trial session it is short, free or priced up front, — often around half an hour — and its only job is to test the fit. Where they have not, book a single consultation with them first; it does the same work at a price you can see up front.",
       },
       {
         question: "How long do plans run, and who decides?",
         answer:
-          "The expert does. They set the term — anywhere from one month to twenty-four — along with the number of calls, the session length and the monthly price. All of it is visible on their profile before you subscribe.",
+          "The expert does. They set the term, from one week to twenty-four months, along with the number of calls, the session length and the price. All of it is visible on their profile before you subscribe.",
       },
       {
         question: "What if my mentor stops showing up?",
@@ -270,7 +270,7 @@ const data: UseCasePageData = {
       {
         question: "Are the sessions recorded?",
         answer:
-          "Not the 1:1 ones. Recording exists only for group formats — webinars and classes — and only when the expert has switched it on for that plan. Nothing about a private mentoring call is recorded by default.",
+          "Only if the expert has turned recording on for that plan; it is off by default. For a one-to-one session you are asked first and can decline at no cost. For webinars and classes the recording is part of what you buy.",
       },
       {
         question: "Is this cheaper than a course?",
@@ -295,7 +295,7 @@ const data: UseCasePageData = {
       href: "/explore/experts?sort=rating",
     },
     reassurance:
-      "Plans run for a term you choose. Sessions cancel 24 hours ahead for a full refund.",
+      "Each plan shows its term before you subscribe. Sessions cancel 24 hours ahead for a full refund.",
   },
 
   order: ["comparison", "pains", "spine", "sessions", "categories", "faqs"],

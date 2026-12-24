@@ -10,11 +10,12 @@ import {
 import { z } from "zod";
 import { DemoForm } from "./DemoForm";
 import { DEMO_USE_CASE_VALUES, type DemoUseCase } from "./constants";
+import { orgBillingNotice } from "@/lib/enterprise/availability";
 
 export const metadata: Metadata = {
   title: "Book a demo | Familiarise for business",
   description:
-    "See how organisations fund expert sessions for their people: seats, credit pools, wallet or monthly invoice, with GST-compliant billing.",
+    "See how organisations fund expert sessions for their people: seats, credit pools, wallet or monthly invoice.",
 };
 
 const WHAT_HAPPENS_NEXT = [
@@ -59,6 +60,11 @@ export default async function EnterpriseDemoPage({
             Tell us about your organisation and we will show you how expert
             sessions are funded, assigned and billed for teams.
           </p>
+          {orgBillingNotice && (
+            <p className="mt-3 text-sm text-muted-foreground">
+              {orgBillingNotice}
+            </p>
+          )}
         </div>
 
         <div className="max-w-6xl mx-auto grid lg:grid-cols-5 gap-8">

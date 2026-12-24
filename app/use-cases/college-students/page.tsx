@@ -286,7 +286,7 @@ const data: UseCasePageData = {
       {
         question: "Can I reschedule if a drive clashes?",
         answer:
-          "Yes, up to 24 hours before the session starts, at no extra cost. Inside 24 hours the slot is already committed on the expert's calendar and can no longer be moved.",
+          "Yes, at no extra cost. With more than 24 hours to go you can move it yourself. Closer than that, a one-to-one session can still move if your expert agrees. Each side can move a session twice.",
       },
     ],
   },

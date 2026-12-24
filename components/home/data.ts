@@ -256,6 +256,7 @@ export const ENTERPRISE_FEATURES = [
   {
     icon: Shield,
     title: "Run your own expert network",
+    needsHostOrgs: true,
     description:
       "Agencies and institutions can host their experts on Familiarise and take a share of every booking.",
   },
