@@ -194,13 +194,21 @@ Each helper reads the status, moves it, and appends one `BookingStatusHistory` r
 
 **Look again when** a flow runs to about five steps with waits of hours, or the sweeps start copying an engine's orchestration. The queue triggers are on [why no message broker](../jobs/05-outboxes-and-owed-work.md#why-no-message-broker).
 
+### Why screens share status words and the stored statuses stay
+
+**Decided** 13 November 2026 by the owner. **Enforced by** `bookingStatus()` (`lib/appointments/booking-status.ts`).
+
+Every screen reads the same words, such as Requested or Being moved, from one function over the four stored state machines. Renaming the stored values to those words was rejected, a change of several hundred files through money code. Changing only the screens was also rejected, because it would have kept stored values that nothing writes.
+
+**Example.** A held seat that is confirmed reads Registered, while a confirmed consultation reads Confirmed.
+
 ### Why nothing is placed on a calendar unless a person clicks
 
 **Decided** 19 November 2026 by the owner. **Enforced by** `reconcile-occurrence-availability`, which places nothing: it clears stale tentative flags, detects double bookings and reports appointments with no live participant.
 
 A job that placed weeks for plans once scheduled with Auto was rejected: it put a second session beside a make-up the host owed, and filled a class its host was scheduling by hand. Keeping it for Auto plans only, or with a rule against replacing a cancelled session, was also rejected.
 
-**Example.** Priya's plan week opens on Monday 11 January 2027 with three sessions to place. At 09:00 IST her expert Hannah gets a reminder that leads to a one-tap "Auto-schedule this week". If Hannah does nothing, she is reminded again and nothing is placed.
+**Example.** Priya's plan is under way, and on Monday 11 January 2027 a new plan week starts with three sessions to place. At 09:00 IST her expert Hannah gets a reminder that leads to a one-tap "Auto-schedule this week". If Hannah does nothing, she is reminded again and nothing is placed.
 
 ### Why a 1:1 reaches at most 90 days ahead
 

@@ -57,9 +57,11 @@ A buyer can release their own hold at once (`DELETE /api/checkout/pending/[payme
 
 `expire-stale-requests` ends requests past their deadline: the table is in [requests and approval](./11-requests-and-approval.md#5-expiry). Each arm that owes money stamps the refund in the same transaction as the `EXPIRED` move and drives it afterwards ([owed refunds](../jobs/04-worker-recovery.md#a-refund-that-is-owed)). The same run also:
 
-- cancels a consultation **parked** after a decline or expiry could not restore its original time, 7 days after the park or 48 hours after the released session's start, with a full refund and a strike only when the expert started the move;
+- cancels a consultation **parked** after a decline or expiry could not restore its original time, 7 days after the park or 48 hours after the released session's start, with a full refund and a strike only when the expert started the move (at most 25 cancellations a run, oldest first, reading past rows that wait or fail);
 - nudges the expert of an unplaced plan at 12, 24 and 36 hours, and weekly plan reminders on days 0, 1 and 3 ([plans](./16-recurring-events-journey.md));
 - expires and purges notify-me rows ([waitlist and backup interest](../growth/01-appointment-waitlist-and-backup-interest.md)).
+
+Its `unallocatedHasMore` result means refunds are still unresolved, some of which need a person. It is not a signal to run again in a loop.
 
 It never expires a request with a live reschedule proposal or a released session awaiting a new time.
 

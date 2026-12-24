@@ -56,7 +56,9 @@ sequenceDiagram
 
 The reminder runs inside the stale-request job (`nudgeUnplacedPlanWeeks`), only between 08:00 and 21:00 in the expert's zone and outside their quiet hours. The auto search keeps a free day between sessions first, then packs. There is no soft reserve: another buyer can book a time this plan might have wanted.
 
-**Example.** Priya's first week opens on Monday 11 January with two sessions owed. At 09:00 IST Hannah is reminded and taps "Auto-schedule this week". Both are placed, so the week of 18 January opens.
+The weekly reminder reads only `APPROVED` plans with a confirmed session. A new plan with nothing placed gets the 12, 24 and 36 hour nudges instead ([requests](./11-requests-and-approval.md#5-expiry)).
+
+**Example.** Priya's first week is placed. On Monday 18 January, the first day of her second week, two sessions are still owed. At 09:00 IST Hannah is reminded and taps "Auto-schedule this week". Both are placed, so the week of 25 January opens.
 
 ### Changing and ending sessions
 
@@ -105,23 +107,28 @@ The host picks a weekly pattern ("Tue and Fri at 19:00 from 1 December") and `Cl
 ```mermaid
 flowchart TD
   accTitle: Saving times on a class
-  accDescr: A save with auto schedule adds the missing sessions, a hand pick of at most the missing count adds them, a pick of the whole plan re-plans it, and any other count is refused.
+  accDescr: A save with auto schedule adds the missing sessions, a hand pick of at most the missing count adds them, a pick of the whole re-plan count re-plans the replaceable sessions, and any other count is refused.
   S{"Save the class times"} -->|"first save, K = 0"| P["plan it"]
   S -->|"auto-schedule"| A["add T - K missing<br/>sessions"]
   S -->|"pick up to T - K"| B["add them"]
-  S -->|"pick all T"| R["re-plan the<br/>free sessions"]
+  S -->|"pick the whole<br/>re-plan count"| R["re-plan the<br/>free sessions"]
   S -->|"another count"| X["400"]
   S -->|"a seat is sold"| U["409 USE_RETIME"]
 ```
 
-| Outcome                         | Answer                                                                         |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| Only some of an exact pick fits | 400 `SLOT_SHORTAGE` with the counts; "place these" resends with `allowPartial` |
-| Nothing missing                 | Success with `noChange`                                                        |
-| Two saves at once               | The second waits on the event, booking and expert locks, then is judged afresh |
-| A class that is not whole       | Cannot be sold: 409 `CLASS_NOT_SCHEDULED`                                      |
+The re-plan count is `T` less the sessions already delivered or imminent.
+
+| Outcome                              | Answer                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| Only some of an exact pick fits      | 400 `SLOT_SHORTAGE` with the counts; "place these" resends with `allowPartial` |
+| A hand pick below the count, no flag | 400 `SLOT_SHORTAGE`; the grid keeps Save off until the count is full           |
+| Nothing missing                      | Success with `noChange`                                                        |
+| Two saves at once                    | The second waits on the event, booking and expert locks, then is judged afresh |
+| A class that is not whole            | Cannot be sold: 409 `CLASS_NOT_SCHEDULED`                                      |
 
 Sessions of a class that has never had a seat are renumbered 1 to K in start order on every save, so "Session 2" is the second by date for materials, recordings and checkout. A held or delivered session keeps its number, and once a seat exists nothing is renumbered, because a seat stores the numbers it was sold. The repeated `Idempotency-Key` replays the first plan or a whole re-plan, never an add.
+
+Only a live, unsold class inside its dates is counted against its plan, as in "25 of 36 scheduled". A sold, completed, cancelled or ended class counts the sessions it has (`classTakesSessions`).
 
 A class's stored dates start at its first scheduled session, so a session is added only on or after it. After a seat sells, the class moves only as a series ("Move") or by cancelling a session and offering a make-up, and only a request that itself carries `topUp` appends a session. A new time outside a co-host's published hours is refused (409 `COHOST_OUTSIDE_HOURS`). Only the host sees these controls.
 

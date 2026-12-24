@@ -98,6 +98,8 @@ The allocator walks a period one day at a time, so it cuts a custom row into one
 
 ## 6. Switching between Weekly and Custom hours
 
+Narrowing or removing hours is never refused because of a booking. Existing sessions keep their times, and the save answers with `uncoveredUpcoming`, the upcoming sessions now outside the hours (`lib/scheduling/uncovered-upcoming.ts`). Locking such hours was rejected, because one stuck booking would freeze the expert's calendar. Only a change of type is refused.
+
 Switching deletes every row of the old type, so the settings save refuses while any booking still needs those hours.
 
 ```mermaid

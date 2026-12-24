@@ -12,7 +12,7 @@ How is a request made, answered, paid and expired? Most bookings are paid at [ch
 
 ## 1. Instant or request
 
-`ExpertProfile.bookingMode` is `INSTANT` by default. Look for which hold each path gets.
+`ExpertProfile.bookingMode` is `INSTANT` by default. It sits on the profile and not on a plan, because it describes how the expert works and the expert page picks its button from the one profile it already loads. Look for which hold each path gets.
 
 ```mermaid
 flowchart TD
@@ -134,9 +134,9 @@ A dead request stops holding its time by the clock, before any job runs. The swe
 | Paid `PENDING` plan with no session placed | 48 hours from capture           | `EXPIRED`, refunded in full               |
 | Unpaid `PENDING` plan                      | 30 days                         | `EXPIRED`                                 |
 | `APPROVED` plan that never had a session   | 30 days unchanged               | `EXPIRED`, refunded in full               |
-| Expert rejected by moderation              | At once                         | `EXPIRED`                                 |
+| Unpaid sale, expert rejected by moderation | At once                         | See below                                 |
 
-A request with a live reschedule proposal, or with a released session not yet placed, is left to the move's own rules. A lapse expires the open order and releases the tentative times; a capture that still lands is refunded.
+A moderation reject ends only unpaid sales: an approved link goes `EXPIRED`, a pending request `REJECTED`, a trial hold `CANCELLED` and a held seat is released. Paid sales are kept (`endUnpaidSalesInTx()`). A request with a live reschedule proposal, or with a released session not yet placed, is left to the move's own rules. A lapse expires the open order and releases the tentative times; a capture that still lands is refunded.
 
 A paid plan's expert is nudged 12, 24 and 36 hours after the capture while no session is placed, so the refund at 48 hours is not a surprise.
 
@@ -146,13 +146,13 @@ A learner can also leave: cancel a pending request, or abandon it before payment
 
 ## 6. Caps, pause and demand
 
-| Control         | Rule                                                                                                   | Enforced by                                                              |
-| --------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| Learner cap     | At most 3 requests waiting for an answer                                                               | `countActiveConsultationRequests()` under the learner lock               |
-| Expert open cap | Optional (`maxOpenRequests`, off by default): open 1:1 and plan requests, never a booking being moved  | `capacityRefusal()` under the request-cap lock, again in the transaction |
-| Pause           | `isAcceptingRequests` false refuses new 1:1s, trials and requests; pay links already sent stay payable | route check and re-check in the transaction                              |
+| Control         | Rule                                                                                                                                                        | Enforced by                                                              |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Learner cap     | At most 3 requests waiting for an answer                                                                                                                    | `countActiveConsultationRequests()` under the learner lock               |
+| Expert open cap | Optional (`maxOpenRequests`, off by default): open 1:1 and plan requests, never a booking being moved                                                       | `capacityRefusal()` under the request-cap lock, again in the transaction |
+| Pause           | `isAcceptingRequests` false refuses new 1:1s, mentorship purchases (409 `NOT_ACCEPTING_BOOKINGS`), trials and requests; pay links already sent stay payable | route check and re-check in the transaction                              |
 
-The expert sees their response rate on Home: the share of the last 30 days' answers that landed within 24 hours, from the status history. It changes no ranking. A "You're in demand" banner appears on Home and Requests when open requests reach three quarters of the cap (or 5 with no cap), a request lapses within 12 hours, a paid plan is unplaced for over 24 hours, the next two weeks are at least 80 % booked or a learner is waiting. It offers Pause and Review-first, and a 7-day dismiss ends early when a new kind of signal fires.
+The expert sees their response rate on Home: the share of the last 30 days' answers that landed within 24 hours, from the status history. It changes no ranking. A "You're in demand" banner appears on Home and Requests when open requests reach three quarters of the cap (or 5 with no cap), a request lapses within 12 hours, a paid plan is unplaced for over 24 hours, the next two weeks are at least 80 % booked or a learner is waiting. It offers Pause, Review-first, "Limit plan clients" for unplaced or full weeks and more hours for a waiting learner. A 7-day dismiss ends early when a new kind of signal fires.
 
 ## 7. Decisions
 
