@@ -251,6 +251,57 @@ export function paymentReturnsSession(
   );
 }
 
+/** The learner's answer at the room of a class session their payment got back or is owed. */
+export const SESSION_REFUNDED_ROOM_MESSAGE =
+  "This session was refunded to you, so its room is closed for you. Your other sessions are not affected.";
+
+/**
+ * Whether a learner's class seat got a session number back in full, or is owed it, by {@link paymentReturnsSession},
+ * for these seat holders of one class: its room is closed to that seat, whichever occurrence carries the number.
+ */
+export async function readSessionsReturnedToSeats(
+  db: PrismaLike,
+  appointmentId: string,
+  userIds: readonly string[],
+): Promise<(userId: string, ordinal: number) => boolean> {
+  const seats = await db.appointmentParticipant.findMany({
+    where: { appointmentId, role: "LEARNER", userId: { in: [...userIds] } },
+    select: { userId: true, paymentId: true },
+  });
+  const payments = await db.payment.findMany({
+    where: {
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+      OR: [
+        { id: { in: seats.flatMap((s) => s.paymentId ?? []) } },
+        {
+          appointmentId,
+          userId: {
+            in: seats.filter((s) => !s.paymentId).map((s) => s.userId),
+          },
+        },
+      ],
+    },
+    select: { id: true, userId: true, ...SESSION_RETURNS_SELECT },
+  });
+  const returning = payments.filter(
+    (p) => p.refundOwedKey || p.refunds.length > 0,
+  );
+  if (returning.length === 0) return () => false;
+  const carriers = await readCarriers(db, appointmentId);
+  return (userId, ordinal) => {
+    const carried = new Set(
+      carriers.filter((c) => c.ordinal === ordinal).map((c) => c.id),
+    );
+    const seat = seats.find((s) => s.userId === userId);
+    return returning.some(
+      (p) =>
+        (seat?.paymentId ? p.id === seat.paymentId : p.userId === userId) &&
+        paymentReturnsSession(p, carried),
+    );
+  };
+}
+
 const FAILED_ITEM = z.object({ unitPaise: z.number().int().positive() });
 
 /** The largest refund under `key` on this payment that failed at the bank after its door was answered, as its person item records it; else null. */

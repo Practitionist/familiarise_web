@@ -9,6 +9,10 @@ import {
   NOT_COLLABORATOR_ROW,
   paidParticipant,
 } from "@/lib/booking/participants";
+import {
+  readSessionsReturnedToSeats,
+  SESSION_REFUNDED_ROOM_MESSAGE,
+} from "@/lib/booking/session-number-refunds";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
 import { planWhere, teamPlanOf, type PlanRef } from "@/lib/collaborators/team";
@@ -528,6 +532,25 @@ export async function resolveMeetingAccess(
         role: null,
         message:
           "Your payment for this seat is under a bank dispute, so you can't join until the bank decides.",
+        reason: "unauthorized",
+        streamCallId,
+        meetingId,
+        appointment,
+        occurrence: meeting.occurrence,
+      };
+    }
+    if (
+      appointment.class &&
+      !appointment.extraOf &&
+      (await readSessionsReturnedToSeats(prisma, appointment.id, [userId]))(
+        userId,
+        meeting.occurrence.ordinal,
+      )
+    ) {
+      return {
+        hasAccess: false,
+        role: null,
+        message: SESSION_REFUNDED_ROOM_MESSAGE,
         reason: "unauthorized",
         streamCallId,
         meetingId,

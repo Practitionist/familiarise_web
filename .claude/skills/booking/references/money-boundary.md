@@ -972,6 +972,12 @@ returned (`metadata.paysSession`, under a key of their own). For a credit seat
 all three write one item per session number through `queueCreditSessionTx`
 (`lib/booking/credit-session-item.ts`).
 
+**A session returned in full closes its room to that seat.** The join gate and the
+pre-add of paid seats to open calls read `readSessionsReturnedToSeats`
+(`lib/booking/session-number-refunds.ts`) for a class session, by its number, so
+the make-up's room is closed too. A part returned or a failed refund leaves it
+open. A new door that admits a class seat to one session's room asks it as well.
+
 ## Deprecated & Superseded Approaches
 
 - **A session priced at the plain floor, and a part refunded under the session's

@@ -83,7 +83,7 @@ export async function openRoomsClient(): Promise<object> {
 }
 
 /** Opens a room for the session with `members` in it and returns the call's id. */
-async function openRoom(occurrenceId: string, members: string[]) {
+export async function openRoom(occurrenceId: string, members: string[]) {
   const streamCallId = `occurrence-${occurrenceId}`;
   await prisma.meeting.create({
     data: { streamCallId, appointmentOccurrenceId: occurrenceId },
