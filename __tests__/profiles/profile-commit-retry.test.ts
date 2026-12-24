@@ -5,13 +5,14 @@
  * The PUT to storage and the local probe are mocked; `fetch` answers locally.
  */
 
-const mockPut = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("@/lib/documents/direct-upload", () => ({
-  ...jest.requireActual<object>("@/lib/documents/direct-upload"),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockPut = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+vi.mock("@/lib/documents/direct-upload", async () => ({
+  ...(await vi.importActual<object>("@/lib/documents/direct-upload")),
   putFileWithProgress: (...a: unknown[]) => mockPut(...a),
 }));
-const mockProbe = jest.fn();
-jest.mock("@/lib/storage/multipart-client", () => ({
+const mockProbe = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/storage/multipart-client", () => ({
   probeLocalFile: (...a: unknown[]) => mockProbe(...a),
 }));
 
@@ -46,11 +47,11 @@ const CERT_GRANT = "certifications/u1/c1/k.pdf";
 const VIDEO_GRANT = "intro/cp1/k.mp4";
 const COMMIT_ROUTES = new Set([
   "/api/user/certifications/c1/file/commit",
-  "/api/consultant/intro-video/commit",
+  "/api/expert/intro-video/commit",
 ]);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   commitAnswers.length = 0;
   commitBodies.length = 0;
   mockProbe.mockResolvedValue({
@@ -62,7 +63,7 @@ beforeEach(() => {
     height: 720,
     fragmented: false,
   });
-  global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+  global.fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const href = String(url);
     if (href === "/api/user/certifications/c1/file/upload-url") {
       return reply(200, {
@@ -71,7 +72,7 @@ beforeEach(() => {
         mimeType: "application/pdf",
       });
     }
-    if (href === "/api/consultant/intro-video/upload-url") {
+    if (href === "/api/expert/intro-video/upload-url") {
       return reply(200, {
         path: VIDEO_GRANT,
         signedUrl: SIGNED,

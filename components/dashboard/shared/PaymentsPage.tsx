@@ -21,7 +21,7 @@ export function PaymentsPage() {
   const pathname = usePathname();
   const { can } = useBackofficeCapability();
   const { filters } = useListParams({ filterKeys: TAB_KEYS });
-  const showMentorships = can("subscriptions.read");
+  const showMentorships = can("mentorships.read");
   const tab =
     showMentorships && filters.tab === MENTORSHIPS ? MENTORSHIPS : "payments";
 

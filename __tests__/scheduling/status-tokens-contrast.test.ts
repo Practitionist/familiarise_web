@@ -2,6 +2,7 @@
  * WCAG 1.4.11 and 1.4.1 for the grid's states, computed from the token table and its
  * palette in both themes, plus the vocabulary itself: labels, families, cues.
  */
+import { describe, expect, it } from "vitest";
 import {
   NOT_AVAILABLE_REASON_KEYS,
   SLOT_STATUS_KEYS,

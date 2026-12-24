@@ -1,32 +1,33 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A verified copy publishes AVAILABLE; failures release only the matching claim. */
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     recording: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      updateManyAndReturn: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      updateManyAndReturn: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   },
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
-  streamMultipartToR2: jest.fn(),
-  headR2Object: jest.fn(),
-  deleteR2Object: jest.fn().mockResolvedValue({ success: true }),
+vi.mock("../../lib/storage/r2-client", () => ({
+  streamMultipartToR2: vi.fn(),
+  headR2Object: vi.fn(),
+  deleteR2Object: vi.fn().mockResolvedValue({ success: true }),
   isR2Configured: () => false,
 }));
 
@@ -50,9 +51,9 @@ import {
 const recording = (
   prisma as unknown as {
     recording: {
-      updateMany: jest.Mock;
-      updateManyAndReturn: jest.Mock;
-      findMany: jest.Mock;
+      updateMany: Mock;
+      updateManyAndReturn: Mock;
+      findMany: Mock;
     };
   }
 ).recording;
@@ -76,7 +77,7 @@ function streamResponse(contentLength: string | null) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   recording.updateMany.mockResolvedValue({ count: 1 });
   recording.updateManyAndReturn.mockImplementation(
     async ({ where }: { where: { id: string } }) => [
@@ -89,12 +90,12 @@ beforeEach(() => {
     ],
   );
   recording.findMany.mockResolvedValue([]);
-  (streamMultipartToR2 as jest.Mock).mockResolvedValue({
+  (streamMultipartToR2 as Mock).mockResolvedValue({
     key: "k",
     size: 100,
     parts: 1,
   });
-  global.fetch = jest
+  global.fetch = vi
     .fn()
     .mockResolvedValue(streamResponse("100")) as unknown as typeof fetch;
 });
@@ -107,7 +108,7 @@ const dataOf = (call: number) =>
 
 describe("transferRecording", () => {
   it("marks the row AVAILABLE once the stored size matches the streamed and source bytes", async () => {
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
 
     await expect(transferRecording("rec-1")).resolves.toEqual({
       status: "copied",
@@ -128,11 +129,11 @@ describe("transferRecording", () => {
   });
 
   it("hands the copy's abort signal to every R2 call so the timeout cancels uploads too", async () => {
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
 
     await transferRecording("rec-1");
 
-    const fetchSignal = (global.fetch as jest.Mock).mock.calls[0][1]
+    const fetchSignal = (global.fetch as Mock).mock.calls[0][1]
       .signal as AbortSignal;
     expect(fetchSignal).toBeInstanceOf(AbortSignal);
     expect(streamMultipartToR2).toHaveBeenCalledWith(
@@ -144,7 +145,7 @@ describe("transferRecording", () => {
   });
 
   it("deletes the object and leaves the row READY when the stored size differs", async () => {
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 99 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 99 });
 
     const outcome = await transferRecording("rec-1");
 
@@ -164,10 +165,10 @@ describe("transferRecording", () => {
   });
 
   it("fails on a source Content-Length mismatch and never writes FAILED", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValue(streamResponse("120")) as unknown as typeof fetch;
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
 
     expect((await transferRecording("rec-1")).status).toBe("failed");
     const statuses = recording.updateMany.mock.calls.map(
@@ -190,7 +191,7 @@ describe("recording claim ownership", () => {
     {
       failure: "unsuccessful delete result",
       arrange: () =>
-        jest.mocked(deleteR2Object).mockResolvedValueOnce({
+        vi.mocked(deleteR2Object, { deep: true }).mockResolvedValueOnce({
           success: false,
           error: "R2 DELETE failed (503 Service Unavailable)",
         }),
@@ -198,14 +199,16 @@ describe("recording claim ownership", () => {
     {
       failure: "delete rejection",
       arrange: () =>
-        jest
-          .mocked(deleteR2Object)
+        vi
+          .mocked(deleteR2Object, { deep: true })
           .mockRejectedValueOnce(new Error("delete reset")),
     },
   ])(
     "fails lost-publication cleanup on $failure without releasing the row",
     async ({ arrange }) => {
-      jest.mocked(headR2Object).mockResolvedValueOnce({ contentLength: 100 });
+      vi.mocked(headR2Object, { deep: true }).mockResolvedValueOnce({
+        contentLength: 100,
+      });
       recording.updateMany.mockResolvedValueOnce({ count: 0 });
       arrange();
 
@@ -230,9 +233,11 @@ describe("recording claim ownership", () => {
   it.each([{ success: true }, { success: true, notFound: true }])(
     "skips lost-publication cleanup only after a confirmed delete: %j",
     async (deleted) => {
-      jest.mocked(headR2Object).mockResolvedValueOnce({ contentLength: 100 });
+      vi.mocked(headR2Object, { deep: true }).mockResolvedValueOnce({
+        contentLength: 100,
+      });
       recording.updateMany.mockResolvedValueOnce({ count: 0 });
-      jest.mocked(deleteR2Object).mockResolvedValueOnce(deleted);
+      vi.mocked(deleteR2Object, { deep: true }).mockResolvedValueOnce(deleted);
 
       await expect(transferRecording("lost-publication")).resolves.toEqual({
         status: "skipped",
@@ -246,9 +251,11 @@ describe("recording claim ownership", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "lost-publication" }])
       .mockResolvedValueOnce([]);
-    jest.mocked(headR2Object).mockResolvedValueOnce({ contentLength: 100 });
+    vi.mocked(headR2Object, { deep: true }).mockResolvedValueOnce({
+      contentLength: 100,
+    });
     recording.updateMany.mockResolvedValueOnce({ count: 0 });
-    jest.mocked(deleteR2Object).mockResolvedValueOnce({
+    vi.mocked(deleteR2Object, { deep: true }).mockResolvedValueOnce({
       success: false,
       error: "R2 DELETE failed (503 Service Unavailable)",
     });
@@ -295,8 +302,8 @@ describe("recording claim ownership", () => {
           updatedAt: new Date("2026-10-22T10:20:00Z"),
         },
       ]);
-    (streamMultipartToR2 as jest.Mock).mockReturnValueOnce(oldUpload);
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (streamMultipartToR2 as Mock).mockReturnValueOnce(oldUpload);
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
     const oldRun = transferRecording("rec-race");
     await new Promise(setImmediate);
     expect(streamMultipartToR2).toHaveBeenCalledTimes(1);
@@ -322,7 +329,7 @@ describe("recording claim ownership", () => {
   });
 
   it("does not copy a successfully published recording on sequential replay", async () => {
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
     recording.updateManyAndReturn
       .mockResolvedValueOnce([
         {
@@ -343,7 +350,7 @@ describe("recording claim ownership", () => {
   });
 
   it("cannot publish after the recording is removed while a copy is in flight", async () => {
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
     recording.updateMany.mockResolvedValueOnce({ count: 0 });
     await expect(transferRecording("expired-during-copy")).resolves.toEqual({
       status: "skipped",
@@ -382,8 +389,8 @@ describe("transferRecordings", () => {
   it.each([0, 11])(
     "keeps a crashed claim consumed through stale reclaim from %i prior attempts",
     async (priorAttempts) => {
-      jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout"] });
-      jest.setSystemTime(new Date("2026-10-25T00:00:00Z"));
+      vi.useFakeTimers({ toNotFake: ["setTimeout", "clearTimeout"] });
+      vi.setSystemTime(new Date("2026-10-25T00:00:00Z"));
       const row = {
         id: "crashed",
         status: RecordingStatus.READY,
@@ -424,7 +431,9 @@ describe("transferRecordings", () => {
           return [];
         return [{ ...row }];
       });
-      jest.mocked(headR2Object).mockResolvedValue({ contentLength: 100 });
+      vi.mocked(headR2Object, { deep: true }).mockResolvedValue({
+        contentLength: 100,
+      });
       try {
         await expect(transferRecording(row.id)).rejects.toThrow(
           "lost database connection",
@@ -433,7 +442,7 @@ describe("transferRecordings", () => {
         expect(row.transferAttempts).toBe(priorAttempts + 1);
         const firstClaimAt = row.updatedAt;
         databaseUnavailable = false;
-        jest.setSystemTime(new Date(Date.now() + 20 * 60 * 1000));
+        vi.setSystemTime(new Date(Date.now() + 20 * 60 * 1000));
         const result = await transferRecordings();
         expect(result).toMatchObject({
           reclaimedStale: 1,
@@ -452,8 +461,8 @@ describe("transferRecordings", () => {
               ]
             : ["recordings/crashed/attempt-12.mp4"];
         expect(
-          jest
-            .mocked(streamMultipartToR2)
+          vi
+            .mocked(streamMultipartToR2, { deep: true })
             .mock.calls.map(([input]) => input.key),
         ).toEqual(expectedKeys);
         expect(row.status).toBe(
@@ -466,7 +475,7 @@ describe("transferRecordings", () => {
           priorAttempts === 11 ? 1 : 2,
         );
       } finally {
-        jest.useRealTimers();
+        vi.useRealTimers();
       }
     },
   );
@@ -545,7 +554,7 @@ describe("transferRecordings", () => {
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
   });
   it("drains 25 obligations across 25 one-copy invocations", async () => {
-    (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+    (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
     for (let index = 0; index < 25; index++) {
       recording.findMany
         .mockResolvedValueOnce([])
@@ -593,9 +602,7 @@ describe("transferRecordings", () => {
     recording.findMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "x" }]);
-    (streamMultipartToR2 as jest.Mock).mockRejectedValueOnce(
-      new Error("reset"),
-    );
+    (streamMultipartToR2 as Mock).mockRejectedValueOnce(new Error("reset"));
     const result = await transferRecordings();
     expect(result).toMatchObject({ success: false, processed: 1, failed: 1 });
   });
@@ -632,7 +639,7 @@ describe("transfer-recordings run outcome (the live background path)", () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ id: "c" }])
       .mockResolvedValueOnce([]);
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockRejectedValue(new Error("reset")) as unknown as typeof fetch;
     const retrying = await transferRecordings();
@@ -672,7 +679,7 @@ it("validates Stream recording URLs against the SSRF host allowlist", () => {
 });
 
 it("uses attempt-scoped R2 keys (attempt-N.mp4), cleans up prior attempts on success, and spaces 12 retry attempts with exponential backoff", async () => {
-  (headR2Object as jest.Mock).mockResolvedValue({ contentLength: 100 });
+  (headR2Object as Mock).mockResolvedValue({ contentLength: 100 });
   recording.updateManyAndReturn.mockResolvedValueOnce([
     {
       id: "rec-det",
@@ -714,8 +721,8 @@ it("uses attempt-scoped R2 keys (attempt-N.mp4), cleans up prior attempts on suc
 });
 
 it("keeps a stuck source quiet until its six-hour alarm cooldown elapses", async () => {
-  jest.useFakeTimers({ doNotFake: ["setTimeout", "clearTimeout"] });
-  jest.setSystemTime(new Date("2026-10-25T00:00:00Z"));
+  vi.useFakeTimers({ toNotFake: ["setTimeout", "clearTimeout"] });
+  vi.setSystemTime(new Date("2026-10-25T00:00:00Z"));
   let alertedAt: Date | null = null;
   const updatedAt = new Date("2026-10-24T00:00:00Z");
   try {
@@ -731,10 +738,10 @@ it("keeps a stuck source quiet until its six-hour alarm cooldown elapses", async
       return { count: 1 };
     });
     await transferRecordings();
-    jest.setSystemTime(new Date("2026-10-25T05:59:59Z"));
+    vi.setSystemTime(new Date("2026-10-25T05:59:59Z"));
     await transferRecordings();
     expect(reportSentryMessage).toHaveBeenCalledTimes(1);
-    jest.setSystemTime(new Date("2026-10-25T06:00:00Z"));
+    vi.setSystemTime(new Date("2026-10-25T06:00:00Z"));
     await transferRecordings();
     expect(reportSentryMessage).toHaveBeenCalledTimes(2);
     for (const [arg] of recording.updateMany.mock.calls)
@@ -743,6 +750,6 @@ it("keeps a stuck source quiet until its six-hour alarm cooldown elapses", async
       recording.findMany.mock.calls[8][0].where.streamUrlExpiresAt.gt,
     ).toEqual(new Date("2026-10-25T06:00:00Z"));
   } finally {
-    jest.useRealTimers();
+    vi.useRealTimers();
   }
 });

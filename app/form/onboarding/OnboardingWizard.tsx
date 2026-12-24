@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  addConsultantIdentityAction,
+  addExpertIdentityAction,
   updateOnboardingInformationAction,
   loadIdentitySeedAction,
 } from "@/actions/forms/onboarding.action";
@@ -70,24 +70,24 @@ function StepLoading() {
   );
 }
 
-const ConsultantAvailabilityStep = dynamic(
-  () => import("./components/ConsultantAvailabilityStep"),
+const ExpertAvailabilityStep = dynamic(
+  () => import("./components/ExpertAvailabilityStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsultantProfessionalStep = dynamic(
-  () => import("./components/ConsultantProfessionalStep"),
+const ExpertProfessionalStep = dynamic(
+  () => import("./components/ExpertProfessionalStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsultantAgreementAndVerificationStep = dynamic(
-  () => import("./components/ConsultantAgreementAndVerificationStep"),
+const ExpertAgreementAndVerificationStep = dynamic(
+  () => import("./components/ExpertAgreementAndVerificationStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsultantReviewForm = dynamic(
-  () => import("./components/ConsultantReviewForm"),
+const ExpertReviewForm = dynamic(
+  () => import("./components/ExpertReviewForm"),
   { ssr: false, loading: () => <StepLoading /> },
 );
-const ConsulteeAgreementForm = dynamic(
-  () => import("./components/ConsulteeAgreementForm"),
+const LearnerAgreementForm = dynamic(
+  () => import("./components/LearnerAgreementForm"),
   { ssr: false, loading: () => <StepLoading /> },
 );
 const CreateOrganizationWizard = dynamic(
@@ -111,7 +111,7 @@ const CreateOrganizationWizard = dynamic(
 interface OnboardingStepContext {
   formData: Partial<OnboardingFormData>;
   userId?: string;
-  /** Add mode: an onboarded account adding a consultant identity (PR-6). */
+  /** Add mode: an onboarded account adding an expert identity (PR-6). */
   addIdentity?: boolean;
   onNext: (data: Partial<OnboardingFormData>) => Promise<void>;
   onBack: () => void;
@@ -169,9 +169,9 @@ const personalInfoStep: OnboardingStep = {
  *
  * LEARNER is deliberately two screens (#onboarding-ux): demand-side users
  * reach marketplace value with one form + consent. Profile enrichment
- * (career stage, goals, about-me) is deferred to the consultee dashboard's
- * Settings tab and the lazy `ensureConsulteeProfile` path — the server payload
- * schema already treats every consultee profile field as optional.
+ * (career stage, goals, about-me) is deferred to the learner dashboard's
+ * Settings tab and the lazy `ensureLearnerProfile` path — the server payload
+ * schema already treats every learner profile field as optional.
  */
 const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
   EXPERT: [
@@ -180,7 +180,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "professional",
       label: "Professional Profile",
       render: (ctx) => (
-        <ConsultantProfessionalStep
+        <ExpertProfessionalStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           onDraftChange={ctx.onDraftChange}
@@ -210,7 +210,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       // The weekly slot grid does not fit the default card width.
       wide: true,
       render: (ctx) => (
-        <ConsultantAvailabilityStep
+        <ExpertAvailabilityStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           initialData={ctx.formData}
@@ -221,7 +221,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "agreement",
       label: "Agreement & Verification",
       render: (ctx) => (
-        <ConsultantAgreementAndVerificationStep
+        <ExpertAgreementAndVerificationStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           onDraftChange={ctx.onDraftChange}
@@ -233,7 +233,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "review",
       label: "Review",
       render: (ctx) => (
-        <ConsultantReviewForm
+        <ExpertReviewForm
           onSubmit={ctx.onSubmit}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -248,7 +248,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "agreement",
       label: "Agreement",
       render: (ctx) => (
-        <ConsulteeAgreementForm
+        <LearnerAgreementForm
           onNext={(data) => ctx.onSubmit(data)}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -263,7 +263,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       key: "agreement",
       label: "Agreement",
       render: (ctx) => (
-        <ConsulteeAgreementForm
+        <LearnerAgreementForm
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           formData={ctx.formData}
@@ -318,7 +318,7 @@ function resolveRegistryPath(path: unknown): OnboardingPathKey {
 
 /** Debounce for step-transition saves (coalesces rapid Next/Back clicks). */
 const DRAFT_SAVE_DEBOUNCE_MS = 800;
-/** Debounce for field-level saves on the long consultant steps. */
+/** Debounce for field-level saves on the long expert steps. */
 const FIELD_AUTOSAVE_DEBOUNCE_MS = 2000;
 /** One retry before giving up on loading the draft for this visit. */
 const DRAFT_LOAD_RETRY_MS = 1500;
@@ -380,7 +380,7 @@ function signOutToSignin() {
 }
 
 interface OnboardingWizardProps {
-  /** Add mode: an onboarded learner / org operator adding a consultant
+  /** Add mode: an onboarded learner / org operator adding an expert
    *  identity. Computed by the server page from the live session. */
   addIdentity: boolean;
   /** The guard sent an onboarded user whose path profile is missing. */
@@ -907,7 +907,7 @@ export function OnboardingWizard({
       });
 
       const result = addIdentity
-        ? await addConsultantIdentityAction(id, requestBody)
+        ? await addExpertIdentityAction(id, requestBody)
         : await updateOnboardingInformationAction(id, requestBody);
 
       if (!result.success || !result.user) {
@@ -1014,10 +1014,10 @@ export function OnboardingWizard({
       }
       if (result.user.expertProfileId && finalData.path === "EXPERT") {
         router.replace(
-          `/dashboard/consultant/${String(result.user.expertProfileId)}`,
+          `/dashboard/expert/${String(result.user.expertProfileId)}`,
         );
       } else if (finalData.path === "LEARNER" && result.user.learnerProfileId) {
-        router.replace(`/dashboard/consultee/${result.user.learnerProfileId}`);
+        router.replace(`/dashboard/learner/${result.user.learnerProfileId}`);
       } else {
         router.replace("/dashboard");
       }

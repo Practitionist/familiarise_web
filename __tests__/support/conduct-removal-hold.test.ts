@@ -1,19 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A conduct removal holds the seat's earnings once per case: a free seat holds
  * nothing, and a removal that joins a case already holding the payment logs no second hold.
  */
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-const mockHold = jest.fn(async (..._args: unknown[]) => ({
-  consultantEarningIds: ["earning-1"],
-  orgEarningIds: [],
-  cancelledPayoutIds: [],
-}));
-jest.mock("../../lib/support/case-holds", () => ({
-  ...jest.requireActual("../../lib/support/case-holds"),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+const mockHold = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      expertEarningIds: ["earning-1"],
+      orgEarningIds: [],
+      cancelledPayoutIds: [],
+    };
+  }),
+);
+vi.mock("../../lib/support/case-holds", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/support/case-holds")>(
+    "../../lib/support/case-holds",
+  )),
   holdPaymentForCase: (...args: unknown[]) => mockHold(...args),
 }));
 

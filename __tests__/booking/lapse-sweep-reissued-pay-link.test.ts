@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,12 +10,13 @@
  * `__tests__/db/booking/lapse-sweep-reissued-pay-link.db.test.ts`.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/booking/expiry-notices", () => ({
-  notifyConsulteeRequestExpired: jest.fn(),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/booking/expiry-notices", () => ({
+  notifyLearnerRequestExpired: vi.fn(),
 }));
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
-  cancelPaymentIntent: jest.fn(),
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+  cancelPaymentIntent: vi.fn(),
 }));
 
 import type { Tx } from "../../lib/prisma";
@@ -38,21 +39,29 @@ const LIVE_ORDER_CLAUSE = {
 /** The request CAS lands; no wrapper is found, so the lapse stops after it. */
 function fakeTx() {
   const model = () => ({
-    findUnique: jest.fn(async () => ({
-      status: "APPROVED_PENDING_PAYMENT",
-      appointment: null,
-    })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: vi.fn(async function () {
+      return {
+        status: "APPROVED_PENDING_PAYMENT",
+        appointment: null,
+      };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   });
   return {
     consultation: model(),
     mentorship: model(),
-    appointment: { findFirst: jest.fn(async () => null) },
-    bookingStatusHistory: { create: jest.fn(async () => ({})) },
+    appointment: { findFirst: vi.fn(async () => null) },
+    bookingStatusHistory: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
   };
 }
 
-const casWhere = (m: { updateMany: jest.Mock }) =>
+const casWhere = (m: { updateMany: Mock }) =>
   (m.updateMany.mock.calls[0] as [{ where: Record<string, unknown> }])[0].where;
 
 describe("the pay-link sweep's lapse CAS", () => {
@@ -73,10 +82,10 @@ describe("the pay-link sweep's lapse CAS", () => {
     });
   });
 
-  it("a subscription keeps its OR money predicate and adds the live-order clause", async () => {
+  it("a mentorship keeps its OR money predicate and adds the live-order clause", async () => {
     const tx = fakeTx();
     await lapseApprovedRequest(tx as unknown as Tx, {
-      kind: "subscription",
+      kind: "mentorship",
       id: "m-1",
       reason: "PAYMENT_LAPSED",
       actorUserId: null,
@@ -102,7 +111,7 @@ describe("the pay-link sweep's lapse CAS", () => {
     await lapseApprovedRequest(tx as unknown as Tx, {
       kind: "consultation",
       id: "c-1",
-      reason: "WITHDRAWN_BY_CONSULTANT",
+      reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-1",
     });
     expect(casWhere(tx.consultation)).not.toHaveProperty("NOT");

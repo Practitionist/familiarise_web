@@ -1,34 +1,35 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 /**
  * The one submission writer: CAS on the profile, supersede the open row, link
  * only owned unlinked documents, refuse an empty request.
  */
 
-const tx = {
-  expertProfile: { findUnique: jest.fn(), updateMany: jest.fn() },
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const tx = vi.hoisted(() => ({
+  expertProfile: { findUnique: vi.fn(), updateMany: vi.fn() },
   expertProfileVerification: {
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    create: jest.fn(),
-    count: jest.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    create: vi.fn(),
+    count: vi.fn(),
   },
-  profileVerificationDocument: { updateMany: jest.fn(), count: jest.fn() },
-  user: { update: jest.fn() },
-};
+  profileVerificationDocument: { updateMany: vi.fn(), count: vi.fn() },
+  user: { update: vi.fn() },
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (t: unknown) => Promise<unknown>) => fn(tx),
   },
 }));
 
-jest.mock("../../lib/verification/notify-admins", () => ({
+vi.mock("../../lib/verification/notify-admins", () => ({
   __esModule: true,
-  stageNewApplicationBells: jest.fn(async () => []),
-  attemptBellsAfterResponse: jest.fn(),
+  stageNewApplicationBells: vi.fn(async () => []),
+  attemptBellsAfterResponse: vi.fn(),
 }));
 
 import { submitVerificationRequest } from "../../lib/verification/submit-request";
@@ -58,7 +59,7 @@ function primeHappyPath() {
 
 beforeEach(() => {
   for (const model of Object.values(tx)) {
-    for (const fn of Object.values(model)) (fn as jest.Mock).mockReset();
+    for (const fn of Object.values(model)) (fn as Mock).mockReset();
   }
 });
 

@@ -2,15 +2,14 @@
  * Stop Recording API Route
  * POST /api/stream/recordings/stop
  *
- * Stops recording for a video call. Only consultants can stop recordings.
+ * Stops recording for a video call. Only experts can stop recordings.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { RecordingService } from "@/lib/stream/recording-service";
+import { stopRecordingNow } from "@/lib/stream/recording-stop";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
 import prisma from "@/lib/prisma";
-import { streamLogger } from "@/lib/stream-logger";
 import {
   answerFileRoute,
   fileApiError,
@@ -27,7 +26,7 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
-    // Capability, not PlatformRole (#org-appts): anyone who OWNS a consultantProfile
+    // Capability, not PlatformRole (#org-appts): anyone who OWNS an expertProfile
     // (incl. an org EXPERT whose marketplace identity is LEARNER) may control
     // their own recordings — the per-appointment ownership check below is the
     // real authz. ADMIN/STAFF are handled by that check too.
@@ -116,7 +115,7 @@ export async function POST(req: NextRequest) {
 
     if (!meeting) return fileApiError("NOT_FOUND");
 
-    // Look up consultant profile for the logged-in user
+    // Look up expert profile for the logged-in user
     const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
@@ -137,7 +136,7 @@ export async function POST(req: NextRequest) {
           }
         : meeting;
 
-    // Verify the consultant owns this appointment using helper function
+    // Verify the expert owns this appointment using helper function
     const { isOwner } = getMeetingOwnershipInfo(
       normalizedMeeting,
       expertProfile?.id,
@@ -146,33 +145,8 @@ export async function POST(req: NextRequest) {
     if (!isOwner) return fileApiError("FORBIDDEN");
     if (!meeting.isRecording) return fileApiError("RECORDING_NOT_IN_PROGRESS");
 
-    // Atomically claim the stop of the segment this request read.
-    const segment = {
-      streamCallId: meeting.streamCallId,
-      recordingStartedAt: meeting.recordingStartedAt,
-    };
-    const claimed = await prisma.meeting.updateMany({
-      where: { id: meetingId, isRecording: true, ...segment },
-      data: { isRecording: false },
-    });
-
-    // Another concurrent request already claimed the stop.
-    if (claimed.count === 0) return fileApiError("RECORDING_NOT_IN_PROGRESS");
-
-    // Stop recording via Stream API (use DB-stored call ID, never trust client)
-    const result = await RecordingService.stopRecording(meeting.streamCallId);
-
-    if (!result.success) {
-      // Restore only the segment this request stopped, and never on an ended meeting.
-      await prisma.meeting.updateMany({
-        where: { id: meetingId, isRecording: false, endedAt: null, ...segment },
-        data: { isRecording: true },
-      });
-      streamLogger.error("Stream stop failed, rolled back DB state", null, {
-        meetingId,
-        streamCallId: meeting.streamCallId,
-        error: result.error,
-      });
+    // The room counts as recording, with every consent restriction, until Stream confirms the stop.
+    if (!(await stopRecordingNow(meetingId))) {
       return fileApiError("VENDOR_UNAVAILABLE");
     }
 

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * function, read from the member's own audit rows of the last 24 hours.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 interface MockOpsRow {
   actorUserId: string | null;
   action: string;
@@ -15,20 +16,20 @@ interface MockOpsRow {
   createdAt: Date;
 }
 
-const mockUsers = [
+const mockUsers = vi.hoisted(() => [
   { id: "staff-1", name: "Asha", role: "STAFF" },
   { id: "staff-2", name: "Bela", role: "STAFF" },
   { id: "admin-1", name: "Chitra", role: "ADMIN" },
-];
-const mockOpsRows: MockOpsRow[] = [];
+]);
+const mockOpsRows: MockOpsRow[] = vi.hoisted(() => []);
 const mockRecommendations: {
   id?: string;
   paymentId: string;
   amountPaise: number;
   isApproved: boolean | null;
-}[] = [];
-const mockUserFindMany = jest.fn();
-const mockRecFindMany = jest.fn();
+}[] = vi.hoisted(() => []);
+const mockUserFindMany = vi.hoisted(() => vi.fn());
+const mockRecFindMany = vi.hoisted(() => vi.fn());
 
 type OpsWhere = {
   actorUserId?: string | { in: string[] };
@@ -50,11 +51,11 @@ function matchesOps(row: MockOpsRow, where: OpsWhere) {
   return true;
 }
 
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(),
-  releaseLock: jest.fn(),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(),
+  releaseLock: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {

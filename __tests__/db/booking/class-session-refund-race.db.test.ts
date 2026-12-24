@@ -4,6 +4,7 @@
  * ₹7,000 seat sold sessions 2 to 8 (₹1,000 each). The operator refunds session 2 under the original's key while
  * the sweep refunds it under the make-up's key; both doors' own checks pass before either reserves.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
@@ -17,7 +18,7 @@ import {
   UNIT,
 } from "./harness-sold-seats";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   // The gateway takes each refund and settles it later.
   createRefund: async (params: { amount: number }) => ({
@@ -42,9 +43,11 @@ type RefundWriter = (input: {
   keepSeat: boolean;
 }) => Promise<{ amountRefundedPaise: number }>;
 
-const writer = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: RefundWriter };
+const writer = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>("../../../lib/payments/operations/booking-refund")) as {
+  refundBookingPayment: RefundWriter;
+};
 
 beforeEach(() => {
   refundDoor.refundBookingPayment.mockReset();

@@ -2,6 +2,7 @@
  * #698 OB-1 — pins the completion weights so the score only moves on purpose.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   calculateProfileCompletion,
   PROFILE_COMPLETION_WEIGHTS,
@@ -80,8 +81,8 @@ describe("recomputeProfileCompletion", () => {
 
   /** A profile with nothing but custom dates, counted the way the read asks. */
   function dbWithCustomDates(customEnds: Date[]) {
-    const update = jest.fn().mockResolvedValue({});
-    const findUnique = jest.fn(async ({ select }: ProfileRead) => {
+    const update = vi.fn().mockResolvedValue({});
+    const findUnique = vi.fn(async ({ select }: ProfileRead) => {
       const counted = select._count.select.availabilityWindowsCustom;
       return {
         description: null,

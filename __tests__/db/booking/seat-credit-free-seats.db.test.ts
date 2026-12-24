@@ -12,6 +12,7 @@
  *    whole again: the quote says support decides, the leave answers
  *    `PARTIAL_CREDIT`, and its commit writes the one item.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-seat-leave-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "./harness";

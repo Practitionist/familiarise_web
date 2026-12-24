@@ -1,33 +1,36 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The refund quote a support remedy is approved against: the refundable
  * balance less other approved remedies with no live refund, the remedies
  * already committed on the payment, and any blocker.
  */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  executePatchLifecycleTx: jest.fn(),
-  latestCaseDecisionTx: jest.fn(async () => null),
-  caseDecidedDetail: jest.fn(() => ({})),
+vi.mock("../../lib/support/case-service", () => ({
+  executePatchLifecycleTx: vi.fn(),
+  latestCaseDecisionTx: vi.fn(async () => null),
+  caseDecidedDetail: vi.fn(function () {
+    return {};
+  }),
 }));
 
 type Row = Record<string, unknown>;
@@ -49,38 +52,40 @@ function mockMatches(row: Row, where: Where | undefined): boolean {
   });
 }
 
-const mockStore = {
+const mockStore = vi.hoisted(() => ({
   recommendations: [] as Row[],
   payment: {} as Row,
   /** Live refunds on the payment that no support remedy owns (cancels, direct refunds). */
   nonRemedyRefunds: [] as Row[],
-};
+}));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findUniqueOrThrow: jest.fn(async () => ({
-        appointmentId: "appt-1",
-        requesterUserId: "customer",
-        ownershipScope: "PERSONAL",
-        organizationId: null,
-      })),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          appointmentId: "appt-1",
+          requesterUserId: "customer",
+          ownershipScope: "PERSONAL",
+          organizationId: null,
+        };
+      }),
     },
-    supportCaseSubject: { findFirst: jest.fn(async () => null) },
+    supportCaseSubject: { findFirst: vi.fn(async () => null) },
     supportFinancialRecommendation: {
-      findMany: jest.fn(async ({ where }: { where: Where }) =>
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
         mockStore.recommendations.filter((r) => mockMatches(r, where)),
       ),
     },
-    payment: { findFirst: jest.fn(async () => mockStore.payment) },
+    payment: { findFirst: vi.fn(async () => mockStore.payment) },
     refund: {
-      findMany: jest.fn(async ({ where }: { where: Where }) =>
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
         mockStore.nonRemedyRefunds.filter((r) =>
           mockMatches(r, { paymentId: where.paymentId }),
         ),
       ),
     },
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -91,7 +96,10 @@ jest.mock("../../lib/prisma", () => {
 import prisma from "../../lib/prisma";
 import { quoteCaseRefund } from "../../lib/support/case-actions";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 
 function remedy(over: Row = {}): Row {
   return {
@@ -111,7 +119,7 @@ const quote = () =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStore.recommendations = [remedy()];
   mockStore.nonRemedyRefunds = [];
   mockStore.payment = {

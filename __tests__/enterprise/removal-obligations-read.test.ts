@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * refuses a non-forced removal on the same count.
  */
 
+import { expect, it, vi } from "vitest";
 import {
   assertRemovable,
   countRemovalObligations,
@@ -27,7 +28,7 @@ const member: GuardedMembership = {
 };
 
 // Counts 1 only for a live LEARNER seat stamped with this org.
-const occurrenceCount = jest.fn(async ({ where }) => {
+const occurrenceCount = vi.fn(async ({ where }) => {
   const seat = where.appointment?.participants?.some;
   return seat?.organizationId === "org-wipro" &&
     seat.userId === "u-olivia" &&
@@ -36,7 +37,7 @@ const occurrenceCount = jest.fn(async ({ where }) => {
     ? 1
     : 0;
 });
-const zero = { count: jest.fn(async () => 0) };
+const zero = { count: vi.fn(async () => 0) };
 const tx = {
   appointmentOccurrence: { count: occurrenceCount },
   programAssignment: zero,

@@ -187,7 +187,7 @@ export function MobileSetTimes({
         {(!isClass || missing > 0) && (
           <SingleTimePicker
             className="w-full"
-            consultantId={subject.expertProfileId}
+            expertId={subject.expertProfileId}
             zone={zone}
             theme="light"
             audience="host"

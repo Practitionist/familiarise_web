@@ -1,9 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * FAMILIARISE_WEB-1C — a consultee's appointments page sent Sentry
+ * FAMILIARISE_WEB-1C — a learner's appointments page sent Sentry
  * `SyntaxError: Unexpected token '<', "<!DOCTYPE "... is not valid JSON`, and
  * put that same string in the toast. A Netlify crash page, a function timeout
  * and a middleware redirect to sign-in all answer with HTML, and the redirect
@@ -14,6 +14,7 @@
  * a real failure; lose that and a lost CAS race starts looking like a crash.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   ApiResponseError,
   OUTCOME_UNKNOWN_MESSAGE,

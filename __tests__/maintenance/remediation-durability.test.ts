@@ -1,12 +1,17 @@
-/** @jest-environment node */
-const findItem = jest.fn();
-const completeTransaction = jest.fn();
-const updateItem = jest.fn(async (..._args: unknown[]) => ({ count: 1 }));
-const updateRequest = jest.fn();
-const freeze = jest.fn();
-const gate = jest.fn();
-const findOccurrences = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const findItem = vi.hoisted(() => vi.fn());
+const completeTransaction = vi.hoisted(() => vi.fn());
+const updateItem = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { count: 1 };
+  }),
+);
+const updateRequest = vi.hoisted(() => vi.fn());
+const freeze = vi.hoisted(() => vi.fn());
+const gate = vi.hoisted(() => vi.fn());
+const findOccurrences = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (run: (tx: unknown) => Promise<unknown>) =>
@@ -25,13 +30,13 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../actions/maintenance/freeze-appointments", () => ({
+vi.mock("../../actions/maintenance/freeze-appointments", () => ({
   freezeAppointments: (...args: unknown[]) => freeze(...args),
 }));
-jest.mock("../../lib/maintenance-cron", () => ({
+vi.mock("../../lib/maintenance-cron", () => ({
   assertNotInMaintenance: (...args: unknown[]) => gate(...args),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: async (
     _name: string,
     _opts: unknown,
@@ -54,7 +59,7 @@ const item = {
   },
 };
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env.BETTER_AUTH_SECRET = "isolated-test-signing-secret";
   findItem.mockResolvedValue(item);
   freeze.mockResolvedValue({ freezeErrors: 0 });
@@ -157,7 +162,7 @@ it("binds confirmation to previewed bookings, ADMIN identity and expiry", async 
   expect(() =>
     confirmRemediation(preview.token + "0", "CANCEL 1 BOOKINGS", "admin"),
   ).toThrow();
-  const now = jest.spyOn(Date, "now").mockReturnValue(preview.expiresAt + 1);
+  const now = vi.spyOn(Date, "now").mockReturnValue(preview.expiresAt + 1);
   expect(() =>
     confirmRemediation(preview.token, "CANCEL 1 BOOKINGS", "admin"),
   ).toThrow();

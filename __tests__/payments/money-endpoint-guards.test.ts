@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,25 +12,38 @@
  * PM-37 — evidence submission must reject past-due disputes with a typed
  * 410 BEFORE any gateway push.
  */
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "fs";
 import path from "path";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").adminSurfaceModule(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).adminSurfaceModule(),
 );
-jest.mock("../../lib/backoffice/money-limit", () =>
-  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+vi.mock("../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/ops-door-mocks")>(
+      "../fixtures/ops-door-mocks",
+    )
+  ).moneyBudgetModule(),
 );
-const mockContestDispute = jest.fn();
-jest.mock("../../lib/payments/core/razorpay-disputes", () => ({
-  ...jest.requireActual("../../lib/payments/core/razorpay-disputes"),
+const mockContestDispute = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/core/razorpay-disputes", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/core/razorpay-disputes")
+  >("../../lib/payments/core/razorpay-disputes")),
   contestDispute: (...a: unknown[]) => mockContestDispute(...a),
-  uploadDisputeDocument: jest.fn(),
+  uploadDisputeDocument: vi.fn(),
 }));
-const mockDispute = { current: null as Record<string, unknown> | null };
-jest.mock("../../lib/prisma", () => ({
+const mockDispute = vi.hoisted(() => ({
+  current: null as Record<string, unknown> | null,
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     opsActionLog: { create: async () => ({ id: "ops_1" }) },

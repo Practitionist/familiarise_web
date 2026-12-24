@@ -137,7 +137,7 @@ function QuarterTotals({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-muted-foreground">
-        {plural(summary.totalConsultants, "deductee", "deductees")} ·{" "}
+        {plural(summary.totalExperts, "deductee", "deductees")} ·{" "}
         {formatCurrencyAmount(summary.totalAmountCredited, "INR")} credited ·{" "}
         {formatCurrencyAmount(summary.totalTDSDeducted, "INR")} withheld ·{" "}
         {unfiled > 0

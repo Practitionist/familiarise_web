@@ -3,8 +3,9 @@
  * the allocator refuses it. The grid says why, naming the co-host when the
  * viewer may see names.
  */
+import { describe, expect, it } from "vitest";
 import {
-  CONSULTANT_LEGEND_KEYS,
+  EXPERT_LEGEND_KEYS,
   isFreeStatusKey,
   outsideCoHostHoursLabel,
   resolveSlotStatusKey,
@@ -60,7 +61,7 @@ describe("outside a co-host's hours", () => {
     expect(token.interactive).toBe(false);
     expect(token.icon).toBe("people");
     expect(token.label).toBe("Outside a co-host's hours");
-    expect(CONSULTANT_LEGEND_KEYS).toContain("outsideCoHostHours");
+    expect(EXPERT_LEGEND_KEYS).toContain("outsideCoHostHours");
   });
 
   it("names the co-host when exactly one name is known", () => {

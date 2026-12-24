@@ -2,18 +2,19 @@
 // switching Session recordings -> Session documents shows a loading state, not
 // recording rows read as documents, while the documents request is pending.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 // The session-backed zone hook loads the auth client, which jsdom cannot import.
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/consultee/c1/library",
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/dashboard/learner/c1/library",
   useSearchParams: () => new URLSearchParams(),
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 
 import React, { act } from "react";
@@ -60,7 +61,7 @@ const recordingsPage = {
 
 let root: Root;
 let container: HTMLDivElement;
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 beforeEach(() => {
   container = document.createElement("div");
@@ -91,7 +92,7 @@ it("drops the recordings rows while the documents request is pending", async () 
   );
   const view = (artifact: "documents" | "recordings") => (
     <QueryClientProvider client={client}>
-      <PersonalLibrary tree="consultee" profileId="c1" artifact={artifact} />
+      <PersonalLibrary tree="learner" profileId="c1" artifact={artifact} />
     </QueryClientProvider>
   );
 
@@ -105,7 +106,7 @@ it("drops the recordings rows while the documents request is pending", async () 
   await waitFor(() => fetchMock.mock.calls.length > 1);
   await flush();
   expect(fetchMock).toHaveBeenLastCalledWith(
-    "/api/dashboard/consultee/c1/documents",
+    "/api/dashboard/learner/c1/documents",
   );
   expect(container.textContent).not.toContain("Recorded session title");
 });

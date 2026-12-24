@@ -3,7 +3,7 @@
  *
  * NOTE: Response types should use Prisma types directly:
  * - TWebinar, TClass from @/types/appointment.ts
- * - ConsultationPlan, SubscriptionPlan from @/schemas/plans.ts (Zod-inferred)
+ * - ConsultationPlan, MentorshipPlan from @/schemas/plans.ts (Zod-inferred)
  *
  * These payload types are for API requests only.
  */

@@ -12,7 +12,7 @@
  * that tested incentives found incentivised reviews MORE negative with no
  * revenue effect.
  *
- * A review is about the CONSULTANT — one per person, editable. The session is
+ * A review is about the EXPERT — one per person, editable. The session is
  * provenance: it proves the review is genuine and it is what granted access to
  * this form.
  */
@@ -48,7 +48,7 @@ export interface ExistingReview {
 
 export function ReviewComposer({
   appointmentId,
-  consultantName,
+  expertName,
   contextLine,
   existing,
   profileIsPublic,
@@ -58,7 +58,7 @@ export function ReviewComposer({
 }: Readonly<{
   /** The session that grants eligibility — provenance, not subject. */
   appointmentId: string;
-  consultantName: string | null;
+  expertName: string | null;
   /** Small line under the heading, e.g. the session title. */
   contextLine?: string;
   existing: ExistingReview | null;
@@ -115,7 +115,7 @@ export function ReviewComposer({
       return ReviewSavedSchema.parse(await res.json());
     },
     onSuccess: async ({ profileIsPublic }) => {
-      const name = consultantName ?? "the expert";
+      const name = expertName ?? "the expert";
       toast({
         title: existing ? "Review updated" : "Thanks for your review",
         // An unverified expert's public profile is not served yet.
@@ -125,7 +125,7 @@ export function ReviewComposer({
       });
       // AWAITED: until this resolves `existing` is still null and the button
       // still reads "Post review", so a second press would POST again and take
-      // a 409 off the one-review-per-consultant unique. `isPending` stays true
+      // a 409 off the one-review-per-expert unique. `isPending` stays true
       // for the duration, which is what keeps the button disabled.
       await Promise.all(
         invalidateKeys.map((queryKey) => qc.invalidateQueries({ queryKey })),
@@ -147,7 +147,7 @@ export function ReviewComposer({
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="text-sm font-medium text-foreground">
           {existing ? "Edit your review of " : "Write a review of "}
-          {consultantName ?? "this expert"}
+          {expertName ?? "this expert"}
         </h4>
         <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground">
           Public

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,25 +18,26 @@
  *     so an interleaved approve either loses cleanly or we never touch the
  *     earnings.
  */
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertPayout: {
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
     },
-    expertEarnings: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    user: { count: jest.fn() },
-    systemEvent: { create: jest.fn() },
-    $transaction: jest.fn(),
+    expertEarnings: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    user: { count: vi.fn() },
+    systemEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn().mockResolvedValue("tok"),
-  releaseLock: jest.fn().mockResolvedValue(undefined),
-  isMockRedis: jest.fn().mockReturnValue(false),
-  checkRedisHealth: jest.fn().mockResolvedValue(true),
-  isRedisCircuitOpen: jest.fn().mockReturnValue(false),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn().mockResolvedValue("tok"),
+  releaseLock: vi.fn().mockResolvedValue(undefined),
+  isMockRedis: vi.fn().mockReturnValue(false),
+  checkRedisHealth: vi.fn().mockResolvedValue(true),
+  isRedisCircuitOpen: vi.fn().mockReturnValue(false),
 }));
 
 import prisma from "../../lib/prisma";
@@ -49,13 +50,13 @@ import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-contr
 /** The Prisma surface approve/reject touch in these tests. */
 interface ApprovalPrismaMock {
   expertPayout: {
-    findUnique: jest.Mock;
-    updateMany: jest.Mock;
+    findUnique: Mock;
+    updateMany: Mock;
   };
-  expertEarnings: { updateMany: jest.Mock };
-  user: { count: jest.Mock };
-  systemEvent: { create: jest.Mock };
-  $transaction: jest.Mock;
+  expertEarnings: { updateMany: Mock };
+  user: { count: Mock };
+  systemEvent: { create: Mock };
+  $transaction: Mock;
 }
 
 // Single seam over the generated client (repo-wide mock idiom).
@@ -72,7 +73,7 @@ const payoutRead = (createdBy: string | null, paused = false) => ({
 const lockedExpert = { payoutsPausedAt: null as Date | null };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   cp.systemEvent.create.mockResolvedValue({ id: "se_1" });
   lockedExpert.payoutsPausedAt = null;
   cp.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
@@ -154,13 +155,13 @@ describe("rejectPayout CAS", () => {
   test("claims the payout inside the same tx as the earnings release", async () => {
     const tx = {
       expertPayout: {
-        updateMany: jest.fn().mockResolvedValue({ count: 1 }).mockName("claim"),
-        findUnique: jest.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }).mockName("claim"),
+        findUnique: vi.fn(),
       },
       expertEarnings: {
-        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+        updateMany: vi.fn().mockResolvedValue({ count: 2 }),
       },
-      ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+      ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
     };
     cp.$transaction.mockImplementationOnce(
       async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
@@ -186,10 +187,10 @@ describe("rejectPayout CAS", () => {
   test("a lost claim aborts WITHOUT releasing any earnings", async () => {
     const tx = {
       expertPayout: {
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-        findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
+        updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        findUnique: vi.fn().mockResolvedValue({ status: "APPROVED" }),
       },
-      expertEarnings: { updateMany: jest.fn() },
+      expertEarnings: { updateMany: vi.fn() },
     };
     cp.$transaction.mockImplementationOnce(
       async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),

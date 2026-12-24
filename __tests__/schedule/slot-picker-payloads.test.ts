@@ -5,26 +5,36 @@
 // holds the attendee list (`user[]`: id, name, image) and the session's
 // recording URLs. On a class or webinar every enrolled user is connected to
 // every slot, so spreading a term of sessions into an RSC payload ships the
-// whole roster several hundred times over. Same shape as the consultant-PII
+// whole roster several hundred times over. Same shape as the expert-PII
 // leak #946 fixed with a select-allowlist.
 
-jest.mock("../../lib/prisma", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+  type MockedFunction,
+} from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultation: { findUnique: jest.fn(), count: jest.fn(async () => 0) },
-    mentorship: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
+    consultation: { findUnique: vi.fn(), count: vi.fn(async () => 0) },
+    mentorship: { findUnique: vi.fn() },
+    class: { findUnique: vi.fn() },
+    webinar: { findUnique: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/data/appointment-detail", () => ({
-  readAppointmentDetail: jest.fn(),
+vi.mock("../../lib/data/appointment-detail", () => ({
+  readAppointmentDetail: vi.fn(),
 }));
 
-jest.mock("../../lib/booking/plan-owners", () => ({
-  resolvePlanOwnerIds: jest.fn(() => ["consultant-1"]),
-  resolvePrimaryPlanOwnerIds: jest.fn(() => ["consultant-1"]),
+vi.mock("../../lib/booking/plan-owners", () => ({
+  resolvePlanOwnerIds: vi.fn(() => ["expert-1"]),
+  resolvePrimaryPlanOwnerIds: vi.fn(() => ["expert-1"]),
 }));
 
 import prisma from "../../lib/prisma";
@@ -57,7 +67,7 @@ function pollutedSlot(id: string, startsAt: string) {
     isTentative: false,
     completionStatus: "SCHEDULED",
     completedAt: null,
-    expertProfileId: "consultant-1",
+    expertProfileId: "expert-1",
     deletedAt: null,
     createdAt: new Date("2026-01-01T00:00:00Z"),
     updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -75,7 +85,7 @@ function pollutedSlot(id: string, startsAt: string) {
   };
 }
 
-const mockReadAppointmentDetail = readAppointmentDetail as jest.MockedFunction<
+const mockReadAppointmentDetail = readAppointmentDetail as MockedFunction<
   typeof readAppointmentDetail
 >;
 
@@ -152,7 +162,7 @@ describe("readManageTimingsTarget slot payload", () => {
 });
 
 describe("readAllocationRequest slot payload", () => {
-  const findUnique = prisma.consultation.findUnique as jest.Mock;
+  const findUnique = prisma.consultation.findUnique as Mock;
 
   beforeEach(() => {
     findUnique.mockResolvedValue({
@@ -161,7 +171,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -207,7 +217,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -239,7 +249,7 @@ describe("readAllocationRequest slot payload", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       consultationPlan: {
         title: "Intro call",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         durationInHours: 1,
       },
       appointment: {
@@ -262,25 +272,25 @@ describe("readAllocationRequest slot payload", () => {
   });
 
   it("misses cleanly when the id lives under the other product (canonical redirect relies on this)", async () => {
-    // A consultation id queried as a subscription: the page tries the named
+    // A consultation id queried as a mentorship: the page tries the named
     // table first, then the other one, redirecting to ?type=<correct> — so
     // the miss must be a null, never a throw or a wrong-typed row.
-    const subscriptionFindUnique = prisma.mentorship.findUnique as jest.Mock;
-    subscriptionFindUnique.mockResolvedValue(null);
+    const mentorshipFindUnique = prisma.mentorship.findUnique as Mock;
+    mentorshipFindUnique.mockResolvedValue(null);
 
     await expect(
-      readAllocationRequest("consultation-1", "subscription"),
+      readAllocationRequest("consultation-1", "mentorship"),
     ).resolves.toBeNull();
-    expect(subscriptionFindUnique).toHaveBeenCalledWith(
+    expect(mentorshipFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: "consultation-1" } }),
     );
   });
 });
 
-// #1766 — the subscription checkout page sends a START only; the window is
+// the mentorship checkout page sends a START only; the window is
 // the first cycle and the server derives it, so no client end travels.
-describe("subscription checkout payload", () => {
-  it("subscription payload carries start only", () => {
+describe("mentorship checkout payload", () => {
+  it("mentorship payload carries start only", () => {
     const start = "2026-03-02T09:00:00.000Z";
     const payload = createCheckoutData({
       appointmentType: "MENTORSHIP",
@@ -298,13 +308,13 @@ describe("subscription checkout payload", () => {
 // #1766 — the allocate page's window is the CURRENT CYCLE and its heading
 // reads the entitlement; the reader derives both from the row's frozen
 // `sessionsTotal`, the plan and the wrapper's rows.
-describe("readAllocationRequest subscription entitlement", () => {
-  const findUnique = prisma.mentorship.findUnique as jest.Mock;
+describe("readAllocationRequest mentorship entitlement", () => {
+  const findUnique = prisma.mentorship.findUnique as Mock;
   const NOW = new Date("2026-03-02T09:00:00.000Z");
 
   beforeEach(() => {
-    jest.useFakeTimers();
-    jest.setSystemTime(NOW);
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
     findUnique.mockResolvedValue({
       id: "sub-1",
       status: "APPROVED",
@@ -316,7 +326,7 @@ describe("readAllocationRequest subscription entitlement", () => {
       requestedBy: { userId: "user-1", user: { name: "Buyer" } },
       mentorshipPlan: {
         title: "Intensive",
-        expertProfileId: "consultant-1",
+        expertProfileId: "expert-1",
         sessionsPerWeek: 4,
         sessionDurationInHours: 1,
         durationInMonths: 3,
@@ -331,10 +341,10 @@ describe("readAllocationRequest subscription entitlement", () => {
     });
   });
 
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => vi.useRealTimers());
 
   it("returns the next cycle's window and batch off the frozen entitlement", async () => {
-    const request = await readAllocationRequest("sub-1", "subscription");
+    const request = await readAllocationRequest("sub-1", "mentorship");
 
     expect(findUnique.mock.calls[0][0].select.sessionsTotal).toBe(true);
     expect(request?.totalSessions).toBe(12);
@@ -351,10 +361,12 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
   const cls = {
     id: "class-1",
     schedulingTimezone: "America/New_York",
-    classPlan: { title: "Cohort", expertProfileId: "consultant-1" },
+    classPlan: { title: "Cohort", expertProfileId: "expert-1" },
   };
-  jest.mocked(prisma.class.findUnique).mockResolvedValueOnce(cls as never);
-  jest.mocked(readAppointmentDetail).mockResolvedValueOnce({
+  vi.mocked(prisma.class.findUnique, { deep: true }).mockResolvedValueOnce(
+    cls as never,
+  );
+  vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValueOnce({
     appointment: {
       appointmentType: "CLASS",
       class: cls,
@@ -366,7 +378,7 @@ it("plans a class in the class's own zone, scheduled or not", async () => {
     const target = await readManageTimingsTarget(id);
     if (target?.door !== "timings") throw new Error("no timings target");
     const { subject } = buildManageTimingsSubject(
-      "consultant-1",
+      "expert-1",
       target.appointment,
     );
     expect(subject.schedulingTimezone).toBe("America/New_York");

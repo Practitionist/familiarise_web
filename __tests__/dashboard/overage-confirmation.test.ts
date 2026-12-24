@@ -1,7 +1,8 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AUTO_RECHECK_DELAYS_MS,
   MARKER_TTL_MS,
@@ -70,12 +71,12 @@ describe("marker store", () => {
   });
 
   it("survives a storage that throws, keeping the change in memory", () => {
-    const get = jest
+    const get = vi
       .spyOn(Storage.prototype, "getItem")
       .mockImplementation(() => {
         throw new Error("SecurityError");
       });
-    const set = jest
+    const set = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(() => {
         throw new Error("QuotaExceededError");
@@ -92,7 +93,7 @@ describe("marker store", () => {
 
   it("keeps the change in memory when the read works but the write is refused", () => {
     store(USER, [marker("a")]);
-    const set = jest
+    const set = vi
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(() => {
         throw new Error("QuotaExceededError");

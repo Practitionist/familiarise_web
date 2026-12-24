@@ -22,7 +22,7 @@ import { cn } from "@/utils/tailwind";
 /**
  * Shared interactive month calendar over AppointmentVM[]. Every session
  * slot renders as a clickable pill on its day; clicking opens the row's
- * Sheet via onSelect. Replaces the consultee's click-inert bespoke grid.
+ * Sheet via onSelect. Replaces the learner's click-inert bespoke grid.
  */
 
 const KIND_DOT: Record<AppointmentKind, string> = {

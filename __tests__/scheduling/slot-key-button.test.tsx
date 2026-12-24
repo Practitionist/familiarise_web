@@ -2,6 +2,7 @@
  * The "Key" button: the status legend behind a popover that opens on a click,
  * on Enter and on keyboard focus, and closes on Escape and an outside click.
  */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 

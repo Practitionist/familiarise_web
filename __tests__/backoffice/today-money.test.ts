@@ -1,24 +1,41 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** Home's "Today" figures: four statements in one transaction, each over the IST day. */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import {
   readTodayMoney,
   todayMoneyWhere,
 } from "../../lib/backoffice/today-money";
 import { todayMoneySchema } from "../../lib/backoffice/today-money-schema";
 
-const mockPrisma = {
-  payment: { aggregate: jest.fn((args: unknown) => ({ payment: args })) },
-  refund: { aggregate: jest.fn((args: unknown) => ({ refund: args })) },
-  dispute: { count: jest.fn((args: unknown) => ({ dispute: args })) },
-  expertPayout: { aggregate: jest.fn((args: unknown) => ({ payout: args })) },
-  $transaction: jest.fn(),
-};
+const mockPrisma = vi.hoisted(() => ({
+  payment: {
+    aggregate: vi.fn(function (args: unknown) {
+      return { payment: args };
+    }),
+  },
+  refund: {
+    aggregate: vi.fn(function (args: unknown) {
+      return { refund: args };
+    }),
+  },
+  dispute: {
+    count: vi.fn(function (args: unknown) {
+      return { dispute: args };
+    }),
+  },
+  expertPayout: {
+    aggregate: vi.fn(function (args: unknown) {
+      return { payout: args };
+    }),
+  },
+  $transaction: vi.fn(),
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
@@ -34,7 +51,7 @@ const IST_DAY = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPrisma.$transaction.mockResolvedValue([
     { _count: { _all: 9 }, _sum: { amountPaise: BigInt(1_230_000) } },
     { _count: { _all: 1 }, _sum: { amountPaise: 100_000 } },

@@ -1,6 +1,8 @@
+import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { governingBooking } from "@/lib/booking/extra-sessions";
 import { NOT_COLLABORATOR_ROW } from "@/lib/booking/participants";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import {
@@ -14,6 +16,7 @@ import {
   buildCallSettingsOverride,
   participantLimitsFromStream,
 } from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import { meetingControlLimiter } from "@/lib/rate-limit";
 import {
   getStreamVideoClient,
@@ -37,17 +40,17 @@ import {
   buildOccupiedAppointmentFilter,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
-  assertConsultantAvailableForWindows,
-  ConsultantScheduleConflictError,
+  assertExpertAvailableForWindows,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 
 /**
  * Builds the Prisma `OR` clause matching any live occurrence that blocks a
- * session extension for the host (direct `consultantProfileId`, hosted plan,
+ * session extension for the host (direct `expertProfileId`, hosted plan,
  * or accepted co-host collaboration) or any active participant.
  */
 function buildConflictScope(
-  consultantProfileId: string | null,
+  expertProfileId: string | null,
   participantUserIds: string[],
 ) {
   const participantClause = {
@@ -66,28 +69,28 @@ function buildConflictScope(
       },
     },
   };
-  const consultantClauses = consultantProfileId
+  const expertClauses = expertProfileId
     ? [
         {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           appointment: { deletedAt: null },
         },
         {
           appointment: {
             deletedAt: null,
             OR: [
-              ...buildOccupiedAppointmentFilter(consultantProfileId),
-              ...buildCohostCommitmentFilter(consultantProfileId),
+              ...buildOccupiedAppointmentFilter(expertProfileId),
+              ...buildCohostCommitmentFilter(expertProfileId),
             ],
           },
         },
       ]
     : [];
-  if (consultantClauses.length > 0 && participantUserIds.length > 0) {
-    return { OR: [...consultantClauses, participantClause] };
+  if (expertClauses.length > 0 && participantUserIds.length > 0) {
+    return { OR: [...expertClauses, participantClause] };
   }
-  if (consultantClauses.length > 0) {
-    return { OR: consultantClauses };
+  if (expertClauses.length > 0) {
+    return { OR: expertClauses };
   }
   return participantClause;
 }
@@ -102,7 +105,34 @@ const PRESENTER_COLLABORATORS_SELECT = {
     expertProfileId: true,
     expertProfile: { select: { userId: true } },
   },
-};
+} satisfies Prisma.ClassPlan$collaboratorsArgs;
+
+/** What a booking says about whose time its sessions take; an extra session's is its parent's. */
+const TIME_HOLDERS_SELECT = {
+  participants: {
+    where: {
+      status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+      ...NOT_COLLABORATOR_ROW,
+    },
+    select: { userId: true },
+  },
+  webinar: {
+    select: {
+      webinarPlan: {
+        select: { collaborators: PRESENTER_COLLABORATORS_SELECT },
+      },
+    },
+  },
+  class: {
+    select: {
+      classPlan: { select: { collaborators: PRESENTER_COLLABORATORS_SELECT } },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+type TimeHolders = Prisma.AppointmentGetPayload<{
+  select: typeof TIME_HOLDERS_SELECT;
+}>;
 
 type ExtendAccessShape = {
   meetingId: string;
@@ -127,11 +157,11 @@ type ExtendAccessShape = {
 };
 
 function resolveHostProfileId(
-  occurrenceConsultantProfileId: string | null,
+  occurrenceExpertProfileId: string | null,
   appt: ExtendAccessShape["appointment"],
 ): string | null {
   return (
-    occurrenceConsultantProfileId ??
+    occurrenceExpertProfileId ??
     appt?.consultation?.consultationPlan?.expertProfileId ??
     appt?.mentorship?.mentorshipPlan?.expertProfileId ??
     appt?.webinar?.webinarPlan?.expertProfileId ??
@@ -141,51 +171,21 @@ function resolveHostProfileId(
   );
 }
 
-function resolveAppointmentType(
-  appt: ExtendAccessShape["appointment"],
-): string | null {
-  if (appt?.appointmentType) return appt.appointmentType;
-  if (appt?.webinar) return "WEBINAR";
-  if (appt?.class) return "CLASS";
-  if (appt?.consultation) return "CONSULTATION";
-  if (appt?.mentorship) return "MENTORSHIP";
-  if (appt?.trial) return "TRIAL";
-  return null;
-}
-
 /** Checked against the room end; the overlap EXCLUDE index sees only booked ends, never extensions. */
 async function hasExtensionScheduleConflict(
   db: PrismaLike,
-  occurrence: {
-    id: string;
-    appointmentId: string;
-    appointment?: {
-      webinar?: {
-        webinarPlan?: {
-          collaborators?: {
-            expertProfileId: string;
-            expertProfile?: { userId?: string | null } | null;
-          }[];
-        } | null;
-      } | null;
-      class?: {
-        classPlan?: {
-          collaborators?: {
-            expertProfileId: string;
-            expertProfile?: { userId?: string | null } | null;
-          }[];
-        } | null;
-      } | null;
-    } | null;
-  },
-  consultantProfileId: string | null,
+  occurrence: { id: string; appointmentId: string },
+  presenters: Prisma.CollaboratorGetPayload<
+    typeof PRESENTER_COLLABORATORS_SELECT
+  >[],
+  expertProfileId: string | null,
   participantUserIds: string[],
   slotStartsAt: Date,
   conflictHorizon: Date,
 ): Promise<boolean> {
-  if (consultantProfileId || participantUserIds.length > 0) {
+  if (expertProfileId || participantUserIds.length > 0) {
     const conflictScope = buildConflictScope(
-      consultantProfileId,
+      expertProfileId,
       participantUserIds,
     );
 
@@ -205,20 +205,16 @@ async function hasExtensionScheduleConflict(
     if (conflictingOccurrence) return true;
   }
 
-  const presenterCollaborators =
-    occurrence.appointment?.webinar?.webinarPlan?.collaborators ??
-    occurrence.appointment?.class?.classPlan?.collaborators ??
-    [];
-  for (const collab of presenterCollaborators) {
+  for (const collab of presenters) {
     try {
-      await assertConsultantAvailableForWindows(db, {
+      await assertExpertAvailableForWindows(db, {
         expertProfileId: collab.expertProfileId,
-        consultantUserId: collab.expertProfile?.userId ?? undefined,
+        expertUserId: collab.expertProfile.userId,
         windows: [{ startsAt: slotStartsAt, endsAt: conflictHorizon }],
         excludeAppointmentIds: [occurrence.appointmentId],
       });
     } catch (err) {
-      if (err instanceof ConsultantScheduleConflictError) return true;
+      if (err instanceof ExpertScheduleConflictError) return true;
       throw err;
     }
   }
@@ -415,31 +411,8 @@ export async function POST(
             expertProfileId: true,
             appointment: {
               select: {
-                participants: {
-                  where: {
-                    status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
-                    ...NOT_COLLABORATOR_ROW,
-                  },
-                  select: { userId: true },
-                },
-                webinar: {
-                  select: {
-                    webinarPlan: {
-                      select: {
-                        collaborators: PRESENTER_COLLABORATORS_SELECT,
-                      },
-                    },
-                  },
-                },
-                class: {
-                  select: {
-                    classPlan: {
-                      select: {
-                        collaborators: PRESENTER_COLLABORATORS_SELECT,
-                      },
-                    },
-                  },
-                },
+                ...TIME_HOLDERS_SELECT,
+                extraOf: { select: TIME_HOLDERS_SELECT },
               },
             },
           },
@@ -465,7 +438,7 @@ export async function POST(
     }
 
     const appt = access.appointment;
-    const appointmentType = resolveAppointmentType(appt);
+    const appointmentType = roomAppointmentType(appt);
     const startsAt = new Date(occurrence.startsAt);
     const bookedEndsAt = new Date(occurrence.endsAt);
     const mirrorArgs = {
@@ -496,20 +469,22 @@ export async function POST(
       );
     }
 
-    const consultantProfileId = resolveHostProfileId(
+    const expertProfileId = resolveHostProfileId(
       occurrence.expertProfileId,
       appt,
     );
-    const isGroupCohort = Boolean(
-      occurrence.appointment?.webinar || occurrence.appointment?.class,
-    );
-    const participantUserIds = isGroupCohort
-      ? []
-      : (occurrence.appointment?.participants ?? [])
-          .map((p) => p.userId)
-          .filter(
-            (id): id is string => typeof id === "string" && id.length > 0,
-          );
+    const booking = governingBooking<
+      TimeHolders,
+      typeof occurrence.appointment
+    >(occurrence.appointment);
+    const participantUserIds =
+      booking.webinar || booking.class
+        ? []
+        : booking.participants.map((p) => p.userId);
+    const presenters =
+      booking.webinar?.webinarPlan.collaborators ??
+      booking.class?.classPlan.collaborators ??
+      [];
 
     const currentRoomEndsAt = resolveRoomEndsAt(
       bookedEndsAt,
@@ -522,18 +497,14 @@ export async function POST(
 
     // The +15 minutes are host time: hold their atoms (host and presenters)
     // across the probe and the claim, so no booking lands in them meanwhile.
-    const presenterProfileIds = (
-      occurrence.appointment?.webinar?.webinarPlan?.collaborators ??
-      occurrence.appointment?.class?.classPlan?.collaborators ??
-      []
-    ).map((c) => c.expertProfileId);
+    const presenterProfileIds = presenters.map((c) => c.expertProfileId);
     const extensionWindow = {
       startsAt: new Date(Math.max(currentRoomEndsAt.getTime(), Date.now())),
       endsAt: conflictHorizon,
     };
     const extensionEntries = hostBatchEntries(
-      consultantProfileId
-        ? [consultantProfileId, ...presenterProfileIds]
+      expertProfileId
+        ? [expertProfileId, ...presenterProfileIds]
         : presenterProfileIds,
       [extensionWindow],
     );
@@ -562,7 +533,8 @@ export async function POST(
             const conflicted = await hasExtensionScheduleConflict(
               tx,
               occurrence,
-              consultantProfileId,
+              presenters,
+              expertProfileId,
               participantUserIds,
               startsAt,
               conflictHorizon,
@@ -597,7 +569,7 @@ export async function POST(
       if (err instanceof HostTimeNotRetainedError) {
         return timeNotRetainedResponse();
       }
-      if (err instanceof ConsultantScheduleConflictError) {
+      if (err instanceof ExpertScheduleConflictError) {
         return nextTimeBookedResponse();
       }
       throw err;

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -29,25 +29,26 @@
  * Both are now conditional writes whose row count IS the claim.
  */
 
-const mockFindUnique = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockCreate = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     webhookEvent: {
       findUnique: (...a: unknown[]) => mockFindUnique(...a),
       updateMany: (...a: unknown[]) => mockUpdateMany(...a),
       create: (...a: unknown[]) => mockCreate(...a),
-      update: jest.fn(),
+      update: vi.fn(),
     },
   },
 }));
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -65,7 +66,7 @@ const SIX_MINUTES_AGO = new Date(Date.now() - 6 * 60 * 1000);
 const ONE_MINUTE_AGO = new Date(Date.now() - 60 * 1000);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockUpdateMany.mockResolvedValue({ count: 1 });
   mockCreate.mockResolvedValue({ id: "new" });
 });
@@ -302,7 +303,7 @@ describe("the SUCCESS path stays idempotent", () => {
 });
 
 describe("closing a delivery out", () => {
-  const mockUpdate = jest.fn();
+  const mockUpdate = vi.fn();
   beforeEach(() => {
     prisma.webhookEvent.update = mockUpdate;
     mockUpdate.mockResolvedValue({});

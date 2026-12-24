@@ -70,10 +70,10 @@ Inbound (practitionist.com):
 
 ### Novu (In-App Feed Orchestration)
 
-The account is on Novu Pro. Its run allowance, overage price, workflow cap and activity retention are stated once, in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); confirm them in the Novu dashboard before relying on one. What the repo relies on:
+The plan, its run allowance, overage price, workflow cap and activity retention are stated once, in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); confirm them in the Novu dashboard before relying on one. What the repo relies on:
 
 - One workflow run per bell recipient. The ops digest's "Novu runs" line counts the month's runs from this environment's `SENT` outbox rows and stands as an item from 80 percent of `NOVU_MONTHLY_RUN_ALLOWANCE`. It is a lower bound: a recipient an earlier generation of a row accepted has left the row, and Novu also bills the other environment's runs, so real usage can pass 80 percent while the line reads less. Use Novu's own usage meter (dashboard, Billing and Usage) for usage and upgrade decisions.
-- In-app feed and WebSocket, secured by the HMAC subscriber hash. The email channel is unused: all 16 families are in-app only, inside the plan's workflow cap.
+- In-app feed and WebSocket, secured by the HMAC subscriber hash. The email channel is unused: all 16 families are in-app only.
 - Subscribers are unlimited.
 
 **Development vs. Production Tenants:**
@@ -235,19 +235,19 @@ Rotate `RESEND_API_KEY` across all four locations in lockstep so no environment 
 
 - **Resend Free → Pro (\$20/mo)**: On the owner's purchase triggers (kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend)): typically daily volume approaching the Free cap of 100 emails a day, a newsletter broadcast larger than the Free plan allows, or a need for native Resend open/click analytics.
 - **Novu Pro → Team**: When the ops digest's "Novu runs" line stands at 80 percent month after month and the overage costs more than the step up, or when more workflows or a longer activity history are required (numbers in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md); the purchase trigger is kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend).
-- **Kit / Directus CMS**: Remain deferred post-launch (`lib/newsletter/convertkit.ts`; the Directus webhook route was deleted) until automated drip sequences or managed CMS publishing are prioritized.
+- **Kit**: Remains deferred post-launch until automated drip sequences are needed. There is no CMS: the blog is files in this repository.
 
 ---
 
 ## Cost Projection Timeline
 
-| Phase                               | Resend  | Novu | Kit  | Directus | Total, Novu apart |
-| ----------------------------------- | ------- | ---- | ---- | -------- | ----------------- |
-| **Launch (Month 1)**                | \$0     | Pro  | \$0  | \$0      | **\$0/mo**        |
-| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | \$0      | **\$20/mo**       |
-| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | \$0      | **\$20/mo**       |
-| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | \$25     | **\$45/mo**       |
-| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | \$25     | **\$84–154/mo**   |
+| Phase                               | Resend  | Novu | Kit  | Total, Novu apart |
+| ----------------------------------- | ------- | ---- | ---- | ----------------- |
+| **Launch (Month 1)**                | \$0     | Pro  | \$0  | **\$0/mo**        |
+| **Early Growth (Month 2–3)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Active Users (Month 3–6)**        | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Content + Newsletter (Month 6+)** | \$20    | Pro  | \$0  | **\$20/mo**       |
+| **Full Scale (Month 12+)**          | \$20–90 | Pro  | \$39 | **\$59–129/mo**   |
 
 _Novu is on Pro from launch; its price and overage are in the [Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md), so the totals leave it out._
 

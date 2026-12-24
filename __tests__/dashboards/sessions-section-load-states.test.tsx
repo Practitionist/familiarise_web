@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -13,45 +13,54 @@
  * blanking the section.
  */
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
 // Single stable toast fn: useToast() must return a referentially stable
 // `toast` or SessionsSection's `load` callback (dep: [toast]) is recreated
 // every render and the mount effect refetches forever.
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return {
     __esModule: true,
     useToast: () => ({ toast }),
   };
 });
 
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   __esModule: true,
   authClient: {
-    changePassword: jest.fn(),
-    listAccounts: jest.fn(),
-    unlinkAccount: jest.fn(),
+    changePassword: vi.fn(),
+    listAccounts: vi.fn(),
+    unlinkAccount: vi.fn(),
   },
   useSession: () => ({ data: null }),
 }));
 
-jest.mock("../../lib/auth/sign-out", () => ({
+vi.mock("../../lib/auth/sign-out", () => ({
   __esModule: true,
-  signOutEverywhere: jest.fn(),
+  signOutEverywhere: vi.fn(),
   signInHref: () => "/auth/signin?callbackUrl=%2Fdashboard%2Faccount",
 }));
 
-jest.mock("../../components/auth/auth-icons", () => ({
+vi.mock("../../components/auth/auth-icons", () => ({
   __esModule: true,
   PROVIDER_ICONS: {},
 }));
 
-jest.mock("../../components/dashboard/Section", () => ({
+vi.mock("../../components/dashboard/Section", () => ({
   __esModule: true,
   Section: ({
     title,
@@ -67,7 +76,7 @@ jest.mock("../../components/dashboard/Section", () => ({
   ),
 }));
 
-jest.mock("../../components/dashboard/ConfirmDialog", () => {
+vi.mock("../../components/dashboard/ConfirmDialog", () => {
   return {
     __esModule: true,
     // Test double: renders the trigger plus a confirm button carrying
@@ -106,12 +115,12 @@ jest.mock("../../components/dashboard/ConfirmDialog", () => {
   };
 });
 
-jest.mock("../../components/dashboard/StatusBadge", () => ({
+vi.mock("../../components/dashboard/StatusBadge", () => ({
   __esModule: true,
   StatusBadge: ({ label }: { label: string }) => <span>{label}</span>,
 }));
 
-jest.mock("../../components/dashboard/SettingsLayout", () => ({
+vi.mock("../../components/dashboard/SettingsLayout", () => ({
   __esModule: true,
   FieldError: () => null,
   SettingsSaveBar: () => null,
@@ -126,14 +135,16 @@ import {
   SessionsSection,
 } from "../../components/dashboard/account/SignInSecuritySection";
 
-const captureException = Sentry.captureException as jest.Mock;
+const captureException = Sentry.captureException as Mock;
 
 // The stable toast fn from the mock (no hook call — rules-of-hooks).
-const { toast } = (
-  jest.requireMock("../../hooks/use-toast") as {
-    useToast: () => { toast: jest.Mock };
-  }
-).useToast();
+const { toast } = await vi.hoisted(async () =>
+  (
+    (await import("../../hooks/use-toast")) as unknown as {
+      useToast: () => { toast: Mock };
+    }
+  ).useToast(),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -175,10 +186,10 @@ describe("SessionsSection load states (#1856)", () => {
   let root: Root | null = null;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     container = document.createElement("div");
     document.body.appendChild(container);
-    global.fetch = jest.fn();
+    global.fetch = vi.fn();
   });
 
   afterEach(() => {
@@ -210,7 +221,7 @@ describe("SessionsSection load states (#1856)", () => {
   }
 
   it("a 401 says the session ended and offers sign-in, never Retry", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: false,
       status: 401,
       json: async () => ({}),
@@ -225,7 +236,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("a 500 reports once to Sentry; Retry clicks do not re-report", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: false,
       status: 500,
       json: async () => ({}),
@@ -255,7 +266,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("a 401 never reports — a dead session is an expected flow", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: false,
       status: 401,
       json: async () => ({}),
@@ -268,7 +279,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("a 429 never reports — the limiter working is not a defect", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: false,
       status: 429,
       json: async () => ({}),
@@ -281,7 +292,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("a 500 offers Retry, and Retry loads the list", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: false,
       status: 500,
       json: async () => ({}),
@@ -292,9 +303,7 @@ describe("SessionsSection load states (#1856)", () => {
     expect(text()).toContain("We couldn't load your sessions.");
     expect(text()).toContain("Retry");
 
-    (global.fetch as jest.Mock).mockResolvedValue(
-      okList([session("s1", true)]),
-    );
+    (global.fetch as Mock).mockResolvedValue(okList([session("s1", true)]));
     const retry = Array.from(container.querySelectorAll("button")).find(
       (b) => b.textContent === "Retry",
     );
@@ -309,7 +318,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("lists rows with per-row Sign out only on the non-current device", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue(
+    (global.fetch as Mock).mockResolvedValue(
       okList([session("s-new", false), session("s-cur", true)]),
     );
 
@@ -324,7 +333,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("per-row revoke on a dead session signs out instead of erroring", async () => {
-    (global.fetch as jest.Mock)
+    (global.fetch as Mock)
       .mockResolvedValueOnce(
         okList([session("s-old", false), session("s-cur", true)]),
       )
@@ -353,16 +362,17 @@ describe("SessionsSection load states (#1856)", () => {
     });
     await flush();
 
-    const { signOutEverywhere } = jest.requireMock(
-      "../../lib/auth/sign-out",
-    ) as unknown as { signOutEverywhere: jest.Mock };
+    const { signOutEverywhere } =
+      (await import("../../lib/auth/sign-out")) as unknown as {
+        signOutEverywhere: Mock;
+      };
     expect(signOutEverywhere).toHaveBeenCalledWith(
       "/auth/signin?callbackUrl=%2Fdashboard%2Faccount",
     );
   });
 
   it("per-row revoke on 429 shows the rate-limit message inline", async () => {
-    (global.fetch as jest.Mock)
+    (global.fetch as Mock)
       .mockResolvedValueOnce(
         okList([session("s-old", false), session("s-cur", true)]),
       )
@@ -394,11 +404,10 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("password change revokes other sessions in the same request", async () => {
-    const { authClient } = jest.requireMock(
-      "../../lib/auth-client",
-    ) as unknown as {
-      authClient: { changePassword: jest.Mock };
-    };
+    const { authClient } =
+      (await import("../../lib/auth-client")) as unknown as {
+        authClient: { changePassword: Mock };
+      };
     authClient.changePassword.mockResolvedValue({});
 
     async function submitPasswordForm(): Promise<void> {
@@ -448,7 +457,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("a failed revoke reports to Sentry unless it is 401/429", async () => {
-    (global.fetch as jest.Mock)
+    (global.fetch as Mock)
       .mockResolvedValueOnce(
         okList([session("s-old", false), session("s-cur", true)]),
       )
@@ -474,14 +483,14 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("a failed sign-out-others shows its error in the dialog and keeps the stale list", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue(
+    (global.fetch as Mock).mockResolvedValue(
       okList([session("s-new", false), session("s-cur", true)]),
     );
 
     await mount();
     expect(text()).toContain("Device s-new");
 
-    (global.fetch as jest.Mock).mockRejectedValue(new Error("down"));
+    (global.fetch as Mock).mockRejectedValue(new Error("down"));
     await act(async () => {
       lastButton("Sign out other devices")?.click();
     });
@@ -496,7 +505,7 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("the two sign-out controls say which one ends this device too", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue(
+    (global.fetch as Mock).mockResolvedValue(
       okList([session("s-new", false), session("s-cur", true)]),
     );
 
@@ -511,12 +520,12 @@ describe("SessionsSection load states (#1856)", () => {
   });
 
   it("Sign out other devices asks first, then ends only the other sessions", async () => {
-    (global.fetch as jest.Mock).mockResolvedValue(
+    (global.fetch as Mock).mockResolvedValue(
       okList([session("s-new", false), session("s-cur", true)]),
     );
     await mount();
     const revokeCalls = () =>
-      (global.fetch as jest.Mock).mock.calls.filter(
+      (global.fetch as Mock).mock.calls.filter(
         ([url]) => url === "/api/user/sessions/revoke-others",
       );
 
@@ -531,7 +540,7 @@ describe("SessionsSection load states (#1856)", () => {
     expect(revokeCalls()).toHaveLength(0);
     expect(text()).toContain("Sign out of your other devices?");
 
-    (global.fetch as jest.Mock).mockResolvedValueOnce({
+    (global.fetch as Mock).mockResolvedValueOnce({
       ok: true,
       status: 200,
       json: async () => ({ revoked: 1 }),
@@ -541,9 +550,10 @@ describe("SessionsSection load states (#1856)", () => {
     });
     await flush();
     expect(revokeCalls()).toHaveLength(1);
-    const { signOutEverywhere } = jest.requireMock(
-      "../../lib/auth/sign-out",
-    ) as unknown as { signOutEverywhere: jest.Mock };
+    const { signOutEverywhere } =
+      (await import("../../lib/auth/sign-out")) as unknown as {
+        signOutEverywhere: Mock;
+      };
     expect(signOutEverywhere).not.toHaveBeenCalled();
   });
 });

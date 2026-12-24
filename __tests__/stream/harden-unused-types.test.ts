@@ -1,17 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockGetCallType = jest.fn();
-const mockUpdateCallType = jest.fn();
-const mockGetChannelType = jest.fn();
-const mockUpdateChannelType = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetCallType = vi.hoisted(() => vi.fn());
+const mockUpdateCallType = vi.hoisted(() => vi.fn());
+const mockGetChannelType = vi.hoisted(() => vi.fn());
+const mockUpdateChannelType = vi.hoisted(() => vi.fn());
 
-jest.mock("node:fs", () => ({
-  mkdirSync: jest.fn(),
-  writeFileSync: jest.fn(),
+vi.mock("node:fs", () => ({
+  mkdirSync: vi.fn(),
+  writeFileSync: vi.fn(),
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   getStreamVideoClient: () => ({
     video: { getCallType: mockGetCallType, updateCallType: mockUpdateCallType },
   }),
@@ -71,7 +72,7 @@ describe("hardenUnusedTypes", () => {
   let chats: Record<string, Grants>;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     calls = Object.fromEntries(
       UNUSED_CALL_TYPES.map((t) => [
         t,
@@ -88,17 +89,25 @@ describe("hardenUnusedTypes", () => {
         },
       ]),
     );
-    mockGetCallType.mockImplementation(async ({ name }: { name: string }) => ({
-      grants: structuredClone(calls[name]),
-    }));
+    mockGetCallType.mockImplementation(async function ({
+      name,
+    }: {
+      name: string;
+    }) {
+      return {
+        grants: structuredClone(calls[name]),
+      };
+    });
     mockUpdateCallType.mockImplementation(
       async ({ name, grants }: { name: string; grants: Grants }) => {
         calls[name] = grants;
       },
     );
-    mockGetChannelType.mockImplementation(async (name: string) => ({
-      grants: structuredClone(chats[name]),
-    }));
+    mockGetChannelType.mockImplementation(async function (name: string) {
+      return {
+        grants: structuredClone(chats[name]),
+      };
+    });
     mockUpdateChannelType.mockImplementation(
       async (name: string, { grants }: { grants: Grants }) => {
         chats[name] = grants;

@@ -29,7 +29,7 @@ const REFUSALS = {
  * POST /api/bookings/[bookingId]/abandon
  *
  * #1527 decision 11 — the buyer walks away from a booking they have not paid
- * for: a consultation or subscription request, a trial, or a webinar or class
+ * for: a consultation or mentorship request, a trial, or a webinar or class
  * seat hold. `bookingId` is the Appointment id every booking surface already
  * carries. The dispatch, the money predicate and the slot release live in
  * `lib/booking/abandon.ts`; this route only authenticates and answers.

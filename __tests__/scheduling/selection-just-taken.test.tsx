@@ -3,6 +3,7 @@
  * that reveals it, then drops the whole session from the selection and says
  * so — instead of keeping a green "Selected" cell that only a 409 exposes.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import React from "react";
 import { act, render } from "@testing-library/react";
 
@@ -10,25 +11,26 @@ import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
 import type { SlotStatusKey } from "@/lib/scheduling/interval-status-tokens";
 import type { ServerCell } from "@/lib/scheduling/week-grid-model";
 
-const ATOM = 30 * 60 * 1000;
+const ATOM = vi.hoisted(() => 30 * 60 * 1000);
 const T = Math.ceil((Date.now() + 2 * 24 * 60 * 60 * 1000) / ATOM) * ATOM;
 
-const mockToast = jest.fn();
-const mockRemoveSlots = jest.fn();
-let mockInitialSelection: CalendarInterval[] = [];
-let mockIsAllocating = false;
-let mockCalendarData: Record<string, unknown> = {};
+const mockToast = vi.hoisted(() => vi.fn());
+const mockRemoveSlots = vi.hoisted(() => vi.fn());
+let mockInitialSelection: CalendarInterval[] = vi.hoisted(() => []);
+let mockIsAllocating = vi.hoisted(() => false);
+let mockCalendarData: Record<string, unknown> = vi.hoisted(() => ({}));
 
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-jest.mock("@/hooks/scheduling/useCalendarData", () => ({
+vi.mock("@/hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => mockCalendarData,
 }));
 
-jest.mock("@/hooks/scheduling/useScheduling", () => {
-  const ReactInMock: typeof React = jest.requireActual("react");
+vi.mock("@/hooks/scheduling/useScheduling", async () => {
+  const ReactInMock: typeof React =
+    await vi.importActual<typeof import("react")>("react");
   return {
     earliestSelectedSlot: (slots: CalendarInterval[]) => slots[0] ?? null,
     useEventSlotAllocation: () => {
@@ -51,13 +53,13 @@ jest.mock("@/hooks/scheduling/useScheduling", () => {
         isValid: true,
         validationErrors: [],
         requiredSlots: 2,
-        toggleSlot: jest.fn(),
-        clearSlots: jest.fn(),
+        toggleSlot: vi.fn(),
+        clearSlots: vi.fn(),
         removeSlots,
-        manualAllocate: jest.fn(),
-        autoAllocate: jest.fn(),
+        manualAllocate: vi.fn(),
+        autoAllocate: vi.fn(),
         partialOffer: null,
-        dismissPartialOffer: jest.fn(),
+        dismissPartialOffer: vi.fn(),
         slotLimits: { slotsPerSession: 2, maxSlots: 2, totalSessions: 1 },
       };
     },
@@ -82,7 +84,7 @@ function cell(
 
 function calendarData(cells: ServerCell[], eventSlotsFailed = false) {
   return {
-    consultantDetails: { id: "c1", name: "Ada", timezone: "Asia/Kolkata" },
+    expertDetails: { id: "c1", name: "Ada", timezone: "Asia/Kolkata" },
     serverCells: new Map(cells.map((c) => [c.startMs, c])),
     cellsWindow: {
       startMs: T - 4 * 24 * 60 * 60 * 1000,
@@ -93,16 +95,16 @@ function calendarData(cells: ServerCell[], eventSlotsFailed = false) {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
     error: null,
     eventSlotsFailed,
     availabilityFreshness: { freshness: "fresh", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchAvailability: jest.fn(() => Promise.resolve()),
-    refetchEventSlots: jest.fn(() => Promise.resolve()),
+    refetch: vi.fn(),
+    refetchAvailability: vi.fn(() => Promise.resolve()),
+    refetchEventSlots: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -116,7 +118,7 @@ const slot = (startMs: number): CalendarInterval => ({
 function renderCalendar(onPainted: (keys: ReadonlySet<SlotStatusKey>) => void) {
   return render(
     <UnifiedCalendar
-      consultantId="c1"
+      expertId="c1"
       eventType="consultation"
       durationInHours={1}
       mode="select"
@@ -152,7 +154,7 @@ describe("a picked time that a poll shows taken", () => {
     act(() => {
       view.rerender(
         <UnifiedCalendar
-          consultantId="c1"
+          expertId="c1"
           eventType="consultation"
           durationInHours={1}
           mode="select"

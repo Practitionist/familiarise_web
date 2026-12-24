@@ -259,13 +259,13 @@ The `useUserData` hook fetches comprehensive user details including profile and 
 
 #### Return Values
 
-| Property         | Type                                              | Description                      |
-| ---------------- | ------------------------------------------------- | -------------------------------- |
-| `userDetails`    | `User \| null`                                    | Core user object with auth data  |
-| `profileDetails` | `TConsultantProfile \| TConsulteeProfile \| null` | Role-specific profile data       |
-| `reviews`        | `ConsultantReview[]`                              | Reviews array (consultants only) |
-| `isLoading`      | `boolean`                                         | Loading state indicator          |
-| `error`          | `Error \| null`                                   | Error object if fetch failed     |
+| Property         | Type                                        | Description                     |
+| ---------------- | ------------------------------------------- | ------------------------------- |
+| `userDetails`    | `User \| null`                              | Core user object with auth data |
+| `profileDetails` | `TExpertProfile \| TLearnerProfile \| null` | Role-specific profile data      |
+| `reviews`        | `ExpertReview[]`                            | Reviews array (experts only)    |
+| `isLoading`      | `boolean`                                   | Loading state indicator         |
+| `error`          | `Error \| null`                             | Error object if fetch failed    |
 
 #### Implementation
 
@@ -291,9 +291,9 @@ function UserProfile({ userId }: { userId: string }) {
       <p>{userDetails.email}</p>
       <RoleBadge role={userDetails.role} />
 
-      {userDetails.role === 'CONSULTANT' && (
-        <ConsultantProfile
-          profile={profileDetails as TConsultantProfile}
+      {userDetails.role === 'EXPERT' && (
+        <ExpertProfile
+          profile={profileDetails as TExpertProfile}
           reviews={reviews}
         />
       )}
@@ -306,15 +306,15 @@ function UserProfile({ userId }: { userId: string }) {
 
 The hook automatically fetches appropriate profile data based on user role:
 
-##### CONSULTANT
+##### EXPERT
 
 ```typescript
 // Fetches:
 // - User details
-// - Consultant profile
-// - Consultant reviews
-if (userData.role === "CONSULTANT" && userData.expertProfileId) {
-  const consultantData = await fetchConsultantDetails(userData.expertProfileId);
+// - Expert profile
+// - Expert reviews
+if (userData.role === "EXPERT" && userData.expertProfileId) {
+  const expertData = await fetchExpertDetails(userData.expertProfileId);
   const reviewsData = await fetchReviews(userData.expertProfileId);
 }
 ```
@@ -324,9 +324,9 @@ if (userData.role === "CONSULTANT" && userData.expertProfileId) {
 ```typescript
 // Fetches:
 // - User details
-// - Consultee profile
+// - Learner profile
 if (userData.role === "LEARNER" && userData.learnerProfileId) {
-  const consulteeData = await fetchConsulteeDetails(userData.learnerProfileId);
+  const learnerData = await fetchLearnerDetails(userData.learnerProfileId);
 }
 ```
 
@@ -668,7 +668,7 @@ function DataComponent({ userId }: { userId: string }) {
 }
 ```
 
-### 3. Cleanup Subscriptions
+### 3. Cleanup Mentorships
 
 ```typescript
 function useCallEvents(call: Call | null) {

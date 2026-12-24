@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,14 +9,15 @@
  * without it is answered as before.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-const model = () => ({
-  findMany: jest.fn(async () => []),
-  count: jest.fn(async () => 0),
-  groupBy: jest.fn(async () => []),
-});
-const mockPrisma = {
+const model = vi.hoisted(() => () => ({
+  findMany: vi.fn(async () => []),
+  count: vi.fn(async () => 0),
+  groupBy: vi.fn(async () => []),
+}));
+const mockPrisma = vi.hoisted(() => ({
   payment: model(),
   refund: model(),
   dispute: model(),
@@ -24,21 +25,21 @@ const mockPrisma = {
   consumerInvoice: model(),
   organizationInvoice: model(),
   user: model(),
-};
-const mockGate = jest.fn();
-
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+const mockGate = vi.hoisted(() => vi.fn());
+
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (surface: string) => mockGate(surface),
 }));
-jest.mock("../../lib/payments/payouts", () => ({}));
-jest.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("../../lib/payments/payouts", () => ({}));
+vi.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
   outstandingPaiseByInvoice: async () => new Map(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
@@ -132,7 +133,7 @@ const sentence = (parameter: string, use: string | null) =>
     : `The "${parameter}" parameter was removed and nothing replaced it. Remove it from the request.`;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGate.mockResolvedValue({
     session: { user: { id: "op-1", role: "ADMIN" } },
   });

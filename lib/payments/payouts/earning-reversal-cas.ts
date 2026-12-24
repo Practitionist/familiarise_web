@@ -1,7 +1,7 @@
 /**
- * The ONE CAS writer for an earning's refund, consultant or organisation, so
+ * The ONE CAS writer for an earning's refund, expert or organisation, so
  * every REFUNDED writer shares the same status + amount predicate. Each change
- * to a consultant earning also writes its `ExpertEarningsReversal` row.
+ * to an expert earning also writes its `ExpertEarningsReversal` row.
  */
 import { EarningStatus } from "@prisma/client";
 
@@ -9,7 +9,7 @@ import { newId } from "@/lib/ids/new-id";
 import type { PrismaLike, Tx } from "@/lib/prisma";
 import { assertEarningStatusTransitionLegal } from "@/lib/payments/payouts/earning-status";
 
-/** Legal sources for a consultant earning -> REFUNDED. REFUNDED is terminal. */
+/** Legal sources for an expert earning -> REFUNDED. REFUNDED is terminal. */
 export const REFUNDABLE_EARNING_SOURCE: EarningStatus[] = [
   EarningStatus.PENDING,
   EarningStatus.PENDING_TRUST,
@@ -43,7 +43,7 @@ export type EarningReversalOutcome = {
   lostRace: boolean;
 };
 
-/** What reversed a consultant earning: a refund or a returned credit (its `credits_` Refund row), a lost chargeback, or a close goodwill had covered. */
+/** What reversed an expert earning: a refund or a returned credit (its `credits_` Refund row), a lost chargeback, or a close goodwill had covered. */
 export type EarningReversalSource =
   | { cause: "REFUND" | "CREDIT_RETURN"; refundId: string }
   | { cause: "CHARGEBACK"; disputeId: string }
@@ -96,8 +96,8 @@ type CappedReversalOutcome = {
   lostRace: boolean;
 };
 
-/** The consultant rail writes the reversal's row in the same transaction as every CAS it wins. */
-const consultantRail = (
+/** The expert rail writes the reversal's row in the same transaction as every CAS it wins. */
+const expertRail = (
   tx: Tx,
   refundableSource: EarningStatus[],
   source: EarningReversalSource,
@@ -228,7 +228,7 @@ async function applyCappedReversal(
     };
     if (await rail.cas(step)) {
       return {
-        // The same `take` the consultant rail wrote as the row's amount.
+        // The same `take` the expert rail wrote as the row's amount.
         reversedPaise: step.take,
         reversedTotalPaise: nextReversed,
         fullyRefunded,
@@ -265,7 +265,7 @@ async function applyCappedReversal(
 }
 
 /**
- * The consultant rail, inside the caller's transaction: every change it makes
+ * The expert rail, inside the caller's transaction: every change it makes
  * writes one row naming `source`. A caller narrows `refundableSource` to the
  * statuses it may reverse.
  */
@@ -282,7 +282,7 @@ export async function applyCappedEarningReversal(
   refundableSource: EarningStatus[] = REFUNDABLE_EARNING_SOURCE,
 ): Promise<EarningReversalOutcome> {
   const out = await applyCappedReversal(
-    consultantRail(tx, refundableSource, source),
+    expertRail(tx, refundableSource, source),
     {
       id: row.id,
       status: row.status,

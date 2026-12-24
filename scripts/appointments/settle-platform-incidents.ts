@@ -16,7 +16,7 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
-import { lockPlanTranches } from "@/lib/booking/subscription-cycle";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { queuePartialCreditReturn } from "@/lib/booking/plan-late-no-show-refund";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -27,7 +27,6 @@ import {
 import {
   enumerateIncident,
   extendPlanForIncident,
-  freeTrialPair,
   hasUnreportedClaims,
   incidentsWithUnreportedClaims,
   OtherRefundOwedError,
@@ -38,6 +37,7 @@ import {
   type IncidentRow,
   type RetroOccurrence,
 } from "@/lib/booking/platform-incidents";
+import { freeTrialPair } from "@/lib/trials/free-trial-pair";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { refundIncidentSeat } from "@/lib/payments/operations/incident-refunds";
 import {
@@ -173,7 +173,7 @@ async function reportRecentClaims(
       await reportStandingFinding({
         key: `settle-platform-incidents:no-show-claimed:${incident.id}`,
         ids: claimed,
-        message: `${claimed.length} consultant no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
+        message: `${claimed.length} expert no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
       });
     }
   }
@@ -457,7 +457,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
         return settleUnextendable(tx, remedy, occ, now);
       }
       if (remedy.kind === "TRIAL_REOFFER" && trial) {
-        await freeTrialPair(tx, trial.id, remedy.incidentId);
+        await freeTrialPair(tx, trial.id, `incident:${remedy.incidentId}`);
       }
       await claimRemedy(tx, remedy, { doneAt: now });
       return { kind: "applied", count: 1 };

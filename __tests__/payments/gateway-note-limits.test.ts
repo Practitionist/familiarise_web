@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,35 +16,35 @@
  * it is persisted on the Payment and Appointment rows either way.
  */
 
-// Boundary mocks. `lib/payments/checkout` transitively imports the
-// auth stack through the payouts barrel, which is ESM-only under this Jest
-// transform; none of it is exercised by a pure metadata builder.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// Boundary mocks. `lib/payments/checkout` transitively imports the auth stack through the payouts
+// barrel; none of it is exercised by a pure metadata builder.
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
-  createEarningsFromPayment: jest.fn(),
+  createEarningsFromPayment: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/index", () => ({
+vi.mock("../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(),
-  cancelPaymentIntent: jest.fn(),
+  createPaymentIntent: vi.fn(),
+  cancelPaymentIntent: vi.fn(),
 }));
 
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../utils/appointmentlock", () => ({
   __esModule: true,
   CHECKOUT_WAIT_RETRY_CONFIG: { retryCount: 5 },
   CHECKOUT_LOCK_TTL_MS: {},
   EventFullError: class extends Error {},
-  lockSlotBooking: jest.fn(),
-  unlockSlotBooking: jest.fn(),
-  lockEventCheckout: jest.fn(),
-  unlockEventCheckout: jest.fn(),
-  lockConsulteeBooking: jest.fn(),
-  unlockConsulteeBooking: jest.fn(),
-  extendLock: jest.fn(),
-  extendSlotInterval: jest.fn(),
+  lockSlotBooking: vi.fn(),
+  unlockSlotBooking: vi.fn(),
+  lockEventCheckout: vi.fn(),
+  unlockEventCheckout: vi.fn(),
+  lockLearnerBooking: vi.fn(),
+  unlockLearnerBooking: vi.fn(),
+  extendLock: vi.fn(),
+  extendSlotInterval: vi.fn(),
 }));
 
 import { checkoutSchema, type CheckoutInput } from "../../schemas/checkout";
@@ -103,7 +103,7 @@ describe("#1437 gateway note limits", () => {
 
   /**
    * #1462 — the same payload, seen from the webhook's side. A scheduling-period
-   * subscription has no slot times, and sending them as `""` failed
+   * mentorship has no slot times, and sending them as `""` failed
    * `z.string().datetime().optional()` on every capture, stranding the sale as
    * REQUIRES_MANUAL_RECOVERY with the buyer already charged.
    */

@@ -3,6 +3,7 @@
  * account and every text column under one is in `__tests__/fixtures/erasure-inventory.ts`, and the
  * code does what that list says.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
 import prisma from "../../lib/prisma";

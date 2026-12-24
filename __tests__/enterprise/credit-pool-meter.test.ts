@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,16 +12,17 @@
  *   - returns the money-meter post values for the caller.
  */
 
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { recordBookingUtilization } from "@/lib/api/organizations/program-helpers";
 
 type MockTx = {
   programAssignment: {
-    findUniqueOrThrow: jest.Mock;
-    update: jest.Mock;
-    updateMany: jest.Mock;
+    findUniqueOrThrow: Mock;
+    update: Mock;
+    updateMany: Mock;
   };
-  bookingUtilization: { upsert: jest.Mock; findUnique: jest.Mock };
-  usageLedgerEntry: { create: jest.Mock };
+  bookingUtilization: { upsert: Mock; findUnique: Mock };
+  usageLedgerEntry: { create: Mock };
 };
 
 function makeCreditTx(opts: {
@@ -33,7 +34,7 @@ function makeCreditTx(opts: {
 }): MockTx {
   return {
     programAssignment: {
-      findUniqueOrThrow: jest.fn().mockResolvedValue({
+      findUniqueOrThrow: vi.fn().mockResolvedValue({
         programId: "prog-cp",
         orgMembershipId: "mem-1",
         engagementsUsed: 0,
@@ -49,17 +50,17 @@ function makeCreditTx(opts: {
       }),
       // CHARGE_* credit path resolves to the post-increment row (the helper
       // reads updated.consumedPaise). overageCount bump shares this mock.
-      update: jest.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
+      update: vi.fn().mockResolvedValue(opts.chargeReturning?.[0] ?? {}),
       // BLOCK path: count===0 ⇒ over budget → throws.
-      updateMany: jest
+      updateMany: vi
         .fn()
         .mockResolvedValue({ count: opts.blockUpdateRows ?? 1 }),
     },
     bookingUtilization: {
-      upsert: jest.fn().mockResolvedValue({}),
-      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: vi.fn().mockResolvedValue({}),
+      findUnique: vi.fn().mockResolvedValue(null),
     },
-    usageLedgerEntry: { create: jest.fn().mockResolvedValue({}) },
+    usageLedgerEntry: { create: vi.fn().mockResolvedValue({}) },
   };
 }
 

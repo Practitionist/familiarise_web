@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -15,7 +15,8 @@
  * added with a fresh category cannot reintroduce it.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { ORG_PARTY_CATEGORIES } from "@/lib/support/service";
 import { ALL_FLOWS } from "@/lib/support/flows";

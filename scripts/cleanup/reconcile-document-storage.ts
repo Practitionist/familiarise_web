@@ -12,7 +12,7 @@
  * - File manually deleted from storage
  * - System errors during upload/delete operations
  *
- * The `documents` and `support-attachments` buckets delete a file its row records
+ * The `documents`, `support-attachments` and `blog-submissions` buckets delete a file its row records
  * as deleted, or in an erased person's folder; any other unnamed file only when
  * `orphanPageRefusal` allows it (see `planPrivateBucketSweep`).
  *
@@ -30,7 +30,10 @@ import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { DOCUMENT_DELETE_GRACE_DAYS } from "@/lib/documents/document-dates";
 import { reportSentryMessage } from "@/lib/observability/report";
-import { UPLOAD_STAGING_BUCKET } from "@/lib/storage/bucket-policies";
+import {
+  BLOG_SUBMISSIONS_BUCKET,
+  UPLOAD_STAGING_BUCKET,
+} from "@/lib/storage/bucket-policies";
 import { orphanPageRefusal } from "@/lib/storage/orphan-page-guard";
 import {
   IMAGE_BUCKETS,
@@ -51,7 +54,11 @@ const STAGING_MAX_AGE_MS = 86_400_000;
 const STAGING_DELETES_PER_RUN = 500;
 
 // Buckets to check
-const BUCKETS_TO_CHECK = ["documents", "support-attachments"];
+const BUCKETS_TO_CHECK = [
+  "documents",
+  "support-attachments",
+  BLOG_SUBMISSIONS_BUCKET,
+];
 
 export interface DocumentReconciliationResult {
   success: boolean;
@@ -223,7 +230,13 @@ async function planBucket(
 }> {
   console.log(`\n🔍 Checking ${bucket} bucket...`);
 
-  const listed = await listAllFilesInBucket(supabase, bucket);
+  const listed = await listAllFilesInBucket(supabase, bucket).catch(
+    (error: unknown) => {
+      // The first upload creates the blog bucket; every other listing failure stops the run.
+      if (bucket === BLOG_SUBMISSIONS_BUCKET && bucketMissing(error)) return [];
+      throw error;
+    },
+  );
   console.log(`   Found ${listed.length} files in storage`);
   if (listed.length === 0) {
     return { bucket, found: 0, paths: [], refused: null };
@@ -306,12 +319,22 @@ async function supportAttachmentPaths(): Promise<Set<string>> {
   return new Set(rows.map((row) => row.storagePath));
 }
 
-/** Files in an erased person's certification or verification folder. */
+async function blogSubmissionPaths(): Promise<Set<string>> {
+  const rows = await prisma.blogSubmissionFile.findMany({
+    select: { storagePath: true },
+  });
+  return new Set(rows.map((row) => row.storagePath));
+}
+
+/** Folders whose second part is the id of the user every file in them belongs to. */
+const PERSONAL_FOLDERS = ["certifications", "verification", "articles"];
+
+/** Files in an erased person's certification, verification or blog article folder. */
 async function erasedPersonDocuments(paths: string[]): Promise<string[]> {
   const owners = new Map(
     paths.flatMap((path) => {
       const [folder, id] = path.split("/");
-      const personal = folder === "certifications" || folder === "verification";
+      const personal = PERSONAL_FOLDERS.includes(folder);
       return personal && id && isId(id) ? [[path, id] as const] : [];
     }),
   );
@@ -575,7 +598,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
         where: { imageUrl: notNull },
         select: { imageUrl: true },
       } as const;
-      const [classes, webinars, consultations, subscriptions, products] =
+      const [classes, webinars, consultations, mentorships, products] =
         await Promise.all([
           prisma.classPlan.findMany(covered),
           prisma.webinarPlan.findMany(covered),
@@ -587,7 +610,7 @@ async function storedImageValues(bucket: ImageBucket): Promise<string[]> {
           }),
         ]);
       return [
-        ...[...classes, ...webinars, ...consultations, ...subscriptions].map(
+        ...[...classes, ...webinars, ...consultations, ...mentorships].map(
           (p) => p.imageUrl,
         ),
         ...products.map((p) => p.coverImagePath),
@@ -659,7 +682,7 @@ async function erasedOwnerValues(
       rows.map((r) => [r.id, present([r.image, r.profileDisplayImage])]),
     );
   }
-  // ConsultantProfile survives erasure, so its user carries the erasure.
+  // ExpertProfile survives erasure, so its user carries the erasure.
   const rows = await prisma.expertProfile.findMany({
     where: { id: { in: ids }, user: { erasedAt: { not: null } } },
     select: { id: true, coverImagePath: true, videoIntroPath: true },
@@ -1025,7 +1048,7 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
   }
 
   try {
-    // Both buckets are planned before either deletes, so a failed read deletes nothing.
+    // Every bucket is planned before any deletes, so a failed read deletes nothing.
     const sweeps = [
       await planBucket(
         supabase,
@@ -1038,6 +1061,12 @@ async function reconcileDocumentStorageUnlocked(): Promise<DocumentReconciliatio
         "support-attachments",
         supportAttachmentPaths,
         releasedSupportPaths,
+      ),
+      await planBucket(
+        supabase,
+        BLOG_SUBMISSIONS_BUCKET,
+        blogSubmissionPaths,
+        async (unnamed) => new Set(await erasedPersonDocuments(unnamed)),
       ),
     ];
     orphanedFilesFound = sweeps.reduce((n, sweep) => n + sweep.found, 0);

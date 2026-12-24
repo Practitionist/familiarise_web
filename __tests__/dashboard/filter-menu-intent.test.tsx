@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { FilterMenu } from "@/components/dashboard/FilterMenu";
@@ -9,13 +10,13 @@ const options = [
 
 describe("FilterMenu optional props", () => {
   it("reports option intent with the value a click would pick", () => {
-    const onOptionIntent = jest.fn();
+    const onOptionIntent = vi.fn();
     render(
       <FilterMenu
         label="Show"
         options={options}
         value="declined"
-        onChange={jest.fn()}
+        onChange={vi.fn()}
         onOptionIntent={onOptionIntent}
       />,
     );
@@ -33,7 +34,7 @@ describe("FilterMenu optional props", () => {
   });
 
   it("disables the trigger and the clear button", () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     render(
       <FilterMenu
         label="Show"
@@ -58,7 +59,7 @@ describe("FilterMenu optional props", () => {
         label="Show"
         options={options}
         value={null}
-        onChange={jest.fn()}
+        onChange={vi.fn()}
       />,
     );
     expect(screen.getByRole("button", { name: "Show: All" })).toBeEnabled();

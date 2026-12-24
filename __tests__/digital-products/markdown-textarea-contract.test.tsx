@@ -1,8 +1,13 @@
 // Invariant: the description toolbar writes Markdown into the form value, the
 // value the editor saves passes the product route's schema, and the textarea
 // keeps the label, description and error wiring that FormControl injects.
-jest.mock("@/utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock(
+  "@/utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -26,7 +31,7 @@ import {
 } from "@/components/offerings/editor/adapters";
 import { updateDigitalProductSchema } from "@/schemas/digital-products";
 
-const saved = jest.fn<void, [DigitalProductFormValues]>();
+const saved = vi.fn<(...args: [DigitalProductFormValues]) => void>();
 
 /** The description field as OfferingFields renders a `markdown` field. */
 function Harness({ description }: { description: string }) {
@@ -61,7 +66,9 @@ function Harness({ description }: { description: string }) {
   );
 }
 
-beforeEach(() => saved.mockClear());
+beforeEach(() => {
+  saved.mockClear();
+});
 
 it("sends the selection wrapped in bold, and the route's schema accepts it", async () => {
   render(<Harness description={"Learn graphs fast.\n\n- Arrays"} />);

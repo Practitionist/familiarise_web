@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,101 +9,137 @@
  * (decision 6); an organiser removal is untouched.
  */
 
-const refundSeat = jest.fn(
-  async (): Promise<{
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const refundSeat = vi.hoisted(() =>
+  vi.fn(async function (): Promise<{
     amountRefundedPaise: number;
     refundPct: number;
     rail: string;
     pending?: boolean;
-  }> => ({
-    amountRefundedPaise: 100_000,
-    refundPct: 100,
-    rail: "GATEWAY",
+  }> {
+    return {
+      amountRefundedPaise: 100_000,
+      refundPct: 100,
+      rail: "GATEWAY",
+    };
   }),
 );
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
-  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
-  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
-  hasLapsedEventWaitlist: jest.fn(async () => false),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
+  markEventWaitlistBooked: vi.fn(async function () {
+    return { count: 0 };
+  }),
+  expireEventWaitlist: vi.fn(async function () {
+    return { expired: 0, purged: 0 };
+  }),
+  hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-const notifySeatRemoved = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("@/lib/booking/seat-removed-notice", () => ({
+const notifySeatRemoved = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("@/lib/booking/seat-removed-notice", () => ({
   notifySeatRemoved: (...a: unknown[]) => notifySeatRemoved(...a),
 }));
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: (...a: unknown[]) => refundSeat(...(a as [])),
   // The paid ₹1,000 webinar seat's share: nothing delivered, so the balance.
   releasedSeatShareTx: async () => ({ kind: "owe", amountPaise: 100_000 }),
 }));
 
-const stampRefundOwed = jest.fn(async () => true);
-const driveRefundOwed = jest.fn(async () => ({ kind: "settled" }));
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
+const stampRefundOwed = vi.hoisted(() => vi.fn(async () => true));
+const driveRefundOwed = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { kind: "settled" };
+  }),
+);
+vi.mock("../../lib/payments/operations/refund-owed", () => ({
   stampRefundOwed: (...a: unknown[]) => stampRefundOwed(...(a as [])),
   driveRefundOwed: (...a: unknown[]) => driveRefundOwed(...(a as [])),
 }));
 
-const generation = new Date("2026-09-01T00:02:00Z");
-const persistSeatRevocationInTx = jest.fn(
-  async (..._a: unknown[]): Promise<Date | null> => generation,
+const generation = vi.hoisted(() => new Date("2026-09-01T00:02:00Z"));
+const persistSeatRevocationInTx = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]): Promise<Date | null> => generation),
 );
-const revokeEndedSeatAccess = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/stream/access-revocation", () => ({
+const revokeEndedSeatAccess = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/stream/access-revocation", () => ({
   persistSeatRevocationInTx: (...a: unknown[]) =>
     persistSeatRevocationInTx(...a),
   revokeEndedSeatAccess: (...a: unknown[]) => revokeEndedSeatAccess(...a),
 }));
 
-const joinedAt = new Date("2026-09-01T00:00:00Z");
-const slot = { startsAt: new Date(), movedAt: null as Date | null };
+const joinedAt = vi.hoisted(() => new Date("2026-09-01T00:00:00Z"));
+const slot = vi.hoisted(() => ({
+  startsAt: new Date(),
+  movedAt: null as Date | null,
+}));
 // The CAS returns the moved seat, so its SEAT history row can be written.
-const release = jest.fn(async (_args?: unknown) => [
-  { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "LEARNER" },
-]);
-const seatHistory = jest.fn(async (_args?: unknown) => ({ count: 1 }));
-jest.mock("../../lib/prisma", () => {
+const release = vi.hoisted(() =>
+  vi.fn(async (_args?: unknown) => [
+    { id: "part-1", appointmentId: "apt-1", userId: "u-1", role: "LEARNER" },
+  ]),
+);
+const seatHistory = vi.hoisted(() =>
+  vi.fn(async function (_args?: unknown) {
+    return { count: 1 };
+  }),
+);
+vi.mock("../../lib/prisma", () => {
   const tx = {
     // The seat and payment row locks the leave holds before its clock.
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: vi.fn(async () => []),
     appointmentParticipant: {
-      findFirst: jest.fn(async () => ({
-        id: "part-1",
-        status: "CONFIRMED",
-        appointmentId: "apt-1",
-        createdAt: joinedAt,
-        refundWindowHours: null,
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "part-1",
+          status: "CONFIRMED",
+          appointmentId: "apt-1",
+          createdAt: joinedAt,
+          refundWindowHours: null,
+        };
+      }),
       updateManyAndReturn: (a: unknown) => release(a),
     },
     bookingStatusHistory: { createMany: (a: unknown) => seatHistory(a) },
     webinar: {
-      findUnique: jest.fn(async () => ({
-        webinarPlan: { refundWindowHours: 24 },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          webinarPlan: { refundWindowHours: 24 },
+        };
+      }),
     },
-    appointmentOccurrence: { findFirst: jest.fn(async () => slot) },
+    appointmentOccurrence: { findFirst: vi.fn(async () => slot) },
     payment: {
-      findFirst: jest.fn(async () => ({
-        id: "pay-1",
-        amountPaise: 100_000,
-        originalAmountPaise: 100_000,
-        paymentIntent: "order_1",
-        currency: "INR",
-        createdAt: joinedAt,
-        refunds: [],
-        disputes: [],
-        appointment: { cancellationPolicy: null },
-      })),
+      findFirst: vi.fn(async function () {
+        return {
+          id: "pay-1",
+          amountPaise: 100_000,
+          originalAmountPaise: 100_000,
+          paymentIntent: "order_1",
+          currency: "INR",
+          createdAt: joinedAt,
+          refunds: [],
+          disputes: [],
+          appointment: { cancellationPolicy: null },
+        };
+      }),
     },
   };
   return {
     __esModule: true,
     default: {
-      appointment: { findFirst: jest.fn(async () => ({ id: "apt-1" })) },
-      $transaction: jest.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+      appointment: {
+        findFirst: vi.fn(async function () {
+          return { id: "apt-1" };
+        }),
+      },
+      $transaction: vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
     },
   };
 });
@@ -139,7 +175,7 @@ const leave = (
 const inHours = (h: number) => new Date(Date.now() + h * 3_600_000);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   slot.movedAt = null;
 });
 
@@ -206,7 +242,9 @@ it.each([
 it("stages the seat-opened notice in the release commit and finishes it after", async () => {
   slot.startsAt = inHours(30);
   const staged = { pages: [], email: null };
-  jest.mocked(stageSeatOpenedNotices).mockResolvedValueOnce(staged);
+  vi.mocked(stageSeatOpenedNotices, { deep: true }).mockResolvedValueOnce(
+    staged,
+  );
   await leave();
   expect(stageSeatOpenedNotices).toHaveBeenCalledWith(
     expect.anything(),
@@ -249,9 +287,9 @@ it("writes the seat revocation through the release transaction, so a stalled ref
 
 it("drives nothing when the release transaction throws after the write", async () => {
   slot.startsAt = inHours(30);
-  jest
-    .mocked(stageSeatOpenedNotices)
-    .mockRejectedValueOnce(new Error("staging failed"));
+  vi.mocked(stageSeatOpenedNotices, { deep: true }).mockRejectedValueOnce(
+    new Error("staging failed"),
+  );
   await expect(leave()).rejects.toThrow("staging failed");
   expect(persistSeatRevocationInTx).toHaveBeenCalledTimes(1);
   expect(refundSeat).not.toHaveBeenCalled();
@@ -304,13 +342,13 @@ it("tells an attendee removed from a free seat, who gets no refund notice", asyn
   slot.startsAt = inHours(1);
   await leave(false);
   expect(notifySeatRemoved).not.toHaveBeenCalled();
-  const { default: db } = jest.requireMock("../../lib/prisma") as {
+  const { default: db } = (await import("../../lib/prisma")) as {
     default: {
       $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
     };
   };
   const tx = (await db.$transaction((t) => t)) as {
-    payment: { findFirst: jest.Mock };
+    payment: { findFirst: Mock };
   };
   tx.payment.findFirst.mockResolvedValueOnce({
     id: "pay-free",
@@ -365,8 +403,8 @@ it("a re-plan with unchanged times is not a move; a changed one is", () => {
 });
 
 it("refuses a class exit without the exit right (#1780 E-5)", async () => {
-  const mocked = jest.requireMock("../../lib/prisma") as {
-    default: { $transaction: jest.Mock };
+  const mocked = (await import("../../lib/prisma")) as unknown as {
+    default: { $transaction: Mock };
   };
   mocked.default.$transaction.mockImplementationOnce(
     async (fn: (t: unknown) => unknown) =>
@@ -410,13 +448,13 @@ it("refuses a class exit without the exit right (#1780 E-5)", async () => {
 
 describe("a learner's leave commits only the refund the dialog showed", () => {
   const seatTx = async () => {
-    const { default: db } = jest.requireMock("../../lib/prisma") as {
+    const { default: db } = (await import("../../lib/prisma")) as {
       default: {
         $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
       };
     };
     return (await db.$transaction((t) => t)) as {
-      payment: { findFirst: jest.Mock };
+      payment: { findFirst: Mock };
     };
   };
   // The seat's CAS runs inside the transaction the refusal rolls back (pinned on Postgres); nothing after it runs.

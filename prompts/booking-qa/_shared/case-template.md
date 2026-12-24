@@ -27,7 +27,7 @@ Every case file in `prompts/booking-qa/NN-*/` follows this shape. Writers: keep 
 - DB: recipe R-0x → expected rows.
 - Money: amounts in ₹ and paise, refund rows, earnings.
 
-**Cross-check:** the surfaces that must agree (consultant, consultee, org, staff, bell, outbox) and the other party's zone.
+**Cross-check:** the surfaces that must agree (expert, learner, org, staff, bell, outbox) and the other party's zone.
 
 **Probe further (report anything odd):** what the user would try next; edge variants worth a quick try; copy and missed-opportunity prompts.
 ````

@@ -2,6 +2,7 @@
  * The class and webinar plan list routes only read. Plans are created through
  * the planner's crud-with-plan routes, which parse their body with Zod.
  */
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * One spelling of a time range for every screen: a clock change or a repeated
  * hour names the zone on both ends, and an end on another day carries its date.
  */
+import { describe, expect, it } from "vitest";
 import { formatClockTime, formatDateTimeLabel } from "@/lib/time/display";
 import { clockTime, timeRange, timeRangeParts } from "@/lib/time/time-range";
 import { zoneClock } from "@/lib/time/zone-clock";

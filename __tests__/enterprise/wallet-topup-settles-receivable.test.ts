@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,23 +9,28 @@
  * Runs the real confirmTopUp and postLedgerTxn over an in-memory ledger.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import { confirmTopUp } from "@/lib/api/organizations/wallet";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import type { Db } from "@/lib/prisma";
 import { txDouble } from "../fixtures/tx-double";
 import { memLedgerJournals } from "../fixtures/mem-ledger-journals";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 // A late capture nobody has refunded at the gateway.
-const mockReturnLateCapture = jest.fn(async (..._a: unknown[]) => ({
-  returned: false,
-  refunds: [],
-}));
-jest.mock("../../lib/payments/operations/wallet-refund", () => ({
+const mockReturnLateCapture = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      returned: false,
+      refunds: [],
+    };
+  }),
+);
+vi.mock("../../lib/payments/operations/wallet-refund", () => ({
   returnLateCapture: (...a: unknown[]) => mockReturnLateCapture(...a),
 }));
 
@@ -50,7 +55,7 @@ async function makeWorld(topUpPaise: number) {
   const tx = {
     ...memLedgerJournals(txns),
     ledgerEntry: {
-      findMany: jest.fn(async ({ where }: { where: EntryWhere }) =>
+      findMany: vi.fn(async ({ where }: { where: EntryWhere }) =>
         txns
           .filter((t) =>
             where.transaction.OR.some((o) =>
@@ -62,19 +67,29 @@ async function makeWorld(topUpPaise: number) {
       ),
     },
     walletTopUp: {
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      update: jest.fn(async () => ({})),
-      findUnique: jest.fn(async () => ({ billingAccountId: "ba-iitm" })),
-      findUniqueOrThrow: jest.fn(async () => ({
-        id: "topup-1",
-        billingAccountId: "ba-iitm",
-        amountPaise: topUpPaise,
-        notes: null,
-      })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      update: vi.fn(async function () {
+        return {};
+      }),
+      findUnique: vi.fn(async function () {
+        return { billingAccountId: "ba-iitm" };
+      }),
+      findUniqueOrThrow: vi.fn(async function () {
+        return {
+          id: "topup-1",
+          billingAccountId: "ba-iitm",
+          amountPaise: topUpPaise,
+          notes: null,
+        };
+      }),
     },
     billingAccount: {
-      updateMany: jest.fn(async () => ({ count: 0 })),
-      update: jest.fn(
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      update: vi.fn(
         async ({
           data,
         }: {
@@ -86,11 +101,13 @@ async function makeWorld(topUpPaise: number) {
           return { ...account, currency: "INR" };
         },
       ),
-      findUniqueOrThrow: jest.fn(async () => account),
+      findUniqueOrThrow: vi.fn(async () => account),
     },
-    systemEvent: { findFirst: jest.fn(async () => null) },
+    systemEvent: { findFirst: vi.fn(async () => null) },
     organization: {
-      findUnique: jest.fn(async () => ({ status: "ACTIVE", deletedAt: null })),
+      findUnique: vi.fn(async function () {
+        return { status: "ACTIVE", deletedAt: null };
+      }),
     },
   };
   // An abandoned member overage the wallet could not restore, and an invoice accrual.
@@ -121,14 +138,18 @@ async function makeWorld(topUpPaise: number) {
   const db = {
     ...tx,
     walletTopUp: {
-      updateMany: jest.fn(async () => ({ count: 1 })),
-      findUnique: jest.fn(async () => ({
-        id: "topup-1",
-        status: "FAILED",
-        billingAccountId: "ba-iitm",
-        amountPaise: topUpPaise,
-        billingAccount: account,
-      })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "topup-1",
+          status: "FAILED",
+          billingAccountId: "ba-iitm",
+          amountPaise: topUpPaise,
+          billingAccount: account,
+        };
+      }),
     },
     $transaction: (fn: (t: unknown) => Promise<unknown>) => fn(tx),
   } as unknown as Db;

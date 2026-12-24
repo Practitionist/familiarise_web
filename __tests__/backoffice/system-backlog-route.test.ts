@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * shape the tab parses.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
 import { systemBacklogSchema } from "@/schemas/backoffice/system-backlog";
 
-const mockSurface = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
+const mockSurface = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockSurface(...a),
 }));
-const mockRead = jest.fn();
-jest.mock("@/lib/backoffice/needs-attention", () => ({
+const mockRead = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/backoffice/needs-attention", () => ({
   BACKLOG_PAGE_SIZE: 25,
   isAttentionQueueKey: (value: string) =>
     ["emailRetries", "webhookEvents"].includes(value),
@@ -55,7 +56,7 @@ const get = (query = "") =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockSurface.mockResolvedValue({ session: { user: { id: "admin-1" } } });
   mockRead.mockResolvedValue([QUEUE]);
 });

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,13 +10,14 @@
  * CONFLICT DO NOTHING: count===1 for the racer that wins the unique key,
  * count===0 for a re-claim — and, unlike a caught P2002, never poisons the tx.
  */
+import { describe, expect, it, vi, type Mock } from "vitest";
 import { claimProgramAssignment } from "@/lib/api/organizations/program-helpers";
 
 type MockTx = {
   programAssignment: {
-    createMany: jest.Mock;
-    findUniqueOrThrow: jest.Mock;
-    findFirst: jest.Mock;
+    createMany: Mock;
+    findUniqueOrThrow: Mock;
+    findFirst: Mock;
   };
 };
 
@@ -33,12 +34,12 @@ function makeTx(
 ): MockTx {
   return {
     programAssignment: {
-      createMany: jest.fn().mockResolvedValue({ count: insertedCount }),
-      findUniqueOrThrow: jest
+      createMany: vi.fn().mockResolvedValue({ count: insertedCount }),
+      findUniqueOrThrow: vi
         .fn()
         .mockResolvedValue({ id: "assign_1", ...params }),
       // #778 §B overlap guard probe — null = no overlapping ACTIVE cycle.
-      findFirst: jest.fn().mockResolvedValue(overlapping),
+      findFirst: vi.fn().mockResolvedValue(overlapping),
     },
   };
 }

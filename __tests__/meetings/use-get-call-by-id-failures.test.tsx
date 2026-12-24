@@ -2,28 +2,39 @@
  * The join hook classifies a failed join and re-runs it by itself only when the
  * provider is the cause; a typed refusal is a verdict, not a failure.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { act, renderHook } from "@testing-library/react";
 
 import { MAX_PROVIDER_AUTO_RETRIES } from "../../app/meetings/[id]/join-failure";
 
-const callInstance = {
-  get: jest.fn(() => Promise.resolve()),
-  join: jest.fn(() => Promise.resolve()),
-};
-const client = { call: jest.fn(() => callInstance) };
+const callInstance = vi.hoisted(() => ({
+  get: vi.fn(() => Promise.resolve()),
+  join: vi.fn(() => Promise.resolve()),
+}));
+const client = vi.hoisted(() => ({ call: vi.fn(() => callInstance) }));
 
-jest.mock("@stream-io/video-react-sdk", () => ({
-  ...jest.requireActual("@stream-io/video-react-sdk"),
+vi.mock("@stream-io/video-react-sdk", async () => ({
+  ...(await vi.importActual<typeof import("@stream-io/video-react-sdk")>(
+    "@stream-io/video-react-sdk",
+  )),
   useStreamVideoClient: () => client,
 }));
-jest.mock("../../lib/stream/media-teardown", () => ({
+vi.mock("../../lib/stream/media-teardown", () => ({
   leaveCallAndReleaseMedia: () => Promise.resolve(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { warn: jest.fn(), error: jest.fn(), info: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { warn: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
-jest.mock("../../actions/stream/meetings/meeting.action", () => ({
-  provisionAppointmentMeeting: jest.fn(),
+vi.mock("../../actions/stream/meetings/meeting.action", () => ({
+  provisionAppointmentMeeting: vi.fn(),
 }));
 
 import { useGetCallById } from "../../app/meetings/[id]/hooks/useGetCallById";
@@ -38,7 +49,7 @@ const answer = (status: number, body: Record<string, unknown> = {}) => {
   return Promise.resolve(response);
 };
 
-let fetchMock: jest.Mock;
+let fetchMock: Mock;
 
 async function settle() {
   await act(async () => {
@@ -48,13 +59,13 @@ async function settle() {
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  fetchMock = jest.fn();
+  vi.useFakeTimers();
+  fetchMock = vi.fn();
   global.fetch = fetchMock as unknown as typeof fetch;
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("useGetCallById failure handling", () => {
@@ -73,7 +84,7 @@ describe("useGetCallById failure handling", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2_100);
+      await vi.advanceTimersByTimeAsync(2_100);
     });
     await settle();
 
@@ -89,7 +100,7 @@ describe("useGetCallById failure handling", () => {
     await settle();
     for (let i = 0; i < MAX_PROVIDER_AUTO_RETRIES + 2; i++) {
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(31_000);
+        await vi.advanceTimersByTimeAsync(31_000);
       });
     }
 
@@ -108,7 +119,7 @@ describe("useGetCallById failure handling", () => {
     const { result } = renderHook(() => useGetCallById("c1"));
     await settle();
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(120_000);
+      await vi.advanceTimersByTimeAsync(120_000);
     });
 
     expect(result.current.failure?.kind).toBe("unknown");

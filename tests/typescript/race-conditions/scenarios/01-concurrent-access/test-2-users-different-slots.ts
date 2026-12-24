@@ -1,12 +1,12 @@
 /**
- * Test: 2 Users Booking Different Slots (Same Consultant)
+ * Test: 2 Users Booking Different Slots (Same Expert)
  * Category: 01 - Concurrent Access Patterns
  *
- * Scenario: Two users book different time slots for the same consultant simultaneously
+ * Scenario: Two users book different time slots for the same expert simultaneously
  * Expected: Both users succeed (201), no conflicts
  *
  * This test validates that slot-level locking allows concurrent bookings
- * for different slots with the same consultant (good concurrency).
+ * for different slots with the same expert (good concurrency).
  */
 
 import {
@@ -21,7 +21,7 @@ import {
 } from "../../utilities/test-helpers.js";
 import {
   generateTestSlot,
-  generateConsultantId,
+  generateExpertId,
   generateUserId,
 } from "../../utilities/fixtures.js";
 import type {
@@ -34,11 +34,11 @@ async function runTest() {
   resetBookingRegistry();
 
   const config: TestConfig = {
-    testName: "2 Users Booking Different Slots (Same Consultant)",
+    testName: "2 Users Booking Different Slots (Same Expert)",
     category: "01-concurrent-access",
     concurrentUsers: 2,
     slotTime: "multiple",
-    consultantId: "",
+    expertId: "",
     expectedSuccesses: 2,
     expectedConflicts: 0,
     expectedErrors: 0,
@@ -46,18 +46,18 @@ async function runTest() {
 
   const slot1 = generateTestSlot(7, 10, 0); // 10:00 AM
   const slot2 = generateTestSlot(7, 11, 0); // 11:00 AM (different slot)
-  const consultantId = generateConsultantId();
+  const expertId = generateExpertId();
   const user1 = generateUserId(1);
   const user2 = generateUserId(2);
 
-  config.consultantId = consultantId;
+  config.expertId = expertId;
 
   logTestStart(config.testName, {
     Category: config.category,
     "Concurrent Users": config.concurrentUsers,
     "Slot 1 Time": new Date(slot1.start).toLocaleString(),
     "Slot 2 Time": new Date(slot2.start).toLocaleString(),
-    "Consultant ID": consultantId,
+    "Expert ID": expertId,
     "Expected Outcome": `${config.expectedSuccesses} successes, ${config.expectedConflicts} conflicts`,
   });
 
@@ -65,8 +65,8 @@ async function runTest() {
 
   // Execute concurrent bookings for different slots
   const results: BookingResult[] = await Promise.all([
-    simulateBookingAttempt(slot1.start, consultantId, user1),
-    simulateBookingAttempt(slot2.start, consultantId, user2),
+    simulateBookingAttempt(slot1.start, expertId, user1),
+    simulateBookingAttempt(slot2.start, expertId, user2),
   ]);
 
   const duration = Date.now() - startTime;

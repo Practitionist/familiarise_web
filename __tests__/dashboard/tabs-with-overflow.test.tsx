@@ -1,13 +1,14 @@
+import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { TabsWithOverflow } from "../../components/dashboard/shared/TabsWithOverflow";
 
-let mockTab: string | null = null;
-jest.mock("next/navigation", () => ({
+let mockTab: string | null = vi.hoisted(() => null);
+vi.mock("next/navigation", () => ({
   usePathname: () => "/billing",
   useSearchParams: () => new URLSearchParams(mockTab ? `tab=${mockTab}` : ""),
 }));
-jest.mock("../../lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
+vi.mock("../../lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
 
 const TABS = ["Invoices", "Wallet", "Purchase orders", "Disputes", "Spend"].map(
   (label) => ({

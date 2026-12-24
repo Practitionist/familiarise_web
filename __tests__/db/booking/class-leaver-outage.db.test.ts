@@ -4,6 +4,7 @@
  * attendance verdict. Real Postgres. A ₹8,000 seat, eight ₹1,000 sessions, two held, the rest more than a day out,
  * so leaving returns ₹6,000.
  */
+import { describe, expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
@@ -519,7 +520,7 @@ describe("while the leave's own ₹6,000 could not be sent yet", () => {
 });
 
 it("a seat an organisation paid for gets the share back in its wallet", async () => {
-  const writer = jest.requireActual<
+  const writer = await vi.importActual<
     typeof import("../../../lib/payments/operations/booking-refund")
   >("../../../lib/payments/operations/booking-refund");
   refundDoor.refundBookingPayment.mockImplementation(

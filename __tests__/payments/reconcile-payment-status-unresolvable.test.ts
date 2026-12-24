@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,84 +12,100 @@
  * writes `Payment` state (ADR 21).
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  getIsolationScope: undefined,
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   // #1861 P4b — reconcile-payment-status wraps each row in Sentry.withScope
   // to tag it; the mock just runs the callback against a stub scope.
-  withScope: jest.fn((callback: (scope: unknown) => unknown) =>
-    callback({ setTag: jest.fn(), setTags: jest.fn() }),
+  withScope: vi.fn((callback: (scope: unknown) => unknown) =>
+    callback({ setTag: vi.fn(), setTags: vi.fn() }),
   ),
-  getCurrentScope: jest.fn(() => ({ setTag: jest.fn(), setTags: jest.fn() })),
-  flush: jest.fn(async () => true),
+  getCurrentScope: vi.fn(function () {
+    return { setTag: vi.fn(), setTags: vi.fn() };
+  }),
+  flush: vi.fn(async () => true),
   // No client unless a test binds one.
-  getClient: jest.fn(() => undefined),
+  getClient: vi.fn(() => undefined),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     // The closed-order cohort's ids; empty unless a test says otherwise.
-    $queryRaw: jest.fn().mockResolvedValue([]),
+    $queryRaw: vi.fn().mockResolvedValue([]),
     payment: {
-      findMany: jest.fn(),
+      findMany: vi.fn(),
       // A row another door moved first: already confirmed.
-      findUnique: jest.fn().mockResolvedValue({
+      findUnique: vi.fn().mockResolvedValue({
         paymentStatus: "SUCCEEDED",
         capturedAt: new Date(),
       }),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     // #1822 Q-4 — the unresolvable-row report is now deduped via a
     // SystemEvent correlationId lookup before it fires.
     systemEvent: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      create: jest.fn().mockResolvedValue({ id: "event-1" }),
+      findMany: vi.fn().mockResolvedValue([]),
+      findFirst: vi.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      create: vi.fn().mockResolvedValue({ id: "event-1" }),
     },
     // The row-failure claim runs its read on the transaction client: the same mocks.
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
-      const { default: db } = jest.requireMock("../../lib/prisma");
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => {
+      const { default: db } = await import("../../lib/prisma");
       return fn({
-        $executeRaw: jest.fn(async () => 1),
+        $executeRaw: vi.fn(async () => 1),
         systemEvent: db.systemEvent,
       });
     }),
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
   LONG_JOB_TTL_MS: 1,
   CronLockHeldError: class CronLockHeldError extends Error {},
   // #1822 Q-2 — cleanup-route.ts now checks `instanceof CronLockUnavailableError`
   // too; without this export the check throws on `undefined`.
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
 
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
+vi.mock("../../lib/maintenance-cron", () => ({
+  assertNotInMaintenance: vi.fn(),
   MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
   MaintenanceActiveError: class MaintenanceActiveError extends Error {},
 }));
 
-const routeCapturedPayment = jest.fn();
-jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
+const routeCapturedPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
   routeCapturedPayment: (...a: unknown[]) => routeCapturedPayment(...a),
 }));
 // The closed-order arm imports the capture handlers dynamically.
-const closedCaptureSuccess = jest.fn();
-const expireGatewayRefundedOrder = jest.fn();
-const refundLateCapture = jest.fn();
-const settleAutoRefundMarker = jest.fn();
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
+const closedCaptureSuccess = vi.hoisted(() => vi.fn());
+const expireGatewayRefundedOrder = vi.hoisted(() => vi.fn());
+const refundLateCapture = vi.hoisted(() => vi.fn());
+const settleAutoRefundMarker = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: (...a: unknown[]) => closedCaptureSuccess(...a),
   refundLateCapture: (...a: unknown[]) => refundLateCapture(...a),
   settleAutoRefundMarker: (...a: unknown[]) => settleAutoRefundMarker(...a),
@@ -97,21 +113,23 @@ jest.mock("../../lib/payments/webhooks/handlers", () => ({
     expireGatewayRefundedOrder(...a),
 }));
 // Gateway refunds are recorded through the refund webhook's handler; pinned on Postgres in the database tier.
-const recordGatewayRefunds = jest.fn();
-jest.mock("../../lib/payments/webhooks/gateway-refund-import", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/gateway-refund-import"),
+const recordGatewayRefunds = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/gateway-refund-import", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/gateway-refund-import")
+  >("../../lib/payments/webhooks/gateway-refund-import")),
   recordGatewayRefunds: (...a: unknown[]) => recordGatewayRefunds(...a),
 }));
 
 // #1757 — the orphan retire path is the abandoned-payments unit; pin the
 // delegation, not the unit (it has its own suite).
-const retireOrphanPendingPayment = jest.fn();
-jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
+const retireOrphanPendingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
   retireOrphanPendingPayment: (...a: unknown[]) =>
     retireOrphanPendingPayment(...a),
 }));
-const recordSystemEvent = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => {
+const recordSystemEvent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemEvent: (...a: unknown[]) => recordSystemEvent(...a),
     recordSystemEventSafe: (...a: unknown[]) => recordSystemEvent(...a),
@@ -135,7 +153,7 @@ import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 const { POST } = getCleanupJobHandlers("reconcile-payment-status")!;
 
 // The script reads Razorpay over plain `fetch`, so the pin drives that.
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 global.fetch = mockFetch as unknown as typeof fetch;
 
 /** Razorpay answers 400 BAD_REQUEST_ERROR for an order id it has no record of. */
@@ -165,7 +183,7 @@ function setRazorpayEnv() {
   process.env.RAZORPAY_KEY_ID = "rzp_test_x";
   process.env.RAZORPAY_SECRET = "secret_x";
 }
-const mockCaptureMessage = Sentry.captureMessage as jest.Mock;
+const mockCaptureMessage = Sentry.captureMessage as Mock;
 
 const SECRET = "test-cron-secret";
 
@@ -207,12 +225,12 @@ function acceptRowFailurePages() {
       findings.push(event);
     },
   );
-  const events = prisma.systemEvent as unknown as Record<string, jest.Mock>;
+  const events = prisma.systemEvent as unknown as Record<string, Mock>;
   events.findMany.mockImplementation(table.findMany);
   events.findFirst.mockImplementation(table.findFirst);
   events.updateMany.mockImplementation(table.updateMany);
   const sent = new Set<(event: { event_id: string }, r: object) => void>();
-  (Sentry.getClient as jest.Mock).mockReturnValue({
+  (Sentry.getClient as Mock).mockReturnValue({
     getDsn: () => ({}),
     getOptions: () => ({}),
     on: (_hook: string, callback: (e: { event_id: string }) => void) => {
@@ -221,9 +239,9 @@ function acceptRowFailurePages() {
     },
   });
   // A page goes out through the scope under its own event id, recorded on the shared capture mock.
-  (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
-    setTag: jest.fn(),
-    setTags: jest.fn(),
+  (Sentry.getCurrentScope as Mock).mockReturnValue({
+    setTag: vi.fn(),
+    setTags: vi.fn(),
     captureMessage: (
       message: string,
       _level: unknown,
@@ -239,10 +257,10 @@ function acceptRowFailurePages() {
     },
   });
   restorePaging = () => {
-    (Sentry.getClient as jest.Mock).mockReturnValue(undefined);
-    (Sentry.getCurrentScope as jest.Mock).mockReturnValue({
-      setTag: jest.fn(),
-      setTags: jest.fn(),
+    (Sentry.getClient as Mock).mockReturnValue(undefined);
+    (Sentry.getCurrentScope as Mock).mockReturnValue({
+      setTag: vi.fn(),
+      setTags: vi.fn(),
     });
     recordSystemEvent.mockReset();
     events.findMany.mockResolvedValue([]);
@@ -261,11 +279,11 @@ function acceptRowFailurePages() {
 
 describe("reconcile-payment-status — an unknown gateway id (#1708)", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
     // The window query answers with the row; the orphan-cohort query is empty.
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([pendingRow])
       .mockResolvedValueOnce([]);
   });
@@ -303,9 +321,9 @@ describe("reconcile-payment-status — an unknown gateway id (#1708)", () => {
     // singleton shared across every test in this file, and a persistent
     // stub here would leak into later describe blocks that expect the
     // default "nothing reported yet" behaviour.
-    (prisma.systemEvent.findMany as unknown as jest.Mock).mockResolvedValueOnce(
-      [{ context: { ids: ["pay-1"] } }],
-    );
+    (prisma.systemEvent.findMany as unknown as Mock).mockResolvedValueOnce([
+      { context: { ids: ["pay-1"] } },
+    ]);
 
     const res = await POST(request());
     const body = await res.json();
@@ -329,9 +347,9 @@ describe("reconcile-payment-status — an unknown gateway id (#1708)", () => {
 
   it("reports again when the id set gains an id not reported before", async () => {
     razorpayUnknownId();
-    (prisma.systemEvent.findMany as unknown as jest.Mock).mockResolvedValueOnce(
-      [{ context: { ids: ["pay-other"] } }],
-    );
+    (prisma.systemEvent.findMany as unknown as Mock).mockResolvedValueOnce([
+      { context: { ids: ["pay-other"] } },
+    ]);
 
     await POST(request());
 
@@ -349,14 +367,14 @@ describe("reconcile-payment-status — an unknown gateway id (#1708)", () => {
         e.context.ids.forEach((id) => recorded.add(id));
       },
     );
-    (prisma.systemEvent.findMany as unknown as jest.Mock)
+    (prisma.systemEvent.findMany as unknown as Mock)
       .mockRejectedValueOnce(new Error("system_events unavailable"))
       .mockImplementationOnce(async () => [
         { context: { ids: [...recorded] } },
       ]);
 
     expect((await POST(request())).status).toBe(207);
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([pendingRow])
       .mockResolvedValueOnce([]);
     expect((await POST(request())).status).toBe(207);
@@ -402,7 +420,7 @@ describe("reconcile-payment-status — orphan PENDING rows are retired (#1757)",
   };
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
     razorpayUnknownId();
@@ -413,7 +431,7 @@ describe("reconcile-payment-status — orphan PENDING rows are retired (#1757)",
   });
 
   it("10-day-old → retired via the helper + SystemEvent; 1-day-old → reported only", async () => {
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([youngRow])
       .mockResolvedValueOnce([oldRow]);
 
@@ -467,7 +485,7 @@ describe("reconcile-payment-status — orphan PENDING rows are retired (#1757)",
 
 describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPayment", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
     routeCapturedPayment.mockResolvedValue(undefined);
@@ -481,7 +499,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
       appointmentId: "appt-1905",
       appointment: { id: "appt-1905", slotsOfAppointment: [] },
     };
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([bookingRow])
       .mockResolvedValueOnce([]);
     razorpayCaptured({
@@ -514,7 +532,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
       appointmentId: "appt-refunded",
       appointment: { id: "appt-refunded", slotsOfAppointment: [] },
     };
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([bookingRow])
       .mockResolvedValueOnce([]);
     mockFetch
@@ -553,7 +571,7 @@ describe("reconcile-payment-status — SUCCEEDED routes through routeCapturedPay
       appointmentId: null,
       appointment: null,
     };
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([orphanRow])
       .mockResolvedValueOnce([]);
     razorpayCaptured({ id: "pay_no_ctx", amount: 50000, notes: {} });
@@ -581,13 +599,13 @@ describe("reconcile-payment-status — rows decide, and a bare 400 is not an unk
   const DAY = 24 * 60 * 60 * 1000;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
   });
 
   it("never retires a 10-day-old PENDING row on a 400 that does not name the id", async () => {
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
@@ -618,7 +636,7 @@ describe("reconcile-payment-status — rows decide, and a bare 400 is not an unk
   });
 
   it("drives an overage side payment whose captured payment carries no notes, with the order's notes", async () => {
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([
         {
           ...pendingRow,
@@ -672,11 +690,11 @@ describe("reconcile-payment-status — rows decide, and a bare 400 is not an unk
 
 // Rows marked for manual recovery and pre-mint rows are never reconciled.
 describe("reconcile-payment-status — manual-recovery rows and pre-mint rows", () => {
-  const findMany = prisma.payment.findMany as jest.Mock;
-  const updateMany = prisma.payment.updateMany as jest.Mock;
+  const findMany = prisma.payment.findMany as Mock;
+  const updateMany = prisma.payment.updateMany as Mock;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
     updateMany.mockResolvedValue({ count: 1 });
@@ -722,7 +740,7 @@ describe("payment polling progress after interrupted runs", () => {
       paymentIntent: `order_${i}`,
       lastReconciledAt: null as Date | null,
     }));
-    const findMany = prisma.payment.findMany as jest.Mock;
+    const findMany = prisma.payment.findMany as Mock;
     findMany
       .mockReset()
       .mockImplementation(
@@ -738,7 +756,7 @@ describe("payment polling progress after interrupted runs", () => {
                 .slice(0, q.take)
             : [],
       );
-    const stamp = prisma.$executeRaw as jest.Mock;
+    const stamp = prisma.$executeRaw as Mock;
     stamp
       .mockClear()
       .mockImplementation(async (_sql: TemplateStringsArray, id: string) => {
@@ -757,12 +775,12 @@ describe("payment polling progress after interrupted runs", () => {
   });
 
   it("does not poll or rotate candidates when the execution budget was already exhausted", async () => {
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockReset()
       .mockResolvedValueOnce([pendingRow])
       .mockResolvedValueOnce([]);
     mockFetch.mockClear();
-    (prisma.$executeRaw as jest.Mock).mockClear();
+    (prisma.$executeRaw as Mock).mockClear();
     await reconcilePaymentStatus({ startedAt: Date.now() - 20_000 });
     expect(mockFetch).not.toHaveBeenCalled();
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
@@ -770,7 +788,7 @@ describe("payment polling progress after interrupted runs", () => {
 
   it("does not start a gateway read with under 3 s of budget left, leaving the row unstamped", async () => {
     setRazorpayEnv();
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockReset()
       .mockResolvedValueOnce([pendingRow])
       .mockResolvedValueOnce([]);
@@ -778,7 +796,7 @@ describe("payment polling progress after interrupted runs", () => {
       ok: true,
       json: async () => ({ status: "created" }),
     });
-    (prisma.$executeRaw as jest.Mock).mockClear();
+    (prisma.$executeRaw as Mock).mockClear();
     const result = await reconcilePaymentStatus({
       startedAt: Date.now() - 14_000,
     });
@@ -795,7 +813,7 @@ describe("payment polling progress after interrupted runs", () => {
       paymentIntent: "o1",
     };
     const failed = { ...pendingRow, id: "pay-b-500", paymentIntent: "o2" };
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockReset()
       .mockResolvedValueOnce([timedOut, failed])
       .mockResolvedValueOnce([]);
@@ -811,7 +829,7 @@ describe("payment polling progress after interrupted runs", () => {
         status: 500,
         json: async () => ({ error: { description: "server error" } }),
       });
-    const stamp = (prisma.$executeRaw as jest.Mock).mockClear();
+    const stamp = (prisma.$executeRaw as Mock).mockClear();
     const result = await reconcilePaymentStatus();
     expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(stamp.mock.calls.map((c) => c[1])).toEqual([
@@ -827,15 +845,15 @@ describe("payment polling progress after interrupted runs", () => {
   it("reaches later payments when each attempted lookup consumes the entire run budget", async () => {
     setRazorpayEnv();
     let now = Date.now();
-    const clock = jest.spyOn(Date, "now").mockImplementation(() => now);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
     const rows = Array.from({ length: 3 }, (_, i) => ({
       ...pendingRow,
       id: `slow-${i}`,
       paymentIntent: `order_slow_${i}`,
       lastReconciledAt: null as Date | null,
     }));
-    const findMany = prisma.payment.findMany as jest.Mock;
-    const stamp = prisma.$executeRaw as jest.Mock;
+    const findMany = prisma.payment.findMany as Mock;
+    const stamp = prisma.$executeRaw as Mock;
     try {
       findMany
         .mockReset()
@@ -895,13 +913,13 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     setRazorpayEnv();
   });
 
   /** A stale PENDING booking payment the gateway reports captured. */
   function routedCapture() {
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([
         {
           ...pendingRow,
@@ -927,10 +945,8 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
       },
     ],
   ) {
-    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
-      { id: "pay-closed" },
-    ]);
-    (prisma.payment.findMany as jest.Mock)
+    (prisma.$queryRaw as Mock).mockResolvedValueOnce([{ id: "pay-closed" }]);
+    (prisma.payment.findMany as Mock)
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
@@ -1022,7 +1038,7 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
     closedCaptureSuccess.mockRejectedValueOnce(
       new CaptureLockBusyError("order_closed"),
     );
-    const stamp = (prisma.$executeRaw as jest.Mock).mockClear();
+    const stamp = (prisma.$executeRaw as Mock).mockClear();
 
     await reconcilePaymentStatus();
 
@@ -1058,10 +1074,10 @@ describe("reconcile-payment-status — a capture another door is confirming", ()
 });
 
 describe("reconcile-payment-status — missing Razorpay credentials fail the run", () => {
-  const findMany = prisma.payment.findMany as jest.Mock;
+  const findMany = prisma.payment.findMany as Mock;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     delete process.env.RAZORPAY_KEY_ID;
     delete process.env.RAZORPAY_SECRET;
@@ -1087,9 +1103,7 @@ describe("reconcile-payment-status — missing Razorpay credentials fail the run
   });
 
   it("answers 500 for a closed order it cannot re-read", async () => {
-    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([
-      { id: "pay-closed" },
-    ]);
+    (prisma.$queryRaw as Mock).mockResolvedValueOnce([{ id: "pay-closed" }]);
     findMany
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([])
@@ -1122,10 +1136,10 @@ describe("reconcile-payment-status — missing Razorpay credentials fail the run
 });
 
 describe("reconcile-payment-status — a capture the pipeline does not confirm is paged by id", () => {
-  const findMany = prisma.payment.findMany as jest.Mock;
+  const findMany = prisma.payment.findMany as Mock;
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
     findMany.mockReset();
@@ -1192,7 +1206,7 @@ describe("reconcile-payment-status — a capture the pipeline does not confirm i
 
 describe("reconcile-payment-status — a capture older than the reconcile window", () => {
   const DAY = 24 * 60 * 60 * 1000;
-  const findMany = prisma.payment.findMany as jest.Mock;
+  const findMany = prisma.payment.findMany as Mock;
   const lateRow = {
     ...pendingRow,
     id: "pay-late",
@@ -1212,7 +1226,7 @@ describe("reconcile-payment-status — a capture older than the reconcile window
     });
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env.CRON_SECRET = SECRET;
     setRazorpayEnv();
     findMany.mockReset();

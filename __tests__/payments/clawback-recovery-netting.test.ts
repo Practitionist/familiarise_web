@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
- * A clawback owed by a consultant is netted from their next payout, never
+ * A clawback owed by an expert is netted from their next payout, never
  * below the payout floor, and whatever the payout cannot absorb carries to
  * the one after — all read from and posted to the ledger.
  */
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { txDouble } from "../fixtures/tx-double";
 import {
@@ -39,13 +40,13 @@ function fakeLedger(seed: Txn[]) {
     entries: t.entries.filter((e) => !direction || e.direction === direction),
   });
   return txDouble({
-    ledgerAccount: { createMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    ledgerAccount: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
     ledgerTransaction: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) =>
           txns.find((t) => t.idempotencyKey === where.idempotencyKey) ?? null,
       ),
-      findMany: jest.fn(
+      findMany: vi.fn(
         async (args: {
           where: {
             idempotencyKey: { in?: string[]; startsWith?: string };
@@ -66,7 +67,7 @@ function fakeLedger(seed: Txn[]) {
             })
             .map((t) => pick(t, args.select.entries?.where?.direction)),
       ),
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -86,7 +87,7 @@ function fakeLedger(seed: Txn[]) {
       ),
     },
     ledgerEntry: {
-      groupBy: jest.fn(async ({ where }: { where: { accountId: string } }) => {
+      groupBy: vi.fn(async ({ where }: { where: { accountId: string } }) => {
         const sums = { DEBIT: BigInt(0), CREDIT: BigInt(0) };
         for (const t of txns)
           for (const e of t.entries)
@@ -98,14 +99,14 @@ function fakeLedger(seed: Txn[]) {
         }));
       }),
     },
-    expertPayout: { findMany: jest.fn().mockResolvedValue([]) },
+    expertPayout: { findMany: vi.fn().mockResolvedValue([]) },
   });
 }
 
 const CP = "cp_1";
 const RECEIVABLE = `EXPERT_RECEIVABLE|_|${CP}|INR`;
 const PAYABLE = `EXPERT_PAYABLE|_|${CP}|INR`;
-const payee = { rail: "CONSULTANT" as const, expertProfileId: CP };
+const payee = { rail: "EXPERT" as const, expertProfileId: CP };
 
 it("nets the clawback from the next payout and carries the remainder", async () => {
   // A ₹1,500 refund landed after an earlier payout was paid.

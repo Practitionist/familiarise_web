@@ -31,8 +31,8 @@ Stated as an objective function, for a candidate session start `s` on a day `d`:
 minimise (dayKey(s), timeOfDay(s))
 ```
 
-subject to the hard constraints — published availability, the consultant's and
-the consultee's live bookings, for a webinar or class every accepted co-host's
+subject to the hard constraints — published availability, the expert's and
+the learner's live bookings, for a webinar or class every accepted co-host's
 published hours and live bookings, the per-day cap (`sessionCaps.ts`), the
 `sessionsPerWeek` ceiling, and the scheduling period.
 
@@ -79,13 +79,13 @@ is regularly misremembered in both directions:
   four weeks. `durationInMonths × sessionsPerWeek` is what the period can HOLD,
   not the shape the allocator produces.
 
-### What a consultant should expect
+### What an expert should expect
 
 - Sessions land as early in the period as the published availability allows, as
   early in the day as that day's first available row allows, and as early in each
   week as the `sessionsPerWeek` ceiling allows.
 - The plan's "N sessions over M months" is a ceiling on how many are placed and on
-  how fast, not a schedule shape. A consultant who wants a different shape
+  how fast, not a schedule shape. An expert who wants a different shape
   publishes availability that forces it: the only levers the allocator reads are
   which days and hours are published, and the per-day cap.
 - A reschedule replaces sessions in place and re-runs the same objective, so a
@@ -99,7 +99,7 @@ is regularly misremembered in both directions:
   prefer a placement that leaves a 30-minute tail. Nothing in the objective
   mentions the shape of the calendar that remains.
 - **No load balancing.** No term spreads sessions across weeks, across days of
-  the week, or across times of day for the allocator's own sake. A consultee's
+  the week, or across times of day for the allocator's own sake. A learner's
   stated preference may reorder the candidates — never add one, never remove one
   — so a balanced shape can be _asked for_, but it is never the default.
 - **No fairness between a plan's sessions.** The k-th session is placed by the
@@ -121,7 +121,7 @@ flatter load — that no party has asked for.
 The properties that would justify a richer objective (fragmentation, balance)
 matter when the scarce resource is being rationed among several claimants who
 each need a _usable_ chunk. Here each placement is one contiguous session inside
-one consultant's own published hours, so a leftover partial block has no claimant
+one expert's own published hours, so a leftover partial block has no claimant
 to be denied. That is the reasoning; it is also the thing to revisit first if a
 future requirement makes fragmentation or balance matter, because the argument
 rests on there being no second claimant.

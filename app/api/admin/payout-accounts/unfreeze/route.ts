@@ -11,14 +11,14 @@ export const POST = withOpsAction(
   "payouts.manage",
   "payoutAccount.unfreeze",
   {
-    payee: z.enum(["CONSULTANT", "ORG"]),
+    payee: z.enum(["EXPERT", "ORG"]),
     payeeId: z.string().min(1),
   },
   {
     mode: "tx",
     run: async (tx, { body }) => {
       const lifted =
-        body.payee === "CONSULTANT"
+        body.payee === "EXPERT"
           ? await tx.payoutAccount.updateMany({
               where: {
                 expertProfileId: body.payeeId,
@@ -40,8 +40,7 @@ export const POST = withOpsAction(
           409,
         );
       }
-      const kind =
-        body.payee === "CONSULTANT" ? "ConsultantProfile" : "Organization";
+      const kind = body.payee === "EXPERT" ? "ExpertProfile" : "Organization";
       return {
         target: { kind, id: body.payeeId },
         before: { frozen: true },

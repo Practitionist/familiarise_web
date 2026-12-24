@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock } from "lucide-react";
 
-import { useConsultantEventActions } from "@/app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions";
+import { useExpertEventActions } from "@/app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions";
 import { ClassSeriesRetimeButton } from "@/components/appointments/detail/ClassSeriesRetimeButton";
 import { useClassSessionMoves } from "@/components/appointments/detail/ClassSessionMove";
 import { RetimeDialog } from "@/components/appointments/RetimeDialog";
@@ -47,8 +47,8 @@ function WebinarMove({
 }: Readonly<MoveProps<Extract<OrgEventMove, { kind: "WEBINAR" }>>>) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const { handleRetime, isLoading } = useConsultantEventActions({
-    consultantId: expertProfileId,
+  const { handleRetime, isLoading } = useExpertEventActions({
+    expertId: expertProfileId,
     appointmentId,
     rawOccurrences: [],
     title,
@@ -72,9 +72,11 @@ function WebinarMove({
         }}
         onCancel={() => setOpen(false)}
         title={title}
-        consultantId={expertProfileId}
+        expertId={expertProfileId}
         sessionMinutes={move.sessionMinutes}
         webinarId={move.webinarId}
+        appointmentId={appointmentId}
+        ownHoursOnly
         isLoading={isLoading}
       />
     </>
@@ -93,9 +95,10 @@ function ClassMove({
     classId: move.classId,
     expertProfileId,
     sessions: move.sessions,
-    role: "consultant",
+    role: "expert",
     liveSeats: move.liveSeats,
     schedulingZone: move.schedulingTimezone,
+    ownHoursOnly: true,
     onChanged: () => router.refresh(),
   });
   const rows = move.sessions.flatMap((session) => {
@@ -113,6 +116,7 @@ function ClassMove({
           expertProfileId={expertProfileId}
           schedulingTimezone={move.schedulingTimezone}
           sessionsPerWeek={move.sessionsPerWeek}
+          ownHoursOnly
           onMoved={() => router.refresh()}
         />
       )}
@@ -163,7 +167,8 @@ function ClassMove({
 
 /**
  * "Move" for the organisation that owns a sold webinar or class: the host's
- * own dialogs, on the booking page its operators have.
+ * own dialogs, on the booking page its operators have. Only the expert may go
+ * outside their own hours, so these offer none.
  */
 export function OrgEventMoveSection(props: Readonly<MoveProps>) {
   const { move } = props;

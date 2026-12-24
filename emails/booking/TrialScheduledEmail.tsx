@@ -9,7 +9,7 @@ import {
 } from "@/emails/components/styles";
 
 export interface TrialScheduledEmailProps {
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   recipientName: string;
   otherPartyName: string;
   planTitle: string;
@@ -33,7 +33,7 @@ export default function TrialScheduledEmail({
 }: TrialScheduledEmailProps) {
   const state = awaitingPayment ? "held until payment completes" : "confirmed";
   const title =
-    role === "consultee"
+    role === "learner"
       ? `Your free trial with ${otherPartyName} is ${state}`
       : `Trial with ${otherPartyName} is ${state}`;
   return (
@@ -45,7 +45,7 @@ export default function TrialScheduledEmail({
       <Text style={paragraph}>Hi {recipientName},</Text>
       <Text style={paragraph}>
         The trial session for <strong>{planTitle}</strong>{" "}
-        {role === "consultee" ? "with" : "requested by"} {otherPartyName} is set
+        {role === "learner" ? "with" : "requested by"} {otherPartyName} is set
         for <strong>{startsAtText}</strong>
         {awaitingPayment
           ? ". The time is held until the trial payment completes."
@@ -53,13 +53,13 @@ export default function TrialScheduledEmail({
       </Text>
       <Text style={paragraph}>
         A trial is one session to see whether the programme fits
-        {role === "consultee"
-          ? "; if it does, the full subscription picks up where the trial leaves off."
+        {role === "learner"
+          ? "; if it does, the full mentorship picks up where the trial leaves off."
           : "."}
       </Text>
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>
-          {awaitingPayment && role === "consultee"
+          {awaitingPayment && role === "learner"
             ? "Complete payment"
             : "View trial"}
         </Button>

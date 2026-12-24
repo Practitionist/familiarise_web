@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * gets caught here first.
  */
 
+import { describe, expect, it } from "vitest";
 import { walkFlow, type WalkableFlow } from "@/lib/support/flow-walk";
 
 const flow: WalkableFlow = {

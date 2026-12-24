@@ -28,8 +28,8 @@ Three manually-created test accounts (`owner-test`, `learner-test`, `a@gmail.com
 | -------------- | --------------------------------- | ----------------------------------------------------------------------------------- |
 | `ADMIN`        | `/dashboard/admin/…`              | Full platform control — maintenance mode, TDS, system jobs, everything STAFF can do |
 | `STAFF`        | `/dashboard/staff/[id]/…`         | Day-to-day ops — payments, refunds, disputes, moderation, support tickets           |
-| `CONSULTANT`   | `/dashboard/consultant/[id]/…`    | Expert who creates services, manages availability, earns money                      |
-| `LEARNER`      | `/dashboard/consultee/[id]/…`     | Client who books sessions, attends calls, leaves reviews                            |
+| `EXPERT`       | `/dashboard/expert/[id]/…`        | Expert who creates services, manages availability, earns money                      |
+| `LEARNER`      | `/dashboard/learner/[id]/…`       | Client who books sessions, attends calls, leaves reviews                            |
 | `ORG_OPERATOR` | `/dashboard/org-workspace/[id]/…` | Enterprise org administrator — manages orgs, no booking/consulting                  |
 
 ---
@@ -55,7 +55,7 @@ Three manually-created test accounts (`owner-test`, `learner-test`, `a@gmail.com
 
 ---
 
-### CONSULTANT accounts (independent + org-linked)
+### EXPERT accounts (independent + org-linked)
 
 All passwords: the seed default password
 
@@ -72,19 +72,19 @@ All passwords: the seed default password
 | Benjamin Anderson  | benjamin.anderson@hotmail.com     | EXPERT in IIT Madras (payout: SELF)                            |
 | Catherine Anderson | catherine.anderson@protonmail.com | EXPERT in IIT Madras (payout: SELF)                            |
 | Daniel Anderson    | daniel.anderson@outlook.com       | OWNER of LearnPro Academy (HOST org)                           |
-| Grace Anderson     | grace.anderson@outlook.com        | Independent marketplace consultant                             |
-| Hannah Anderson    | hannah.anderson@yahoo.com         | Independent marketplace consultant                             |
-| James Anderson     | james.anderson@protonmail.com     | Independent marketplace consultant                             |
-| Jessica Anderson   | jessica.anderson@gmail.com        | Independent marketplace consultant                             |
-| John Anderson      | john.anderson@outlook.com         | Independent marketplace consultant                             |
-| Karen Anderson     | karen.anderson@yahoo.com          | Independent marketplace consultant                             |
-| Kevin Anderson     | kevin.anderson@hotmail.com        | Independent marketplace consultant                             |
-| Lauren Anderson    | lauren.anderson@protonmail.com    | Independent marketplace consultant                             |
-| Liam Anderson      | liam.anderson@gmail.com           | Independent marketplace consultant                             |
-| Maria Anderson     | maria.anderson@outlook.com        | Independent marketplace consultant                             |
-| Michael Anderson   | michael.anderson@yahoo.com        | Independent marketplace consultant                             |
-| Natalie Anderson   | natalie.anderson@hotmail.com      | Independent marketplace consultant                             |
-| Nathan Anderson    | nathan.anderson@protonmail.com    | Independent marketplace consultant                             |
+| Grace Anderson     | grace.anderson@outlook.com        | Independent marketplace expert                                 |
+| Hannah Anderson    | hannah.anderson@yahoo.com         | Independent marketplace expert                                 |
+| James Anderson     | james.anderson@protonmail.com     | Independent marketplace expert                                 |
+| Jessica Anderson   | jessica.anderson@gmail.com        | Independent marketplace expert                                 |
+| John Anderson      | john.anderson@outlook.com         | Independent marketplace expert                                 |
+| Karen Anderson     | karen.anderson@yahoo.com          | Independent marketplace expert                                 |
+| Kevin Anderson     | kevin.anderson@hotmail.com        | Independent marketplace expert                                 |
+| Lauren Anderson    | lauren.anderson@protonmail.com    | Independent marketplace expert                                 |
+| Liam Anderson      | liam.anderson@gmail.com           | Independent marketplace expert                                 |
+| Maria Anderson     | maria.anderson@outlook.com        | Independent marketplace expert                                 |
+| Michael Anderson   | michael.anderson@yahoo.com        | Independent marketplace expert                                 |
+| Natalie Anderson   | natalie.anderson@hotmail.com      | Independent marketplace expert                                 |
+| Nathan Anderson    | nathan.anderson@protonmail.com    | Independent marketplace expert                                 |
 | Olivia Anderson    | olivia.anderson@gmail.com         | LEARNER in Wipro (also a LEARNER platform role)                |
 
 ---
@@ -103,22 +103,22 @@ All passwords: the seed default password
 | Raj Anderson      | raj.anderson@protonmail.com    | LEARNER in IIT Madras (HYBRID)                          |
 | Rebecca Anderson  | rebecca.anderson@gmail.com     | LEARNER in IIT Madras (HYBRID)                          |
 | Robert Anderson   | robert.anderson@outlook.com    | LEARNER in IIT Madras (HYBRID)                          |
-| Charlotte Brown   | charlotte.brown@protonmail.com | Independent marketplace consultee                       |
-| Daniel Brown      | daniel.brown@gmail.com         | Independent marketplace consultee                       |
-| David Brown       | david.brown@outlook.com        | Independent marketplace consultee                       |
-| Elena Brown       | elena.brown@yahoo.com          | Independent marketplace consultee                       |
-| Emily Brown       | emily.brown@hotmail.com        | Independent marketplace consultee                       |
-| Ethan Brown       | ethan.brown@protonmail.com     | Independent marketplace consultee                       |
-| Grace Brown       | grace.brown@gmail.com          | Independent marketplace consultee                       |
-| Hannah Brown      | hannah.brown@outlook.com       | Independent marketplace consultee                       |
-| Isabella Brown    | isabella.brown@yahoo.com       | Independent marketplace consultee                       |
-| James Brown       | james.brown@hotmail.com        | Independent marketplace consultee                       |
-| Jessica Brown     | jessica.brown@protonmail.com   | Independent marketplace consultee                       |
-| John Brown        | john.brown@gmail.com           | Independent marketplace consultee                       |
-| Karen Brown       | karen.brown@outlook.com        | Independent marketplace consultee                       |
-| Kevin Brown       | kevin.brown@yahoo.com          | Independent marketplace consultee                       |
-| Lauren Brown      | lauren.brown@hotmail.com       | Independent marketplace consultee                       |
-| Liam Brown        | liam.brown@protonmail.com      | Independent marketplace consultee                       |
+| Charlotte Brown   | charlotte.brown@protonmail.com | Independent marketplace learner                         |
+| Daniel Brown      | daniel.brown@gmail.com         | Independent marketplace learner                         |
+| David Brown       | david.brown@outlook.com        | Independent marketplace learner                         |
+| Elena Brown       | elena.brown@yahoo.com          | Independent marketplace learner                         |
+| Emily Brown       | emily.brown@hotmail.com        | Independent marketplace learner                         |
+| Ethan Brown       | ethan.brown@protonmail.com     | Independent marketplace learner                         |
+| Grace Brown       | grace.brown@gmail.com          | Independent marketplace learner                         |
+| Hannah Brown      | hannah.brown@outlook.com       | Independent marketplace learner                         |
+| Isabella Brown    | isabella.brown@yahoo.com       | Independent marketplace learner                         |
+| James Brown       | james.brown@hotmail.com        | Independent marketplace learner                         |
+| Jessica Brown     | jessica.brown@protonmail.com   | Independent marketplace learner                         |
+| John Brown        | john.brown@gmail.com           | Independent marketplace learner                         |
+| Karen Brown       | karen.brown@outlook.com        | Independent marketplace learner                         |
+| Kevin Brown       | kevin.brown@yahoo.com          | Independent marketplace learner                         |
+| Lauren Brown      | lauren.brown@hotmail.com       | Independent marketplace learner                         |
+| Liam Brown        | liam.brown@protonmail.com      | Independent marketplace learner                         |
 | learner-test      | learner-test@example.com       | LEARNER in Wipro test — **password unknown**            |
 
 ---
@@ -142,7 +142,7 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 | `OWNER`      | 100  | Billing, contracts, rate cards, payouts, org delete, can assign any role |
 | `MAINTAINER` | 80   | Members, invites, programs, settings — no billing writes                 |
 | `MANAGER`    | 60   | Read-only: analytics, billing, earnings, payouts, rate cards             |
-| `EXPERT`     | 40   | Delivers services on behalf of org; linked to `ConsultantProfile`        |
+| `EXPERT`     | 40   | Delivers services on behalf of org; linked to `ExpertProfile`            |
 | `SUPPORT`    | 30   | Views support tickets, assists members — no billing access               |
 | `LEARNER`    | 20   | Consumes org programs; linked to `LearnerProfile` — cannot self-assign   |
 
@@ -185,12 +185,12 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 
 | Member          | Email                          | Password     | OrgRole   | PlatformRole | PayoutRecipient |
 | --------------- | ------------------------------ | ------------ | --------- | ------------ | --------------- |
-| Daniel Anderson | daniel.anderson@outlook.com    | seed default | **OWNER** | CONSULTANT   | SELF            |
-| Aarav Anderson  | aarav.anderson@gmail.com       | seed default | EXPERT    | CONSULTANT   | SELF            |
-| Aditi Anderson  | aditi.anderson@outlook.com     | seed default | EXPERT    | CONSULTANT   | SELF            |
-| Alex Anderson   | alex.anderson@yahoo.com        | seed default | EXPERT    | CONSULTANT   | SELF            |
-| Amit Anderson   | amit.anderson@hotmail.com      | seed default | EXPERT    | CONSULTANT   | SELF            |
-| Ananya Anderson | ananya.anderson@protonmail.com | seed default | EXPERT    | CONSULTANT   | SELF            |
+| Daniel Anderson | daniel.anderson@outlook.com    | seed default | **OWNER** | EXPERT       | SELF            |
+| Aarav Anderson  | aarav.anderson@gmail.com       | seed default | EXPERT    | EXPERT       | SELF            |
+| Aditi Anderson  | aditi.anderson@outlook.com     | seed default | EXPERT    | EXPERT       | SELF            |
+| Alex Anderson   | alex.anderson@yahoo.com        | seed default | EXPERT    | EXPERT       | SELF            |
+| Amit Anderson   | amit.anderson@hotmail.com      | seed default | EXPERT    | EXPERT       | SELF            |
+| Ananya Anderson | ananya.anderson@protonmail.com | seed default | EXPERT    | EXPERT       | SELF            |
 
 ---
 
@@ -201,11 +201,11 @@ A platform `ADMIN` gets a **read-only** synthetic OWNER stub (`__admin_stub_<use
 | Member             | Email                             | Password     | OrgRole   | PlatformRole | PayoutRecipient             |
 | ------------------ | --------------------------------- | ------------ | --------- | ------------ | --------------------------- |
 | charlotte          | charlotte.anderson@gmail.com      | seed default | **OWNER** | ORG_OPERATOR | ORGANIZATION                |
-| Andrew Anderson    | andrew.anderson@gmail.com         | seed default | EXPERT    | CONSULTANT   | **ORGANIZATION** (salaried) |
-| Angela Anderson    | angela.anderson@outlook.com       | seed default | EXPERT    | CONSULTANT   | **ORGANIZATION** (salaried) |
-| Arjun Anderson     | arjun.anderson@yahoo.com          | seed default | EXPERT    | CONSULTANT   | SELF (marketplace share)    |
-| Benjamin Anderson  | benjamin.anderson@hotmail.com     | seed default | EXPERT    | CONSULTANT   | SELF                        |
-| Catherine Anderson | catherine.anderson@protonmail.com | seed default | EXPERT    | CONSULTANT   | SELF                        |
+| Andrew Anderson    | andrew.anderson@gmail.com         | seed default | EXPERT    | EXPERT       | **ORGANIZATION** (salaried) |
+| Angela Anderson    | angela.anderson@outlook.com       | seed default | EXPERT    | EXPERT       | **ORGANIZATION** (salaried) |
+| Arjun Anderson     | arjun.anderson@yahoo.com          | seed default | EXPERT    | EXPERT       | SELF (marketplace share)    |
+| Benjamin Anderson  | benjamin.anderson@hotmail.com     | seed default | EXPERT    | EXPERT       | SELF                        |
+| Catherine Anderson | catherine.anderson@protonmail.com | seed default | EXPERT    | EXPERT       | SELF                        |
 | Rachel Anderson    | rachel.anderson@hotmail.com       | seed default | LEARNER   | LEARNER      | SELF                        |
 | Raj Anderson       | raj.anderson@protonmail.com       | seed default | LEARNER   | LEARNER      | SELF                        |
 | Rebecca Anderson   | rebecca.anderson@gmail.com        | seed default | LEARNER   | LEARNER      | SELF                        |
@@ -219,7 +219,7 @@ Single-consultant convenience org.
 
 | Member         | Email                    | Password     | OrgRole   | PlatformRole | PayoutRecipient |
 | -------------- | ------------------------ | ------------ | --------- | ------------ | --------------- |
-| Arjun Anderson | arjun.anderson@yahoo.com | seed default | **OWNER** | CONSULTANT   | SELF            |
+| Arjun Anderson | arjun.anderson@yahoo.com | seed default | **OWNER** | EXPERT       | SELF            |
 
 ---
 
@@ -245,7 +245,7 @@ Single-consultant convenience org.
 | Member         | Email                      | Password     | OrgRole   | PlatformRole | PayoutRecipient |
 | -------------- | -------------------------- | ------------ | --------- | ------------ | --------------- |
 | a              | a@gmail.com                | **Unknown**  | **OWNER** | ORG_OPERATOR | SELF            |
-| Aditi Anderson | aditi.anderson@outlook.com | seed default | EXPERT    | CONSULTANT   | SELF            |
+| Aditi Anderson | aditi.anderson@outlook.com | seed default | EXPERT    | EXPERT       | SELF            |
 
 ---
 
@@ -275,10 +275,10 @@ Every valid combination of `PlatformRole × org capability kind × OrgRole`.
 | LEARNER      | SPONSOR  | OWNER                 | samantha.anderson@yahoo.com (Wipro) — unusual but valid                                  |
 | LEARNER      | SPONSOR  | LEARNER               | olivia/patrick/priya.anderson (Wipro); learner-test (Wipro test)                         |
 | LEARNER      | HYBRID   | LEARNER               | rachel/raj/rebecca/robert.anderson (IIT Madras)                                          |
-| CONSULTANT   | HOST     | OWNER                 | daniel.anderson@outlook.com (LearnPro Academy); arjun.anderson@yahoo.com (own org)       |
-| CONSULTANT   | HOST     | EXPERT (SELF)         | aarav/aditi/alex/amit/ananya.anderson (LearnPro Academy); aditi.anderson (LearnPro Test) |
-| CONSULTANT   | HYBRID   | EXPERT (SELF)         | arjun/benjamin/catherine.anderson (IIT Madras)                                           |
-| CONSULTANT   | HYBRID   | EXPERT (ORGANIZATION) | andrew/angela.anderson (IIT Madras) — salaried                                           |
+| EXPERT       | HOST     | OWNER                 | daniel.anderson@outlook.com (LearnPro Academy); arjun.anderson@yahoo.com (own org)       |
+| EXPERT       | HOST     | EXPERT (SELF)         | aarav/aditi/alex/amit/ananya.anderson (LearnPro Academy); aditi.anderson (LearnPro Test) |
+| EXPERT       | HYBRID   | EXPERT (SELF)         | arjun/benjamin/catherine.anderson (IIT Madras)                                           |
+| EXPERT       | HYBRID   | EXPERT (ORGANIZATION) | andrew/angela.anderson (IIT Madras) — salaried                                           |
 | ADMIN        | any      | Read-only OWNER stub  | qa-admin-1@qa.familiarise.invalid — org reads only; writes via `/api/admin/*`            |
 | STAFF        | any      | None                  | qa-staff-1@qa.familiarise.invalid — back office only                                     |
 | any          | any      | MAINTAINER            | **Not seeded** — create via `PATCH /members/[id]` as OWNER                               |
@@ -293,12 +293,12 @@ Every valid combination of `PlatformRole × org capability kind × OrgRole`.
 | -------------------------------------------- | ----------------------------------------------------- |
 | Admin dashboard                              | `/dashboard/admin/…`                                  |
 | Staff dashboard                              | `/dashboard/staff/[staffProfileId]/…`                 |
-| Consultant dashboard                         | `/dashboard/consultant/[consultantProfileId]/…`       |
-| Consultee dashboard                          | `/dashboard/consultee/[consulteeId]/…`                |
+| Expert dashboard                             | `/dashboard/expert/[expertProfileId]/…`               |
+| Learner dashboard                            | `/dashboard/learner/[learnerId]/…`                    |
 | Org-admin dashboard                          | `/dashboard/org-workspace/[orgWorkspaceProfileId]/…`  |
 | Org dashboard (any member)                   | `/dashboard/organization/[orgId]` → routes by OrgRole |
 | Org OWNER/MAINTAINER/MANAGER/SUPPORT landing | `/dashboard/organization/[orgId]/home`                |
 | Org LEARNER landing                          | `/dashboard/organization/[orgId]/my-program`          |
 | Org EXPERT landing                           | `/dashboard/organization/[orgId]/compensation`        |
 
-In the consultee dashboard URL, `[consulteeId]` carries the learner profile id (`User.learnerProfileId`).
+In the learner dashboard URL, `[learnerId]` carries the learner profile id (`User.learnerProfileId`).

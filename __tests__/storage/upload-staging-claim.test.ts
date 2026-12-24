@@ -1,9 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * The claim a commit checks: a key minted per attempt in the grant's staged
  * folder under the grant's prefix, never a commit path, deleted when the
  * attempt ends and otherwise swept with every staged object after 24 hours.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PDF_BYTES,
   claimCopies,
@@ -11,19 +12,24 @@ import {
   fakeStorage,
 } from "../fixtures/fake-object-storage";
 
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("@/lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(),
+vi.mock("@/lib/cron/with-cron-lock", () => ({
+  withCronLock: vi.fn(),
   LONG_JOB_TTL_MS: 1,
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { planStagingSweep } from "@/scripts/cleanup/reconcile-document-storage";
 import {

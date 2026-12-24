@@ -1,3 +1,4 @@
+import { describe, expect, it, vi } from "vitest";
 import {
   buyerDisplayPricePaise,
   buyerPriceLabelInr,
@@ -8,7 +9,7 @@ import { determineTax } from "@/lib/payments/tax/tax-engine";
 import { describeFeeRates } from "@/lib/payments/pricing/platform-fee";
 import { productPriceLabel } from "@/lib/digital-products/price-label";
 
-jest.mock("../../lib/compliance/lut", () => ({
+vi.mock("../../lib/compliance/lut", () => ({
   hasValidPlatformLut: () => false,
 }));
 

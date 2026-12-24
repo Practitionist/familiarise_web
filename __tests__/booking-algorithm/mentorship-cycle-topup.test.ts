@@ -1,0 +1,224 @@
+/**
+ * the next cycle of a mentorship is APPENDED, never re-planned.
+ *
+ * A 12-session plan at 4 a week has finished its first cycle (4 COMPLETED
+ * rows, nothing live). The expert hand-places the next 4: the allocator
+ * takes the additive arm — no delete step at all — and the new rows continue
+ * the wrapper's ordinals at 5–8. The transaction mock has no delete members,
+ * so a regression into the replan path throws instead of quietly passing.
+ */
+
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+import "../fixtures/no-open-dispute";
+import "../fixtures/host-time-locks-free";
+import "./setup";
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
+
+import prisma from "@/lib/prisma";
+import { allocate } from "@/lib/booking/allocation";
+import { ScheduleType } from "@prisma/client";
+import { SOLD_TERMS_DEFAULTS } from "../fixtures/booking.mockData";
+
+const mockPrisma = prisma as unknown as {
+  $transaction: Mock;
+  mentorship: { findUnique: Mock };
+  appointment: {
+    findMany: Mock;
+    findUnique: Mock;
+    findFirst: Mock;
+  };
+  appointmentOccurrence: { count: Mock };
+};
+
+const WRAPPER_ID = "apt-sub-cycle";
+const HOUR = 60 * 60 * 1000;
+
+/** One delivered 1-hour session (#1554: one row per call). */
+function completedOccurrence(ordinal: number, startISO: string) {
+  const startsAt = new Date(startISO);
+  return {
+    id: `occ-${ordinal}`,
+    ordinal,
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + HOUR),
+    isTentative: false,
+    completionStatus: "COMPLETED",
+    deletedAt: null,
+  };
+}
+
+const CYCLE_ONE = [
+  completedOccurrence(1, "2025-01-06T09:00:00.000Z"),
+  completedOccurrence(2, "2025-01-07T09:00:00.000Z"),
+  completedOccurrence(3, "2025-01-08T09:00:00.000Z"),
+  completedOccurrence(4, "2025-01-09T09:00:00.000Z"),
+];
+
+/** Four hand-picked 1-hour sessions on four days of the following week. */
+const CYCLE_TWO_SLOTS = [13, 14, 15, 16].flatMap((day) => [
+  `2025-01-${day}T09:00:00.000Z`,
+  `2025-01-${day}T09:30:00.000Z`,
+]);
+
+const wrapper = {
+  id: WRAPPER_ID,
+  organizationId: null,
+  cancellationPolicyId: null,
+  payments: [],
+  participants: [{ userId: "learner-1" }],
+  occurrences: CYCLE_ONE,
+};
+
+const mentorship = {
+  id: "sub-cycle",
+  sessionsTotal: 12,
+  ...SOLD_TERMS_DEFAULTS,
+  schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
+  schedulingPeriodEndsAt: new Date("2025-01-12T23:59:59Z"),
+  schedulingTimezone: "UTC",
+  mentorshipPlan: {
+    title: "Intensive",
+    expertProfileId: "expert-profile-1",
+    durationInMonths: 3,
+    sessionsPerWeek: 4,
+    sessionDurationInHours: 1,
+    totalSessions: 12,
+    expertProfile: {
+      user: { id: "expert-1", name: "Expert", timezone: "UTC" },
+      scheduleType: ScheduleType.WEEKLY,
+      availabilityWindowsWeekly: [],
+      availabilityWindowsCustom: [],
+    },
+  },
+  requestedBy: { user: { id: "learner-1", name: "Learner" } },
+  appointment: wrapper,
+};
+
+/** No `delete`, `deleteMany` or `appointmentOccurrence.deleteMany` anywhere. */
+const mockTx = {
+  // The expert-standing read under a share lock; no row reads as standing.
+  $queryRaw: vi.fn(async () => []),
+  mentorship: {
+    findUnique: vi.fn().mockResolvedValue(mentorship),
+    updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+  },
+  expertProfile: {
+    findFirst: vi.fn().mockResolvedValue({ id: "expert-profile-1" }),
+  },
+  appointment: {
+    findUnique: vi.fn().mockResolvedValue(null),
+    findMany: vi.fn().mockResolvedValue([wrapper]),
+    findFirst: vi
+      .fn()
+      .mockResolvedValue({ id: WRAPPER_ID, cancellationPolicyId: null }),
+    create: vi.fn(),
+    update: vi
+      .fn()
+      .mockImplementation(
+        ({
+          data,
+        }: {
+          data: { occurrences: { create: { ordinal: number }[] } };
+        }) =>
+          Promise.resolve({
+            id: WRAPPER_ID,
+            occurrences: [
+              ...CYCLE_ONE,
+              ...data.occurrences.create.map((row) => ({
+                ...row,
+                id: `occ-${row.ordinal}`,
+              })),
+            ],
+          }),
+      ),
+  },
+  appointmentParticipant: {
+    createMany: vi.fn().mockResolvedValue({ count: 2 }),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+    findMany: vi.fn().mockResolvedValue([{ userId: "learner-1" }]),
+  },
+  bookingStatusHistory: {
+    create: vi.fn().mockResolvedValue({}),
+    findMany: vi.fn().mockResolvedValue([]),
+  },
+  rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
+  appointmentOccurrence: {
+    findMany: vi.fn().mockResolvedValue([]),
+    // The in-txn held-count re-check sees the same four delivered sessions.
+    count: vi.fn().mockResolvedValue(4),
+    aggregate: vi.fn().mockResolvedValue({ _max: { ordinal: 4 } }),
+  },
+  $executeRaw: vi.fn().mockResolvedValue(1),
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2025-01-10T00:00:00Z"));
+  mockPrisma.$transaction.mockImplementation(
+    (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
+  );
+  mockPrisma.mentorship.findUnique.mockResolvedValue(mentorship);
+  mockPrisma.appointment.findMany.mockResolvedValue([wrapper]);
+  mockPrisma.appointment.findFirst.mockResolvedValue(null);
+  mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);
+  mockValidateFn.mockResolvedValue({ isValid: true, errors: [], warnings: [] });
+  mockRevalidateConflictsFn.mockResolvedValue({
+    isValid: true,
+    errors: [],
+    warnings: [],
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("#1766 manual allocation of a mentorship's next cycle", () => {
+  it("appends four sessions at ordinals 5–8 and deletes nothing", async () => {
+    const result = await allocate({
+      eventType: "mentorship",
+      eventId: "sub-cycle",
+      mode: "manual",
+      slots: CYCLE_TWO_SLOTS,
+      // What the allocate page sends today; a held mentorship ignores it.
+      initialAllocation: true,
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(true);
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
+    const created =
+      mockTx.appointment.update.mock.calls[0][0].data.occurrences.create;
+    expect(created).toHaveLength(4);
+    expect(created.map((row: { ordinal: number }) => row.ordinal)).toEqual([
+      5, 6, 7, 8,
+    ]);
+  });
+
+  it("refuses a batch that is not exactly this cycle's size", async () => {
+    const result = await allocate({
+      eventType: "mentorship",
+      eventId: "sub-cycle",
+      mode: "manual",
+      slots: CYCLE_TWO_SLOTS.slice(0, 2),
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("This cycle takes 4 sessions");
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+});

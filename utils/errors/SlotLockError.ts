@@ -11,7 +11,7 @@
  */
 export class SlotLockError extends Error {
   constructor(
-    public readonly consultantId: string,
+    public readonly expertId: string,
     public readonly slotTime: string,
     public readonly retryAfterSeconds: number = 15,
   ) {

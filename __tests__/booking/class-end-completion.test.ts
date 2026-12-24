@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,20 +8,21 @@
  * the race stamps nothing.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 
-const mockClassFindUnique = jest.fn();
-const mockOccurrenceFindMany = jest.fn();
-const mockStillEnded = jest.fn();
-const mockClassRows = jest.fn();
-const mockTx = {
+const mockClassFindUnique = vi.hoisted(() => vi.fn());
+const mockOccurrenceFindMany = vi.hoisted(() => vi.fn());
+const mockStillEnded = vi.hoisted(() => vi.fn());
+const mockClassRows = vi.hoisted(() => vi.fn());
+const mockTx = vi.hoisted(() => ({
   tag: "completing-tx",
   class: { findUnique: (...a: unknown[]) => mockClassFindUnique(...a) },
   appointment: { findFirst: (...a: unknown[]) => mockStillEnded(...a) },
   appointmentOccurrence: {
     findMany: (...a: unknown[]) => mockOccurrenceFindMany(...a),
   },
-};
+}));
 const PERIOD_OVER = new Date("2020-01-01T00:00:00.000Z");
 const PERIOD_AHEAD = new Date("2999-01-01T00:00:00.000Z");
 const ordinals = (n: number) =>
@@ -42,14 +43,14 @@ const classRow = (
     _count: { occurrences: accountedRows },
   },
 });
-const mockTransitionClassEvent = jest.fn();
-const mockStamp = jest.fn();
-const mockTransaction = jest.fn(
-  async (fn: (tx: unknown) => unknown, _opts?: unknown) => fn(mockTx),
+const mockTransitionClassEvent = vi.hoisted(() => vi.fn());
+const mockStamp = vi.hoisted(() => vi.fn());
+const mockTransaction = vi.hoisted(() =>
+  vi.fn(async (fn: (tx: unknown) => unknown, _opts?: unknown) => fn(mockTx)),
 );
 
-jest.mock("../../lib/prisma", () => {
-  const emptyTable = () => ({ findMany: jest.fn(async () => []) });
+vi.mock("../../lib/prisma", () => {
+  const emptyTable = () => ({ findMany: vi.fn(async () => []) });
   return {
     __esModule: true,
     default: {
@@ -66,11 +67,15 @@ jest.mock("../../lib/prisma", () => {
     },
   };
 });
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-jest.mock("../../lib/booking/session-outcome-sweep", () => ({
+vi.mock("../../lib/booking/session-outcome-sweep", () => ({
   __esModule: true,
   OUTCOME_SLOT_SELECT: {},
   createStreamWitnessBudget: () => ({ remaining: 100, failures: 0 }),
@@ -91,11 +96,13 @@ jest.mock("../../lib/booking/session-outcome-sweep", () => ({
   staleNeedsHumanWhere: () => ({}),
   decideSlotOutcome: async () => ({ kind: "deferred" }),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
-  ...jest.requireActual("../../lib/booking/transitions"),
+vi.mock("../../lib/booking/transitions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/transitions")>(
+    "../../lib/booking/transitions",
+  )),
   transitionClassEvent: (...a: unknown[]) => mockTransitionClassEvent(...a),
 }));
-jest.mock("../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../lib/payments/operations/event-refunds", () => ({
   stampClassEndRefundsOwed: (...a: unknown[]) => mockStamp(...a),
 }));
 

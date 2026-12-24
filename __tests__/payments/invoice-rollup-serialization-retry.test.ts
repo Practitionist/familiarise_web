@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,57 +17,68 @@
  * believed, and an exhausted retry is reported rather than swallowed.
  */
 
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+  type Mock,
+} from "vitest";
 import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
 
-const mockTransaction = jest.fn();
-const mockOrgFindUnique = jest.fn();
-const mockOrgCandidates = jest.fn();
-const mockRecordSystemError = jest.fn();
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockOrgFindUnique = vi.hoisted(() => vi.fn());
+const mockOrgCandidates = vi.hoisted(() => vi.fn());
+const mockRecordSystemError = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $executeRaw: jest.fn().mockResolvedValue(1),
+    $executeRaw: vi.fn().mockResolvedValue(1),
     $transaction: (...a: unknown[]) => mockTransaction(...a),
     organization: {
       findUnique: (...a: unknown[]) => mockOrgFindUnique(...a),
       findMany: (...a: unknown[]) => mockOrgCandidates(...a),
     },
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => mockRecordSystemError(...a),
   };
 });
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
-jest.mock("../../lib/payments/billing/invoice-numbering", () => ({
-  generateOrgInvoiceNumber: jest
+vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
+  generateOrgInvoiceNumber: vi
     .fn()
     .mockResolvedValue({ invoiceNumber: "ACME/26-27/1", fiscalYear: "26-27" }),
 }));
 
 // #1744 row 2 — the issued-invoice bell and webhook are staged on the tx.
-const mockNotifyIssued = jest.fn();
-const mockDispatchWebhook = jest.fn();
-const mockAttemptTrigger = jest.fn();
-jest.mock("../../lib/novu/org-workflows", () => ({
+const mockNotifyIssued = vi.hoisted(() => vi.fn());
+const mockDispatchWebhook = vi.hoisted(() => vi.fn());
+const mockAttemptTrigger = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/org-workflows", () => ({
   notifyOrgInvoiceIssued: (...a: unknown[]) => mockNotifyIssued(...a),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: (...a: unknown[]) => mockDispatchWebhook(...a),
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   attemptTrigger: (...a: unknown[]) => mockAttemptTrigger(...a),
 }));
-jest.mock("../../lib/url", () => ({ getAppUrl: () => "https://app.test" }));
+vi.mock("../../lib/url", () => ({ getAppUrl: () => "https://app.test" }));
 
 import { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
@@ -96,7 +107,7 @@ function invoice(id: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   delete process.env.ENABLE_CONSOLIDATED_INVOICE;
   mockOrgFindUnique.mockResolvedValue({
     id: "org_1",
@@ -137,11 +148,13 @@ function issuingTx(opts: {
     bookingUtilization: { paymentId: string };
   }>;
 }) {
-  const overageFindMany = jest.fn(
+  const overageFindMany = vi.fn(
     async (_args: unknown) => opts.overageEvents ?? [],
   );
-  const overageUpdateMany = jest.fn(async (_args: unknown) => ({ count: 1 }));
-  const invoiceCreate = jest.fn().mockResolvedValue({ id: "inv_9" });
+  const overageUpdateMany = vi.fn(async function (_args: unknown) {
+    return { count: 1 };
+  });
+  const invoiceCreate = vi.fn().mockResolvedValue({ id: "inv_9" });
   const tx = {
     payment: {
       // Tax-inclusive, as the leg-sum trigger forces: ₹10 base + ₹1.80 GST.
@@ -641,7 +654,7 @@ test("skipped invoice cohorts rotate so later organizations are examined", async
       )
       .slice(0, take),
   );
-  const stamp = prisma.$executeRaw as jest.Mock;
+  const stamp = prisma.$executeRaw as Mock;
   stamp.mockImplementation(async (_sql: TemplateStringsArray, id: string) => {
     const org = orgs.find((o) => o.id === id);
     if (org) org.lastAccrualRollupAt = new Date();
@@ -660,7 +673,7 @@ test("skipped invoice cohorts rotate so later organizations are examined", async
 test("a cursor failure is visible without discarding successful invoices or later organizations", async () => {
   mockOrgCandidates.mockResolvedValue([{ id: "org_1" }, { id: "org_2" }]);
   mockTransaction.mockResolvedValue(invoice("invoice-issued"));
-  const stamp = jest.mocked(prisma.$executeRaw);
+  const stamp = vi.mocked(prisma.$executeRaw, { deep: true });
   stamp
     .mockRejectedValueOnce(new Error("cursor unavailable"))
     .mockResolvedValue(1);

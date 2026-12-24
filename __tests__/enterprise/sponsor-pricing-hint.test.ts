@@ -2,6 +2,7 @@
  * Wave-9 (#1230) — org-context pricing hint helpers. Pure logic, no mocks.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   applySponsorPricingHintToManifest,
   resolveSponsorPricingHint,
@@ -40,9 +41,9 @@ describe("resolveSponsorPricingHint", () => {
   });
 
   it("falls back to a generic caption without an org name", () => {
-    expect(resolveSponsorPricingHint([{ status: "ACTIVE", canSponsor: true }])).toMatch(
-      /organisation's members/,
-    );
+    expect(
+      resolveSponsorPricingHint([{ status: "ACTIVE", canSponsor: true }]),
+    ).toMatch(/organisation's members/);
   });
 
   it("skips non-sponsoring memberships and honours the first qualifying one", () => {

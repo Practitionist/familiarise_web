@@ -3,6 +3,7 @@
  * UTC half-hour lattice, and never more of them than the largest plan needs.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   allocationRequestSchema,
   MAX_ALLOCATION_SLOTS,

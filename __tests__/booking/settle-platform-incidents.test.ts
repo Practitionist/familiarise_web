@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * dead-letters a row at the retire count, and yields to a free rebook.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 type Row = {
   id: string;
   incidentId: string;
@@ -23,7 +24,7 @@ type Row = {
   updatedAt: number;
 };
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const state = { rows: [] as Row[], tick: 0 };
   const matches = (r: Row, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([k, v]) => {
@@ -53,10 +54,10 @@ jest.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     __state: state,
     // The plan's advisory lock.
-    $executeRaw: jest.fn(),
-    $queryRaw: jest.fn(),
+    $executeRaw: vi.fn(),
+    $queryRaw: vi.fn(),
     platformIncident: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "inc-1",
           startsAt: new Date(0),
@@ -65,75 +66,92 @@ jest.mock("../../lib/prisma", () => {
           reportedAt: null,
         },
       ]),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     incidentRemedy: {
-      findMany: jest.fn(async ({ where, take }) =>
+      findMany: vi.fn(async ({ where, take }) =>
         state.rows
           .filter((r) => matches(r, where))
           .sort((a, b) => a.updatedAt - b.updatedAt)
           .slice(0, take)
           .map(withOcc),
       ),
-      updateMany: jest.fn(async ({ where, data }) => {
+      updateMany: vi.fn(async ({ where, data }) => {
         const hit = state.rows.filter((r) => matches(r, where));
         for (const r of hit)
           Object.assign(r, data, { updatedAt: ++state.tick });
         return { count: hit.length };
       }),
-      count: jest.fn(
+      count: vi.fn(
         async ({ where }) => state.rows.filter((r) => matches(r, where)).length,
       ),
-      findUnique: jest.fn(async ({ where }) => {
+      findUnique: vi.fn(async ({ where }) => {
         const r = state.rows.find((x) => x.id === where.id);
         return r ? { doneAt: r.doneAt } : null;
       }),
     },
     appointmentOccurrence: {
-      findUnique: jest.fn(async () => ({ completionStatus: "VOIDED" })),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async function () {
+        return { completionStatus: "VOIDED" };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
   };
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
 }));
-const mockOnLock = jest.fn();
-jest.mock("../../utils/appointmentlock", () => ({
+const mockOnLock = vi.hoisted(() => vi.fn());
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => {
     mockOnLock();
     return fn();
   },
 }));
-const extendPlan = jest.fn(async () => true);
-jest.mock("../../lib/booking/platform-incidents", () => ({
-  ...jest.requireActual("../../lib/booking/platform-incidents"),
-  enumerateIncident: jest.fn(async () => true),
+const extendPlan = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../lib/booking/platform-incidents", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/platform-incidents")
+  >("../../lib/booking/platform-incidents")),
+  enumerateIncident: vi.fn(async () => true),
   // The claim report has its own suites.
-  reportClaimedNoShows: jest.fn(async () => []),
-  incidentsWithUnreportedClaims: jest.fn(async () => []),
+  reportClaimedNoShows: vi.fn(async () => []),
+  incidentsWithUnreportedClaims: vi.fn(async () => []),
   extendPlanForIncident: (...a: unknown[]) => extendPlan(...(a as [])),
-  freeTrialPair: jest.fn(async () => true),
 }));
-const refundIncidentSeat = jest.fn();
-jest.mock("../../lib/payments/operations/incident-refunds", () => ({
+vi.mock("../../lib/trials/free-trial-pair", () => ({
+  freeTrialPair: vi.fn(async () => true),
+}));
+const refundIncidentSeat = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/incident-refunds", () => ({
   refundIncidentSeat: (...a: unknown[]) => refundIncidentSeat(...a),
 }));
-jest.mock("../../lib/booking/platform-incident-notices", () => ({
-  sendIncidentDigests: jest.fn(async () => 0),
-  stageAndSendIncidentReport: jest.fn(async () => 1),
+vi.mock("../../lib/booking/platform-incident-notices", () => ({
+  sendIncidentDigests: vi.fn(async () => 0),
+  stageAndSendIncidentReport: vi.fn(async () => 1),
 }));
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 
 import prisma from "../../lib/prisma";
 import { settlePlatformIncidents } from "../../scripts/appointments/settle-platform-incidents";
 
-const state = (prisma as unknown as { __state: { rows: Row[] } }).__state;
+const state = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return (prisma as unknown as { __state: { rows: Row[] } }).__state;
+});
 
 function remedy(over: Partial<Row>): Row {
   return {
@@ -154,7 +172,7 @@ function remedy(over: Partial<Row>): Row {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   state.rows = [];
 });
 
@@ -223,7 +241,7 @@ it("waits quietly behind a dispute: no attempt counted, never dead-lettered", as
 
 it("skips the refund of a session ops un-voided, and stamps a replay done once", async () => {
   state.rows = [remedy({}), remedy({ id: "rem-2", userId: "u2" })];
-  (prisma.appointmentOccurrence.findUnique as jest.Mock)
+  (prisma.appointmentOccurrence.findUnique as Mock)
     .mockResolvedValueOnce({ completionStatus: "COMPLETED" })
     .mockResolvedValueOnce({ completionStatus: "VOIDED" });
   refundIncidentSeat.mockResolvedValue({ kind: "done", refundedPaise: 0 });

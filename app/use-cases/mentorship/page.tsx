@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import UseCasePageLayout from "../UseCasePageLayout";
 import type { UseCasePageData } from "../UseCasePageLayout";
-import { SUBSCRIPTION_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-copy";
+import { MENTORSHIP_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-copy";
 
 export const metadata: Metadata = {
   title: "Long-Term 1:1 Mentorship in India | Familiarise",
@@ -69,7 +69,7 @@ const data: UseCasePageData = {
       "A single consultation",
       "An informal mentor you found yourself",
     ],
-    ourLabel: "A subscription here",
+    ourLabel: "A mentorship here",
     rows: [
       {
         criterion: "Best for",
@@ -253,14 +253,14 @@ const data: UseCasePageData = {
       },
       {
         question: "What if my mentor stops showing up?",
-        // #1569 B3: a mentor no-show on a subscription session is voided
+        // a mentor no-show on a mentorship session is voided
         // automatically and returned to the plan's allowance (D4), not
         // routed through the class/webinar 14-day make-up — CodeRabbit
         // flagged the earlier wording for conflating the two remedies. Copy
         // now lives in lib/support/session-outcome-copy.ts, shared with the
         // college-students FAQ, to avoid a Sonar CPD match against the
         // identically shaped FAQ item on the other use-cases pages (#1833).
-        answer: SUBSCRIPTION_HOST_NO_SHOW_ANSWER,
+        answer: MENTORSHIP_HOST_NO_SHOW_ANSWER,
       },
       {
         question: "Can I change mentors?",

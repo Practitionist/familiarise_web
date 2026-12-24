@@ -1,6 +1,7 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
+import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";

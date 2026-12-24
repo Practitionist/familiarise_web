@@ -27,7 +27,7 @@ export function PartialOfferDialog({
 }: Readonly<{
   /** Null while there is nothing to ask. */
   offer: PartialAllocationOffer | null;
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   busy: boolean;
   onDismiss: () => void;
   onConfirm: (offer: PartialAllocationOffer) => void;

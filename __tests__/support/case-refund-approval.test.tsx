@@ -1,3 +1,13 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -8,12 +18,12 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-const mockPost = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+const mockPost = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockPost(...args),
 }));
 
@@ -67,6 +77,9 @@ let preview = {
   note: null as string | null,
   committedPaise: 0,
   roomLeftPaise: null as number | null,
+  purpose: null as string | null,
+  sessionsRemoved: null as number | null,
+  coveredSessions: [] as { id: string; startsAt: string }[],
 };
 // A radio measures itself; jsdom has no ResizeObserver.
 beforeAll(() => {
@@ -92,16 +105,21 @@ beforeEach(() => {
     note: null,
     committedPaise: 0,
     roomLeftPaise: null,
+    purpose: null,
+    sessionsRemoved: null,
+    coveredSessions: [],
   };
   Object.defineProperty(global.crypto, "randomUUID", {
     configurable: true,
     value: () => "00000000-0000-4000-8000-000000000001",
   });
-  global.fetch = jest.fn().mockImplementation(async (input: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ data: input.includes("/preview") ? preview : base }),
-  }));
+  global.fetch = vi.fn().mockImplementation(async function (input: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ data: input.includes("/preview") ? preview : base }),
+    };
+  });
   mockToast.mockClear();
   mockPost.mockReset().mockResolvedValue({
     ok: true,
@@ -280,13 +298,15 @@ it("shows an admin reviewer no room-left line, since no limit binds them", async
 
 it("takes a preview without the room-left figure as unavailable, not as no limit", async () => {
   const { roomLeftPaise: _omitted, ...withoutRoom } = preview;
-  (global.fetch as jest.Mock).mockImplementation(async (input: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: input.includes("/preview") ? withoutRoom : base,
-    }),
-  }));
+  (global.fetch as Mock).mockImplementation(async function (input: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: input.includes("/preview") ? withoutRoom : base,
+      }),
+    };
+  });
   const client = renderPanel(base, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   await waitFor(() =>
@@ -296,6 +316,28 @@ it("takes a preview without the room-left figure as unavailable, not as no limit
   );
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   client.clear();
+});
+
+it("shows what the refund is for where it is approved: the purpose, or the sessions ticked", async () => {
+  preview.purpose = "GOODWILL";
+  renderPanel(base);
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  let dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/^Goodwill, on top:/)).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+  preview = {
+    ...preview,
+    purpose: null,
+    sessionsRemoved: 2,
+    coveredSessions: [{ id: "occ_1", startsAt: "2026-12-01T10:00:00.000Z" }],
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  dialog = within(await screen.findByRole("alertdialog"));
+  const heading = dialog.getByText(
+    "Lost sessions ticked, of 2 taken off the plan",
+  );
+  expect(heading.parentElement?.textContent).toMatch(/1 Dec 2026/);
 });
 
 it("retries a FAILED refund through a fresh preview", async () => {

@@ -5,10 +5,10 @@
  * may hold only neutral items.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { projectRow } from "../fixtures/prisma-projection";
 import {
   NOW,
   storedConsultation,
@@ -16,50 +16,58 @@ import {
   storedTrial,
 } from "../fixtures/stored-bookings";
 
-jest.mock("next/navigation", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerNavigationModule(),
+vi.mock("next/navigation", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerNavigationModule(),
 );
-jest.mock("@/lib/auth-client", () =>
-  jest
-    .requireActual("../fixtures/learner-adapter-mocks")
-    .learnerSessionModule(),
+vi.mock("@/lib/auth-client", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).learnerSessionModule(),
 );
-jest.mock("@/hooks/scheduling/useLazyJoinMeeting", () =>
-  jest.requireActual("../fixtures/learner-adapter-mocks").lazyJoinModule(),
+vi.mock("@/hooks/scheduling/useLazyJoinMeeting", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/learner-adapter-mocks")>(
+      "../fixtures/learner-adapter-mocks",
+    )
+  ).lazyJoinModule(),
 );
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/components/appointments/consultee/useEventActions", () => ({
-  useEventActions: () => ({ handleCancelConfirm: jest.fn(), isLoading: false }),
+vi.mock("@/components/appointments/learner/useEventActions", () => ({
+  useEventActions: () => ({ handleCancelConfirm: vi.fn(), isLoading: false }),
 }));
-jest.mock(
-  "@/app/dashboard/consultant/[consultantId]/(features)/appointments/components/useConsultantEventActions",
+vi.mock(
+  "@/app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions",
   () => ({
-    useConsultantEventActions: () => ({
-      handleCancelConfirm: jest.fn(),
-      handleRetime: jest.fn(),
+    useExpertEventActions: () => ({
+      handleCancelConfirm: vi.fn(),
+      handleRetime: vi.fn(),
       isLoading: false,
     }),
   }),
 );
-jest.mock(
-  "@/components/appointments/consultee/CancelConfirmationDialog",
-  () => ({
-    CancelConfirmationDialog: () => null,
-  }),
-);
-jest.mock("@/components/appointments/RetimeDialog", () => ({
+vi.mock("@/components/appointments/learner/CancelConfirmationDialog", () => ({
+  CancelConfirmationDialog: () => null,
+}));
+vi.mock("@/components/appointments/RetimeDialog", () => ({
   RetimeDialog: () => null,
 }));
 
 type Row = Record<string, unknown>;
-const mockRows: Record<string, Row[]> = {};
-const mockFind = (model: string) => (args: Row) =>
-  Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
-jest.mock("@/lib/prisma", () => ({
+const mockRows: Record<string, Row[]> = vi.hoisted(() => ({}));
+const mockFind = await vi.hoisted(async () => {
+  const { projectRow } = await import("../fixtures/prisma-projection");
+  return (model: string) => (args: Row) =>
+    Promise.resolve((mockRows[model] ?? []).map((r) => projectRow(r, args)));
+});
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: (a: Row) => mockFind("appointment")(a) },
@@ -71,20 +79,20 @@ jest.mock("@/lib/prisma", () => ({
     trial: { findMany: (a: Row) => mockFind("trial")(a) },
   },
 }));
-jest.mock("@/lib/appointments/report-anomalies", () => ({
+vi.mock("@/lib/appointments/report-anomalies", () => ({
   bookingAnomalies: () => [],
   scheduleAnomalyReport: () => undefined,
 }));
 
-import { readConsulteeEvents } from "@/lib/data/consultee-events-read";
-import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
-import { mapConsulteeEvents } from "@/lib/appointments/map-consultee";
-import { mapConsultantAppointments } from "@/lib/appointments/map-consultant";
+import { readLearnerEvents } from "@/lib/data/learner-events-read";
+import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
+import { mapLearnerEvents } from "@/lib/appointments/map-learner";
+import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import { useConsulteeAppointmentsAdapter } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
-import { useConsultantAppointmentsAdapter } from "@/app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
+import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
+import { useExpertAppointmentsAdapter } from "@/app/dashboard/expert/[expertId]/(features)/appointments/ExpertAppointmentsAdapter";
 
 /** Items that change nothing: reading the booking or asking for help. */
 const NEUTRAL = new Set(["report", "documents"]);
@@ -113,9 +121,9 @@ function offered(adapter: AppointmentActionAdapter, vm: AppointmentVM) {
 async function learnerRow(seed: () => void) {
   reset();
   seed();
-  const events = await readConsulteeEvents("cee-1", { kind: "personal" });
-  const [vm] = mapConsulteeEvents(events, NOW);
-  const { result } = renderHook(() => useConsulteeAppointmentsAdapter(), {
+  const events = await readLearnerEvents("cee-1", { kind: "personal" });
+  const [vm] = mapLearnerEvents(events, NOW);
+  const { result } = renderHook(() => useLearnerAppointmentsAdapter(), {
     wrapper,
   });
   return offered(result.current, vm);
@@ -125,25 +133,22 @@ async function expertRow(seed: () => { rows?: Row[]; trials?: Row[] }) {
   reset();
   const { rows = [], trials = [] } = seed();
   mockRows.appointment = rows;
-  const page = await readConsultantAppointmentsPage({
+  const page = await readExpertAppointmentsPage({
     expertProfileId: "cp-1",
     scope: { kind: "personal" },
     now: NOW,
-  } as Parameters<typeof readConsultantAppointmentsPage>[0]);
-  const [vm] = mapConsultantAppointments(
+  } as Parameters<typeof readExpertAppointmentsPage>[0]);
+  const [vm] = mapExpertAppointments(
     {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       appointments: page.rows.slice(0, 1),
       scheduledTrials: trials,
-    } as unknown as Parameters<typeof mapConsultantAppointments>[0],
+    } as unknown as Parameters<typeof mapExpertAppointments>[0],
     NOW,
   );
-  const { result } = renderHook(
-    () => useConsultantAppointmentsAdapter("cp-1"),
-    {
-      wrapper,
-    },
-  );
+  const { result } = renderHook(() => useExpertAppointmentsAdapter("cp-1"), {
+    wrapper,
+  });
   return offered(result.current, vm);
 }
 

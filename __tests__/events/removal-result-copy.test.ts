@@ -3,6 +3,7 @@
  * earlier refund that records no purpose, or credits that cannot be returned
  * for part of a class. A credit seat's line never mentions an earlier refund.
  */
+import { describe, expect, it } from "vitest";
 import { seatReleaseSentence } from "@/lib/events/removal-result";
 import { SeatSupportReasonSchema } from "@/schemas/seat-leave";
 

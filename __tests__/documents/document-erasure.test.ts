@@ -1,18 +1,19 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../lib/supabase-storage-core", () => ({
-  deleteAppointmentDocument: jest.fn(),
+import { describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/supabase-storage-core", () => ({
+  deleteAppointmentDocument: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { reportSentryError } from "../../lib/observability/report";
 import { deleteAppointmentDocument } from "../../lib/supabase-storage-core";
@@ -20,10 +21,10 @@ import { eraseUserSessionDocuments } from "../../lib/documents/document-erasure"
 
 const db = {
   appointmentDocument: {
-    updateMany: jest.fn(),
-    findMany: jest.fn(),
-    deleteMany: jest.fn(),
-    count: jest.fn(),
+    updateMany: vi.fn(),
+    findMany: vi.fn(),
+    deleteMany: vi.fn(),
+    count: vi.fn(),
   },
 };
 
@@ -53,7 +54,7 @@ describe("erasure covers session documents", () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    (deleteAppointmentDocument as jest.Mock).mockImplementation(
+    (deleteAppointmentDocument as Mock).mockImplementation(
       async (path: string) => path === "a/2.pdf",
     );
 

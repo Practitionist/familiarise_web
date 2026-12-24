@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -11,27 +11,30 @@
  * a video waits on the expert's allowVideoDownload. The link is signed before
  * access is recorded, so a signing failure never closes the refund window.
  */
-jest.mock("server-only", () => ({}));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 type Viewer = { id: string; expertProfileId: string | null; role: string };
-let mockViewer: Viewer = {
+let mockViewer: Viewer = vi.hoisted(() => ({
   id: "buyer_1",
   expertProfileId: null,
   role: "USER",
-};
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session: { user: mockViewer } }),
   isPrivileged: (role: string) => role === "ADMIN",
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductDownloadLimiter: {},
 }));
 // The one r2-client call these routes can make.
-const presign = jest.fn(
-  (o: { expiresInSeconds?: number }) =>
-    `https://r2/signed?ttl=${o.expiresInSeconds}`,
+const presign = vi.hoisted(() =>
+  vi.fn(
+    (o: { expiresInSeconds?: number }) =>
+      `https://r2/signed?ttl=${o.expiresInSeconds}`,
+  ),
 );
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedGetUrl: (o: { expiresInSeconds?: number }) => presign(o),
 }));
 
@@ -63,14 +66,14 @@ interface Asset {
     allowVideoDownload: boolean;
   };
 }
-const mockPurchases: Purchase[] = [];
-const mockDownloads: Download[] = [];
-const mockAssets: Asset[] = [];
-const mockProductFlags = { allowVideoDownload: false };
-let mockClock = new Date("2026-11-29T10:00:00Z");
-const mockTx = { count: 0 };
+const mockPurchases: Purchase[] = vi.hoisted(() => []);
+const mockDownloads: Download[] = vi.hoisted(() => []);
+const mockAssets: Asset[] = vi.hoisted(() => []);
+const mockProductFlags = vi.hoisted(() => ({ allowVideoDownload: false }));
+let mockClock = vi.hoisted(() => new Date("2026-11-29T10:00:00Z"));
+const mockTx = vi.hoisted(() => ({ count: 0 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     // SELECT … FOR UPDATE: the live purchase as of this transaction's turn.
     $queryRaw: async (
@@ -217,21 +220,21 @@ const buyer = (status = "SUCCEEDED"): Purchase => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPurchases.length = 0;
   mockDownloads.length = 0;
   mockAssets.length = 0;
   mockAssets.push(asset("as_1", 1, "SUPERSEDED"), asset("as_2", 2, "VERIFIED"));
   mockProductFlags.allowVideoDownload = false;
   mockClock = new Date("2026-11-29T10:00:00Z");
-  jest.useFakeTimers({
+  vi.useFakeTimers({
     now: mockClock,
-    doNotFake: ["nextTick", "setImmediate"],
+    toNotFake: ["nextTick", "setImmediate"],
   });
   mockViewer = { id: "buyer_1", expertProfileId: null, role: "USER" };
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("play", () => {
   it("lets a SUCCEEDED buyer, the owner and an operator play; refuses a refunded buyer and a stranger", async () => {
@@ -288,14 +291,14 @@ describe("play", () => {
     const first = mockPurchases[0].firstDownloadedAt;
     expect(first).toEqual(mockClock);
     mockClock = new Date("2026-11-29T20:00:00Z");
-    jest.setSystemTime(mockClock);
+    vi.setSystemTime(mockClock);
     await call(play);
     await call(play);
     expect(mockPurchases[0].firstDownloadedAt).toBe(first);
     expect(mockDownloads).toHaveLength(1);
 
     mockClock = new Date("2026-11-30T10:00:01Z");
-    jest.setSystemTime(mockClock);
+    vi.setSystemTime(mockClock);
     await call(play);
     expect(mockDownloads.map((d) => d.isStreamed)).toEqual([true, true]);
   });

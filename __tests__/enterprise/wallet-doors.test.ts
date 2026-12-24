@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,20 @@
  * gateway under its dedupe key is booked rather than repeated, and an
  * adjustment's refusals answer 409.
  */
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "admin_1", role: "ADMIN" },
@@ -20,39 +29,45 @@ jest.mock("../../lib/auth-helpers", () => ({
     },
   }),
 }));
-jest.mock("../../lib/backoffice/money-limit", () => ({
-  assertMoneyOpsBudget: jest.fn(),
+vi.mock("../../lib/backoffice/money-limit", () => ({
+  assertMoneyOpsBudget: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     billingAccount: {
-      findUnique: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      updateMany: jest.fn(),
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(),
     },
-    walletTopUp: { findMany: jest.fn() },
-    ledgerEntry: { findFirst: jest.fn(), groupBy: jest.fn(async () => []) },
-    user: { count: jest.fn() },
-    opsActionLog: { create: jest.fn(async () => ({ id: "log" })) },
-    $transaction: jest.fn((fn: (tx: unknown) => unknown): unknown => fn(db)),
+    walletTopUp: { findMany: vi.fn() },
+    ledgerEntry: { findFirst: vi.fn(), groupBy: vi.fn(async () => []) },
+    user: { count: vi.fn() },
+    opsActionLog: {
+      create: vi.fn(async function () {
+        return { id: "log" };
+      }),
+    },
+    $transaction: vi.fn((fn: (tx: unknown) => unknown): unknown => fn(db)),
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/payments/wallet-freeze", () => ({
-  isWalletFrozen: jest.fn(),
-  freezeWalletSpend: jest.fn(),
-  unfreezeWalletSpend: jest.fn(),
+vi.mock("../../lib/payments/wallet-freeze", () => ({
+  isWalletFrozen: vi.fn(),
+  freezeWalletSpend: vi.fn(),
+  unfreezeWalletSpend: vi.fn(),
 }));
-jest.mock("../../scripts/reconcile/reconcile-ledgers", () => ({
-  walletDriftFindings: jest.fn(),
+vi.mock("../../scripts/reconcile/reconcile-ledgers", () => ({
+  walletDriftFindings: vi.fn(),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({
-  listRazorpayRefunds: jest.fn(),
-  createRazorpayRefund: jest.fn(),
+vi.mock("../../lib/payments/core/razorpay", () => ({
+  listRazorpayRefunds: vi.fn(),
+  createRazorpayRefund: vi.fn(),
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  ...jest.requireActual("../../lib/payments/ledger/post"),
-  postLedgerTxn: jest.fn(),
+vi.mock("../../lib/payments/ledger/post", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/payments/ledger/post")>(
+    "../../lib/payments/ledger/post",
+  )),
+  postLedgerTxn: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -78,16 +93,20 @@ import {
 
 type MockDb = {
   billingAccount: {
-    findUnique: jest.Mock;
-    findUniqueOrThrow: jest.Mock;
-    updateMany: jest.Mock;
+    findUnique: Mock;
+    findUniqueOrThrow: Mock;
+    updateMany: Mock;
   };
-  walletTopUp: { findMany: jest.Mock };
-  ledgerEntry: { findFirst: jest.Mock; groupBy: jest.Mock };
-  user: { count: jest.Mock };
-  opsActionLog: { create: jest.Mock };
+  walletTopUp: { findMany: Mock };
+  ledgerEntry: { findFirst: Mock; groupBy: Mock };
+  user: { count: Mock };
+  opsActionLog: { create: Mock };
 };
-const db = jest.requireMock<{ default: MockDb }>("../../lib/prisma").default;
+const db = await vi.hoisted(
+  async () =>
+    ((await import("../../lib/prisma")) as unknown as { default: MockDb })
+      .default,
+);
 
 const call = async (door: typeof unfreeze, body: object = {}) => {
   const res = await door(
@@ -122,21 +141,21 @@ const clean = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.billingAccount.findUnique.mockResolvedValue({
     id: "ba_1",
     ownerOrgId: "org_1",
     walletBalancePaise: 4_000,
   });
   db.user.count.mockResolvedValue(2);
-  jest.mocked(isWalletFrozen).mockResolvedValue(false);
-  jest.mocked(walletDriftFindings).mockResolvedValue(clean);
+  vi.mocked(isWalletFrozen, { deep: true }).mockResolvedValue(false);
+  vi.mocked(walletDriftFindings, { deep: true }).mockResolvedValue(clean);
 });
 
 describe("unfreeze", () => {
   it("keeps a still-drifted wallet frozen with 409 WALLET_STILL_DRIFTED", async () => {
-    jest.mocked(isWalletFrozen).mockResolvedValue(true);
-    jest.mocked(walletDriftFindings).mockResolvedValue(drift);
+    vi.mocked(isWalletFrozen, { deep: true }).mockResolvedValue(true);
+    vi.mocked(walletDriftFindings, { deep: true }).mockResolvedValue(drift);
 
     const res = await call(unfreeze);
 
@@ -158,7 +177,7 @@ describe("refund-remaining", () => {
   });
 
   it("refuses a drifted wallet with 409 WALLET_DRIFTED before freezing or refunding", async () => {
-    jest.mocked(walletDriftFindings).mockResolvedValue(drift);
+    vi.mocked(walletDriftFindings, { deep: true }).mockResolvedValue(drift);
 
     const res = await call(refundRemaining, { confirm: "REFUND" });
 
@@ -180,7 +199,7 @@ describe("refund-remaining", () => {
         gatewayPaymentId: "pay_t1",
       },
     ]);
-    jest.mocked(listRazorpayRefunds).mockResolvedValue([
+    vi.mocked(listRazorpayRefunds, { deep: true }).mockResolvedValue([
       {
         refundId: "rfnd_1",
         amount: 10_000,
@@ -194,10 +213,11 @@ describe("refund-remaining", () => {
       .mockResolvedValueOnce({ walletBalancePaise: 4_000, ownerOrgId: "org_1" })
       .mockResolvedValueOnce({ walletBalancePaise: 0 });
     db.billingAccount.updateMany.mockResolvedValue({ count: 1 });
-    jest
-      .mocked(postLedgerTxn)
-      .mockResolvedValue({ transactionId: "txn", created: true });
-    jest.mocked(unfreezeWalletSpend).mockResolvedValue(true);
+    vi.mocked(postLedgerTxn, { deep: true }).mockResolvedValue({
+      transactionId: "txn",
+      created: true,
+    });
+    vi.mocked(unfreezeWalletSpend, { deep: true }).mockResolvedValue(true);
 
     const res = await call(refundRemaining, { confirm: "REFUND" });
 
@@ -211,7 +231,9 @@ describe("refund-remaining", () => {
     expect(db.billingAccount.updateMany.mock.calls[0][0].data).toEqual({
       walletBalancePaise: { decrement: 4_000 },
     });
-    expect(jest.mocked(postLedgerTxn).mock.calls[1][1]).toMatchObject({
+    expect(
+      vi.mocked(postLedgerTxn, { deep: true }).mock.calls[1][1],
+    ).toMatchObject({
       idempotencyKey: "topup-refund-shortfall:rfnd_1",
       postings: [
         {
@@ -248,12 +270,11 @@ describe("what refund-remaining records for the large-action digest", () => {
         gatewayPaymentId: `pay_${id}`,
       })),
     );
-    jest
-      .mocked(listRazorpayRefunds)
-      .mockImplementation(async (id) => [...gateway[id]]);
-    jest
-      .mocked(createRazorpayRefund)
-      .mockImplementation(async ({ paymentIntentId, amount, metadata }) => {
+    vi.mocked(listRazorpayRefunds, { deep: true }).mockImplementation(
+      async (id) => [...gateway[id]],
+    );
+    vi.mocked(createRazorpayRefund, { deep: true }).mockImplementation(
+      async ({ paymentIntentId, amount, metadata }) => {
         if (answer instanceof Error) throw answer;
         const refund = {
           refundId: `rfnd_${paymentIntentId}`,
@@ -264,24 +285,28 @@ describe("what refund-remaining records for the large-action digest", () => {
         };
         gateway[paymentIntentId].push(refund);
         return refund;
-      });
-    db.billingAccount.findUniqueOrThrow.mockImplementation(async () => ({
-      walletBalancePaise: balance,
-      ownerOrgId: "org_1",
-    }));
+      },
+    );
+    db.billingAccount.findUniqueOrThrow.mockImplementation(async function () {
+      return {
+        walletBalancePaise: balance,
+        ownerOrgId: "org_1",
+      };
+    });
     db.billingAccount.updateMany.mockImplementation(async ({ data }) => {
       balance -= data.walletBalancePaise.decrement;
       return { count: 1 };
     });
-    jest
-      .mocked(postLedgerTxn)
-      .mockResolvedValue({ transactionId: "txn", created: true });
+    vi.mocked(postLedgerTxn, { deep: true }).mockResolvedValue({
+      transactionId: "txn",
+      created: true,
+    });
   });
   afterEach(() => {
     db.billingAccount.findUniqueOrThrow.mockReset();
     db.billingAccount.updateMany.mockReset();
-    jest.mocked(createRazorpayRefund).mockReset();
-    jest.mocked(listRazorpayRefunds).mockReset();
+    vi.mocked(createRazorpayRefund, { deep: true }).mockReset();
+    vi.mocked(listRazorpayRefunds, { deep: true }).mockReset();
   });
 
   /** One press of the door: the audit row it wrote and the amount the digest reads from it. */
@@ -392,11 +417,9 @@ describe("wallet-adjustment", () => {
       payoutId: null,
       lines: [],
     };
-    jest
-      .mocked(postLedgerTxn)
-      .mockRejectedValue(
-        new LedgerReplayConflictError("walletadj:ba_1:k", content, content),
-      );
+    vi.mocked(postLedgerTxn, { deep: true }).mockRejectedValue(
+      new LedgerReplayConflictError("walletadj:ba_1:k", content, content),
+    );
 
     const res = await call(adjust, body(-500));
 
@@ -407,9 +430,10 @@ describe("wallet-adjustment", () => {
   });
 
   it("commits a ₹30,000 adjustment at once with two ADMIN rows", async () => {
-    jest
-      .mocked(postLedgerTxn)
-      .mockResolvedValue({ transactionId: "txn", created: true });
+    vi.mocked(postLedgerTxn, { deep: true }).mockResolvedValue({
+      transactionId: "txn",
+      created: true,
+    });
     db.billingAccount.updateMany.mockResolvedValue({ count: 1 });
 
     const res = await call(adjust, body(3_000_000));
@@ -419,9 +443,10 @@ describe("wallet-adjustment", () => {
   });
 
   it("answers 409 WALLET_INSUFFICIENT_FUNDS for a debit the wallet cannot cover", async () => {
-    jest
-      .mocked(postLedgerTxn)
-      .mockResolvedValue({ transactionId: "txn", created: true });
+    vi.mocked(postLedgerTxn, { deep: true }).mockResolvedValue({
+      transactionId: "txn",
+      created: true,
+    });
     db.billingAccount.updateMany.mockResolvedValue({ count: 0 });
 
     const res = await call(adjust, body(-500));

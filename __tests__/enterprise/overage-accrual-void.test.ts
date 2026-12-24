@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,7 @@
  * reversal, ledger posting and rollup against in-memory rows.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Leg = { source: string; amountPaise: number; sourceRef: string | null };
 type Child = {
   id: string;
@@ -25,10 +26,12 @@ type Entry = {
   account: { kind: string; organizationId: string | null };
 };
 
-const mockRecordSystemEvent = jest.fn(async (_p: unknown) => undefined);
-const mockRollupTx: Record<string, unknown> = {};
+const mockRecordSystemEvent = vi.hoisted(() =>
+  vi.fn(async (_p: unknown) => undefined),
+);
+const mockRollupTx: Record<string, unknown> = vi.hoisted(() => ({}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: {
@@ -44,26 +47,26 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: async (fn: (tx: unknown) => unknown) => fn(mockRollupTx),
   },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-  reportSentryMessage: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemError: jest.fn(),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemError: vi.fn(),
   recordSystemEventSafe: (p: unknown) => mockRecordSystemEvent(p),
 }));
-jest.mock("../../lib/payments/billing/invoice-numbering", () => ({
+vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: async () => ({
     invoiceNumber: "ORG/1",
     fiscalYear: "26-27",
   }),
 }));
-jest.mock("../../lib/payments/billing/purchase-order-draw", () => ({
+vi.mock("../../lib/payments/billing/purchase-order-draw", () => ({
   drawCoveringPurchaseOrder: async () => null,
 }));
-jest.mock("../../lib/novu/org-workflows", () => ({}));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
-jest.mock("../../lib/novu", () => ({}));
+vi.mock("../../lib/novu/org-workflows", () => ({}));
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
+vi.mock("../../lib/novu", () => ({}));
 
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { rollupOrgInvoiceAccruals } from "@/lib/payments/billing/invoice-rollup";
@@ -130,36 +133,44 @@ function world(invoicedChildIds: string[] = []) {
 
   const tx = txDouble({
     bookingUtilization: {
-      findUnique: jest.fn(async () => ({
-        id: "util-1",
-        paymentId: PARENT,
-        programAssignmentId: "asg-1",
-        wasOverage: true,
-        programAssignment: {
-          orgMembershipId: "mem-1",
-          program: { type: "LICENSED_SEAT" },
-        },
-      })),
-      update: jest.fn(async () => ({})),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "util-1",
+          paymentId: PARENT,
+          programAssignmentId: "asg-1",
+          wasOverage: true,
+          programAssignment: {
+            orgMembershipId: "mem-1",
+            program: { type: "LICENSED_SEAT" },
+          },
+        };
+      }),
+      update: vi.fn(async function () {
+        return {};
+      }),
     },
     usageLedgerEntry: {
-      findMany: jest.fn(async () => ledger),
-      create: jest.fn(async ({ data }: { data: (typeof ledger)[number] }) =>
+      findMany: vi.fn(async () => ledger),
+      create: vi.fn(async ({ data }: { data: (typeof ledger)[number] }) =>
         ledger.push(data),
       ),
     },
-    programAssignment: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    programAssignment: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
     // No member overage holds the parent's earnings here.
-    expertEarnings: { findMany: jest.fn(async () => []) },
-    organizationEarnings: { findMany: jest.fn(async () => []) },
+    expertEarnings: { findMany: vi.fn(async () => []) },
+    organizationEarnings: { findMany: vi.fn(async () => []) },
     overageEvent: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({ where }: { where: { chargeStatus: { in: string[] } } }) =>
           events
             .filter((e) => where.chargeStatus.in.includes(e.chargeStatus))
             .map((e) => ({ paymentId: e.paymentId })),
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({ where }: { where: { chargeStatus: { in: string[] } } }) => {
           const hit = events.filter((e) =>
             where.chargeStatus.in.includes(e.chargeStatus),
@@ -170,13 +181,12 @@ function world(invoicedChildIds: string[] = []) {
       ),
     },
     payment: {
-      findMany: jest.fn(
-        async ({ where }: { where: { id: { in: string[] } } }) =>
-          where.id.in
-            .map((id) => children.get(id)!)
-            .filter((c) => c.billableToOrgInvoiceId !== null),
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in
+          .map((id) => children.get(id)!)
+          .filter((c) => c.billableToOrgInvoiceId !== null),
       ),
-      updateMany: jest.fn(async ({ where }: { where: { id: string } }) => {
+      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
         const c = children.get(where.id);
         const ok =
           !!c &&
@@ -187,7 +197,7 @@ function world(invoicedChildIds: string[] = []) {
       }),
     },
     paymentLeg: {
-      findUniqueOrThrow: jest.fn(
+      findUniqueOrThrow: vi.fn(
         async ({
           where,
         }: {
@@ -200,18 +210,18 @@ function world(invoicedChildIds: string[] = []) {
           return leg;
         },
       ),
-      create: jest.fn(async ({ data }: { data: Leg & { paymentId: string } }) =>
+      create: vi.fn(async ({ data }: { data: Leg & { paymentId: string } }) =>
         children.get(data.paymentId)!.legs.push(data),
       ),
     },
     ledgerTransaction: {
-      findUnique: jest.fn(
+      findUnique: vi.fn(
         async ({ where }: { where: { idempotencyKey: string } }) => {
           const entries = journals.get(where.idempotencyKey);
           return entries ? { id: where.idempotencyKey, entries } : null;
         },
       ),
-      create: jest.fn(
+      create: vi.fn(
         async ({
           data,
         }: {
@@ -239,7 +249,7 @@ function world(invoicedChildIds: string[] = []) {
       ),
     },
     ledgerAccount: {
-      createMany: jest.fn(
+      createMany: vi.fn(
         async ({
           data,
         }: {
@@ -258,7 +268,9 @@ function world(invoicedChildIds: string[] = []) {
   });
 
   // The rollup's own read: unbilled, succeeded accrual payments and their legs.
-  const invoiceCreate = jest.fn(async () => ({ id: "inv-new" }));
+  const invoiceCreate = vi.fn(async function () {
+    return { id: "inv-new" };
+  });
   Object.assign(mockRollupTx, {
     payment: {
       findMany: async () =>

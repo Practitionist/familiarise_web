@@ -10,7 +10,7 @@ decides.** The lock removes contention cheaply and gives the loser a fast,
 structured answer; Postgres then refuses the illegal write when a lock is
 missed, expired or never taken. Which Postgres mechanism does the refusing
 depends on the invariant: the `occurrence_no_confirmed_overlap` exclusion constraint
-(§7) blocks a consultant double-book, the CAS WHERE clause (§6) blocks an
+(§7) blocks an expert double-book, the CAS WHERE clause (§6) blocks an
 illegal status change, and the `Serializable` transaction with its retries (§8)
 is what holds webinar and class seat capacity, counting `AppointmentParticipant`
 rows tentative-inclusive. That last one is not interchangeable with the other
@@ -32,17 +32,17 @@ Every distributed lock key in this subsystem is minted in
 `utils/appointmentlock.ts` and nowhere else, because two names for one atom is
 no lock at all.
 
-| Atom                                     | Key shape                                            | Minted by                                 |
-| ---------------------------------------- | ---------------------------------------------------- | ----------------------------------------- |
-| 30 minutes of one consultant's calendar  | `slot-booking:<consultantProfileId>:<atomStartISO>`  | `tryLockSlotBatch` / `lockSlotBatch`      |
-| One consultee's booking activity         | `consultee-booking:<consulteeUserId>`                | `lockConsulteeBooking`                    |
-| One sellable event or plan               | `event-checkout:<appointmentType>:<eventOrPlanId>`   | `lockEventCheckout`                       |
-| One consultant's allocation pool         | `auto-allocate:<consultantProfileId>`                | `lockAutoAllocate`                        |
-| One consultant's requests and plan sales | `request-cap:<consultantProfileId>`                  | `lockRequestCap`, `lockExpertPlanSales`   |
-| One consultation approval                | `consultation-approval:<consultationId>`             | `lockConsultationApproval`                |
-| One subscription approval                | `subscription-approval:<subscriptionId>`             | `lockSubscriptionApproval`                |
-| One pay-link mint                        | `approval-payment-mint:<kind>:<id>`, kind lowercased | `lockApprovalPaymentMint`                 |
-| One appointment's lifecycle              | `appointment-lock:<appointmentId>`                   | `lockAppointment` / `withAppointmentLock` |
+| Atom                                 | Key shape                                            | Minted by                                 |
+| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------- |
+| 30 minutes of one expert's calendar  | `slot-booking:<expertProfileId>:<atomStartISO>`      | `tryLockSlotBatch` / `lockSlotBatch`      |
+| One learner's booking activity       | `learner-booking:<learnerUserId>`                    | `lockLearnerBooking`                      |
+| One sellable event or plan           | `event-checkout:<appointmentType>:<eventOrPlanId>`   | `lockEventCheckout`                       |
+| One expert's allocation pool         | `auto-allocate:<expertProfileId>`                    | `lockAutoAllocate`                        |
+| One expert's requests and plan sales | `request-cap:<expertProfileId>`                      | `lockRequestCap`, `lockExpertPlanSales`   |
+| One consultation approval            | `consultation-approval:<consultationId>`             | `lockConsultationApproval`                |
+| One mentorship approval              | `mentorship-approval:<mentorshipId>`                 | `lockMentorshipApproval`                  |
+| One pay-link mint                    | `approval-payment-mint:<kind>:<id>`, kind lowercased | `lockApprovalPaymentMint`                 |
+| One appointment's lifecycle          | `appointment-lock:<appointmentId>`                   | `lockAppointment` / `withAppointmentLock` |
 
 Every path acquires in one global order, coarse to fine, so the families form
 a total order that cannot cycle. The locks are Redis try-locks with bounded
@@ -55,13 +55,13 @@ retries, so a path that breaks the order times out; it never hangs.
    an appointment that already exists, and the outcome sweep's write of a void
    or of any verdict on a plan session (`decideSlotOutcome`), which settles the
    plan's tranches the cancel, ban and ops doors also stamp.
-4. `consultation-approval:` / `subscription-approval:`, then
+4. `consultation-approval:` / `mentorship-approval:`, then
    `approval-payment-mint:` as a leaf under the approval key.
-5. One consultant tier, never two at once: `auto-allocate:` (allocation) or
+5. One expert tier, never two at once: `auto-allocate:` (allocation) or
    `request-cap:` (request-for-approval, trial requests, and every plan
    checkout, which holds it across the sold-plan counts and the new hold's
    commit).
-6. `consultee-booking:`, exactly one.
+6. `learner-booking:`, exactly one.
 7. **One atomic slot batch**: every `slot-booking:` atom of every profile the
    write makes busy — the host, each ACCEPTED co-host, and the buyer's own
    profile when the buyer is an expert too.
@@ -73,13 +73,13 @@ A webinar or class allocation (`lib/booking/allocation/allocate.ts`) takes the
 same `event-checkout:` key first, so a re-plan waits for seat checkouts; a held
 key answers 409 `EVENT_CHECKOUT_BUSY`. The class series move (`retimeClassSeries`)
 takes event checkout, then the appointment, then the host and co-host slot batch.
-Every allocation mode takes the consultee key only after its search or its
+Every allocation mode takes the learner key only after its search or its
 reads and validation, just before the slot batch (auto in `modes/auto.ts`,
 manual in `modes/manual.ts`, requested in `modes/use-requested.ts`), so a
 buyer's own checkout never reads "another booking in progress on your account"
 because an expert is picking times for them. The in-transaction
-`revalidateConflicts` reads the consultee's calendar under the key, so holding
-it from the batch to the commit is enough to stop a cross-consultant double
+`revalidateConflicts` reads the learner's calendar under the key, so holding
+it from the batch to the commit is enough to stop a cross-expert double
 booking.
 
 Every writer that moves one booking's lifecycle takes the `appointment-lock:`
@@ -89,7 +89,7 @@ expires and restores in one transaction under it), trial DELETE (which moves
 the status and tombstones the session in one transaction on its own client),
 and moderation's bulk cancel, which takes the lock per engagement. Auto-complete takes it around each booking's completing transaction, waiting at most about 0.9 s (`SWEEP_LOCK_RETRY_CONFIG`) and leaving a busy booking for the next run, so a park through the ops outcome door is seen by its CAS (`docs/decisions/2026-11-24-parked-sessions-hold-the-booking-status.md`). A request or trial with no appointment yet has no atom, so its CAS
 alone decides. Offering DELETE takes the `event-checkout:` key checkout takes
-for the same webinar, class or subscription plan, with an explicit 75-second
+for the same webinar, class or mentorship plan, with an explicit 75-second
 TTL and one retry so the lock outlives every attempt; a consultation plan has
 no checkout key, so the Serializable transaction and the in-WHERE guard carry
 that race alone.
@@ -125,7 +125,7 @@ Who waits and who does not:
   Auto mode adds each held time to its exclusions and re-searches, at most
   `MAX_ALLOCATION_RESEARCHES` (2) times inside one shared search budget, then
   answers 409 `ALLOCATION_RACE` (retryable after 5 seconds). The batch is taken
-  after the search and before the write, and renewed with the consultee key
+  after the search and before the write, and renewed with the learner key
   ahead of every write attempt in `bookingTransaction`'s `beforeAttempt`, never
   inside the transaction.
 - **Host-time writers never wait.** Webinar and class create, publish and
@@ -162,7 +162,7 @@ compare-and-set writes. Every transaction that dates a plan's tranches takes
 the per-plan tranche lock (`lockPlanTranches`) once, before any row lock or
 write: the outcome sweep's verdict on a plan session, the ops outcome door on a
 plan session, the incident void of a plan session and auto-complete's plan
-completion. The tranche writers (`settleSubscriptionCycle`,
+completion. The tranche writers (`settleMentorshipCycle`,
 `redateTranchesAfterVoid`) take none themselves; their caller holds it. The incident void takes the booking's appointment lock
 first, like every other door, and reads the session and its plan again under
 both locks before it chooses a remedy; the incident worker does the same
@@ -179,7 +179,7 @@ open circuit throws `BookingLockUnavailableError` (503,
 two concurrent buyers can both clear the same finite capacity. Genuine
 contention is a `LockContentionError`, mapped by each caller to a typed
 retryable answer: `EventCheckoutBusyError` (409, `EVENT_CHECKOUT_BUSY`),
-`ConsulteeBookingBusyError` (409, `CONSULTEE_BOOKING_BUSY`),
+`LearnerBookingBusyError` (409, `LEARNER_BOOKING_BUSY`),
 `AppointmentBusyError` (423, `APPOINTMENT_BUSY`), or `SlotLockError` on the
 interval path. Sold-out is separate and terminal: `EventFullError` (409,
 `EVENT_SOLD_OUT`) offers no retry, because no waiting creates a seat.
@@ -199,7 +199,7 @@ that run outside a request.
 A door that takes several tiers does not get that budget per tier. Checkout,
 the request door, the trial door and the incident rebook mint one
 `requestLockBudget()` (`REQUEST_LOCK_BUDGET_MS`, 8 seconds) and pass it to every
-tier (`lockRequestCap`, `lockExpertPlanSales`, `lockConsulteeBooking`,
+tier (`lockRequestCap`, `lockExpertPlanSales`, `lockLearnerBooking`,
 `lockSlotBatch`, `lockEventCheckout`, `withAppointmentLock`). Past the deadline a
 tier makes no Redis call and starts no wait, and answers its own busy 409. A
 call the deadline cuts short, the health probe and the slot batch's acquire
@@ -271,16 +271,16 @@ factor (`effectiveTTL = floor(ttl * (1 - driftFactor))`). `APPROVAL_LOCK_TTL_MS`
 is 45 s against a 30 s Serializable transaction; `APPOINTMENT_LOCK_TTL_MS` is
 75 s, shared by the budgeted doors (which finish inside 22 s) and by unbudgeted
 holders such as the re-time doors, the sweeps and the incident rebook, so it is
-not shortened. The consultee key lives one attempt plus slack
-(`CONSULTEE_LOCK_TTL_MS`, 60 s) and is re-armed ahead of each write attempt
-with `renewConsulteeBooking`, so a crashed request blocks its user for at most
+not shortened. The learner key lives one attempt plus slack
+(`LEARNER_LOCK_TTL_MS`, 60 s) and is re-armed ahead of each write attempt
+with `renewLearnerBooking`, so a crashed request blocks its user for at most
 a minute. Per checkout type,
 `CHECKOUT_LOCK_TTL_MS` is `CONSULTATION` 60 s and `MENTORSHIP`, `WEBINAR` and
 `CLASS` 45 s each: one checkout attempt plus slack, renewed per attempt, because
 seat checkout holds the event key only around its commit (§11). Lifecycle doors
 under the event key (`withEventCheckoutLock`) use `EVENT_LIFECYCLE_LOCK_TTL_MS`,
 75 s. Every grant the allocator takes itself (the `auto-allocate:` key, the
-`consultee-booking:` key and its renewals, the slot batch) lives `ALLOCATION_GRANT_TTL_MS`
+`learner-booking:` key and its renewals, the slot batch) lives `ALLOCATION_GRANT_TTL_MS`
 (`lib/booking/allocation/budget.ts`): the 22 s request budget plus 8 s, so a
 grant outlives any write it protects and a cut allocation frees its expert
 within 30 s. A host-time batch lives 60 s (`HOST_SLOT_BATCH_TTL_MS`), and
@@ -318,8 +318,8 @@ The final backstops are not in `schema.prisma`. They live in `prisma/sql/`
 (`check-constraints.sql`, `ledger-triggers.sql`, `payment-legs-triggers.sql`),
 applied after a schema push. The one that matters most here is
 `occurrence_no_confirmed_overlap` on `AppointmentOccurrence`: `EXCLUDE USING gist
-("consultantProfileId" WITH =, tstzrange("startsAt", "endsAt") WITH &&) WHERE
-("consultantProfileId" IS NOT NULL AND NOT "isTentative" AND "deletedAt" IS NULL
+("expertProfileId" WITH =, tstzrange("startsAt", "endsAt") WITH &&) WHERE
+("expertProfileId" IS NOT NULL AND NOT "isTentative" AND "deletedAt" IS NULL
 AND "completionStatus" NOT IN ('CANCELLED', 'RESCHEDULED'))`.
 That predicate has four consequences — tentative rows and rows with a null
 `expertProfileId` (webinar and class attendee slots) are deliberately
@@ -328,7 +328,7 @@ as CANCELLED with `deletedAt` set) no longer blocks the time it used to hold
 (#1694), a CANCELLED or RESCHEDULED row never blocks even when `deletedAt` is
 null, and half-open `tstzrange` means back-to-back slots do not conflict.
 It guards one host's own calendar and nothing else: **tentative holds, co-host
-seats, a consultant booking as a client, and attendee seats are not covered** and
+seats, an expert booking as a client, and attendee seats are not covered** and
 stay app-enforced (slot locks, `assertCollaboratorsFree`, the Serializable seat
 count) until the busy-time ledger lands **(planned)**. The app-level occupancy
 predicate is deliberately not the same as the constraint's: a RESCHEDULED row
@@ -390,13 +390,13 @@ heuristic is quarantined in `pg-errors.ts` deliberately.
 ## 9. Who may allocate, and what an update may not touch
 
 Allocation is a host-side act. The one handler behind the four `PATCH
-/api/bookings/{consultations|subscriptions|webinars|classes}/[id]/allocate`
+/api/bookings/{consultations|mentorships|webinars|classes}/[id]/allocate`
 routes (`lib/scheduling/allocate-route.ts`) resolves the caller with
 `resolveEventHostActor` (`lib/auth-helpers.ts`) after `authorizeEventAccess`. Only
-ADMIN or STAFF (`staff`), the plan's own consultant (`consultant`) or an operator of
-the plan's host organisation (`host-org`) pass; the consultee, who is a
+ADMIN or STAFF (`staff`), the plan's own expert (`expert`) or an operator of
+the plan's host organisation (`host-org`) pass; the learner, who is a
 participant, gets 403 `ALLOCATE_FORBIDDEN` and answers a time through reschedule.
-On an organisation's plan of any kind the named expert is `consultant` only
+On an organisation's plan of any kind the named expert is `expert` only
 while an ACTIVE member with the EXPERT persona (`isNamedExpertOfPlan` over
 `orgPlanEditRefusal`, the test `authorizeEventAccess` applies); otherwise they
 resolve as `host-org` if they are an operator of that organisation, and `null`
@@ -461,7 +461,7 @@ bite until a bite is short or its share of the start budget is spent
 (`HOLDS_BUDGET_SHARE`, `LAPSED_LINK_BUDGET_SHARE`, then the whole
 `startDeadline`), and excludes by id every unit an earlier bite of the run read.
 
-`auto-complete-appointments` and `detect-consultant-no-shows` keep their
+`auto-complete-appointments` and `detect-expert-no-shows` keep their
 30-minute cadence and bite size but loop bites inside one cron lock until a bite
 reads a short cohort or `startDeadline` (`lib/cron/run-deadline.ts`,
 `SWEEP_START_DEADLINE_MS`) says the sweep must stop **starting** rows; a row in
@@ -550,14 +550,14 @@ which fails on an unlisted one.
   two writers each hold half a window. It is now a thin wrapper over the atomic
   batch; write new code against `tryLockSlotBatch` or `lockSlotBatch`.
 - **An allocator with no slot atoms, and day-sharded `auto-allocate:` keys.**
-  Allocation once relied on the consultant key and the exclusion constraint
+  Allocation once relied on the expert key and the exclusion constraint
   alone, so it could place over a live checkout hold. The day shards are
-  collapsed into one key per consultant.
+  collapsed into one key per expert.
 - **The event key held across the gateway call.** Seat checkout once held
   `event-checkout:` through the order mint with TTLs up to 600 s for classes, so
   a slow gateway queued every other buyer.
 - **The `trial-slot-booking:` namespace.** Nothing else read it, so a trial and
-  a checkout for the same consultant-minute never contended. Trials take the
+  a checkout for the same expert-minute never contended. Trials take the
   shared `slot-booking:` atoms; the namespace must not come back.
 - **Fixed lifecycle timeouts.** The reschedule transaction ran up to 60 s, the
   cancel 10 s plus 30 s and the allocation 8 s plus 30 s, under a 150 s

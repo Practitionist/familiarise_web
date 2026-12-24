@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,74 +8,86 @@
  * had released go back to the plan in one write, both sides are told, and
  * nothing is spent from a strike record, a return allowance or a reschedule cap.
  */
-const transitionOccurrenceCompletion = jest.fn(async (..._a: unknown[]) => 3);
-const transitionRescheduleRequest = jest.fn(
-  async (..._a: unknown[]) => undefined,
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const transitionOccurrenceCompletion = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => 3),
 );
-const settleParentAfterReschedule = jest.fn(
-  async (..._a: unknown[]) => undefined,
+const transitionRescheduleRequest = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
 );
-const stageNoticesForFreedWindows = jest.fn(async (..._a: unknown[]) => ({
-  bells: [],
-  emails: [],
-}));
-const stageBell = jest.fn(
-  async (_tx: unknown, args: { recipients: string[] }) => ({
-    id: `bell-${args.recipients[0]}`,
+const settleParentAfterReschedule = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+const stageNoticesForFreedWindows = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
   }),
 );
-const stageAppointmentCancelledEmail = jest.fn(async (..._a: unknown[]) => []);
+const stageBell = vi.hoisted(() =>
+  vi.fn(async function (_tx: unknown, args: { recipients: string[] }) {
+    return {
+      id: `bell-${args.recipients[0]}`,
+    };
+  }),
+);
+const stageAppointmentCancelledEmail = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => []),
+);
 
 /** The transaction the poll's own freeze opens. */
-const mockOwnTx: { current: unknown } = { current: null };
-jest.mock("@/lib/prisma", () => ({
+const mockOwnTx: { current: unknown } = vi.hoisted(() => ({ current: null }));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => unknown) => fn(mockOwnTx.current),
   },
 }));
-jest.mock("@/lib/booking/transitions", () => ({
-  LIVE_SUBSCRIPTION_STATUSES: ["APPROVED"],
+vi.mock("@/lib/booking/transitions", () => ({
+  LIVE_MENTORSHIP_STATUSES: ["APPROVED"],
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...a),
   transitionRescheduleRequest: (...a: unknown[]) =>
     transitionRescheduleRequest(...a),
 }));
-jest.mock("@/lib/booking/reschedule-restore", () => ({
+vi.mock("@/lib/booking/reschedule-restore", () => ({
   settleParentAfterReschedule: (...a: unknown[]) =>
     settleParentAfterReschedule(...a),
 }));
-jest.mock("@/lib/booking/backup-interest", () => ({
+vi.mock("@/lib/booking/backup-interest", () => ({
   stageNoticesForFreedWindows: (...a: unknown[]) =>
     stageNoticesForFreedWindows(...a),
-  flushBackupInterestNotices: jest.fn(),
+  flushBackupInterestNotices: vi.fn(),
 }));
-jest.mock("@/lib/booking/participants", () => ({
-  releaseParticipant: jest.fn(),
+vi.mock("@/lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
+  releaseParticipant: vi.fn(),
 }));
-jest.mock("@/lib/booking/event-waitlist", () => ({
-  stageSeatOpenedNotices: jest.fn(),
+vi.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: vi.fn(),
 }));
-jest.mock("@/lib/stream/access-revocation", () => ({
-  persistSeatRevocationInTx: jest.fn(),
+vi.mock("@/lib/stream/access-revocation", () => ({
+  persistSeatRevocationInTx: vi.fn(),
 }));
-jest.mock("@/lib/novu/stage-bell", () => ({
+vi.mock("@/lib/novu/stage-bell", () => ({
   stageBell: (tx: unknown, args: { recipients: string[] }) =>
     stageBell(tx, args),
 }));
-jest.mock("@/lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("@/lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("@/lib/novu/humanize", () => ({
+vi.mock("@/lib/novu/humanize", () => ({
   DEFAULT_NOTIFICATION_TIMEZONE: "Asia/Kolkata",
   formatNotificationDateTime: (at: Date) => at.toISOString(),
   resolveRecipientTimezones: async () => new Map(),
 }));
-jest.mock("@/lib/novu/resolve-href", () => ({
+vi.mock("@/lib/novu/resolve-href", () => ({
   notificationHref: () => "/appointments",
   appointmentItemHref: (id: string) => `/appointments/${id}`,
 }));
-jest.mock("@/lib/email/senders/booking", () => ({
+vi.mock("@/lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: (...a: unknown[]) =>
     stageAppointmentCancelledEmail(...a),
 }));
@@ -93,7 +105,9 @@ import {
 } from "@/lib/booking/released-sessions";
 
 const NOW = new Date("2027-03-20T00:00:00.000Z");
-const at = (day: number) => new Date(Date.UTC(2027, 2, day, 10));
+const at = vi.hoisted(
+  () => (day: number) => new Date(Date.UTC(2027, 2, day, 10)),
+);
 
 const planWrapper = {
   id: "apt-1",
@@ -132,32 +146,36 @@ function frozenTx(world: {
   /** The dispute the freeze acts for, as this transaction reads it; live unless set. */
   dispute?: { status: string } | null;
 }) {
-  const subscriptionUpdate = jest.fn();
-  const writeMark = jest.fn(async (_args: unknown) => ({}));
+  const mentorshipUpdate = vi.fn();
+  const writeMark = vi.fn(async function (_args: unknown) {
+    return {};
+  });
   const tx = {
     dispute: {
-      findUnique: jest.fn(async () =>
+      findUnique: vi.fn(async () =>
         world.dispute === undefined
           ? { status: "NEEDS_RESPONSE" }
           : world.dispute,
       ),
     },
     bookingStatusHistory: {
-      findFirst: jest.fn(async () => world.mark ?? null),
+      findFirst: vi.fn(async () => world.mark ?? null),
       create: writeMark,
     },
     payment: {
-      findUnique: jest.fn(async () => ({ appointment: world.wrapper })),
+      findUnique: vi.fn(async function () {
+        return { appointment: world.wrapper };
+      }),
     },
     rescheduleRequest: {
-      findFirst: jest.fn(async () => world.proposal ?? null),
+      findFirst: vi.fn(async () => world.proposal ?? null),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => world.sessions ?? []),
+      findMany: vi.fn(async () => world.sessions ?? []),
     },
-    mentorship: { updateMany: subscriptionUpdate },
+    mentorship: { updateMany: mentorshipUpdate },
   } as unknown as Tx;
-  return { tx, subscriptionUpdate, writeMark };
+  return { tx, mentorshipUpdate, writeMark };
 }
 const freeze = (tx: Tx) =>
   freezePlanForDispute(tx, {
@@ -166,10 +184,10 @@ const freeze = (tx: Tx) =>
     now: NOW,
   });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it("closes the open proposal at nobody's cost and returns every session ahead to the plan in one write", async () => {
-  const { tx, subscriptionUpdate } = frozenTx({
+  const { tx, mentorshipUpdate } = frozenTx({
     wrapper: planWrapper,
     proposal,
     sessions: [
@@ -203,7 +221,7 @@ it("closes the open proposal at nobody's cost and returns every session ahead to
   });
   expect(stageNoticesForFreedWindows).toHaveBeenCalledTimes(1);
   // No return allowance or plan end is touched, and no other table is reached.
-  expect(subscriptionUpdate).not.toHaveBeenCalled();
+  expect(mentorshipUpdate).not.toHaveBeenCalled();
 
   expect(stageBell.mock.calls.map(([, args]) => args)).toMatchObject([
     {
@@ -288,7 +306,7 @@ describe("the dispute is no longer live when the freeze reads it", () => {
     proposal,
     sessions: [session("occ-a", 24)],
   };
-  const expectUntouched = (writeMark: jest.Mock) => {
+  const expectUntouched = (writeMark: Mock) => {
     expect(transitionRescheduleRequest).not.toHaveBeenCalled();
     expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
     expect(writeMark).not.toHaveBeenCalled();
@@ -319,9 +337,9 @@ describe("the dispute is no longer live when the freeze reads it", () => {
       disputeRowId: "dispute-row-1",
     });
 
-    expect((tx.dispute.findUnique as jest.Mock).mock.calls[0][0]).toMatchObject(
-      { where: { id: "dispute-row-1" } },
-    );
+    expect((tx.dispute.findUnique as Mock).mock.calls[0][0]).toMatchObject({
+      where: { id: "dispute-row-1" },
+    });
     expectUntouched(writeMark);
   });
 });
@@ -379,7 +397,7 @@ describe("a consultation under a dispute", () => {
 });
 
 it("a proposal the freeze closed is not counted against either side's reschedule cap", async () => {
-  const findMany = jest.fn(async (_args: unknown) => []);
+  const findMany = vi.fn(async (_args: unknown) => []);
   await countedReleases({ rescheduleRequest: { findMany } } as never, {
     appointmentId: "apt-1",
     initiatorRole: "EXPERT",

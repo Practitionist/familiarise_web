@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,6 +17,7 @@
  *    faults everywhere else in the app. That is pinned by the negative cases.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   infraThrottleKey,
   INFRA_THROTTLE_MS,

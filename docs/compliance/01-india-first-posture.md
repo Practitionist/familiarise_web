@@ -80,7 +80,7 @@ inherited the PIB date. The gazette says 13 Nov 2025, so 18 months is
 7. **CBDT s.194-O** — 0.1% TDS on gross sales of resident e-commerce
    participants, ₹5 lakh individual carve-out. **The structuring question is
    open**: are we the facilitator (194-O) or the principal service provider
-   (194-J at 10%)? Unresolved here, and it decides our consultants' tax
+   (194-J at 10%)? Unresolved here, and it decides our experts' tax
    treatment. Needs tax advice, not engineering.
 
 ## Owner decisions that shape the posture
@@ -142,7 +142,7 @@ fresh consent. The purposes list is a hard boundary.
   directive, and it does not bind us directly.
 - **RBI** (6 Apr 2018 circular + 26 Jun 2019 FAQs) does not bind us; it binds
   Razorpay, and reaches us **contractually**. Razorpay will impose KYC-onboarding
-  of every consultant before payout. **Sharpest Sentry risk: never let a payment
+  of every expert before payout. **Sharpest Sentry risk: never let a payment
   error push amounts, order ids or Razorpay payloads into an overseas Sentry
   project** — that would break Razorpay's compliance.
 - **Sentry has no India region** (US and EU only), and the region choice is

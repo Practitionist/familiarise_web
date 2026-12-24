@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "pg";
 
 import { utcPoolConfig } from "@/lib/db/utc-session";
@@ -9,7 +10,7 @@ import { localDatabaseName } from "../db/guard";
 const VENDOR_VARIABLE =
   /^(NEXT_PUBLIC_)?(RAZORPAYX?|STREAM|NOVU|UPSTASH|SENTRY|RESEND|STRIPE)_/;
 
-describe("the jest setup", () => {
+describe("the test setup", () => {
   it("leaves no vendor variable for a suite to read", () => {
     const held = Object.keys(process.env).filter((name) =>
       VENDOR_VARIABLE.test(name),
@@ -40,8 +41,8 @@ describe("the jest setup", () => {
   });
 });
 
-describe("the jest setup's database check", () => {
-  const DEAD = "postgresql://jest:jest@127.0.0.1:1/jest";
+describe("the test setup's database check", () => {
+  const DEAD = "postgresql://test:test@127.0.0.1:1/test";
   const saved = {
     DATABASE_URL: process.env.DATABASE_URL,
     DIRECT_URL: process.env.DIRECT_URL,
@@ -57,9 +58,8 @@ describe("the jest setup's database check", () => {
   const afterSetup = async (url: string) => {
     process.env.DATABASE_URL = url;
     process.env.DIRECT_URL = url;
-    await jest.isolateModulesAsync(async () => {
-      await import("../../jest.setup");
-    });
+    vi.resetModules();
+    await import("../../vitest.setup");
     return [process.env.DATABASE_URL, process.env.DIRECT_URL];
   };
 
@@ -84,7 +84,7 @@ describe("the jest setup's database check", () => {
   });
 });
 
-describe("the jest setup with no database URL and inherited PG variables", () => {
+describe("the test setup with no database URL and inherited PG variables", () => {
   const INHERITED = {
     PGHOST: "db.example.invalid",
     PGHOSTADDR: "192.0.2.10",
@@ -122,15 +122,14 @@ describe("the jest setup with no database URL and inherited PG variables", () =>
         if (url === undefined) delete process.env[name];
         else process.env[name] = url;
       }
-      await jest.isolateModulesAsync(async () => {
-        await import("../../jest.setup");
-      });
+      vi.resetModules();
+      await import("../../vitest.setup");
 
       const dead = {
         host: "127.0.0.1",
         port: 1,
-        database: "jest",
-        user: "jest",
+        database: "test",
+        user: "test",
       };
       expect(pgTarget(process.env.DATABASE_URL)).toEqual(dead);
       expect(pgTarget(process.env.DIRECT_URL)).toEqual(dead);

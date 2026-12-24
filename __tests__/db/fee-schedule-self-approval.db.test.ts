@@ -2,6 +2,7 @@
  * `platform_fee_schedule_valid` on real Postgres: a schedule's author may
  * approve it at once, and its other conditions still refuse their rows.
  */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { isCheckViolation } from "../../lib/db/pg-errors";

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * failures (cold Supabase pooler from GH runners) and propagate everything
  * else immediately, mirroring the serializable-retry doctrine.
  */
+import { describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import {
   isDbConnectError,
@@ -38,16 +39,14 @@ describe("isDbConnectError", () => {
   });
 
   it("rejects business errors", () => {
-    expect(isDbConnectError(new Error("Unique constraint failed"))).toBe(
-      false,
-    );
+    expect(isDbConnectError(new Error("Unique constraint failed"))).toBe(false);
     expect(isDbConnectError(null)).toBe(false);
   });
 });
 
 describe("withDbConnectRetry", () => {
   it("retries a transient timeout and succeeds", async () => {
-    const fn = jest
+    const fn = vi
       .fn()
       .mockRejectedValueOnce(etimedout())
       .mockResolvedValue("ok");
@@ -59,7 +58,7 @@ describe("withDbConnectRetry", () => {
   });
 
   it("gives up after the attempt budget", async () => {
-    const fn = jest.fn().mockRejectedValue(etimedout());
+    const fn = vi.fn().mockRejectedValue(etimedout());
 
     await expect(
       withDbConnectRetry(fn, { attempts: 3, baseMs: 1 }),
@@ -68,7 +67,7 @@ describe("withDbConnectRetry", () => {
   });
 
   it("does NOT retry business errors", async () => {
-    const fn = jest.fn().mockRejectedValue(new Error("validation failed"));
+    const fn = vi.fn().mockRejectedValue(new Error("validation failed"));
 
     await expect(
       withDbConnectRetry(fn, { attempts: 3, baseMs: 1 }),

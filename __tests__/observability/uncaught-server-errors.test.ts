@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * An uncaught server error must reach the transport.
  *
@@ -11,12 +11,22 @@
  * something genuinely in flight to wait for.
  */
 
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as Sentry from "@sentry/nextjs";
 
-let afterImpl: (task: Promise<unknown>) => void = () => {
+let afterImpl: (task: Promise<unknown>) => void = vi.hoisted(() => () => {
   throw new Error("`after` was called outside a request scope");
-};
-jest.mock("next/server", () => ({
+});
+vi.mock("next/server", () => ({
   after: (task: Promise<unknown>) => afterImpl(task),
 }));
 
@@ -68,11 +78,11 @@ beforeEach(() => {
   delivered.length = 0;
   resetSentryBudgetState();
   process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
   afterImpl = () => {
     throw new Error("`after` was called outside a request scope");
   };

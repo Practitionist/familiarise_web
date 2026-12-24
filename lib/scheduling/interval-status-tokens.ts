@@ -387,7 +387,7 @@ export function outsideCoHostHoursLabel(firstNames: readonly string[]): string {
 }
 
 /**
- * An outline drawn OVER a cell's own state: the consultee's requested times
+ * An outline drawn OVER a cell's own state: the learner's requested times
  * on the allocate grid. Not a status, so it never replaces the fill.
  */
 export const REQUESTED_OUTLINE = {
@@ -485,7 +485,7 @@ export const BUYER_LEGEND_KEYS: SlotStatusKey[] = [
 ];
 
 /** Everything the dashboard grid can show, in legend order. */
-export const CONSULTANT_LEGEND_KEYS: SlotStatusKey[] = [
+export const EXPERT_LEGEND_KEYS: SlotStatusKey[] = [
   "available",
   "selected",
   "justTaken",

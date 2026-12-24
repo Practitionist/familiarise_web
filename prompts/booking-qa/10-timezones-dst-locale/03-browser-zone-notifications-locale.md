@@ -30,7 +30,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 **Probe further:** code renders Date with `toLocaleDateString(undefined, { weekday: "long", … })`, Time with `toLocaleTimeString()` and appends `Intl.DateTimeFormat().resolvedOptions().timeZone`. Expect "Wednesday, … " and "5:00:00 pm - 6:00:00 pm (Asia/Kolkata)". B2 picked 11:30 am and is asked to pay for 5:00 pm. Report **FALSE-INFO** (P1). Duration reads "1 hours" (TZ-52).
 
-## TZ-36 — Subscription start date and first cycle follow the browser `[local]`
+## TZ-36 — Mentorship start date and first cycle follow the browser `[local]`
 
 **Steps:**
 
@@ -90,7 +90,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 **Steps:**
 
 1. As B2 (profile London, browser IST), open Settings → Notifications. Turn on the quiet-hours toggle ("Hold planning reminders"). Read the zone select.
-2. As H1 (consultant), do the same with the browser in LA. Save 22:00–07:00.
+2. As H1 (expert), do the same with the browser in LA. Save 22:00–07:00.
 3. Read `NotificationPreference` (or the preferences API response) for `quietHoursTimezone`.
 
 **Expect:** the zone defaults to the profile zone, or the page says it uses the device zone.
@@ -103,7 +103,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 ## TZ-41 — A buyer changes zone in the middle of a plan
 
-**Needs:** a scheduled subscription or class for B2.
+**Needs:** a scheduled mentorship or class for B2.
 
 **Steps:**
 
@@ -118,21 +118,21 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 ## TZ-42 — A host changes zone in the middle of a plan: what re-anchors and what doesn't
 
-**Needs:** H3 with a live subscription (TZ-24 or a fresh `qa-TZ-01b` purchase with week 1 scheduled) and F-AV3. HM-09 owns the Convert/Keep basics.
+**Needs:** H3 with a live mentorship (TZ-24 or a fresh `qa-TZ-01b` purchase with week 1 scheduled) and F-AV3. HM-09 owns the Convert/Keep basics.
 
 **Steps:**
 
 1. As H3, change the profile zone America/New_York → Europe/London. Answer **Keep in America/New_York**.
-2. Read: the availability page notice, H3's grid (now drawn in London), the subscription's week chips, and B1's view of H3's page.
+2. Read: the availability page notice, H3's grid (now drawn in London), the mentorship's week chips, and B1's view of H3's page.
 3. Change again (still London) and this time **Convert** (repeat the zone change if the prompt only shows once). Read the toast.
-4. SQL: R-02 for H3; `SELECT "schedulingTimezone" FROM "Mentorship" WHERE id = :sid;`; R-03 on the subscription.
+4. SQL: R-02 for H3; `SELECT "schedulingTimezone" FROM "Mentorship" WHERE id = :sid;`; R-03 on the mentorship.
 5. Restore: profile back to America/New_York, **Convert**. R-02 must equal F-AV3.
 
 **Expect:**
 
 - Keep: rows stay `America/New_York`; the alert "Weekly hours kept in America/New_York"; nothing a buyer sees moves.
 - Convert: rows become `Europe/London` at the same clock (09:00–17:00 London = 5 h earlier in UTC). Toast "Weekly hours now in Europe/London" plus "N upcoming sessions now fall outside your published hours — they keep their time; reschedule or cancel from Appointments if needed."
-- Existing occurrences keep their instants. `Subscription.schedulingTimezone` stays `America/New_York`: plan weeks and per-day caps still count New York days.
+- Existing occurrences keep their instants. `Mentorship.schedulingTimezone` stays `America/New_York`: plan weeks and per-day caps still count New York days.
 
 **Probe further:** after Convert, H3's grid shows plan-week boundaries at New York midnight (05:00 London) while the hours are London. Does anything tell H3 the plan still counts New York days? **MISSED-OPPORTUNITY**. Buyers with sessions now outside the new hours get no notice (by design: times kept). Does H3's toast link to those sessions?
 
@@ -182,7 +182,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 **Steps:**
 
 1. As B2, open TZ-02's appointment detail → **Add to calendar**. Save the `.ics`. Read `DTSTART`, `DTEND`, `X-WR-TIMEZONE`, `UID`, any `SEQUENCE`.
-2. As H1, look for the same action on the consultant detail.
+2. As H1, look for the same action on the expert detail.
 3. Move the booking (CO-46 path). Download again. Compare `UID` and `DTSTART`.
 4. Open the signed link from B2's booked email (`/api/calendar/[appointmentId]?…`) signed out.
 
@@ -195,7 +195,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 **Probe further:**
 
 - The file has `METHOD:PUBLISH` and no `SEQUENCE`; the `UID` is the occurrence id, which a move keeps. Re-importing may not update the old event in Google or Outlook. Record what a calendar app does if you can test one; otherwise note the risk as **MISSED-OPPORTUNITY**.
-- The consultant has no Add to calendar (only the consultee detail builds one; booked emails attach links only for the consultee). **MISSED-OPPORTUNITY**.
+- The expert has no Add to calendar (only the learner detail builds one; booked emails attach links only for the learner). **MISSED-OPPORTUNITY**.
 
 ## TZ-47 — One booking, five date formats
 
@@ -223,7 +223,7 @@ Report one **INCONSISTENCY** (P3) with the table you observed. A London or US us
 
 **Expect:** `formatCurrencyAmount` (en-IN): "₹500.00", lakh grouping for large values ("₹1,00,000.00"). Never raw paise ("50000"), never "Rs", never "INR 500" next to "₹500".
 
-**Probe further:** the consultee refund line in `useEventActions` divides paise by 100 and calls `toLocaleString("en-IN")` itself. Compare its output ("500" vs "₹500.00") with the cancel dialog. Report each mismatch. Free bookings: "₹0.00", "Free" or nothing? Pick one per surface and report mixes.
+**Probe further:** the learner refund line in `useEventActions` divides paise by 100 and calls `toLocaleString("en-IN")` itself. Compare its output ("500" vs "₹500.00") with the cancel dialog. Report each mismatch. Free bookings: "₹0.00", "Free" or nothing? Pick one per surface and report mixes.
 
 ## TZ-49 — Plurals and units
 

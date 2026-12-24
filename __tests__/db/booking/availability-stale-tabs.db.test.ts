@@ -5,19 +5,20 @@
  * zone after a conversion each leave the newer hours standing. A stored custom
  * date that has ended is left off the page and never makes the page stale.
  */
+import { expect, it } from "vitest";
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
   type SeededHost,
 } from "./harness";
 import { nextTransactionHook, sessionUser } from "./harness-edges";
-import { GET, PUT } from "../../../app/api/user/consultants/[id]/route";
+import { GET, PUT } from "../../../app/api/user/experts/[id]/route";
 import { POST as convertZone } from "../../../app/api/scheduling/availability/weekly/zone/route";
 
 /** Tuesday in Asia/Kolkata on the wire: the local day, the UTC clock time. */
@@ -61,7 +62,7 @@ async function seedExpert(): Promise<SeededHost & { domainId: string }> {
 async function loadTab(host: SeededHost & { domainId: string }): Promise<Tab> {
   const res = await GET(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}`,
+      `http://localhost/api/user/experts/${host.expertProfileId}`,
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );
@@ -79,7 +80,7 @@ async function put(
 ) {
   const res = await PUT(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}${query}`,
+      `http://localhost/api/user/experts/${host.expertProfileId}${query}`,
       { method: "PUT", body: JSON.stringify(body) },
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
@@ -218,7 +219,7 @@ const twoHoursFrom = (start: Date) => ({
 async function loadCustomPage(host: SeededHost & { domainId: string }) {
   const res = await GET(
     new NextRequest(
-      `http://localhost/api/user/consultants/${host.expertProfileId}`,
+      `http://localhost/api/user/experts/${host.expertProfileId}`,
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );
@@ -332,7 +333,7 @@ it("a stale tab is told its hours changed before any refusal about what it sends
   await seedOneToOne(
     "consultation",
     host,
-    await seedConsultee(),
+    await seedLearner(),
     { startsAt: day, endsAt: new Date(day.getTime() + HOUR_MS) },
     { status: "APPROVED", isTentative: false },
   );

@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * Operator screens print India time from the instant alone: the text is the
@@ -6,6 +6,7 @@
  * unchanged under `TZ=UTC` and `TZ=Asia/Kolkata`.
  */
 
+import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 

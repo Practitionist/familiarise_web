@@ -3,10 +3,10 @@ import type { AppointmentStatus, Prisma } from "@prisma/client";
 import type { PrismaLike } from "@/lib/prisma";
 import {
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionIsOver,
+  mentorshipEntitlement,
+  mentorshipIsOver,
 } from "@/lib/booking/entitlement";
-import { classIsFinished } from "@/lib/booking/class-completion";
+import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isLiveSession } from "@/lib/booking/misses";
 import {
   MembershipGuardError,
@@ -78,6 +78,7 @@ const HOSTED_SELECT = {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" },
     select: {
+      ordinal: true,
       startsAt: true,
       endsAt: true,
       completionStatus: true,
@@ -125,9 +126,9 @@ async function owesUntimedSession(
     );
   }
   if (mentorship) {
-    if (subscriptionIsOver(mentorship, now)) return false;
+    if (mentorshipIsOver(mentorship, now)) return false;
     return (
-      subscriptionEntitlement({
+      mentorshipEntitlement({
         ...soldTermsOf(mentorship),
         occurrences: row.occurrences,
         schedulingPeriodStartsAt: mentorship.schedulingPeriodStartsAt,
@@ -138,14 +139,7 @@ async function owesUntimedSession(
     );
   }
   if (!row.class) return false;
-  // A class session lost to the host is owed a make-up or a refund; a class between batches owes the rest.
-  return (
-    row.occurrences.some(
-      (o) =>
-        o.seatsSettledAt === null &&
-        (o.hostCancelledAt !== null || o.voidedAt !== null),
-    ) || !(await classIsFinished(db, row.class.id, now))
-  );
+  return classOwesUntimedSession(db, row.class.id, row.occurrences, now);
 }
 
 async function hostedSession(

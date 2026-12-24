@@ -2,15 +2,16 @@
  * The wizard's Review step shows the hours in the zones the availability step
  * typed them in, and names each zone.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-let mockDeviceZone: string | null = "Asia/Kolkata";
-jest.mock("../../hooks/useTimezone", () => ({
+let mockDeviceZone: string | null = vi.hoisted(() => "Asia/Kolkata");
+vi.mock("../../hooks/useTimezone", () => ({
   useTimezone: () => ({ timezone: mockDeviceZone, isLoading: false }),
 }));
 
-import ConsultantReviewForm from "@/app/form/onboarding/components/ConsultantReviewForm";
+import ExpertReviewForm from "@/app/form/onboarding/components/ExpertReviewForm";
 import type { OnboardingFormData } from "@/utils/onboarding";
 import { onboardingHoursFromEditor } from "@/utils/schedule/onboarding-hours";
 
@@ -31,7 +32,7 @@ const mondayNineToFive = (zone: string) =>
 
 const renderReview = (formData: Partial<OnboardingFormData>) =>
   render(
-    <ConsultantReviewForm onSubmit={noop} onBack={noop} formData={formData} />,
+    <ExpertReviewForm onSubmit={noop} onBack={noop} formData={formData} />,
   );
 
 /** The weekly rows as the Review step prints them. */

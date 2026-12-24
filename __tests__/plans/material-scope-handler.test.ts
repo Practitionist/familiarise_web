@@ -1,9 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * Session scopes on the plan-material routes: refused on plans without
  * sessions, checked against the plan under its row lock, capped per scope,
  * and moved by an edit rather than a re-upload.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   handleGetMaterials,
   handleMaterialUploadUrl,
@@ -17,7 +18,7 @@ import prisma from "../../lib/prisma";
 import { verifyDirectUploadedObject } from "../../lib/documents/storage-verify";
 import { deletePlanMaterial } from "../../lib/supabase";
 
-const mockCalls: { name: string; args: unknown }[] = [];
+const mockCalls: { name: string; args: unknown }[] = vi.hoisted(() => []);
 const calls = () => mockCalls.map((c) => c.name);
 const argsOf = (name: string) =>
   mockCalls.filter((c) => c.name === name).map((c) => c.args);
@@ -26,18 +27,18 @@ let mockBatchCount: number;
 let mockTotalSessions: number;
 let mockMaterialRow: Record<string, unknown> | null;
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const record = (name: string, value: () => unknown) =>
-    jest.fn(async (args?: unknown) => {
+    vi.fn(async (args?: unknown) => {
       mockCalls.push({ name, args });
       return value();
     });
   const tx = {
     $executeRaw: record("lock", () => 1),
     // The committer's share lock finds a live, unerased user.
-    $queryRaw: jest.fn(async () => [{ id: "expert" }]),
+    $queryRaw: vi.fn(async () => [{ id: "expert" }]),
     planMaterial: {
-      findFirst: jest.fn(async (args: { where: Record<string, unknown> }) => {
+      findFirst: vi.fn(async (args: { where: Record<string, unknown> }) => {
         mockCalls.push({ name: "tx.findFirst", args });
         // The replay lookup (by storage path) finds nothing; the move reads the current scope.
         return "storagePath" in args.where ? null : mockMaterialRow;
@@ -45,7 +46,7 @@ jest.mock("../../lib/prisma", () => {
       findMany: record("tx.findMany", () => [{ id: "m-1" }, { id: "m-2" }]),
       count: record("tx.count", () => mockScopeCount),
       aggregate: record("tx.aggregate", () => ({ _max: { order: 4 } })),
-      create: jest.fn(async (args: { data: Record<string, unknown> }) => {
+      create: vi.fn(async (args: { data: Record<string, unknown> }) => {
         mockCalls.push({ name: "tx.create", args });
         return { id: "new", ...args.data };
       }),
@@ -61,11 +62,13 @@ jest.mock("../../lib/prisma", () => {
     webinar: { count: record("tx.webinar.count", () => mockBatchCount) },
   };
   const ownedPlan = {
-    findFirst: jest.fn(async ({ where }: { where: { id: string } }) => ({
-      id: where.id,
-      expertProfile: { id: "expert-profile", userId: "expert" },
-      organizationId: null,
-    })),
+    findFirst: vi.fn(async function ({ where }: { where: { id: string } }) {
+      return {
+        id: where.id,
+        expertProfile: { id: "expert-profile", userId: "expert" },
+        organizationId: null,
+      };
+    }),
   };
   return {
     __esModule: true,
@@ -74,79 +77,99 @@ jest.mock("../../lib/prisma", () => {
       mentorshipPlan: ownedPlan,
       webinarPlan: {
         ...ownedPlan,
-        findUnique: jest.fn(async () => ({ webinars: [] })),
+        findUnique: vi.fn(async function () {
+          return { webinars: [] };
+        }),
       },
       classPlan: {
         ...ownedPlan,
-        findUnique: jest.fn(async () => ({
-          totalSessions: mockTotalSessions,
-          classContents: [{ order: 2, title: "Pricing basics" }],
-          classes: [
-            {
-              id: "batch-a",
-              status: "SCHEDULED",
-              schedulingPeriodStartsAt: new Date("2026-10-03T04:00:00Z"),
-            },
-          ],
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            totalSessions: mockTotalSessions,
+            classContents: [{ order: 2, title: "Pricing basics" }],
+            classes: [
+              {
+                id: "batch-a",
+                status: "SCHEDULED",
+                schedulingPeriodStartsAt: new Date("2026-10-03T04:00:00Z"),
+              },
+            ],
+          };
+        }),
       },
-      class: { count: jest.fn(async () => mockBatchCount) },
-      webinar: { count: jest.fn(async () => mockBatchCount) },
+      class: { count: vi.fn(async () => mockBatchCount) },
+      webinar: { count: vi.fn(async () => mockBatchCount) },
       planMaterial: {
-        findFirst: jest.fn(async () => null),
-        findMany: jest.fn(async () => []),
-        findUnique: jest.fn(async () => ({
-          storagePath: "plans/class-plans/plan-1/old.pdf",
-          originalName: "Handout.pdf",
-          sessionOrdinal: null,
-          classId: null,
-          webinarId: null,
-          consultationPlan: null,
-          mentorshipPlan: null,
-          webinarPlan: null,
-          classPlan: {
-            id: "plan-1",
-            expertProfile: { id: "expert-profile", userId: "expert" },
-            organizationId: null,
-          },
-        })),
-        count: jest.fn(async () => 0),
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async () => []),
+        findUnique: vi.fn(async function () {
+          return {
+            storagePath: "plans/class-plans/plan-1/old.pdf",
+            originalName: "Handout.pdf",
+            sessionOrdinal: null,
+            classId: null,
+            webinarId: null,
+            consultationPlan: null,
+            mentorshipPlan: null,
+            webinarPlan: null,
+            classPlan: {
+              id: "plan-1",
+              expertProfile: { id: "expert-profile", userId: "expert" },
+              organizationId: null,
+            },
+          };
+        }),
+        count: vi.fn(async () => 0),
       },
-      user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
-      $transaction: jest.fn(async (run: (client: typeof tx) => unknown) =>
+      user: {
+        findUnique: vi.fn(async function () {
+          return { erasedAt: null };
+        }),
+      },
+      $transaction: vi.fn(async (run: (client: typeof tx) => unknown) =>
         run(tx),
       ),
     },
   };
 });
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "expert" } })),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "expert" } };
+  }),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
 }));
-jest.mock("../../lib/rate-limit", () => ({
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+vi.mock("../../lib/rate-limit", () => ({
+  applyRateLimit: vi.fn().mockResolvedValue(null),
   documentCommitLimiter: {},
   documentUploadLimiter: {},
 }));
-jest.mock("../../lib/documents/storage-verify", () => ({
-  verifyDirectUploadedObject: jest.fn(),
+vi.mock("../../lib/documents/storage-verify", () => ({
+  verifyDirectUploadedObject: vi.fn(),
 }));
-jest.mock("../../lib/supabase", () => ({
-  deletePlanMaterial: jest.fn().mockResolvedValue(true),
+vi.mock("../../lib/supabase", () => ({
+  deletePlanMaterial: vi.fn().mockResolvedValue(true),
 }));
-const MOCK_GRANT = "11111111-2222-4333-8444-555555555555.pdf";
-const mockDeleteAsset = jest.fn(async (_bucket: string, _path: string) => true);
-const mockCopy = jest.fn(
-  async (_from: string, to: string, _opts: { destinationBucket: string }) => ({
-    data: { path: to },
-    error: null,
+const MOCK_GRANT = vi.hoisted(() => "11111111-2222-4333-8444-555555555555.pdf");
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (_bucket: string, _path: string) => true),
+);
+const mockCopy = vi.hoisted(() =>
+  vi.fn(async function (
+    _from: string,
+    to: string,
+    _opts: { destinationBucket: string },
+  ) {
+    return {
+      data: { path: to },
+      error: null,
+    };
   }),
 );
-jest.mock("../../lib/supabase-storage-core", () => ({
-  generateStorageFileName: jest.fn(() => MOCK_GRANT),
-  ensureBucketExists: jest.fn(async () => true),
+vi.mock("../../lib/supabase-storage-core", () => ({
+  generateStorageFileName: vi.fn(() => MOCK_GRANT),
+  ensureBucketExists: vi.fn(async () => true),
   deleteAsset: (bucket: string, path: string) => mockDeleteAsset(bucket, path),
   supabaseAdmin: {
     storage: {
@@ -161,9 +184,9 @@ jest.mock("../../lib/supabase-storage-core", () => ({
     },
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 const CLASS: PlanMaterialsConfig = {
@@ -182,8 +205,8 @@ const CONSULTATION: PlanMaterialsConfig = {
   planModel: "consultationPlan",
 };
 const MENTORSHIP: PlanMaterialsConfig = {
-  planType: "subscription",
-  planIdField: "subscriptionPlanId",
+  planType: "mentorship",
+  planIdField: "mentorshipPlanId",
   planModel: "mentorshipPlan",
 };
 
@@ -202,13 +225,13 @@ const codeOf = async (response: Response) =>
   ((await response.json()) as { code?: string }).code;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockCalls.length = 0;
   mockScopeCount = 0;
   mockBatchCount = 1;
   mockTotalSessions = 4;
   mockMaterialRow = { sessionOrdinal: null, classId: null, webinarId: null };
-  jest.mocked(verifyDirectUploadedObject).mockResolvedValue({
+  vi.mocked(verifyDirectUploadedObject, { deep: true }).mockResolvedValue({
     ok: true,
     fileName: "upload.pdf",
     fileSize: 100,
@@ -353,12 +376,14 @@ describe("a class commit with a scope", () => {
   });
 
   it("answers a batch the foreign key refuses with the typed scope refusal, not a 500", async () => {
-    jest.mocked(prisma.$transaction).mockImplementationOnce(async () => {
-      throw new Prisma.PrismaClientKnownRequestError("fk", {
-        code: "P2003",
-        clientVersion: "test",
-      });
-    });
+    vi.mocked(prisma.$transaction, { deep: true }).mockImplementationOnce(
+      async () => {
+        throw new Prisma.PrismaClientKnownRequestError("fk", {
+          code: "P2003",
+          clientVersion: "test",
+        });
+      },
+    );
     const res = await commit({ sessionOrdinal: 2, classId: "batch-a" });
     expect(res.status).toBe(400);
     expect(await codeOf(res)).toBe("MATERIAL_SCOPE_INVALID");
@@ -435,12 +460,14 @@ describe("moving a file between scopes", () => {
   });
 
   it("answers a batch the foreign key refuses with the typed scope refusal, not a 500", async () => {
-    jest.mocked(prisma.$transaction).mockImplementationOnce(async () => {
-      throw new Prisma.PrismaClientKnownRequestError("fk", {
-        code: "P2003",
-        clientVersion: "test",
-      });
-    });
+    vi.mocked(prisma.$transaction, { deep: true }).mockImplementationOnce(
+      async () => {
+        throw new Prisma.PrismaClientKnownRequestError("fk", {
+          code: "P2003",
+          clientVersion: "test",
+        });
+      },
+    );
     const res = await patch({
       scope: { sessionOrdinal: 2, classId: "batch-a" },
     });

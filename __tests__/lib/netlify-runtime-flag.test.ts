@@ -5,6 +5,7 @@
  * pool guard also accepts the runtime `SITE_ID`. Read as source:
  * the config wraps its export in withSentryConfig and cannot be imported here.
  */
+import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 

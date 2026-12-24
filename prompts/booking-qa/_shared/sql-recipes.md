@@ -102,7 +102,7 @@ WHERE a."expertProfileId" = :cid
   AND b."completionStatus" NOT IN ('CANCELLED','RESCHEDULED','VOIDED');
 ```
 
-## R-06 Plan math for a subscription or class
+## R-06 Plan math for a mentorship or class
 
 ```sql
 SELECT s.id, s."status", s."sessionsTotal", s."sessionsPerWeek", s."sessionMinutes", s."sessionsReturned",
@@ -146,7 +146,7 @@ ORDER BY 5;
 
 ```sql
 SELECT 'consultation' k, id, "status"::text, "requestNotes" FROM "Consultation" WHERE "requestNotes" LIKE 'qa-%'
-UNION ALL SELECT 'subscription', id, "status"::text, "requestNotes" FROM "Mentorship" WHERE "requestNotes" LIKE 'qa-%'
+UNION ALL SELECT 'mentorship', id, "status"::text, "requestNotes" FROM "Mentorship" WHERE "requestNotes" LIKE 'qa-%'
 UNION ALL SELECT 'trial', id, status::text, notes FROM "Trial" WHERE notes LIKE 'qa-%'
 UNION ALL SELECT 'reschedule', id, status::text, reason FROM "RescheduleRequest" WHERE reason LIKE 'qa-%';
 ```

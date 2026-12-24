@@ -92,7 +92,7 @@ Money depth (GST credit notes, collaborator splits, gateway failures) is 08's (`
 
 **Verification SQL:** R-04 for the class appointment (both payments, refunds, earnings holds).
 
-**Probe further:** what do the learners see? Is the refund explained ("2 sessions were never scheduled")? Compare with the subscription's "Plan ended · N sessions were not held." line.
+**Probe further:** what do the learners see? Is the refund explained ("2 sessions were never scheduled")? Compare with the mentorship's "Plan ended · N sessions were not held." line.
 
 ## CL-69 — A legacy seat without `sessionsPurchased` gets no class-end refund
 

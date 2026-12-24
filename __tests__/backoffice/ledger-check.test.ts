@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,6 +7,7 @@
  * that found something, or one that did not finish, is "not clean"; a check
  * still running is continued and never called a mismatch.
  */
+import { expect, it } from "vitest";
 import { ledgerCheck } from "../../lib/backoffice/ledger-check";
 import type { ReconcileOverview } from "../../schemas/backoffice/reconciliation";
 

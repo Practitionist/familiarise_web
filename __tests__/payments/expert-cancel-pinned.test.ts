@@ -1,23 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * An expert, admin or host-org cancel always refunds the buyer in full: the org
  * policy API refuses any other figure and the engine ignores an older stored one.
  */
-const mockTransaction = jest.fn();
+import { describe, expect, it, vi } from "vitest";
+const mockTransaction = vi.hoisted(() => vi.fn());
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...a: unknown[]) => mockTransaction(...a),
   },
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "mem-1", userId: "user-owner" },
-  })),
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "mem-1", userId: "user-owner" },
+    };
+  }),
 }));
 
 import { PUT } from "@/app/api/organizations/[orgId]/cancellation-policy/route";
@@ -43,8 +46,8 @@ function put(body: unknown) {
 }
 
 describe("expert-side cancel refund is pinned to 100%", () => {
-  it("the org policy API refuses a consultant-initiated figure below 100", async () => {
-    const res = await put({ tiers: LADDER, consultantInitiatedPct: 0 });
+  it("the org policy API refuses an expert-initiated figure below 100", async () => {
+    const res = await put({ tiers: LADDER, expertInitiatedPct: 0 });
     expect(res.status).toBe(400);
     expect(mockTransaction).not.toHaveBeenCalled();
   });
@@ -60,7 +63,7 @@ describe("expert-side cancel refund is pinned to 100%", () => {
         { hoursBefore: 0, refundBps: 0 },
       ],
     });
-    expect(terms.consultantInitiatedPct).toBe(100);
+    expect(terms.expertInitiatedPct).toBe(100);
     expect(computeRefundPct(terms, 1, true)).toBe(100);
   });
 });

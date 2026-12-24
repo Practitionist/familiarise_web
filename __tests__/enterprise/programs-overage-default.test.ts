@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,18 +13,19 @@
  * an unlimited seat cap is refused.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    contract: { findUnique: jest.fn() },
-    program: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn(),
+    contract: { findUnique: vi.fn() },
+    program: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    $transaction: vi.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => {
+vi.mock("../../lib/auth-helpers", () => {
   const RANK: Record<string, number> = {
     OWNER: 5,
     MAINTAINER: 4,
@@ -34,7 +35,7 @@ jest.mock("../../lib/auth-helpers", () => {
     LEARNER: 1,
   };
   return {
-    requireOrgAccess: jest.fn(),
+    requireOrgAccess: vi.fn(),
     orgRoleSatisfies: (caller: string, minimum: string) =>
       (RANK[caller] ?? 0) >= (RANK[minimum] ?? 0),
   };
@@ -45,12 +46,12 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { POST as programsPOST } from "@/app/api/organizations/[orgId]/programs/route";
 
 const mockedPrisma = prisma as unknown as {
-  contract: { findUnique: jest.Mock };
-  program: { create: jest.Mock; findMany: jest.Mock };
-  orgAuditLog: { create: jest.Mock };
-  $transaction: jest.Mock;
+  contract: { findUnique: Mock };
+  program: { create: Mock; findMany: Mock };
+  orgAuditLog: { create: Mock };
+  $transaction: Mock;
 };
-const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
+const mockedRequireOrgAccess = requireOrgAccess as Mock;
 
 function maintainerAccess() {
   return {
@@ -93,7 +94,7 @@ function seatBody(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // NB: clearAllMocks does NOT drain mockResolvedValueOnce queues — a test
   // whose request dies at Zod-parse time never consumes its contract row, and
   // the leftover would leak into the next test. Reset the queue explicitly.
@@ -106,10 +107,14 @@ beforeEach(() => {
     };
     return (fn as (tx: unknown) => unknown)(tx);
   });
-  mockedPrisma.program.create.mockImplementation(async (args: unknown) => ({
-    id: "p-1",
-    ...(args as { data: Record<string, unknown> }).data,
-  }));
+  mockedPrisma.program.create.mockImplementation(async function (
+    args: unknown,
+  ) {
+    return {
+      id: "p-1",
+      ...(args as { data: Record<string, unknown> }).data,
+    };
+  });
 });
 
 describe("POST programs — funding-aware overage default", () => {

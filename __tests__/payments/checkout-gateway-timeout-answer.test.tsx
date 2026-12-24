@@ -5,20 +5,23 @@
  * A key whose attempt already ended is dropped, so the next press starts anew.
  */
 
+import { expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockReportPaymentsError = jest.fn();
-jest.mock("../../app/checkout/plans/utils", () => ({
-  ...jest.requireActual("../../app/checkout/plans/utils"),
-  loadScript: jest.fn(async () => true),
+const mockReportPaymentsError = vi.hoisted(() => vi.fn());
+vi.mock("../../app/checkout/plans/utils", async () => ({
+  ...(await vi.importActual<typeof import("../../app/checkout/plans/utils")>(
+    "../../app/checkout/plans/utils",
+  )),
+  loadScript: vi.fn(async () => true),
   reportPaymentsError: (...a: unknown[]) => mockReportPaymentsError(...a),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -73,10 +76,12 @@ it.each([
   "%s reads as still confirming, and the next press reuses the key",
   async (_case, firstAnswer) => {
     Object.assign(window, {
-      Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
+      Razorpay: vi.fn(function () {
+        return { on: vi.fn(), open: vi.fn() };
+      }),
     });
     process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(firstAnswer)
       .mockResolvedValueOnce(orderMinted);
@@ -135,7 +140,9 @@ it.each([
 
 it("a key whose attempt ended (409 IDEMPOTENT_REPLAY_TERMINAL) is dropped, so the next press starts a new attempt", async () => {
   Object.assign(window, {
-    Razorpay: jest.fn(() => ({ on: jest.fn(), open: jest.fn() })),
+    Razorpay: vi.fn(function () {
+      return { on: vi.fn(), open: vi.fn() };
+    }),
   });
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
   const attemptEnded = {
@@ -148,7 +155,7 @@ it("a key whose attempt ended (409 IDEMPOTENT_REPLAY_TERMINAL) is dropped, so th
       errorType: "IDEMPOTENT_REPLAY_TERMINAL",
     }),
   };
-  const fetchMock = jest
+  const fetchMock = vi
     .fn()
     .mockResolvedValueOnce(attemptEnded)
     .mockResolvedValueOnce(orderMinted);
@@ -165,8 +172,8 @@ it("a key whose attempt ended (409 IDEMPOTENT_REPLAY_TERMINAL) is dropped, so th
             eventId: "evt-1",
           } as CheckoutInput
         }
-        onPaymentSuccess={jest.fn()}
-        onPaymentError={jest.fn()}
+        onPaymentSuccess={vi.fn()}
+        onPaymentError={vi.fn()}
       />,
     ),
   );

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { resolveTaxonomyFilters } from "@/app/explore/experts/utils";
 
 const metadata = {

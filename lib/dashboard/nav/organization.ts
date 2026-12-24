@@ -50,7 +50,7 @@ type ItemSpec = NavItem & { show?: boolean };
 
 /**
  * The Compensation / Collaborations (own plans) page gate: the EXPERT persona,
- * or any member holding a consultant profile. Every member the nav offers
+ * or any member holding an expert profile. Every member the nav offers
  * those pages to passes it.
  */
 export function deliversForOrg(

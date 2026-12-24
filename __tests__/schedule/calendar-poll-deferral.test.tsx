@@ -13,26 +13,37 @@
 // cells: nothing about how a slot draws could have caught a request that was
 // merely issued at the wrong moment.
 
-jest.mock("../../lib/scheduling/allocationService", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/scheduling/allocationService", () => ({
   AllocationService: {
-    fetchAvailabilitySlots: jest.fn(),
-    fetchConsultantData: jest.fn(),
-    fetchEventSlots: jest.fn(),
+    fetchAvailabilitySlots: vi.fn(),
+    fetchExpertData: vi.fn(),
+    fetchEventSlots: vi.fn(),
   },
 }));
 
 // The hook jitters its cadence by ±10–15 s (#1697); these pins are about the
 // exact tick, so the offset is pinned to zero here.
-jest.mock("../../lib/scheduling/availabilityPolling", () => ({
-  ...jest.requireActual("../../lib/scheduling/availabilityPolling"),
+vi.mock("../../lib/scheduling/availabilityPolling", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/scheduling/availabilityPolling")
+  >("../../lib/scheduling/availabilityPolling")),
   availabilityPollJitterMs: () => 0,
 }));
 
-// ONE toast function for the life of the module — a fresh `jest.fn()` per call
+// ONE toast function for the life of the module — a fresh `vi.fn()` per call
 // would change `toast`'s identity every render, and `toast` is a dependency of
 // the fetch callback both effects key on (the React #185 loop, in a harness).
-jest.mock("../../hooks/use-toast", () => {
-  const toast = jest.fn();
+vi.mock("../../hooks/use-toast", () => {
+  const toast = vi.fn();
   return { useToast: () => ({ toast }) };
 });
 
@@ -46,9 +57,8 @@ import {
 import { AVAILABILITY_POLL_INTERVAL_MS } from "../../lib/scheduling/availabilityPolling";
 import { AllocationService } from "../../lib/scheduling/allocationService";
 
-const fetchAvailabilitySlots =
-  AllocationService.fetchAvailabilitySlots as jest.Mock;
-const fetchConsultantData = AllocationService.fetchConsultantData as jest.Mock;
+const fetchAvailabilitySlots = AllocationService.fetchAvailabilitySlots as Mock;
+const fetchExpertData = AllocationService.fetchExpertData as Mock;
 
 type SlotResponse = { weekly: never[]; custom: never[] };
 
@@ -58,7 +68,7 @@ const EMPTY_RESPONSE: SlotResponse = { weekly: [], custom: [] };
 const CURRENT_DATE = new Date(2026, 2, 18, 12, 0, 0, 0);
 
 const OPTIONS: UseCalendarDataOptions = {
-  consultantId: "consultant-1",
+  expertId: "expert-1",
   view: "week",
   currentDate: CURRENT_DATE,
   mode: "select",
@@ -76,13 +86,13 @@ let root: Root;
 
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue(EMPTY_RESPONSE);
-  fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
+  fetchExpertData.mockResolvedValue({ id: "expert-1", name: "Ada" });
 
   // React's async `act` flushes its work through the microtask/immediate
   // queues; faking those deadlocks every `await act` below. Only the poll's
   // `setTimeout` and the `Date.now` staleness stamp need to be under control.
-  jest.useFakeTimers({
-    doNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
+  vi.useFakeTimers({
+    toNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
   });
 
   latest = null;
@@ -94,8 +104,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
-  jest.useRealTimers();
-  jest.clearAllMocks();
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
 describe("availability polling — a poll never races the fetch in flight", () => {
@@ -117,7 +127,7 @@ describe("availability polling — a poll never races the fetch in flight", () =
 
     // The poll comes due while that first request is still out.
     await act(async () => {
-      jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS + 1_000);
+      vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS + 1_000);
     });
 
     // It must not have issued anything: a second request here bumps the id and
@@ -145,7 +155,7 @@ describe("availability polling — a poll never races the fetch in flight", () =
       root.render(<Probe options={OPTIONS} />);
     });
     await act(async () => {
-      jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS + 1_000);
+      vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS + 1_000);
     });
     await act(async () => {
       settleNavigationFetch(EMPTY_RESPONSE);
@@ -156,14 +166,14 @@ describe("availability polling — a poll never races the fetch in flight", () =
     // arrived. Freshness stamps on settle (hot-loop fix), so the poll re-arms
     // a full interval behind the answer instead of firing into it.
     await act(async () => {
-      jest.advanceTimersByTime(1);
+      vi.advanceTimersByTime(1);
     });
 
     expect(fetchAvailabilitySlots).toHaveBeenCalledTimes(1);
 
     // ...and the cadence resumes from the fresh answer.
     await act(async () => {
-      jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS);
+      vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS);
     });
 
     expect(fetchAvailabilitySlots).toHaveBeenCalledTimes(2);
@@ -178,7 +188,7 @@ describe("availability polling — a poll never races the fetch in flight", () =
     expect(latest?.loading).toBe(false);
 
     await act(async () => {
-      jest.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS);
+      vi.advanceTimersByTime(AVAILABILITY_POLL_INTERVAL_MS);
     });
 
     // The deferral must not have cost the ordinary cadence its tick.
