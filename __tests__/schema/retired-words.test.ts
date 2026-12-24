@@ -59,9 +59,9 @@ const ALLOWED: { file: RegExp; line: RegExp; why: string }[] = [
     why: "a key in append-only audit rows",
   },
   {
-    file: /^__tests__\/.*\.tsx$/,
-    line: /not\.to(Contain|Match)\(.?"?consultant|queryByText\(\/consultant/i,
-    why: "a screen test that the word is gone",
+    file: /^__tests__\//,
+    line: /consult(ant|ee)s?\??\)?(\\b)?\/i|queryByText\(\/consultant|"Consult(ant|ee)"|"CONSULTANT"|never says Consultant/,
+    why: "a test that the word is gone from a screen or refused by a route",
   },
   {
     file: /^(__tests__\/(db|referrals)|prompts\/stream-chat-video-tests)\//,
