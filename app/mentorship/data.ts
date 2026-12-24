@@ -23,7 +23,7 @@ export const WEEKS = [
     title: "Keep going.",
     text: "This is the quiet middle, where having someone helps most.",
   },
-  { title: "Halfway.", text: "Look back at week one. You’ve moved." },
+  { title: "Halfway.", text: "Look back at week one together." },
   {
     title: "Try the harder thing.",
     text: "You have someone to talk it over with.",

@@ -1,12 +1,6 @@
 /**
  * Shared motion vocabulary.
  *
- * Until now every motion variant in this app was re-declared inline at each
- * call site — `app/use-cases/UseCaseSections.tsx` has a `fadeUp` const, and
- * ~43 components hand-roll the same `whileInView` + `viewport={{ once: true }}`
- * pair. That made the durations a per-file decision, so the surface reads as
- * slightly different motion on every page.
- *
  * These are the house values, matching the range already in use across
  * `components/home/*` and `app/dashboard/*` (0.3–0.6s, 10–30px offsets,
  * `easeOut`-ish). Import from here instead of inventing new numbers.
@@ -14,8 +8,8 @@
  * ── reduced motion ──────────────────────────────────────────────────────────
  * Motion is only disabled when the OS asks. That is enforced by wrapping a
  * surface in <MotionConfig reducedMotion="user"> — see
- * `components/onboarding/OnboardingShell.tsx` and the two marketing layouts,
- * which set it once at the layout so a newly added animated block cannot miss
+ * `components/onboarding/OnboardingShell.tsx`,
+ * which sets it once at the layout so a newly added animated block cannot miss
  * it. Under that boundary framer-motion drops transform animations and keeps
  * opacity, so content still cross-fades rather than jumping.
  *

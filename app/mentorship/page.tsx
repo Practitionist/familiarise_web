@@ -116,7 +116,7 @@ export default function MentorshipPage() {
       <Faqs items={FAQS} flush />
       <Closing
         title="Big changes are easier with company."
-        description="Find someone you’d look forward to talking to every week."
+        description="You don’t have to do this part by yourself."
         cta={CTA}
       />
     </Shell>

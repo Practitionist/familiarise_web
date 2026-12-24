@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { BringList } from "@/components/marketing/BringList";
 import { Closing } from "@/components/marketing/Closing";
 import { Experts } from "@/components/marketing/Experts";
 import { Faqs } from "@/components/marketing/Faqs";
@@ -32,7 +33,7 @@ export default function OneToOnePage() {
         note="Cancel 24 hours ahead and you get all of it back."
         cta={CTA}
       />
-      <Stage caption="The real booking screen, on a test account.">
+      <Stage caption="The booking screen, with sample dates.">
         <Screen
           src="/images/marketing/booking-dialog.webp"
           alt="The Familiarise booking screen: a calendar of open days beside the times on offer"
@@ -45,16 +46,7 @@ export default function OneToOnePage() {
         <BookingSteps />
       </Section>
       <Section title="Good things to bring to one call" tone="soft">
-        <ul className="gap-x-[6vw] md:columns-2">
-          {BRING.map((item) => (
-            <li
-              key={item}
-              className="break-inside-avoid border-b-[1.5px] border-page-line py-[1.125rem] text-xl font-semibold"
-            >
-              {item}
-            </li>
-          ))}
-        </ul>
+        <BringList items={BRING} />
       </Section>
       <Suspense fallback={null}>
         <Experts

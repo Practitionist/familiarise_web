@@ -9,6 +9,7 @@ import { RefundSlider } from "@/components/marketing/RefundSlider";
 import { Section, SUBHEADING } from "@/components/marketing/Section";
 import { Shell } from "@/components/marketing/Shell";
 import { Trust } from "@/components/marketing/Trust";
+import { CONSULTATION_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-copy";
 import { cn } from "@/utils/tailwind";
 
 export const metadata: Metadata = {
@@ -99,8 +100,7 @@ const FAQS = [
   },
   {
     question: "What if my expert doesn’t turn up?",
-    answer:
-      "You get a full refund once we confirm it, usually after a 48-hour check. You don’t have to prove anything.",
+    answer: CONSULTATION_HOST_NO_SHOW_ANSWER,
   },
   {
     question: "Do I need to install anything?",
