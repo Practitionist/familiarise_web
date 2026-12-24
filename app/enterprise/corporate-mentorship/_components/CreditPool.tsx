@@ -51,8 +51,7 @@ export function CreditPool() {
         />
       </div>
       <p className="mt-7 font-semibold">Tap a session to add or remove it</p>
-      <div
-        role="group"
+      <fieldset
         aria-label="Example sessions"
         className="mt-3 grid gap-2.5 md:grid-cols-2"
       >
@@ -76,7 +75,7 @@ export function CreditPool() {
             </span>
           </button>
         ))}
-      </div>
+      </fieldset>
     </div>
   );
 }

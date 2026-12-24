@@ -65,7 +65,7 @@ const FAQS = [
   {
     question: "What will we see about our people’s sessions?",
     answer:
-      "Who booked, with whom, when, and whether they attended. You won’t see what they talked about.",
+      "Who booked, with whom and when. For classes and webinars you cover, you also see who attended. You won’t see what anyone talked about.",
   },
   {
     question: "We’re a college, not a company.",
@@ -115,9 +115,9 @@ export default function EnterpriseLandingPage() {
       <Section title="What people talk about stays theirs" tone="soft" split>
         <p className={LEAD}>
           People are more honest with someone outside the company. You see that
-          a session was booked, with whom, and whether they attended. What they
-          talk about stays between them and their expert, and nobody is recorded
-          without saying yes.
+          a session was booked, with whom and when. What they talk about stays
+          between them and their expert, and nobody is recorded without saying
+          yes.
         </p>
         <TextLink
           cta={{
