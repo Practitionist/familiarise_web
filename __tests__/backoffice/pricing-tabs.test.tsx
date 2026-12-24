@@ -1,14 +1,15 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
  * The pricing tabs as an operator sees them: fees as percentages with one
- * session priced by the server, approval wording that names a second admin
- * only while one is active, the discount form's locked fields, and trial
+ * session priced by the server, an approval at once behind a typed confirm,
+ * the discount form's locked fields, and trial
  * pricing's Save.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -19,14 +20,14 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-let mockSurfaces: "all" | string[] = "all";
+let mockSurfaces: "all" | string[] = vi.hoisted(() => "all");
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/dashboard/admin/referral-credits",
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -39,10 +40,10 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
   useIsDesktop: () => true,
 }));
@@ -54,6 +55,9 @@ import { DiscountCodesTab } from "../../components/dashboard/backoffice/pricing/
 import { FeeScheduleTab } from "../../components/dashboard/backoffice/pricing/FeeScheduleTab";
 import { TrialPricingTab } from "../../components/dashboard/backoffice/pricing/TrialPricingTab";
 import type { DiscountCodeRow } from "../../lib/backoffice/discount-codes";
+import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
+import { FEE_SCHEDULE_APPROVE_SHAPE } from "../../lib/backoffice/fee-schedule-approval";
+import { z } from "zod";
 
 interface Reply {
   status?: number;
@@ -64,21 +68,19 @@ let requests: { url: string; init?: RequestInit }[] = [];
 /** Serves each request from `answer`; a reply's status defaults to 200. */
 function serve(answer: (url: string, init?: RequestInit) => Reply) {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      const { status = 200, body } = answer(url, init);
-      const response = {
-        ok: status < 400,
-        status,
-        json: async () => body,
-        headers: { get: () => null },
-        clone: () => response,
-      };
-      return response;
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    const { status = 200, body } = answer(url, init);
+    const response = {
+      ok: status < 400,
+      status,
+      json: async () => body,
+      headers: { get: () => null },
+      clone: () => response,
+    };
+    return response;
+  }) as unknown as typeof fetch;
 }
 
 const sent = (method: string) =>
@@ -137,7 +139,7 @@ describe("Fee schedule", () => {
 
   it("shows each fee as a percentage and never in basis points", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     expect(
       await screen.findByText(
         "Fees in force now: 12.5% marketplace, 5% own link",
@@ -151,7 +153,7 @@ describe("Fee schedule", () => {
 
   it("prices one session with the figures the server returned, for each rate", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     expect(
       await screen.findByText(
         "On a ₹1,000 session: platform fee ₹125, GST ₹180, the expert receives ₹875.",
@@ -171,26 +173,24 @@ describe("Fee schedule", () => {
         example: { ...page.example, ownLink: page.example.marketplace },
       },
     }));
-    const { unmount } = renderWithQuery(
-      <FeeScheduleTab secondAdminActive={false} />,
-    );
+    const { unmount } = renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/On a ₹1,000 session/);
     expect(screen.queryByText(/own link: platform fee/)).toBeNull();
     unmount();
 
     serve(() => ({ body: { ...page, example: null } }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     expect(screen.queryByText(/On a ₹1,000 session/)).toBeNull();
   });
 
-  it("with one active admin names no second approver, checker or committee", async () => {
+  it("names no second approver, checker or committee, whatever ADMIN rows exist", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     expect(screen.getAllByText("Not approved yet").length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(
-      /second admin|another admin|second approver|checker|committee/i,
+      /second admin|another admin|second approver|checker|committee|24 hours/i,
     );
     expect(
       screen.getByLabelText("Reason *").getAttribute("placeholder"),
@@ -200,14 +200,38 @@ describe("Fee schedule", () => {
     expect(dialog.textContent).not.toMatch(/another admin|proposed it/i);
   });
 
-  it("with a second admin active says a row is waiting for a second admin", async () => {
-    serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive />);
+  it("approves at once only after the typed confirm, sending what the route's schema takes", async () => {
+    serve((_url, init) =>
+      init?.method === "POST" ? { body: { schedule: {} } } : { body: page },
+    );
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
+    fireEvent.click(screen.getAllByRole("button", { name: /Approve/ })[0]);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("note")).toHaveTextContent(
+      /Orders placed from .* or from your approval if that time has passed, are charged these fees\. Earlier orders keep the fees they were quoted\./,
+    );
+    const confirm = dialog.getByRole("button", { name: "Approve schedule" });
+    fireEvent.change(dialog.getByLabelText("Why you are approving"), {
+      target: { value: "Checked the new rates" },
+    });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    await waitFor(() => expect(confirm).toBeEnabled());
+    fireEvent.click(confirm);
+    await waitFor(() => expect(sent("POST")).toHaveLength(1));
+    const [{ url, body }] = sent("POST");
+    expect(url).toBe("/api/admin/fee-schedules/sched-1/approve");
+    expect(body).toMatchObject({ confirm: "APPROVE" });
     expect(
-      screen.getAllByText("Waiting for a second admin").length,
-    ).toBeGreaterThan(0);
-    expect(screen.queryByText("Waiting for a checker")).toBeNull();
+      z
+        .object(FEE_SCHEDULE_APPROVE_SHAPE)
+        .extend({ reason: opsReasonSchema })
+        .strict()
+        .safeParse(body).success,
+    ).toBe(true);
   });
 
   it("starts the propose form at the fees in force, and proposes them when left untouched", async () => {
@@ -218,7 +242,7 @@ describe("Fee schedule", () => {
     serve((_url, init) =>
       init?.method === "POST" ? { status: 201, body: {} } : { body: inForce },
     );
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText("Fees in force now: 20% marketplace, 10% own link");
     expect(screen.getByLabelText("Marketplace fee (%)")).toHaveValue("20");
     expect(screen.getByLabelText("Own-link fee (%)")).toHaveValue("10");
@@ -241,7 +265,7 @@ describe("Fee schedule", () => {
     serve((_url, init) =>
       init?.method === "POST" ? { status: 201, body: {} } : { body: page },
     );
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     fireEvent.change(screen.getByLabelText("Marketplace fee (%)"), {
       target: { value: "12.5" },
@@ -270,7 +294,7 @@ describe("Fee schedule", () => {
 
   it("refuses a third decimal place instead of rounding it", async () => {
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     fireEvent.change(screen.getByLabelText("Marketplace fee (%)"), {
       target: { value: "12.555" },
@@ -285,7 +309,7 @@ describe("Fee schedule", () => {
   it("shows a viewer who cannot manage fees no propose form and no Approve", async () => {
     mockSurfaces = ["payments.read"];
     serve(() => ({ body: page }));
-    renderWithQuery(<FeeScheduleTab secondAdminActive={false} />);
+    renderWithQuery(<FeeScheduleTab />);
     await screen.findByText(/Fees in force now: 12\.5%/);
     expect(screen.queryByText("Propose a schedule")).toBeNull();
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
@@ -321,7 +345,7 @@ describe("Discount codes", () => {
     (_name, overrides) => {
       serve(() => ({ body: {} }));
       renderWithQuery(
-        <DiscountCodeForm code={code(overrides)} onClose={jest.fn()} />,
+        <DiscountCodeForm code={code(overrides)} onClose={vi.fn()} />,
       );
       expect(screen.getByText(LOCKED_LINE)).toBeInTheDocument();
       expect(screen.getByLabelText("Code *")).toBeDisabled();
@@ -342,7 +366,7 @@ describe("Discount codes", () => {
   it("leaves every field open on a code no one has used, and on a new code", () => {
     serve(() => ({ body: {} }));
     const { unmount } = renderWithQuery(
-      <DiscountCodeForm code={code()} onClose={jest.fn()} />,
+      <DiscountCodeForm code={code()} onClose={vi.fn()} />,
     );
     expect(screen.queryByText(LOCKED_LINE)).toBeNull();
     expect(screen.getByLabelText("Code *")).toBeEnabled();
@@ -350,7 +374,7 @@ describe("Discount codes", () => {
     expect(screen.getByLabelText("Percent off *")).toBeEnabled();
     unmount();
 
-    renderWithQuery(<DiscountCodeForm code={null} onClose={jest.fn()} />);
+    renderWithQuery(<DiscountCodeForm code={null} onClose={vi.fn()} />);
     expect(
       screen.getByRole("heading", { name: "New discount code" }),
     ).toBeInTheDocument();
@@ -358,7 +382,7 @@ describe("Discount codes", () => {
   });
 
   it("an edit of a used code sends only the changed field, as a PATCH", async () => {
-    const onClose = jest.fn();
+    const onClose = vi.fn();
     serve(() => ({ body: {} }));
     renderWithQuery(
       <DiscountCodeForm code={code({ currentUses: 3 })} onClose={onClose} />,
@@ -380,7 +404,7 @@ describe("Discount codes", () => {
   });
 
   it("shows the route's refusal in the form and keeps it open", async () => {
-    const onClose = jest.fn();
+    const onClose = vi.fn();
     serve(() => ({
       status: 409,
       body: {
@@ -664,7 +688,7 @@ describe("Referral tabs", () => {
   });
 
   it.each(["12.345", "101", "-5"])(
-    "refuses the share %p and sends nothing",
+    "refuses the share %j and sends nothing",
     async (typed) => {
       serve(() => ({ body: { config } }));
       renderWithQuery(<ProgramEconomicsTab />);

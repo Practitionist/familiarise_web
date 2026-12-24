@@ -1,59 +1,60 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: the landing stats, the explore metadata and the expert page keep
 // one read in flight on a one-connection pool, with unchanged results.
 
-jest.mock("next/cache", () => ({
+import { afterAll, beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("next/cache", () => ({
   unstable_cache: <F>(fn: F) => fn,
 }));
-jest.mock("@/lib/supabase", () => ({
+vi.mock("@/lib/supabase", () => ({
   fetchImagesFromSupabaseStorage: async () => [],
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertProfile: { count: jest.fn(), findMany: jest.fn() },
-    appointmentOccurrence: { count: jest.fn() },
-    expertiseDomain: { findMany: jest.fn() },
-    workExperience: { findMany: jest.fn() },
+    expertProfile: { count: vi.fn(), findMany: vi.fn() },
+    appointmentOccurrence: { count: vi.fn() },
+    expertiseDomain: { findMany: vi.fn() },
+    workExperience: { findMany: vi.fn() },
   },
 }));
-jest.mock("@/lib/data/consultant-detail", () => ({
-  getConsultantDetail: jest.fn(),
-  getConsultantReviews: jest.fn(),
-  getConsultantReviewTracks: jest.fn(),
+vi.mock("@/lib/data/expert-detail", () => ({
+  getExpertDetail: vi.fn(),
+  getExpertReviews: vi.fn(),
+  getExpertReviewSummary: vi.fn(),
 }));
-jest.mock("@/lib/data/digital-products-public", () => ({
-  getConsultantDigitalProducts: jest.fn(),
+vi.mock("@/lib/data/digital-products-public", () => ({
+  getExpertDigitalProducts: vi.fn(),
 }));
-jest.mock("@/lib/seo/expert-profile", () => ({
+vi.mock("@/lib/seo/expert-profile", () => ({
   expertProfileJsonLd: () => ({}),
   expertProfileMetadata: () => ({}),
 }));
-jest.mock("@/app/explore/experts/[consultantId]/ExpertProfileClient", () => ({
+vi.mock("@/app/explore/experts/[expertId]/ExpertProfileClient", () => ({
   ExpertProfileClient: () => null,
 }));
-jest.mock(
-  "@/app/explore/experts/[consultantId]/components/ConsultantSkeletonLoader",
-  () => ({ ConsultantSkeletonLoader: () => null }),
+vi.mock(
+  "@/app/explore/experts/[expertId]/components/ExpertSkeletonLoader",
+  () => ({ ExpertSkeletonLoader: () => null }),
 );
 
 import prisma from "@/lib/prisma";
-import * as detail from "@/lib/data/consultant-detail";
+import * as detail from "@/lib/data/expert-detail";
 import * as products from "@/lib/data/digital-products-public";
 import { getHomeStats } from "@/lib/data/home";
 import { fetchExpertsMetadata } from "@/lib/data/explore-experts";
-import ExpertProfile from "@/app/explore/experts/[consultantId]/page";
+import ExpertProfile from "@/app/explore/experts/[expertId]/page";
 
-const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const db = prisma as unknown as Record<string, Record<string, Mock>>;
 const loaders = [
-  detail.getConsultantDetail,
-  detail.getConsultantReviews,
-  detail.getConsultantReviewTracks,
-  products.getConsultantDigitalProducts,
-] as unknown as jest.Mock[];
+  detail.getExpertDetail,
+  detail.getExpertReviews,
+  detail.getExpertReviewSummary,
+  products.getExpertDigitalProducts,
+] as unknown as Mock[];
 
 let inFlight = 0;
 let peak = 0;
@@ -93,7 +94,7 @@ beforeEach(() => {
     slow(({ select }: Args) =>
       select && "languages" in select
         ? [{ languages: ["Hindi", "English"] }, { languages: ["English"] }]
-        : [{ publishedRatingOneToOne: 4.5, ratedClientsOneToOne: 2 }],
+        : [{ publishedRating: 4.5, ratedReviewerCount: 2 }],
     ),
   );
   db.appointmentOccurrence.count.mockImplementation(slow(() => 7));
@@ -118,11 +119,11 @@ it("landing stats: one read in flight, two counts and two list reads", async () 
   expect(db.expertProfile.findMany).toHaveBeenCalledTimes(1);
   expect(db.expertiseDomain.findMany).toHaveBeenCalledTimes(1);
   expect(stats).toEqual({
-    totalConsultants: 5,
+    totalExperts: 5,
     averageRating: 4.5,
     publishedReviewCount: 2,
     completedSessions: 7,
-    consultantsByDomain: { tech: 3 },
+    expertsByDomain: { tech: 3 },
   });
 });
 
@@ -138,10 +139,10 @@ it("explore metadata: one read in flight, four counts and four list reads", asyn
     domains: [{ id: "d1", name: "Tech" }],
     subdomains: [{ id: "s1", name: "Web", domainId: "d1" }],
     tags: [{ id: "t1", name: "React", domainId: "d1" }],
-    consultantMetadata: {
-      totalConsultants: 5,
+    expertMetadata: {
+      totalExperts: 5,
       affiliationCounts: { all: 5, independent: 3, agency: 2 },
-      consultantsByDomain: [{ id: "d1", name: "Tech", consultantCount: 3 }],
+      expertsByDomain: [{ id: "d1", name: "Tech", expertCount: 3 }],
       averageRating: 4.5,
       publishedReviewCount: 2,
       completedSessions: 7,
@@ -154,7 +155,7 @@ it("explore metadata: one read in flight, four counts and four list reads", asyn
 it("expert page: its four loaders run one at a time", async () => {
   await ExpertProfile({
     params: Promise.resolve({
-      consultantId: "0190a000-0000-7000-8000-000000000001",
+      expertId: "0190a000-0000-7000-8000-000000000001",
     }),
   });
   expect(peak).toBe(1);

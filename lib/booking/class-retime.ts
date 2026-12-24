@@ -3,86 +3,39 @@
  * the series twin of the webinar re-time. Every session that is still at
  * least 24 hours away moves in place (its ordinal, Meeting and recordings stay
  * attached) and is stamped `movedAt`; sessions inside 24 hours keep their
- * time. The host and ACCEPTED co-hosts must be free at every new time;
- * attendees busy then are flagged, never blocking; every seat may leave with
- * a full refund until `retimeDeadlineAt`. A move is not a cancel, so it is never a
- * host miss and never counts toward a learner's exit right.
- *
- * Lock order: event checkout → appointment → host + co-host slot batch, then
- * the plan row as the transaction's first row lock.
+ * time. Every seat may leave with a full refund until `retimeDeadlineAt`. The
+ * checks, locks and notices are `commitClassMove`'s, shared with the move of
+ * chosen sessions.
  */
-import { followClassSessions } from "@/lib/booking/allocation/event-data";
 import type { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { isExclusionViolation } from "@/lib/db/pg-errors";
-import { recomputeEarningsHold } from "@/lib/payments/payouts/earnings-hold";
-import { requestLockTiers } from "@/utils/appointmentlock";
-import { notifyAppointmentRescheduled } from "@/lib/novu/service";
-import type { StagedTrigger } from "@/lib/novu/outbox";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
-import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
-import { appointmentDashboardUrl } from "@/lib/appointments/calendar-links";
-import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
-import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
-import { MAX_CLASS_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
-import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
-import { isDeadOccurrence } from "@/lib/appointments/occurrences";
+import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { BookingRuleError } from "./booking-rule-error";
-import { RETIMED_REASON } from "./event-retime";
+import {
+  CLASS_CHANGED_MEANWHILE,
+  commitClassMove,
+  MOVABLE_SESSION_SELECT,
+  MOVABLE_SESSION_WHERE,
+  moveRefusal,
+  windowsOf,
+  type MovableSession,
+} from "./class-move";
+import type { HostedClass } from "./class-sessions";
+import {
+  claimEventMove,
+  eventMovesLeft,
+  RETIMED_REASON,
+} from "./event-move-limit";
 import { eventTimeRefusal } from "./event-time-rules";
 import { RESCHEDULE_LEAD_TIME_MS } from "./lead-time";
-import { transitionOccurrenceCompletion } from "./transitions";
-import { collaboratorUserIds } from "@/lib/collaborators/recipients";
-import {
-  acceptedCohostProfileIds,
-  hostBatchEntries,
-  lockHostBatchInTx,
-  lockPlanForMove,
-  withHostSlotBatch,
-} from "./host-slot-batch";
-import {
-  verifyCohostsFreeForMove,
-  verifyHostFreeForMove,
-  type HostedClass,
-} from "./class-sessions";
-import {
-  attendeeClashes,
-  extendRetimeLeave,
-  RETIME_TX_OPTIONS,
-  retimeLeaveUntil,
-  splitByClash,
-} from "./retime-leave";
-
-type MovableSession = {
-  id: string;
-  startsAt: Date;
-  endsAt: Date;
-  expertProfileId: string | null;
-};
-type SeriesWindow = { session: MovableSession; startsAt: Date; endsAt: Date };
-
-const CHANGED_MEANWHILE =
-  "This class changed while you were moving it. Refresh and try again.";
+import { extendRetimeLeave, retimeLeaveUntil } from "./retime-leave";
 
 export type ClassSeriesRetimeResult = {
   moved: number;
   retimeDeadlineAt: Date;
   attendeesWithClash: number;
 };
-
-/** The live, confirmed sessions a series move may touch: at least 24 hours away. */
-const MOVABLE_SESSION_WHERE = {
-  deletedAt: null,
-  completionStatus: "SCHEDULED",
-  isTentative: false,
-} satisfies Prisma.AppointmentOccurrenceWhereInput;
-
-function refuse(message: string): BookingRuleError {
-  return new BookingRuleError("RETIME_NOT_ALLOWED", message);
-}
 
 const movableWhere = (appointmentId: string, now: Date) =>
   ({
@@ -103,7 +56,7 @@ async function assertSnapshotCurrent(
     where: { id: classId },
     select: { status: true, schedulingTimezone: true },
   });
-  if (cls?.status !== "SCHEDULED") throw refuse(CHANGED_MEANWHILE);
+  if (cls?.status !== "SCHEDULED") throw moveRefusal(CLASS_CHANGED_MEANWHILE);
   const current = await tx.appointmentOccurrence.findMany({
     where: movableWhere(appointmentId, now),
     orderBy: { startsAt: "asc" },
@@ -117,112 +70,27 @@ async function assertSnapshotCurrent(
         row.startsAt.getTime() === snapshot[i].startsAt.getTime() &&
         row.endsAt.getTime() === snapshot[i].endsAt.getTime(),
     );
-  if (!unchanged) throw refuse(CHANGED_MEANWHILE);
+  if (!unchanged) throw moveRefusal(CLASS_CHANGED_MEANWHILE);
   return { schedulingTimezone: cls.schedulingTimezone };
-}
-
-/** No scheduling-zone day may hold more sessions of the class than the allocator allows. */
-async function assertDailyCap(
-  tx: Tx,
-  appointmentId: string,
-  windows: readonly SeriesWindow[],
-  zone: string,
-): Promise<void> {
-  const moving = new Set(windows.map(({ session }) => session.id));
-  const rows = await tx.appointmentOccurrence.findMany({
-    where: { appointmentId, deletedAt: null, isTentative: false },
-    select: { id: true, startsAt: true, completionStatus: true },
-  });
-  const staying = rows.filter(
-    (row) => !moving.has(row.id) && !isDeadOccurrence(row),
-  );
-  const perDay = new Map<string, number>();
-  for (const { startsAt } of [...staying, ...windows]) {
-    const day = ScheduleCalculationService.dayKey(startsAt, zone);
-    perDay.set(day, (perDay.get(day) ?? 0) + 1);
-  }
-  if ([...perDay.values()].some((n) => n > MAX_CLASS_SESSIONS_PER_DAY)) {
-    throw new BookingRuleError(
-      "EVENT_TIME_INVALID",
-      `A class can meet at most ${MAX_CLASS_SESSIONS_PER_DAY} times a day. Spread the sessions across more days.`,
-      400,
-    );
-  }
-}
-
-/**
- * Lifts the moving rows out of the overlap constraint, so a session may take
- * another's old time, then confirms each at its new time with one history row
- * naming the actor. Every write names the time it read and must match its
- * row, so a stale move changes nothing.
- */
-async function confirmMovedSessions(
-  tx: Tx,
-  appointmentId: string,
-  windows: readonly SeriesWindow[],
-  now: Date,
-  actor: { actorUserId: string; organizationId: string | null },
-): Promise<void> {
-  const lifted = await tx.appointmentOccurrence.updateMany({
-    where: {
-      appointmentId,
-      ...MOVABLE_SESSION_WHERE,
-      OR: windows.map(({ session }) => ({
-        id: session.id,
-        startsAt: session.startsAt,
-      })),
-    },
-    data: { isTentative: true },
-  });
-  if (lifted.count !== windows.length) throw refuse(CHANGED_MEANWHILE);
-  try {
-    for (const { session, startsAt, endsAt } of windows) {
-      const confirmed = await transitionOccurrenceCompletion(tx, {
-        ...actor,
-        reason: RETIMED_REASON,
-        appointmentId,
-        at: now,
-        where: {
-          id: session.id,
-          appointmentId,
-          startsAt: session.startsAt,
-          isTentative: true,
-          deletedAt: null,
-        },
-        to: "SCHEDULED",
-        fromIn: ["SCHEDULED"],
-        data: { startsAt, endsAt, movedAt: now, isTentative: false },
-        allowZero: true,
-      });
-      if (confirmed !== 1) throw refuse(CHANGED_MEANWHILE);
-    }
-  } catch (error) {
-    if (isExclusionViolation(error)) {
-      throw new BookingRuleError(
-        "SCHEDULE_CONFLICT",
-        "One of the new times conflicts with another confirmed session on your calendar.",
-        409,
-      );
-    }
-    throw error;
-  }
 }
 
 /**
  * Moves the class's movable sessions to `starts` (one per movable session, in
  * order), keeping each session's length. Refuses with RETIME_NOT_ALLOWED when
  * the count differs or the class changed meanwhile, EVENT_TIME_INVALID for an
- * off-grid or too-soon start, SCHEDULE_CONFLICT when the host's calendar is
- * taken.
+ * off-grid or too-soon start, SCHEDULE_CONFLICT when the host's or a co-host's
+ * calendar is taken, COHOST_OUTSIDE_HOURS when a co-host has not published a
+ * new time.
  */
 export async function retimeClassSeries(args: {
   hosted: HostedClass;
   starts: Date[];
   actorUserId: string;
+  /** The zone a refusal names a time in. */
+  viewer?: ViewerZone;
 }): Promise<ClassSeriesRetimeResult> {
-  const { hosted, actorUserId } = args;
+  const { hosted, actorUserId, viewer } = args;
   const appointmentId = hosted.appointment.id;
-  const plan = hosted.cls.classPlan;
   const now = new Date();
   const starts = [...args.starts].sort((a, b) => a.getTime() - b.getTime());
 
@@ -236,243 +104,78 @@ export async function retimeClassSeries(args: {
     select: { status: true },
   });
   if (cls?.status !== "SCHEDULED") {
-    throw refuse("Only a published class with upcoming sessions can be moved.");
+    throw moveRefusal(
+      "Only a published class with upcoming sessions can be moved.",
+    );
   }
   // A snapshot to size the windows and locks; the transaction re-reads it.
   const movable: MovableSession[] = await prisma.appointmentOccurrence.findMany(
     {
       where: movableWhere(appointmentId, now),
       orderBy: { startsAt: "asc" },
-      select: {
-        id: true,
-        startsAt: true,
-        endsAt: true,
-        expertProfileId: true,
-      },
+      select: MOVABLE_SESSION_SELECT,
     },
   );
   if (movable.length === 0) {
-    throw refuse(
+    throw moveRefusal(
       "No session is at least 24 hours away, so there is nothing to move. Cancel a session and schedule a make-up instead.",
     );
   }
   if (starts.length !== movable.length) {
-    throw refuse(
+    throw moveRefusal(
       `Pick ${movable.length} new times, one for each session at least 24 hours away.`,
     );
   }
 
-  const windows: SeriesWindow[] = movable.map((session, index) => ({
-    session,
-    startsAt: starts[index],
-    endsAt: new Date(
-      starts[index].getTime() +
-        (session.endsAt.getTime() - session.startsAt.getTime()),
-    ),
-  }));
-  for (let i = 1; i < windows.length; i += 1) {
-    if (windows[i].startsAt < windows[i - 1].endsAt) {
-      throw new BookingRuleError(
-        "EVENT_TIME_INVALID",
-        "Two of the new times overlap. Space the sessions apart.",
-        400,
-      );
-    }
+  const windows = windowsOf(
+    movable.map((session, index) => ({ session, startsAt: starts[index] })),
+  );
+  if (
+    windows.every((w) => w.startsAt.getTime() === w.session.startsAt.getTime())
+  ) {
+    throw moveRefusal(
+      "The sessions are already at these times. Pick a new pattern.",
+    );
   }
-
-  const hostProfileId = movable[0].expertProfileId ?? plan.expertProfileId;
-  const cohostProfileIds = await acceptedCohostProfileIds("CLASS", plan.id);
-  const profiles = [
-    ...(hostProfileId ? [hostProfileId] : []),
-    ...cohostProfileIds,
-  ];
-  const dashboardUrl = notificationHref(
-    hosted.appointment.organizationId,
-    "appointments",
-  );
-  // The seat holders' notice links to the booking itself.
-  const bookingUrl = appointmentDashboardUrl(appointmentId);
-  const moves = windows.map((w) => ({
-    from: w.session.startsAt,
-    to: w.startsAt,
-  }));
-  const firstOld = movable[0].startsAt;
-  const firstNew = windows[0].startsAt;
-
-  // Both lock tiers share one deadline, minted when the door starts acquiring.
-  const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
-  const result = await withEventCheckoutLock(
-    { appointmentType: "CLASS", eventId: hosted.cls.id },
-    () =>
-      withAppointmentLock(appointmentId, () =>
-        withHostSlotBatch(
-          hostBatchEntries(
-            profiles,
-            windows.map(({ startsAt, endsAt }) => ({ startsAt, endsAt })),
-          ),
-          () =>
-            prisma.$transaction(async (tx) => {
-              await lockHostBatchInTx(tx, hostBatchEntries(profiles, windows));
-              await lockPlanForMove(tx, "CLASS", plan.id, profiles);
-              const { schedulingTimezone } = await assertSnapshotCurrent(
-                tx,
-                hosted.cls.id,
-                appointmentId,
-                movable,
-                now,
-              );
-              for (const { startsAt, endsAt } of windows) {
-                await verifyCohostsFreeForMove(
-                  tx,
-                  "CLASS",
-                  plan.id,
-                  startsAt,
-                  endsAt,
-                  appointmentId,
-                );
-                if (hostProfileId) {
-                  await verifyHostFreeForMove(tx, {
-                    expertProfileId: hostProfileId,
-                    consultantUserId: plan.expertProfile?.user.id ?? "",
-                    startsAt,
-                    endsAt,
-                    appointmentId,
-                  });
-                }
-              }
-              await assertDailyCap(
-                tx,
-                appointmentId,
-                windows,
-                schedulingTimezone,
-              );
-              await confirmMovedSessions(tx, appointmentId, windows, now, {
-                actorUserId,
-                organizationId: hosted.appointment.organizationId,
-              });
-              await followClassSessions(tx, hosted.cls.id);
-
-              const seats = await tx.appointmentParticipant.findMany({
-                where: { appointmentId, ...seatHoldingParticipant(now) },
-                select: { userId: true },
-              });
-              const seatUserIds = seats.map((s) => s.userId);
-              const clashing = new Set<string>();
-              for (const { startsAt, endsAt } of windows) {
-                for (const userId of await attendeeClashes(
-                  tx,
-                  appointmentId,
-                  seatUserIds,
-                  { startsAt, endsAt },
-                )) {
-                  clashing.add(userId);
-                }
-              }
-              const retimeDeadlineAt = await extendRetimeLeave(
-                tx,
-                "class",
-                hosted.cls.id,
-                retimeLeaveUntil(now, firstNew),
-              );
-              await recomputeEarningsHold(tx, appointmentId);
-
-              const groups = splitByClash(
-                seatUserIds.filter((id) => id !== actorUserId),
-                clashing,
-              );
-              const moved = {
-                ...notificationScope(hosted.appointment.organizationId),
-                outcome: "MOVED" as const,
-                oldDateTime: firstOld.toISOString(),
-                newDateTime: firstNew.toISOString(),
-                appointmentType: "class" as const,
-                consultantName: plan.expertProfile?.user.name ?? "Your host",
-                consulteeName: "Participant",
-                planTitle: planTitleOrSessionLabel(plan.title, "class"),
-                dashboardUrl,
-              };
-              const bells: Array<StagedTrigger | undefined> = [];
-              for (const group of groups) {
-                const staged = await notifyAppointmentRescheduled(
-                  group.userIds,
-                  {
-                    ...moved,
-                    dashboardUrl: bookingUrl,
-                    moves: moves.map((m) => ({
-                      from: m.from.toISOString(),
-                      to: m.to.toISOString(),
-                    })),
-                    leaveBy: retimeDeadlineAt.toISOString(),
-                    clash: group.clash,
-                  },
-                  {
-                    tx,
-                    deferAttempt: true,
-                    required: {
-                      kind: "SERIES_MOVED",
-                      recipients: group.userIds,
-                    },
-                  },
-                );
-                bells.push(...staged.map((r) => r.staged));
-              }
-              // The host and the plan's team hear of a move someone else made.
-              const hostSide = [
-                plan.expertProfile?.user.id,
-                ...(await collaboratorUserIds("class", plan.id, tx)),
-              ].filter(
-                (id): id is string =>
-                  !!id && id !== actorUserId && !seatUserIds.includes(id),
-              );
-              if (hostSide.length > 0) {
-                const staged = await notifyAppointmentRescheduled(
-                  [...new Set(hostSide)],
-                  moved,
-                  { tx, deferAttempt: true },
-                );
-                bells.push(...staged.map((r) => r.staged));
-              }
-              return {
-                groups,
-                bells,
-                attendeesWithClash: clashing.size,
-                retimeDeadlineAt,
-              };
-            }, RETIME_TX_OPTIONS),
-        ),
-      ),
-  );
-
-  const emails = await Promise.all(
-    result.groups.map((group) =>
-      stageAppointmentRescheduledEmail(prisma, {
+  let reason = RETIMED_REASON;
+  const { attendeesWithClash, outcome } = await commitClassMove({
+    hosted,
+    windows,
+    actorUserId,
+    viewer,
+    now,
+    assertMovable: async (tx) => {
+      const current = await assertSnapshotCurrent(
+        tx,
+        hosted.cls.id,
         appointmentId,
-        userIds: group.userIds,
-        outcome: "MOVED",
-        appointmentType: "class",
-        oldStartsAt: firstOld,
-        newStartsAt: firstNew,
-        moves,
-        leaveBy: result.retimeDeadlineAt,
-        clash: group.clash,
-        proposedBy: plan.expertProfile?.user.name ?? undefined,
-        requiredFor: group.userIds,
-        dashboardUrl: bookingUrl,
-      }).catch(() => []),
-    ),
-  );
-  await flushNotificationsAfter(
-    {
-      bells: result.bells,
-      emails: [{ rows: emails.flat(), emailType: "APPOINTMENT_RESCHEDULED" }],
+        movable,
+        now,
+      );
+      reason = await claimEventMove(tx, "class", appointmentId);
+      return current;
     },
-    "class-series-retime",
-  );
-
+    reasonOf: () => reason,
+    stampMovedAt: true,
+    capAdvice: "Spread the sessions across more days.",
+    offer: async (tx, _now, seatUserIds) => {
+      const leaveBy = await extendRetimeLeave(
+        tx,
+        "class",
+        hosted.cls.id,
+        retimeLeaveUntil(now, windows[0].startsAt),
+      );
+      return {
+        audiences: [{ userIds: seatUserIds, leaveBy }],
+        outcome: leaveBy,
+      };
+    },
+    flushTag: "class-series-retime",
+  });
   return {
     moved: windows.length,
-    retimeDeadlineAt: result.retimeDeadlineAt,
-    attendeesWithClash: result.attendeesWithClash,
+    retimeDeadlineAt: outcome,
+    attendeesWithClash,
   };
 }
 
@@ -484,7 +187,10 @@ export async function movableClassSessions(
   count: number;
   sessionMinutes: number;
   firstStartsAt: Date | null;
+  /** How many more times the whole series may move. */
+  movesLeft: number;
 }> {
+  const movesLeft = await eventMovesLeft(prisma, appointmentId);
   const rows = await prisma.appointmentOccurrence.findMany({
     where: {
       appointmentId,
@@ -501,5 +207,6 @@ export async function movableClassSessions(
       ? Math.round((first.endsAt.getTime() - first.startsAt.getTime()) / 60_000)
       : 60,
     firstStartsAt: first?.startsAt ?? null,
+    movesLeft,
   };
 }

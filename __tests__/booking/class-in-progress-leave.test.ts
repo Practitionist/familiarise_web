@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A class session under way is delivered when the attendee leaves (they chose
  * to go after it started) and refundable when the host cancels the series.
  */
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { Tx } from "@/lib/prisma";
 import {
@@ -43,21 +44,25 @@ function fakeTx(
 ) {
   return {
     class: {
-      findUnique: jest.fn(async () => ({
-        retimeDeadlineAt,
-        appointment: { id: "appt-class" },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          retimeDeadlineAt,
+          appointment: { id: "appt-class" },
+        };
+      }),
     },
     appointment: {
-      findUnique: jest.fn(async () => ({
-        class: { classPlan: { totalSessions: 8 } },
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          class: { classPlan: { totalSessions: 8 } },
+        };
+      }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn(async () => occurrences),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => occurrences),
+      count: vi.fn(async () => 0),
     },
-    refund: { findMany: jest.fn(async () => []) },
+    refund: { findMany: vi.fn(async () => []) },
   } as unknown as Tx;
 }
 
@@ -153,6 +158,7 @@ describe("a next session the host moved, 12 hours ahead", () => {
       amountPaise: 750_000,
       sessions: 8,
       deliveredHeld: 0,
+      sessionPrices: new Map([[1, 50_000]]),
     });
   });
 });
@@ -183,6 +189,6 @@ describe("the ledger names the session under way", () => {
       isClass: true,
       sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
     });
-    expect(refundPaise).toBe(BigInt(500_000));
+    expect(refundPaise).toBe(500_000);
   });
 });

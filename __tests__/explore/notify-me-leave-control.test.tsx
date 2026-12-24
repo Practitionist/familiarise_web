@@ -2,23 +2,24 @@
  * A waiter keeps a way to leave the notify-me list after a seat opens and the
  * registration card stops reading sold out; a non-waiter sees only the buy button.
  */
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/explore/programs/plans/webinars/plan-1",
   useSearchParams: () => new URLSearchParams(),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({ data: { user: { id: "u-1" } }, isPending: false }),
 }));
-jest.mock("@/components/events/FreeCancellationLine", () => ({
+vi.mock("@/components/events/FreeCancellationLine", () => ({
   FreeCancellationLine: () => null,
 }));
-jest.mock("@/components/booking/GroupSessionDisclosure", () => ({
+vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
 }));
-jest.mock("@/components/booking/NotifyMeButton", () => ({
+vi.mock("@/components/booking/NotifyMeButton", () => ({
   NotifyMeButton: ({ waiting }: { waiting: boolean }) => (
     <button>{waiting ? "leave-list" : "join-list"}</button>
   ),
@@ -96,6 +97,7 @@ it("keeps the leave control on a class batch that has a seat again", () => {
       viewerUserId="u-1"
       waitlistEnabled
       batch={batch}
+      zone="UTC"
     />,
   );
   expect(screen.getByText(/Register Now/)).toBeTruthy();

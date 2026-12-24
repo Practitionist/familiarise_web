@@ -1,27 +1,26 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * #1598 P4-P0-05 / #1584 P1-ER01 — the erasure process route ran `scrubUser`
- * with no money-in-flight check, and the scrub left the consultee's own free
- * text (profile goals, trial notes, consultation request notes) intact. The
- * route now refuses with ERASURE_BLOCKED_MONEY_IN_FLIGHT while a payout, an
- * unpaid earning, a sole-owner invoice or a live dispute exists, and the scrub
- * nulls the consultee text inside its transaction.
+ * The erasure route refuses with ERASURE_BLOCKED_MONEY_IN_FLIGHT while a payout, an unpaid earning, a
+ * sole-owner invoice or a live dispute exists; the scrub nulls the learner's own text in its transaction.
  */
 
 // Digital product erasure has its own suite; these scrubs own no products.
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 // Session-document erasure has its own suite; this one pins the money gate.
-jest.mock("../../lib/documents/document-erasure", () => ({
-  eraseUserSessionDocuments: jest.fn(async () => []),
+vi.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: vi.fn(async () => []),
 }));
 // The person's Stream copy is deleted at the first attempt.
-jest.mock("../../lib/stream-client", () => ({
-  ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock("../../lib/stream-client", async () => ({
+  ...(await vi.importActual<
+    typeof import("../fixtures/erasure-stream-client-stub")
+  >("../fixtures/erasure-stream-client-stub")),
   withStreamCircuitBreaker: (run: () => unknown) => run(),
   getStreamChatClient: () => ({
     revokeUserToken: async () => ({}),
@@ -32,129 +31,185 @@ jest.mock("../../lib/stream-client", () => ({
     video: { queryCalls: async () => ({ calls: [] }) },
   }),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "admin_1" } },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin_1" } },
+    };
+  }),
 }));
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
+vi.mock("../../lib/api/organizations/seat-count", () => ({
+  releaseSeatsForTerminatedAssignments: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/collaborators/ending", () => ({
-  endCollaborationsForUser: jest.fn(async () => []),
+vi.mock("../../lib/collaborators/ending", () => ({
+  endCollaborationsForUser: vi.fn(async () => []),
 }));
 
-const mockDeleteSubscriber = jest.fn(async () => true);
-jest.mock("../../lib/novu/client", () => ({
+const mockDeleteSubscriber = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({}),
 }));
-jest.mock("../../lib/novu/subscriber", () => ({
+vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: () => mockDeleteSubscriber(),
 }));
 
-const counts = {
-  consultantPayout: 0,
+const counts = vi.hoisted(() => ({
+  expertPayout: 0,
   expertEarnings: 0,
   dispute: 0,
   organizationInvoice: 0,
-};
-const tx = {
-  ...supportScrubModels(),
-  user: { update: jest.fn(async () => ({})) },
-  // The scrub re-reads the user's bookings on its own transaction: none, and no expert profile.
-  expertProfile: {
-    updateMany: jest.fn(async () => ({ count: 0 })),
-    findFirst: jest.fn(async () => null),
-  },
-  learnerProfile: { updateMany: jest.fn(async () => ({ count: 1 })) },
-  // The scrub clears payout accounts by owner on every erasure, any accounts or none.
-  payoutAccount: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  trial: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    count: jest.fn(async () => 0),
-  },
-  consultation: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    count: jest.fn(async () => 0),
-  },
-  mentorship: { count: jest.fn(async () => 0) },
-  appointment: { count: jest.fn(async () => 0) },
-  session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  consentArtifact: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  erasureRequest: {
-    updateManyAndReturn: jest.fn(async () => [{ id: "er_1" }]),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-  },
-  $queryRaw: jest.fn(async () => []),
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+const tx = await vi.hoisted(async () => {
+  const { supportScrubModels } =
+    await import("../fixtures/support-erasure-models");
+  return {
+    ...supportScrubModels(),
+    user: {
+      update: vi.fn(async function () {
+        return {};
+      }),
+    },
+    // The scrub re-reads the user's bookings on its own transaction: none, and no expert profile.
+    expertProfile: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      findFirst: vi.fn(async () => null),
+    },
+    learnerProfile: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    // The scrub clears payout accounts by owner on every erasure, any accounts or none.
+    payoutAccount: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    trial: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      count: vi.fn(async () => 0),
+    },
+    consultation: {
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      count: vi.fn(async () => 0),
+    },
+    mentorship: { count: vi.fn(async () => 0) },
+    appointment: { count: vi.fn(async () => 0) },
+    session: {
+      deleteMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    account: {
+      deleteMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    passkey: {
+      deleteMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    consentArtifact: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    erasureRequest: {
+      updateManyAndReturn: vi.fn(async () => [{ id: "er_1" }]),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+      findUnique: vi.fn(async function () {
+        return { noticeEmail: null };
+      }),
+    },
+    // The scrub marks the person's chats in its transaction.
+    chatChannelDirtyMark: {
+      createMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    $queryRaw: vi.fn(async () => []),
+  };
+});
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     erasureRequest: {
-      findUnique: jest.fn(async () => ({
-        id: "er_1",
-        userId: "u1",
-        status: "PENDING",
-      })),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "er_1",
+          userId: "u1",
+          status: "PENDING",
+        };
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
     // No vendor erasure step is owed, so a clean scrub completes the request.
     vendorErasureOutbox: {
-      updateMany: jest.fn(async () => ({ count: 0 })),
-      findMany: jest.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      findMany: vi.fn(async () => []),
     },
-    streamRevocationOutbox: { findMany: jest.fn(async () => []) },
+    streamRevocationOutbox: { findMany: vi.fn(async () => []) },
     user: {
-      findUnique: jest.fn(async () => ({
-        id: "u1",
-        erasedAt: null,
-        pseudonymousId: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "u1",
+          erasedAt: null,
+          pseudonymousId: null,
+        };
+      }),
     },
     orgMembership: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
     },
-    // #1771 row 5 — the scrub reads payout accounts to off-board RazorpayX.
-    payoutAccount: { findMany: jest.fn(async () => []) },
-    expertPayout: { count: jest.fn(async () => counts.consultantPayout) },
+    // The scrub reads payout accounts to off-board RazorpayX.
+    payoutAccount: { findMany: vi.fn(async () => []) },
+    expertPayout: { count: vi.fn(async () => counts.expertPayout) },
     expertEarnings: {
-      count: jest.fn(async () => counts.expertEarnings),
+      count: vi.fn(async () => counts.expertEarnings),
     },
-    dispute: { count: jest.fn(async () => counts.dispute) },
+    dispute: { count: vi.fn(async () => counts.dispute) },
     organizationInvoice: {
-      count: jest.fn(async () => counts.organizationInvoice),
+      count: vi.fn(async () => counts.organizationInvoice),
     },
     // The user hosts and holds no live booking; that gate has its own suite.
-    expertProfile: { findFirst: jest.fn(async () => null) },
-    consultation: { count: jest.fn(async () => 0) },
-    mentorship: { count: jest.fn(async () => 0) },
-    trial: { count: jest.fn(async () => 0) },
-    appointment: { count: jest.fn(async () => 0) },
-    $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
-      fn(tx),
-    ),
+    expertProfile: { findFirst: vi.fn(async () => null) },
+    consultation: { count: vi.fn(async () => 0) },
+    mentorship: { count: vi.fn(async () => 0) },
+    trial: { count: vi.fn(async () => 0) },
+    appointment: { count: vi.fn(async () => 0) },
+    $transaction: vi.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
   },
 }));
 
 import "../fixtures/erasure-side-legs-free";
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
-import { supportScrubModels } from "../fixtures/support-erasure-models";
 
 function post() {
   return POST(
@@ -169,15 +224,15 @@ function post() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDeleteSubscriber.mockResolvedValue(true);
-  counts.consultantPayout = 0;
+  counts.expertPayout = 0;
   counts.expertEarnings = 0;
   counts.dispute = 0;
   counts.organizationInvoice = 0;
 });
 
-describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
+describe("erasure money gate and learner free text (#1598 P4-P0-05)", () => {
   it("refuses a user with a BATCHED earning with the typed code and never scrubs", async () => {
     counts.expertEarnings = 1;
 
@@ -192,7 +247,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
     expect(prisma.erasureRequest.updateMany).not.toHaveBeenCalled();
   });
 
-  it("scrubs a clean user and nulls the consultee's goals in the transaction", async () => {
+  it("scrubs a clean user and nulls the learner's goals in the transaction", async () => {
     const res = await post();
 
     expect(res.status).toBe(200);
@@ -210,7 +265,7 @@ describe("erasure money gate and consultee free text (#1598 P4-P0-05)", () => {
 
     expect(res.status).toBe(409);
     expect(body.code).toBe("ERASURE_BLOCKED_ACTIVE_BOOKINGS");
-    expect(body.counts).toMatchObject({ activeSubscriptions: 1 });
+    expect(body.counts).toMatchObject({ activeMentorships: 1 });
     // The transaction threw before its later writes, so it rolls back whole.
     expect(tx.account.deleteMany).not.toHaveBeenCalled();
     expect(tx.erasureRequest.updateMany).toHaveBeenCalledWith({

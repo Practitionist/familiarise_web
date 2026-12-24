@@ -4,6 +4,15 @@
  * one Run now, a run goes through the audited run route with its reason, and a
  * banner shows only while its fact is true.
  */
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   cleanup,
@@ -15,16 +24,16 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
-const mockRefresh = jest.fn();
-jest.mock("next/navigation", () => ({
+}));
+const mockRefresh = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/system-jobs",
   useSearchParams: () => {
@@ -35,20 +44,24 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-const mockFetchWithReauth = jest.fn();
-jest.mock("@/lib/auth/reauth-client", () => ({
-  fetchWithReauth: (...a: unknown[]) => mockFetchWithReauth(...a),
+const mockFetchWithReauth = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/reauth-client", () => ({
+  // A run goes on to the served routes; a money check answers what its test sets.
+  fetchWithReauth: (url: string, init: RequestInit) =>
+    url === "/api/admin/system-jobs/run"
+      ? fetch(url, { ...init, cache: "no-store" })
+      : mockFetchWithReauth(url, init),
 }));
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
@@ -59,7 +72,10 @@ import type {
   JobRunMetrics,
 } from "@/lib/backoffice/job-run-metrics";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
+import { MANUAL_RUN_WORDS } from "@/lib/backoffice/manual-run-words";
+import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import type { ReconcileOverview } from "@/schemas/backoffice/reconciliation";
+import { runJobSchema } from "@/schemas/backoffice/system-job-run";
 
 const NOW = Date.now();
 const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString();
@@ -110,7 +126,7 @@ const JOBS: SystemJobRow[] = [
     id: "reconcile-refunds",
     jobName: "reconcile-pending-refunds",
     title: "Reconcile pending refunds",
-    confirmPhrase: "reconcile-refunds",
+    confirmPhrase: "REFUND",
   }),
   job({
     id: "reconcile-ledgers",
@@ -157,7 +173,7 @@ let runAnswer: { status: number; outcome: string | null; body: unknown } = {
 };
 
 function serve() {
-  global.fetch = jest.fn(async (input: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === "/api/admin/reconcile")
       return { ok: true, json: async () => overview };
@@ -205,7 +221,7 @@ function serve() {
 }
 
 const calls = (prefix: string) =>
-  (global.fetch as jest.Mock).mock.calls.filter(([url]) =>
+  (global.fetch as Mock).mock.calls.filter(([url]) =>
     String(url).startsWith(prefix),
   );
 
@@ -235,11 +251,12 @@ const renderPanel = (
   view: "problems" | "all",
   metrics: JobRunMetrics | null = METRICS,
   schedulePaused = false,
+  jobs: SystemJobRow[] = JOBS,
 ) =>
   wrap(
     <SystemJobsPanel
       view={view}
-      jobs={JOBS}
+      jobs={jobs}
       metrics={metrics}
       environment="production"
       schedulePaused={schedulePaused}
@@ -255,7 +272,7 @@ const rowOf = (name: string) => {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   window.history.replaceState(null, "", "/dashboard/admin/system-jobs");
   overview = { ledgerReport: null };
   runAnswer = { status: 200, outcome: "COMPLETED", body: { processed: 4 } };
@@ -472,9 +489,7 @@ describe("Run now", () => {
     );
     // Every run starts from the one route.
     expect(
-      (global.fetch as jest.Mock).mock.calls.filter(
-        ([, i]) => i?.method === "POST",
-      ),
+      (global.fetch as Mock).mock.calls.filter(([, i]) => i?.method === "POST"),
     ).toHaveLength(1);
   });
 
@@ -488,10 +503,52 @@ describe("Run now", () => {
     typeReason("gateway was down earlier");
     expect((confirm() as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/to confirm/), {
-      target: { value: "reconcile-refunds" },
+      target: { value: "REFUND" },
     });
     expect((confirm() as HTMLButtonElement).disabled).toBe(false);
   });
+
+  it.each([
+    ["process-payouts", "PAY", /send payouts to more than one person/],
+    ["settle-platform-incidents", "REFUND", /refund more than one person/],
+    [
+      "maintenance-booking-remediation",
+      "CANCEL",
+      /cancel bookings for more than one person/,
+    ],
+  ])(
+    "warns before %s and sends the typed %s in a body the route's schema takes",
+    async (id, word, warning) => {
+      renderPanel("all", METRICS, false, [
+        job({
+          id,
+          title: "Money run",
+          confirmPhrase: MANUAL_RUN_WORDS[id] ?? null,
+        }),
+      ]);
+      fireEvent.click(
+        rowOf("Money run").getByRole("button", { name: "Run now" }),
+      );
+      expect(screen.getByText(warning)).toBeTruthy();
+      typeReason("the run was missed overnight");
+      expect((confirm() as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText(/to confirm/), {
+        target: { value: word },
+      });
+      fireEvent.click(confirm());
+
+      await waitFor(() =>
+        expect(calls("/api/admin/system-jobs/run")).toHaveLength(1),
+      );
+      const [, init] = calls("/api/admin/system-jobs/run")[0];
+      // Sent through the helper that opens the sign-in dialog on REAUTH_REQUIRED.
+      expect(init.cache).toBe("no-store");
+      expect(runJobSchema.parse(JSON.parse(init.body))).toMatchObject({
+        jobId: id,
+        confirm: word,
+      });
+    },
+  );
 
   it("keeps the dialog open with the route's refusal when the job lock is held", async () => {
     runAnswer = {
@@ -594,7 +651,7 @@ describe("money checks", () => {
     status,
   });
 
-  it("runs one batch of a check through its own audited route, with the reason, from the job's row", async () => {
+  it("runs one batch of a check through its own audited route, with the reason and its job's word, from the job's row", async () => {
     mockFetchWithReauth.mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -615,13 +672,21 @@ describe("money checks", () => {
     fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
       target: { value: "refunds look stuck" },
     });
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", { name: "Run" }),
-    );
+    expect(screen.getByText(/refund more than one person/)).toBeTruthy();
+    const run = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Run",
+    });
+    expect((run as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/to confirm/), {
+      target: { value: "REFUND" },
+    });
+    fireEvent.click(run);
     await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
     const [url, init] = mockFetchWithReauth.mock.calls[0];
     expect(url).toBe("/api/admin/reconcile/refunds");
-    expect(JSON.parse(init.body)).toEqual({ reason: "refunds look stuck" });
+    const body = JSON.parse(init.body);
+    expect(body).toEqual({ reason: "refunds look stuck", confirm: "REFUND" });
+    expect(typedConfirmShape.confirm.parse(body.confirm)).toBe("REFUND");
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith({
         title: "Checked a full batch of 25; more may remain, so run it again",
@@ -719,6 +784,111 @@ describe("banners", () => {
     expect(
       screen.getByText(
         'Scheduled jobs are held: the schedule is switched to "mumbai".',
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says once that email sending is stopped, until when and why, with the mail waiting behind it", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: {
+            reason: "DAILY_QUOTA",
+            until: "2026-10-24T00:00:00.000Z",
+            fromLimit: false,
+          },
+          usage: [],
+          heldTiers: [],
+          waiting: 12,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    const banner = screen.getByText(/^Email sending stopped until/);
+    expect(banner.textContent).toMatch(
+      /^Email sending stopped until .+ \(daily sending quota reached; Resend refused a send\), 12 emails waiting\.$/,
+    );
+  });
+
+  it("says which mail the quota reserve holds, with the quota used, while sending runs", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: null,
+          usage: [
+            { window: "daily", used: 80, limit: 100 },
+            { window: "monthly", used: 1_200, limit: 3_000 },
+          ],
+          heldTiers: ["OPTIONAL", "CAMPAIGN"],
+          waiting: 3,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    expect(screen.getByText(/^Email quota:/).textContent).toBe(
+      "Email quota: daily 80 of 100 used, monthly 1200 of 3000 used; optional and campaign mail held until the quota resets or allows more, 3 emails waiting.",
+    );
+    expect(screen.queryByText(/^Email sending stopped/)).toBeNull();
+  });
+
+  it("says a stop the plan limit wrote is lifted by a higher limit", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: {
+            reason: "DAILY_QUOTA",
+            until: "2026-10-24T00:00:00.000Z",
+            fromLimit: true,
+          },
+          usage: [],
+          heldTiers: [],
+          waiting: 2,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/^Email sending stopped until/).textContent,
+    ).toContain(
+      "daily sending quota reached; the plan limit in force was reached, and a higher limit lifts it",
+    );
+  });
+
+  it("warns that the email reserve is off while no monthly limit is known", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: null,
+          usage: [],
+          heldTiers: [],
+          waiting: 0,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: true,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /^Email reserve is off: no plan limit is known for the month/,
       ),
     ).toBeTruthy();
   });

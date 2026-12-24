@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 interface ReportRow {
   id: string;
   reportedById: string;
@@ -18,43 +19,45 @@ interface ReportWhere {
   streamMessageId: string | null;
   status: { in: string[] };
 }
-const rows: ReportRow[] = [];
-const mockGetMessage = jest.fn();
-const mockQueryChannels = jest.fn();
-const mockCreate = jest.fn();
-const mockReview = jest.fn();
-const mockMembership = jest.fn();
-const mockSession = jest.fn();
-const mockFindFirst = jest.fn(
-  async ({ where }: { where: ReportWhere }) =>
-    rows.find(
-      (row) =>
-        row.reportedById === where.reportedById &&
-        row.targetUserId === where.targetUserId &&
-        row.type === where.type &&
-        row.reviewId === where.reviewId &&
-        row.streamMessageId === where.streamMessageId &&
-        where.status.in.includes(row.status),
-    ) ?? null,
+const rows: ReportRow[] = vi.hoisted(() => []);
+const mockGetMessage = vi.hoisted(() => vi.fn());
+const mockQueryChannels = vi.hoisted(() => vi.fn());
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockReview = vi.hoisted(() => vi.fn());
+const mockMembership = vi.hoisted(() => vi.fn());
+const mockSession = vi.hoisted(() => vi.fn());
+const mockFindFirst = vi.hoisted(() =>
+  vi.fn(
+    async ({ where }: { where: ReportWhere }) =>
+      rows.find(
+        (row) =>
+          row.reportedById === where.reportedById &&
+          row.targetUserId === where.targetUserId &&
+          row.type === where.type &&
+          row.reviewId === where.reviewId &&
+          row.streamMessageId === where.streamMessageId &&
+          where.status.in.includes(row.status),
+      ) ?? null,
+  ),
 );
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     getMessage: mockGetMessage,
     queryChannels: mockQueryChannels,
   }),
   withStreamCircuitBreaker: (fn: () => Promise<unknown>) => fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { warn: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { warn: vi.fn() },
 }));
-jest.mock("../../lib/auth-server", () => ({ getSession: () => mockSession() }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/auth-server", () => ({ getSession: () => mockSession() }));
+vi.mock("../../lib/rate-limit", () => ({
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     moderationReport: {
@@ -62,7 +65,11 @@ jest.mock("../../lib/prisma", () => ({
         mockFindFirst(arg),
       create: (...args: unknown[]) => mockCreate(...args),
     },
-    user: { findUnique: jest.fn(async () => ({ id: "target" })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { id: "target" };
+      }),
+    },
     expertReview: {
       findFirst: (...args: unknown[]) => mockReview(...args),
     },
@@ -91,17 +98,19 @@ const post = (overrides: Record<string, unknown> = {}) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   rows.length = 0;
   mockSession.mockResolvedValue({ user: { id: "reporter" } });
-  mockGetMessage.mockImplementation(async (id: string) => ({
-    message: {
-      id,
-      cid: "messaging:canonical",
-      text: "canonical text",
-      user: { id: "target" },
-    },
-  }));
+  mockGetMessage.mockImplementation(async function (id: string) {
+    return {
+      message: {
+        id,
+        cid: "messaging:canonical",
+        text: "canonical text",
+        user: { id: "target" },
+      },
+    };
+  });
   mockQueryChannels.mockResolvedValue([{ data: {} }]);
   mockReview.mockResolvedValue({
     reviewDescription: "Review snapshot",
@@ -211,16 +220,59 @@ it("requires a canonical message identity", async () => {
   expect(mockCreate).not.toHaveBeenCalled();
 });
 
+const ORG_ID = "0192f3a0-7b1c-7d2e-8a4b-5c6d7e8f9a0b";
+
 it("derives organization from the verified channel and refuses a forged organization", async () => {
-  // Stream files an unknown channel key under the channel's `custom` object,
-  // which is where the enterprise wiring writes `organization_id`.
-  mockQueryChannels.mockResolvedValue([
-    { data: { custom: { organization_id: "real-org" } } },
-  ]);
+  mockQueryChannels.mockResolvedValue([{ data: { organization_id: ORG_ID } }]);
   expect((await post({ organizationId: "forged-org" })).status).toBe(403);
   expect(mockCreate).not.toHaveBeenCalled();
   expect((await post()).status).toBe(201);
-  expect(mockCreate.mock.calls[0][0].data.organizationId).toBe("real-org");
+  expect(mockCreate.mock.calls[0][0].data.organizationId).toBe(ORG_ID);
+});
+
+it.each([
+  [
+    "an organisation member in an organisation channel",
+    { organization_id: ORG_ID },
+    ORG_ID,
+  ],
+  [
+    "a co-host in an event channel on an organisation plan",
+    { organization_id: ORG_ID, event: true },
+    ORG_ID,
+  ],
+  ["a personal channel", {}, null],
+  ["a malformed organisation value", { organization_id: "not-a-uuid" }, null],
+  ["a non-string organisation value", { organization_id: 42 }, null],
+  [
+    "the retired nested custom field",
+    { custom: { organization_id: ORG_ID } },
+    null,
+  ],
+])(
+  "stores the channel's organisation for %s",
+  async (_name, data, expected) => {
+    mockQueryChannels.mockResolvedValue([{ data }]);
+    expect((await post()).status).toBe(201);
+    expect(mockCreate.mock.calls[0][0].data.organizationId).toBe(expected);
+  },
+);
+
+it("saves the report without an organisation the channel names but the database no longer has", async () => {
+  mockQueryChannels.mockResolvedValue([{ data: { organization_id: ORG_ID } }]);
+  mockCreate.mockRejectedValueOnce(
+    Object.assign(new Error("Foreign key constraint violated"), {
+      code: "P2003",
+    }),
+  );
+  expect((await post({ organizationId: ORG_ID })).status).toBe(201);
+  expect(mockCreate).toHaveBeenCalledTimes(2);
+  expect(rows).toEqual([
+    expect.objectContaining({
+      organizationId: null,
+      streamMessageId: "message",
+    }),
+  ]);
 });
 
 it("rejects caller-only organization attribution on profile reports", async () => {
@@ -276,4 +328,70 @@ it("does not bind unrelated review or message identities to profile reports", as
 it("handles a concurrent duplicate enforced by the database without a server error", async () => {
   mockCreate.mockRejectedValueOnce({ code: "P2002" });
   expect((await post()).status).toBe(409);
+});
+
+describe("any signed-in person may report a review they did not write", () => {
+  const reportReview = () =>
+    post({ type: "REVIEW", reason: "OFF_TOPIC", reviewId: "review" });
+
+  beforeEach(() => {
+    mockSession.mockResolvedValue({ user: { id: "stranger" } });
+    mockReview.mockResolvedValue({
+      reviewDescription: "Review snapshot",
+      expertProfile: { userId: "expert" },
+      learnerProfile: { userId: "target" },
+      appointment: { organizationId: "org-1" },
+    });
+  });
+
+  it("files a stranger's report once and refuses their second while it is open", async () => {
+    expect((await reportReview()).status).toBe(201);
+    expect(rows[0]).toMatchObject({
+      reportedById: "stranger",
+      targetUserId: "target",
+      reviewId: "review",
+      organizationId: "org-1",
+    });
+    expect((await reportReview()).status).toBe(409);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("answers an anonymous review's report the same whether its booking is funded or personal and whatever organisation the caller names, and stores the booking's own", async () => {
+    const answers = [];
+    for (const bookingOrg of ["org-1", null]) {
+      // The route's own select; an anonymous review differs only in fields it never reads.
+      mockReview.mockResolvedValue({
+        reviewDescription: "Review snapshot",
+        learnerProfile: { userId: "target" },
+        appointment: { organizationId: bookingOrg },
+      });
+      for (const callerOrg of ["org-1", "another-org", undefined]) {
+        mockSession.mockResolvedValue({
+          user: { id: `stranger-${bookingOrg}-${callerOrg}` },
+        });
+        const res = await post({
+          type: "REVIEW",
+          reason: "OFF_TOPIC",
+          reviewId: "review",
+          organizationId: callerOrg,
+        });
+        const body = await res.json();
+        answers.push({
+          status: res.status,
+          body: { ...body, reportId: 1, reportReference: 1 },
+        });
+      }
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(answers[0].status).toBe(201);
+    expect(
+      rows.map((r) => (r as { organizationId?: string }).organizationId),
+    ).toEqual(["org-1", "org-1", "org-1", null, null, null]);
+  });
+
+  it("refuses the review's own author", async () => {
+    mockSession.mockResolvedValue({ user: { id: "target" } });
+    expect((await reportReview()).status).toBe(400);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
 });

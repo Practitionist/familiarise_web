@@ -4,6 +4,7 @@
  * this pins that both the badge route and each page's own route use them.
  */
 
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -31,10 +32,7 @@ const SHARED: Array<[string, string]> = [
   // The Support inbox list and its badge read the same builders.
   ["inboxBadgeCountReads", "lib/support/case-read.ts"],
   ["PENDING_REPORT_WHERE", "app/api/staff/moderation/reports/route.ts"],
-  [
-    "PENDING_CONSULTANT_VERIFICATION_WHERE",
-    "app/api/admin/verification/route.ts",
-  ],
+  ["PENDING_EXPERT_VERIFICATION_WHERE", "app/api/admin/verification/route.ts"],
   ["ORG_AWAITING_VERIFICATION_WHERE", "app/api/admin/organizations/route.ts"],
   // The disputes route builds its `where` here.
   ["OPEN_DISPUTE_WHERE", "lib/backoffice/money-list-filters.ts"],
@@ -47,7 +45,6 @@ const SHARED: Array<[string, string]> = [
   ["REPORTED_PRODUCT_WHERE", "lib/backoffice/products-read.ts"],
   ["HELD_REFERRAL_WHERE", "app/api/admin/referrals/held/route.ts"],
   ["needsHumanWhere", "lib/backoffice/session-outcomes.ts"],
-  ["proposalStatusWhere", "lib/backoffice/ops-proposals.ts"],
   ["inboxViewQueueRead", "lib/support/case-read.ts"],
 ];
 
@@ -102,7 +99,8 @@ describe("nav badges reuse their page's predicate", () => {
   });
 
   it("the failed-emails queue on System health lists the emails that gave up", () => {
-    // Holds and policy/suppression refusals are expected outcomes, not dead letters.
+    // Holds, policy/suppression refusals, credential mail a sending stop kept and an
+    // invitation over its organisation's daily limit are expected outcomes.
     expect(DEAD_LETTER_EMAIL_WHERE).toEqual({
       status: "DEAD_LETTER",
       OR: [
@@ -112,6 +110,8 @@ describe("nav badges reuse their page's predicate", () => {
           NOT: [
             { lastError: { startsWith: "policy:" } },
             { lastError: { startsWith: "suppressed:" } },
+            { lastError: { startsWith: "stopped:" } },
+            { lastError: { startsWith: "capped:" } },
           ],
         },
       ],

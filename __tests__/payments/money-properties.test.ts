@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,6 +9,8 @@
  * access are covered; see the money-races suite for the CAS-guarded paths.
  */
 
+import { describe, expect, it } from "vitest";
+import { unmoved } from "../fixtures/scheduled-starts";
 import fc from "fast-check";
 import { prorate, sumPaise } from "../../lib/payments/utils/money";
 import { deriveGstBreakdown } from "../../lib/compliance/gst";
@@ -21,6 +23,7 @@ import {
   type ClawbackRow,
 } from "../../lib/payments/payouts/earnings-reversal";
 import { refundableBalancePaise } from "../../lib/payments/refundable-balance";
+import { sessionOutstandingPaise } from "../../lib/booking/session-number-refunds";
 import {
   PLATFORM_DEFAULT_TERMS,
   computeRefundPct,
@@ -364,24 +367,24 @@ describe("computeRefundPct", () => {
         ),
     );
 
-  it("answers a rung of the ladder, a percentage within 0..100, and the consultant percentage when the expert cancels", () => {
+  it("answers a rung of the ladder, a percentage within 0..100, and the expert percentage when the expert cancels", () => {
     fc.assert(
       fc.property(
         ladder,
         fc.integer({ min: 0, max: 10_000 }),
         fc.double({ min: -50, max: 1_000, noNaN: true }),
         fc.boolean(),
-        (tiers, consultantBps, hours, byConsultant) => {
+        (tiers, expertBps, hours, byExpert) => {
           const terms: CancellationPolicyTerms = {
             ...PLATFORM_DEFAULT_TERMS,
             tiers,
-            consultantInitiatedPct: consultantBps / 100,
+            expertInitiatedPct: expertBps / 100,
           };
-          const pct = computeRefundPct(terms, hours, byConsultant);
+          const pct = computeRefundPct(terms, hours, byExpert);
           expect(pct).toBeGreaterThanOrEqual(0);
           expect(pct).toBeLessThanOrEqual(100);
-          const allowed = byConsultant
-            ? [consultantBps / 100]
+          const allowed = byExpert
+            ? [expertBps / 100]
             : [0, ...tiers.map((t) => t.refundPct)];
           expect(allowed).toContain(pct);
         },
@@ -449,16 +452,14 @@ describe("sequences of partial refunds", () => {
       }),
       expertBps: fc.integer({ min: 0, max: 10_000 }),
     })
-    .map(
-      ({ hours, bps, expertBps: consultantBps }): CancellationPolicyTerms => ({
-        ...PLATFORM_DEFAULT_TERMS,
-        tiers: tiersFromBps([
-          ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
-          { hoursBefore: 0, refundBps: bps[3] },
-        ]),
-        consultantInitiatedPct: consultantBps / 100,
-      }),
-    );
+    .map(({ hours, bps, expertBps }): CancellationPolicyTerms => ({
+      ...PLATFORM_DEFAULT_TERMS,
+      tiers: tiersFromBps([
+        ...hours.map((h, i) => ({ hoursBefore: h, refundBps: bps[i] })),
+        { hoursBefore: 0, refundBps: bps[3] },
+      ]),
+      expertInitiatedPct: expertBps / 100,
+    }));
 
   const attempt = fc.record({
     policy: terms,
@@ -470,8 +471,8 @@ describe("sequences of partial refunds", () => {
     ),
     slotsTotal: fc.integer({ min: 0, max: 12 }),
     sessionsRemainingFrac: fc.double({ min: 0, max: 1, noNaN: true }),
-    isSubscription: fc.boolean(),
-    isConsultantInitiated: fc.boolean(),
+    isMentorship: fc.boolean(),
+    isExpertInitiated: fc.boolean(),
     isFreeCreditFunded: fc.boolean(),
     outcome: fc.constantFrom("SUCCEEDED", "SUCCEEDED", "PENDING", "FAILED"),
   });
@@ -497,8 +498,8 @@ describe("sequences of partial refunds", () => {
               sessionsRemaining: Math.floor(
                 a.slotsTotal * a.sessionsRemainingFrac,
               ),
-              isSubscription: a.isSubscription,
-              isConsultantInitiated: a.isConsultantInitiated,
+              isMentorship: a.isMentorship,
+              isExpertInitiated: a.isExpertInitiated,
               isFreeCreditFunded: a.isFreeCreditFunded,
               grossPaise: gross,
               refundablePaise: refundable,
@@ -540,7 +541,7 @@ describe("sequences of partial refunds", () => {
     );
   });
 
-  it("a subscription cancelled before any session is delivered or scheduled refunds the whole gross at the default ladder", () => {
+  it("a mentorship cancelled before any session is delivered or scheduled refunds the whole gross at the default ladder", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: MAX_PAISE }),
@@ -552,8 +553,8 @@ describe("sequences of partial refunds", () => {
             slotsTotal: 0,
             sessionsRefunded: 0,
             sessionsRemaining: sessionsTotal,
-            isSubscription: true,
-            isConsultantInitiated: false,
+            isMentorship: true,
+            isExpertInitiated: false,
             isFreeCreditFunded: false,
             grossPaise: gross,
             refundablePaise: gross,
@@ -568,7 +569,7 @@ describe("sequences of partial refunds", () => {
     );
   });
 
-  it("a subscription refund stays within the gross, the refundable balance and the undelivered share", () => {
+  it("a mentorship refund stays within the gross, the refundable balance and the undelivered share", () => {
     const NOW = Date.parse("2026-06-01T00:00:00Z");
     fc.assert(
       fc.property(
@@ -594,14 +595,16 @@ describe("sequences of partial refunds", () => {
             slotsTotal: startHours.length,
             sessionsRefunded: 0,
             sessionsRemaining: sessionsTotal - sessionsCompleted,
-            isSubscription: true,
-            isConsultantInitiated: false,
+            isMentorship: true,
+            isExpertInitiated: false,
             isFreeCreditFunded: false,
             grossPaise: gross,
             refundablePaise: refundable,
             sessionsTotal,
             sessionsCompleted,
-            scheduledStarts: startHours.map((h) => NOW + h * 3_600_000),
+            scheduledStarts: unmoved(
+              ...startHours.map((h) => NOW + h * 3_600_000),
+            ),
             nowMs: NOW,
           });
           expect(quote.refundPaise).toBeGreaterThanOrEqual(0);
@@ -640,10 +643,12 @@ describe("sequences of partial refunds", () => {
             );
             const quote = quoteClassSeatRefund({
               policy,
-              isConsultantInitiated: false,
-              unitPaise: BigInt(unit),
-              remainingStartsMs: startHours.map((h) => NOW + h * 3_600_000),
-              neverScheduled,
+              isExpertInitiated: false,
+              remaining: startHours.map((h) => ({
+                startsAtMs: NOW + h * 3_600_000,
+                pricePaise: unit,
+              })),
+              neverScheduledPaise: unit * neverScheduled,
               alreadyRefundedPaise: cumulative,
               refundablePaise: refundable,
               nowMs: NOW + step.nowShiftHours * 3_600_000,
@@ -653,6 +658,68 @@ describe("sequences of partial refunds", () => {
             cumulative += quote.refundPaise;
             expect(cumulative).toBeLessThanOrEqual(unit * sessions);
           }
+        },
+      ),
+      CONFIG,
+    );
+  });
+
+  it("a class seat's sessions refunded one by one, in any order, in parts or already at the plain floor, add up to exactly its price", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1_000, max: 100_000_000 }),
+        fc.uniqueArray(fc.integer({ min: 1, max: 40 }), {
+          minLength: 1,
+          maxLength: 12,
+        }),
+        fc.array(fc.constantFrom("floor", "part", "whole"), {
+          minLength: 12,
+          maxLength: 12,
+        }),
+        (amountPaise, sessionsSold, how) => {
+          const carriers = sessionsSold.map((n) => ({
+            id: `o${n}`,
+            ordinal: n,
+          }));
+          const refunds: {
+            dedupeKey: string;
+            amountPaise: number;
+            metadata: unknown;
+          }[] = [];
+          const payment = {
+            id: "pay",
+            amountPaise,
+            refundOwedKey: null,
+            refunds,
+          };
+          const keyOf = (n: number) => `occ:o${n}:pay:pay`;
+          const outstanding = (ordinal: number) =>
+            sessionOutstandingPaise({
+              payment,
+              sessionsSold,
+              ordinal,
+              carriers,
+            });
+          const send = (dedupeKey: string, paise: number, metadata?: unknown) =>
+            refunds.push({ dedupeKey, amountPaise: paise, metadata });
+          // Refunded under the earlier rule first, then the rest by today's.
+          sessionsSold.forEach((n, i) => {
+            if (how[i] === "floor" && sessionsSold.length > 1 && i > 0) {
+              send(keyOf(n), Math.floor(amountPaise / sessionsSold.length));
+            }
+          });
+          sessionsSold.forEach((n, i) => {
+            if (how[i] === "part") {
+              const paise = Math.floor(outstanding(n) / 3);
+              send(`ops:${n}`, paise, {
+                paysSession: { key: keyOf(n), paise },
+              });
+            }
+            const rest = outstanding(n);
+            if (rest > 0) send(keyOf(n), rest);
+            expect(outstanding(n)).toBe(0);
+          });
+          expect(sum(refunds.map((r) => r.amountPaise))).toBe(amountPaise);
         },
       ),
       CONFIG,

@@ -5,22 +5,25 @@
  * recheck) and email; the same send without the override reaches no one
  * muted; and an erased user receives neither.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockTrigger = jest.fn();
-jest.mock("../../lib/novu/client", () => ({
+const mockTrigger = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
   getNovuClient: () => ({
     trigger: (...args: unknown[]) => mockTrigger(...args),
-    triggerBulk: jest.fn(),
+    triggerBulk: vi.fn(),
   }),
 }));
 
 // react-email's renderer needs ESM dynamic import, which this tier's VM lacks; the row is what is pinned.
-jest.mock("../../lib/email/render", () => {
+vi.mock("../../lib/email/render", async () => {
   const { renderToStaticMarkup } =
-    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+    await vi.importActual<typeof import("react-dom/server")>(
+      "react-dom/server",
+    );
   return {
     renderEmail: async (element: import("react").ReactElement) => {
       const html = renderToStaticMarkup(element);
@@ -77,8 +80,8 @@ async function seedUser(
 const APPOINTMENT = {
   ...notificationScope(null),
   appointmentType: "CONSULTATION",
-  consultantName: "Expert",
-  consulteeName: "Buyer",
+  expertName: "Expert",
+  learnerName: "Buyer",
   planTitle: "Plan",
   dashboardUrl: "/dashboard",
 };
@@ -102,6 +105,7 @@ async function stageKind(
       userId,
       {
         ...notificationScope(null),
+        refundRowId: randomUUID(),
         amount: 50_000,
         currency: "INR",
         dashboardUrl: "/dashboard",
@@ -113,7 +117,6 @@ async function stageKind(
       paymentId,
       amountPaise: 50_000,
       currency: "INR",
-      required,
     });
     return {
       bells: bell.staged ? [bell.staged] : [],
@@ -135,6 +138,7 @@ async function stageKind(
     await stageAppointmentCancelledEmail(prisma, {
       appointmentId,
       userIds: [userId],
+      attendeeUserIds: [],
       cancelledBy: "Familiarise",
       dashboardUrl: "/dashboard",
       ...(required ? { requiredFor: [userId] } : {}),
@@ -148,12 +152,13 @@ async function stageKind(
   ) {
     const bells = await notifyAppointmentCancelled(
       [userId],
-      { ...APPOINTMENT, appointmentId, cancelledBy: "consultant" },
+      { ...APPOINTMENT, appointmentId, cancelledBy: "expert" },
       opts,
     );
     await stageAppointmentCancelledEmail(prisma, {
       appointmentId,
       userIds: [userId],
+      attendeeUserIds: [],
       cancelledBy: "Expert",
       dashboardUrl: "/dashboard",
       ...(required ? { requiredFor: [userId] } : {}),
@@ -254,11 +259,15 @@ describe("each required kind reaches a recipient with every switch off", () => {
       const muted = await seedUser({ muted: true });
       const { bells, entityRef } = await stageKind(kind, muted, false);
       expect(bells).toHaveLength(0);
+      // The refund receipt is service mail for its payer, override or not.
+      const service =
+        kind === "REFUND_FROM_HOST_CANCEL" ||
+        kind === "REFUND_FROM_STAFF_CANCEL";
       expect(
         await prisma.emailOutbox.count({
           where: { entityRef, deliveryUserId: muted },
         }),
-      ).toBe(0);
+      ).toBe(service ? 1 : 0);
     },
   );
 

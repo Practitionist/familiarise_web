@@ -8,18 +8,18 @@ tone_instructions: >-
   Avoid speculative refactors and style-only churn.
 reviews:
   # Profile controls feedback volume; review triggers control quota consumption.
-  profile: chill
+  profile: quiet # major and critical inline; the rest in the review summary
   request_changes_workflow: false # reviews stay non-blocking; we triage comments via our own flow
   high_level_summary: true
   high_level_summary_in_walkthrough: true
   review_details: true
-  changed_files_summary: true
-  sequence_diagrams: true
-  estimate_code_review_effort: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
   assess_linked_issues: true
-  related_issues: true
-  related_prs: true
-  suggested_labels: true
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
   poem: false
   abort_on_close: true
   auto_review:
@@ -36,7 +36,7 @@ reviews:
         Follow AGENTS.md and verify claims against current callers and database
         sidecars. Prioritize concrete bugs over speculative abstractions, flags,
         state machines or duplicate reconciler sweeps. Inside a transaction every
-        database helper must use tx, never global prisma (PG_POOL_MAX=1). Keep
+        database helper must use tx, never global prisma (it runs outside the transaction). Keep
         vendor calls outside transactions, preserve durable post-commit recovery,
         and aggregate sweep errors rather than reporting to Sentry per row.
         Trace changed business behavior across booking, money, org access,
@@ -65,9 +65,9 @@ reviews:
         server-side and tolerate retries without duplicate profiles or consent.
         Org invitation acceptance must not substitute for expert verification or
         grant operator privileges. Lazy learner profiles may legitimately be null;
-        preserve the existing ensureConsulteeProfile flow. Keep verification
+        preserve the existing ensureLearnerProfile flow. Keep verification
         documents private and enforce ownership on upload and read.
-    - path: "{lib/{booking,appointments,scheduling,trials,offerings,plans,time}/**,utils/{schedule,scheduling-engine}/**,utils/appointmentlock.ts,utils/dateTimeUtils.ts,app/api/{appointments,bookings,scheduling,trials,plans}/**,components/{appointments,booking,planner,plans,schedule,scheduling,events,offerings}/**,hooks/scheduling/**,schemas/{appointments,slots,trials,subscriptions,plans}.ts,schemas/slotAllocation/**,scripts/{appointments,trials}/**,__tests__/{booking,booking-algorithm,appointments,scheduling,schedule,trials}/**}"
+    - path: "{lib/{booking,appointments,scheduling,trials,offerings,plans,time}/**,utils/{schedule,scheduling-engine}/**,utils/appointmentlock.ts,utils/dateTimeUtils.ts,app/api/{appointments,bookings,scheduling,trials,plans}/**,components/{appointments,booking,planner,plans,schedule,scheduling,events,offerings}/**,hooks/scheduling/**,schemas/{appointments,slots,trials,mentorships,plans}.ts,schemas/slotAllocation/**,scripts/{appointments,trials}/**,__tests__/{booking,booking-algorithm,appointments,scheduling,schedule,trials}/**}"
       instructions: |
         Preserve expected-state CAS transitions and existing lock order, isolation
         and bounded retries. The host overlap exclusion does not protect tentative

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,15 +8,16 @@
  * provider's encrypted config on this pre-auth path.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { organization: { findUnique: jest.fn() } },
+  default: { organization: { findUnique: vi.fn() } },
 }));
 
-jest.mock("../../lib/sso/enforce-session", () => ({
-  lookupDomainSso: jest.fn(),
+vi.mock("../../lib/sso/enforce-session", () => ({
+  lookupDomainSso: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
@@ -24,9 +25,9 @@ import { lookupDomainSso } from "@/lib/sso/enforce-session";
 import { GET } from "@/app/api/auth/sso/domain-check/route";
 
 const mockedPrisma = prisma as unknown as {
-  organization: { findUnique: jest.Mock };
+  organization: { findUnique: Mock };
 };
-const mockedLookup = lookupDomainSso as jest.Mock;
+const mockedLookup = lookupDomainSso as Mock;
 
 function makeRequest(email: string) {
   return new NextRequest(

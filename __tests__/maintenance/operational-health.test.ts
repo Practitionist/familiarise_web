@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { GET } from "../../app/api/health/jobs/route";
@@ -18,45 +19,72 @@ import {
   type Target,
 } from "../../lib/cron/schedule";
 
-jest.mock("../../lib/cron/cleanup-route", () => ({
+vi.mock("../../lib/cron/cleanup-route", () => ({
   bearerMatches: (header: string | null, secret: string) =>
     header === `Bearer ${secret}`,
 }));
-const mockFindFirst = jest.fn<Promise<unknown>, unknown[]>(async () => null);
-jest.mock("../../lib/prisma", () => ({
+const mockFindFirst = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => null),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemJobExecution: {
-      groupBy: jest.fn(),
-      findMany: jest.fn(async () => []),
+      groupBy: vi.fn(),
+      findMany: vi.fn(async () => []),
       findFirst: (...args: unknown[]) => mockFindFirst(...args),
     },
-    $queryRaw: jest.fn(async () => []),
+    $queryRaw: vi.fn(async () => []),
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
-const mockTransaction = jest.fn<Promise<unknown>, unknown[]>(async () => {
-  throw new Error("pool timeout");
-});
+const mockTransaction = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => {
+    throw new Error("pool timeout");
+  }),
+);
+vi.mock(
+  "@/lib/cron/scheduling-ages",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/scheduling-ages-idle")>(
+      "../fixtures/scheduling-ages-idle",
+    ),
+);
+import {
+  NO_SCHEDULING_AGES,
+  schedulingAgesFound,
+} from "../fixtures/scheduling-ages-idle";
 import prisma from "../../lib/prisma";
-const groupBy = jest.mocked(prisma.systemJobExecution.groupBy);
-const queryRaw = jest.mocked(prisma.$queryRaw);
+const groupBy = vi.mocked(prisma.systemJobExecution.groupBy, { deep: true });
+const queryRaw = vi.mocked(prisma.$queryRaw, { deep: true });
 const now = new Date("2026-10-22T12:00:00Z");
 const MINUTE_MS = 60_000;
+/** The raw gauge statement's row when no money, delivery or chat queue owes anything. */
+const SQL_GAUGES_IDLE = {
+  refundsOwed: 0,
+  payoutsStuck: 0,
+  dunningNotices: 0,
+  disputesDue: 0,
+  webhookEvents: 0,
+  emailRetries: 0,
+  notificationRetries: 0,
+  chatMarks: 0,
+  chatDirty: 0,
+};
 const originalEnvironment = process.env;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   process.env = {
     ...originalEnvironment,
     CRON_SECRET: "test",
     NEXT_PUBLIC_SENTRY_ENVIRONMENT: "production",
   };
-  jest.useFakeTimers();
-  jest.setSystemTime(now);
+  vi.useFakeTimers();
+  vi.setSystemTime(now);
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
   process.env = originalEnvironment;
 });
 const request = (secret = "test") =>
@@ -100,6 +128,10 @@ function observedGaps(fromUtc: number, toUtc: number): Map<Target, number> {
 }
 
 describe("freshness requirements derived from the schedule", () => {
+  // Long enough to cross each weekly, monthly and quarterly window twice. Walked during
+  // collection, so the walk does not count against a test's timeout.
+  const gaps = observedGaps(Date.UTC(2027, 0, 1), Date.UTC(2027, 9, 7));
+
   it("covers every target once, under its live job name, with a tier", () => {
     const violations = checkJobCoverage({ registrySlugs: [...TARGETS] });
     expect(violations).toEqual([]);
@@ -109,8 +141,6 @@ describe("freshness requirements derived from the schedule", () => {
   });
 
   it("gives every target, windowed ones included, a budget above its longest dispatch gap", () => {
-    // Long enough to cross each weekly, monthly and quarterly window twice.
-    const gaps = observedGaps(Date.UTC(2027, 0, 1), Date.UTC(2027, 9, 7));
     for (const job of OPERATIONAL_COMPLETION_REQUIREMENTS) {
       const observed = gaps.get(job.target);
       expect([job.target, maxSlotGapMinutes(job.target)]).toEqual([
@@ -282,6 +312,8 @@ describe("operational absence checks", () => {
       webhookEvents: 0,
       emailRetries: 0,
       notificationRetries: 0,
+      chatMarks: 0,
+      chatDirty: 0,
     };
     mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
       const fn = args[0] as (tx: unknown) => Promise<unknown>;
@@ -295,9 +327,67 @@ describe("operational absence checks", () => {
     expect((await response.json()).backlog).toEqual({
       status: "sampled",
       sampledAt: now.toISOString(),
-      ages: { ...ages, parkedCaptures: 0 },
+      ages: { ...ages, parkedCaptures: 0, ...NO_SCHEDULING_AGES },
       overLimit: ["refundsOwed"],
+      notRead: [],
     });
+  });
+
+  it("lists a scheduling gauge past its limit beside the money gauges", async () => {
+    groupBy.mockResolvedValue(groupRows());
+    const scheduling = {
+      ...NO_SCHEDULING_AGES,
+      unpaidTrialHolds: 2 * 60 * 60,
+      accessRevocations: 2 * 60 * 60,
+    };
+    schedulingAgesFound.current = scheduling;
+    mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
+      const fn = args[0] as (tx: unknown) => Promise<unknown>;
+      return fn({
+        $queryRaw: async (sql: unknown) =>
+          Array.isArray(sql) ? [] : [SQL_GAUGES_IDLE],
+        payment: { findFirst: async () => null },
+      });
+    });
+    const { backlog } = await (await GET(request())).json();
+    schedulingAgesFound.current = NO_SCHEDULING_AGES;
+
+    expect(backlog.ages).toMatchObject(scheduling);
+    // Two hours is past the one-hour limit of a 15-minute sweep, and at the limit of a half-hourly one.
+    expect(backlog.overLimit).toEqual(["unpaidTrialHolds"]);
+  });
+
+  it("names a scheduling gauge that was not read as unknown: neither a zero nor over its limit", async () => {
+    groupBy.mockResolvedValue(groupRows());
+    schedulingAgesFound.current = { unpaidTrialHolds: 2 * 60 * 60 };
+    mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
+      const fn = args[0] as (tx: unknown) => Promise<unknown>;
+      return fn({
+        $queryRaw: async (sql: unknown) =>
+          Array.isArray(sql) ? [] : [SQL_GAUGES_IDLE],
+        payment: { findFirst: async () => null },
+      });
+    });
+    const response = await GET(request());
+    // Parsed here: `Response.json()` builds objects in another VM realm, which strict equality rejects.
+    const { backlog } = JSON.parse(await response.text());
+    schedulingAgesFound.current = NO_SCHEDULING_AGES;
+
+    expect(response.status).toBe(200);
+    expect(backlog.status).toBe("sampled");
+    expect(backlog.ages).toStrictEqual({
+      ...SQL_GAUGES_IDLE,
+      parkedCaptures: 0,
+      unpaidTrialHolds: 2 * 60 * 60,
+    });
+    expect(backlog.overLimit).toEqual(["unpaidTrialHolds"]);
+    expect(backlog.notRead).toEqual([
+      "rescheduleProposals",
+      "checkoutHolds",
+      "staleRequests",
+      "accessRevocations",
+      "sessionOutcomes",
+    ]);
   });
 
   it("uses the server environment when the public environment is absent", async () => {
@@ -315,7 +405,7 @@ describe("operational absence checks", () => {
   });
 
   it.each([undefined, ""])(
-    "refuses unconfigured environment %p before querying",
+    "refuses unconfigured environment %j before querying",
     async (environment) => {
       if (environment === undefined) {
         delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
@@ -362,8 +452,8 @@ describe("digest verdicts on the probe", () => {
   const skipRows = (
     rows: Array<{ jobName: string; at: Date; reason: string }>,
   ) =>
-    jest
-      .mocked(prisma.systemJobExecution.findMany)
+    vi
+      .mocked(prisma.systemJobExecution.findMany, { deep: true })
       .mockImplementation((async (args: {
         where: Prisma.SystemJobExecutionWhereInput;
       }) => {

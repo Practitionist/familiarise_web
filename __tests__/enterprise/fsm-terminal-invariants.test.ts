@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -16,6 +16,7 @@
  * fails here first, before it can strand money or breach a DPDP tombstone.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   ASSIGNMENT_ALLOWED_FROM,
   CONTRACT_ALLOWED_FROM,
@@ -54,7 +55,7 @@ describe("enterprise FSM terminality invariants", () => {
     OrgStatus: ["DEACTIVATED"],
     ContractStatus: ["EXPIRED", "TERMINATED"],
     ProgramStatus: ["EXPIRED", "CANCELLED"],
-    AssignmentStatus: ["ROLLED", "CLOSED", "CANCELLED"],
+    AssignmentStatus: ["ROLLED", "CLOSED"],
     MemberStatus: ["ERASED"],
     OrgInvoiceStatus: ["VOID", "CANCELLED", "REFUNDED"],
     PoStatus: ["CLOSED", "CANCELLED"],

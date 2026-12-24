@@ -1,19 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Routes that return payout, referral-credit, top-up and plan rows read whole,
  * or a booking with its plan row nested, name INR beside every amount, under the
  * one key `currency`. Stored rows go
- * through each route's real query, projected onto a mocked Prisma.
+ * through each route's real query, projected onto a mocked Prisma. The plan
+ * lists and the org catalog also leave out the unissued certificate flag.
  */
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { projectRow } from "../fixtures/prisma-projection";
 
 type Row = Record<string, unknown>;
-const mockAt = new Date("2026-10-01T10:00:00Z");
-const mockExpert = {
+const mockAt = vi.hoisted(() => new Date("2026-10-01T10:00:00Z"));
+const mockExpert = vi.hoisted(() => ({
   id: "ep-1",
   userId: "u-2",
   displayName: "Asha",
@@ -21,8 +22,8 @@ const mockExpert = {
   deletedAt: null,
   user: { id: "u-2", name: "Asha", email: "a@example.test", image: null },
   payoutAccounts: [],
-};
-const mockPlan = {
+}));
+const mockPlan = vi.hoisted(() => ({
   id: "plan-1",
   title: "Plan",
   pricePaise: 50_000,
@@ -32,6 +33,7 @@ const mockPlan = {
   status: "PUBLISHED",
   visibility: "PUBLIC",
   archivedAt: null,
+  certificateProvided: true,
   createdAt: mockAt,
   expertProfile: mockExpert,
   topics: [],
@@ -39,13 +41,13 @@ const mockPlan = {
   faqs: [],
   outcomes: [],
   prerequisites: [],
-};
-const mockRequester = {
+}));
+const mockRequester = vi.hoisted(() => ({
   id: "lp-1",
   userId: "u-1",
   user: { id: "u-1", name: "Ravi", email: "r@example.test", image: null },
-};
-const mockAppointment = {
+}));
+const mockAppointment = vi.hoisted(() => ({
   id: "appt-1",
   deletedAt: null,
   createdAt: mockAt,
@@ -55,9 +57,9 @@ const mockAppointment = {
   participants: [],
   statusHistory: [],
   rescheduleRequests: [],
-};
+}));
 /** One booking of each kind; a query includes the wrapper's own plan. */
-const mockBooking = {
+const mockBooking = vi.hoisted(() => ({
   id: "00000000-0000-7000-8000-000000000001",
   status: "APPROVED",
   createdAt: mockAt,
@@ -73,8 +75,8 @@ const mockBooking = {
   webinarPlan: mockPlan,
   classPlan: mockPlan,
   appointment: mockAppointment,
-};
-const mockBookedAppointment = {
+}));
+const mockBookedAppointment = vi.hoisted(() => ({
   ...mockAppointment,
   appointmentType: "WEBINAR",
   consultation: mockBooking,
@@ -82,8 +84,8 @@ const mockBookedAppointment = {
   webinar: mockBooking,
   class: mockBooking,
   trial: mockBooking,
-};
-const mockRows: Record<string, Row> = {
+}));
+const mockRows: Record<string, Row> = vi.hoisted(() => ({
   consultation: mockBooking,
   mentorship: mockBooking,
   webinar: mockBooking,
@@ -156,20 +158,24 @@ const mockRows: Record<string, Row> = {
     sections: [],
   },
   digitalProductPurchase: { id: "dpp-1", amountPaise: 19_900 },
-};
-jest.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+}));
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   invoiceOutstandingPaise: async () => 106_200,
 }));
-const mockOps: Record<string, (model: string, args: Row) => unknown> = {
-  findMany: (model, args) =>
-    mockRows[model] ? [projectRow(mockRows[model], args)] : [],
-  findFirst: (model, args) =>
-    mockRows[model] ? projectRow(mockRows[model], args) : null,
-  count: (model) => (mockRows[model] ? 1 : 0),
-  aggregate: () => ({ _sum: {} }),
-  groupBy: () => [],
-};
-jest.mock("@/lib/prisma", () => ({
+const mockOps: Record<string, (model: string, args: Row) => unknown> =
+  await vi.hoisted(async () => {
+    const { projectRow } = await import("../fixtures/prisma-projection");
+    return {
+      findMany: (model, args) =>
+        mockRows[model] ? [projectRow(mockRows[model], args)] : [],
+      findFirst: (model, args) =>
+        mockRows[model] ? projectRow(mockRows[model], args) : null,
+      count: (model) => (mockRows[model] ? 1 : 0),
+      aggregate: () => ({ _sum: {} }),
+      groupBy: () => [],
+    };
+  });
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: new Proxy(
     {},
@@ -193,30 +199,44 @@ jest.mock("@/lib/prisma", () => ({
     },
   ),
 }));
-const mockAdmin = {
+const mockAdmin = vi.hoisted(() => ({
   user: { id: "admin-1", role: "ADMIN", expertProfileId: "ep-1" },
-};
-jest.mock("@/lib/auth-helpers", () => ({
-  requireApiAuth: jest.fn(async () => ({ session: mockAdmin })),
-  requireApiSession: jest.fn(async () => ({ session: mockAdmin })),
+}));
+vi.mock("@/lib/auth-helpers", () => ({
+  requireApiAuth: vi.fn(async function () {
+    return { session: mockAdmin };
+  }),
+  requireApiSession: vi.fn(async function () {
+    return { session: mockAdmin };
+  }),
   isPrivileged: () => true,
   authorizeEventAccess: async () => null,
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: { user: { id: "admin-1", role: "ADMIN" } },
-  })),
-  requireOrgAccess: jest.fn(async () => ({
-    session: { user: { id: "u-1" } },
-    member: { id: "m-1", role: "OWNER", status: "ACTIVE" },
-    org: { id: "org-1", name: "Acme", canHost: true },
-  })),
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: { user: { id: "admin-1", role: "ADMIN" } },
+    };
+  }),
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      session: { user: { id: "u-1" } },
+      member: { id: "m-1", role: "OWNER", status: "ACTIVE" },
+      org: { id: "org-1", name: "Acme", canHost: true },
+    };
+  }),
 }));
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "u-1" } })),
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "u-1" } };
+  }),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 // schemas/plans loads `bad-words` (ESM-only) through utils/contentValidation.
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
 /** Each `pick`ed money row's currency, read off the JSON as a client reads it. */
@@ -297,8 +317,8 @@ it.each<Case>([
     1,
   ],
   [
-    "subscription plan list",
-    "@/app/api/plans/subscriptions/route",
+    "mentorship plan list",
+    "@/app/api/plans/mentorships/route",
     {},
     (b) => b.data as unknown[],
     1,
@@ -334,7 +354,7 @@ it.each<Case>([
   ...(
     [
       ["consultation", "consultations/[consultationId]", "consultationPlan"],
-      ["subscription", "subscriptions/[subscriptionId]", "mentorshipPlan"],
+      ["mentorship", "mentorships/[mentorshipId]", "mentorshipPlan"],
       ["webinar", "webinars/[webinarId]", "webinarPlan"],
       ["class", "classes/[classId]", "classPlan"],
     ] as const
@@ -367,8 +387,8 @@ it.each<Case>([
   ],
   [
     "expert planner",
-    "@/app/api/dashboard/consultant/[consultantId]/planner/route",
-    { consultantId: "ep-1" },
+    "@/app/api/dashboard/expert/[expertId]/planner/route",
+    { expertId: "ep-1" },
     (b) => {
       const { webinars, classes } = B(b).data as Record<string, Row[]>;
       return [webinars[0].webinarPlan, classes[0].classPlan];
@@ -423,4 +443,22 @@ it.each<Case>([
   const body = (await res.json()) as Row;
   expect(currencies(body, pick)).toEqual(Array(n).fill("INR"));
   expect(JSON.stringify(body)).not.toContain("priceCurrency");
+});
+
+it.each([
+  ["webinar plan list", "@/app/api/plans/webinars/route", {}],
+  ["class plan list", "@/app/api/plans/classes/route", {}],
+  [
+    "org catalog",
+    "@/app/api/organizations/[orgId]/catalog/route",
+    { orgId: "org-1" },
+  ],
+])("GET %s omits a stored certificateProvided", async (_, mod, params) => {
+  const { GET } = await import(mod);
+  const res = await GET(new NextRequest("http://x/api/route"), {
+    params: Promise.resolve(params),
+  });
+  const json = JSON.stringify(await res.json());
+  expect(json).toContain('"plan-1"');
+  expect(json).not.toContain("certificateProvided");
 });

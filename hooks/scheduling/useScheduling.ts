@@ -20,6 +20,7 @@ import {
   getSlotLimits,
   validateEventSlots,
   groupSlotsByDay,
+  withoutSessionsAt,
   sessionDayKeys,
   countCompleteCallsInMap,
   isCompleteCall,
@@ -36,10 +37,9 @@ import {
   completeSessionFirst,
   consecutiveRequired,
   invalidSelection,
-  sessionAdded,
   keepGoing,
   timingsSaved,
-  autoScheduled,
+  autoScheduleOutcome,
   partiallyScheduled,
   requestRefreshedInPlace,
   timesJustTaken,
@@ -99,8 +99,10 @@ function classifyAllocationFailure(
   ) {
     return "key-reset";
   }
-  if (result.httpStatus !== 409) return "generic";
+  // Named times leave the selection whatever the status: a lost lock answers
+  // 409, the pre-save check that finds a pick already booked answers 400.
   if (result.takenSlotStarts?.length) return "times-taken";
+  if (result.httpStatus !== 409) return "generic";
   // 409s branch on the server's code, never on its wording. Only a
   // genuine ALREADY_ALLOCATED removes the row; any code this switch does
   // not know keeps the dialog open with a refetch, because closing and
@@ -123,11 +125,11 @@ function classifyAllocationFailure(
       // DEFAULT, AND THE WHOLE POINT: an unknown or absent code — a 409 whose
       // body was not JSON, a proxy's own 409, a code added server-side after
       // this deploy — stays open. Closing the dialog is the irreversible half
-      // (it drops the row out of the consultant's queue and the request has to
+      // (it drops the row out of the expert's queue and the request has to
       // be rediscovered), and it is the half a guess can get wrong: a genuine
       // ALREADY_ALLOCATED that we failed to recognise is recoverable by
       // refreshing, whereas an allocatable request closed on a mis-read 409
-      // is a booking the consultant believes they scheduled and nobody did.
+      // is a booking the expert believes they scheduled and nobody did.
       // The cost of being wrong this way is one dismissible toast.
       return "stay-open-refresh";
   }
@@ -148,13 +150,13 @@ export function earliestSelectedSlot(
 
 export interface UseEventSlotAllocationOptions {
   /** Event type - determines validation rules and constraints */
-  eventType: "subscription" | "class" | "webinar" | "consultation";
+  eventType: "mentorship" | "class" | "webinar" | "consultation";
 
   /** Unique identifier for the event */
   eventId: string;
 
-  /** Consultant ID for availability checking */
-  consultantId: string;
+  /** Expert ID for availability checking */
+  expertId: string;
 
   /** Duration in months for subscriptions/classes (overall plan duration) */
   durationInMonths?: number;
@@ -162,7 +164,7 @@ export interface UseEventSlotAllocationOptions {
   /** Duration in hours for consultations/webinars (single session duration) */
   durationInHours?: number;
 
-  /** Session duration in hours for subscriptions (each individual session) */
+  /** Session duration in hours for mentorships (each individual session) */
   sessionDurationInHours?: number;
 
   /** Number of calls per week for subscriptions/classes */
@@ -174,10 +176,10 @@ export interface UseEventSlotAllocationOptions {
   /** Maximum sessions per day for classes */
   maxSessionsPerDay?: number;
 
-  /** Maximum calls per day for subscriptions (default: 1) */
+  /** Maximum calls per day for mentorships (default: 1) */
   maxCallsPerDay?: number;
 
-  /** Fixed total number of calls for subscriptions */
+  /** Fixed total number of calls for mentorships */
   maxTotalCalls?: number;
 
   /** Whether slots must be consecutive (required for webinars) */
@@ -192,7 +194,7 @@ export interface UseEventSlotAllocationOptions {
   /** Allocation method preference */
   allocationType?: "AUTO" | "MANUAL" | "REQUESTED";
 
-  /** Consultant's schedule type (WEEKLY or CUSTOM) */
+  /** Expert's schedule type (WEEKLY or CUSTOM) */
   scheduleType?: "WEEKLY" | "CUSTOM";
 
   /** Earliest allowed slot date */
@@ -234,7 +236,7 @@ export interface UseEventSlotAllocationOptions {
   /** #1012 — reschedule stale-tab precondition (tentative count at dialog open). */
   expectedTentativeSlotCount?: number;
 
-  /** #1766 — the subscription already holds sessions; this run appends its
+  /** the mentorship already holds sessions; this run appends its
    * next cycle. The server derives the same answer; this only names intent. */
   topUp?: boolean;
 
@@ -387,6 +389,8 @@ export interface PartialAllocationOffer {
   requiredSessions: number;
   /** Which path asked: auto (what fits) or manual (what the expert picked). */
   mode: "auto" | "manual";
+  /** The search's own sentence, which says whether a co-host's hours were the limit. */
+  reason?: string;
 }
 
 // ============================================================================
@@ -459,7 +463,7 @@ export function fingerprintGuards(options: {
   initialAllocation?: boolean;
   expectedTentativeSlotCount?: number;
   /**
-   * The consultant explicitly accepting times outside their own published
+   * The expert explicitly accepting times outside their own published
    * availability. Skipping the window check changes what the server accepts
    * for identical slots, so it separates keys like any other intent.
    */
@@ -518,7 +522,7 @@ export function useEventSlotAllocation(
   const {
     eventType,
     eventId,
-    consultantId: _consultantId,
+    expertId: _expertId,
     onSuccess,
     onError,
     onConflict,
@@ -574,7 +578,7 @@ export function useEventSlotAllocation(
   const requiredSlots = useMemo(() => {
     let rawRequired: number;
 
-    // For subscriptions and classes, maxTotalCalls is set to the plan's totalSessions (authoritative).
+    // For mentorships and classes, maxTotalCalls is set to the plan's totalSessions (authoritative).
     // Derive requiredSlots from it to stay consistent with backend validation.
     if (isRecurringEventType(eventType) && options.maxTotalCalls) {
       const slotsPerSession = Math.ceil(
@@ -599,7 +603,7 @@ export function useEventSlotAllocation(
     }
 
     // For in-progress classes/subscriptions, subtract past confirmed slots so
-    // the consultant only needs to select FUTURE slots.
+    // the expert only needs to select FUTURE slots.
     const pastCount = options.pastConfirmedSlotCount || 0;
     if (isRecurringEventType(eventType) && pastCount > 0) {
       return Math.max(0, rawRequired - pastCount);
@@ -706,22 +710,23 @@ export function useEventSlotAllocation(
           onConflict?.();
           break;
         case "times-taken": {
-          // Only the named times leave the selection; the other picks stay.
+          // Each session holding a named time leaves whole; the other picks stay.
           const taken = (result.takenSlotStarts ?? [])
             .map((iso) => new Date(iso))
             .filter((date) => Number.isFinite(date.getTime()));
-          const sessionMs = slotLimits.slotsPerSession * 30 * 60 * 1000;
           setSelectedSlots((current) =>
-            current.filter(
-              (slot) =>
-                !taken.some(
-                  (start) =>
-                    slot.startTime.getTime() >= start.getTime() &&
-                    slot.startTime.getTime() < start.getTime() + sessionMs,
-                ),
+            withoutSessionsAt(
+              current,
+              slotLimits.slotsPerSession || 1,
+              taken.map((date) => date.getTime()),
             ),
           );
-          toast(timesJustTaken(taken, options.displayZone));
+          // Closed hours were not taken by anyone: the server's sentence says whose, in this grid's zone.
+          toast(
+            result.errorCode === "COHOST_OUTSIDE_HOURS"
+              ? allocationFailedWithCode(errorMessage, result.errorCode)
+              : timesJustTaken(taken, options.displayZone),
+          );
           onStaleData?.();
           break;
         }
@@ -803,9 +808,9 @@ export function useEventSlotAllocation(
           : [slot];
       const newSelection = [...currentSlots, ...slotsToAdd];
 
-      // Subscription: the plan's total. The rolling cycle (not a calendar
+      // Mentorship: the plan's total. The rolling cycle (not a calendar
       // week) is the only weekly cap; the grid paints it as "Limit reached".
-      if (eventType === "subscription") {
+      if (eventType === "mentorship") {
         const slotsPerCall = slotLimits.slotsPerSession;
         const targetDayKey = sessionDayOf(newSelection, slot);
 
@@ -921,10 +926,9 @@ export function useEventSlotAllocation(
         }
       }
 
-      // Subscription: per-day consecutiveness and progress feedback
-      if (eventType === "subscription" && options.sessionDurationInHours) {
+      // Mentorship: per-day consecutiveness and progress feedback
+      if (eventType === "mentorship" && options.sessionDurationInHours) {
         const slotsPerCall = slotLimits.slotsPerSession;
-        const maxTotalCalls = slotLimits.totalSessions;
 
         const targetDayKey = sessionDayOf(newSelection, slot);
 
@@ -967,9 +971,8 @@ export function useEventSlotAllocation(
         const completedCalls = Math.floor(newSelection.length / slotsPerCall);
         const currentCallProgress = newSelection.length % slotsPerCall;
 
-        if (currentCallProgress === 0 && newSelection.length > 0) {
-          progress = sessionAdded(completedCalls, maxTotalCalls);
-        } else {
+        // A whole session needs no toast: the tray counts it, and one would cover Save.
+        if (currentCallProgress > 0) {
           progress = keepGoing(
             slotsPerCall - currentCallProgress,
             completedCalls + 1,
@@ -1157,10 +1160,11 @@ export function useEventSlotAllocation(
           totalSessions: options.maxTotalCalls, // maxTotalCalls is already totalSessions-aware
           pastConfirmedSlotCount: options.pastConfirmedSlotCount,
           schedulingTimezone: options.schedulingTimezone,
+          displayZone: options.displayZone,
           idempotencyKey: attempt.key,
           initialAllocation: options.initialAllocation || undefined,
           expectedTentativeSlotCount: options.expectedTentativeSlotCount,
-          // The consultant explicitly accepting these times as-is (outside
+          // The expert explicitly accepting these times as-is (outside
           // their published availability). Was a dead option until wired here.
           override: options.allowOverride || undefined,
           topUp: options.topUp || undefined,
@@ -1176,7 +1180,15 @@ export function useEventSlotAllocation(
           // Saved times are this booking's now; keeping them selected would let
           // the refetch judge them as someone else's.
           setSelectedSlots([]);
-          toast(timingsSaved(result, { zone: options.displayZone }));
+          // A partial save names the sessions still to be placed.
+          toast(
+            result.partial
+              ? partiallyScheduled(
+                  result.placedSessions ?? 0,
+                  result.requiredSessions ?? 0,
+                )
+              : timingsSaved(result, { zone: options.displayZone }),
+          );
           onSuccess?.(result);
         } else if (
           !allocateOptions?.allowPartial &&
@@ -1230,12 +1242,12 @@ export function useEventSlotAllocation(
   const autoAllocate = useCallback(
     // #997 Phase 1 — auto-allocation runs SERVER-side (isAuto mode: Redis
     // locks, tz-aware caps, initialAllocation guard, idempotent replay).
-    // The old path fetched the consultant's entire scheduling period of
+    // The old path fetched the expert's entire scheduling period of
     // availability into the browser and ran AllocationAlgorithms here.
     // The parameter is kept for interface stability with UnifiedCalendar.
     async (
       _availableSlots: CalendarInterval[],
-      // #1206 — the second attempt, sent only after the consultant answered
+      // the second attempt, sent only after the expert answered
       // the "only N of M fit" confirm.
       allocateOptions?: { allowPartial?: boolean },
     ) => {
@@ -1272,6 +1284,7 @@ export function useEventSlotAllocation(
             expectedTentativeSlotCount: options.expectedTentativeSlotCount,
             allowPartial: allocateOptions?.allowPartial,
             topUp: options.topUp || undefined,
+            displayZone: options.displayZone,
           },
         );
 
@@ -1292,14 +1305,12 @@ export function useEventSlotAllocation(
               isBooked: false,
             }));
           setSelectedSlots([]);
-          // #1206 — "all sessions scheduled" would be a lie on a partial run.
+          // Says what was placed, or that nothing was and why.
           toast(
-            response.partial
-              ? partiallyScheduled(
-                  response.placedSessions ?? pickedSlots.length,
-                  response.requiredSessions ?? 0,
-                )
-              : autoScheduled(),
+            autoScheduleOutcome(eventType, {
+              ...response,
+              placedSessions: response.placedSessions ?? pickedSlots.length,
+            }),
           );
           onSuccess?.({
             success: true,
@@ -1309,7 +1320,7 @@ export function useEventSlotAllocation(
         } else {
           attemptKeyRef.current = null;
           // #1206 — a shortage that could still place SOMETHING is a question
-          // for the consultant, not a dead end. The offer replaces the toast
+          // for the expert, not a dead end. The offer replaces the toast
           // on the first attempt only; answering it re-runs with allowPartial
           // and any failure then reports normally.
           const placeable = response.placeableSessions ?? 0;
@@ -1324,6 +1335,7 @@ export function useEventSlotAllocation(
               placeableSessions: placeable,
               requiredSessions: required,
               mode: "auto",
+              reason: response.error,
             });
             return;
           }

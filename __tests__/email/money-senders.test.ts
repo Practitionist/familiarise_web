@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,31 +8,38 @@
  * wallet sender fans out to the roster it is given and the gate still applies.
  */
 
-const mockDeliver = jest.fn();
-const mockStage = jest.fn();
-const mockAttempt = jest.fn();
-const mockStageRenderFailure = jest.fn();
-const mockGlobalFindMany = jest.fn();
+import { beforeEach, expect, it, vi } from "vitest";
+const mockDeliver = vi.hoisted(() => vi.fn());
+const mockStage = vi.hoisted(() => vi.fn());
+const mockAttempt = vi.hoisted(() => vi.fn());
+const mockStageRenderFailure = vi.hoisted(() => vi.fn());
+const mockGlobalFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/email/deliver", () => ({
+vi.mock("../../lib/email/deliver", async () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
+  ...(
+    await vi.importActual<typeof import("../fixtures/bulk-staging")>(
+      "../fixtures/bulk-staging",
+    )
+  ).bulkStagingVia((...args: unknown[]) => mockStage(...args)),
   attempt: (...args: unknown[]) => mockAttempt(...args),
   stageRenderFailure: (...args: unknown[]) => mockStageRenderFailure(...args),
 }));
 
-jest.mock("../../lib/email/render", () => ({
-  renderEmail: jest.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
+vi.mock("../../lib/email/render", () => ({
+  renderEmail: vi.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: { findMany: (...args: unknown[]) => mockGlobalFindMany(...args) },
   },
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import {
   prepareOrgInvoiceOverdueEmail,
@@ -70,11 +77,11 @@ function user(
 }
 
 beforeEach(() => {
-  jest.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 
 it("stageRefundProcessedEmail reads and stages through tx, and never attempts", async () => {
-  const txFindMany = jest.fn().mockResolvedValue([user("payer_1")]);
+  const txFindMany = vi.fn().mockResolvedValue([user("payer_1")]);
   const tx = { user: { findMany: txFindMany }, emailOutbox: {} };
   mockStage.mockResolvedValue({ id: "fe_1", idempotencyKey: "k" });
 
@@ -101,6 +108,44 @@ it("stageRefundProcessedEmail reads and stages through tx, and never attempts", 
   expect(staged).toHaveLength(1);
 });
 
+it("an organisation-funded refund's subject names the organisation's balance", async () => {
+  const tx = {
+    user: { findMany: vi.fn().mockResolvedValue([user("payer_1")]) },
+    emailOutbox: {},
+  };
+  mockStage.mockClear();
+  mockStage.mockResolvedValue({ id: "fe_2", idempotencyKey: "k" });
+  await stageRefundProcessedEmail(tx as never, {
+    userId: "payer_1",
+    paymentId: "pay_2",
+    amountPaise: BigInt(120000),
+    currency: "INR",
+    rail: "INTERNAL",
+  });
+  expect(mockStage.mock.calls[0][0]).toMatchObject({
+    subject: "₹1,200.00 went back to your organisation's balance",
+  });
+});
+
+it("a credits restoration's subject names the credits, never a bank", async () => {
+  const tx = {
+    user: { findMany: vi.fn().mockResolvedValue([user("payer_1")]) },
+    emailOutbox: {},
+  };
+  mockStage.mockClear();
+  mockStage.mockResolvedValue({ id: "fe_3", idempotencyKey: "k" });
+  await stageRefundProcessedEmail(tx as never, {
+    userId: "payer_1",
+    paymentId: "pay_3",
+    amountPaise: BigInt(120000),
+    currency: "INR",
+    rail: "CREDITS",
+  });
+  expect(mockStage.mock.calls[0][0]).toMatchObject({
+    subject: "₹1,200.00 in credits is back on your account",
+  });
+});
+
 it("sendOrgWalletLowEmail delivers once when one of two roster members opted out", async () => {
   mockGlobalFindMany.mockResolvedValue([
     user("owner_1"),
@@ -123,14 +168,14 @@ it("sendOrgWalletLowEmail delivers once when one of two roster members opted out
   expect(mockDeliver).toHaveBeenCalledWith(
     expect.objectContaining({ to: "owner_1@example.com" }),
     "ORG_WALLET_LOW",
-    { entityRef: "org:org_1", budgetMs: 10_000 },
+    expect.objectContaining({ entityRef: "org:org_1", budgetMs: 10_000 }),
   );
 });
 
 it("stageOrgInvoiceOverdueEmail stages through tx; a render failure stages a trace row instead of throwing or paging", async () => {
   const tx = {
     user: {
-      findMany: jest.fn().mockResolvedValue([user("own_1"), user("own_2")]),
+      findMany: vi.fn().mockResolvedValue([user("own_1"), user("own_2")]),
     },
     emailOutbox: {},
   };
@@ -158,9 +203,11 @@ it("stageOrgInvoiceOverdueEmail stages through tx; a render failure stages a tra
   );
 
   mockStage.mockClear();
-  jest.mocked(Sentry.captureException).mockClear();
-  jest.spyOn(console, "error").mockImplementation(() => {});
-  jest.mocked(renderEmail).mockRejectedValueOnce(new Error("render boom"));
+  vi.mocked(Sentry.captureException, { deep: true }).mockClear();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.mocked(renderEmail, { deep: true }).mockRejectedValueOnce(
+    new Error("render boom"),
+  );
   await expect(
     stageOrgInvoiceOverdueEmail(tx as never, args),
   ).resolves.toHaveLength(1);
@@ -176,7 +223,7 @@ it("stageOrgInvoiceOverdueEmail stages through tx; a render failure stages a tra
   // Rendered before the transaction: staging inside it reads and renders nothing.
   mockGlobalFindMany.mockResolvedValue([user("own_1"), user("own_2")]);
   const pre = await prepareOrgInvoiceOverdueEmail(args);
-  jest.mocked(renderEmail).mockClear();
+  vi.mocked(renderEmail, { deep: true }).mockClear();
   tx.user.findMany.mockClear();
   mockStage.mockClear();
   await expect(

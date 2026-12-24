@@ -1,22 +1,32 @@
 // #1073 — the focus effect itself, which is where all the risk in this change
 // lives: it has to fire exactly once, and it has to fire at all.
 //
-// The week grid does not exist until `consultantDetails` has arrived, and
+// The week grid does not exist until `expertDetails` has arrived, and
 // `useCalendarData` fetches details and availability independently. Keying the
 // effect on anything that settles BEFORE the grid mounts means it runs against
 // a null container, returns, and — a ref being unable to wake an effect —
 // never runs again. That failure is silent and race-dependent, which is why it
 // is pinned here rather than left to manual testing.
 
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
 
-jest.mock("../../hooks/scheduling/useCalendarData", () => ({
+vi.mock("../../hooks/scheduling/useCalendarData", () => ({
   useCalendarData: () => calendarData,
 }));
 
-jest.mock("../../hooks/scheduling/useScheduling", () => ({
+vi.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
   useEventSlotAllocation: () => allocation,
 }));
@@ -81,7 +91,7 @@ const NO_AVAILABILITY: { startTime: Date }[] = [];
 
 function setCalendarData(overrides: Record<string, unknown> = {}) {
   calendarData = {
-    consultantDetails: { id: "consultant-1" },
+    expertDetails: { id: "expert-1" },
     availableSlots: NO_AVAILABILITY,
     serverCells: PUBLISHED_WEEK,
     // A settled read whose window covers whatever week is shown.
@@ -90,7 +100,7 @@ function setCalendarData(overrides: Record<string, unknown> = {}) {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
-    subscriptionMeta: null,
+    mentorshipMeta: null,
     quota: null,
     loading: false,
     refreshing: false,
@@ -105,9 +115,9 @@ function setCalendarData(overrides: Record<string, unknown> = {}) {
       label: null,
       failed: false,
     },
-    refetch: jest.fn(),
-    refetchEventSlots: jest.fn(),
-    refetchAvailability: jest.fn(),
+    refetch: vi.fn(),
+    refetchEventSlots: vi.fn(),
+    refetchAvailability: vi.fn(),
     ...overrides,
   };
 }
@@ -120,13 +130,13 @@ function resetAllocation() {
     isValid: true,
     validationErrors: [],
     requiredSlots: 2,
-    toggleSlot: jest.fn(),
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
-    manualAllocate: jest.fn(),
-    autoAllocate: jest.fn(),
+    toggleSlot: vi.fn(),
+    clearSlots: vi.fn(),
+    removeSlots: vi.fn(),
+    manualAllocate: vi.fn(),
+    autoAllocate: vi.fn(),
     partialOffer: null,
-    dismissPartialOffer: jest.fn(),
+    dismissPartialOffer: vi.fn(),
     slotLimits: { slotsPerSession: 2, maxSlots: 10, totalSessions: 5 },
     canAddSlot: () => true,
   };
@@ -188,7 +198,7 @@ describe("UnifiedCalendar focus effect", () => {
     act(() => {
       root.render(
         <UnifiedCalendar
-          consultantId="consultant-1"
+          expertId="expert-1"
           eventType="consultation"
           eventId="event-1"
           mode="allocate"
@@ -209,7 +219,7 @@ describe("UnifiedCalendar focus effect", () => {
   it("fires once the grid appears, even when it appears late", () => {
     // The race: availability settles first, so the effect's other inputs are
     // already final while the grid is still unrendered.
-    setCalendarData({ consultantDetails: null });
+    setCalendarData({ expertDetails: null });
     render();
     expect(host.querySelector(`.${SCROLL_CONTAINER_CLASS}`)).toBeNull();
 
@@ -221,7 +231,7 @@ describe("UnifiedCalendar focus effect", () => {
     expect(weekGrid(host).scrollTop).toBe(EXPECTED_SCROLL_ROW * ROW_HEIGHT);
   });
 
-  it("never re-aims the grid once the consultant has scrolled away", () => {
+  it("never re-aims the grid once the expert has scrolled away", () => {
     render();
     const grid = weekGrid(host);
     grid.scrollTop = 900;
@@ -241,7 +251,7 @@ describe("UnifiedCalendar focus effect", () => {
 
   it("anchors a period target on first published availability, not midnight", () => {
     // Midnight on the target day carries no time of day; 09:00 is where the
-    // consultant's grid actually has something in it.
+    // expert's grid actually has something in it.
     const start = new Date(2030, 7, 1, 0, 0, 0, 0);
     setCalendarData({
       availableSlots: [{ startTime: new Date(2030, 7, 3, 9, 0, 0, 0) }],
@@ -253,9 +263,8 @@ describe("UnifiedCalendar focus effect", () => {
   });
 });
 
-// #1764/#1766 — the allocate page's three consultant-facing fixes: a
-// skeleton before the empty state, one band instead of scattered
-// "Outside period" cells, and a cycle-honest subscription heading.
+// The allocate page's expert-facing states: a skeleton before the empty state, one
+// note instead of scattered outside-the-dates cells, and a cycle-honest heading.
 describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   let host: HTMLElement;
   let root: Root;
@@ -288,7 +297,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     act(() => {
       root.render(
         <UnifiedCalendar
-          consultantId="consultant-1"
+          expertId="expert-1"
           eventType="consultation"
           eventId="event-1"
           mode="allocate"
@@ -300,7 +309,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   }
 
   it("shows the grid skeleton, not the empty-week notice, while the fetch is pending", () => {
-    setCalendarData({ loading: true, consultantDetails: null });
+    setCalendarData({ loading: true, expertDetails: null });
     render();
 
     expect(host.textContent).not.toContain("Nothing is published");
@@ -331,21 +340,21 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       "Nothing this week falls inside this booking's dates",
     );
     expect(host.querySelectorAll("[role='row'][data-row]")).toHaveLength(48);
-    expect(host.textContent).not.toMatch(/Unavailable ·|· show|· hide/);
+    expect(host.textContent).not.toMatch(/Closed ·|· show|· hide/);
 
     const exactMatches = Array.from(
       host.querySelectorAll("button, div"),
-    ).filter((el) => el.textContent?.trim() === "Outside period");
+    ).filter((el) => el.textContent?.trim() === "Outside this booking's dates");
     expect(exactMatches).toHaveLength(0);
   });
 
-  it("leads a fresh subscription with what fits this cycle, not the plan's lifetime total", () => {
+  it("leads a fresh mentorship with what fits this cycle, not the plan's lifetime total", () => {
     // #1766 — the heading reads the row's frozen entitlement through the one
     // helper: a 3-a-week plan's first cycle takes 3, whatever the total is.
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],
-      subscriptionMeta: {
+      mentorshipMeta: {
         sessionsTotal: 144,
         sessionsRefunded: 0,
         sessionsPerWeek: 3,
@@ -355,7 +364,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       },
     });
     render({
-      eventType: "subscription",
+      eventType: "mentorship",
       sessionDurationInHours: 1,
       sessionsPerWeek: 3,
       totalSessions: 144,
@@ -376,7 +385,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],
-      subscriptionMeta: {
+      mentorshipMeta: {
         sessionsTotal: 12,
         sessionsRefunded: 0,
         sessionsPerWeek: 3,
@@ -387,7 +396,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       },
     });
     render({
-      eventType: "subscription",
+      eventType: "mentorship",
       sessionDurationInHours: 1,
       sessionsPerWeek: 3,
       totalSessions: 12,
@@ -396,14 +405,14 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   });
 });
 
-// #1775 PR-B — a subscription's week grid starts on its cycle's start day;
+// A mentorship's week grid starts on its cycle's start day;
 // everything else keeps the Sunday the quota bucketing is pinned to.
 describe("weekStartFor (#1775)", () => {
-  it("subscription with a Wednesday cycle start → 3; consultation → 0", () => {
+  it("mentorship with a Wednesday cycle start → 3; consultation → 0", () => {
     const wednesday = new Date(2026, 8, 23, 9, 0, 0); // 2026-09-23 is a Wednesday
     expect(
       weekStartFor({
-        eventType: "subscription",
+        eventType: "mentorship",
         cycleStart: wednesday,
         zone: gridTimeZone(),
       }),
@@ -417,7 +426,7 @@ describe("weekStartFor (#1775)", () => {
     ).toBe(0);
     expect(
       weekStartFor({
-        eventType: "subscription",
+        eventType: "mentorship",
         cycleStart: null,
         zone: "UTC",
       }),
@@ -431,13 +440,13 @@ describe("weekStartFor reads the cycle's start day in the grid zone", () => {
     const cycleStart = new Date("2026-09-20T18:30:00.000Z");
     expect(
       weekStartFor({
-        eventType: "subscription",
+        eventType: "mentorship",
         cycleStart,
         zone: "Asia/Kolkata",
       }),
     ).toBe(1);
     expect(
-      weekStartFor({ eventType: "subscription", cycleStart, zone: "UTC" }),
+      weekStartFor({ eventType: "mentorship", cycleStart, zone: "UTC" }),
     ).toBe(0);
   });
 });

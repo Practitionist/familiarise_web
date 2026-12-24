@@ -3,6 +3,7 @@
  * released seat's share counts only what is recorded: an ₹8,000 class seat,
  * 2 of 8 sessions delivered, so ₹6,000 is undelivered.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -13,13 +14,17 @@ import { refundedPaise, refundOnRows } from "./harness-refunds";
 import { opsAdmin, refundDoor } from "./harness-edges";
 import { banLearner, sweepOwed } from "./harness-ban";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock(),
 );
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
+vi.mock("../../../lib/backoffice/money-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyBudgetMock(),
 );
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
   createRefund: async (params: { amount: number }) => ({
     refundId: `rfnd_dbtier_${randomUUID()}`,
@@ -28,32 +33,54 @@ jest.mock("../../../lib/payments/index", () => ({
     status: "SUCCEEDED" as const,
   }),
 }));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu/service", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/email/render", () => ({
+vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/stream-client", () => ({
-  ...jest.requireActual("../../../lib/stream-client"),
+vi.mock("../../../lib/stream-client", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/stream-client")>(
+    "../../../lib/stream-client",
+  )),
   isStreamConfigured: () => false,
 }));
-jest.mock("../../../lib/stream/event-channel-service", () => ({
-  ...jest.requireActual("../../../lib/stream/event-channel-service"),
-  removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
+vi.mock("../../../lib/stream/event-channel-service", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/stream/event-channel-service")
+  >("../../../lib/stream/event-channel-service")),
+  removeUsersFromEventChannel: vi.fn(async function () {
+    return { failedUserIds: [] };
+  }),
 }));
 
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
@@ -65,9 +92,11 @@ import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { sweepConductRemovalDeadlines } from "../../../lib/support/conduct-removal-case";
 
-const writer = jest.requireActual(
+const writer = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>(
   "../../../lib/payments/operations/booking-refund",
-) as typeof import("../../../lib/payments/operations/booking-refund");
+)) as typeof import("../../../lib/payments/operations/booking-refund");
 
 const CLASS = { price: 800_000, sessions: 8, delivered: 2 };
 
@@ -156,6 +185,7 @@ const issuePreset = (
         paysTopUp: row.ref,
         idempotencyKey: randomUUID(),
         reason: "the held session's top-up",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },
@@ -171,6 +201,7 @@ const plainRefund = (paymentId: string, amountPaise: number) =>
         amountPaise,
         idempotencyKey: randomUUID(),
         reason: "the stuck refund and the top-up",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },
@@ -267,7 +298,7 @@ describe("a released seat whose payment carries a refund that records no purpose
     return bought;
   }
 
-  it("sessions 3 to 5 voided, B's ₹2,000 preset and then B's row again for ₹1,000, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
+  it("sessions 3 to 5 voided, B's ₹2,000 preset and then B's stale row again for ₹1,000, then a ban: nothing more is sent and one item carries the facts, ₹3,000 in all", async () => {
     const { cls, userId, paymentId } = await seat();
     await voidOwed(cls.occurrenceIds[2], paymentId, 16);
     await voidOwed(cls.occurrenceIds[3], paymentId, 15);
@@ -277,10 +308,12 @@ describe("a released seat whose payment carries a refund that records no purpose
     );
     expect(b?.amountPaise).toBe(200_000);
     expect((await issuePreset(paymentId, b!)).status).toBe(200);
-    // The queue books the preset's top-up part to the older A, so B's row offers ₹1,000 again.
-    const again = (await offered(paymentId)).find((row) => row.ref === b!.ref);
-    expect(again?.amountPaise).toBe(100_000);
-    expect((await issuePreset(paymentId, again!)).status).toBe(200);
+    // The queue books the preset's top-up part to B, which it named; A's own row still offers ₹1,000.
+    expect((await offered(paymentId)).map((row) => row.ref)).toEqual([
+      expect.stringContaining(cls.occurrenceIds[3]),
+    ]);
+    const stale = { ref: b!.ref, amountPaise: 100_000 };
+    expect((await issuePreset(paymentId, stale)).status).toBe(200);
     expect(await refundedPaise(paymentId)).toBe(300_000);
 
     expect((await banLearner(userId)).failures).toEqual([]);

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -12,20 +12,16 @@
  * video-only allow-list rejects it with a 415 that reads like a credentials
  * failure rather than a config one.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ALLOWED_FILE_MIME_TYPES,
   MAX_FILE_BYTES,
 } from "@/lib/documents/file-policy";
 
-const getBucket = jest.fn();
-const updateBucket = jest.fn().mockResolvedValue({ error: null });
-const createBucket = jest.fn();
-const list = jest.fn().mockResolvedValue({ data: [], error: null });
-
-jest.mock("../../lib/supabase-storage-core", () => {
-  const actual = jest.requireActual("../../lib/supabase-storage-core");
-  return actual;
-});
+const getBucket = vi.fn();
+const updateBucket = vi.fn().mockResolvedValue({ error: null });
+const createBucket = vi.fn();
+const list = vi.fn().mockResolvedValue({ data: [], error: null });
 
 describe("ensureBucketExists option reconciliation", () => {
   const BUCKET = "documents";
@@ -38,12 +34,14 @@ describe("ensureBucketExists option reconciliation", () => {
   ) => Promise<boolean>;
 
   beforeEach(async () => {
-    jest.resetModules();
+    vi.resetModules();
     getBucket.mockReset();
     updateBucket.mockReset().mockResolvedValue({ error: null });
+    createBucket.mockReset().mockResolvedValue({ error: null });
+    // Supabase lists a missing bucket as empty, without an error.
     list.mockReset().mockResolvedValue({ data: [], error: null });
 
-    jest.doMock("@supabase/supabase-js", () => ({
+    vi.doMock("@supabase/supabase-js", () => ({
       createClient: () => ({
         storage: {
           from: () => ({ list }),
@@ -165,11 +163,29 @@ describe("ensureBucketExists option reconciliation", () => {
     await expect(ensureBucketExists(BUCKET)).resolves.toBe(false);
   });
 
-  it("succeeds when a concurrent first create wins the race", async () => {
-    list.mockResolvedValue({
-      data: null,
-      error: { message: "Bucket not found" },
+  const missing = { data: null, error: { message: "Bucket not found" } };
+
+  it("creates a missing bucket from its policy", async () => {
+    getBucket.mockResolvedValueOnce(missing);
+    await expect(ensureBucketExists(BUCKET)).resolves.toBe(true);
+    expect(createBucket).toHaveBeenCalledWith(BUCKET, {
+      public: false,
+      fileSizeLimit: MAX_FILE_BYTES,
+      allowedMimeTypes: [...ALLOWED_FILE_MIME_TYPES],
     });
+  });
+
+  it("creates nothing when the bucket cannot be read", async () => {
+    getBucket.mockResolvedValue({
+      data: null,
+      error: { message: "forbidden" },
+    });
+    await expect(ensureBucketExists(BUCKET)).resolves.toBe(false);
+    expect(createBucket).not.toHaveBeenCalled();
+  });
+
+  it("succeeds when a concurrent first create wins the race", async () => {
+    getBucket.mockResolvedValueOnce(missing);
     createBucket.mockResolvedValue({ error: { message: "already exists" } });
     getBucket.mockResolvedValue(bucket());
     await expect(ensureBucketExists(BUCKET)).resolves.toBe(true);

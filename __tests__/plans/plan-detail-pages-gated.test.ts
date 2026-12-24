@@ -7,50 +7,55 @@
  * tests drive each page with a hidden plan and require a not-found.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Children, type ReactNode } from "react";
 
-const notFoundError = new Error("NEXT_NOT_FOUND");
+const notFoundError = vi.hoisted(() => new Error("NEXT_NOT_FOUND"));
 
-jest.mock("next/navigation", () => ({
-  notFound: jest.fn(() => {
+vi.mock("next/navigation", () => ({
+  notFound: vi.fn(() => {
     throw notFoundError;
   }),
 }));
 
-const mockCanViewPlanDetail = jest.fn();
-jest.mock("../../lib/data/plan-viewable", () => ({
+const mockCanViewPlanDetail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/data/plan-viewable", () => ({
   canViewPlanDetail: (...args: unknown[]) => mockCanViewPlanDetail(...args),
 }));
 
 // The pages fetch the session concurrently with the plan and hand it to the
 // gate (perf: one round trip instead of two). Pin the session so the gate
 // assertion below can verify the handoff.
-const mockSession = { user: { id: "user-1" } };
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(() => Promise.resolve(mockSession)),
-  getOptionalSession: jest.fn(() => Promise.resolve(mockSession)),
+const mockSession = vi.hoisted(() => ({ user: { id: "user-1" } }));
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(() => Promise.resolve(mockSession)),
+  getOptionalSession: vi.fn(() => Promise.resolve(mockSession)),
 }));
 
 // The team projection imports the client; with no team it never queries.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-const mockGetConsultationPlanDetail = jest.fn();
-const mockGetSubscriptionPlanDetail = jest.fn();
-const mockGetWebinarPlanDetail = jest.fn();
-const mockGetClassPlanDetail = jest.fn();
-jest.mock("../../lib/data/plan-details", () => ({
+const mockGetConsultationPlanDetail = vi.hoisted(() => vi.fn());
+const mockGetMentorshipPlanDetail = vi.hoisted(() => vi.fn());
+const mockGetWebinarPlanDetail = vi.hoisted(() => vi.fn());
+const mockGetClassPlanDetail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/data/plan-details", () => ({
   getConsultationPlanDetail: (...a: unknown[]) =>
     mockGetConsultationPlanDetail(...a),
-  getSubscriptionPlanDetail: (...a: unknown[]) =>
-    mockGetSubscriptionPlanDetail(...a),
+  getMentorshipPlanDetail: (...a: unknown[]) =>
+    mockGetMentorshipPlanDetail(...a),
   getPlanBuyBlockedFor: async () => false,
   getWebinarPlanDetail: (...a: unknown[]) => mockGetWebinarPlanDetail(...a),
   getClassPlanDetail: (...a: unknown[]) => mockGetClassPlanDetail(...a),
 }));
 
-const mockViewerSeatAppointmentIds = jest.fn(async () => [] as string[]);
-const mockViewerWaitlistAppointmentIds = jest.fn(async () => [] as string[]);
-jest.mock("../../lib/data/viewer-seats", () => ({
+const mockViewerSeatAppointmentIds = vi.hoisted(() =>
+  vi.fn(async () => [] as string[]),
+);
+const mockViewerWaitlistAppointmentIds = vi.hoisted(() =>
+  vi.fn(async () => [] as string[]),
+);
+vi.mock("../../lib/data/viewer-seats", () => ({
   viewerSeatAppointmentIds: (...a: unknown[]) =>
     mockViewerSeatAppointmentIds(...(a as [])),
   viewerWaitlistAppointmentIds: (...a: unknown[]) =>
@@ -59,22 +64,25 @@ jest.mock("../../lib/data/viewer-seats", () => ({
 
 // The page modules import their presentational components, which drag in the
 // whole UI tree. Stub them — these tests are about the gate, not the markup.
-jest.mock(
+vi.mock(
   "../../app/explore/programs/plans/consultations/[consultationPlanId]/components/ConsultationDetails",
   () => ({ ConsultationDetails: () => null }),
 );
-jest.mock(
-  "../../app/explore/programs/plans/subscriptions/[subscriptionPlanId]/components/SubscriptionDetails",
-  () => ({ SubscriptionDetails: () => null }),
+vi.mock(
+  "../../app/explore/programs/plans/mentorships/[mentorshipPlanId]/components/MentorshipDetails",
+  () => ({ MentorshipDetails: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/explore/programs/plans/webinars/[webinarPlanId]/components/WebinarDetails",
   () => ({ WebinarDetails: () => null }),
 );
-jest.mock(
+vi.mock(
   "../../app/explore/programs/plans/classes/[classPlanId]/components/ClassDetails",
   () => ({ ClassDetails: () => null }),
 );
+vi.mock("../../app/explore/programs/plans/components/PlanReviews", () => ({
+  PlanReviews: () => null,
+}));
 
 /** An ORG_ONLY, archived plan — hidden under every rule the gate applies. */
 const hiddenPlan = {
@@ -108,13 +116,13 @@ const PAGES = [
     params: { consultationPlanId: "plan-1" },
   },
   {
-    name: "subscription",
+    name: "mentorship",
     load: () =>
       asPage(
-        import("../../app/explore/programs/plans/subscriptions/[subscriptionPlanId]/page"),
+        import("../../app/explore/programs/plans/mentorships/[mentorshipPlanId]/page"),
       ),
-    fetcher: mockGetSubscriptionPlanDetail,
-    params: { subscriptionPlanId: "plan-1" },
+    fetcher: mockGetMentorshipPlanDetail,
+    params: { mentorshipPlanId: "plan-1" },
   },
   {
     name: "webinar",
@@ -138,7 +146,7 @@ const PAGES = [
 
 describe("plan detail pages apply canViewPlanDetail", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it.each(PAGES)(
@@ -185,7 +193,7 @@ describe("event detail pages hand down only the viewer's own seat", () => {
       .find((childProps) => key in childProps)?.[key];
 
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockCanViewPlanDetail.mockResolvedValue(true);
   });
 

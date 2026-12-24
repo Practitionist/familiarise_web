@@ -1,23 +1,26 @@
 /**
- * Lock order event checkout → appointment → auto-allocate → consultee → slot
+ * Lock order event checkout → appointment → auto-allocate → learner → slot
  * batch: a webinar or class plans under its checkout key, an event that already
  * has its booking wrapper runs under that wrapper's appointment lock, and a
  * caller that already holds it hands it over instead.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-const mockFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
+    appointmentOccurrence: { count: vi.fn().mockResolvedValue(0) },
     appointment: { findFirst: (...a: unknown[]) => mockFindFirst(...a) },
   },
 }));
-const mockOrder: string[] = [];
-jest.mock("../../utils/appointmentlock", () => ({
-  withEventCheckoutLock: jest.fn(
+const mockOrder: string[] = vi.hoisted(() => []);
+vi.mock("../../utils/appointmentlock", () => ({
+  REQUEST_PATH_RETRY_CONFIG: undefined,
+  ALLOCATOR_LOCK_RETRY_CONFIG: undefined,
+  withEventCheckoutLock: vi.fn(
     async (
       key: { appointmentType: string; eventId: string } | null,
       fn: (renew: () => Promise<void>) => Promise<unknown>,
@@ -26,32 +29,38 @@ jest.mock("../../utils/appointmentlock", () => ({
       return fn(async () => undefined);
     },
   ),
-  withAppointmentLock: jest.fn(
+  withAppointmentLock: vi.fn(
     async (id: string, fn: (lock: unknown) => Promise<unknown>) => {
       mockOrder.push(`lock:${id}`);
       return fn({ key: `appointment-lock:${id}` });
     },
   ),
-  renewAppointmentLock: jest.fn(async () => {
+  renewAppointmentLock: vi.fn(async () => {
     mockOrder.push("renew");
     return true;
   }),
 }));
-jest.mock("../../lib/booking/allocation/modes/auto", () => ({
-  autoAllocate: jest.fn(async () => {
+vi.mock("../../lib/booking/allocation/modes/auto", () => ({
+  autoAllocate: vi.fn(async () => {
     mockOrder.push("allocate");
     return { success: true, appointments: [] };
   }),
 }));
-jest.mock("../../lib/booking/allocation/modes/manual", () => ({
-  manualAllocate: jest.fn(),
+vi.mock("../../lib/booking/allocation/modes/manual", () => ({
+  manualAllocate: vi.fn(),
 }));
-jest.mock("../../lib/booking/allocation/modes/use-requested", () => ({
-  useRequestedSlots: jest.fn(),
+vi.mock("../../lib/booking/allocation/modes/use-requested", () => ({
+  useRequestedSlots: vi.fn(),
 }));
 
 import { allocate } from "@/lib/booking/allocation/allocate";
-import type { ApprovalLock } from "@/utils/appointmentlock";
+import {
+  withAppointmentLock,
+  withEventCheckoutLock,
+  type ApprovalLock,
+} from "@/utils/appointmentlock";
+import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
+import { requestDeadline } from "@/lib/api/request-budget";
 
 beforeEach(() => {
   mockOrder.length = 0;
@@ -97,4 +106,54 @@ it("re-plans a class under its checkout key before its appointment lock", async 
   await allocate({ eventType: "class", eventId: "class-1", mode: "auto" });
 
   expect(mockOrder).toEqual(["event:CLASS:class-1", "lock:appt-1", "allocate"]);
+});
+
+describe("under the caller's request deadline", () => {
+  const startedAt = Date.now() - 3_000;
+  const deadline = requestDeadline(startedAt);
+  /** Each tier's wait ends in time for the write to start: 2 s before the deadline. */
+  const endsBeforeTheWrite = expect.objectContaining({
+    deadlineAt: deadline.until - 2_000,
+  });
+
+  it("both lock tiers stop waiting in time for the write, and the mode runs on the same deadline", async () => {
+    mockFindFirst.mockResolvedValue({ id: "appt-1" });
+
+    await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+      deadline,
+    });
+
+    expect(
+      vi.mocked(withEventCheckoutLock, { deep: true }).mock.calls.at(-1)?.[2],
+    ).toEqual(endsBeforeTheWrite);
+    expect(
+      vi.mocked(withAppointmentLock, { deep: true }).mock.calls.at(-1)?.[2],
+    ).toEqual(endsBeforeTheWrite);
+    expect(
+      vi.mocked(autoAllocate, { deep: true }).mock.calls.at(-1)?.at(-1),
+    ).toMatchObject({
+      deadline,
+    });
+  });
+
+  it("a deadline already spent takes no lock and answers the 409 busy answer", async () => {
+    const order = mockOrder.length;
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+      deadline: requestDeadline(Date.now() - 21_000),
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
+    });
+    expect(mockOrder).toHaveLength(order);
+  });
 });

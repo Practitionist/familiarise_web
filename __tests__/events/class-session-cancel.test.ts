@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,71 +8,89 @@
  * days; the third miss flags the class once.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/host-time-locks-free";
 import { Prisma } from "@prisma/client";
 
-const transition = jest.fn();
-jest.mock("../../lib/booking/transitions", () => ({
+const transition = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/transitions", () => ({
   transitionOccurrenceCompletion: (...a: unknown[]) => transition(...a),
 }));
-const recordSystemError = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => {
+const recordSystemError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => recordSystemError(...a),
     recordSystemErrorSafe: (...a: unknown[]) => recordSystemError(...a),
   };
 });
-jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(),
+vi.mock("../../lib/novu/stage-bell", () => ({ stageBell: vi.fn() }));
+// The seats' emails are staged in the change's own transaction; each records what it was asked.
+vi.mock("../../lib/email/senders/booking", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/senders/booking")>(
+    "../../lib/email/senders/booking",
+  )),
+  stageAppointmentCancelledEmailOrAbort: vi.fn(async () => []),
+  stageClassExitAvailableEmails: vi.fn(async () => []),
+  stageClassSessionEmails: vi.fn(async () => []),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(),
 }));
-jest.mock("../../utils/appointmentlock", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
+}));
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (_id: string, fn: () => unknown) => fn(),
   withEventCheckoutLock: (_key: unknown, fn: () => unknown) => fn(),
-  tryLockSlotBatch: jest.fn(async () => ({ ok: true, grant: [] })),
-  extendSlotInterval: jest.fn(async () => true),
-  unlockSlotInterval: jest.fn(async () => undefined),
+  tryLockSlotBatch: vi.fn(async function () {
+    return { ok: true, grant: [] };
+  }),
+  extendSlotInterval: vi.fn(async () => true),
+  unlockSlotInterval: vi.fn(async () => undefined),
 }));
 // The make-up's host check: the calendar is free unless a test says otherwise.
-const hostFree = { current: true };
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    revalidateConflicts: async () => ({
-      isValid: hostFree.current,
-      errors: hostFree.current ? [] : ["busy"],
-      warnings: [],
-    }),
-  })),
+const hostFree = vi.hoisted(() => ({ current: true }));
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+  ScheduleValidationService: vi.fn().mockImplementation(function () {
+    return {
+      revalidateConflicts: async () => ({
+        isValid: hostFree.current,
+        errors: hostFree.current ? [] : ["busy"],
+        warnings: [],
+      }),
+    };
+  }),
 }));
 
-const cancelledAt = new Date(Date.now() - 86_400_000);
-const missAt = (misses: number, i: number) =>
-  new Date(
-    cancelledAt.getTime() - db.missGapDays * (misses - 1 - i) * 86_400_000,
-  );
-const occurrences = (misses: number) =>
-  Array.from({ length: db.N }, (_, i) => {
-    // The newest miss may be a void with an outcome (a relabel's target).
-    const voided = i === misses - 1 && db.lastMissVoid !== null;
-    return {
-      id: `occ-${i + 1}`,
-      ordinal: i + 1,
-      startsAt: new Date(Date.now() + (i + 1) * 86_400_000),
-      endsAt: new Date(Date.now() + (i + 1) * 86_400_000 + 3_600_000),
-      completionStatus:
-        i < misses ? (voided ? "VOIDED" : "CANCELLED") : "SCHEDULED",
-      movedAt: null,
-      hostCancelledAt: i < misses && !voided ? missAt(misses, i) : null,
-      voidedAt: voided ? missAt(misses, i) : null,
-      outcome: voided ? db.lastMissVoid : null,
-      // An ops relabel confirms the verdict it writes.
-      outcomeConfirmedAt: voided ? missAt(misses, i) : null,
-    };
-  });
-const db = {
+const cancelledAt = vi.hoisted(() => new Date(Date.now() - 86_400_000));
+const missAt = vi.hoisted(
+  () => (misses: number, i: number) =>
+    new Date(
+      cancelledAt.getTime() - db.missGapDays * (misses - 1 - i) * 86_400_000,
+    ),
+);
+const occurrences = vi.hoisted(
+  () => (misses: number) =>
+    Array.from({ length: db.N }, (_, i) => {
+      // The newest miss may be a void with an outcome (a relabel's target).
+      const voided = i === misses - 1 && db.lastMissVoid !== null;
+      return {
+        id: `occ-${i + 1}`,
+        ordinal: i + 1,
+        startsAt: new Date(Date.now() + (i + 1) * 86_400_000),
+        endsAt: new Date(Date.now() + (i + 1) * 86_400_000 + 3_600_000),
+        completionStatus:
+          i < misses ? (voided ? "VOIDED" : "CANCELLED") : "SCHEDULED",
+        movedAt: null,
+        hostCancelledAt: i < misses && !voided ? missAt(misses, i) : null,
+        voidedAt: voided ? missAt(misses, i) : null,
+        outcome: voided ? db.lastMissVoid : null,
+        // An ops relabel confirms the verdict it writes.
+        outcomeConfirmedAt: voided ? missAt(misses, i) : null,
+      };
+    }),
+);
+const db = vi.hoisted(() => ({
   misses: 3,
   N: 12,
   /** Days between consecutive host misses; the newest lands at `cancelledAt`. */
@@ -86,13 +104,21 @@ const db = {
   flagged: null as Record<string, unknown> | null,
   /** The plan's team, as the recipients helper reads it. */
   team: [] as string[],
-  occurrenceCreate: jest.fn(),
+  occurrenceCreate: vi.fn(),
   /** The class wrapper's row lock the miss ledger takes. */
-  rowLock: jest.fn(async (..._a: unknown[]) => 1),
+  rowLock: vi.fn(async (..._a: unknown[]) => 1),
   /** The missed session's own host profile, as the make-up's pre-read sees it. */
   sourceProfile: null as string | null,
-};
-jest.mock("../../lib/prisma", () => {
+  /** Live learner seats on the class, as the cancel door counts them. */
+  liveSeats: 1,
+  /** Further confirmed sessions of the class, beside the one a day it holds. */
+  moreSessions: [] as {
+    id: string;
+    startsAt: Date;
+    completionStatus: string;
+  }[],
+}));
+vi.mock("../../lib/prisma", () => {
   const tx = {
     $executeRaw: (...a: unknown[]) => db.rowLock(...a),
     appointmentOccurrence: {
@@ -106,7 +132,7 @@ jest.mock("../../lib/prisma", () => {
           ? null
           : (db.voidConfirmedAt ?? new Date()),
       }),
-      findMany: async () => occurrences(db.misses),
+      findMany: async () => [...occurrences(db.misses), ...db.moreSessions],
       findFirst: async () => ({
         ordinal: 5,
         startsAt: new Date(),
@@ -138,9 +164,15 @@ jest.mock("../../lib/prisma", () => {
     class: {
       updateMany: async () => ({ count: 1 }),
       // The free leave a make-up opens is read back after it is written.
-      findUnique: async () => ({ retimeDeadlineAt: null }),
+      findUnique: async () => ({
+        retimeDeadlineAt: null,
+        schedulingTimezone: "Asia/Kolkata",
+      }),
     },
-    appointmentParticipant: { findMany: async () => [{ userId: "u-1" }] },
+    appointmentParticipant: {
+      findMany: async () => (db.liveSeats > 0 ? [{ userId: "u-1" }] : []),
+      count: async () => db.liveSeats,
+    },
     systemEvent: { findFirst: async () => db.flagged },
     user: { findMany: async () => [] },
     emailOutbox: { create: async () => ({ id: "fe-1" }) },
@@ -188,7 +220,7 @@ const hosted = {
 } as unknown as HostedClass;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.misses = 3;
   db.N = 12;
   db.missGapDays = 0;
@@ -198,7 +230,60 @@ beforeEach(() => {
   db.flagged = null;
   db.team = [];
   db.sourceProfile = null;
+  db.liveSeats = 1;
+  db.moreSessions = [];
   hostFree.current = true;
+});
+
+it("refuses a make-up on a day the class already meets twice, and writes nothing", async () => {
+  const start = new Date(
+    Math.ceil((cancelledAt.getTime() + 5 * 86_400_000) / 1_800_000) * 1_800_000,
+  );
+  // Two confirmed sessions at the same instant are on the make-up's day in any zone.
+  db.moreSessions = ["occ-am", "occ-pm"].map((id) => ({
+    id,
+    startsAt: start,
+    completionStatus: "SCHEDULED",
+  }));
+  await expect(
+    scheduleClassMakeUp(hosted, "occ-5", start),
+  ).rejects.toMatchObject({
+    code: "EVENT_TIME_INVALID",
+    httpStatus: 400,
+    message:
+      "A class can meet at most 2 times a day. Pick another day for the make-up.",
+  });
+  expect(db.occurrenceCreate).not.toHaveBeenCalled();
+});
+
+describe("a class nobody holds a seat on", () => {
+  beforeEach(() => {
+    db.liveSeats = 0;
+  });
+
+  it("refuses the session cancel and points the host at Timings, writing nothing", async () => {
+    transition.mockResolvedValue(1);
+    await expect(
+      cancelClassSession(hosted, "occ-5", "u-host"),
+    ).rejects.toMatchObject({
+      code: "USE_TIMINGS",
+      httpStatus: 409,
+      message:
+        "This class has no learners yet, so one session can't be cancelled on its own. Use Set times to change the class instead.",
+    });
+    expect(transition).not.toHaveBeenCalled();
+  });
+
+  it("still places the make-up of a session cancelled earlier", async () => {
+    db.occurrenceCreate.mockResolvedValue({ id: "occ-make-up" });
+    const start = new Date(
+      Math.ceil((cancelledAt.getTime() + 5 * 86_400_000) / 1_800_000) *
+        1_800_000,
+    );
+    await expect(
+      scheduleClassMakeUp(hosted, "occ-5", start),
+    ).resolves.toMatchObject({ occurrenceId: "occ-make-up" });
+  });
 });
 
 it("refuses a session that is no longer SCHEDULED and in the future", async () => {
@@ -226,12 +311,25 @@ it("cancels without deletedAt, and the third miss flags the class exactly once",
 });
 
 /** The learners' exit-right bells staged by the last cancel. */
+const bells = (await import("../../lib/novu/stage-bell")) as unknown as {
+  stageBell: Mock;
+};
 const exitBells = () =>
-  (
-    jest.requireMock("../../lib/novu/stage-bell") as { stageBell: jest.Mock }
-  ).stageBell.mock.calls.filter(
+  bells.stageBell.mock.calls.filter(
     ([, bell]) => bell.workflowId === "class-exit-available",
   );
+
+const senders =
+  (await import("../../lib/email/senders/booking")) as unknown as {
+    stageAppointmentCancelledEmailOrAbort: Mock;
+    stageClassExitAvailableEmails: Mock;
+    stageClassSessionEmails: Mock;
+  };
+/** The args each email stager was asked to stage, in order. */
+const exitEmails = () =>
+  senders.stageClassExitAvailableEmails.mock.calls.map(([, args]) => args);
+const voidEmails = () =>
+  senders.stageClassSessionEmails.mock.calls.map(([, args]) => args);
 
 it("tells the learners once: on the miss that first trips the exit right", async () => {
   transition.mockResolvedValue(1);
@@ -239,12 +337,16 @@ it("tells the learners once: on the miss that first trips the exit right", async
   const tripped = await cancelClassSession(hosted, "occ-3", "u-host");
   expect(tripped).toMatchObject({ misses: 3, exitRight: true });
   expect(exitBells()).toHaveLength(1);
+  expect(exitEmails()).toEqual([
+    expect.objectContaining({ userIds: ["u-1"], missedCount: 3 }),
+  ]);
 
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.misses = 4;
   const later = await cancelClassSession(hosted, "occ-4", "u-host");
   expect(later).toMatchObject({ misses: 4, exitRight: true });
   expect(exitBells()).toHaveLength(0);
+  expect(exitEmails()).toHaveLength(0);
 });
 
 it("a 100-session class: 3 host misses a month apart give no exit right, 3 inside 30 days do", async () => {
@@ -305,8 +407,8 @@ it("an ops relabel that blames an existing void on the host trips the 30-day win
   db.misses = 3;
   db.missGapDays = 5;
   db.lastMissVoid = "HOST_ABSENT";
-  const tripped = await relabel("occ-3");
-  expect(tripped.exitEmailArgs).not.toBeNull();
+  await relabel("occ-3");
+  expect(exitEmails()).toHaveLength(1);
   expect(exitBells()).toHaveLength(1);
 });
 
@@ -315,8 +417,8 @@ it("a relabel on a class whose right already stood sends nothing", async () => {
   db.misses = 4;
   db.missGapDays = 5;
   db.lastMissVoid = "HOST_ABSENT";
-  const again = await relabel("occ-4");
-  expect(again.exitEmailArgs).toBeNull();
+  await relabel("occ-4");
+  expect(exitEmails()).toHaveLength(0);
   expect(exitBells()).toHaveLength(0);
 });
 
@@ -365,8 +467,8 @@ it("makes up on the source ordinal; a second make-up and a late one are refused"
 it("tells the plan's team of a cancelled session and of its make-up, once and never as a required notice", async () => {
   // "u-1" also holds a seat, so the seat's bell is the one it gets.
   db.team = ["u-cohost", "u-1"];
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell") as {
-    stageBell: jest.Mock;
+  const { stageBell } = (await import("../../lib/novu/stage-bell")) as {
+    stageBell: Mock;
   };
   const teamBells = () =>
     stageBell.mock.calls
@@ -406,8 +508,8 @@ it("tells the plan's team of a cancelled session and of its make-up, once and ne
 
 it("tells the plan's team that a session did not count, in its own sentence and not as a required notice", async () => {
   db.team = ["u-cohost", "u-1"];
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell") as {
-    stageBell: jest.Mock;
+  const { stageBell } = (await import("../../lib/novu/stage-bell")) as {
+    stageBell: Mock;
   };
   stageBell.mockClear();
 
@@ -431,15 +533,15 @@ it("tells the plan's team that a session did not count, in its own sentence and 
 it("a void awaiting its confirmation promises seat holders no make-up date; the confirmation tells them, 14 days from itself", async () => {
   db.lastMissVoid = "CUT_SHORT";
   db.voidUnconfirmed = true;
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell") as {
-    stageBell: jest.Mock;
+  const { stageBell } = (await import("../../lib/novu/stage-bell")) as {
+    stageBell: Mock;
   };
   const toSeats = () =>
     stageBell.mock.calls
       .map(([, bell]) => bell)
       .filter((bell) => bell.dedupeKey === "occ-void:occ-3");
 
-  const atVoid = await prisma.$transaction((tx) =>
+  await prisma.$transaction((tx) =>
     onClassSessionVoided(tx, {
       appointmentId: "apt-1",
       occurrenceId: "occ-3",
@@ -449,9 +551,9 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
     }),
   );
   expect(toSeats()).toEqual([]);
-  expect(atVoid.cancelEmailArgs).toBeNull();
+  expect(voidEmails()).toEqual([]);
 
-  const confirmed = await prisma.$transaction((tx) =>
+  await prisma.$transaction((tx) =>
     onClassVoidConfirmed(tx, {
       appointmentId: "apt-1",
       occurrenceId: "occ-3",
@@ -464,22 +566,30 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
       recipients: ["u-1"],
       payload: expect.objectContaining({
         voided: true,
+        // The bell opens the class booking itself.
+        appointmentId: "apt-1",
         // 21 Nov plus 14 days.
         makeUpBy: expect.stringContaining("5 Dec"),
       }),
     }),
   ]);
-  expect(confirmed.cancelEmailArgs).toMatchObject({
-    appointmentId: "apt-1",
-    userIds: ["u-1"],
-  });
+  // The email says what the bell says: the session did not count, and the same make-up deadline.
+  expect(voidEmails()).toEqual([
+    expect.objectContaining({
+      appointmentId: "apt-1",
+      userIds: ["u-1"],
+      kind: "CANCELLED",
+      voided: true,
+      makeUpBy: new Date("2026-12-05T04:30:00Z"),
+    }),
+  ]);
 });
 
 it("a relabel of a void confirmed earlier names the make-up date its window already had, not 14 days from the relabel", async () => {
   db.lastMissVoid = "CUT_SHORT";
   db.voidConfirmedAt = new Date("2026-11-21T04:30:00Z");
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell") as {
-    stageBell: jest.Mock;
+  const { stageBell } = (await import("../../lib/novu/stage-bell")) as {
+    stageBell: Mock;
   };
 
   await prisma.$transaction((tx) =>
@@ -501,8 +611,8 @@ it("a relabel of a void confirmed earlier names the make-up date its window alre
 });
 
 it("refuses a make-up onto host time any other booking holds, and takes the host's atoms first", async () => {
-  const lock = jest.requireMock("../../utils/appointmentlock") as {
-    tryLockSlotBatch: jest.Mock;
+  const lock = (await import("../../utils/appointmentlock")) as unknown as {
+    tryLockSlotBatch: Mock;
   };
   const inDays = (d: number) =>
     // Make-up starts sit on the half-hour grid, like every host-set time.
@@ -527,8 +637,8 @@ it("refuses a make-up onto host time any other booking holds, and takes the host
 });
 
 it("refuses a make-up when the host's time is held by an in-flight booking", async () => {
-  const lock = jest.requireMock("../../utils/appointmentlock") as {
-    tryLockSlotBatch: jest.Mock;
+  const lock = (await import("../../utils/appointmentlock")) as unknown as {
+    tryLockSlotBatch: Mock;
   };
   lock.tryLockSlotBatch.mockResolvedValueOnce({ ok: false, heldKeys: ["k"] });
   const inDays = (d: number) =>
@@ -544,8 +654,8 @@ it("refuses a make-up when the host's time is held by an in-flight booking", asy
 });
 
 it("locks the host the make-up is written under, not the plan's current owner", async () => {
-  const lock = jest.requireMock("../../utils/appointmentlock") as {
-    tryLockSlotBatch: jest.Mock;
+  const lock = (await import("../../utils/appointmentlock")) as unknown as {
+    tryLockSlotBatch: Mock;
   };
   db.sourceProfile = "cp-source-host";
   db.occurrenceCreate.mockResolvedValue({ id: "occ-make-up" });
@@ -568,8 +678,8 @@ it("a seat holder who cancels the session themself keeps their own switches", as
   db.misses = 1;
   await cancelClassSession(hosted, "occ-1", "u-1");
 
-  const { stageBell } = jest.requireMock("../../lib/novu/stage-bell") as {
-    stageBell: jest.Mock;
+  const { stageBell } = (await import("../../lib/novu/stage-bell")) as {
+    stageBell: Mock;
   };
   const cancelBell = stageBell.mock.calls.find(
     ([, args]) => args.dedupeKey === "occ-cancel:occ-1",

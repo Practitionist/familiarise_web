@@ -5,6 +5,7 @@
  * actor or date leaves the reason slot empty instead of repeating the chip.
  */
 
+import { describe, expect, it } from "vitest";
 import { bookingStatus } from "@/lib/appointments/booking-status";
 import {
   deriveBookingPresentation,
@@ -56,7 +57,7 @@ const lapsedHold = (history: BookingPresentationInput["history"]) =>
       holdExpiresAt: WINDOW_END,
       history,
       source: "DIRECT_CHECKOUT",
-      names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+      names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
     },
     "LEARNER",
     { viewerZone: "UTC", now: NOW },
@@ -69,7 +70,7 @@ const closedHold = (viewer: "LEARNER" | "EXPERT") =>
       status: "EXPIRED",
       source: "DIRECT_CHECKOUT",
       history: [requestedAgain],
-      names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+      names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
     },
     viewer,
     { now: NOW },
@@ -125,8 +126,52 @@ describe("a cancelled booking's reason line", () => {
             createdAt: new Date("2026-11-12T10:00:00Z"),
           },
         ],
-        names: { payer: "Daniel Brown", consultant: "Lauren Anderson" },
+        names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
       }).line,
     ).toBe("Cancelled by Daniel Brown on 12 Nov.");
   });
+});
+
+describe("a refunded booking's reason line", () => {
+  const refunded = (
+    by: "EXPERT" | "REQUESTER" | null,
+    viewer: "LEARNER" | "EXPERT",
+  ) =>
+    bookingStatus(
+      {
+        kind: "CONSULTATION",
+        status: "CANCELLED",
+        refunded: {
+          paise: 50_000,
+          paidPaise: 50_000,
+          currency: "INR",
+          at: new Date("2026-11-13T10:00:00Z"),
+        },
+        history: [
+          {
+            fromStatus: "APPROVED",
+            toStatus: "CANCELLED",
+            by,
+            createdAt: new Date("2026-11-12T10:00:00Z"),
+          },
+        ],
+        names: { payer: "Daniel Brown", expert: "Lauren Anderson" },
+      },
+      viewer,
+      { now: NOW, zone: "UTC" },
+    );
+
+  it.each([
+    ["EXPERT", "LEARNER", "Cancelled by Lauren Anderson on 12 Nov."],
+    ["EXPERT", "EXPERT", "Cancelled by you on 12 Nov."],
+    ["REQUESTER", "LEARNER", "Cancelled by you on 12 Nov."],
+    [null, "LEARNER", "Cancelled on 12 Nov."],
+  ] as const)(
+    "names who cancelled before the refund (%s, read by %s)",
+    (by, viewer, who) => {
+      const status = refunded(by, viewer);
+      expect(status.label).toBe("Refunded");
+      expect(status.line).toBe(`${who} ₹500.00 refunded on 13 Nov.`);
+    },
+  );
 });

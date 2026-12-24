@@ -5,15 +5,16 @@
  * token loads the control is disabled, after a failed request it offers Retry and
  * copies nothing, and a refused clipboard shows the same signed URL to copy by hand.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/lib/auth-client", () => ({
+vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: { user: { id: "owner_1", expertProfileId: "cp_owner" } },
     isPending: false,
@@ -47,13 +48,13 @@ const signed: Reply = {
 };
 /** Each expert-link request takes the next queued reply. */
 let linkReplies: Array<Promise<Reply>> = [];
-const writeText = jest.fn(async (_text: string) => undefined);
+const writeText = vi.fn(async (_text: string) => undefined);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   linkReplies = [Promise.resolve(signed)];
   Object.assign(navigator, { clipboard: { writeText } });
-  global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (url: RequestInfo | URL) => {
     const reply = String(url).includes("/api/referrals/expert-link")
       ? await (linkReplies.shift() ?? Promise.resolve(signed))
       : {
@@ -76,7 +77,7 @@ function wrapper({ children }: { children: ReactNode }) {
 }
 
 const renderList = async () => {
-  render(<DigitalProductList consultantId="cp_owner" />, { wrapper });
+  render(<DigitalProductList expertId="cp_owner" />, { wrapper });
   await screen.findByText("Guide live");
 };
 

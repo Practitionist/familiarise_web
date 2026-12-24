@@ -2,6 +2,7 @@
  * A held top-up's row opens the refund dialog with its preset, and the refund it
  * sends names the top-up it pays, so the writer records the attribution.
  */
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -14,12 +15,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { TOP_UP_PRESET_BODY } from "../fixtures/top-up-preset";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/dashboard/admin/money/refunds",
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -29,17 +30,17 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-const mockCallOpsDoor = jest.fn(
-  async (_url: string, _body: Record<string, unknown>) => ({}),
+const mockCallOpsDoor = vi.hoisted(() =>
+  vi.fn(async function (_url: string, _body: Record<string, unknown>) {
+    return {};
+  }),
 );
-jest.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
+vi.mock("../../components/dashboard/backoffice/money/ops-door", () => ({
   callOpsDoor: (url: string, body: Record<string, unknown>) =>
     mockCallOpsDoor(url, body),
-  isProposed: () => false,
-  PROPOSED_TOAST: "proposed",
 }));
 
 import { RefundsPage } from "../../components/dashboard/shared/RefundsPage";
@@ -65,7 +66,7 @@ afterEach(() => {
 });
 
 it("the held top-up's Issue refund sends its preset and names the top-up it pays", async () => {
-  global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+  global.fetch = vi.fn(async (url: RequestInfo | URL) => {
     if (String(url).includes("/needs-human")) {
       return {
         ok: true,

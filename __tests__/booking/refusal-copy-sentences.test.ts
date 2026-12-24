@@ -1,12 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** One pin per refusal sentence: each names what happened and the next step. */
 
+import { describe, expect, it } from "vitest";
 import { OccurrenceCompletionStatus } from "@prisma/client";
 
 import { makeUpWindowRefusal } from "@/lib/booking/class-sessions";
+import {
+  makeUpStartDeadline,
+  makeUpStartsByDeadline,
+} from "@/lib/booking/misses";
 import {
   CANCEL_FREEZE_LINE,
   ladderSentence,
@@ -70,6 +75,36 @@ describe("MAKEUP_WINDOW_LAPSED: one sentence per condition", () => {
     expect(refusal({ startsAt: new Date("2026-11-25T04:30:00Z") })).toBe(
       "A make-up must start by Tue 24 Nov, 10:00 AM, 14 days after the session was cancelled. Pick an earlier time.",
     );
+  });
+
+  it("the deadline is judged on the make-up's start: on the deadline it is accepted, a half hour later it is not", () => {
+    // Cancelled 10 Nov 04:30 UTC, so the last start is 24 Nov 04:30 UTC, whenever it ends.
+    const deadline = makeUpStartDeadline(cancelled, NOW);
+    expect(deadline.toISOString()).toBe("2026-11-24T04:30:00.000Z");
+    expect(refusal({ startsAt: deadline })).toBeNull();
+    expect(makeUpStartsByDeadline(deadline, deadline)).toBe(true);
+    expect(
+      makeUpStartsByDeadline(new Date("2026-11-24T05:00:00Z"), deadline),
+    ).toBe(false);
+  });
+
+  it("the screen reads the same deadline from the dates as the page carries them, and counts from now before a void's confirmation", () => {
+    expect(
+      makeUpStartDeadline(
+        { hostCancelledAt: "2026-11-10T04:30:00.000Z", voidedAt: null },
+        NOW,
+      ).toISOString(),
+    ).toBe("2026-11-24T04:30:00.000Z");
+    expect(
+      makeUpStartDeadline(
+        {
+          voidedAt: "2026-11-01T12:00:00.000Z",
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: null,
+        },
+        NOW,
+      ).toISOString(),
+    ).toBe("2026-12-02T06:00:00.000Z");
   });
 
   it("a void whose verdict waited for a confirmation: 14 days from the confirmation, not from the void", () => {
@@ -155,13 +190,13 @@ describe("the cancellation note names the zero tier and the freeze", () => {
 describe("USE_RETIME explains the inside-24-hour case", () => {
   it("a webinar", () => {
     expect(soldEventMoveCopy("webinar", RESCHEDULE_MIN_LEAD_HOURS, 3)).toBe(
-      "This webinar already has 3 booked seats, so its times can't be re-planned here. Use \"Move to a new date\" on the event page: attendees are told and may leave with a full refund. Inside 24 hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full.",
+      "This webinar already has 3 booked seats, so its times can't be set again here. Use \"Move\" on the event page: attendees are told and may leave with a full refund. Inside 24 hours of the start it can't be moved at all: cancel it instead, and everyone is refunded in full.",
     );
   });
 
   it("a class", () => {
     expect(soldEventMoveCopy("class", RESCHEDULE_MIN_LEAD_HOURS)).toMatch(
-      /^This class already has booked seats.*"Move upcoming sessions".*A session that starts within 24 hours can't be moved: cancel that session and schedule a make-up instead\.$/,
+      /^This class already has booked seats.*"Move".*"Move this session".*A session that starts within 24 hours can't be moved: cancel that session and schedule a make-up instead\.$/,
     );
   });
 });

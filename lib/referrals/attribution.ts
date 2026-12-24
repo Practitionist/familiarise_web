@@ -22,13 +22,40 @@ const WELCOME_DISCOUNT_SLOT = "Payment_live_welcome_discount_user_key";
  * buyer finishes or abandons the open one); any other error passes through unchanged.
  */
 export function asWelcomeDiscountConflict(err: unknown): unknown {
-  if (!isUniqueViolationOn(err, WELCOME_DISCOUNT_SLOT)) return err;
-  return Object.assign(
+  return isUniqueViolationOn(err, WELCOME_DISCOUNT_SLOT)
+    ? welcomeDiscountInUseError()
+    : err;
+}
+
+const welcomeDiscountInUseError = () =>
+  Object.assign(
     new Error(
       "WELCOME_DISCOUNT_IN_USE: another open order already carries this buyer's welcome discount",
     ),
     { httpStatus: 409, code: "WELCOME_DISCOUNT_IN_USE" },
   );
+
+/**
+ * Refuses while an order other than the ones being replaced holds the buyer's welcome
+ * discount: the rows of the partial unique above, read before anything is released.
+ */
+export async function assertWelcomeDiscountFree(
+  db: PrismaLike,
+  buyerUserId: string,
+  replacedPaymentIds: readonly string[],
+): Promise<void> {
+  const holder = await db.payment.findFirst({
+    where: {
+      userId: buyerUserId,
+      id: { notIn: [...replacedPaymentIds] },
+      welcomeDiscountPaise: { not: null },
+      referralReleasedAt: null,
+      paymentStatus: { in: ["PENDING", "SUCCEEDED"] },
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (holder) throw welcomeDiscountInUseError();
 }
 
 export interface CheckoutAttribution {
@@ -46,7 +73,7 @@ export interface CheckoutAttribution {
 export interface AttributionInput {
   buyerUserId: string;
   expertProfileId: string | null;
-  consultantUserId: string | null;
+  expertUserId: string | null;
   /** The `fam_via` cookie value, verified here. */
   viaToken: string | null;
   /** WALLET / INVOICE / LICENSE funding: never a consumer-referral purchase. */
@@ -67,18 +94,18 @@ export async function resolveExpertSource(
     viaToken: string | null;
   },
 ): Promise<PaymentAttributionSource | null> {
-  const { buyerUserId, expertProfileId: consultantProfileId } = input;
+  const { buyerUserId, expertProfileId } = input;
   const owned = await db.expertCustomerRelationship.findUnique({
     where: {
       expertProfileId_buyerUserId: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         buyerUserId,
       },
     },
     select: { source: true },
   });
   if (owned) return owned.source;
-  return verifyExpertVia(input.viaToken) === consultantProfileId
+  return verifyExpertVia(input.viaToken) === expertProfileId
     ? "OWN_LINK"
     : null;
 }
@@ -90,18 +117,14 @@ async function resolveSource(
   now: Date,
 ): Promise<{ source: PaymentAttributionSource; referralId: string | null }> {
   const marketplace = { source: "MARKETPLACE" as const, referralId: null };
-  const {
-    buyerUserId,
-    expertProfileId: consultantProfileId,
-    consultantUserId,
-  } = input;
-  if (!consultantProfileId || consultantUserId === buyerUserId) {
+  const { buyerUserId, expertProfileId, expertUserId } = input;
+  if (!expertProfileId || expertUserId === buyerUserId) {
     return marketplace;
   }
 
   const expertSource = await resolveExpertSource(db, {
     buyerUserId,
-    expertProfileId: consultantProfileId,
+    expertProfileId,
     viaToken: input.viaToken,
   });
   if (expertSource) return { source: expertSource, referralId: null };
@@ -115,7 +138,7 @@ async function resolveSource(
     },
     select: { id: true, referralCode: { select: { userId: true } } },
   });
-  if (!referral || referral.referralCode.userId === consultantUserId) {
+  if (!referral || referral.referralCode.userId === expertUserId) {
     return marketplace;
   }
   const priorPaid = await db.payment.count({
@@ -137,19 +160,19 @@ async function resolveSource(
  */
 async function takeCannotFundPromo(
   db: PrismaLike,
-  consultantProfileId: string | null,
+  expertProfileId: string | null,
   now: Date,
 ): Promise<boolean> {
-  if (!consultantProfileId) return false;
+  if (!expertProfileId) return false;
   const waiver = await db.expertFeeWaiver.findFirst({
-    where: liveFeeWaiverWhere(consultantProfileId, now),
+    where: liveFeeWaiverWhere(expertProfileId, now),
     select: { id: true },
   });
   if (waiver) return true;
   if (!ENABLE_HOST_ORGS) return false;
   const hostMembership = await db.orgMembership.findFirst({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true, status: "ACTIVE" },

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,56 +8,61 @@
  *
  * The webinar arms have mapped 23P01 (`occurrence_no_confirmed_overlap`) to a 409
  * since #784, but the class arms fell through to the generic catch, so a
- * consultant who double-booked themselves got "An error occurred" and a Sentry
+ * expert who double-booked themselves got "An error occurred" and a Sentry
  * page. The class POST was also the last crud-with-plan transaction still
  * running at Read Committed, which is what let the overlapping write reach the
  * constraint at all.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockTx = {
-  classPlan: { create: jest.fn(), update: jest.fn() },
-  class: { create: jest.fn(), update: jest.fn(), findUnique: jest.fn() },
-  classContent: { deleteMany: jest.fn() },
-  appointment: { findMany: jest.fn().mockResolvedValue([]) },
-  payment: { count: jest.fn().mockResolvedValue(0) },
-  collaborator: { findMany: jest.fn().mockResolvedValue([]) },
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  classPlan: { create: vi.fn(), update: vi.fn() },
+  class: { create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
+  classContent: { deleteMany: vi.fn() },
+  appointment: {
+    findMany: vi.fn().mockResolvedValue([]),
+    findUnique: vi.fn().mockResolvedValue({ id: "apt-1" }),
+  },
+  appointmentParticipant: { count: vi.fn().mockResolvedValue(0) },
+  collaborator: { findMany: vi.fn().mockResolvedValue([]) },
   appointmentOccurrence: {
-    findFirst: jest.fn().mockResolvedValue(null),
-    updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    findFirst: vi.fn().mockResolvedValue(null),
+    updateMany: vi.fn().mockResolvedValue({ count: 0 }),
   },
 };
 
-const transaction = jest.fn();
+const transaction = vi.hoisted(() => vi.fn());
 
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
-    expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
-    classPlan: { findUnique: jest.fn() },
-    class: { findFirst: jest.fn() },
-    payment: { count: jest.fn() },
+    expertProfile: { findFirst: vi.fn(), findUnique: vi.fn() },
+    classPlan: { findUnique: vi.fn() },
+    class: { findFirst: vi.fn() },
+    payment: { count: vi.fn() },
     // The PATCH's slot batch reads the live sessions and the accepted co-hosts.
-    appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    orgMembership: { count: jest.fn().mockResolvedValue(0) },
+    appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
+    collaborator: { findMany: vi.fn().mockResolvedValue([]) },
+    orgMembership: { count: vi.fn().mockResolvedValue(0) },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  getSession: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
 }));
 
-jest.mock("../../lib/verification", () => ({
+vi.mock("../../lib/verification", () => ({
   __esModule: true,
-  checkConsultantVerification: jest
+  checkExpertVerification: vi
     .fn()
     .mockResolvedValue({ isVerified: true, status: "VERIFIED" }),
 }));
@@ -65,7 +70,7 @@ jest.mock("../../lib/verification", () => ({
 // schemas/plans pulls `bad-words` (ESM-only) in through utils/contentValidation
 // at import time; the profanity/gibberish refinements are not what this test
 // pins, so boundary-mock them rather than transform node_modules.
-jest.mock("../../utils/contentValidation", () => ({
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   hasDuplicates: () => false,
   containsGibberish: () => false,
@@ -76,10 +81,10 @@ jest.mock("../../utils/contentValidation", () => ({
   cleanProfanity: (text: string) => text,
 }));
 
-jest.mock("../../lib/topics", () => ({
+vi.mock("../../lib/topics", () => ({
   __esModule: true,
-  findOrCreateTopics: jest.fn().mockResolvedValue(["topic-1"]),
-  transformNestedPlanTopics: jest.fn((row: unknown) => row),
+  findOrCreateTopics: vi.fn().mockResolvedValue(["topic-1"]),
+  transformNestedPlanTopics: vi.fn((row: unknown) => row),
 }));
 
 import "../fixtures/host-time-locks-free";
@@ -87,7 +92,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { POST, PATCH } from "@/app/api/bookings/classes/crud-with-plan/route";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 /** Prisma's unmodelled-constraint shape: no `.code`, SQLSTATE in the message. */
 function exclusionViolation(): Error {
@@ -124,8 +129,8 @@ function request(body: unknown) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  mockTx.payment.count.mockReset().mockResolvedValue(0);
+  vi.clearAllMocks();
+  mockTx.appointmentParticipant.count.mockReset().mockResolvedValue(0);
   mockTx.collaborator.findMany.mockReset().mockResolvedValue([]);
   mockTx.appointment.findMany.mockReset().mockResolvedValue([]);
   transaction.mockReset();
@@ -268,15 +273,15 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
     });
   });
 
-  it("returns 400 when a paid class's scheduling period is moved", async () => {
-    // The payment count is now read INSIDE the transaction (#627).
-    mockTx.payment.count.mockResolvedValue(1);
+  it("returns 400 when a sold class's scheduling period is moved", async () => {
+    // Read inside the transaction, so a seat cannot land between.
+    mockTx.appointmentParticipant.count.mockResolvedValue(1);
 
     const response = await PATCH(request(patchBody));
 
     expect(response.status).toBe(400);
     const payload = await response.json();
-    expect(payload.error).toMatch(/reschedule workflow/i);
+    expect(payload.error).toMatch(/Use Move on the booking page/);
     // The move never reached the class row.
     expect(mockTx.class.update).not.toHaveBeenCalled();
   });

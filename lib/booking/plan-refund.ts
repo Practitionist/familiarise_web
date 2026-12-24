@@ -1,15 +1,16 @@
 /**
- * Support partial refunds on a 1:1 plan: k sessions come off the plan along
+ * Refunds of single sessions of a 1:1 plan: k sessions come off the plan along
  * with their share of the price, so the expert never delivers a session whose
- * earnings were already reversed. `Subscription.sessionsRefunded` records them.
+ * earnings were already reversed. `Mentorship.sessionsRefunded` records them.
  */
+import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import {
   soldTermsOf,
-  subscriptionEntitlement,
-  subscriptionIsOver,
+  mentorshipEntitlement,
+  mentorshipIsOver,
 } from "@/lib/booking/entitlement";
-import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
+import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 
 export interface PlanRefundBasis {
   mentorshipId: string;
@@ -26,6 +27,8 @@ export interface PlanRefundBasis {
   live: boolean;
   /** Sessions neither delivered, booked nor already removed; 0 unless open. */
   removable: number;
+  /** Sessions of the plan that were voided, earliest first: the ones a refund by session count may name. */
+  voided: { id: string; startsAt: Date }[];
 }
 
 /** The plan a payment bought, as a partial refund sees it; null for any other payment. */
@@ -35,6 +38,7 @@ export async function planRefundBasis(
   now = new Date(),
 ): Promise<PlanRefundBasis | null> {
   const payment = await tx.payment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: paymentId },
     select: {
       refundOwedKey: true,
@@ -60,7 +64,9 @@ export async function planRefundBasis(
             },
           },
           occurrences: {
+            orderBy: { startsAt: "asc" },
             select: {
+              id: true,
               startsAt: true,
               endsAt: true,
               completionStatus: true,
@@ -75,10 +81,10 @@ export async function planRefundBasis(
   const sub = payment?.appointment?.mentorship;
   if (!sub || !payment?.appointment) return null;
   const terms = soldTermsOf(sub);
-  const live = LIVE_SUBSCRIPTION_STATUSES.includes(sub.status);
+  const live = LIVE_MENTORSHIP_STATUSES.includes(sub.status);
   const open =
-    live && !subscriptionIsOver(sub, now) && payment.refundOwedKey === null;
-  const entitlement = subscriptionEntitlement({
+    live && !mentorshipIsOver(sub, now) && payment.refundOwedKey === null;
+  const entitlement = mentorshipEntitlement({
     ...terms,
     occurrences: payment.appointment.occurrences,
     schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
@@ -93,7 +99,79 @@ export async function planRefundBasis(
     open,
     live,
     removable: open ? entitlement.remaining : 0,
+    voided: payment.appointment.occurrences
+      .filter((o) => o.completionStatus === "VOIDED" && !o.deletedAt)
+      .map((o) => ({ id: o.id, startsAt: o.startsAt })),
   };
+}
+
+/** Of `occurrenceIds`, the sessions an approved support refund took off the plan: the ones it names, else the one its case is about. */
+export async function takenOffByName(
+  tx: Pick<Tx, "supportFinancialRecommendation">,
+  payment: string | Prisma.PaymentWhereInput,
+  occurrenceIds: readonly string[],
+): Promise<Set<string>> {
+  if (occurrenceIds.length === 0) return new Set();
+  const removals = await tx.supportFinancialRecommendation.findMany({
+    where: {
+      payment: typeof payment === "string" ? { id: payment } : payment,
+      isApproved: true,
+      voidedAt: null,
+      sessionsRemoved: { gt: 0 },
+    },
+    select: {
+      coveredOccurrenceIds: true,
+      case: { select: { appointmentOccurrenceId: true } },
+    },
+  });
+  const named = new Set(
+    removals.flatMap((r) =>
+      r.coveredOccurrenceIds.length > 0
+        ? r.coveredOccurrenceIds
+        : (r.case.appointmentOccurrenceId ?? []),
+    ),
+  );
+  return new Set(occurrenceIds.filter((id) => named.has(id)));
+}
+
+/** Of a plan's outage voids, those a refund paid by name while the session came off the plan: support's, or an incident's cash. */
+export async function outagesRefundedByName(
+  tx: Pick<Tx, "supportFinancialRecommendation" | "incidentRemedy">,
+  paymentId: string,
+  occurrenceIds: readonly string[],
+): Promise<Set<string>> {
+  if (occurrenceIds.length === 0) return new Set();
+  const named = await takenOffByName(tx, paymentId, occurrenceIds);
+  const incidents = await tx.incidentRemedy.findMany({
+    where: {
+      paymentId,
+      occurrenceId: { in: [...occurrenceIds] },
+      kind: "REFUND_NOW",
+    },
+    select: { occurrenceId: true },
+  });
+  return new Set([...named, ...incidents.map((r) => r.occurrenceId)]);
+}
+
+/**
+ * Takes one session an incident refunds in cash off a plan still live past its
+ * end, in the transaction that stamps the refund, so a later reopening never
+ * offers it again. A plan that has closed offers nothing and is left as it is.
+ */
+export async function takeRefundedSessionOff(
+  tx: Pick<Tx, "mentorship">,
+  plan: { mentorshipId: string; sessionsTotal: number },
+): Promise<void> {
+  await tx.mentorship.updateMany({
+    where: {
+      id: plan.mentorshipId,
+      status: { in: LIVE_MENTORSHIP_STATUSES },
+    },
+    data: {
+      sessionsRefunded: { increment: 1 },
+      sessionsTotal: plan.sessionsTotal,
+    },
+  });
 }
 
 export type PlanSessionsChange =

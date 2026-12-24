@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,8 +8,9 @@
  * release clears only the operator/moderation holds.
  */
 
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import {
@@ -33,20 +34,24 @@ function db(
   count: number,
   activeHolds: { reason: string }[] = [],
 ) {
-  const updateMany = jest.fn(async () => ({ count }));
-  const holdUpdateMany = jest.fn(async () => ({ count: activeHolds.length }));
+  const updateMany = vi.fn(async function () {
+    return { count };
+  });
+  const holdUpdateMany = vi.fn(async function () {
+    return { count: activeHolds.length };
+  });
   return {
     updateMany,
     holdUpdateMany,
     db: {
       expertEarnings: {
-        findUnique: jest.fn(async () => r),
-        findMany: jest.fn(async () => [r]),
+        findUnique: vi.fn(async () => r),
+        findMany: vi.fn(async () => [r]),
         updateMany,
       },
-      organizationEarnings: { findUnique: jest.fn(async () => null) },
+      organizationEarnings: { findUnique: vi.fn(async () => null) },
       earningsHold: {
-        findMany: jest.fn(async (args: { where: { reason?: unknown } }) =>
+        findMany: vi.fn(async (args: { where: { reason?: unknown } }) =>
           args.where.reason
             ? activeHolds.map((h, i) => ({
                 id: `h${i}`,
@@ -56,7 +61,7 @@ function db(
             : [],
         ),
         updateMany: holdUpdateMany,
-        createMany: jest.fn(),
+        createMany: vi.fn(),
       },
     } as never,
   };
@@ -89,7 +94,7 @@ it("releases the operator hold and returns a matured row with no recorded prior 
   const { db: tx, updateMany } = db(row("HELD"), 1, [{ reason: "OPERATOR" }]);
   await expect(
     releaseHeldEarnings(tx, "e1", "reviewed, all good", "admin_1"),
-  ).resolves.toEqual({ side: "consultant", status: "PENDING" });
+  ).resolves.toEqual({ side: "expert", status: "PENDING" });
   // The restore never filters on the hold window: the release job's guards decide READY.
   const restore = (
     updateMany.mock.calls as unknown as [{ where: object }][]

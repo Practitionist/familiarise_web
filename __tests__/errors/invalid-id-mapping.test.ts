@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,11 +7,12 @@
  * shared error path and never reaches Sentry; any other 22P02 is still a fault.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
 import * as Sentry from "@sentry/nextjs";
 import { apiError } from "../../lib/errors/api-error";
@@ -23,11 +24,11 @@ import {
   invalidUuidRawError,
 } from "../fixtures/invalid-uuid-errors";
 
-const captureException = Sentry.captureException as jest.Mock;
+const captureException = Sentry.captureException as Mock;
 
-beforeEach(() => jest.clearAllMocks());
-jest.spyOn(console, "warn").mockImplementation(() => undefined);
-jest.spyOn(console, "error").mockImplementation(() => undefined);
+beforeEach(() => vi.clearAllMocks());
+vi.spyOn(console, "warn").mockImplementation(() => undefined);
+vi.spyOn(console, "error").mockImplementation(() => undefined);
 
 it.each([
   ["a model read", invalidUuidFindError],

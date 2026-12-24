@@ -10,7 +10,7 @@ import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
  */
 export async function assertUnpaidApprovalVerified(
   tx: Pick<Tx, "consultation" | "mentorship" | "$queryRaw">,
-  kind: "consultation" | "subscription",
+  kind: "consultation" | "mentorship",
   id: string,
 ): Promise<void> {
   const select = {
@@ -40,11 +40,11 @@ export async function assertUnpaidApprovalVerified(
   if ((row.appointment?.payments?.length ?? 0) > 0) return;
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
-  const consultantProfileId = plan?.expertProfileId;
-  if (!consultantProfileId) return;
+  const expertProfileId = plan?.expertProfileId;
+  if (!expertProfileId) return;
   await assertExpertStandsInTx(
     tx,
-    consultantProfileId,
-    kind === "consultation" ? "This consultation" : "This subscription",
+    expertProfileId,
+    kind === "consultation" ? "This consultation" : "This mentorship",
   );
 }

@@ -2,9 +2,9 @@ import type { TAppointment } from "@/types/appointment";
 import type { BookingStatusFacts, OpenRescheduleInput } from "./booking-status";
 
 /**
- * Normalized appointment view-model shared by the consultant and consultee
+ * Normalized appointment view-model shared by the expert and learner
  * appointments surfaces. The two dashboards read very different shapes
- * (consultee: 5-type grouped union; consultant: flat TAppointment[] plus
+ * (learner: 5-type grouped union; expert: flat TAppointment[] plus
  * trials/unscheduled side-queries) — each side has a mapper into this VM so
  * the list/hero/sheet/calendar components render one type.
  */
@@ -13,8 +13,8 @@ export type AppointmentKind =
   "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS" | "TRIAL";
 
 /**
- * `waiting` (consultee: awaiting the expert's approval) and `inRequests`
- * (consultant: pre-confirmation work the Requests inbox owns) are #1527's
+ * `waiting` (learner: awaiting the expert's approval) and `inRequests`
+ * (expert: pre-confirmation work the Requests inbox owns) are
  * per-viewer splits of what used to be "Needs action".
  */
 export type AppointmentBucket =
@@ -63,7 +63,7 @@ export interface OccurrenceLike {
  * `readAppointmentDetail`'s occurrences are built with `include`, so each row
  * also drags along the session's recording URLs. Those rows are fine to READ
  * on the server, but handing one to a client component serializes all of it
- * into the RSC payload. Same class of leak as the consultant-PII one #946
+ * into the RSC payload. Same class of leak as the expert-PII one #946
  * fixed with a select-allowlist; this is that allowlist, applied on the way
  * out.
  */
@@ -114,13 +114,13 @@ export interface PersonVM {
 export interface AppointmentVMRaw {
   /** What the existing action hooks (join/cancel/reschedule/timings) consume. */
   appointment?: TAppointment;
-  /** Future/ongoing occurrences in action-hook shape (consultee useEventActions input). */
+  /** Future/ongoing occurrences in action-hook shape (learner useEventActions input). */
   rawOccurrences?: OccurrenceLike[];
   /** All child appointments of a subscription/class group, sorted. */
   groupAppointments?: TAppointment[];
   /** The original role-specific list item (trial, unscheduled event, …). */
   source?: unknown;
-  /** Live buyer seats on a webinar or class (HELD, CONFIRMED, ATTENDED); gates Timings. */
+  /** Live buyer seats on a webinar or class (HELD, CONFIRMED, ATTENDED); gates Set times and Move. */
   liveSeats?: number;
 }
 
@@ -131,17 +131,17 @@ export interface AppointmentVM {
   appointmentId: string | null;
   kind: AppointmentKind;
   title: string;
-  /** The "other side" — consultant for consultee views, consultee/host for consultant views. */
+  /** The "other side" — expert for learner views, learner/host for expert views. */
   counterpart: PersonVM;
   /**
-   * The consultant delivering this booking, for surfaces that need to load
+   * The expert delivering this booking, for surfaces that need to load
    * their availability (the reschedule picker).
    *
    * Required rather than optional so the compiler names every mapper: it is
-   * NOT derivable from `raw.appointment` on the consultee side, where the read
+   * NOT derivable from `raw.appointment` on the learner side, where the read
    * starts at the Consultation and nests the appointment beneath it — leaving
    * the plan a sibling, not a child. Reading it off the appointment there
-   * silently yields null, which reads as "this consultant has no availability"
+   * silently yields null, which reads as "this expert has no availability"
    * rather than as a bug.
    */
   expertProfileId: string | null;
@@ -155,8 +155,11 @@ export interface AppointmentVM {
   nextAt: Date | null;
   /** Full timeline (every occurrence, past + future), chronological. */
   occurrences: OccurrenceVM[];
-  /** Multi-call (subscription/class) progress; null for one-off events. */
-  group: { total: number; completed: number } | null;
+  /**
+   * Multi-call (subscription/class) progress; null for one-off events. A host's class that can
+   * still take sessions also carries `scheduled`, and its total is then the plan's.
+   */
+  group: { total: number; completed: number; scheduled?: number } | null;
   /** Secondary descriptor line (plan cadence, duration, …). */
   meta: string | null;
   organizationId: string | null;
@@ -181,15 +184,22 @@ export interface AppointmentVM {
   reschedule?: OpenRescheduleInput | null;
   /** Refunds that have landed on the booking, summed; null when none. */
   refunded?: BookingStatusFacts["refunded"];
+  /** A refund recorded and not sent yet, where the learner's own read carries it. */
+  refundOnItsWay?: BookingStatusFacts["refundOnItsWay"];
   /** An unpaid pay link was minted at some point, so a history-less EXPIRED row lapsed unpaid. */
   unpaidLinkSeen?: boolean;
   /** The booking's EXPIRED edge, where the read carries it, for its end reason. */
   history?: BookingStatusFacts["history"];
   /** Sessions parked for ops, counted by the reader with `AWAITING_HUMAN`. */
   parkedSessions?: number;
-  /** A subscription's plan end has passed; until then it never reads finished. */
+  /** A mentorship's plan end has passed; until then it never reads finished. */
   planEnded?: boolean;
-  /** Consultant view: the viewer's own role on a collaborative event. */
+  /**
+   * A mentorship's sessions the allocate page would place now (`placeableNow`):
+   * the open plan week's batch, 0 when no week has room. Absent on other kinds.
+   */
+  sessionsToPlace?: number;
+  /** Expert view: the viewer's own role on a collaborative event. */
   collaboratorRole: string | null;
   raw: AppointmentVMRaw;
 }
@@ -226,10 +236,10 @@ export function sortOccurrences(occurrences: OccurrenceVM[]): OccurrenceVM[] {
 }
 
 /**
- * The consultant delivering this appointment, when the payload carries a plan.
+ * The expert delivering this appointment, when the payload carries a plan.
  *
- * The reschedule proposal UI needs it to render that consultant's availability,
- * so the consultee picks a real bookable time rather than guessing and hoping.
+ * The reschedule proposal UI needs it to render that expert's availability,
+ * so the learner picks a real bookable time rather than guessing and hoping.
  * Group events return null: they are organizer-rescheduled only, so no proposal
  * surface is offered for them.
  */

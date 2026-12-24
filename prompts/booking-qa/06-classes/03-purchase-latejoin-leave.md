@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), B4 (IST), DR (Australia/Sydney) buyers.
 **Docs under test:** `docs/booking/16-recurring-events-journey.md` §3b-i (batches and late join); `lib/payments/checkout/handlers/class.ts`; `lib/booking/class-enrolment.ts` (`classEnrolmentFrom`, `sessionsBoughtLabel`); `lib/booking/seat-leave.ts`; `components/booking/CancellationPolicyNote.tsx`.
 
-A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's single wrapper appointment, covering every session. `sessionsPurchased` records how many sessions the seat paid for (N for an on-time buyer, fewer for a late joiner). Seat-leave before any session is delivered follows the window rule: full refund outside the plan's free-cancellation window (default 24 h before the **next** session), refused inside it (409 `REFUND_WINDOW_CLOSED`). Once the class is under way a leave refunds by the class quote (06-f, CL-63).
+A seat is one `AppointmentParticipant` (`role = LEARNER`) on the class's single wrapper appointment, covering every session. `sessionsPurchased` records how many sessions the seat paid for (N for an on-time buyer, fewer for a late joiner). Seat-leave before any session is delivered follows the window rule: full refund outside the plan's free-cancellation window (default 24 h before the **next** session), refused inside it (409 `REFUND_WINDOW_CLOSED`). Once the class is under way a leave refunds by the class quote (06-f, CL-63).
 
 **Run order inside this file:** CL-27 → CL-30, then CL-34 → CL-37, then CL-31 → CL-33 last (they shift `qa-CL-01`'s first sessions into the past, after which the class is under way and the leave rule changes).
 
@@ -21,7 +21,7 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 
 - Card: "Starts Mon <date> · Mondays…" or "Varies" (two weekdays; record), "5 seats left" style count, the free-cancellation line.
 - Checkout: price ₹1,000 for all 8 sessions; note "Cancel at least 24 hours before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded."
-- DB: B2 `CONSULTEE` participant `CONFIRMED` (after capture), `sessionsPurchased = 8`; R-04 `Payment` `SUCCEEDED` ₹1,000 (+ tax), earnings for H2 with the class hold (24 h after each session or per the money rules; 08 checks).
+- DB: B2 `LEARNER` participant `CONFIRMED` (after capture), `sessionsPurchased = 8`; R-04 `Payment` `SUCCEEDED` ₹1,000 (+ tax), earnings for H2 with the class hold (24 h after each session or per the money rules; 08 checks).
 - B2's Appointments lists the class with 8 sessions in London time (Mon 12:30, Thu 12:30… per CL-01's times).
 
 **Cross-check:** H2's Participants and Offerings seats (1/5); B2's Payments; bells and outbox.
@@ -36,7 +36,7 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 
 **Probe further:** the batch card says "Mondays" (host weekday). For a buyer in a zone where the session falls on another calendar day, is "Mondays" still right? (Try a Tue 07:00 IST session: Monday 17:30 in LA.)
 
-## CL-29 — Enrolling twice; a consultant or co-host can't enrol
+## CL-29 — Enrolling twice; an expert or co-host can't enrol
 
 **Steps:**
 
@@ -83,7 +83,15 @@ A seat is one `AppointmentParticipant` (`role = CONSULTEE`) on the class's singl
 **Probe further:**
 
 - Does the public page explain late join before checkout (the editor's "A late joiner pays only for the sessions left.")?
-- Shift session 3 into the past while B4's checkout page is open, then pay: 409 `CLASS_PRICE_CHANGED`, "A session of this batch started while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged."
+- Set `lateJoinUntilSession = 4` so the batch stays open, then shift session 3 into the past while B4's checkout page is open (it shows "Sessions 3–8 of 8") and pay: 409 `CLASS_PRICE_CHANGED`, "The sessions on offer for this batch changed while you were checking out. Please check the sessions and the price, then confirm again. You have not been charged." No seat, no `Payment` row and no gateway order exist for B4. The page reads the plan again without a reload: the details show "Sessions 4–8 of 8", the price drops to ₹625 (+ tax), and a notice says "The sessions on offer changed. Check the sessions and the price, then confirm again. You have not been charged." Pay again: the seat stores `sessionsSold = [4,5,6,7,8]`. With the cutoff left at 3 the same shift closes enrolment instead (CL-32).
+- Same count, different sessions (hand-set, cutoff 4): swap one sold session number for another while the page is open, for example a voided session's verdict confirmed against the host, so its miss becomes owed and is sold again, while the next session starts. The count and the total are unchanged, and checkout still answers 409 `CLASS_PRICE_CHANGED`; the seat is sold only after the page shows the new numbers.
+- A make-up alone does not refuse: place the make-up of a missed session the page already showed as sold, then pay. The seat is sold with the same numbers.
+- A clash with a session already held does not refuse: give another learner a live booking over session 1's past time and nothing else, then buy. The seat is sold (sessions 3–8). Give a third learner a live booking over session 5's time: checkout refuses with "You already have a session booked during this time." and no seat, `Payment` row or charge exists.
+- Shift session 3 so it is under way (started, not ended) with the cutoff at 4, and give a learner a live booking over it only: the seat is sold (sessions 4–8), because session 3 is not one of them. Being charged and then refunded is a **BUG** (P1).
+- With session 5 missed and settled, so the sold numbers have a gap, checkout names them: "Sessions 4 and 6–8 of 8", and Includes reads "4 of the class's 8 sessions". A count with only a first number is a **BUG**.
+- After buying, B4's bookings list and booking page count only the sessions bought ("0 of 6"), and a make-up placed later adds none.
+- Set one batch's own limit to 1 on a 30-seat plan: checkout for it shows 1, and the class page reads "1 to 30 by batch" while another batch keeps 30.
+- Repeat an unclashing purchase on a 32-session batch: it completes without a 503 `DATABASE_BUSY`.
 
 ## CL-32 — Enrolment closes after the cutoff
 

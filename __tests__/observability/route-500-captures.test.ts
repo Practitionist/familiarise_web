@@ -1,37 +1,42 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** A route's catch-all 500 reports the fault to Sentry and keeps its body unchanged. */
-const reportSentryError = jest.fn((..._args: unknown[]) => "evt-1");
-jest.mock("@/lib/observability/report", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const reportSentryError = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => "evt-1"),
+);
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
 }));
-const topicFindMany = jest.fn();
-jest.mock("@/lib/prisma", () => ({
+const topicFindMany = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: { topic: { findMany: (...a: unknown[]) => topicFindMany(...a) } },
 }));
-const getDomainsWithChildren = jest.fn();
-jest.mock("@/lib/data/taxonomy", () => ({
+const getDomainsWithChildren = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/taxonomy", () => ({
   getDomainsWithChildren: () => getDomainsWithChildren(),
 }));
 
-jest.mock("../../utils/contentValidation", () => ({
+vi.mock("../../utils/contentValidation", () => ({
   __esModule: true,
   validateTitle: () => true,
   validateDescription: () => true,
   containsProfanity: () => false,
 }));
-const captureException = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+const captureException = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...a: unknown[]) => captureException(...a),
 }));
-const rankAndPaginate = jest.fn();
-jest.mock("@/app/api/plans/shared/plan-filters", () => ({
-  ...jest.requireActual("@/app/api/plans/shared/plan-filters"),
-  getClassTrendingRank: jest.fn(async () => []),
-  getWebinarTrendingRank: jest.fn(async () => []),
+const rankAndPaginate = vi.hoisted(() => vi.fn());
+vi.mock("@/app/api/plans/shared/plan-filters", async () => ({
+  ...(await vi.importActual<
+    typeof import("@/app/api/plans/shared/plan-filters")
+  >("@/app/api/plans/shared/plan-filters")),
+  getClassTrendingRank: vi.fn(async () => []),
+  getWebinarTrendingRank: vi.fn(async () => []),
   rankAndPaginate: (...a: unknown[]) => rankAndPaginate(...a),
 }));
 

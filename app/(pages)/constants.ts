@@ -20,15 +20,16 @@ export const GRIEVANCE_OFFICER = {
 export const CONTACT_CAPTCHA_COPY = {
   missing: `Wait for the security check above the button to finish, then send again. If it never appears, a privacy extension or network filter may be blocking challenges.cloudflare.com; try another browser or email ${GRIEVANCE_OFFICER.email}.`,
   failed: `The security check didn't pass. Please send again. If it keeps failing, try another browser or email ${GRIEVANCE_OFFICER.email}.`,
+  unavailable: `We couldn't complete the security check just now, so nothing was sent. Please try again in a minute. If it keeps failing, email ${GRIEVANCE_OFFICER.email}.`,
 } as const;
 
 export const POLICY_DATES = {
-  privacyLastUpdated: "November 9, 2026",
-  termsLastUpdated: "November 25, 2026",
-  refundLastUpdated: "December 1, 2026",
-  grievanceLastUpdated: "December 15, 2026",
-  reviewsPolicyLastUpdated: "October 2026",
-  howWeRankLastUpdated: "November 9, 2026",
+  privacyLastUpdated: "December 24, 2026",
+  termsLastUpdated: "December 24, 2026",
+  refundLastUpdated: "December 24, 2026",
+  grievanceLastUpdated: "December 24, 2026",
+  reviewsPolicyLastUpdated: "December 2026",
+  howWeRankLastUpdated: "December 18, 2026",
 } as const;
 
 export const ANTI_SCAM_NOTICE =
@@ -48,7 +49,7 @@ export const INQUIRY_CATEGORIES = [
   { value: "technical", label: "Technical Support" },
   { value: "billing", label: "Billing & Payments" },
   { value: "booking", label: "Booking Issues" },
-  { value: "consultant", label: "Consultant Support" },
+  { value: "expert", label: "Expert Support" },
   { value: "grievance", label: "Grievance Redressal" },
   { value: "enterprise", label: "Enterprise / Platform demo" },
   { value: "team-training", label: "Team training program" },
@@ -129,7 +130,7 @@ export const ABOUT_DATA = {
         "Personal sessions with an expert on a subject or skill, tailored to your goals",
     },
     {
-      title: "Subscriptions",
+      title: "Mentorships",
       description:
         "Recurring programs with regular live sessions over a set period",
     },

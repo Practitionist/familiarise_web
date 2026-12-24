@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,60 +7,73 @@
  * its due date; a tenant may lower its credit limit and cancel a draft.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const tx = {
+const tx = vi.hoisted(() => ({
   billingAccount: {
-    findFirst: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
+    findFirst: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
-  ledgerEntry: { findMany: jest.fn() },
-  creditNote: { findMany: jest.fn(async () => []) },
+  ledgerEntry: { findMany: vi.fn() },
+  creditNote: { findMany: vi.fn(async () => []) },
   overageEvent: {
-    count: jest.fn(),
-    updateMany: jest.fn(async () => ({ count: 0 })),
+    count: vi.fn(),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   },
-  payment: { updateMany: jest.fn(async () => ({ count: 0 })) },
+  payment: {
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
   organizationInvoice: {
-    count: jest.fn(),
-    findFirst: jest.fn(),
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
+    count: vi.fn(),
+    findFirst: vi.fn(),
+    updateMany: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
-  purchaseOrder: { update: jest.fn() },
-  orgAuditLog: { create: jest.fn() },
-  opsActionLog: { create: jest.fn() },
-  opsActionProposal: { updateMany: jest.fn() },
-};
-const transaction = jest.fn(async (fn: (t: typeof tx) => unknown) => fn(tx));
-jest.mock("../../lib/prisma", () => ({
+  purchaseOrder: { update: vi.fn() },
+  orgAuditLog: { create: vi.fn() },
+  opsActionLog: { create: vi.fn() },
+}));
+const transaction = vi.hoisted(() =>
+  vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (t: typeof tx) => unknown) => transaction(fn),
-    // The second-approval read: one active admin, so the raise runs directly.
-    billingAccount: { findFirst: async () => ({ creditLimitPaise: 1_00_000 }) },
-    user: { count: async () => 1 },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "m-owner", role: "OWNER" },
-    org: { id: "org-1", name: "Acme" },
-  })),
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "admin_1", role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "m-owner", role: "OWNER" },
+      org: { id: "org-1", name: "Acme" },
+    };
+  }),
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "admin_1", role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
 }));
-const assertVerifiedDomainOrThrow = jest.fn(async (..._a: unknown[]) => {});
-jest.mock("../../lib/enterprise/governance", () => ({
-  ...jest.requireActual("../../lib/enterprise/governance"),
+const assertVerifiedDomainOrThrow = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+vi.mock("../../lib/enterprise/governance", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/enterprise/governance")>(
+    "../../lib/enterprise/governance",
+  )),
   assertVerifiedDomainOrThrow: (...a: unknown[]) =>
     assertVerifiedDomainOrThrow(...a),
 }));
@@ -91,7 +104,7 @@ const ACCOUNT = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   tx.billingAccount.findFirst.mockResolvedValue(ACCOUNT);
   tx.billingAccount.update.mockResolvedValue({ ownerOrgId: "org-1" });
   tx.ledgerEntry.findMany.mockResolvedValue([]);
@@ -103,16 +116,17 @@ beforeEach(() => {
       return { count: 1 };
     },
   );
-  tx.billingAccount.findUniqueOrThrow.mockImplementation(async () => ({
-    ...ACCOUNT,
-    ...written,
-  }));
+  tx.billingAccount.findUniqueOrThrow.mockImplementation(async function () {
+    return {
+      ...ACCOUNT,
+      ...written,
+    };
+  });
   tx.organizationInvoice.count.mockResolvedValue(0);
   tx.organizationInvoice.updateMany.mockResolvedValue({ count: 1 });
   tx.organizationInvoice.findUniqueOrThrow.mockResolvedValue({ id: "inv-1" });
   tx.orgAuditLog.create.mockResolvedValue({});
   tx.opsActionLog.create.mockResolvedValue({ id: "row" });
-  tx.opsActionProposal.updateMany.mockResolvedValue({ count: 1 });
 });
 
 describe("tenant billing-account PATCH", () => {
@@ -224,38 +238,6 @@ describe("admin billing-account door", () => {
           targetId: "ba-1",
           reason: "signed MSA with net-60",
         }),
-      }),
-    );
-  });
-});
-
-describe("admin billing-account door, approving a proposal stored under the old body key", () => {
-  const approve = (stored: Record<string, unknown>) =>
-    adminPatchAccount.executeApproved({
-      proposal: {
-        id: "prop-1",
-        action: "billing-account.update",
-        requestBody: {
-          fundingSource: "INVOICE",
-          reason: "signed MSA with net-60",
-          ...stored,
-        },
-        routeParams: { orgId: "org-1" },
-        proposedById: "admin_1",
-        amountPaise: null,
-      },
-      actor: { userId: "admin_2", role: "ADMIN" },
-    });
-
-  it.each([
-    ["a limit", { creditLimit: 5_00_000 }, { creditLimitPaise: 5_00_000 }],
-    ["unlimited (null)", { creditLimit: null }, { creditLimitPaise: null }],
-    ["no limit key", {}, {}],
-  ])("%s carries over to creditLimitPaise", async (_label, stored, limit) => {
-    await approve(stored);
-    expect(tx.billingAccount.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: { fundingSource: "INVOICE", walletBalancePaise: null, ...limit },
       }),
     );
   });

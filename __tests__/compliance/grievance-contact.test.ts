@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { CUSTOMER_CARE, GRIEVANCE_OFFICER_CONTACT } from "../../lib/company";
 
 const digits = (value: string) => value.replace(/[\s()-]/g, "");

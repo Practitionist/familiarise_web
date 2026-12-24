@@ -80,10 +80,19 @@ publishes its kinds apart: `lastActivityAt` (the verdict's input: a completed ru
 a partial run or an idle skip), `lastCompletedAt` (completed runs only),
 `lastPartialAt`, `lastIdleAt` and `lastConfigSkipAt`. Repeated partial runs keep a
 job active, so backlog age is what escalates: the same response carries `backlog`,
-the eight queue gauges sampled uncached with their `sampledAt` and the gauges past
-their limit, or `status: "unknown"` when the sample fails. Backlog does not change
-the probe's status; it pages through the Better Stack gauge alerts on the tick
-summary, which now marks a missing sample `pendingAgesUnknown`. Every budget is derived from the job's schedule
+the sixteen queue gauges sampled uncached with their `sampledAt` and the gauges past
+their limit, or `status: "unknown"` when the sample fails. Two are the chat
+ledger's (`chatMarks`, `chatDirty`: the oldest unfolded mark and dirty row). Six are the
+scheduling gauges: the oldest unpaid trial hold, unanswered reschedule proposal,
+lapsed checkout hold, unanswered request, Stream access revocation and ended
+session without an outcome that a sweep still owes, so a sweep that has fallen
+behind or is not running shows here and on the daily digest. They are best
+effort: one the sample did not read is named in `backlog.notRead` and is
+unknown, neither healthy nor over its limit. Backlog does not change
+the probe's status. The eight money and delivery gauges page through the Better
+Stack gauge alerts on the tick summary, which now marks a missing sample
+`pendingAgesUnknown`. The scheduling gauges have no alert and page nobody: they
+are read on the daily digest and in the probe's `backlog`. Every budget is derived from the job's schedule
 (`lib/cron/operational-health.ts`): export processing has 50 minutes for its
 10-minute cadence, stale-request processing 60 minutes for its 15-minute
 cadence, and retained-order invoice recovery 8.5 hours for its four-hour
@@ -157,14 +166,14 @@ Sentry's free Developer plan permits one active cron monitor per organization;
 additional cron monitors require a paid plan with available pay-as-you-go
 capacity. A monitor activation error about a new seat can therefore be an
 allowance problem, even though the disabled monitor already exists. Verify the
-current subscription and reserve capacity, or use an approved independent
+current mentorship and reserve capacity, or use an approved independent
 absence monitor. Disable another application's monitor only after its owner
 explicitly authorizes its retirement. Choosing a provider still requires a controlled
 missed-run exercise and human receipt before closing the operating gate.
 
 References: [Monitors migration](https://www.sentry.help/en/articles/15007504-monitors-alerts-guide-and-faq),
 [Developer cron limit](https://www.sentry.help/en/articles/13963931-how-do-i-can-i-get-more-crons-on-a-developer-plan)
-and [subscription controls](https://www.sentry.help/en/articles/13965037-can-i-set-up-an-on-demand-pay-as-you-go-budget-for-my-free-developer-plan).
+and [mentorship controls](https://www.sentry.help/en/articles/13965037-can-i-set-up-an-on-demand-pay-as-you-go-budget-for-my-free-developer-plan).
 
 Email routing and email timing are separate gates. Familiarise's owner-approved
 Sentry project digest minimum/maximum is 60/60 seconds; the cron alert retains its
@@ -209,7 +218,7 @@ or an independent observer surviving a Sentry outage.
 
 Changes to SQL, Redis, environment state and deployment/merges remain owner
 controlled. Do not operate on the shared database to make an unverified test
-pass. Network-denied Jest validates local logic and mocks, not provider behavior.
+pass. Network-denied unit testing validates local logic and mocks, not provider behavior.
 
 ## Adapting the architecture elsewhere
 

@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { expect, it, vi } from "vitest";
 import {
   createQueryDigest,
   summarizeSql,
@@ -13,7 +14,7 @@ const SLOW = 'UPDATE "public"."Appointment" SET "status" = $1 WHERE "id" = $2';
 
 function setup(overrides: { n1Repeats?: number } = {}) {
   let t = 0;
-  const emit = jest.fn();
+  const emit = vi.fn();
   const digest = createQueryDigest({
     slowMs: 500,
     windowMs: 60_000,

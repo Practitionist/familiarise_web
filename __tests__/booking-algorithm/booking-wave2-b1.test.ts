@@ -1,13 +1,14 @@
 /**
  * Unit tests for Booking Wave 2 B1 backend fixes:
- * - #1688: Co-host busy check at checkout, trials & webhook revival
- * - #1689 / #1691 / #1723: Co-host availability validation, ETag key & CDN suffix matching
- * - #1692: Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
- * - #1690: Cross-midnight session week bucketing, subscription slotEnd boundary & timezone-aware countWeeks
- * - #1693: Unified SCHEDULING_INTERVAL_MS constant
- * - #1743: Subscription renewal schema & error classification
+ * - Co-host busy check at checkout, trials & webhook revival
+ * - Co-host availability validation, ETag key & CDN suffix matching
+ * - Allocator follow-ups (manual allowPartial, SlotShortageError, requested group-event rejection, reschedule schema guard)
+ * - Cross-midnight session week bucketing, mentorship slotEnd boundary & timezone-aware countWeeks
+ * - Unified SCHEDULING_INTERVAL_MS constant
+ * - Mentorship renewal schema & error classification
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
@@ -22,14 +23,14 @@ import { getSlotLimits } from "@/lib/scheduling/intervalSelectionValidation";
 import { checkoutSchema } from "@/schemas/checkout";
 import { allocationRequestSchema } from "@/schemas/slotAllocation/validationSchemas";
 import { THIRTY_MIN_MS } from "@/utils/scheduling-engine/intervals";
-import { buildConsultantOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
+import { buildExpertOccupancyWhere } from "@/utils/scheduling-engine/occupancyPolicy";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
-import { SubscriptionValidationService } from "@/utils/subscriptionValidation";
+import { MentorshipValidationService } from "@/utils/mentorshipValidation";
 import {
   makeMockPrisma,
-  makeSubscription,
-  makeSubscriptionPlan,
+  makeMentorship,
+  makeMentorshipPlan,
 } from "../fixtures/booking.mockData";
 
 describe("#1693 — Unified SCHEDULING_INTERVAL_MS", () => {
@@ -39,23 +40,22 @@ describe("#1693 — Unified SCHEDULING_INTERVAL_MS", () => {
   });
 });
 
-describe("#1688 — buildConsultantOccupancyWhere includes co-host commitments", () => {
-  it("includes collaborator filters when consultantProfileId is provided", () => {
+describe("#1688 — buildExpertOccupancyWhere includes co-host commitments", () => {
+  it("includes collaborator filters when expertProfileId is provided", () => {
     const now = new Date("2025-06-01T12:00:00.000Z");
-    const where = buildConsultantOccupancyWhere(
-      "consultant-profile-1",
-      "consultant-user-1",
+    const where = buildExpertOccupancyWhere(
+      "expert-profile-1",
+      "expert-user-1",
       now,
     ) as { AND: Array<{ OR?: Array<Record<string, unknown>> }> };
 
     expect(Array.isArray(where.AND)).toBe(true);
-    const reachesConsultant = where.AND[1]?.OR ?? [];
+    const reachesExpert = where.AND[1]?.OR ?? [];
     // 1 participant branch + 1 primary host OR branch + 1 cohost commitment OR branch = 3
-    expect(reachesConsultant).toHaveLength(3);
+    expect(reachesExpert).toHaveLength(3);
     const cohostOr =
-      (reachesConsultant[2] as { OR?: Array<Record<string, unknown>> })?.OR ??
-      [];
-    expect(cohostOr).toHaveLength(2);
+      (reachesExpert[2] as { OR?: Array<Record<string, unknown>> })?.OR ?? [];
+    expect(cohostOr).toHaveLength(3);
     expect(
       cohostOr.some(
         (branch) =>
@@ -79,7 +79,7 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
   it("distinguishes ETag keys by webinarId and classId (#1689)", () => {
     const marker: AvailabilityGridMarker = {
       profileUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
-      consultantDeletedAt: null,
+      expertDeletedAt: null,
       availabilityUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
       availabilityRowCount: 4,
       slotsUpdatedAt: new Date("2027-06-01T00:00:00.000Z"),
@@ -91,12 +91,12 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
     };
 
     const baseKey: AvailabilityGridEtagKey = {
-      consultantId: "cp-1",
+      expertId: "cp-1",
       startIso: "2027-06-01T00:00:00.000Z",
       endIso: "2027-06-08T00:00:00.000Z",
       timezone: "Asia/Kolkata",
       includeAppointmentDetails: false,
-      consulteeUserId: null,
+      learnerUserId: null,
       leadBucket: 0,
       leadMs: 15 * 60_000,
     };
@@ -149,10 +149,35 @@ describe("#1689 & #1723 — Availability grid ETag key and CDN suffix matching",
 });
 
 describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
-  it("flags [COLLABORATOR_SCHEDULE] and [COLLABORATOR_CONFLICT] when co-host is unavailable or busy", async () => {
+  const at = (time: string) => new Date(`2027-06-01T${time}:00.000Z`);
+  const window = (id: string, from: string, to: string) => ({
+    id,
+    startsAt: at(from),
+    endsAt: at(to),
+  });
+  const proposed = [at("10:00"), at("10:30")];
+  const config = { durationInHours: 1, schedulingTimezone: "UTC" };
+  const coHostBooking = {
+    id: "cohost-apt-1",
+    occurrences: [{ startsAt: at("10:00"), endsAt: at("10:30") }],
+    consultation: {
+      consultationPlan: { title: "1:1 Consultation" },
+      requestedBy: { user: { id: "u-9", name: "Alice" } },
+    },
+    mentorship: null,
+    webinar: null,
+    class: null,
+    participants: [],
+  };
+
+  /** A webinar whose one accepted co-host published `coHostHours` and holds `coHostBusy`. */
+  function validatorFor(
+    coHostHours: ReturnType<typeof window>[],
+    coHostBusy: unknown[] = [],
+  ) {
     const mockPrisma = {
       webinar: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           webinarPlan: {
             collaborators: [
               {
@@ -165,14 +190,7 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
                   },
                   scheduleType: "CUSTOM",
                   availabilityWindowsWeekly: [],
-                  // Co-host has no custom availability covering 10:00-11:00
-                  availabilityWindowsCustom: [
-                    {
-                      id: "custom-1",
-                      startsAt: new Date("2027-06-01T14:00:00.000Z"),
-                      endsAt: new Date("2027-06-01T16:00:00.000Z"),
-                    },
-                  ],
+                  availabilityWindowsCustom: coHostHours,
                 },
               },
             ],
@@ -180,90 +198,104 @@ describe("#1689 — ScheduleValidationService checks ACCEPTED co-hosts", () => {
         }),
       },
       appointment: {
-        findMany: jest
+        // The host's calendar is read first and is empty; the co-host's is read second.
+        findMany: vi
           .fn()
-          // 1st call (schedule check fails before co-host conflict): primary host conflicts -> none
           .mockResolvedValueOnce([])
-          // 2nd call (with overrideAvailabilityWindow: true): primary host conflicts -> none
-          .mockResolvedValueOnce([])
-          // 3rd call (with overrideAvailabilityWindow: true): co-host conflicts -> has conflict at 10:00
-          .mockResolvedValueOnce([
-            {
-              id: "cohost-apt-1",
-              occurrences: [
-                {
-                  startsAt: new Date("2027-06-01T10:00:00.000Z"),
-                  endsAt: new Date("2027-06-01T10:30:00.000Z"),
-                },
-              ],
-              consultation: {
-                consultationPlan: { title: "1:1 Consultation" },
-                requestedBy: { user: { id: "u-9", name: "Alice" } },
-              },
-              mentorship: null,
-              webinar: null,
-              class: null,
-              participants: [],
-            },
-          ]),
+          .mockResolvedValueOnce(coHostBusy)
+          .mockResolvedValue([]),
       },
     } as unknown as ConstructorParameters<typeof ScheduleValidationService>[0];
+    return new ScheduleValidationService(mockPrisma);
+  }
 
-    const validator = new ScheduleValidationService(mockPrisma);
-    const hostData = {
-      userId: "host-u-1",
-      scheduleType: "CUSTOM" as const,
-      availabilityWindowsWeekly: [],
-      availabilityWindowsCustom: [
-        {
-          id: "host-c-1",
-          startsAt: new Date("2027-06-01T09:00:00.000Z"),
-          endsAt: new Date("2027-06-01T12:00:00.000Z"),
-        },
-      ],
-      timezone: "UTC",
-    };
-    const proposed = [
-      new Date("2027-06-01T10:00:00.000Z"),
-      new Date("2027-06-01T10:30:00.000Z"),
-    ];
+  const hostWith = (hours: ReturnType<typeof window>[]) => ({
+    userId: "host-u-1",
+    scheduleType: "CUSTOM" as const,
+    availabilityWindowsWeekly: [],
+    availabilityWindowsCustom: hours,
+    timezone: "UTC",
+  });
+  const hostOpen = hostWith([window("host-c-1", "09:00", "12:00")]);
+  const coHostElsewhere = [window("custom-1", "14:00", "16:00")];
+  const coHostOpen = [window("custom-1", "09:00", "12:00")];
+  const errorsOf = (result: { errors: string[] }, tag: string) =>
+    result.errors.filter((error) => error.includes(tag));
 
-    const scheduleRes = await validator.validate(
+  it("refuses a time the co-host has not published", async () => {
+    const result = await validatorFor(coHostElsewhere).validate(
       "webinar",
       "web-1",
       proposed,
-      hostData,
-      { durationInHours: 1, schedulingTimezone: "UTC" },
+      hostOpen,
+      config,
     );
 
-    expect(scheduleRes.isValid).toBe(false);
-    expect(
-      scheduleRes.errors.some((e) => e.includes("[COLLABORATOR_SCHEDULE]")),
-    ).toBe(true);
+    expect(result.isValid).toBe(false);
+    expect(errorsOf(result, "[COLLABORATOR_SCHEDULE]")).toHaveLength(1);
+  });
 
-    const conflictRes = await validator.validate(
+  it("refuses a time the co-host has not published even when the host overrides", async () => {
+    const result = await validatorFor(coHostElsewhere).validate(
       "webinar",
       "web-1",
       proposed,
-      hostData,
-      { durationInHours: 1, schedulingTimezone: "UTC" },
+      hostOpen,
+      config,
       [],
       { overrideAvailabilityWindow: true },
     );
 
-    expect(conflictRes.isValid).toBe(false);
-    expect(
-      conflictRes.errors.some((e) => e.includes("[COLLABORATOR_CONFLICT]")),
-    ).toBe(true);
+    expect(result.isValid).toBe(false);
+    expect(errorsOf(result, "[COLLABORATOR_SCHEDULE]")).toHaveLength(1);
+  });
+
+  it("refuses a time the co-host published but is busy at, under the host's override", async () => {
+    const result = await validatorFor(coHostOpen, [coHostBooking]).validate(
+      "webinar",
+      "web-1",
+      proposed,
+      hostOpen,
+      config,
+      [],
+      { overrideAvailabilityWindow: true },
+    );
+
+    expect(result.isValid).toBe(false);
+    expect(errorsOf(result, "[COLLABORATOR_CONFLICT]")).toHaveLength(1);
+  });
+
+  it("lets the host's override waive the host's own hours when the co-host has published the time", async () => {
+    const hostElsewhere = hostWith([window("host-c-1", "14:00", "16:00")]);
+    const refused = await validatorFor(coHostOpen).validate(
+      "webinar",
+      "web-1",
+      proposed,
+      hostElsewhere,
+      config,
+    );
+    const waived = await validatorFor(coHostOpen).validate(
+      "webinar",
+      "web-1",
+      proposed,
+      hostElsewhere,
+      config,
+      [],
+      { overrideAvailabilityWindow: true },
+    );
+
+    expect(refused.isValid).toBe(false);
+    expect(waived.errors).toEqual([]);
+    expect(waived.isValid).toBe(true);
   });
 });
 
 describe("#1690 — Cross-midnight session bucketing and timezone-aware countWeeks", () => {
   it("ScheduleValidationService buckets a class session crossing midnight Saturday->Sunday into Saturday's week", async () => {
     const mockPrisma = {
-      class: { findUnique: jest.fn().mockResolvedValue(null) },
-      appointment: { findMany: jest.fn().mockResolvedValue([]) },
-      appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
+      class: { findUnique: vi.fn().mockResolvedValue(null) },
+      appointment: { findMany: vi.fn().mockResolvedValue([]) },
+      appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as ConstructorParameters<typeof ScheduleValidationService>[0];
 
     const validator = new ScheduleValidationService(mockPrisma);
@@ -302,25 +334,25 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
     expect(result.errors).toEqual([]);
   });
 
-  it("SubscriptionValidationService counts an overnight call crossing midnight as 1 call and rejects slots extending past windowEnd", async () => {
-    jest.useFakeTimers();
+  it("MentorshipValidationService counts an overnight call crossing midnight as 1 call and rejects slots extending past windowEnd", async () => {
+    vi.useFakeTimers();
     try {
-      jest.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
+      vi.setSystemTime(new Date("2025-01-01T00:00:00.000Z"));
 
-      const sub = makeSubscription({
+      const sub = makeMentorship({
         schedulingTimezone: "UTC",
         schedulingPeriodStartsAt: new Date("2025-01-05T00:00:00.000Z"),
         schedulingPeriodEndsAt: new Date("2025-02-02T00:00:00.000Z"),
-        mentorshipPlan: makeSubscriptionPlan({
+        mentorshipPlan: makeMentorshipPlan({
           sessionsPerWeek: 1,
           sessionDurationInHours: 1,
         }),
       });
       const mockPrisma = makeMockPrisma(sub, []);
-      const service = new SubscriptionValidationService(mockPrisma);
+      const service = new MentorshipValidationService(mockPrisma);
 
       // 1-hour call crossing midnight Mon Jan 6 23:30 UTC -> Tue Jan 7 00:30 UTC
-      const overnightRes = await service.validateSubscriptionSlots("sub-1", [
+      const overnightRes = await service.validateMentorshipSlots("sub-1", [
         "2025-01-06T23:30:00.000Z",
         "2025-01-07T00:00:00.000Z",
       ]);
@@ -328,8 +360,8 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
       expect(overnightRes.totalCallsScheduled).toBe(1);
 
       // Slot starting right at windowEnd (so slotEnd > windowEnd) is rejected
-      const endWindowIso = overnightRes.subscriptionPeriod.end.toISOString();
-      const pastEndRes = await service.validateSubscriptionSlots("sub-1", [
+      const endWindowIso = overnightRes.mentorshipPeriod.end.toISOString();
+      const pastEndRes = await service.validateMentorshipSlots("sub-1", [
         endWindowIso,
       ]);
       expect(pastEndRes.isValid).toBe(false);
@@ -337,7 +369,7 @@ describe("#1690 — Cross-midnight session bucketing and timezone-aware countWee
         pastEndRes.errors.some((e) => e.includes("[OUTSIDE_PLAN_WEEK]")),
       ).toBe(true);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -379,23 +411,23 @@ describe("#1692 — Reschedule schema guard", () => {
   });
 });
 
-describe("#1743 — Subscription renewal schema and error classification", () => {
-  it("accepts optional renewsSubscriptionId in checkoutSchema", () => {
+describe("#1743 — Mentorship renewal schema and error classification", () => {
+  it("accepts optional renewsMentorshipId in checkoutSchema", () => {
     const parsed = checkoutSchema.safeParse({
       appointmentType: "MENTORSHIP",
-      planId: "plan-1",
+      planId: "0196f0a0-0000-7000-8000-000000000001",
       paymentGateway: "RAZORPAY",
-      renewsSubscriptionId: "prior-sub-123",
+      renewsMentorshipId: "0196f0a0-0000-7000-8000-000000000002",
     });
     expect(parsed.success).toBe(true);
-    expect(parsed.success ? parsed.data.renewsSubscriptionId : null).toBe(
-      "prior-sub-123",
+    expect(parsed.success ? parsed.data.renewsMentorshipId : null).toBe(
+      "0196f0a0-0000-7000-8000-000000000002",
     );
   });
 
   it("classifies ALREADY_RENEWED as 409 and INVALID_RENEWAL_SOURCE as 400", () => {
     const alreadyRenewedErr = Object.assign(
-      new Error("This subscription has already been renewed"),
+      new Error("This mentorship has already been renewed"),
       { code: "ALREADY_RENEWED" },
     );
     const invalidSourceErr = Object.assign(
@@ -408,9 +440,9 @@ describe("#1743 — Subscription renewal schema and error classification", () =>
   });
 });
 
-describe("#1715 Bug 4 — Subscription slot limits use 30-min slots and totalSessions", () => {
+describe("#1715 Bug 4 — Mentorship slot limits use 30-min slots and totalSessions", () => {
   it("computes minSlots and maxSlots in 30-min slots while preserving totalSessions as call count", () => {
-    const limits = getSlotLimits("subscription", {
+    const limits = getSlotLimits("mentorship", {
       sessionDurationInHours: 1.5,
       sessionsPerWeek: 1,
       durationInMonths: 1,

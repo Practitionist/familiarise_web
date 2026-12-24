@@ -14,11 +14,10 @@ import {
   bookingIsFrozen,
   DISPUTE_FREEZE_REFUSAL,
 } from "@/lib/payments/dispute-guard";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import { tentativeSlotCountOf } from "@/lib/booking/allocation/counts";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
-import { liveParticipant } from "@/lib/booking/participants";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import {
   ALREADY_SCHEDULED_COPY,
   soldEventMoveCopy,
@@ -45,7 +44,9 @@ export async function guardAllocationInTx(
   // `void`, and the Prisma 7 driver adapter throws "Failed to deserialize
   // column of type 'void'" on the result row. `$executeRaw` only reads the
   // row count, so nothing is deserialised.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`initial-allocation:${eventType}:${eventId}`}, 42))`;
+  // The lock key spells a mentorship "subscription", so old and new builds contend on one mutex.
+  const lockKind = eventType === "mentorship" ? "subscription" : eventType;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`initial-allocation:${lockKind}:${eventId}`}, 42))`;
   const lockedReplay = await findIdempotentAllocation(
     eventType,
     eventId,
@@ -57,9 +58,9 @@ export async function guardAllocationInTx(
   // A 1:1 booking under a payment dispute takes no session; a class or a
   // webinar is placed for every seat, so one seat's dispute does not stop it.
   if (
-    (eventType === "consultation" || eventType === "subscription") &&
+    (eventType === "consultation" || eventType === "mentorship") &&
     (await bookingIsFrozen(tx, {
-      appointment: { [`${getEventRelationField(eventType)}Id`]: eventId },
+      appointment: { [`${eventType}Id`]: eventId },
     }))
   ) {
     throw new AllocationConflictError(DISPUTE_FREEZE_REFUSAL, "DISPUTE_ACTIVE");
@@ -73,7 +74,7 @@ export async function assertNoConfirmedSlots(
   eventType: EventType,
   eventId: string,
 ): Promise<void> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const confirmed = await db.appointmentOccurrence.count({
     where: {
       // The same predicate assertHeldSessionCountInTx below already used:
@@ -111,15 +112,13 @@ export function mustBeUnscheduled(
 ): boolean {
   return (
     eventType === "consultation" ||
-    (initialAllocation === true && eventType !== "subscription")
+    (initialAllocation === true && eventType !== "mentorship")
   );
 }
 
 /**
- * A webinar or class with a live seat is never re-planned: replacing its
- * sessions would move paid attendees with no notice and no free leave. Re-time
- * owns that move. Appending sessions (a top-up) is not a re-plan, so callers
- * skip this for top-ups. Runs after the event's advisory lock.
+ * Refuses a webinar or class with a live seat, after the event's advisory lock: re-time owns that
+ * move. Callers skip it only for a request that itself asks for a top-up.
  */
 export async function assertGroupEventUnsoldInTx(
   tx: Tx,
@@ -127,12 +126,11 @@ export async function assertGroupEventUnsoldInTx(
   eventId: string,
 ): Promise<void> {
   if (eventType !== "webinar" && eventType !== "class") return;
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   // Buyers only: the host and co-hosts hold participant rows of their own.
   const liveSeats = await tx.appointmentParticipant.count({
     where: {
-      ...liveParticipant(),
-      role: "LEARNER",
+      ...liveLearnerSeat(),
       appointment: {
         [`${relationField}Id`]: eventId,
         deletedAt: null,
@@ -159,7 +157,7 @@ export async function assertHeldSessionCountInTx(
   eventId: string,
   expected: number,
 ): Promise<void> {
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const held = await tx.appointmentOccurrence.count({
     where: {
       ...liveOccurrenceWhere,
@@ -220,7 +218,7 @@ export async function assertExpectedTentativeSlotCountInTx(
   expected: number | undefined,
 ): Promise<void> {
   if (expected === undefined) return;
-  const relationField = getEventRelationField(eventType);
+  const relationField = eventType;
   const existingAppointments: AppointmentWithSlots[] =
     await tx.appointment.findMany({
       where: {
@@ -261,27 +259,27 @@ export function mergeContiguousIntervals(
 }
 
 /**
- * One read on `AppointmentOccurrence_consultantProfileId_startsAt_endsAt_idx`
+ * One read on `AppointmentOccurrence_expertProfileId_startsAt_endsAt_idx`
  * with the exclusion constraint's own predicate (confirmed, live, this
- * consultant), one OR-arm per picked interval, minus the event's own rows: a
+ * expert), one OR-arm per picked interval, minus the event's own rows: a
  * session that sits between two picked times is not a conflict. A hit is a
  * SLOT_TAKEN 409 nobody has to wait for. A fault in the probe is reported and
  * ignored: it is an optimisation, not a guard.
  */
 export async function probeConfirmedOverlap(
-  consultantProfileId: string,
+  expertProfileId: string,
   eventType: EventType,
   eventId: string,
   slotStrings: string[],
 ): Promise<void> {
   const intervals = mergeContiguousIntervals(slotStrings);
   if (intervals.length === 0) return;
-  const relationField = `${getEventRelationField(eventType)}Id`;
+  const relationField = `${eventType}Id`;
   let taken: { startsAt: Date } | null;
   try {
     taken = await prisma.appointmentOccurrence.findFirst({
       where: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         isTentative: false,
         deletedAt: null,
         completionStatus: {

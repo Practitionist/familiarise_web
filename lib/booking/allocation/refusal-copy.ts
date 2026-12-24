@@ -3,10 +3,14 @@
 // to logs and Sentry, never the response.
 
 import { SLOT_TOO_FAR_MESSAGE } from "@/lib/payments/utils/slot-validation";
+import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 import {
   AllocationConflictError,
   AllocationValidationError,
+  PickedTimesBookedError,
+  SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
+import type { ConflictDetail } from "@/utils/scheduling-engine/types";
 
 /** Plain copy per validator tag. */
 const COPY_BY_TAG: Record<string, string> = {
@@ -23,7 +27,7 @@ const COPY_BY_TAG: Record<string, string> = {
     "One of these times has passed or starts too soon to confirm. Pick a later time.",
   TOO_FAR: SLOT_TOO_FAR_MESSAGE,
   OUTSIDE_PLAN_WEEK:
-    "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar.",
+    "A mentorship is scheduled one plan week at a time. Pick times inside the open week shown on the calendar.",
   PLAN_WEEK_FULL:
     "That's more sessions than this plan week has room for. Remove a time, or place it next week.",
   PLAN_TOTAL_REACHED:
@@ -45,23 +49,61 @@ const PLAN_WEEK_TAGS = [
   "OUTSIDE_PLAN_WEEK",
 ];
 
-/** Plain copy for a list of validator findings: a plan-week finding first, else the first tagged one. */
-export function refusalCopyFor(findings: readonly string[]): string {
+/** The tag a list of validator findings is reported under: a plan-week finding first, else the first tagged one. */
+function reportedTag(findings: readonly string[]): string | null {
   const tags = findings.map(tagOf);
-  const tag =
+  return (
     PLAN_WEEK_TAGS.find((planTag) => tags.includes(planTag)) ??
-    tags.find((found) => found !== null && COPY_BY_TAG[found] !== undefined);
+    tags.find((found) => found !== null && COPY_BY_TAG[found] !== undefined) ??
+    null
+  );
+}
+
+/** Whether a co-host's published hours are what the refusal is reported under. */
+export function isCohostHoursRefusal(findings: readonly string[]): boolean {
+  return reportedTag(findings) === "COLLABORATOR_SCHEDULE";
+}
+
+/** Plain copy for a list of validator findings. */
+export function refusalCopyFor(findings: readonly string[]): string {
+  const tag = reportedTag(findings);
   return tag ? COPY_BY_TAG[tag] : FALLBACK_COPY;
 }
 
-/** A failed out-of-transaction validation, as a typed 400 with plain copy. */
+/** The booked picks as full ISO instants; a conflict's `slot` is UTC without its zone suffix. */
+function bookedStartsOf(conflicts: readonly ConflictDetail[]): string[] {
+  return [
+    ...new Set(
+      conflicts.map((conflict) => new Date(`${conflict.slot}Z`).toISOString()),
+    ),
+  ].sort(byCodeUnit);
+}
+
+/**
+ * A failed out-of-transaction validation, as a typed 400 with plain copy. One
+ * reported as a booked time also names the booked picks, so the grid drops them.
+ */
 export function validationRefusal(
   findings: readonly string[],
+  conflicts: readonly ConflictDetail[] = [],
 ): AllocationValidationError {
-  return new AllocationValidationError(
-    refusalCopyFor(findings),
-    "VALIDATION_ERROR",
-    { findings },
+  const message = refusalCopyFor(findings);
+  const booked =
+    reportedTag(findings) === "CONFLICT" ? bookedStartsOf(conflicts) : [];
+  return booked.length > 0
+    ? new PickedTimesBookedError(message, booked, { findings })
+    : new AllocationValidationError(message, "VALIDATION_ERROR", { findings });
+}
+
+/** The search's shortage for an event with a co-host: the same counts, saying whose time was searched. */
+export function sharedTimeShortage(
+  shortage: SlotShortageError,
+): SlotShortageError {
+  const { placeableSessions, requiredSessions } = shortage;
+  return new SlotShortageError(
+    `Only ${placeableSessions} of ${requiredSessions} sessions fit in the time the host and every co-host have open and free. Open up more shared time, or pick other times yourself.`,
+    placeableSessions,
+    requiredSessions,
   );
 }
 

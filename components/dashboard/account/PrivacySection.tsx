@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { z } from "zod";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,16 +19,15 @@ import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
-
-// Mirrors the grievances route's schema (#701).
-const SUBJECT_MIN = 3;
-const SUBJECT_MAX = 200;
-const DESCRIPTION_MIN = 10;
-const DESCRIPTION_MAX = 5000;
+import { PRIVACY_COMPLAINT_LIMITS as LIMITS } from "@/schemas/privacy-complaint";
 
 const deletionResultSchema = z.object({ message: z.string() });
+const filedSchema = z.object({ referenceNumber: z.string() });
 
-/** The privacy complaint form, posted to `POST /api/compliance/grievances`. */
+/** The viewer's own support cases list, where a filed complaint is followed. */
+const SUPPORT_CASES_HREF = "/dashboard/go/auto/support";
+
+/** The privacy complaint form, posted to `POST /api/compliance/grievances`, which files a support case. */
 export function GrievanceSection() {
   const { toast } = useToast();
   const [subject, setSubject] = useState("");
@@ -37,6 +37,7 @@ export function GrievanceSection() {
     description?: string;
   }>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [filedReference, setFiledReference] = useState<string | null>(null);
 
   const reset = () => {
     setSubject("");
@@ -47,10 +48,10 @@ export function GrievanceSection() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const found: typeof errors = {};
-    if (subject.trim().length < SUBJECT_MIN)
-      found.subject = `Use at least ${SUBJECT_MIN} characters.`;
-    if (description.trim().length < DESCRIPTION_MIN)
-      found.description = `Tell us a little more (at least ${DESCRIPTION_MIN} characters).`;
+    if (subject.trim().length < LIMITS.subjectMin)
+      found.subject = `Use at least ${LIMITS.subjectMin} characters.`;
+    if (description.trim().length < LIMITS.descriptionMin)
+      found.description = `Tell us a little more (at least ${LIMITS.descriptionMin} characters).`;
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
@@ -70,12 +71,10 @@ export function GrievanceSection() {
         };
         throw new Error(data.error || "Please try again.");
       }
+      const { referenceNumber } = filedSchema.parse(await res.json());
       reset();
-      toast({
-        title: "Complaint sent",
-        description:
-          "Our grievance officer will reply by email. Keep an eye on your inbox.",
-      });
+      setFiledReference(referenceNumber);
+      toast({ title: "Complaint filed", description: referenceNumber });
     } catch (error) {
       toast({
         title: "Couldn't send your complaint",
@@ -90,16 +89,26 @@ export function GrievanceSection() {
   return (
     <Section
       title="Privacy complaint"
-      description="Tell us if you think we have mishandled your personal data. Our grievance officer will reply by email. If we don't resolve it, you can complain to the Data Protection Board of India."
+      description="Tell us if you think we have mishandled your personal data. It becomes a support case with a reference number, which our grievance officer answers and you can follow in your support cases. If we don't resolve it, you can complain to the Data Protection Board of India."
       variant="card"
     >
+      {filedReference && (
+        <output className="mb-4 block text-sm">
+          Complaint filed. Your reference is <strong>{filedReference}</strong>.
+          Follow it and read our reply in{" "}
+          <Link href={SUPPORT_CASES_HREF} className="underline">
+            your support cases
+          </Link>
+          .
+        </output>
+      )}
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="grievance-subject">Subject</Label>
           <Input
             id="grievance-subject"
             value={subject}
-            maxLength={SUBJECT_MAX}
+            maxLength={LIMITS.subjectMax}
             onChange={(e) => setSubject(e.target.value)}
             {...invalidProps(errors.subject, "grievance-subject-error")}
           />
@@ -111,7 +120,7 @@ export function GrievanceSection() {
             id="grievance-description"
             rows={5}
             value={description}
-            maxLength={DESCRIPTION_MAX}
+            maxLength={LIMITS.descriptionMax}
             onChange={(e) => setDescription(e.target.value)}
             {...invalidProps(errors.description, "grievance-description-error")}
           />
@@ -153,7 +162,7 @@ export function DeleteAccountSection() {
           <ul className="list-disc pl-4 space-y-1">
             <li>
               <strong>Before you delete:</strong> Any active upcoming bookings,
-              pending consultant payouts, unsettled earnings, or open payment
+              pending expert payouts, unsettled earnings, or open payment
               disputes must be completed or settled first.
             </li>
             <li>
@@ -196,8 +205,8 @@ export function DeleteAccountSection() {
             </li>
             <li>
               <strong>Complaints are kept:</strong> A privacy complaint you made
-              stays on file, and so does a report about you that we have not
-              decided yet.
+              stays on file as a support case, with what you wrote erased, and
+              so does a report about you that we have not decided yet.
             </li>
           </ul>
         </div>

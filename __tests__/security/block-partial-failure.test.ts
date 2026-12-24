@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -17,37 +17,38 @@
  * partial failure is a real state, not a theoretical one. These pin the three
  * outcomes: all-succeed, some-succeed, none-succeed.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockPrisma = {
-  user: { findUnique: jest.fn() },
-  moderationReport: { create: jest.fn() },
-};
+const mockPrisma = vi.hoisted(() => ({
+  user: { findUnique: vi.fn() },
+  moderationReport: { create: vi.fn() },
+}));
 
-const mockQueryChannels = jest.fn();
+const mockQueryChannels = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrisma,
 }));
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({ queryChannels: mockQueryChannels }),
 }));
 
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-    debug: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   },
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
 
@@ -58,8 +59,8 @@ function channel(id: string, outcome: "ok" | "fail") {
     cid: `messaging:${id}`,
     banUser:
       outcome === "ok"
-        ? jest.fn().mockResolvedValue({})
-        : jest.fn().mockRejectedValue(new Error("Stream refused")),
+        ? vi.fn().mockResolvedValue({})
+        : vi.fn().mockRejectedValue(new Error("Stream refused")),
   };
 }
 
@@ -78,7 +79,7 @@ async function post() {
 
 describe("POST /api/stream/users/block", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockGetSession.mockResolvedValue({ user: { id: "blocker" } });
     mockPrisma.user.findUnique.mockResolvedValue({ id: "target-user" });
     mockPrisma.moderationReport.create.mockResolvedValue({ id: "report-1" });

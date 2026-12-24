@@ -2,7 +2,7 @@
 
 **Needs:** 01 fixtures; local `next dev` for `[local]`. `[two-browser]` cases use one extra isolated page.
 **Personas:** B1, B2, B3, H1, H2.
-**Docs under test:** `lib/scheduling/availabilityPolling.ts` (poll 60 s + 10–15 s jitter), `app/api/scheduling/availability-with-allocation/[consultantId]/route.ts` (ETag / 304), `lib/booking/allocation/guards.ts`.
+**Docs under test:** `lib/scheduling/availabilityPolling.ts` (poll 60 s + 10–15 s jitter), `app/api/scheduling/availability-with-allocation/[expertId]/route.ts` (ETag / 304), `lib/booking/allocation/guards.ts`.
 
 Grid-level "Just taken" painting is HM-27; the checkout bounce copy is CO-04; a green reschedule time taken before submit is CO-57; availability edited in two tabs is HM-12 (suspected lost update). These cases cover the API contracts and the stale screens those don't.
 
@@ -100,7 +100,7 @@ Grid-level "Just taken" painting is HM-27; the checkout bounce copy is CO-04; a 
 
 **Steps:** H2 saves.
 
-**Expect:** `409` `USE_RETIME` with copy pointing to "Move upcoming sessions"; sessions unchanged; B3's seat intact. CL-26 covers the stop panel on a fresh load.
+**Expect:** `409` `USE_RETIME` with copy pointing to "Move"; sessions unchanged; B3's seat intact. CL-26 covers the stop panel on a fresh load.
 
 **Probe further:** does the scheduler show the stop panel on its next refetch without a reload?
 

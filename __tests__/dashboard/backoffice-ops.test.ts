@@ -1,8 +1,9 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("../../lib/auth-client", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -104,11 +105,9 @@ describe("support SLA status badges and sla-at-risk inbox query", () => {
     const binds = {
       OR: [{ reopenedAt: null }, { reopenedAt: { lte: "ref" } }],
     };
-    const where = inboxCaseWhere(
-      f,
-      new Date("2026-11-12T00:00:00Z"),
-      binds as never,
-    );
+    const where = inboxCaseWhere(f, new Date("2026-11-12T00:00:00Z"), {
+      statutory: binds as never,
+    });
     const arms = (
       (where.AND as Record<string, unknown>[]).find((clause) => "OR" in clause)
         ?.OR as Record<string, unknown>[]

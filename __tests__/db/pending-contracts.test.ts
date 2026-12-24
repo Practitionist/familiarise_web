@@ -1,9 +1,10 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /** The `_contract` folders added since the last migrated commit; db-migrate.yml ends a push run on any. */
 
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -77,7 +78,7 @@ describe("db-migrate.yml reads contracts from the last migrated commit", () => {
       "contracts: ${{ steps.contracts.outputs.contracts }}",
     );
     expect(workflow).toMatch(
-      /\n {2}migrate:\n {4}needs: preflight\n(?: {4}#.*\n)* {4}if: needs\.preflight\.outputs\.contracts == ''\n/,
+      /\n {2}migrate:\n {4}needs: preflight\n(?: {4}#.*\n)* {4}if: needs\.preflight\.outputs\.contracts == '' &&/,
     );
   });
 });

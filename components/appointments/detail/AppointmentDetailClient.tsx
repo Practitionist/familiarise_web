@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useProvidedZone, useZonedFormat } from "@/lib/time/zoned-format";
@@ -48,6 +48,7 @@ import type {
   AppointmentChatTarget,
   OverflowItem,
 } from "@/lib/appointments/adapter";
+import { hostClassCountLine } from "@/lib/appointments/class-progress";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   presentationNames,
@@ -93,12 +94,13 @@ import {
 } from "@/lib/appointments/seat-payments";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
-  CONSULTEE_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getOccurrenceVMJoinState,
   isDeadOccurrence,
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
+import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -106,8 +108,14 @@ import { KIND_LABEL } from "../AppointmentRow";
 import { RowPrimaryAction } from "../RowPrimaryAction";
 import { ClassSeriesRetimeButton } from "./ClassSeriesRetimeButton";
 import { useClassSessionActions } from "./ClassSessionControls";
-import { useSubscriptionReturnActions } from "./SubscriptionReturnControls";
-import { useSubscriptionDropActions } from "./SubscriptionDropControls";
+import { ExtraSessions } from "./ExtraSessions";
+import { useClassSessionMoves } from "./ClassSessionMove";
+import {
+  storedSessionNumbers,
+  makeUpOf,
+} from "@/lib/appointments/stored-session-numbers";
+import { useMentorshipReturnActions } from "./MentorshipReturnControls";
+import { useMentorshipDropActions } from "./MentorshipDropControls";
 import { SessionSchedule, type SessionRowAction } from "./SessionSchedule";
 import { sessionTakesRating } from "@/components/appointments/SessionTimeline";
 import { SessionAttendance } from "./SessionAttendance";
@@ -134,17 +142,28 @@ import {
 } from "./ResourceSnapshot";
 import { cn } from "@/utils/tailwind";
 import { SeatTrailNote } from "./SeatTrailNote";
-import { useAppointmentDetailQuery } from "./use-appointment-detail-query";
+import {
+  detailAccessLost,
+  useAppointmentDetailQuery,
+} from "./use-appointment-detail-query";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { timeRangeParts, clockTime } from "@/lib/time/time-range";
 
 const PARTICIPANTS_PREVIEW = 5;
 
 /** Overflow actions that change when sessions happen; they sit with the sessions. */
-const SCHEDULE_KEYS = new Set(["reschedule", "new-time", "retime", "timings"]);
+const SCHEDULE_KEYS = new Set([
+  SERIES_MOVE_KEY,
+  "reschedule",
+  "new-time",
+  "place-remaining",
+  "retime",
+  "timings",
+]);
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
-// Decline (consultant) instead.
+// Decline (expert) instead.
 const POST_APPROVAL = new Set<BookingStateKind>([
   "CONFIRMED",
   "AWAITING_ALLOCATION",
@@ -259,7 +278,7 @@ function RatingsUnavailable({ onRetry }: { onRetry: () => void }) {
 /**
  * The rating of a single-sitting booking's one session, in the header's
  * primary slot once the Sessions card is folded away. Same gates as the
- * session row: stars only where a rating would be accepted, the consultant
+ * session row: stars only where a rating would be accepted, the expert
  * reads what it scored and sets nothing.
  */
 function SoleSessionRating({
@@ -270,12 +289,12 @@ function SoleSessionRating({
 }: {
   appointmentId: string;
   session: AppointmentVM["occurrences"][number];
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   feedback: ReturnType<typeof useSessionFeedback>;
 }) {
   const rating = feedback.ratings[session.occurrenceId] ?? null;
   const canRate = feedback.rateable.has(session.occurrenceId);
-  const readOnly = role !== "consultee" || !canRate;
+  const readOnly = role !== "learner" || !canRate;
   if (rating === null && readOnly) return null;
   return (
     <div className="flex items-center gap-2 rounded-md border border-border bg-muted px-3 py-1.5 text-xs">
@@ -299,17 +318,17 @@ function SoleSessionRating({
 
 interface AppointmentDetailClientProps {
   appointmentId: string;
-  role: "consultee" | "consultant";
+  role: "learner" | "expert";
   adapter: AppointmentActionAdapter;
   backHref: string;
   /** This booking's Documents workspace and Recording details pages in the viewer's tree. */
   resourceHrefs: ResourceHrefs;
-  /** Consultant-only: participants management link resolver. */
+  /** Expert-only: participants management link resolver. */
   participantsHref?: (detail: TAppointmentDetail) => string | null;
   joinWindowMs?: number;
-  /** Consultant-only: the dashboard whose Requests/allocate pages answer a request. */
-  consultantId?: string;
-  /** Extra buttons for the header action row, e.g. the consultee's Book again / Add to calendar. */
+  /** Expert-only: the dashboard whose Requests/allocate pages answer a request. */
+  expertId?: string;
+  /** Extra buttons for the header action row, e.g. the learner's Book again / Add to calendar. */
   renderExtraActions?: (
     vm: AppointmentVM,
     actions: { openChat: (target: AppointmentChatTarget) => void },
@@ -330,7 +349,7 @@ export function AppointmentDetailClient({
   resourceHrefs,
   participantsHref,
   joinWindowMs,
-  consultantId,
+  expertId,
   renderExtraActions,
   renderNotices,
   supportRequestsBase,
@@ -351,11 +370,13 @@ export function AppointmentDetailClient({
   const {
     data: detail,
     isLoading,
+    isFetching,
+    isRefetchError,
     error,
     refetch,
   } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
 
-  // The consultant's two actions on an unpaid approval, which only a 1:1 can be;
+  // The expert's two actions on an unpaid approval, which only a 1:1 can be;
   // the callout reads the 429 / 409 answers off the ApiResponseError these throw.
   const requestPath = detail?.appointment.consultation
     ? `/api/bookings/consultations/${detail.appointment.consultation.id}`
@@ -378,7 +399,7 @@ export function AppointmentDetailClient({
         detail,
         role,
         new Date(),
-        consultantId,
+        expertId,
         session?.user?.id ?? null,
       )
     : null;
@@ -387,7 +408,7 @@ export function AppointmentDetailClient({
   const sessionFeedback = useSessionFeedback(appointmentId);
   useSetBreadcrumbLabel(mapped?.vm.title);
   const viewerZone = useProvidedZone();
-  // The provided zone, else the browser's once hydrated: what every printed hold time reads in.
+  // The page's zone, else the browser's once hydrated: every range and hold time reads in it.
   const { zone: clockZone } = useZoneClock();
   const now = useNowTick();
   const refreshDetail = () => {
@@ -395,6 +416,15 @@ export function AppointmentDetailClient({
       queryKey: ["appointment-detail", appointmentId],
     });
   };
+  // The viewer's own paid order, newest first: a seat bought again has an older, refunded one.
+  const ownSeatOrder = detail?.appointment.payments
+    .filter(
+      (p) => p.userId === session?.user?.id && p.paymentStatus === "SUCCEEDED",
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+    )[0];
   // Per-session actions live on the session rows; the hooks run before the
   // loading and error returns below, so they take the read as it stands.
   const classActions = useClassSessionActions({
@@ -403,22 +433,43 @@ export function AppointmentDetailClient({
     expertProfileId: mapped?.vm.expertProfileId ?? null,
     sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
     role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    seatPriceFree: ownSeatOrder?.priceFree === true,
     // A seat's unit depends on when it was bought; the copy says "one
     // session" rather than guess a list price.
     unitLabel: null,
     onChanged: refreshDetail,
   });
-  const returnActions = useSubscriptionReturnActions({
+  const moveActions = useClassSessionMoves({
+    appointmentId,
+    classId: detail?.appointment.classId ?? null,
+    expertProfileId: mapped?.vm.expertProfileId ?? null,
+    sessions: detail?.appointment.class ? detail.appointment.occurrences : [],
+    role,
+    liveSeats: mapped?.vm.raw.liveSeats ?? 0,
+    schedulingZone: detail?.appointment.class?.schedulingTimezone ?? null,
+    onChanged: refreshDetail,
+  });
+  // A class names each session by its stored number; other kinds are numbered by date.
+  const classSessions = detail?.appointment.class
+    ? detail.appointment.occurrences
+    : undefined;
+  const storedNumbers = useMemo(
+    () => (classSessions ? storedSessionNumbers(classSessions) : undefined),
+    [classSessions],
+  );
+  const returnActions = useMentorshipReturnActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsReturned: detail?.appointment.mentorship?.sessionsReturned ?? 0,
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultee" &&
+      role === "learner" &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
-  const dropActions = useSubscriptionDropActions({
+  const dropActions = useMentorshipDropActions({
     appointmentId,
     sessions: detail?.appointment.occurrences ?? [],
     sessionsDropped:
@@ -426,7 +477,7 @@ export function AppointmentDetailClient({
     rescheduleOpen: !!detail?.appointment.rescheduleRequests?.[0],
     onChanged: refreshDetail,
     enabled:
-      role === "consultant" &&
+      role === "expert" &&
       !operatorView &&
       detail?.appointment.mentorship?.status === "APPROVED",
   });
@@ -468,7 +519,8 @@ export function AppointmentDetailClient({
     return <AppointmentDetailSkeleton />;
   }
 
-  if (error || !detail || !mapped) {
+  // A failed refresh keeps the last read on screen; only an access answer replaces it.
+  if (!detail || !mapped || detailAccessLost(error)) {
     return (
       <EmptyState
         icon={CalendarX}
@@ -487,14 +539,18 @@ export function AppointmentDetailClient({
 
   const { vm } = mapped;
   // Class host controls are for the plan's host and whoever acts on that
-  // host's dashboard; the routes refuse co-hosts and co-instructors. A
-  // cancelled or finished class has nothing left to move or make up.
+  // host's dashboard; the routes refuse co-hosts and co-instructors. A class
+  // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    vm.bucket !== "past" &&
-    (role === "consultee" ||
-      !consultantId ||
-      vm.expertProfileId === consultantId);
+    (role === "learner" || !expertId || vm.expertProfileId === expertId);
+  // Extras are for a class with a sold seat, or a plan that is under way or has run its course.
+  const planStatus = detail.appointment.mentorship?.status;
+  const managesExtras =
+    classControls &&
+    (planStatus
+      ? planStatus === "APPROVED" || planStatus === "COMPLETED"
+      : (vm.raw.liveSeats ?? 0) > 0);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -529,8 +585,8 @@ export function AppointmentDetailClient({
       names,
       sponsorOrgName: paidRow ? sponsorOf(paidRow) : orgName,
     }),
-    role === "consultant" ? "EXPERT" : "LEARNER",
-    // Every deadline and time on the page reads in the viewer's profile zone.
+    role === "expert" ? "EXPERT" : "LEARNER",
+    // Every deadline and time on the page reads in the one zone it shows.
     {
       joinWindowMs,
       viewerZone: clockZone,
@@ -544,15 +600,19 @@ export function AppointmentDetailClient({
   // "Review reschedule request" list affordance would only link back here.
   // "Report issue" opens the same per-appointment support thread as the
   // "Get help" button beside it — one entry point on this page.
-  // #1675 — "Cancel booking" only from CONFIRMED on: the consultant answers
+  // "Cancel booking" only from CONFIRMED on: the expert answers
   // a request with Decline, and the payer's exit from one is a withdrawal.
   const overflow = adapter
     .overflowItems(vm)
     .filter(
-      (item) => item.key !== "reschedule-proposal" && item.key !== "report",
+      (item) =>
+        item.key !== "reschedule-proposal" &&
+        item.key !== "report" &&
+        // This page has the move itself.
+        (item.key !== SERIES_MOVE_KEY || item.disabled),
     )
     .filter(
-      (item) => item.key !== "cancel" || postApproval || role === "consultee",
+      (item) => item.key !== "cancel" || postApproval || role === "learner",
     )
     // A hold whose pay window closed is over; the sweep ends it.
     .filter(
@@ -574,14 +634,26 @@ export function AppointmentDetailClient({
   const usesSessionProgress =
     (vm.kind === "MENTORSHIP" || vm.kind === "CLASS") &&
     !!presentation.sessionProgress;
-  const groupCountLine = usesSessionProgress
-    ? presentation.sessionProgress
-    : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+  const hostClassGroup =
+    vm.kind === "CLASS" && vm.group?.scheduled !== undefined
+      ? { ...vm.group, scheduled: vm.group.scheduled }
+      : null;
+  // A class counts by session number, as its list row does; a plan by its entitlement.
+  const groupTotal = vm.group?.total ?? 0;
+  const done =
+    vm.kind === "CLASS" && vm.group?.completed
+      ? ` · ${vm.group.completed} completed`
+      : "";
+  const groupCountLine = hostClassGroup
+    ? hostClassCountLine(hostClassGroup)
+    : usesSessionProgress && vm.kind === "MENTORSHIP"
+      ? presentation.sessionProgress
+      : `${groupTotal} session${groupTotal === 1 ? "" : "s"}${done}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,
   ].filter((fact): fact is string => Boolean(fact));
-  // The consultant's answer to a request, through the Requests page's own
+  // The expert's answer to a request, through the Requests page's own
   // mutations (request-decision.ts); no times → the allocator sets them.
   const request =
     detail.appointment.consultation ?? detail.appointment.mentorship;
@@ -589,7 +661,7 @@ export function AppointmentDetailClient({
     ? AppointmentsType.CONSULTATION
     : AppointmentsType.MENTORSHIP;
   const decision =
-    role === "consultant" && request && consultantId
+    role === "expert" && request && expertId
       ? {
           request: {
             id: request.id,
@@ -602,8 +674,8 @@ export function AppointmentDetailClient({
             request.bookingSource === "REQUEST_SUBMITTED" &&
             heldCount > 0 &&
             !detail.appointment.occurrences.some(isReleasedForReschedule),
-          allocateHref: `/dashboard/consultant/${consultantId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "subscription"}`,
-          requestsHref: `/dashboard/consultant/${consultantId}/requests`,
+          allocateHref: `/dashboard/expert/${expertId}/requests/${request.id}/allocate?type=${detail.appointment.consultation ? "consultation" : "mentorship"}`,
+          requestsHref: `/dashboard/expert/${expertId}/requests`,
           onDecided: () => {
             void queryClient.invalidateQueries({
               queryKey: ["appointment-detail", appointmentId],
@@ -644,7 +716,7 @@ export function AppointmentDetailClient({
   // live proposal; the card is the answer surface "Awaiting schedule
   // confirmation" never offered.
   const openProposal = detail.appointment.rescheduleRequests?.[0] ?? null;
-  const showSeatSummary = role === "consultant" && isGroup;
+  const showSeatSummary = role === "expert" && isGroup;
   // Which side of a 1:1 the viewer is a party to; an operator is neither.
   const requesterUserId =
     detail.appointment.consultation?.requestedBy?.userId ??
@@ -725,10 +797,12 @@ export function AppointmentDetailClient({
   };
 
   // Each overflow action is placed where it belongs on the page; items the
-  // page already covers (Resources, Participants, the Set schedule button) drop.
+  // page already covers (Resources, Participants, the Set times button) drop.
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
+  // The banner's "Set times" already leads to the allocate page.
+  if (nextAction.kind === "ALLOCATE") coveredKeys.add("place-remaining");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
   const scheduleItems = placed.filter(
@@ -737,21 +811,50 @@ export function AppointmentDetailClient({
   const manageItems = placed.filter(
     (item) => !chatItems.includes(item) && !scheduleItems.includes(item),
   );
-  const renderActionButton = (item: OverflowItem) => (
-    <Button
-      key={item.key}
-      variant="outline"
-      size="sm"
-      disabled={item.disabled}
-      onClick={clickOf(item)}
-      className={cn(
-        item.destructive &&
-          "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
-      )}
-    >
-      {item.label}
-    </Button>
-  );
+  // An action that leads to another page is a real link, as in the list's row
+  // menu and sheet; one that opens a dialog or the chat sheet stays a button.
+  const renderActionButton = (item: OverflowItem) => {
+    const className = cn(
+      item.destructive &&
+        "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
+    );
+    if (item.href && !item.chat && !item.disabled) {
+      return (
+        <Button
+          key={item.key}
+          variant="outline"
+          size="sm"
+          asChild
+          className={className}
+        >
+          <Link href={item.href}>{item.label}</Link>
+        </Button>
+      );
+    }
+    const reasonId = item.blockedBecause ? `why-${item.key}` : undefined;
+    const button = (
+      <Button
+        key={item.key}
+        variant="outline"
+        size="sm"
+        disabled={item.disabled}
+        aria-describedby={reasonId}
+        onClick={clickOf(item)}
+        className={className}
+      >
+        {item.label}
+      </Button>
+    );
+    if (!item.blockedBecause) return button;
+    return (
+      <div key={item.key} className="space-y-1">
+        {button}
+        <p id={reasonId} className="max-w-xs text-xs text-muted-foreground">
+          {item.blockedBecause}
+        </p>
+      </div>
+    );
+  };
   const scheduleActions =
     scheduleItems.length > 0 ? (
       <div className="flex flex-wrap items-center gap-2">
@@ -762,9 +865,9 @@ export function AppointmentDetailClient({
     !!vm.group && vm.group.total > 0 && postApproval && !usesSessionProgress;
   const hasDetails =
     vm.kind === "TRIAL" || !!sponsoredBy || vm.collaborators.length > 0;
-  // A one-sitting consultee booking has nothing for a main column once the
+  // A one-sitting learner booking has nothing for a main column once the
   // header carries its session, so its cards flow as one grid instead.
-  const compactLayout = !!soleSession && role === "consultee";
+  const compactLayout = !!soleSession && role === "learner";
   // The other party's wall clock for the next session, when their zone is
   // known and differs, so neither side has to convert a time in their head.
   const counterpartZone = (() => {
@@ -773,12 +876,12 @@ export function AppointmentDetailClient({
       user: { id: string; timezone?: string | null };
     }>;
     if (isGroup) {
-      return role === "consultee"
+      return role === "learner"
         ? (seats.find((s) => s.role === "EXPERT")?.user.timezone ?? null)
         : null;
     }
     const other = seats.filter((s) =>
-      role === "consultee" ? s.role === "EXPERT" : s.role === "LEARNER",
+      role === "learner" ? s.role === "EXPERT" : s.role === "LEARNER",
     );
     return other.length === 1 ? (other[0].user.timezone ?? null) : null;
   })();
@@ -790,10 +893,14 @@ export function AppointmentDetailClient({
       formatInViewerZone(vm.nextAt, viewerZone, "xxx")
       ? `${formatInViewerZone(vm.nextAt, counterpartZone, "EEE h:mm a")} for ${vm.counterpart.name.split(" ")[0]} (${zoneLabel(vm.nextAt, counterpartZone)})`
       : null;
+  const nextHours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, clockZone)
+      : null;
   // The next session's Join lives in the Next up panel the whole time: live
   // once the join window opens, and until then a disabled button that says
   // when it opens, so nobody hunts for it at the last minute.
-  const joinWindow = joinWindowMs ?? CONSULTEE_JOIN_WINDOW_MS;
+  const joinWindow = joinWindowMs ?? LEARNER_JOIN_WINDOW_MS;
   const joinOpensAt = anchorSession
     ? new Date(anchorSession.startsAt.getTime() - joinWindow)
     : null;
@@ -807,9 +914,13 @@ export function AppointmentDetailClient({
     vm.bucket !== "cancelled" &&
     now.getTime() < joinOpensAt.getTime();
 
+  // With nothing upcoming the anchor is the last session held, whatever tab the booking is in.
+  const lastHeld =
+    vm.bucket === "past" ||
+    (!!anchorSession && isOccurrenceOver(anchorSession, now));
   const heroCaption = canJoinNow
     ? "Your session is open"
-    : vm.bucket === "past"
+    : lastHeld
       ? "Last session"
       : isGroup || (vm.group?.total ?? 0) > 1
         ? "Next session"
@@ -842,13 +953,7 @@ export function AppointmentDetailClient({
     const row = classRows.find((r) => r.id === session.occurrenceId);
     if (!row?.hostCancelledAt || row.deletedAt) return null;
     if (row.seatsSettledAt) return "Cancelled by the host · refunded instead";
-    const makeUp = classRows.find(
-      (r) =>
-        r.ordinal === row.ordinal &&
-        r.id !== row.id &&
-        !isDeadOccurrence(r) &&
-        r.completionStatus !== "VOIDED",
-    );
+    const makeUp = makeUpOf(classRows, row);
     return makeUp
       ? `Cancelled by the host · make-up ${format(new Date(makeUp.startsAt), "EEE d MMM, h:mm a")}`
       : "Cancelled by the host · make-up owed";
@@ -859,11 +964,14 @@ export function AppointmentDetailClient({
     detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
-  // Move every session 24 h or more away to a new weekly pattern.
+  // Move every session 24 h or more away to a new weekly pattern: a sold class
+  // with one to move. An unsold class is planned again with Set times.
   const seriesMove =
-    role === "consultant" &&
+    role === "expert" &&
     classControls &&
-    vm.kind === "CLASS" &&
+    adapter
+      .overflowItems(vm)
+      .some((item) => item.key === SERIES_MOVE_KEY && !item.disabled) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
@@ -926,7 +1034,7 @@ export function AppointmentDetailClient({
           renderSessionExtra={(session) => {
             // The host side sees who attended each session.
             const attendance =
-              role === "consultant" ? (
+              role === "expert" ? (
                 <SessionAttendance
                   appointmentId={session.appointmentId ?? appointmentId}
                   occurrenceId={session.occurrenceId}
@@ -941,7 +1049,7 @@ export function AppointmentDetailClient({
             // above explains instead.
             if (sessionFeedback.isError) return attendance;
             if (!sessionTakesRating(session)) return attendance;
-            if (role === "consultee" && !canRate && rating === null) {
+            if (role === "learner" && !canRate && rating === null) {
               return attendance;
             }
             return (
@@ -952,8 +1060,8 @@ export function AppointmentDetailClient({
                   bookingAppointmentId={appointmentId}
                   occurrenceId={session.occurrenceId}
                   existingRating={rating}
-                  // Only the attendee sets a rating; the consultant reads it.
-                  readOnly={role !== "consultee" || !canRate}
+                  // Only the attendee sets a rating; the expert reads it.
+                  readOnly={role !== "learner" || !canRate}
                 />
               </>
             );
@@ -970,15 +1078,24 @@ export function AppointmentDetailClient({
           heldRowLabel={presentation.sessionRowLabel}
           rowActions={(session): SessionRowAction[] => [
             ...(classControls
-              ? classActions.rowActions(session.occurrenceId)
+              ? [
+                  ...moveActions.rowActions(session.occurrenceId),
+                  ...classActions.rowActions(session.occurrenceId),
+                ]
               : []),
             ...returnActions.rowActions(session.occurrenceId),
             ...dropActions.rowActions(session.occurrenceId),
             ...reportRowAction(session),
           ]}
           sessionsPerWeek={sessionsPerWeek}
-          footnote={returnActions.footnote ?? dropActions.footnote}
+          footnote={
+            moveActions.problem ??
+            returnActions.footnote ??
+            dropActions.footnote
+          }
           cancelledNote={classCancelledNote}
+          sessionNote={(session) => moveActions.rowNote(session.occurrenceId)}
+          storedNumbers={storedNumbers}
           renderSessionFiles={
             isGroup && !resourcesWithheld
               ? (session) => (
@@ -999,13 +1116,15 @@ export function AppointmentDetailClient({
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          No sessions scheduled yet.
+          {vm.bucket === "cancelled" || vm.bucket === "past"
+            ? "This booking has ended, so it has no sessions."
+            : "No sessions scheduled yet."}
         </p>
       )}
     </Section>
   );
 
-  const participantsCard = role === "consultant" && rosterVisible && (
+  const participantsCard = role === "expert" && rosterVisible && (
     <Section
       title={
         participants.length > 0
@@ -1160,10 +1279,10 @@ export function AppointmentDetailClient({
                 </p>
               )}
             </div>
-            {role === "consultee" && isGroup && (
+            {role === "learner" && isGroup && (
               <SeatTrailNote appointmentId={appointmentId} />
             )}
-            {(paidReceipt || role === "consultee") && (
+            {(paidReceipt || role === "learner") && (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                 {paidReceipt && (
                   <a
@@ -1176,7 +1295,7 @@ export function AppointmentDetailClient({
                     View receipt
                   </a>
                 )}
-                {role === "consultee" && (
+                {role === "learner" && (
                   <button
                     type="button"
                     className="font-medium text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -1332,6 +1451,24 @@ export function AppointmentDetailClient({
           </Link>
         </Button>
 
+        {isRefetchError && (
+          <p
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-sm text-amber-700"
+          >
+            Couldn&apos;t refresh this appointment; showing what was last
+            loaded.
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              Retry
+            </Button>
+          </p>
+        )}
+
         {/* The one banner: shown whenever this viewer must act. */}
         <NeedsYouCallout
           embedded
@@ -1342,7 +1479,7 @@ export function AppointmentDetailClient({
           pending={pendingRow}
           onPay={payHref ? openPendingPayment : undefined}
           exitSeries={
-            role === "consultee" && detail.appointment.class && viewerId
+            role === "learner" && detail.appointment.class && viewerId
               ? {
                   appointmentId,
                   exit: (quote) =>
@@ -1361,7 +1498,7 @@ export function AppointmentDetailClient({
           }
           decision={decision}
           awaitingPayment={
-            role === "consultant" && requestPath
+            role === "expert" && requestPath
               ? {
                   reminderExpiresAt: detail.reminderExpiresAt,
                   remind: remindMutation.mutateAsync,
@@ -1457,11 +1594,11 @@ export function AppointmentDetailClient({
                   {heroCaption}
                 </p>
                 <p className="mt-0.5 text-base font-semibold text-foreground tabular-nums">
-                  {format(vm.nextAt, "h:mm a")}
-                  {anchorSession?.endsAt && (
+                  {nextHours?.from ?? clockTime(vm.nextAt, clockZone)}
+                  {nextHours && (
                     <span className="font-normal text-muted-foreground">
                       {" – "}
-                      {format(anchorSession.endsAt, "h:mm a")}
+                      {nextHours.to}
                     </span>
                   )}
                 </p>
@@ -1505,7 +1642,7 @@ export function AppointmentDetailClient({
                     id="join-opens-at"
                     className="text-[11px] text-muted-foreground"
                   >
-                    Opens at {format(joinOpensAt, "h:mm a")}
+                    Opens at {clockTime(joinOpensAt, clockZone)}
                   </span>
                 </div>
               ) : null}
@@ -1514,7 +1651,7 @@ export function AppointmentDetailClient({
 
           <div className="mt-5 flex flex-wrap items-center gap-2">
             {/* The needs-you callout owns Pay/Join/Approve; this row keeps
-                only what it does not (e.g. Set schedule). */}
+                only what it does not (e.g. Set times). */}
             {action.kind !== "view" &&
               action.kind !== "join" &&
               nextAction.kind === "NONE" && (
@@ -1588,13 +1725,26 @@ export function AppointmentDetailClient({
               />
             )}
             {/* The review route decides whether this learner may review this session. */}
-            {role === "consultee" && (
+            {role === "learner" && (
               <SessionReviewCard
                 appointmentId={appointmentId}
-                consultantName={vm.counterpart.name}
+                expertName={vm.counterpart.name}
               />
             )}
             {sessionsCard}
+            {(detail.appointment.classId ?? detail.appointment.mentorship) && (
+              <ExtraSessions
+                appointmentId={appointmentId}
+                classId={detail.appointment.classId}
+                expertProfileId={vm.expertProfileId}
+                role={role}
+                canManage={managesExtras}
+                joinWindowMs={joinWindowMs}
+                recordingsHref={(id) =>
+                  resourceHrefs.recordings.replace(appointmentId, id)
+                }
+              />
+            )}
             {participantsCard}
           </div>
 
@@ -1635,6 +1785,7 @@ export function AppointmentDetailClient({
       {adapter.renderDialogs()}
       {moveControl.dialog}
       {classActions.dialog}
+      {moveActions.dialog}
       {returnActions.dialog}
       {dropActions.dialog}
       <LazyAppointmentChatSheet target={chatTarget} onClose={closeChat} />

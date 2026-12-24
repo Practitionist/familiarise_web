@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, expect, it, vi } from "vitest";
 import { countExpertStrikes } from "@/lib/booking/expert-reliability";
 import { EXPERT_STRIKE_THRESHOLD } from "@/lib/booking/expert-reliability-rules";
 
@@ -29,11 +30,11 @@ const SESSIONS = [
 function fakeDb(contexts: unknown[]) {
   return {
     systemEvent: {
-      findMany: jest.fn(async () => contexts.map((context) => ({ context }))),
+      findMany: vi.fn(async () => contexts.map((context) => ({ context }))),
     },
-    platformIncident: { findMany: jest.fn(async () => [INCIDENT]) },
+    platformIncident: { findMany: vi.fn(async () => [INCIDENT]) },
     appointmentOccurrence: {
-      findMany: jest.fn(
+      findMany: vi.fn(
         async ({
           where,
         }: {
@@ -82,7 +83,7 @@ describe("expert strikes and declared incidents", () => {
 
 it("counts a short-notice drop like any other strike toward the review threshold", async () => {
   const db = fakeDb(
-    ["EXPERT_CANCEL", "CONSULTANT_NO_SHOW", "EXPERT_SHORT_NOTICE_DROP"].map(
+    ["EXPERT_CANCEL", "EXPERT_NO_SHOW", "EXPERT_SHORT_NOTICE_DROP"].map(
       (strike) => ({
         strike,
         appointmentId: "appt-1",

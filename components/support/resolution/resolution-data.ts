@@ -12,6 +12,10 @@ import { useToast } from "@/hooks/use-toast";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";
+import {
+  refundPurposeSchema,
+  type RefundPurposeChoice,
+} from "@/schemas/refund-purpose";
 import type { CaseWorkspace } from "@/types/support-case";
 
 export const Outcome = z.enum([
@@ -57,6 +61,8 @@ const Resolution = z.object({
         appealUntil: z.string().nullable(),
         /** Set on an admin correction; the decision it names is no longer in force. */
         supersedesDecisionId: z.string().nullable(),
+        /** Staff only: why the operator whose decision was appealed decided the appeal. */
+        selfReviewReason: z.string().nullish(),
       }),
     ),
     recommendations: z.array(
@@ -70,11 +76,11 @@ const Resolution = z.object({
         releasesSeat: z.boolean(),
         /** Plan sessions the remedy removes; null for a money-only remedy. */
         sessionsRemoved: z.number().nullable(),
+        /** What a money-only refund on a plan is for; null on any other. */
+        purpose: refundPurposeSchema.nullable(),
         voidedAt: z.string().nullable(),
         voidedById: z.string().nullable(),
         refund: z.object({ id: z.string(), status: z.string() }).nullable(),
-        /** Set while a second-admin approval proposal is open. */
-        pendingApprovalExpiresAt: z.string().nullable(),
       }),
     ),
     holds: z.array(
@@ -117,12 +123,16 @@ const Resolution = z.object({
         sessionsTotal: z.number(),
         sessionsRefunded: z.number(),
         removable: z.number(),
+        /** The plan's voided sessions, which a refund by session count may name. */
+        voided: z.array(z.object({ id: z.string(), startsAt: z.string() })),
       })
       .nullable(),
     ownershipScope: z.enum(["PERSONAL", "ORG_OPERATIONS", "ORG_BILLING"]),
     updatedAt: z.string(),
     caseKind: z.enum(["INCIDENT", "PROBLEM"]),
     isAppeal: z.boolean(),
+    /** The viewer made the decision under appeal: deciding it needs a self-review reason. */
+    selfReviewRequired: z.boolean().optional(),
     /** A conduct removal case is upheld or overturned, like an appeal. */
     reviewsRemoval: z.boolean().optional(),
     legalHoldAt: z.string().nullable(),
@@ -166,13 +176,6 @@ export function outcomesFor(data: CaseResolution): DecisionOutcome[] {
   );
 }
 
-export const ProposedRefund = z.object({
-  status: z.literal("PROPOSED"),
-  proposalId: z.string(),
-  expiresAt: z.string().datetime(),
-});
-export type RefundProposal = z.infer<typeof ProposedRefund>;
-
 export function useCaseResolution(caseId: string) {
   return useQuery({
     queryKey: supportKeys.resolution(caseId),
@@ -203,6 +206,7 @@ export type CaseActionPayload =
       explanation: string;
       privateRationale?: string;
       supersedesDecisionId?: string;
+      selfReviewReason?: string;
     }
   | { action: "REQUEST_EVIDENCE"; recipientUserId: string; prompt: string }
   | { action: "CANCEL_EVIDENCE"; requestId: string; reason: string }
@@ -212,6 +216,9 @@ export type CaseActionPayload =
       amountPaise: number;
       reason: string;
       releasesSeat: boolean;
+      sessions?: number;
+      coveredOccurrenceIds?: string[];
+      purpose?: RefundPurposeChoice;
     }
   | {
       action: "REVIEW_REFUND";
@@ -263,9 +270,7 @@ export function useCaseAction(caseId: string) {
   const { toast } = useToast();
   const actionIds = useRef(new Map<string, string>());
   return useMutation({
-    mutationFn: async (
-      payload: CaseActionPayload,
-    ): Promise<(RefundProposal & { recommendationId: string }) | null> => {
+    mutationFn: async (payload: CaseActionPayload): Promise<void> => {
       const expectedUpdatedAt = await freshCaseUpdatedAt(qc, caseId);
       if (!expectedUpdatedAt)
         throw new Error("Refresh the case before continuing.");
@@ -287,25 +292,8 @@ export function useCaseAction(caseId: string) {
       );
       if (!response.ok) await throwSupportError(response, "support action");
       actionIds.current.delete(key);
-      if (response.status !== 202 || payload.action !== "REVIEW_REFUND")
-        return null;
-      return {
-        ...ProposedRefund.parse(await response.json()),
-        recommendationId: payload.recommendationId,
-      };
     },
-    onSuccess: (proposal) => {
-      toast(
-        proposal
-          ? {
-              title: "Sent to another admin for approval",
-              description:
-                "The refund has not been sent. Track it in Money → Approvals.",
-            }
-          : { title: "Case updated" },
-      );
-      void qc.invalidateQueries({ queryKey: ["money-approvals"] });
-    },
+    onSuccess: () => toast({ title: "Case updated" }),
     onError: (error: unknown) =>
       toast({
         title: "The action was not completed",

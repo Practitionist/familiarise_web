@@ -131,8 +131,8 @@ The way to keep it safe is to make the old name keep working through a view.
 
 ```sql
 -- Deploy 1: rename, and leave a view behind under the old name.
-ALTER TABLE "ConsultantReview" RENAME TO "Review";
-CREATE VIEW "ConsultantReview" AS SELECT * FROM "Review";
+ALTER TABLE "ExpertReview" RENAME TO "Review";
+CREATE VIEW "ExpertReview" AS SELECT * FROM "Review";
 ```
 
 Old instances read and — for a simple single-table view, which PostgreSQL makes
@@ -220,6 +220,9 @@ are overkill, and the plain three-deploy sequence is the right size of solution.
 
 ## Backfilling
 
+Every backfill script lives in `scripts/backfill/`, whatever subsystem it serves, and is a dry
+run unless `--apply` is passed.
+
 A backfill is a data migration, not a schema migration, and conflating the two is
 the most common way to turn a fast deploy into a stalled one. Keep the backfill
 out of the migration file: the migration adds the column and finishes in
@@ -233,7 +236,7 @@ rows rather than paginating by offset. And it must be throttled, with a pause
 between batches so that replication lag and write-ahead-log growth stay bounded.
 
 ```ts
-// scripts/db/backfill-phone-number.ts
+// scripts/backfill/backfill-phone-number.ts
 // Batched, restartable, throttled. Run to completion before the cut-over.
 import prisma from "../../lib/prisma";
 

@@ -1,41 +1,42 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A discount-code use is given back only when a PENDING payment ends unpaid,
  * on the door that won the PENDING → terminal CAS; a capture that won keeps it.
  */
-jest.mock("@/lib/referrals/service", () => ({
-  reverseCreditsForPayment: jest.fn(async () => 0),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/referrals/service", () => ({
+  reverseCreditsForPayment: vi.fn(async () => 0),
 }));
-jest.mock("@/lib/api/organizations/program-helpers", () => ({
-  reverseBookingUtilization: jest.fn(async () => undefined),
+vi.mock("@/lib/api/organizations/program-helpers", () => ({
+  reverseBookingUtilization: vi.fn(async () => undefined),
 }));
-jest.mock("@/scripts/payments/cleanup-abandoned-payments", () => ({
-  cancelPaymentIntent: jest.fn(),
+vi.mock("@/scripts/payments/cleanup-abandoned-payments", () => ({
+  cancelPaymentIntent: vi.fn(),
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/booking/backup-interest", () => ({
-  stageNoticesForAppointmentHolds: jest.fn(async () => null),
-  flushBackupInterestNotices: jest.fn(),
+vi.mock("@/lib/booking/backup-interest", () => ({
+  stageNoticesForAppointmentHolds: vi.fn(async () => null),
+  flushBackupInterestNotices: vi.fn(),
 }));
-jest.mock("@/lib/booking/transitions", () => ({
-  transitionOccurrenceCompletion: jest.fn(),
+vi.mock("@/lib/booking/transitions", () => ({
+  transitionOccurrenceCompletion: vi.fn(),
 }));
-jest.mock("@/lib/booking/participants", () => ({
-  transitionParticipant: jest.fn(),
+vi.mock("@/lib/booking/participants", () => ({
+  transitionParticipant: vi.fn(),
 }));
-jest.mock("@/lib/booking/reschedule-decline", () => ({
-  declineOpenReschedules: jest.fn(),
+vi.mock("@/lib/booking/reschedule-decline", () => ({
+  declineOpenReschedules: vi.fn(),
 }));
-const mockTxRef: { tx: unknown } = { tx: null };
-const mockTransaction = jest.fn(
-  (fn: (tx: unknown) => unknown, _options?: unknown) => fn(mockTxRef.tx),
+const mockTxRef: { tx: unknown } = vi.hoisted(() => ({ tx: null }));
+const mockTransaction = vi.hoisted(() =>
+  vi.fn((fn: (tx: unknown) => unknown, _options?: unknown) => fn(mockTxRef.tx)),
 );
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => unknown, options?: unknown) =>
@@ -43,7 +44,11 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { expirePendingPaymentsInTx } from "@/lib/booking/pending-payment-expiry";
+import {
+  cancelGatewayOrders,
+  expirePendingPaymentsInTx,
+} from "@/lib/booking/pending-payment-expiry";
+import { cancelPaymentIntent } from "@/scripts/payments/cleanup-abandoned-payments";
 import { releaseDeclinedRequestHold } from "@/lib/booking/request-route-guards";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
 import {
@@ -57,7 +62,7 @@ function fakeTx(opts: { casWins: boolean; discountCodeId: string | null }) {
   const discountUpdates: unknown[] = [];
   const tx = {
     payment: {
-      findMany: jest.fn(async () => [
+      findMany: vi.fn(async () => [
         {
           id: "pay-1",
           paymentIntent: "order_1",
@@ -65,17 +70,25 @@ function fakeTx(opts: { casWins: boolean; discountCodeId: string | null }) {
           isMockPayment: false,
         },
       ]),
-      updateMany: jest.fn(async () => ({ count: opts.casWins ? 1 : 0 })),
-      findUnique: jest.fn(async () => ({
-        discountCodeId: opts.discountCodeId,
-      })),
-      updateManyAndReturn: jest.fn(async () =>
+      updateMany: vi.fn(async function () {
+        return { count: opts.casWins ? 1 : 0 };
+      }),
+      findUnique: vi.fn(async function () {
+        return {
+          discountCodeId: opts.discountCodeId,
+        };
+      }),
+      updateManyAndReturn: vi.fn(async () =>
         opts.casWins ? [{ id: "pay-1", appointmentId: null }] : [],
       ),
     },
-    appointment: { findFirst: jest.fn(async () => ({ id: "appt-1" })) },
+    appointment: {
+      findFirst: vi.fn(async function () {
+        return { id: "appt-1" };
+      }),
+    },
     discountCode: {
-      updateMany: jest.fn(async (args: unknown) => {
+      updateMany: vi.fn(async (args: unknown) => {
         discountUpdates.push(args);
         return { count: 1 };
       }),
@@ -85,7 +98,7 @@ function fakeTx(opts: { casWins: boolean; discountCodeId: string | null }) {
 }
 
 describe("discount use on an unpaid end", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("returns the use when this door expires the PENDING payment", async () => {
     const { tx, discountUpdates } = fakeTx({
@@ -116,7 +129,7 @@ describe("discount use on an unpaid end", () => {
     expect(discountUpdates).toEqual([]);
   });
 
-  it("returns the use when a consultant declines a request whose hold lapsed", async () => {
+  it("returns the use when an expert declines a request whose hold lapsed", async () => {
     const { tx, discountUpdates } = fakeTx({
       casWins: true,
       discountCodeId: "dc-1",
@@ -125,7 +138,7 @@ describe("discount use on an unpaid end", () => {
     expect(discountUpdates).toHaveLength(1);
     expect(reverseBookingUtilization).toHaveBeenCalledWith(tx, {
       paymentId: "pay-1",
-      reason: "Request declined by consultant",
+      reason: "Request declined by expert",
     });
   });
 
@@ -151,4 +164,24 @@ describe("discount use on an unpaid end", () => {
     await returnDiscountUse(tx, "pay-1");
     expect(discountUpdates).toEqual([]);
   });
+});
+
+it("post-commit gateway cancels stop starting once the caller is out of time", async () => {
+  vi.clearAllMocks();
+  const orders = ["order_1", "order_2", "order_3"].map((paymentIntent) => ({
+    paymentIntent,
+    gateway: "RAZORPAY" as const,
+  }));
+  // Out of time once the first cancel has gone out.
+  const outOfTime = () =>
+    vi.mocked(cancelPaymentIntent, { deep: true }).mock.calls.length > 0;
+
+  await cancelGatewayOrders(
+    orders,
+    { op: "cancel.gateway-cancel", appointmentId: "appt-1" },
+    outOfTime,
+  );
+
+  expect(cancelPaymentIntent).toHaveBeenCalledTimes(1);
+  expect(cancelPaymentIntent).toHaveBeenCalledWith("order_1", "RAZORPAY");
 });

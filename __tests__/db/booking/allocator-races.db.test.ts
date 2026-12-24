@@ -2,12 +2,13 @@
  * The allocator and the buyer doors serialise on the host's slot atoms (one
  * all-or-nothing batch), so for one host time:
  *  - allocator × checkout: exactly one commits, the other gets a typed refusal;
- *  - two allocators for two consultees of one host: the loser re-searches (auto)
+ *  - two allocators for two learners of one host: the loser re-searches (auto)
  *    or is told the picked times were taken (manual);
  *  - a dual-role user U booking expert E at T while U's client books U at T:
  *    U's own atoms make exactly one of them commit.
  * Every case ends on the raw-SQL no-overlap invariant.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import {
@@ -15,38 +16,50 @@ import {
   gate,
   HOUR_MS,
   overlappingOccupyingPairs,
-  seedConsultee,
+  seedLearner,
   seedDualRole,
   seedHost,
   type SeededHost,
 } from "./harness";
 
-jest.mock("../../../lib/payments/index", () => ({
+vi.mock("../../../lib/payments/index", () => ({
   __esModule: true,
-  createPaymentIntent: jest.fn(async () => ({
-    id: `order_${randomUUID()}`,
-    client_secret: null,
-  })),
-  cancelPaymentIntent: jest.fn(async () => undefined),
+  createPaymentIntent: vi.fn(async function () {
+    return {
+      id: `order_${randomUUID()}`,
+      client_secret: null,
+    };
+  }),
+  cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/compliance/dpdp", () => ({
+vi.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
-  checkConsent: jest.fn(async () => true),
+  checkConsent: vi.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      has: (_target, prop) => prop !== "then",
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 /** Parks the allocator at the top of its write transaction, before any re-check. */
-const guardGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/guards", () => {
-  const actual = jest.requireActual("../../../lib/booking/allocation/guards");
+const guardGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/guards", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/guards")
+  >("../../../lib/booking/allocation/guards");
   return {
     ...actual,
-    guardAllocationInTx: async (...args: unknown[]) => {
+    guardAllocationInTx: async (
+      ...args: Parameters<typeof actual.guardAllocationInTx>
+    ) => {
       const g = guardGate.current;
       if (g) {
         guardGate.current = null;
@@ -58,14 +71,18 @@ jest.mock("../../../lib/booking/allocation/guards", () => {
 });
 
 /** Parks the allocator inside its write transaction, slot batch held. */
-const allocatorGate = { current: null as ReturnType<typeof gate> | null };
-jest.mock("../../../lib/booking/allocation/collaborators", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/allocation/collaborators",
-  );
+const allocatorGate = vi.hoisted(() => ({
+  current: null as ReturnType<typeof gate> | null,
+}));
+vi.mock("../../../lib/booking/allocation/collaborators", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/allocation/collaborators")
+  >("../../../lib/booking/allocation/collaborators");
   return {
     ...actual,
-    assertCollaboratorsFree: async (...args: unknown[]) => {
+    assertCollaboratorsFree: async (
+      ...args: Parameters<typeof actual.assertCollaboratorsFree>
+    ) => {
       const g = allocatorGate.current;
       if (g) {
         allocatorGate.current = null;
@@ -118,7 +135,7 @@ describe("allocator × checkout on one host time", () => {
   it("the allocator holding the atoms commits; the checkout is refused, never double-booked", async () => {
     const host = await seedHost();
     await publishEveryHour(host);
-    const client = await seedConsultee();
+    const client = await seedLearner();
     const request = await seedRequest(host, client);
     const plan = await prisma.consultationPlan.create({
       data: {
@@ -128,7 +145,7 @@ describe("allocator × checkout on one host time", () => {
         durationInHours: 1,
       },
     });
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     await prisma.learnerProfile.update({
       where: { id: buyer.learnerProfileId },
       data: { billingStateCode: "29" },
@@ -174,10 +191,10 @@ describe("allocator × checkout on one host time", () => {
 });
 
 describe("two allocators, one host, one time", () => {
-  it("the second allocator for the same host is refused on the consultant key while the first writes", async () => {
+  it("the second allocator for the same host is refused on the expert key while the first writes", async () => {
     const host = await seedHost();
-    const first = await seedRequest(host, await seedConsultee());
-    const second = await seedRequest(host, await seedConsultee());
+    const first = await seedRequest(host, await seedLearner());
+    const second = await seedRequest(host, await seedLearner());
     const startsAt = futureAt(5, 14);
     const paused = gate();
     allocatorGate.current = paused;
@@ -219,7 +236,7 @@ describe("dual-role U books expert E while U's own client books U", () => {
       where: { id: dualU.learnerProfileId },
       data: { billingStateCode: "29" },
     });
-    const clientC = await seedConsultee();
+    const clientC = await seedLearner();
     await prisma.learnerProfile.update({
       where: { id: clientC.learnerProfileId },
       data: { billingStateCode: "29" },
@@ -303,7 +320,7 @@ describe("auto allocation around a held time", () => {
       startsAt,
       endsAt: new Date(startsAt.getTime() + 2 * HOUR_MS),
     });
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
     // Another writer (a buyer mid-checkout) holds the first-fit hour's atoms.
     const held = await tryLockSlotBatch(
       [
@@ -347,7 +364,7 @@ describe("availability shrink × allocator", () => {
       startsAt,
       endsAt: new Date(startsAt.getTime() + 2 * HOUR_MS),
     });
-    const request = await seedRequest(host, await seedConsultee());
+    const request = await seedRequest(host, await seedLearner());
     const paused = gate();
     guardGate.current = paused;
 
@@ -377,7 +394,7 @@ describe("availability shrink × allocator", () => {
   });
 });
 
-describe("consultant-as-client × own allocator", () => {
+describe("expert-as-client × own allocator", () => {
   it("U's allocator placing U's client at T and U booking expert E at T: U's own atoms let only one commit", async () => {
     const dualU = await seedDualRole();
     await prisma.learnerProfile.update({
@@ -394,7 +411,7 @@ describe("consultant-as-client × own allocator", () => {
         durationInHours: 1,
       },
     });
-    const clientRequest = await seedRequest(dualU, await seedConsultee());
+    const clientRequest = await seedRequest(dualU, await seedLearner());
     const startsAt = futureAt(6, 10);
     const paused = gate();
     allocatorGate.current = paused;

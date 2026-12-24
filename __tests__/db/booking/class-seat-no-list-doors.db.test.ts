@@ -4,6 +4,7 @@
  * its list and Cy's seat without one. Nothing moves for any seat; a door that tells a person "Our team has been
  * told" writes the one operator item for Cy's seat.
  */
+import { beforeAll, expect, it, vi } from "vitest";
 import "./harness-admin-refund-route";
 import "./harness-class-end";
 import "./harness-incident-walk";
@@ -22,24 +23,34 @@ import {
 import { itemsFor, paidSeat } from "./harness-sold-seats";
 import { banLearner } from "./harness-ban";
 
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("./harness-edges").opsAdminAuthMock(),
+vi.mock("../../../lib/auth-helpers", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).opsAdminAuthMock()),
   requireApiAuth: async () => ({
     session: {
-      user: jest.requireActual("./harness-session").sessionUser.current,
+      user: (
+        await vi.importActual<typeof import("./harness-session")>(
+          "./harness-session",
+        )
+      ).sessionUser.current,
     },
   }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/stream/access-revocation", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
 /** How many of the next operator-item writes for a seat with no list fail. */
-const mockItemWrite = { failNext: 0 };
-jest.mock("../../../lib/booking/seat-sessions-unknown", () => {
-  const actual = jest.requireActual(
-    "../../../lib/booking/seat-sessions-unknown",
-  );
+const mockItemWrite = vi.hoisted(() => ({ failNext: 0 }));
+vi.mock("../../../lib/booking/seat-sessions-unknown", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/booking/seat-sessions-unknown")
+  >("../../../lib/booking/seat-sessions-unknown");
   return {
     ...actual,
     reportSeatSessionsUnknownFrom: async (error: unknown) => {
@@ -112,6 +123,7 @@ it("the admin whole-event refund is refused before it is priced, and the team is
       body: JSON.stringify({
         classId: cls.classId,
         reason: "the class was a poor fit",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },

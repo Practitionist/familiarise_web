@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,48 +9,49 @@
  * The rows come from an in-memory plan that answers the loader's queries.
  */
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/observability/betterstack-telemetry", () => ({
+vi.mock("../../lib/observability/betterstack-telemetry", () => ({
   __esModule: true,
-  emitTelemetryLog: jest.fn(async () => "skipped"),
-  setTelemetryOutcomeSink: jest.fn(),
+  emitTelemetryLog: vi.fn(async () => "skipped"),
+  setTelemetryOutcomeSink: vi.fn(),
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: async () => ({ session: await getSession() }),
 }));
-jest.mock("../../lib/stream/recording-service", () => ({
+vi.mock("../../lib/stream/recording-service", () => ({
   __esModule: true,
-  RecordingService: { getRecordingById: jest.fn() },
+  RecordingService: { getRecordingById: vi.fn() },
 }));
-jest.mock("../../lib/stream/recording-storage", () => ({
+vi.mock("../../lib/stream/recording-storage", () => ({
   __esModule: true,
-  getBestRecordingUrl: jest.fn(() => "https://signed.example/play.mp4"),
+  getBestRecordingUrl: vi.fn(() => "https://signed.example/play.mp4"),
 }));
-jest.mock("../../lib/stream/recording-retention", () => ({
+vi.mock("../../lib/stream/recording-retention", () => ({
   __esModule: true,
-  recordingRetentionLabels: jest.fn(async () => new Map()),
-  purgeExpiredRecordingAssets: jest.fn(),
+  recordingRetentionLabels: vi.fn(async () => new Map()),
+  purgeExpiredRecordingAssets: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    appointmentOccurrence: { findMany: jest.fn() },
-    recording: { findMany: jest.fn(), count: jest.fn(async () => 0) },
+    appointment: { findMany: vi.fn(), findFirst: vi.fn() },
+    appointmentOccurrence: { findMany: vi.fn() },
+    recording: { findMany: vi.fn(), count: vi.fn(async () => 0) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
-    user: { findMany: jest.fn(async () => []), findUnique: jest.fn() },
-    organization: { findMany: jest.fn(async () => []) },
-    orgMembership: { findFirst: jest.fn(async () => null) },
+    user: { findMany: vi.fn(async () => []), findUnique: vi.fn() },
+    organization: { findMany: vi.fn(async () => []) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
   },
 }));
 
@@ -272,7 +273,7 @@ const userIdOf = ({ where }: { where: { id: string } }) => where.id;
 
 // The loader's queries, answered from `world` the way Postgres would.
 function answerQueries() {
-  (prisma.user.findUnique as jest.Mock).mockImplementation(
+  (prisma.user.findUnique as Mock).mockImplementation(
     async (args: { where: { id: string } }) =>
       userIdOf(args) === "u-host"
         ? { expertProfile: { id: "host" }, learnerProfile: null }
@@ -281,13 +282,13 @@ function answerQueries() {
             learnerProfile: { id: `cp-${userIdOf(args)}` },
           },
   );
-  (prisma.appointment.findFirst as jest.Mock).mockImplementation(
+  (prisma.appointment.findFirst as Mock).mockImplementation(
     async ({ where }: { where: { id: string } }) => {
       const run = runById(where.id);
       return run ? bookingRow(run) : null;
     },
   );
-  (prisma.appointment.findMany as jest.Mock).mockImplementation(
+  (prisma.appointment.findMany as Mock).mockImplementation(
     async (args: BookingArgs) => {
       if (args.distinct) return [{ appointmentType: world.kind }];
       const { id } = args.where;
@@ -300,10 +301,16 @@ function answerQueries() {
           return [
             {
               ...bookingRow(run),
-              participants: seat ? [{ ...seat, payment: null }] : [],
-              payments: (run.payments ?? []).filter(
-                (p) => p.userId === args.select?.payments?.where.userId,
-              ),
+              // The room's seat rule, counted by the select's filtered `_count`.
+              _count: {
+                participants: seat && ENTITLED.has(seat.status) ? 1 : 0,
+              },
+              participants: seat
+                ? [{ ...seat, paymentId: null, payment: null }]
+                : [],
+              payments: (run.payments ?? [])
+                .filter((p) => p.userId === args.select?.payments?.where.userId)
+                .map((p, i) => ({ id: `pay-${i}`, description: null, ...p })),
               occurrences: run.sessions.map((s) => occurrence(run, s)),
             },
           ];
@@ -324,7 +331,7 @@ function answerQueries() {
         .map((run) => ({ id: run.appointmentId }));
     },
   );
-  (prisma.appointmentOccurrence.findMany as jest.Mock).mockImplementation(
+  (prisma.appointmentOccurrence.findMany as Mock).mockImplementation(
     async (args: OccurrenceArgs) => {
       const clauses = args.where.OR;
       if (args.orderBy[0]?.ordinal) {
@@ -371,7 +378,7 @@ function answerQueries() {
         );
     },
   );
-  (RecordingService.getRecordingById as jest.Mock).mockImplementation(
+  (RecordingService.getRecordingById as Mock).mockImplementation(
     async (id: string) => {
       for (const run of world.runs) {
         for (const s of run.sessions) {
@@ -505,7 +512,7 @@ async function slotOne(viewer: Viewer): Promise<RecordingSlot | undefined> {
 
 async function play(viewer: Viewer, recordingId: string) {
   const { userId } = VIEWERS[viewer];
-  (getSession as jest.Mock).mockResolvedValue({
+  (getSession as Mock).mockResolvedValue({
     user: {
       id: userId,
       role: "USER",
@@ -839,9 +846,9 @@ describe("a refund decides a group learner's playback as it does a 1:1 learner's
     world = plan("CLASS", "held_playable", "available");
     world.runs[1]!.payments = [paid([refund(50_000)], { userId: "u-other" })];
     expect(await slotOne("learner_b")).toMatchObject({ state: "recorded" });
-    const bookingRead = (
-      prisma.appointment.findMany as jest.Mock
-    ).mock.calls.find(([args]) => args.select?.payments);
+    const bookingRead = (prisma.appointment.findMany as Mock).mock.calls.find(
+      ([args]) => args.select?.payments,
+    );
     expect(bookingRead?.[0].select.payments.where).toMatchObject({
       userId: "u-b",
       paymentStatus: "SUCCEEDED",
@@ -902,7 +909,7 @@ describe("the recordings list shows a preview exactly when the viewer could play
 
   /** Whether the viewer's list row for each recording carries its thumbnail. */
   async function previews(userId: string, recordingIds: string[]) {
-    (prisma.recording.findMany as jest.Mock).mockResolvedValue(
+    (prisma.recording.findMany as Mock).mockResolvedValue(
       recordingIds.map(listRow),
     );
     const { items } = await listRecordingsScoped({
@@ -991,15 +998,14 @@ describe("retention never reads the pin", () => {
 });
 
 describe("a learner's recordings reads are joined, with nested lists ordered", () => {
-  const callsOf = (fn: unknown) =>
-    (fn as jest.Mock).mock.calls.map((c) => c[0]);
+  const callsOf = (fn: unknown) => (fn as Mock).mock.calls.map((c) => c[0]);
 
   it("reads the bookings, shared rows, catch-up rows and names in one statement each", async () => {
     world = plan("CLASS", "held_none", "available");
-    (prisma.appointment.findMany as jest.Mock).mockClear();
-    (prisma.appointmentOccurrence.findMany as jest.Mock).mockClear();
-    (prisma.user.findMany as jest.Mock).mockClear();
-    (prisma.user.findUnique as jest.Mock).mockClear();
+    (prisma.appointment.findMany as Mock).mockClear();
+    (prisma.appointmentOccurrence.findMany as Mock).mockClear();
+    (prisma.user.findMany as Mock).mockClear();
+    (prisma.user.findUnique as Mock).mockClear();
     expect((await slotOne("learner_b"))?.state).toBe("shared");
     expect((await slotOne("learner_c"))?.state).toBe("catch_up");
 
@@ -1031,8 +1037,12 @@ describe("a learner's recordings reads are joined, with nested lists ordered", (
       ]);
     }
     expect(sessions.select.meeting.select.recordingConsents).toMatchObject({
+      where: {
+        meeting: {
+          occurrence: { appointment: { webinarId: null, classId: null } },
+        },
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 1,
     });
     for (const read of occurrenceReads) {
       expect(read.select.appointment.select.occurrences).toMatchObject({

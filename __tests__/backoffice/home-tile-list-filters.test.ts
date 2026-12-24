@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,12 +7,11 @@
  * path, read the way the list reads its URL, yields the predicate the count used.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import { GET as getDisputes } from "../../app/api/admin/disputes/route";
-import { GET as getProposals } from "../../app/api/admin/ops-proposals/route";
 import { GET as getHeldReferrals } from "../../app/api/admin/referrals/held/route";
-import { proposalStatusWhere } from "../../lib/backoffice/ops-proposals";
 import {
   productFiltersSchema,
   productsWhere,
@@ -29,18 +28,17 @@ import {
   parseInboxFilters,
 } from "../../lib/support/inbox-query";
 
-const mockPrisma = {
-  dispute: { findMany: jest.fn(), count: jest.fn() },
-  referral: { findMany: jest.fn(), count: jest.fn() },
-  opsActionProposal: { findMany: jest.fn(), count: jest.fn() },
-};
+const mockPrisma = vi.hoisted(() => ({
+  dispute: { findMany: vi.fn(), count: vi.fn() },
+  referral: { findMany: vi.fn(), count: vi.fn() },
+}));
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockPrisma;
@@ -54,7 +52,7 @@ function tileLink(key: QueueKey) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const model of Object.values(mockPrisma)) {
     model.findMany.mockResolvedValue([]);
     model.count.mockResolvedValue(0);
@@ -125,26 +123,6 @@ describe("queue tiles", () => {
       where: HELD_REFERRAL_WHERE,
     });
     expect(HELD_REFERRAL_WHERE).toEqual({ status: "HELD" });
-  });
-
-  it("Approvals opens the list on proposals still open, as the tile counts them", async () => {
-    const { page, query } = tileLink("approvals");
-    // Approvals is a tab of Payouts; the tab reads its list with no other filter.
-    expect(page).toBe("/dashboard/admin/money/payouts");
-    expect(Object.fromEntries(query)).toEqual({ tab: "approvals" });
-    const before = new Date();
-    const res = await getProposals(
-      new NextRequest("http://localhost/api/admin/ops-proposals"),
-    );
-    expect(res.status).toBe(200);
-    const [{ where }] = mockPrisma.opsActionProposal.count.mock.calls[0];
-    expect(where.status).toBe("PROPOSED");
-    expect(Object.keys(where)).toEqual(
-      Object.keys(proposalStatusWhere("PROPOSED", before)),
-    );
-    expect(where.expiresAt.gt.getTime()).toBeGreaterThanOrEqual(
-      before.getTime(),
-    );
   });
 
   it("the queue tiles with a tab open a tab their page defines", () => {

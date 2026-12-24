@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a public webinar page registers for the run with the soonest live
 // session, whatever order the database returns the runs in.
 
+import { describe, expect, it } from "vitest";
 import { registrationRun } from "@/lib/plans/webinar-run";
 
 const NOW = new Date("2026-12-05T12:00:00Z");

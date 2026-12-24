@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,27 +9,32 @@
  * reminder never dedupes against it (nor the other way round).
  */
 
-const findUnique = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const findUnique = vi.hoisted(() => vi.fn());
 // The last manual reminder's outbox row — the 24 h clock (state-as-outbox).
-const lastManualReminder = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const lastManualReminder = vi.hoisted(() => vi.fn());
+const activeExpertCount = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },
     mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
     emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
+    orgMembership: { count: (...a: unknown[]) => activeExpertCount(...a) },
   },
 }));
 
-const limit = jest.fn();
-jest.mock("../../lib/rate-limit", () => ({
+const limit = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/rate-limit", () => ({
   remindLimiter: { limit: (...a: unknown[]) => limit(...a) },
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
 
-const deliver = jest.fn().mockResolvedValue({ success: true, staged: true });
-jest.mock("../../lib/email", () => ({
+const deliver = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ success: true, staged: true }),
+);
+vi.mock("../../lib/email", () => ({
   deliver: (...a: unknown[]) => deliver(...a),
   EMAIL_BUDGET_MS: { REQUEST: 5_000 },
   SENDERS: { payments: "payments@test" },
@@ -38,23 +43,23 @@ jest.mock("../../lib/email", () => ({
   // asserts the manual type differs from it.
   PAYMENT_LINK_REMINDER_EMAIL_TYPE: "PAYMENT_LINK_REMINDER",
 }));
-// react-email's render() does not run under jest; the template is not the pin.
-jest.mock("../../lib/email/render", () => ({
+// The email template is not the pin, so render() is stubbed.
+vi.mock("../../lib/email/render", () => ({
   renderEmail: async () => ({ html: "<p/>", text: "" }),
 }));
-jest.mock("../../emails/payments/PaymentLinkEmail", () => ({
+vi.mock("../../emails/payments/PaymentLinkEmail", () => ({
   PaymentLinkEmail: (props: unknown) => props,
 }));
 
-const session = {
+const session = vi.hoisted(() => ({
   user: {
-    id: "u-consultant",
-    role: "CONSULTANT",
+    id: "u-expert",
+    role: "EXPERT",
     expertProfileId: "cp-1",
     learnerProfileId: null,
   },
-};
-jest.mock("../../lib/auth-helpers", () => ({
+}));
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({ session }),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
 }));
@@ -104,7 +109,7 @@ const HOUR = 3_600_000;
 const hoursFromNow = (iso: string) => (Date.parse(iso) - Date.now()) / HOUR;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   lastManualReminder.mockResolvedValue(null);
   limit.mockResolvedValue({ success: true, reset: IN_20H.getTime() });
 });
@@ -174,6 +179,36 @@ describe("POST …/remind (B-3)", () => {
       deletedAt: null,
     });
     expect(appointment.select.deletedAt).toBe(true);
+  });
+});
+
+describe("the expert named on an organisation's plan", () => {
+  const onOrganisationPlan = () =>
+    findUnique.mockResolvedValue(
+      awaiting({
+        consultationPlan: {
+          expertProfileId: "cp-1",
+          organizationId: "org-1",
+          expertProfile: { user: { name: "Ethan" } },
+        },
+      }),
+    );
+
+  it("cannot remind once no longer its active expert → 403, nothing sent", async () => {
+    onOrganisationPlan();
+    activeExpertCount.mockResolvedValue(0);
+    const res = await post();
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "FORBIDDEN" });
+    expect(limit).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
+  it("reminds while its active expert, on one membership read", async () => {
+    onOrganisationPlan();
+    activeExpertCount.mockResolvedValue(1);
+    expect((await post()).status).toBe(200);
+    expect(activeExpertCount).toHaveBeenCalledTimes(1);
   });
 });
 

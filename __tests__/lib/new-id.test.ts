@@ -1,4 +1,5 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, expect, it, vi } from "vitest";
 import { firstIdAt, newId } from "@/lib/ids/new-id";
 
 const V7 =
@@ -7,10 +8,10 @@ const V7 =
 // Each test starts on a later millisecond than the last, so the module's counter state never carries over.
 let clock = Date.UTC(2030, 0, 1);
 function freezeAt(ms: number) {
-  return jest.spyOn(Date, "now").mockReturnValue(ms);
+  return vi.spyOn(Date, "now").mockReturnValue(ms);
 }
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 it("is a UUIDv7: version nibble 7, variant bits 10, lowercase hex", () => {
   const ids = Array.from({ length: 1_000 }, () => newId());
@@ -20,10 +21,9 @@ it("is a UUIDv7: version nibble 7, variant bits 10, lowercase hex", () => {
 
 it("carries the Unix-ms timestamp in its first 48 bits (RFC 9562 appendix A.6)", async () => {
   freezeAt(0x017f22e279b0);
-  await jest.isolateModulesAsync(async () => {
-    const fresh = await import("@/lib/ids/new-id");
-    expect(fresh.newId().startsWith("017f22e2-79b0-7")).toBe(true);
-  });
+  vi.resetModules();
+  const fresh = await import("@/lib/ids/new-id");
+  expect(fresh.newId().startsWith("017f22e2-79b0-7")).toBe(true);
 });
 
 it("sorts in mint order within one millisecond", () => {

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,16 +9,17 @@
  * scalar, and the nested `learnerProfile` had the same shape — so a named
  * reviewer's `aboutMe`, `goals`, `careerStage`, `skillsToDevelop`,
  * `budgetPreference` and `billingStateCode` were serialised into the landing
- * page's RSC payload. 124 of 142 consultee profiles have `goals` filled in.
+ * page's RSC payload. 124 of 142 learner profiles have `goals` filled in.
  *
  * The failure mode this pins is not that leak, which is fixed, but the NEXT one:
- * with a bare include, every column added to `ConsultantReview` becomes public by
+ * with a bare include, every column added to `ExpertReview` becomes public by
  * default. A staff-only exclusion column was added in the same change that added
  * this test. So the assertion is a DENYLIST — a named column may not appear in
  * the public projection — because an allowlist test that merely lists what is
  * there passes the day someone adds a field to both.
  */
 
+import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,6 +27,7 @@ import {
   publicReviewSelect,
   sanitisePublicReview,
 } from "@/lib/data/review-public";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 /**
  * Columns that must never reach a public surface, and why.
@@ -47,7 +49,7 @@ const MUST_NOT_BE_PUBLIC = [
   // Moderation tombstone. Public reads filter on it in the WHERE instead, so it
   // never needs to be selected to be honoured.
   "deletedAt",
-  // Moves when the CONSULTANT replies, so it cannot be read as "the review
+  // Moves when the EXPERT replies, so it cannot be read as "the review
   // changed" — that is exactly the confusion `editedAt` exists to remove.
   "updatedAt",
   // An enumerable id for the reviewer. Nothing renders it, and its only use is
@@ -60,15 +62,14 @@ describe("the public review projection", () => {
     expect(Object.keys(publicReviewSelect)).not.toContain(column);
   });
 
-  it("does not select the reviewer's profile row, only their name and avatar", () => {
-    // The leak was here: `learnerProfile: { include: { user: ... } }` returns
-    // every LearnerProfile scalar, which is where the reviewer's career goals
-    // live. A review card needs a name and a picture.
-    const consultee = publicReviewSelect.learnerProfile.select;
-    expect(Object.keys(consultee)).toEqual(["user"]);
-    expect(Object.keys(consultee.user.select).sort()).toEqual([
-      "image",
+  it("does not select the reviewer's profile row or photo, only their name, erasure mark and the payments the engagement tag reads", () => {
+    // The reviewer's career goals live on the LearnerProfile row; a public card shows no reviewer photo.
+    const learner = publicReviewSelect.learnerProfile.select;
+    expect(Object.keys(learner)).toEqual(["user"]);
+    expect(Object.keys(learner.user.select).sort()).toEqual([
+      "erasedAt",
       "name",
+      "payments",
     ]);
   });
 
@@ -82,14 +83,44 @@ describe("sanitisePublicReview", () => {
     isAnonymous: false,
     rating: 5,
     learnerProfileId: "cp-1",
+    expertProfileId: "ep-1",
     appointmentId: "appt-1",
     ratingUnitId: "class:c-1",
     excludedFromAggregateAt: null as Date | null,
     replyBody: "Thanks — glad it helped.",
     repliedAt: new Date("2026-09-01T00:00:00Z"),
     replyDeletedAt: null as Date | null,
-    learnerProfile: { user: { name: "Priya S.", image: null } },
+    track: "ONE_TO_ONE" as const,
+    appointment: {
+      payments: [engagementPayment("appt-1", 100_000)],
+    },
+    learnerProfile: {
+      user: { name: "Priya Sharma", erasedAt: null, payments: [] },
+    },
   };
+
+  it("replaces the engagement's payments with its tag and never ships payment data", () => {
+    const paid = sanitisePublicReview(base);
+    expect(paid.engagement).toBeNull();
+    expect(paid.learnerProfile).toEqual({ user: { name: "Priya S." } });
+    expect("appointment" in paid).toBe(false);
+
+    const free = sanitisePublicReview({
+      ...base,
+      appointment: { payments: [] },
+    });
+    expect(free.engagement).toBe("FREE");
+    const anonymous = sanitisePublicReview({
+      ...base,
+      isAnonymous: true,
+      appointment: { payments: [] },
+    });
+    // The expert knows which of their bookings were free or refunded, so a tag would name the author.
+    expect(anonymous.engagement).toBeNull();
+    expect(JSON.stringify([paid, free, anonymous])).not.toMatch(
+      /amountPaise|payments/,
+    );
+  });
 
   it("keeps a live reply and strips excludedFromAggregateAt while projecting notCounted", () => {
     const out = sanitisePublicReview(base);
@@ -114,6 +145,46 @@ describe("sanitisePublicReview", () => {
     expect(out.replyBody).toBeNull();
     expect(out.repliedAt).toBeNull();
     expect("replyDeletedAt" in out).toBe(false);
+  });
+
+  it("ships a named reviewer as first name and last initial, with no photo, anywhere in the payload", () => {
+    const payload = JSON.stringify(
+      sanitisePublicReview({
+        ...base,
+        learnerProfile: {
+          user: {
+            name: "Priya Sharma",
+            image: "https://cdn.example/priya.png",
+            erasedAt: null,
+            payments: [],
+          },
+        },
+      }),
+    );
+    expect(payload).toContain('"name":"Priya S."');
+    expect(payload).not.toContain("Sharma");
+    expect(payload).not.toMatch(/image|priya\.png/);
+  });
+
+  it("shows an erased reviewer as Deleted user", () => {
+    const erased = {
+      learnerProfile: {
+        user: {
+          name: "Erased User 1a2b3c",
+          erasedAt: new Date(),
+          payments: [],
+        },
+      },
+    };
+    const out = sanitisePublicReview({ ...base, ...erased });
+    expect(out.learnerProfile).toEqual({ user: { name: "Deleted user" } });
+    // An erased author's review marked anonymous is simply anonymous.
+    const anonymous = sanitisePublicReview({
+      ...base,
+      ...erased,
+      isAnonymous: true,
+    });
+    expect(anonymous.learnerProfile).toBeNull();
   });
 
   it("still strips the anonymous reviewer, reply or no reply", () => {
@@ -189,7 +260,7 @@ describe("every public review read in lib/data", () => {
 
   it.each(files)("$where does not use a bare include", ({ args }) => {
     // A top-level `include` on a root model returns every scalar, and every column
-    // added to ConsultantReview afterwards becomes public by default.
+    // added to ExpertReview afterwards becomes public by default.
     expect(args).not.toMatch(/\binclude:/);
   });
 });

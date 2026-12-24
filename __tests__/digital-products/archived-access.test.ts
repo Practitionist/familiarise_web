@@ -1,19 +1,20 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * An archived product leaves discovery but stays reachable to its buyers: a
- * consultant-only buyer (no learner library) follows the receipt's product
+ * expert-only buyer (no learner library) follows the receipt's product
  * link to their purchases page, opens the archived product and downloads; a
  * taken-down product never loads.
  */
-jest.mock("server-only", () => ({}));
-jest.mock("react", () => ({
-  ...jest.requireActual("react"),
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   cache: <T>(fn: T) => fn,
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: {
       user: { id: "buyer_cp", expertProfileId: "cp_buyer", role: "USER" },
@@ -21,20 +22,24 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
   isPrivileged: () => false,
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   digitalProductDownloadLimiter: {},
 }));
-jest.mock("../../lib/storage/r2-client", () => ({
+vi.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedGetUrl: () => "https://r2/signed",
 }));
-const prepareEmail = jest.fn(async (args: object) => ({ args }));
-jest.mock("../../lib/email/senders/money", () => ({
+const prepareEmail = vi.hoisted(() =>
+  vi.fn(async function (args: object) {
+    return { args };
+  }),
+);
+vi.mock("../../lib/email/senders/money", () => ({
   MONEY_EMAIL_TYPES: {},
   prepareDigitalProductPurchaseEmail: (args: object) => prepareEmail(args),
 }));
 
-const product = {
+const product = vi.hoisted(() => ({
   id: "dp_1",
   slug: "workbook-1a2b",
   title: "Workbook",
@@ -42,8 +47,8 @@ const product = {
   takenDownAt: null as Date | null,
   visibility: "PUBLIC",
   buyers: ["buyer_cp"],
-};
-const row = {
+}));
+const row = vi.hoisted(() => ({
   id: "dp_1",
   slug: "workbook-1a2b",
   title: "Workbook",
@@ -69,18 +74,22 @@ const row = {
       sizeBytes: 1,
     },
   ],
-};
+}));
 interface ProductWhere {
   status: string | { in: string[] };
   takenDownAt: null;
   purchases?: { some: { buyerId: string } };
 }
-const tx = {
+const tx = vi.hoisted(() => ({
   $queryRaw: async () => [{ id: "dpp_1" }],
   digitalProductPurchase: { updateMany: async () => ({ count: 1 }) },
-  digitalProductDownload: { create: jest.fn(async () => ({})) },
-};
-jest.mock("../../lib/prisma", () => ({
+  digitalProductDownload: {
+    create: vi.fn(async function () {
+      return {};
+    }),
+  },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     digitalProduct: {
@@ -133,7 +142,7 @@ import {
 import { prepareDigitalProductReceipt } from "../../lib/digital-products/purchase-email";
 import { GET as download } from "../../app/api/digital-products/[productId]/assets/[assetId]/download/route";
 
-it("opens an archived product's download view to a consultant-only buyer and nobody else", async () => {
+it("opens an archived product's download view to an expert-only buyer and nobody else", async () => {
   process.env.R2_DIGITAL_PRODUCTS_BUCKET = "digital-products";
   await prepareDigitalProductReceipt({
     purchaseId: "dpp_1",

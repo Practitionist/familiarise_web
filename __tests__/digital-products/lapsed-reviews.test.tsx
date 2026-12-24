@@ -4,6 +4,7 @@
  * shows no such section when there are none. Confirming Delete sends only the
  * DELETE, and a save that never reaches the server says so and keeps the draft.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -14,33 +15,37 @@ import {
 
 import { productReviewSchema } from "@/schemas/digital-product-reviews";
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 import { DigitalProductLibrary } from "@/components/dashboard/library/DigitalProductLibrary";
 
 const HEADING = "Reviews of products you no longer have";
-const mockFetch = jest.fn(async (_url: string, _init?: RequestInit) => ({
-  ok: true,
-  status: 200,
-  json: async () => ({ data: { id: "rv_1", outcome: "edited" } }),
-}));
+const mockFetch = vi.fn(async function (_url: string, _init?: RequestInit) {
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ data: { id: "rv_1", outcome: "edited" } }),
+  };
+});
 
 beforeEach(() => {
   mockFetch.mockClear();
   mockToast.mockClear();
   // The report and delete dialogs are responsive modals; jsdom has no media queries.
-  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  }));
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
 });
 

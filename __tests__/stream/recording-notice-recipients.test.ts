@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,20 +7,44 @@
  * may play the recording: a learner refunded out of the booking in full is left out.
  */
 
-const mockSeats = jest.fn();
-const mockPayments = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+const mockSeats = vi.hoisted(() => vi.fn());
+const mockPayments = vi.hoisted(() => vi.fn());
+// The class's own Session 1 ran in September; its Extra 1 on 15 October.
+const mockClass = vi.hoisted(() => ({
+  classPlan: { lateJoinersGetPastRecordings: false },
+  appointment: {
+    occurrences: [
+      { startsAt: new Date("2026-09-01"), completionStatus: "COMPLETED" },
+    ],
+  },
+}));
+const mockExtraSessions = vi.hoisted(() => [
+  { startsAt: new Date("2026-10-15"), completionStatus: "COMPLETED" },
+]);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentParticipant: {
       findMany: (...args: unknown[]) => mockSeats(...args),
     },
     payment: { findMany: (...args: unknown[]) => mockPayments(...args) },
+    class: { findUnique: async () => mockClass },
+    appointmentOccurrence: { findMany: async () => mockExtraSessions },
   },
 }));
 
 import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
 
+const seat = (userId: string, appointmentId: string) => ({
+  userId,
+  appointmentId,
+  role: "LEARNER",
+  status: "CONFIRMED",
+  createdAt: new Date("2026-10-01T10:00:00.000Z"),
+  holdStartedAt: null,
+  payment: null,
+});
 const refund = (amountPaise: number, source: string | null = null) => ({
   amountPaise,
   status: "SUCCEEDED",
@@ -43,7 +67,7 @@ describe("getEventAttendeeIds", () => {
   it("leaves out a seat holder whose payment was refunded in full", async () => {
     mockSeats.mockResolvedValue(
       ["u-refunded", "u-partial", "u-free", "u-repurchase", "u-credit"].map(
-        (userId) => ({ userId, appointmentId: "a-1" }),
+        (userId) => seat(userId, "a-1"),
       ),
     );
     mockPayments.mockResolvedValue([
@@ -72,10 +96,7 @@ describe("getEventAttendeeIds", () => {
   });
 
   it("judges each seat by the payments on its own booking", async () => {
-    mockSeats.mockResolvedValue([
-      { userId: "u-1", appointmentId: "a-1" },
-      { userId: "u-2", appointmentId: "a-2" },
-    ]);
+    mockSeats.mockResolvedValue([seat("u-1", "a-1"), seat("u-2", "a-2")]);
     mockPayments.mockResolvedValue([
       { ...payment("u-1", []), appointmentId: "a-other" },
       { ...payment("u-1", [refund(50_000)]), appointmentId: "a-1" },
@@ -85,6 +106,26 @@ describe("getEventAttendeeIds", () => {
     await expect(
       getEventAttendeeIds({ id: "a-1", class: { id: "c-1" } }),
     ).resolves.toEqual(["u-2"]);
+  });
+
+  it("tells a class's learners of an extra's recording, less those who joined after the extra ran", async () => {
+    mockSeats.mockResolvedValue([
+      seat("u-early", "a-1"),
+      {
+        ...seat("u-late", "a-1"),
+        createdAt: new Date("2026-10-20T10:00:00.000Z"),
+      },
+    ]);
+    mockPayments.mockResolvedValue([
+      payment("u-early", []),
+      payment("u-late", []),
+    ]);
+    await expect(
+      getEventAttendeeIds(
+        { id: "extra-1", class: { id: "c-1" }, extraOf: { id: "a-1" } },
+        1,
+      ),
+    ).resolves.toEqual(["u-early"]);
   });
 
   it("reads no payments when the run has no live seat", async () => {

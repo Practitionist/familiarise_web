@@ -36,7 +36,7 @@ export const quietDisputeDiscovery = (): DisputeDiscoveryRun => ({
   checkpoint: '{"skip":0,"cutRuns":0,"deferred":[]}',
 });
 
-/** The `jest.mock` factory body for the dispute pass in a suite that never looks at it. */
+/** The `vi.mock` factory body for the dispute pass in a suite that never looks at it. */
 export function quietDisputeDiscoveryModule(): object {
   return { discoverGatewayDisputes: async () => quietDisputeDiscovery() };
 }

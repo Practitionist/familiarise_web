@@ -106,7 +106,7 @@ check; provider-side token expiry and revocation remain the provider's contract.
 
 ## Expiry and refund responsibility
 
-A pending consultation and an approved unallocated subscription can both have a
+A pending consultation and an approved unallocated mentorship can both have a
 successful payment when they expire. Their winning transaction records EXPIRED,
 history and the full remaining refund obligation using the existing payment
 marker and arm-specific idempotency key. Failure to stage the complete marker
@@ -129,7 +129,7 @@ After commit, `driveRefundOwed` invokes the canonical refund door. The existing
 `retry-auto-refunds` sweep owns unfinished markers; stable keys preserve replay
 identity after an uncertain gateway result. This does not change refund amounts,
 rails, attempt ceilings or operator handoff. The already hardened 48-hour paid
-unallocated arm keeps its existing contract. The unpaid pending-subscription
+unallocated arm keeps its existing contract. The unpaid pending-mentorship
 cohort continues to exclude successful payments in both selection and mutation.
 
 Already-expired rows without an owed marker are not selected for retrospective
@@ -151,7 +151,9 @@ it never starts another charge or invents an automatic refund policy.
 The capture locks the payable invoice without clearing its current order
 reference. A mismatched late capture preserves a newer checkout; gateway
 settlement clears it only after capture accounting. Bank settlement retains it
-for gateway inspection.
+for gateway inspection. An order whose parked captures were all refunded in full
+stays `paid` at the gateway and holds nothing; on a PAID invoice the job retires
+it, and on an unpaid one the next `/pay` replaces it.
 
 Durably parked captures raise an operator finding and HTTP 207 without labeling
 a handled liability as a failed worker. Read/transaction failures still fail the

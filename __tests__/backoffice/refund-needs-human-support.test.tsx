@@ -1,13 +1,14 @@
+import { afterEach, expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/dashboard/admin/money/refunds",
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -17,15 +18,12 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
-  "../../components/dashboard/backoffice/money/RefundDoorDialog",
-  () => ({
-    RefundDoorDialog: () => null,
-  }),
-);
+vi.mock("../../components/dashboard/backoffice/money/RefundDoorDialog", () => ({
+  RefundDoorDialog: () => null,
+}));
 
 import { RefundsPage } from "../../components/dashboard/shared/RefundsPage";
 
@@ -38,7 +36,7 @@ afterEach(() => {
 });
 
 it("lists an unsent support refund and links its case instead of a refund button", async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       items: [
@@ -87,7 +85,7 @@ it("lists an unsent support refund and links its case instead of a refund button
 });
 
 it("keeps a session-count remedy's record refs in its details, not its message", async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       items: [
@@ -126,7 +124,7 @@ it("keeps a session-count remedy's record refs in its details, not its message",
 });
 
 it("offers Record the amount taken, and no hand refund, on a dispute waiting seven days for its figure, and nowhere else", async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({
       items: [
@@ -171,7 +169,7 @@ it("offers Record the amount taken, and no hand refund, on a dispute waiting sev
 });
 
 it("names the three ways to refund in plain words, with no door or ladder wording", async () => {
-  global.fetch = jest.fn().mockResolvedValue({
+  global.fetch = vi.fn().mockResolvedValue({
     ok: true,
     json: async () => ({ items: [] }),
   });

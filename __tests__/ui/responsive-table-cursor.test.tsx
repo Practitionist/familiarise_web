@@ -2,6 +2,7 @@
  * A list walked with j and k tells assistive technology where the cursor is:
  * the row is marked current, and a text-only polite region names it.
  */
+import { expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 import {

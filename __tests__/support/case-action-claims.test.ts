@@ -1,42 +1,43 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
-      findFirst: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(),
     },
-    supportCaseDecision: { findUnique: jest.fn() },
-    moderationAction: { findUnique: jest.fn() },
-    supportCaseSubject: { findFirst: jest.fn() },
-    supportCaseEvent: { create: jest.fn() },
+    supportCaseDecision: { findUnique: vi.fn() },
+    moderationAction: { findUnique: vi.fn() },
+    supportCaseSubject: { findFirst: vi.fn() },
+    supportCaseEvent: { create: vi.fn() },
     supportFinancialRecommendation: {
-      findFirst: jest.fn(),
-      findUnique: jest.fn(),
-      updateMany: jest.fn(),
+      findFirst: vi.fn(),
+      findUnique: vi.fn(),
+      updateMany: vi.fn(),
     },
-    payment: { findFirst: jest.fn() },
-    $transaction: jest.fn(),
+    payment: { findFirst: vi.fn() },
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -44,14 +45,16 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-import prisma from "../../lib/prisma";
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
 import {
   CaseActionError,
   performCaseAction,
 } from "../../lib/support/case-actions";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const updatedAt = new Date("2026-10-20T10:00:00Z");
 const admin = { userId: "admin-2", role: "ADMIN" as const };
 const supportCase = {
@@ -79,7 +82,7 @@ const review = (approve: boolean) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   db.supportCase.findFirst.mockResolvedValue(supportCase as never);
   db.supportCase.findUniqueOrThrow.mockResolvedValue(supportCase as never);
   db.supportCase.updateMany.mockResolvedValue({ count: 1 });
@@ -93,7 +96,7 @@ beforeEach(() => {
   } as never);
 });
 
-it("refuses a refund review that loses the claim race to another administrator", async () => {
+it("refuses a refund review that loses the claim race to another reviewer", async () => {
   db.supportFinancialRecommendation.findFirst.mockResolvedValueOnce({
     id: "rec-1",
     caseId: "case-1",
@@ -141,7 +144,8 @@ it("refuses the claim race loser whose serializable retry finds the approval alr
   await expect(outcome).rejects.toMatchObject({
     code: "CONFLICT",
     status: 409,
-    message: "Another administrator reviewed this recommendation.",
+    message:
+      "Someone else reviewed this recommendation first. Reload the case to see their decision.",
   });
   expect(db.supportFinancialRecommendation.updateMany).not.toHaveBeenCalled();
   expect(db.supportCaseEvent.create).not.toHaveBeenCalled();
@@ -163,7 +167,7 @@ it("refuses an opposite decision on an already decided recommendation", async ()
   expect(refundBookingPayment).not.toHaveBeenCalled();
 });
 
-it("refuses an appeal action by the operator who made the original decision", async () => {
+it("lets the operator who made the appealed decision review a refund on the appeal", async () => {
   db.supportCase.findFirst.mockResolvedValue({
     ...supportCase,
     appealOfDecisionId: "decision-1",
@@ -171,11 +175,20 @@ it("refuses an appeal action by the operator who made the original decision", as
   db.supportCaseDecision.findUnique.mockResolvedValue({
     decidedById: "admin-2",
   } as never);
+  db.supportFinancialRecommendation.findFirst.mockResolvedValueOnce({
+    id: "rec-1",
+    caseId: "case-1",
+    paymentId: "pay-1",
+    amountPaise: BigInt(100_000),
+    decidedAt: null,
+    isApproved: null,
+    refund: null,
+  } as never);
+  db.supportFinancialRecommendation.updateMany.mockResolvedValue({ count: 1 });
 
   await expect(
     performCaseAction("case-1", admin, review(false)),
-  ).rejects.toMatchObject({ code: "INDEPENDENT_REVIEW_REQUIRED", status: 403 });
-  expect(db.supportCase.updateMany).not.toHaveBeenCalled();
+  ).resolves.toMatchObject({ isApproved: false, decidedById: "admin-2" });
 });
 
 it("refuses staff an admin-only money action", async () => {

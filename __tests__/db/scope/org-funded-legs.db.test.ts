@@ -4,16 +4,17 @@
  * (`NONE`) and a WALLET or LICENSE leg, and a card payment merely tagged to the
  * org is the member's own.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import type { PaymentLegSource, PaymentMethod } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { orgOwnedAppointmentWhere } from "../../../lib/api/scope/list-appointments";
 import { isOrgFundedByOrg } from "../../../lib/booking/org-actor";
 import { orgFundedPaymentWhere } from "../../../lib/data/org-sponsored-seats";
-import { readConsulteeMoneySummary } from "../../../lib/data/consultee-payments";
+import { readLearnerMoneySummary } from "../../../lib/data/learner-payments";
 import { financialYearPaymentWhere } from "../../../lib/compliance/gst-turnover";
 import { istFinancialYearStart } from "../../../lib/compliance/ist-period";
-import { seedConsultee, seedHost } from "../booking/harness";
+import { seedLearner, seedHost } from "../booking/harness";
 
 type Funding = {
   method: PaymentMethod;
@@ -116,7 +117,7 @@ const MOCK_CARD: Funding = {
 describe("org-funded readers read the legs", () => {
   it("find the wallet and licence bookings and leave the member's own card", async () => {
     const host = await seedHost();
-    const learner = await seedConsultee();
+    const learner = await seedLearner();
     const org = await prisma.organization.create({
       data: {
         name: `Rail ${randomUUID().slice(0, 6)}`,
@@ -174,27 +175,34 @@ describe("org-funded readers read the legs", () => {
     await expect(gate(ownCard)).resolves.toBe(false);
 
     // The learner's month spend counts only their own money.
-    const summary = await readConsulteeMoneySummary({
-      consulteeId: learner.learnerProfileId,
+    const summary = await readLearnerMoneySummary({
+      learnerId: learner.learnerProfileId,
       userId: learner.userId,
     });
     expect(summary.spentThisMonth).toEqual([
       { currency: "INR", paise: OWN_CARD.amountPaise + MOCK_CARD.amountPaise },
     ]);
 
-    // GST turnover: a checkout-confirmed rail counts though flagged mock; a licensed seat
-    // (billed by its licence invoice) and a mock card do not.
+    // GST turnover: a checkout-confirmed rail counts, flagged as older rows are or not; a
+    // licensed seat (billed by its licence invoice) and a mock card do not.
+    const walletNow = await seed({ ...WALLET, isMock: false });
+    const licenceNow = await seed({ ...LICENSE, isMock: false });
+    const turnoverIds = [
+      ...paymentIds,
+      walletNow.paymentId,
+      licenceNow.paymentId,
+    ];
     const turnover = await prisma.payment.findMany({
       where: {
         AND: [
           financialYearPaymentWhere(istFinancialYearStart(new Date())),
-          { id: { in: paymentIds } },
+          { id: { in: turnoverIds } },
         ],
       },
       select: { id: true },
     });
     expect(turnover.map((p) => p.id).sort()).toEqual(
-      sorted(wallet.paymentId, ownCard.paymentId),
+      sorted(wallet.paymentId, walletNow.paymentId, ownCard.paymentId),
     );
   });
 });

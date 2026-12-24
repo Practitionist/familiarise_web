@@ -1,94 +1,127 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A ban is permanent and a revoked verification removes what a collaborator
 // needs, so each ends the account's invitations and team places as REMOVED in
 // the action's own transaction. A suspension has an end date and ends none.
 
-const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
-const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("@/lib/collaborators/notifications", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockStageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+const mockSendOwed = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
   sendOwedCohostEmails: (...args: unknown[]) => mockSendOwed(...args),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    moderationAction: { update: jest.fn(async () => ({})) },
-    $executeRaw: jest.fn(),
+    moderationAction: {
+      update: vi.fn(async function () {
+        return {};
+      }),
+    },
+    $executeRaw: vi.fn(),
   },
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   __esModule: true,
-  getStreamChatClient: jest.fn(() => ({
-    revokeUserToken: jest.fn(async () => undefined),
-    deactivateUser: jest.fn(async () => undefined),
-  })),
-  withStreamCircuitBreaker: jest.fn(async (op: () => Promise<unknown>) => op()),
-  isExpectedStreamError: jest.fn(() => false),
+  getStreamChatClient: vi.fn(function () {
+    return {
+      revokeUserToken: vi.fn(async () => undefined),
+      deactivateUser: vi.fn(async () => undefined),
+    };
+  }),
+  withStreamCircuitBreaker: vi.fn(async (op: () => Promise<unknown>) => op()),
+  isExpectedStreamError: vi.fn(() => false),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyModerationWarning: jest.fn(async () => ({ success: true })),
-  notifyAccountSuspended: jest.fn(async () => ({ success: true })),
-  notifyAccountBanned: jest.fn(async () => ({ success: true })),
-  notifyVerificationStatusChanged: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/novu", () => ({
+  notifyModerationWarning: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountSuspended: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAccountBanned: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyVerificationStatusChanged: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
 // The email twins beside the bells; the prisma mock has no `user`.
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 5_000 },
-  sendAccountSuspendedEmail: jest.fn(async () => ({
-    sent: 1,
-    skipped: 0,
-    failed: 0,
-  })),
-  sendAccountBannedEmail: jest.fn(async () => ({
-    sent: 1,
-    skipped: 0,
-    failed: 0,
-  })),
+  sendAccountSuspendedEmail: vi.fn(async function () {
+    return {
+      sent: 1,
+      skipped: 0,
+      failed: 0,
+    };
+  }),
+  sendAccountBannedEmail: vi.fn(async function () {
+    return {
+      sent: 1,
+      skipped: 0,
+      failed: 0,
+    };
+  }),
 }));
-jest.mock("../../lib/moderation/cancel-user-engagements", () => ({
+vi.mock("../../lib/moderation/cancel-user-engagements", () => ({
   __esModule: true,
-  cancelFutureEngagementsForUser: jest.fn(async () => ({
-    engagementsCancelled: 0,
-    attendeeRemovals: 0,
-    refundsIssued: 0,
-    refundedPaise: 0,
-    failures: [],
-    refundedInFullOnUnreadableLedger: [],
-    remaining: [],
-  })),
+  cancelFutureEngagementsForUser: vi.fn(async function () {
+    return {
+      engagementsCancelled: 0,
+      attendeeRemovals: 0,
+      refundsIssued: 0,
+      refundedPaise: 0,
+      failures: [],
+      refundedInFullOnUnreadableLedger: [],
+      remaining: [],
+    };
+  }),
 }));
-const mockPersist = jest.fn(async (..._args: unknown[]) => new Date());
-const mockRevoke = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("../../lib/stream/access-revocation", () => ({
+const mockPersist = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => new Date()),
+);
+const mockRevoke = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("../../lib/stream/access-revocation", () => ({
   persistCollaboratorRevocationInTx: (...args: unknown[]) =>
     mockPersist(...args),
   revokeCollaboratorAccess: (...args: unknown[]) => mockRevoke(...args),
 }));
 
 // The rejected expert's unpaid sales end after commit, through their own module.
-jest.mock("../../lib/booking/unverified-expert-notices", () => ({
-  endUnverifiedExpertSales: jest.fn(async () => ({
-    payLinksClosed: 0,
-    requestsDeclined: 0,
-    trialHoldsReleased: 0,
-    seatsReleased: 0,
-    salesKept: 0,
-    skipped: false,
-    ordersLive: 0,
-    ordersUnchecked: 0,
-    complete: true,
-    bells: [],
-    emails: [],
-  })),
+vi.mock("../../lib/booking/unverified-expert-notices", () => ({
+  endUnverifiedExpertSales: vi.fn(async function () {
+    return {
+      payLinksClosed: 0,
+      requestsDeclined: 0,
+      trialHoldsReleased: 0,
+      seatsReleased: 0,
+      salesKept: 0,
+      skipped: false,
+      ordersLive: 0,
+      ordersUnchecked: 0,
+      complete: true,
+      bells: [],
+      emails: [],
+    };
+  }),
 }));
 
 import prisma from "@/lib/prisma";
@@ -119,33 +152,46 @@ const live = (where: Where) =>
 
 const tx = {
   user: {
-    update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
-    findMany: jest.fn(async () => []),
+    update: vi.fn(async function () {
+      return {};
+    }),
+    findUnique: vi.fn(async function () {
+      return { expertProfileId: "cp-1" };
+    }),
+    findMany: vi.fn(async () => []),
   },
-  $queryRaw: jest.fn(async () => [{ ready: false }]),
+  $queryRaw: vi.fn(async () => [{ ready: false }]),
   session: {
-    findMany: jest.fn(async () => []),
-    deleteMany: jest.fn(async () => ({ count: 1 })),
+    findMany: vi.fn(async () => []),
+    deleteMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
   expertEarnings: {
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(async () => ({ count: 0 })),
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   },
   expertProfile: {
-    findUnique: jest.fn(async () => ({ userId: "u1" })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    updateManyAndReturn: jest.fn(async () => [{ id: "cp-1" }]),
+    findUnique: vi.fn(async function () {
+      return { userId: "u1" };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    updateManyAndReturn: vi.fn(async () => [{ id: "cp-1" }]),
   },
   // The expert has no unpaid sale open, so the reject ends none.
-  consultation: { findMany: jest.fn(async () => []) },
-  mentorship: { findMany: jest.fn(async () => []) },
-  trial: { findMany: jest.fn(async () => []) },
+  consultation: { findMany: vi.fn(async () => []) },
+  mentorship: { findMany: vi.fn(async () => []) },
+  trial: { findMany: vi.fn(async () => []) },
+  chatChannelDirtyMark: { createMany: vi.fn() },
   collaborator: {
-    findMany: jest.fn(async ({ where }: { where: Where }) =>
+    findMany: vi.fn(async ({ where }: { where: Where }) =>
       live(where).map(({ id }) => ({ id })),
     ),
-    updateManyAndReturn: jest.fn(
+    updateManyAndReturn: vi.fn(
       async ({ where, data }: { where: Where; data: Partial<Row> }) => {
         const hit = live(where);
         hit.forEach((r) => Object.assign(r, data));
@@ -277,7 +323,7 @@ describe("collaborations when an account loses its standing", () => {
       tx as never,
       input("PROFILE_UNVERIFIED"),
     );
-    (endUnverifiedExpertSales as jest.Mock).mockResolvedValueOnce({
+    (endUnverifiedExpertSales as Mock).mockResolvedValueOnce({
       payLinksClosed: 1,
       requestsDeclined: 0,
       trialHoldsReleased: 0,

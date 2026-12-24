@@ -1,17 +1,17 @@
 /**
- * Refund a paid request the consultant declined (#1004).
+ * Refund a paid request the expert declined.
  *
  * `REJECTED` is legally reachable from `PENDING` and
  * `APPROVED_PENDING_PAYMENT` (lib/booking/transitions.ts), and the
  * direct-checkout flow captures the money BEFORE the request is created — it
- * lands `PENDING` with a `SUCCEEDED` payment already attached. So a consultant
+ * lands `PENDING` with a `SUCCEEDED` payment already attached. So an expert
  * declining a direct-checkout booking left the buyer paid-up with nothing to
  * show for it, and no way out: `REJECTED` is not in `CANCELLABLE_FROM`, so the
  * cancel route 409s and the money simply stayed captured.
  *
- * A rejection is the consultant's act and nothing has been delivered, so the
- * policy's consultant-initiated percentage applies to the whole amount — the
- * same rule trials already use when a consultant rejects
+ * A rejection is the expert's act and nothing has been delivered, so the
+ * policy's expert-initiated percentage applies to the whole amount — the
+ * same rule trials already use when an expert rejects
  * (`lib/trials/cancellation.ts`).
  *
  * Deliberately never throws: the rejection has already committed by the time
@@ -29,24 +29,25 @@
 
 import * as Sentry from "@sentry/nextjs";
 
-import prisma, { type Tx } from "@/lib/prisma";
-import { getAppUrl } from "@/lib/url";
+import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
+import type { Tx } from "@/lib/prisma";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { notifyRefundProcessed } from "@/lib/novu";
 import { rejectionRefundReason } from "@/lib/payments/operations/refund-cause";
-import { notificationScope } from "@/lib/novu/workflows";
-import { goHref } from "@/lib/dashboard/go";
-import { EMAIL_BUDGET_MS, sendRefundProcessedEmail } from "@/lib/email";
 import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
+import type { DeclinedRequestFunding } from "@/lib/notifications/refund-wording";
 import {
   driveRefundOwed,
   stampOwedOrHeld,
   type OwedRefundAlreadyHeld,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  isFreeCreditIntent,
+  isPriceFreePayment,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
 import { resolveBookingRefundContext } from "./cancellation-scope";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type RejectionRefundOutcome = {
   refundPct: number;
@@ -62,10 +63,26 @@ export type RejectionRefundPlan = {
   refundPct: number;
   owed: RefundOwedMarker | null;
   alreadyOwed?: OwedRefundAlreadyHeld;
+  /** The rail the paid payment refunds on. */
+  rail: FundingRail;
+  /** Nothing was paid and no credits were spent. */
+  priceFree: boolean;
 };
 
+/** What the decline notice's money line reads from the reject commit's plan. */
+export function declinedFunding(
+  plan: RejectionRefundPlan | null,
+): DeclinedRequestFunding {
+  if (!plan) return null;
+  return {
+    rail: plan.rail,
+    priceFree: plan.priceFree,
+    refundDue: Boolean(plan.owed || plan.alreadyOwed),
+  };
+}
+
 type RejectionArgs = {
-  kind: "consultation" | "subscription";
+  kind: "consultation" | "mentorship";
   requestId: string;
   /**
    * Who declined. `LEARNER` must never reach here — the PATCH routes reject
@@ -76,7 +93,7 @@ type RejectionArgs = {
 
 /**
  * Quotes the rejection on the reject transaction and stamps the refund owed
- * beside the status move. A consultee actor stamps nothing: the consultant-
+ * beside the status move. A learner actor stamps nothing: the expert-
  * initiated tier is 100% and ignores notice, so it is never theirs to trigger.
  */
 export async function stampRejectionRefundOwed(
@@ -95,8 +112,8 @@ export async function stampRejectionRefundOwed(
   if (!paid) return null;
   const refundPct = computeRefundPct(
     ctx.policy,
-    // Irrelevant on the consultant-initiated branch, but pass the real value
-    // so a future policy that tiers consultant cancellations still works.
+    // Irrelevant on the expert-initiated branch, but pass the real value
+    // so a future policy that tiers expert cancellations still works.
     ctx.hoursUntilNextSession ?? -1,
     true,
   );
@@ -105,29 +122,43 @@ export async function stampRejectionRefundOwed(
   // The credits rail accepts no partial amount, so a credit-funded
   // payment restores whole at a positive tier instead of through the clamp.
   // Integer basis points in BigInt, as cancellation-policy does.
+  const duePaise = Number(
+    (BigInt(paid.amountPaise) * BigInt(Math.round(refundPct * 100))) /
+      BigInt(10_000),
+  );
   const amountPaise = isFreeCreditIntent(paid.paymentIntent)
     ? null
-    : Math.min(
-        Number(
-          (BigInt(paid.amountPaise) * BigInt(Math.round(refundPct * 100))) /
-            BigInt(10_000),
-        ),
-        paid.refundablePaise,
-      );
+    : Math.min(duePaise, paid.refundablePaise);
   const owed: RefundOwedMarker | null =
     refundPct > 0 && (amountPaise === null || amountPaise > 0)
       ? { paymentId: paid.id, amountPaise, key, reason }
       : null;
+  if (args.kind === "mentorship") {
+    await coverWithGoodwill(tx, {
+      paymentId: paid.id,
+      owedPaise: duePaise,
+      // A marker without an amount sends the whole balance.
+      sendsPaise: owed ? (owed.amountPaise ?? paid.refundablePaise) : 0,
+      goodwillPaise: paid.goodwillPaise,
+      key,
+      reason,
+    });
+  }
   const alreadyOwed = owed ? await stampOwedOrHeld(tx, owed) : null;
+  const funding = {
+    rail: fundingRailForIntent(paid.paymentIntent),
+    priceFree: isPriceFreePayment(paid),
+  };
   // First writer wins: the owed refund already on the payment is the one driven.
-  if (alreadyOwed) return { refundPct, owed: null, alreadyOwed };
-  return { refundPct, owed };
+  if (alreadyOwed) return { refundPct, owed: null, alreadyOwed, ...funding };
+  return { refundPct, owed, ...funding };
 }
 
 /**
  * Refund a declined paid request after the reject commit, by driving the
  * marker it stamped. Never throws: a failure is reported and left on the
- * marker for the retry sweep.
+ * marker for the retry sweep. The buyer is told by the decline notice the
+ * reject commit staged and by the refund's own receipt, never from here.
  */
 export async function refundRejectedRequest(
   args: RejectionArgs & {
@@ -140,9 +171,9 @@ export async function refundRejectedRequest(
       organizationId: null,
       category: "PAYMENT",
       summary:
-        `A consultee-initiated REJECT reached the rejection refund for ` +
+        `A learner-initiated REJECT reached the rejection refund for ` +
         `${args.kind} ${args.requestId}; refusing to refund at the ` +
-        `consultant-initiated tier`,
+        `expert-initiated tier`,
       err: new Error("REJECTION_REFUND_WRONG_ACTOR"),
       context: { kind: args.kind, requestId: args.requestId },
     });
@@ -162,14 +193,6 @@ export async function refundRejectedRequest(
     initiatedByUserId: args.initiatedByUserId,
   });
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
-    // Only the gateway rail returns money the payer can see, and the notice
-    // quotes the CONFIRMED amount, never the requested one.
-    if (outcome.kind === "refunded" && outcome.refund.rail === "GATEWAY") {
-      await notifyRejectedRequestPayer(
-        plan.owed.paymentId,
-        outcome.refund.amountRefundedPaise,
-      );
-    }
     return {
       refundPct: plan.refundPct,
       amountRefundedPaise: outcome.refund.amountRefundedPaise,
@@ -190,49 +213,4 @@ export async function refundRejectedRequest(
     );
   }
   return { refundPct: 0, amountRefundedPaise: 0, failed: true };
-}
-
-async function notifyRejectedRequestPayer(
-  paymentId: string,
-  amountPaise: number,
-): Promise<void> {
-  try {
-    const payment = await prisma.payment.findUnique({
-      where: { id: paymentId },
-      select: { userId: true, organizationId: true },
-    });
-    if (!payment) return;
-    // The expert declined the payer's request: required whatever their switches say.
-    await notifyRefundProcessed(
-      payment.userId,
-      {
-        ...notificationScope(payment.organizationId),
-        amount: amountPaise,
-        currency: SETTLEMENT_CURRENCY,
-        reason: "Your booking request was declined by the consultant.",
-        // The recipient is always the payer.
-        dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
-      },
-      {
-        required: { kind: "REQUEST_DECLINED", recipients: [payment.userId] },
-      },
-    );
-    // #1653 — the email twin; the sender never throws.
-    await sendRefundProcessedEmail(
-      {
-        userId: payment.userId,
-        paymentId,
-        amountPaise,
-        currency: SETTLEMENT_CURRENCY,
-        required: true,
-      },
-      { budgetMs: EMAIL_BUDGET_MS.REQUEST },
-    );
-  } catch (error) {
-    // A missed notification must never fail a settled refund.
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-  }
 }

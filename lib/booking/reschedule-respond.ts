@@ -2,9 +2,9 @@
  * The counterparty's answer to a reschedule proposal — the half of the loop
  * #1064 never shipped (#1163). ACCEPTED and DECLINED existed only as enum
  * members: the sole DECLINED writer was the cancel route closing proposals as
- * a side-effect, ACCEPTED only ever arrived as a by-product of the consultant
- * allocating, and the consultee had no way to answer at all while the
- * consultant's toast claimed "the consultee has been asked to accept".
+ * a side-effect, ACCEPTED only ever arrived as a by-product of the expert
+ * allocating, and the learner had no way to answer at all while the
+ * expert's toast claimed "the learner has been asked to accept".
  *
  * Accept mirrors auto-confirm's design: the proposed times go straight to the
  * allocator (`manual` mode, wide lock), which performs the full availability /
@@ -17,8 +17,8 @@
  * that left a paid booking in the one shape the refunding sweeps select: a
  * whole-booking reschedule puts the parent in PENDING, a decline leaves the
  * released sessions tentative, and the proposal — no longer open — stops being
- * the thing that kept `expireUnallocatedPaidSubscriptions` off it, so a
- * consultant saying "no, not that time" ended with the platform refunding the
+ * the thing that kept `expireUnallocatedPaidMentorships` off it, so a
+ * expert saying "no, not that time" ended with the platform refunding the
  * buyer in full and the sessions sitting in an allocate queue nobody is told
  * about. Restoring is withdraw's and expiry's path, unchanged
  * (`lib/booking/reschedule-restore.ts`); what decline adds is the case where
@@ -31,6 +31,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import { allocate } from "@/lib/booking/allocation";
+import type { RequestDeadline } from "@/lib/api/request-budget";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -50,7 +51,7 @@ import {
 import { notifyAppointmentRescheduled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentRescheduledEmail } from "@/lib/email";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
   RESCHEDULE_PARTIES_SELECT,
@@ -97,6 +98,8 @@ export async function acceptProposal(args: {
   resolvedById: string;
   /** The booking's appointment lock the caller holds; the allocator renews it. */
   heldAppointmentLock: ApprovalLock;
+  /** The caller's request deadline, which the allocation's waits and write end by. */
+  deadline?: RequestDeadline;
 }): Promise<RespondOutcome> {
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: args.rescheduleRequestId },
@@ -130,7 +133,7 @@ export async function acceptProposal(args: {
   }
   if (request.proposedTimes.length === 0) {
     // A preference-only request (#1065) proposes no concrete times — there is
-    // nothing to accept as-is; the consultant answers it by allocating.
+    // nothing to accept as-is; the expert answers it by allocating.
     return { done: false, reason: "NO_PROPOSED_TIMES" };
   }
 
@@ -138,6 +141,7 @@ export async function acceptProposal(args: {
     eventType: args.eventType,
     eventId: args.eventId,
     heldAppointmentLock: args.heldAppointmentLock,
+    deadline: args.deadline,
     mode: "manual",
     slots: request.proposedTimes.map((p) => p.startsAt.toISOString()),
     // #1340 — same exclusion as auto-confirm: the allocator declines every open
@@ -213,20 +217,21 @@ export async function acceptProposal(args: {
         })
       : null;
     if (detail && appt && parties && released && detail.proposedTimes[0]) {
-      const { planTitle, consultantUser, consulteeUser } = parties;
+      const { planTitle, expertUser, learnerUser } = parties;
       const recipient = detail.initiatedById;
       const other =
-        consulteeUser.id === detail.initiatedById
-          ? consultantUser.id
-          : consulteeUser.id;
+        learnerUser.id === detail.initiatedById
+          ? expertUser.id
+          : learnerUser.id;
       const userIds = [recipient, other].filter(
         (id): id is string => !!id && id !== recipient,
       );
       await notifyAppointmentRescheduled([recipient, ...userIds], {
         ...notificationScope(appt.organizationId),
+        appointmentId: appt.id,
         appointmentType: appt.appointmentType,
-        consultantName: consultantUser.name || "Consultant",
-        consulteeName: consulteeUser.name || "Consultee",
+        expertName: expertUser.name || "Expert",
+        learnerName: learnerUser.name || "Learner",
         planTitle,
         dashboardUrl: notificationHref(appt.organizationId, "appointments"),
         outcome: "MOVED",
@@ -242,7 +247,7 @@ export async function acceptProposal(args: {
           appointmentType: appt.appointmentType,
           oldStartsAt: released.startsAt,
           newStartsAt: detail.proposedTimes[0].startsAt,
-          dashboardUrl: notificationHref(appt.organizationId, "appointments"),
+          dashboardUrl: appointmentItemHref(appt.id),
         },
         EMAIL_BUDGET_MS.REQUEST,
       );
@@ -299,7 +304,7 @@ export async function declineProposal(args: {
   // this closes — a concurrent cancel or reschedule could take the appointment
   // between the rollback and the park, so the park's CAS matched nothing and
   // the booking was left PENDING with released sessions: precisely the shape
-  // `expireUnallocatedPaidSubscriptions` refunds in full, arrived at by a race
+  // `expireUnallocatedPaidMentorships` refunds in full, arrived at by a race
   // rather than by a decision. The fallback is the RARE path, so holding the
   // atom across it costs contention nothing anyone will feel.
   //
@@ -338,7 +343,7 @@ export async function declineProposal(args: {
             });
           } catch (err) {
             if (!isRestoreMiss(err)) throw err;
-            // The consultant's original time was taken while the proposal was
+            // The expert's original time was taken while the proposal was
             // open, so the booking cannot go back to it. Recorded, then
             // rethrown: this transaction rolls back whole — the proposal stays
             // open and nothing moved — and the fallback below commits the
@@ -506,11 +511,11 @@ export async function declineProposal(args: {
     const appt = detail?.appointment;
     const parties = appt ? rescheduleParties(appt) : null;
     if (detail && parties && appt) {
-      const { planTitle, consultantUser, consulteeUser } = parties;
+      const { planTitle, expertUser, learnerUser } = parties;
       const declinedUserIds = [
         detail.initiatedById,
-        consultantUser.id,
-        consulteeUser.id,
+        expertUser.id,
+        learnerUser.id,
       ].filter((id, i, arr) => arr.indexOf(id) === i);
       // The earliest session the booking still owes, so the copy can name a
       // time. On the restored path that is the earliest RESTORED one; on the
@@ -534,9 +539,10 @@ export async function declineProposal(args: {
         declinedUserIds,
         {
           ...notificationScope(appt.organizationId),
+          appointmentId: appt.id,
           appointmentType: appt.appointmentType,
-          consultantName: consultantUser.name || "Consultant",
-          consulteeName: consulteeUser.name || "Consultee",
+          expertName: expertUser.name || "Expert",
+          learnerName: learnerUser.name || "Learner",
           planTitle,
           dashboardUrl: notificationHref(appt.organizationId, "appointments"),
           outcome,
@@ -553,7 +559,7 @@ export async function declineProposal(args: {
           outcome,
           appointmentType: appt.appointmentType,
           oldStartsAt: earliest?.startsAt ?? null,
-          dashboardUrl: notificationHref(appt.organizationId, "appointments"),
+          dashboardUrl: appointmentItemHref(appt.id),
         },
         EMAIL_BUDGET_MS.REQUEST,
       );

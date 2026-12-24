@@ -12,7 +12,7 @@ import type {
  *
  * The walk stops at the first candidate outside availability, but adjacent rows
  * make `isWithinAvailability` keep answering true past this row's own end, so a
- * consultant with contiguous cover would otherwise walk the whole week. 50 steps
+ * expert with contiguous cover would otherwise walk the whole week. 50 steps
  * is a 25-hour fall-back day; a custom day slice is ≤ 25 h in every inhabited
  * zone, so the cap bounds the scan without truncating a real row.
  */
@@ -20,24 +20,19 @@ export const MAX_CANDIDATE_STARTS_PER_ROW = 50;
 
 /**
  * Wall-clock ceiling on one allocation's availability searching (the first
- * search and every re-search around held times share it).
- *
- * The search is O(window × rows) and runs outside the write transaction, so an
- * unbounded walk is the only thing in this path that can cross the ~25 s edge
- * ceiling (a long scheduling period over a consultant with many published rows)
- * — and because the `auto-allocate` grant behind it is a fixed 150 s TTL that is
- * never renewed, an overrun also runs the search unprotected. Ten seconds leaves
- * the rest of the request (the validator read, the write transaction, the
- * notices) its budget; past it the walk stops and answers with the same
- * SLOT_SHORTAGE a full calendar produces, which `allowPartial` already knows how
- * to turn into "place what fits". Mirrors `TOP_UP_TIME_BUDGET_MS`
- * (scripts/appointments/reconcile-occurrence-availability.ts).
+ * search and every re-search around held times share it). The search is
+ * O(window × rows) and runs outside the write transaction; `searchBudgetMs`
+ * (lib/booking/allocation/budget.ts) lowers this ceiling to what the request
+ * has left, so the validator read and the write keep their share. Past it the
+ * walk stops and throws `SearchTimeoutError` (503 `SEARCH_TIMEOUT`): it never
+ * saw the whole calendar, so neither a shortage nor a partial plan is answered.
+ * Mirrors `TOP_UP_TIME_BUDGET_MS` (scripts/appointments/reconcile-occurrence-availability.ts).
  */
 export const ALLOCATOR_SEARCH_TIME_BUDGET_MS = 10_000;
 
 /**
  * #1194 — who is being scheduled, carried down the row walk so a truncated
- * availability row names a consultant and an event instead of appearing as an
+ * availability row names an expert and an event instead of appearing as an
  * anonymous "no slots available".
  */
 export interface AllocationWalkContext {
@@ -53,7 +48,7 @@ export interface AllocationWalkContext {
   reportedTruncations?: Set<string>;
   /**
    * The merged custom-availability index, built on first use. Keyed by object
-   * identity because `fetchEventData` mints a fresh consultant per allocation:
+   * identity because `fetchEventData` mints a fresh expert per allocation:
    * the index can never outlive the rows it was built from, and the scan it
    * replaces ran once per candidate.
    */

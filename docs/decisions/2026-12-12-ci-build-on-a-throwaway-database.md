@@ -1,9 +1,9 @@
 # ADR: The CI Build job prerenders against a throwaway database
 
-- **Status**: Accepted by the owner on 2026-12-12. Ships in the pull request that adds this record.
+- **Status**: Accepted by the owner on 2026-12-12. Ships in the pull request that adds this record. The `ENV_FILE` parts (decisions 3 and 5) are superseded by [CI in parallel jobs](2026-12-22-ci-parallel-on-free-public-runners.md): the Build job reads no secret.
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
-- **Related**: [CI's `.env` comes from the `ENV_FILE` secret](../prisma/09-cutover-lessons.md), [Running migrations from CI](../../.claude/skills/schema/references/ci-migrations.md), [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md)
+- **Related**: [CI's build reads no hosted database](../prisma/09-cutover-lessons.md), [Running migrations from CI](../../.claude/skills/schema/references/ci-migrations.md), [Schema freeze and migration cutover](../prisma/02-schema-freeze-and-migration-cutover.md)
 
 ## Context
 
@@ -17,7 +17,7 @@ A pull request renames the table `Membership` to `OrgMembership` and changes eve
 
 1. **The Build job gets its own database.** It starts the same `postgres:17` container as the `checks` job, runs `prisma migrate deploy` from the pull request's migrations and sets the database time zone to UTC, then builds against `localhost:5432/ci`.
 2. **The start and wait steps are one composite action.** `.github/actions/postgres-17` holds the mirror fallback and the readiness check; the `checks` and `build` jobs both call it, once with phase `start` before the install and once with phase `wait` before the first connection. A change to the action runs the database checks.
-3. **No hosted database credential reaches the Build job.** The decoded `ENV_FILE` has its `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` lines removed, and the container's URLs are appended. The repository secrets `DATABASE_URL` and `DIRECT_URL` remain in use by `db-live-drift.yml`, `race-condition-tests.yml` and `db-migrate.yml`, which are unchanged.
+3. **No hosted database credential reaches the Build job.** The decoded `ENV_FILE` has its `DATABASE_URL`, `DIRECT_URL` and `SHADOW_DATABASE_URL` lines removed, and the container's URLs are appended. The repository secrets `DATABASE_URL` and `DIRECT_URL` remain in use by `db-live-drift.yml` and `db-migrate.yml`.
 4. **No reference data is loaded.** A prerendered page that finds no row uses its fallback (`readActiveFeeSchedule` returns the fallback rates; `ensurePlatformCancellationPolicy` creates the platform policy on first use), so the empty history is enough to prove every table and column the pages name. Loading the TDS rates or the platform fee schedule would add time and prove nothing more.
 5. **The storage URL is overridden the same way, when its secret is set.** After the container's URLs, the `Load environment` step appends `NEXT_PUBLIC_SUPABASE_URL` from the repository secret of that name, and skips it when the secret is empty, so the job passes before the secret exists. `ENV_FILE` still held the URL of the deleted project, and the landing page's image listing logged `ENOTFOUND` against it. The listing is fail-open (`fetchImagesFromSupabaseStorage` returns an empty list and the section shows its placeholder), so the log line is noise rather than a failure. No service-role key is added: the listing needs one, `ENV_FILE`'s copy is rejected by the development project, and the empty fallback is the intended result. Whether CI holds a service key is the owner's call. The anon key is not overridden because no code reads it.
 6. **Netlify's deploy builds are unchanged.** They prerender against the development or production project, behind `scripts/ci/migrate-gate.ts --build`, because their pages are the ones visitors are served.

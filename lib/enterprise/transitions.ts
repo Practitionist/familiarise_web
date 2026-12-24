@@ -1,5 +1,6 @@
 import type { Tx } from "@/lib/prisma";
 import { casMiss } from "@/lib/cron/run-counters";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 /**
  * Central guarded status transitions for every enterprise lifecycle enum —
  * the generalization of `lib/payments/billing/overage-transitions.ts`, which
@@ -114,7 +115,7 @@ export const ORG_ALLOWED_FROM: Record<OrgStatus, OrgStatus[]> = {
 };
 
 export async function transitionOrganization(
-  tx: Pick<Tx, "organization" | "orgAuditLog">,
+  tx: Pick<Tx, "organization" | "orgAuditLog" | "chatChannelDirtyMark">,
   args: TransitionArgs<
     OrgStatus,
     Omit<Prisma.OrganizationUncheckedUpdateManyInput, "status" | "version">
@@ -132,6 +133,8 @@ export async function transitionOrganization(
     args.audit,
     args.where.id,
   );
+  // Deactivation closes the organisation's chats and reactivation reopens them.
+  await markChatDirty(tx, [{ scope: "ORGANIZATION", scopeId: args.where.id }]);
 }
 
 //////////////////////////////////////////////////// Contract ////////////////////////////////////////////////////
@@ -191,7 +194,8 @@ export const ASSIGNMENT_ALLOWED_FROM: Record<
   AssignmentStatus,
   AssignmentStatus[]
 > = {
-  ACTIVE: ["PAUSED"],
+  // A cancelled seat comes back when the member is assigned again from the same start date.
+  ACTIVE: ["PAUSED", "CANCELLED"],
   ROLLED: ["ACTIVE"],
   PAUSED: ["ACTIVE"],
   CLOSED: ["ACTIVE", "PAUSED"],
@@ -212,7 +216,7 @@ export const MEMBER_ALLOWED_FROM: Record<MemberStatus, MemberStatus[]> = {
 };
 
 export async function transitionMembership(
-  tx: Pick<Tx, "orgMembership" | "orgAuditLog">,
+  tx: Pick<Tx, "orgMembership" | "orgAuditLog" | "chatChannelDirtyMark">,
   args: TransitionArgs<
     MemberStatus,
     Omit<Prisma.OrgMembershipUncheckedUpdateManyInput, "status">
@@ -230,6 +234,20 @@ export async function transitionMembership(
     args.audit,
     args.where.id,
   );
+  // A member who leaves loses the organisation's chats; one who returns gets them back.
+  const member = await tx.orgMembership.findUnique({
+    where: { id: args.where.id },
+    select: { organizationId: true, userId: true },
+  });
+  if (member) {
+    await markChatDirty(tx, [
+      {
+        scope: "ORGANIZATION",
+        scopeId: member.organizationId,
+        userId: member.userId,
+      },
+    ]);
+  }
 }
 
 //////////////////////////////////////////////////// OrganizationInvoice ////////////////////////////////////////////////////

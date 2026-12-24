@@ -1,40 +1,53 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureMessage: jest.fn(),
-  captureException: jest.fn(),
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureMessage: vi.fn(),
+  captureException: vi.fn(),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  withCronLock: vi.fn(
+    (
+      await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+        "../fixtures/lock-mocks",
+      )
+    ).runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
-jest.mock("../../lib/db/serializable-retry", () => ({
-  withSerializableRetry: jest.fn((fn: () => unknown) => fn()),
+vi.mock("../../lib/db/serializable-retry", () => ({
+  withSerializableRetry: vi.fn((fn: () => unknown) => fn()),
 }));
-jest.mock("../../lib/appointments/occurrences", () => ({
+vi.mock("../../lib/appointments/occurrences", () => ({
   liveOccurrenceWhere: {},
 }));
-jest.mock("../../lib/novu/outbox", () => ({
-  attemptTrigger: jest.fn(async () => ({ success: true, outcome: "SENT" })),
+vi.mock("../../lib/novu/outbox", () => ({
+  attemptTrigger: vi.fn(async function () {
+    return { success: true, outcome: "SENT" };
+  }),
 }));
 
-const mockPaymentFindMany = jest.fn();
-const mockPaymentUpdateMany = jest.fn();
-const mockAppointmentFindMany = jest.fn();
-const mockWalletTopUpFindUnique = jest.fn();
-const mockSystemEventFindFirst = jest.fn();
-const mockConfirmExistingAppointment = jest.fn();
-const mockRefundBookingPayment = jest.fn();
-const mockRecordSystemEvent = jest.fn();
-const mockReportSentryMessage = jest.fn();
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentUpdateMany = vi.hoisted(() => vi.fn());
+const mockTxPaymentUpdateMany = vi.hoisted(() => vi.fn());
+const mockTrialFindUnique = vi.hoisted(() => vi.fn());
+const mockScheduleTrial = vi.hoisted(() => vi.fn());
+const mockTxPaymentFind = vi.hoisted(() => vi.fn());
+const mockSaleFind = vi.hoisted(() => vi.fn());
+const mockPark = vi.hoisted(() => vi.fn());
+const mockAppointmentFindMany = vi.hoisted(() => vi.fn());
+const mockWalletTopUpFindUnique = vi.hoisted(() => vi.fn());
+const mockSystemEventFindFirst = vi.hoisted(() => vi.fn());
+const mockConfirmExistingAppointment = vi.hoisted(() => vi.fn());
+const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn());
+const mockReportSentryMessage = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {
@@ -50,22 +63,37 @@ jest.mock("../../lib/prisma", () => ({
     systemEvent: {
       findFirst: (...a: unknown[]) => mockSystemEventFindFirst(...a),
     },
-    $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn({})),
+    $transaction: vi.fn((fn: (tx: unknown) => unknown) =>
+      fn({
+        trial: { findUnique: (...a: unknown[]) => mockTrialFindUnique(...a) },
+        payment: {
+          updateMany: (...a: unknown[]) => mockTxPaymentUpdateMany(...a),
+          findUniqueOrThrow: (...a: unknown[]) => mockTxPaymentFind(...a),
+        },
+        ledgerTransaction: {
+          findFirst: (...a: unknown[]) => mockSaleFind(...a),
+        },
+      }),
+    ),
   },
 }));
-jest.mock("../../lib/payments/webhooks/handlers", () => ({
+vi.mock("../../lib/payments/webhooks/handlers", () => ({
   confirmExistingAppointment: (...a: unknown[]) =>
     mockConfirmExistingAppointment(...a),
+  scheduleTrialAtCapture: (...a: unknown[]) => mockScheduleTrial(...a),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  postUnappliedReceipt: (...a: unknown[]) => mockPark(...a),
+}));
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...a: unknown[]) => mockRecordSystemEvent(...a),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...a: unknown[]) => mockReportSentryMessage(...a),
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
 
 import { reconcileOrphanedPayments } from "../../scripts/payments/reconcile-orphaned-confirmations";
@@ -79,12 +107,19 @@ const orphan = (o: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockPaymentFindMany.mockResolvedValue([]);
   mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
   mockAppointmentFindMany.mockResolvedValue([]);
   mockWalletTopUpFindUnique.mockResolvedValue(null);
   mockSystemEventFindFirst.mockResolvedValue(null);
+  mockTrialFindUnique.mockResolvedValue(null);
+  mockTxPaymentUpdateMany.mockResolvedValue({ count: 1 });
+  mockTxPaymentFind.mockResolvedValue({
+    amountPaise: 20_000,
+    paymentIntent: "order_gateway_1",
+  });
+  mockSaleFind.mockResolvedValue(null);
   mockConfirmExistingAppointment.mockResolvedValue({
     capturedAfterTerminal: false,
   });
@@ -123,6 +158,92 @@ describe("orphan auto-heal", () => {
     expect([first.linked, second.linked].sort()).toEqual([0, 1]);
     expect(mockConfirmExistingAppointment).toHaveBeenCalledTimes(1);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it("schedules the unpaid trial it confirmed, yielding to a live hold once its deadline passed", async () => {
+    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
+    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
+    mockTrialFindUnique.mockResolvedValue({
+      id: "trial_1",
+      status: "AWAITING_PAYMENT",
+      paymentDueAt: new Date(Date.now() - 60_000),
+    });
+
+    const r = await reconcileOrphanedPayments({ limit: 10 });
+
+    expect(mockConfirmExistingAppointment).toHaveBeenCalledWith(
+      expect.anything(),
+      "appt_1",
+      "user_1",
+      expect.objectContaining({ holdExpired: true }),
+    );
+    expect(mockScheduleTrial).toHaveBeenCalledWith(expect.anything(), {
+      trialId: "trial_1",
+      appointmentId: "appt_1",
+      paymentId: "pay_orphan_1",
+    });
+    expect(r.linked).toBe(1);
+  });
+
+  it("marks a payment for refund in the commit that refused its trial", async () => {
+    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
+    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
+    mockConfirmExistingAppointment.mockResolvedValueOnce({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+      trialClosed: { notice: null },
+    });
+
+    const r = await reconcileOrphanedPayments({ limit: 10 });
+
+    // A refusal is not a heal.
+    expect(r).toMatchObject({ linked: 0, trialsRefused: 1 });
+    expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "pay_orphan_1" }),
+        data: {
+          description:
+            "Auto-refund pending: double-booking blocked at confirmation. Booking NOT confirmed.",
+        },
+      }),
+    );
+    // Its refund returns parked cash, so no revenue is reversed for a sale that never was.
+    expect(mockPark).toHaveBeenCalledTimes(1);
+    expect(mockPark).toHaveBeenCalledWith(expect.anything(), {
+      paymentId: "pay_orphan_1",
+      capturedPaise: 20_000,
+    });
+  });
+
+  it.each([
+    [
+      "already journalled as a sale",
+      () => mockSaleFind.mockResolvedValue({ id: "txn_1" }),
+    ],
+    [
+      "marked by another run",
+      () => mockTxPaymentUpdateMany.mockResolvedValue({ count: 0 }),
+    ],
+    [
+      "funded by an organisation",
+      () =>
+        mockTxPaymentFind.mockResolvedValue({
+          amountPaise: 20_000,
+          paymentIntent: "org_1",
+        }),
+    ],
+  ])("parks no cash for a refused trial's payment %s", async (_name, given) => {
+    given();
+    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
+    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
+    mockConfirmExistingAppointment.mockResolvedValueOnce({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+      trialClosed: { notice: null },
+    });
+    const r = await reconcileOrphanedPayments({ limit: 10 });
+    expect(r.trialsRefused).toBe(1);
+    expect(mockPark).not.toHaveBeenCalled();
   });
 
   it("refunds an unlinkable orphan once under a deterministic key", async () => {
@@ -170,7 +291,7 @@ describe("orphan auto-heal", () => {
     cohort([orphan({ amountPaise: 10000, refunds: [{ amountPaise: 4000 }] })]);
     expect((await reconcileOrphanedPayments({ limit: 10 })).refunded).toBe(1);
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
     mockAppointmentFindMany.mockResolvedValue([]);
     cohort([orphan({ amountPaise: 10000, refunds: [{ amountPaise: 10000 }] })]);

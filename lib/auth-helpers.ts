@@ -29,7 +29,7 @@ import {
   hasAnyOrgPermission,
   type OrgSurface,
 } from "@/lib/auth/org-permissions";
-import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
 const SESSION_LOOKUP_REPORT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -172,13 +172,13 @@ export async function requireBackofficeSurface(
 export function checkOwnership(
   session: Session,
   resourceOwnerId: string | null | undefined,
-  profileType: "consultant" | "consultee" | "staff" | "admin",
+  profileType: "expert" | "learner" | "staff" | "admin",
 ): boolean {
   if (!resourceOwnerId) return false;
 
   const profileKeyMap = {
-    consultant: "expertProfileId",
-    consultee: "learnerProfileId",
+    expert: "expertProfileId",
+    learner: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
   } as const;
@@ -220,9 +220,9 @@ async function hasOrgEventAccess(
 
 async function authorizeOneToOneEvent(
   userId: string,
-  consultantProfileId: string | undefined,
+  expertProfileId: string | undefined,
   learnerProfileId: string | undefined,
-  eventType: "consultation" | "subscription",
+  eventType: "consultation" | "mentorship",
   eventId: string,
 ): Promise<boolean> {
   const row =
@@ -250,16 +250,15 @@ async function authorizeOneToOneEvent(
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
-    (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.expertProfileId) ||
     (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
+    (await isNamedExpertOfPlan(prisma, plan, expertProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
 
 async function authorizeGroupEvent(
   userId: string,
-  consultantProfileId: string | undefined,
+  expertProfileId: string | undefined,
   isReadOnly: boolean,
   eventType: "webinar" | "class",
   eventId: string,
@@ -293,25 +292,20 @@ async function authorizeGroupEvent(
   if (!row) return false;
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
-  // The plan's own expert, on an organisation's plan only while its active expert.
-  const managesAsNamedExpert =
-    !!consultantProfileId &&
-    consultantProfileId === plan.expertProfileId &&
-    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
-    managesAsNamedExpert ||
+    (await isNamedExpertOfPlan(prisma, plan, expertProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
   }
 
-  if (!isReadOnly || !consultantProfileId) return false;
+  if (!isReadOnly || !expertProfileId) return false;
   const collab = await prisma.collaborator.findFirst({
     where: {
       ...(eventType === "webinar"
         ? { webinarPlanId: plan.id }
         : { classPlanId: plan.id }),
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       status: "ACCEPTED",
     },
   });
@@ -332,7 +326,7 @@ export async function authorizeEventAccess(
   if (isPrivileged(session.user.role)) return null;
 
   const isAuthorized =
-    eventType === "consultation" || eventType === "subscription"
+    eventType === "consultation" || eventType === "mentorship"
       ? await authorizeOneToOneEvent(
           session.user.id,
           session.user.expertProfileId,
@@ -456,7 +450,7 @@ function checkOrgCapabilityGates(
   }
   if (opts.canHost === true && !org.canHost) {
     return NextResponse.json(
-      { error: "This organization does not host consultants" },
+      { error: "This organization does not host experts" },
       { status: 404 },
     );
   }
@@ -603,7 +597,7 @@ async function findEventPlanOwner(
       });
       return row?.consultationPlan ?? null;
     }
-    case "subscription": {
+    case "mentorship": {
       const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
         select: { mentorshipPlan: planSelect },
@@ -628,8 +622,9 @@ async function findEventPlanOwner(
 }
 
 /**
- * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant, or an
- * operator of the plan's host org; `null` for anyone else, the consultee included.
+ * Host-side actor for an event: ADMIN/STAFF, the plan's own expert (on an
+ * organisation's plan, only while its active expert), or an operator of the
+ * plan's host org; `null` for anyone else, the learner included.
  * `asParty` judges only the party identity, so a privileged non-party is `null`.
  */
 export async function resolveEventHostActor(
@@ -639,15 +634,14 @@ export async function resolveEventHostActor(
   eventType: EventType,
   eventId: string,
   { asParty = false }: { asParty?: boolean } = {},
-): Promise<"staff" | "consultant" | "host-org" | null> {
+): Promise<"staff" | "expert" | "host-org" | null> {
   if (!asParty && isPrivileged(session.user.role)) return "staff";
 
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
-  const consultantProfileId = session.user.expertProfileId;
-  if (consultantProfileId && consultantProfileId === plan.expertProfileId) {
-    return "consultant";
+  if (await isNamedExpertOfPlan(prisma, plan, session.user.expertProfileId)) {
+    return "expert";
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))
     ? "host-org"

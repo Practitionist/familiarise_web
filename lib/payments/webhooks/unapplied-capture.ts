@@ -37,6 +37,21 @@ export async function isCaptureParked(
   return found !== null;
 }
 
+/**
+ * True when every capture parked on this gateway order went back to its payer in full, by refunds the gateway
+ * processed. Razorpay keeps such an order `paid`, so only the parked rows prove that it holds no money.
+ */
+export async function orderCapturesRefundedInFull(
+  db: Pick<Tx, "parkedCapture">,
+  gatewayOrderId: string,
+): Promise<boolean> {
+  const parked = await db.parkedCapture.findMany({
+    where: { gatewayOrderId },
+    select: { status: true },
+  });
+  return parked.length > 0 && parked.every((p) => p.status === "REFUNDED");
+}
+
 export const isParkedNotInrCapture = (
   description: string | null | undefined,
 ): boolean => description?.startsWith(NOT_INR_CAPTURE_MARKER) ?? false;
@@ -81,6 +96,8 @@ export const UNAPPLIED_CAPTURE_STATE: Readonly<
 > = {
   NO_MATCHING_ORDER: "No order matches this capture",
   NOT_INR: "Captured in a currency other than INR",
+  INVOICE_UNSETTLED:
+    "Settles no organisation invoice: none found, no longer payable, or a different amount",
 };
 
 /**

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * transaction, a re-confirm reuses it, and an unsubscribe withdraws it.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type Artifact = {
   userId?: string;
   subjectPseudonymousId?: string;
@@ -20,19 +21,21 @@ type Where = Partial<Record<"userId" | "subjectPseudonymousId", string>> & {
   withdrawnAt?: null;
 };
 
-const artifacts: Artifact[] = [];
-const matches = (row: Artifact, where: Where) =>
-  (where.userId === undefined || row.userId === where.userId) &&
-  (where.subjectPseudonymousId === undefined ||
-    row.subjectPseudonymousId === where.subjectPseudonymousId) &&
-  (where.withdrawnAt !== null || row.withdrawnAt === null);
+const artifacts: Artifact[] = vi.hoisted(() => []);
+const matches = vi.hoisted(
+  () => (row: Artifact, where: Where) =>
+    (where.userId === undefined || row.userId === where.userId) &&
+    (where.subjectPseudonymousId === undefined ||
+      row.subjectPseudonymousId === where.subjectPseudonymousId) &&
+    (where.withdrawnAt !== null || row.withdrawnAt === null),
+);
 
-const mockMemberFind = jest.fn();
-const mockMemberUpdate = jest.fn();
-const mockUserFind = jest.fn();
-const mockMemberLock = jest.fn();
-const lockOrder: string[] = [];
-const tx = {
+const mockMemberFind = vi.hoisted(() => vi.fn());
+const mockMemberUpdate = vi.hoisted(() => vi.fn());
+const mockUserFind = vi.hoisted(() => vi.fn());
+const mockMemberLock = vi.hoisted(() => vi.fn());
+const lockOrder: string[] = vi.hoisted(() => []);
+const tx = vi.hoisted(() => ({
   newsletterMailingListMember: {
     findUnique: (...args: unknown[]) => mockMemberFind(...args),
     updateMany: (...args: unknown[]) => mockMemberUpdate(...args),
@@ -63,21 +66,27 @@ const tx = {
       return { count: hit.length };
     },
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
+  default: {
+    newsletterMailingListMember: {
+      findUnique: (...args: unknown[]) => mockMemberFind(...args),
+    },
+    $transaction: (fn: (t: unknown) => unknown) => fn(tx),
+  },
 }));
-jest.mock("../../lib/email", () => ({
-  sendNewsletterConfirmEmail: jest.fn(),
-  sendNewsletterWelcomeEmail: jest.fn().mockResolvedValue({ success: true }),
+vi.mock("../../lib/email", () => ({
+  sendNewsletterConfirmEmail: vi.fn(),
+  // A welcome that cannot be rendered never stops the confirmation.
+  prepareNewsletterWelcomeEmail: async () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/newsletter/tokens", () => ({
+vi.mock("../../lib/newsletter/tokens", () => ({
   verifyConfirmToken: () => true,
   verifyUnsubscribeToken: () => true,
 }));
@@ -92,7 +101,7 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
   beforeEach(() => {
     process.env.BETTER_AUTH_SECRET = "test-auth-secret-at-least-32-chars";
     artifacts.length = 0;
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockMemberFind.mockResolvedValue({
       status: "PENDING",
       name: null,
@@ -125,6 +134,8 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
         data: expect.objectContaining({
           status: "SUBSCRIBED",
           userId: "user_1",
+          // Leaving PENDING ends the signup cooldown, so a later re-signup is mailed.
+          confirmationSentAt: null,
         }),
       }),
     );

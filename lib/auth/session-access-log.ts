@@ -92,28 +92,28 @@ const clientIp = z
 /**
  * One row per new session, written by the `session.create.after` hook. CERT-In
  * needs the source IP, so the full stamped address wins over `Session.ipAddress`,
- * which Better Auth masks to the /64 for IPv6.
+ * which Better Auth masks to the /64 for IPv6. Resolves whether the account was
+ * live as the row was written, or null when the log could not tell.
  */
 export async function recordSessionStart(
   session: SessionSnapshot,
   headers?: { get(name: string): string | null } | null,
-) {
-  if (!(await sessionAccessLogReady(prisma))) return;
+): Promise<boolean | null> {
+  if (!(await sessionAccessLogReady(prisma))) return null;
   const stamped = clientIp.safeParse(headers?.get(CLIENT_IP_HEADER));
-  await guarded("start", () =>
-    prisma.sessionAccessLog.createMany({
-      data: [
-        {
-          sessionId: session.id,
-          userId: session.userId,
-          ipAddress: stamped.success ? stamped.data : session.ipAddress,
-          userAgent: session.userAgent,
-          startedAt: session.createdAt,
-        },
-      ],
-      skipDuplicates: true,
-    }),
-  );
+  let live: boolean | null = null;
+  await guarded("start", async () => {
+    const [row] = await prisma.$queryRaw<{ userId: string | null }[]>`
+      INSERT INTO "SessionAccessLog"
+        ("id", "sessionId", "userId", "ipAddress", "userAgent", "startedAt")
+      VALUES (uuidv7(), ${session.id}, ${liveUserId(session.userId, true)},
+        ${stamped.success ? stamped.data : session.ipAddress},
+        ${session.userAgent}, ${session.createdAt})
+      ON CONFLICT ("sessionId") DO NOTHING
+      RETURNING "userId"`;
+    if (row) live = row.userId !== null;
+  });
+  return live;
 }
 
 /** A session row as the log stores it; erasure stamps without the user link. */

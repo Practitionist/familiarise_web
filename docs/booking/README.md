@@ -1,6 +1,6 @@
 # Booking System
 
-The booking system handles slot allocation and validation for all five event types: consultations, subscriptions, webinars, classes, and trials. It supports three allocation modes (auto, manual, requested) with a three-layer validation pipeline.
+The booking system handles slot allocation and validation for all five event types: consultations, mentorships, webinars, classes, and trials. It supports three allocation modes (auto, manual, requested) with a three-layer validation pipeline.
 
 ```mermaid
 graph TD
@@ -30,8 +30,8 @@ graph TD
 ## Core Concepts
 
 - **30-minute atomic slots** -- all scheduling is built on 30-min intervals (48 per day)
-- **5 event types** -- consultation (one-time, 1:1), subscription (recurring, 1:1), webinar (one-time, 1:many), class (recurring, 1:many), trial (one-time, 1:1, free)
-- **3 allocation modes** -- auto (system finds slots), manual (user selects), requested (consultee pre-selects, consultant approves)
+- **5 event types** -- consultation (one-time, 1:1), mentorship (recurring, 1:1), webinar (one-time, 1:many), class (recurring, 1:many), trial (one-time, 1:1, free)
+- **3 allocation modes** -- auto (system finds slots), manual (user selects), requested (learner pre-selects, expert approves)
 - **3 validation layers** -- Zod schemas (input format) -> ScheduleValidationService (business rules) -> Prisma (DB constraints)
 - **Sunday-to-Saturday weeks** -- `ScheduleCalculationService.countWeeks()` is the single source of truth
 - **`isTentative` flag** -- marks slots pending payment or reschedule. A lapsed payment hold (30 minutes for a 1:1 checkout) is released by the abandoned-payments sweep, and the backstop sweep releases a slot still unpaid 24 hours after its last write (`TENTATIVE_EXPIRATION_HOURS = 24`) unless one of [its exclusions](./13-cron-jobs-and-background-tasks.md#b-cleanup-tentative-slots) applies; a released slot is `CANCELLED` with `deletedAt` set, never deleted. Users can self-release via `DELETE /api/checkout/pending/[paymentId]`
@@ -40,7 +40,7 @@ graph TD
 
 ## Reading the audit trail
 
-Every guarded status transition appends one `BookingStatusHistory` row inside the same transaction as the state change, creation appends one more from the literal `"CREATED"` so a booking that has not moved yet still has a timeline, and the reschedule proposals raised against a booking are kept as `RescheduleRequest` rows. Those two tables together are the booking's audit trail, and the way to read them is `getBookingTimeline` in [`lib/data/booking-history.ts`](../../lib/data/booking-history.ts), which merges both sources into a single newest-first list of status edges, actors and reasons. It resolves the trail through both the nullable `appointmentId`, which the transition helpers now fill from each row's own pre-image, and the polymorphic `entityId` column, which is what still makes the rows visible where no single appointment can be named — a subscription or class owning several live appointments, a trial not yet scheduled, and every row written before #1333. The surface over it is `GET /api/staff/appointments/[appointmentId]/timeline`, which renders on the operator's booking page (`<tree>/appointments/<appointmentId>`) in the staff and admin consoles. Reading it requires ADMIN or STAFF: ADR 20 gives organization roles no per-session drill-in, so the read model's scope parameter accepts only the privileged `all` kind and refuses anything else.
+Every guarded status transition appends one `BookingStatusHistory` row inside the same transaction as the state change, creation appends one more from the literal `"CREATED"` so a booking that has not moved yet still has a timeline, and the reschedule proposals raised against a booking are kept as `RescheduleRequest` rows. Those two tables together are the booking's audit trail, and the way to read them is `getBookingTimeline` in [`lib/data/booking-history.ts`](../../lib/data/booking-history.ts), which merges both sources into a single newest-first list of status edges, actors and reasons. It resolves the trail through both the nullable `appointmentId`, which the transition helpers now fill from each row's own pre-image, and the polymorphic `entityId` column, which is what still makes the rows visible where no single appointment can be named — a mentorship or class owning several live appointments, a trial not yet scheduled, and every row written before #1333. The surface over it is `GET /api/staff/appointments/[appointmentId]/timeline`, which renders on the operator's booking page (`<tree>/appointments/<appointmentId>`) in the staff and admin consoles. Reading it requires ADMIN or STAFF: ADR 20 gives organization roles no per-session drill-in, so the read model's scope parameter accepts only the privileged `all` kind and refuses anything else.
 
 ## Source Code Map
 
@@ -57,13 +57,13 @@ Every guarded status transition appends one `BookingStatusHistory` row inside th
 
 ### Allocation module (`lib/booking/allocation/`)
 
-| File or folder                    | Purpose                                                                                         |
-| --------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `index.ts`, `allocate.ts`         | The public `allocate` and the mode router                                                       |
-| `modes/`                          | `auto.ts`, `manual.ts`, `use-requested.ts`: each owns its lock envelope and write transaction   |
-| `commit/`                         | Release tentative rows, create appointments, reconnect enrolled attendees, subscription org cap |
-| `search/`                         | `findAvailableSlots` and the day-by-day walk over availability                                  |
-| `event-data.ts`, `guards.ts`, ... | Event loading and status moves, in-transaction guards, replay, counts, collaborators, notices   |
+| File or folder                    | Purpose                                                                                       |
+| --------------------------------- | --------------------------------------------------------------------------------------------- |
+| `index.ts`, `allocate.ts`         | The public `allocate` and the mode router                                                     |
+| `modes/`                          | `auto.ts`, `manual.ts`, `use-requested.ts`: each owns its lock envelope and write transaction |
+| `commit/`                         | Release tentative rows, create appointments, reconnect enrolled attendees, mentorship org cap |
+| `search/`                         | `findAvailableSlots` and the day-by-day walk over availability                                |
+| `event-data.ts`, `guards.ts`, ... | Event loading and status moves, in-transaction guards, replay, counts, collaborators, notices |
 
 See [01-architecture.md](./01-architecture.md) for the call graph and the lock envelope.
 
@@ -93,16 +93,16 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 | `allocationMessages.ts`          | Single catalog of user-facing allocation messages, bucketed by the event's scheduling timezone          |
 | `availabilityPolling.ts`         | Pure poll-decision logic for the availability heatmap (60s interval; polling, not push, by design)      |
 | `calendarUtils.ts`               | Calendar cell status, slot selection validation and session grouping                                    |
-| `schedulingTimezone.ts`          | Resolves the scheduling timezone stamped on a Subscription/Class, from the consultant's `User.timezone` |
+| `schedulingTimezone.ts`          | Resolves the scheduling timezone stamped on a Mentorship/Class, from the expert's `User.timezone`       |
 | `intervalSelectionValidation.ts` | Pure client-side selection rules for the Allocate Slots calendar, unit-testable apart from the hook     |
 | `slot-status-tokens.ts`          | Single colour vocabulary for slot availability states, shared by every calendar/grid surface            |
 | `slot-picker-focus.ts`           | Where the slot picker should be scrolled/focused when it opens, for every surface that places slots     |
 | `time-picker-subject.ts`         | Turns one appointment into what the reschedule page's slot picker needs                                 |
-| `manage-timings-subject.ts`      | Turns a consultation/subscription/webinar/class into what the "manage timings" page needs               |
+| `manage-timings-subject.ts`      | Turns a webinar or class into what the "manage timings" page needs                                      |
 
 ### Frontend Components (`components/scheduling/`)
 
-`UnifiedCalendar.tsx` (wrapped by `SafeUnifiedCalendar.tsx` for lazy-loading and error handling) is the shared week-grid calendar; `TimePicker.tsx` and `SlotStatusLegend.tsx` build on it, and `slot-picker-policy.ts` describes the four surfaces that place slots on a consultant's calendar as data rather than as boolean props.
+`UnifiedCalendar.tsx` (wrapped by `SafeUnifiedCalendar.tsx` for lazy-loading and error handling) is the shared week-grid calendar; `TimePicker.tsx` and `SlotStatusLegend.tsx` build on it, and `slot-picker-policy.ts` describes the four surfaces that place slots on an expert's calendar as data rather than as boolean props.
 
 ### API Routes (`app/api/bookings/`)
 
@@ -110,8 +110,8 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 | ------------------------------------------- | ------ | --------------------------- |
 | `/api/bookings/consultations/{id}/allocate` | PATCH  | Allocate consultation slots |
 | `/api/bookings/consultations/{id}/validate` | POST   | Validate consultation slots |
-| `/api/bookings/subscriptions/{id}/allocate` | PATCH  | Allocate subscription slots |
-| `/api/bookings/subscriptions/{id}/validate` | POST   | Validate subscription slots |
+| `/api/bookings/mentorships/{id}/allocate`   | PATCH  | Allocate mentorship slots   |
+| `/api/bookings/mentorships/{id}/validate`   | POST   | Validate mentorship slots   |
 | `/api/bookings/webinars/{id}/allocate`      | PATCH  | Allocate webinar slots      |
 | `/api/bookings/webinars/{id}/validate`      | POST   | Validate webinar slots      |
 | `/api/bookings/classes/{id}/allocate`       | PATCH  | Allocate class slots        |
@@ -146,7 +146,7 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 | Learn why a Prisma create must not mix `connect` with scalar ids               | [engineering-log-2026-09-18-prisma-create-input-shape.md](./engineering-log-2026-09-18-prisma-create-input-shape.md)                                                           |
 | Read the requests/heat-map train's Sentry evidence, PRs and follow-ups         | [engineering-log-2026-09-18-requests-heatmap-train.md](./engineering-log-2026-09-18-requests-heatmap-train.md)                                                                 |
 | Read the Muse Spark booking sweep's verdict split, money P0s and follow-ups    | [engineering-log-2026-09-19-muse-spark-sweep.md](./engineering-log-2026-09-19-muse-spark-sweep.md)                                                                             |
-| Understand why an approval pay-link now charges GST                            | [../decisions/2026-09-19-pay-link-gst-parity.md](../decisions/2026-09-19-pay-link-gst-parity.md)                                                                               |
+| Understand why an approval pay-link now charges GST                            | [docs/finance/10-money-in/05-approval-payments.md](../finance/10-money-in/05-approval-payments.md#why-a-pay-link-charges-the-same-gst-as-checkout)                             |
 | Read the booking v2 direction (multi-week redesign, retention, attendance)     | [../decisions/2026-11-03-booking-v2-direction.md](../decisions/2026-11-03-booking-v2-direction.md)                                                                             |
 | Read the train-B decisions (Regular time, plan-end choice, frozen terms)       | [../decisions/2026-11-04-booking-v2-train-b.md](../decisions/2026-11-04-booking-v2-train-b.md)                                                                                 |
 | Understand calendar links, the 15-minute reminder and "host is live"           | [../decisions/2026-11-07-attendee-comms.md](../decisions/2026-11-07-attendee-comms.md)                                                                                         |
@@ -180,7 +180,7 @@ Then reference these as needed:
 
 - **Payments**: [../finance/README.md](../finance/README.md) -- Payment architecture, checkout flows, refunds, payouts
 - **Notifications**: [../notifications/README.md](../notifications/README.md) -- Novu workflows triggered by booking events
-- **Agent-run booking QA suite**: `prompts/booking-qa/` -- exhaustive QA prompts for every booking journey (consultations, subscriptions, webinars, classes, trials, money, concurrency, time zones, dashboards, sweeps, copy and accessibility), run with the Chrome DevTools and Supabase MCPs; start at its `README.md`
+- **Agent-run booking QA suite**: `prompts/booking-qa/` -- exhaustive QA prompts for every booking journey (consultations, mentorships, webinars, classes, trials, money, concurrency, time zones, dashboards, sweeps, copy and accessibility), run with the Chrome DevTools and Supabase MCPs; start at its `README.md`
 - **Booking-specific Claude Code skills**: `.claude/skills/booking/` -- doctrine and workflow skills for agents working in this subsystem
 - **Distributed Locking**: [../upstash/redis/locking/00_README.md](../upstash/redis/locking/00_README.md) -- Redis locking deep dive
 - **Cron Setup**: [../guides/cron-setup.md](../guides/cron-setup.md) -- Deployment-specific cron configuration

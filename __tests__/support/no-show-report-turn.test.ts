@@ -1,25 +1,31 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // Invariant: a NO_SHOW turn files on its session's own case (scope
 // OCCURRENCE:<id>), never on another open thread of the booking, and its
 // terminal's reason is stored once, by CAS from null, with the terminal turn.
 
-jest.mock("../../lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   const supportCase = memTable([], "case");
   const db = {
-    appointment: { findUnique: jest.fn() },
+    appointment: { findUnique: vi.fn() },
     supportCase: {
       ...supportCase,
-      findUniqueOrThrow: jest.fn(async (args: unknown) => {
-        const hit = await supportCase.findUnique(args);
-        if (!hit) throw new Error("No SupportCase found");
-        return hit;
-      }),
+      findUniqueOrThrow: vi.fn(
+        async (args: Parameters<typeof supportCase.findUnique>[0]) => {
+          const hit = await supportCase.findUnique(args);
+          if (!hit) throw new Error("No SupportCase found");
+          return hit;
+        },
+      ),
     },
     supportCaseMessage: memTable([], "msg"),
     supportCaseEvent: memTable([], "evt"),
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) =>
     fn(db),
@@ -31,23 +37,24 @@ jest.mock("../../lib/prisma", () => {
     ALLOCATION_TX_TIMEOUT_MS: 1000,
   };
 });
-jest.mock("../../lib/booking/participants", () => ({
-  seatOrganizationId: jest.fn(async () => null),
+vi.mock("../../lib/booking/participants", () => ({
+  seatOrganizationId: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/context", () => ({
-  buildSupportContext: jest.fn(),
+vi.mock("../../lib/support/context", () => ({
+  buildSupportContext: vi.fn(),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  createOrReuseSupportCase: jest.fn(),
-  stageSupportCaseIntakeTx: jest.fn(async () => undefined),
-  latestCaseDecisionTx: jest.fn(async () => null),
-  appendSupportCaseTurn: jest.fn(async () => ({ ok: true })),
+vi.mock("../../lib/support/case-service", () => ({
+  createOrReuseSupportCase: vi.fn(),
+  stageSupportCaseIntakeTx: vi.fn(async () => undefined),
+  latestCaseDecisionTx: vi.fn(async () => null),
+  appendSupportCaseTurn: vi.fn(async function () {
+    return { ok: true };
+  }),
 }));
-jest.mock("../../lib/support/deflection", () => ({
-  recordFlowOutcome: jest.fn(async () => "outcome"),
+vi.mock("../../lib/support/deflection", () => ({
+  recordFlowOutcome: vi.fn(async () => "outcome"),
 }));
 
-import prisma from "../../lib/prisma";
 import { buildSupportContext } from "../../lib/support/context";
 import { createOrReuseSupportCase } from "../../lib/support/case-service";
 import { runSupportTurn } from "../../lib/support/service";
@@ -60,11 +67,14 @@ import {
 } from "../fixtures/mem-db";
 
 type Table = ReturnType<typeof memTable>;
-const db = prisma as unknown as {
-  appointment: { findUnique: jest.Mock };
-  supportCase: Table;
-  supportCaseMessage: Table;
-};
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return prisma as unknown as {
+    appointment: { findUnique: Mock };
+    supportCase: Table;
+    supportCaseMessage: Table;
+  };
+});
 const cases = db.supportCase;
 
 const ENDED = new Date("2026-11-23T11:00:00Z");
@@ -106,30 +116,32 @@ function openCase(overrides: Row): Row {
 
 /** Postgres's open-scope reuse: one open case per scope, category and requester. */
 function emulateIntake() {
-  jest.mocked(createOrReuseSupportCase).mockImplementation(async (input) => {
-    const scopeKey = input.appointmentOccurrenceId
-      ? `OCCURRENCE:${input.appointmentOccurrenceId}`
-      : `APPOINTMENT:${input.appointmentId}`;
-    const open = cases.rows.find(
-      (r) =>
-        r.scopeKey === scopeKey &&
-        r.category === input.category &&
-        r.requesterUserId === input.requesterUserId &&
-        r.closedAt === null,
-    );
-    const row =
-      open ??
-      openCase({
-        id: `case-${cases.rows.length + 1}`,
-        requesterUserId: input.requesterUserId,
-        submitterUserId: input.submitterUserId,
-        category: input.category,
-        scopeKey,
-        appointmentOccurrenceId: input.appointmentOccurrenceId ?? null,
-      });
-    if (!open) cases.rows.push(row);
-    return { supportCase: row, reused: !!open, dedupeReason: null } as never;
-  });
+  vi.mocked(createOrReuseSupportCase, { deep: true }).mockImplementation(
+    async (input) => {
+      const scopeKey = input.appointmentOccurrenceId
+        ? `OCCURRENCE:${input.appointmentOccurrenceId}`
+        : `APPOINTMENT:${input.appointmentId}`;
+      const open = cases.rows.find(
+        (r) =>
+          r.scopeKey === scopeKey &&
+          r.category === input.category &&
+          r.requesterUserId === input.requesterUserId &&
+          r.closedAt === null,
+      );
+      const row =
+        open ??
+        openCase({
+          id: `case-${cases.rows.length + 1}`,
+          requesterUserId: input.requesterUserId,
+          submitterUserId: input.submitterUserId,
+          category: input.category,
+          scopeKey,
+          appointmentOccurrenceId: input.appointmentOccurrenceId ?? null,
+        });
+      if (!open) cases.rows.push(row);
+      return { supportCase: row, reused: !!open, dedupeReason: null } as never;
+    },
+  );
 }
 
 const ended = (id: string) => ({
@@ -140,17 +152,19 @@ const ended = (id: string) => ({
 
 /** The context the real reader builds: a named ended session becomes the report's session. */
 function useContextOf(isProvider: boolean) {
-  jest
-    .mocked(buildSupportContext)
-    .mockImplementation(async (_t, _a, _u, _c, occurrenceId) => ({
-      ...context(isProvider),
-      ...(occurrenceId
-        ? {
-            reportSessions: [ended(occurrenceId)],
-            reportOccurrenceId: occurrenceId,
-          }
-        : {}),
-    }));
+  vi.mocked(buildSupportContext, { deep: true }).mockImplementation(
+    async function (_t, _a, _u, _c, occurrenceId) {
+      return {
+        ...context(isProvider),
+        ...(occurrenceId
+          ? {
+              reportSessions: [ended(occurrenceId)],
+              reportOccurrenceId: occurrenceId,
+            }
+          : {}),
+      };
+    },
+  );
 }
 
 function context(isProvider: boolean): SupportContext {
@@ -178,7 +192,7 @@ function context(isProvider: boolean): SupportContext {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   for (const t of [cases, db.supportCaseMessage]) t.rows.splice(0);
   db.appointment.findUnique.mockResolvedValue({
     id: "appointment",
@@ -491,7 +505,7 @@ it("answers a retried no-show intent on the case its first attempt reused, after
   const sent = db.supportCaseMessage.rows.length;
 
   // A later session has ended since, so the default would now pick it.
-  jest.mocked(buildSupportContext).mockResolvedValue({
+  vi.mocked(buildSupportContext, { deep: true }).mockResolvedValue({
     ...context(false),
     reportSessions: [ended("occ-newer"), ended("occ-ended")],
     reportOccurrenceId: null,
@@ -504,7 +518,7 @@ it("answers a retried no-show intent on the case its first attempt reused, after
 
 describe("a report is about one ended session", () => {
   it("asks which session rather than opening a booking-wide report when several have ended", async () => {
-    jest.mocked(buildSupportContext).mockResolvedValue({
+    vi.mocked(buildSupportContext, { deep: true }).mockResolvedValue({
       ...context(false),
       reportSessions: [ended("occ-b"), ended("occ-a")],
       reportOccurrenceId: null,
@@ -613,8 +627,9 @@ describe("a report is about one ended session", () => {
         category: "NO_SHOW",
         clientTurnId: "same-token",
       });
-      return jest.mocked(createOrReuseSupportCase).mock.calls.at(-1)?.[0]
-        .clientIntakeId;
+      return vi
+        .mocked(createOrReuseSupportCase, { deep: true })
+        .mock.calls.at(-1)?.[0].clientIntakeId;
     };
     const onA = await intakeOn("booking-a");
     const onB = await intakeOn("booking-b");

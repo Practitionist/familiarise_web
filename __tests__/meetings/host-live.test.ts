@@ -1,33 +1,40 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // "Host is live": the first host join claims the occurrence and rings every paid seat once, page by page.
 
-const createMany = jest.fn();
-const findUnique = jest.fn();
-const createManyAndReturn = jest.fn(async ({ data }: { data: unknown[] }) =>
-  data.map((row, i) => ({ id: `row-${i}`, ...(row as object) })),
+import { describe, expect, it, vi } from "vitest";
+const createMany = vi.hoisted(() => vi.fn());
+const findUnique = vi.hoisted(() => vi.fn());
+const createManyAndReturn = vi.hoisted(() =>
+  vi.fn(async ({ data }: { data: unknown[] }) =>
+    data.map((row, i) => ({ id: `row-${i}`, ...(row as object) })),
+  ),
 );
-const tx = {
+const tx = vi.hoisted(() => ({
   idempotencyRecord: { createMany: (...a: unknown[]) => createMany(...a) },
   appointmentOccurrence: { findUnique: (...a: unknown[]) => findUnique(...a) },
   notificationOutbox: { createManyAndReturn },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) },
 }));
-jest.mock("../../lib/novu/policy", () => ({
-  resolveRecipientBellPolicy: jest.fn(async (_w: string, ids: string[]) => ({
-    allowedRecipients: ids,
-  })),
+vi.mock("../../lib/novu/policy", () => ({
+  resolveRecipientBellPolicy: vi.fn(async function (_w: string, ids: string[]) {
+    return {
+      allowedRecipients: ids,
+    };
+  }),
 }));
 import { stageHostLiveBell } from "../../lib/meetings/host-live";
 import { paidParticipant } from "../../lib/booking/participants";
 
 const seats = Array.from({ length: 150 }, (_, i) => ({ userId: `seat-${i}` }));
+const ENDS_AT = new Date("2026-12-20T10:00:00Z");
 findUnique.mockResolvedValue({
+  endsAt: ENDS_AT,
   appointment: {
     id: "appt-1",
     organizationId: null,
@@ -64,6 +71,11 @@ it("rings all paid seats in attempt-sized pages on the first claim, and nothing 
     seats.map((s) => s.userId),
   );
   expect(pages[0].workflowId).toBe("session-host-live");
+  // The relay discards the bell once this session has ended.
+  expect(findUnique.mock.calls[0][0].select.endsAt).toBe(true);
+  expect(pages[0]).toMatchObject({
+    payload: { endsAtIso: ENDS_AT.toISOString() },
+  });
   expect(first).toHaveLength(2);
 
   createMany.mockResolvedValueOnce({ count: 0 });
@@ -75,6 +87,7 @@ describe("each bell carries its recipient's own scope", () => {
   const stage = async (appointment: Record<string, unknown>) => {
     createMany.mockResolvedValueOnce({ count: 1 });
     findUnique.mockResolvedValueOnce({
+      endsAt: ENDS_AT,
       appointment: {
         id: "appt-2",
         appointmentType: "WEBINAR",

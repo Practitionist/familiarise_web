@@ -11,6 +11,8 @@ export const UNCAPPED_REVOCATION_KINDS = [
   "ERASURE_REVOKE",
   "CONDUCT_CALL_BLOCK",
   "COLLAB_REVOKE",
+  "RECORDING_STOP",
+  "RECORDING_START_CHECK",
 ] as const satisfies readonly StreamRevocationKind[];
 
 export const PAST_CAP_RETRY_MS = 24 * 60 * 60_000;

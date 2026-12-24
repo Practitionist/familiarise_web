@@ -90,11 +90,9 @@ const adapter = new PrismaPg(pool, { disposeExternalPool: true });
 // query-event hook below so hot-path regressions surface in any environment.
 const SLOW_QUERY_MS = pgTimeoutMs("PRISMA_SLOW_QUERY_MS", 500);
 
-// #908 — the allocation write transaction. Heavy read/search/validate now runs
-// OUTSIDE this txn (under the per-consultant lock), so the txn is writes-only:
-// a longer maxWait can't pile up (lock + rate-limiter bound concurrency) and a
-// much smaller timeout suffices than the old 120s catch-all. Env-gated so the
-// serverless deploy can tune them without a code change.
+// The limits of the support, moderation and maintenance write transactions.
+// The booking doors (allocate, cancel, reschedule) cut theirs from the request
+// budget instead (lib/api/request-budget.ts). Env-gated so a deploy can tune them.
 export const ALLOCATION_TX_MAX_WAIT_MS = pgTimeoutMs(
   "ALLOCATION_TX_MAX_WAIT_MS",
   8000,
@@ -131,10 +129,7 @@ function makeClient() {
       `buildPhase=${IS_NEXT_BUILD}`,
   );
 
-  // #696 / nav-perf Phase 3, regrouped: slow statements and N+1 suspects
-  // (one SQL text repeated within a burst) go out as ONE Sentry log per
-  // instance per five-minute window, not one line per slow query, which was
-  // most of the Sentry Logs volume. See lib/observability/prisma-query-digest.ts.
+  // Slow statements and repeated-query bursts: at most one grouped Sentry log per instance per five minutes.
   const digest = createQueryDigest({
     slowMs: SLOW_QUERY_MS,
     emit: (line, attributes) => {

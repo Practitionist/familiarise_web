@@ -1,23 +1,24 @@
-import { createChannel } from "@/actions/stream/chat/channel.action";
 import { liveParticipant } from "@/lib/booking/participants";
 import prisma, { type Tx } from "@/lib/prisma";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { getStreamChatClient, isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { getDmChannelId } from "@/lib/stream-utils";
+import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import type { StageQuestion } from "@/lib/meetings/stage-qa";
 
 export interface CanonicalMeetingChannel {
   channelType: "messaging" | "team";
   channelId: string;
-  consultantUserId?: string;
-  consulteeUserId?: string;
+  expertUserId?: string;
+  learnerUserId?: string;
   organizationId?: string | null;
 }
 
 type AppointmentForMirroring = {
   id?: string;
   appointmentType?: string | null;
+  /** The organisation that funded a booking on a personal plan. */
+  organizationId?: string | null;
   consultation?: {
     consultationPlan?: {
       organizationId?: string | null;
@@ -35,6 +36,10 @@ type AppointmentForMirroring = {
   trial?: unknown;
 };
 
+const planScope = (
+  plan: { organizationId?: string | null } | null | undefined,
+) => (plan ? { organizationId: plan.organizationId ?? null } : null);
+
 function resolveAppointmentKind(
   appointment: AppointmentForMirroring,
 ): string | null {
@@ -46,8 +51,8 @@ function resolveAppointmentKind(
 
 /**
  * Resolves the canonical Stream Chat channel for a session:
- * - 1:1 Consultations & Subscriptions -> persistent DM (`dm-*` / `dmo-*`)
- * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`, 7d freeze / 90d retention)
+ * - 1:1 Consultations & Mentorships -> persistent DM (`dm-*` / `dmo-*`)
+ * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`)
  * - Trials -> null (chat disabled)
  */
 export async function resolveCanonicalMeetingChannel(
@@ -73,39 +78,53 @@ export async function resolveCanonicalMeetingChannel(
     };
   }
 
-  const consultantUserId =
+  const expertUserId =
     appointment.consultation?.consultationPlan?.expertProfile?.userId ??
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
     null;
-  const organizationId =
-    appointment.consultation?.consultationPlan?.organizationId ??
-    appointment.mentorship?.mentorshipPlan?.organizationId ??
-    null;
+  // The ledger's own scope rule: the plan's organisation, else the one that funded the booking.
+  const organizationId = bookingOrgId({
+    consultationPlan: planScope(appointment.consultation?.consultationPlan),
+    mentorshipPlan: planScope(appointment.mentorship?.mentorshipPlan),
+    appointment: { organizationId: appointment.organizationId ?? null },
+  });
 
-  if (!consultantUserId || !appointment.id) return null;
+  if (!expertUserId || !appointment.id) return null;
 
-  const consulteeSeat = await db.appointmentParticipant.findFirst({
+  const learnerSeat = await db.appointmentParticipant.findFirst({
     where: {
       appointmentId: appointment.id,
-      userId: { not: consultantUserId },
+      userId: { not: expertUserId },
       ...liveParticipant(),
     },
     select: { userId: true },
   });
 
-  if (!consulteeSeat?.userId) return null;
+  if (!learnerSeat?.userId) return null;
 
   return {
     channelType: "messaging",
-    channelId: getDmChannelId(
-      consultantUserId,
-      consulteeSeat.userId,
-      organizationId,
-    ),
-    consultantUserId,
-    consulteeUserId: consulteeSeat.userId,
+    channelId: getDmChannelId(expertUserId, learnerSeat.userId, organizationId),
+    expertUserId,
+    learnerUserId: learnerSeat.userId,
     organizationId,
   };
+}
+
+/**
+ * The channel the mirror may post into: one the chat reconciler created and left open.
+ * Stream answers 201 to a send into a read-only channel and stores nothing.
+ */
+async function openMirrorTarget(
+  appointment: AppointmentForMirroring | null | undefined,
+): Promise<CanonicalMeetingChannel | null> {
+  const target = await resolveCanonicalMeetingChannel(appointment);
+  if (!target) return null;
+  const row = await prisma.chatChannel.findUnique({
+    where: { streamChannelId: target.channelId },
+    select: { frozenAt: true, purgedAt: true },
+  });
+  return row && !row.frozenAt && !row.purgedAt ? target : null;
 }
 
 /**
@@ -122,23 +141,8 @@ export async function mirrorChatMessageToStreamChannel(args: {
   if (!isStreamConfigured()) return null;
 
   try {
-    const target = await resolveCanonicalMeetingChannel(args.appointment);
+    const target = await openMirrorTarget(args.appointment);
     if (!target) return null;
-
-    if (
-      target.channelType === "messaging" &&
-      target.consultantUserId &&
-      target.consulteeUserId
-    ) {
-      await createChannel({
-        channelType: "messaging",
-        channelId: target.channelId,
-        members: [target.consultantUserId, target.consulteeUserId],
-        createdById: args.senderUserId,
-        organizationId: target.organizationId,
-      });
-    }
-
     const chat = getStreamChatClient();
     const res = await chat
       .channel(target.channelType, target.channelId)
@@ -171,22 +175,8 @@ export async function mirrorAnsweredQuestionToStreamChannel(args: {
   if (!isStreamConfigured() || !args.question.answerText) return;
 
   try {
-    const target = await resolveCanonicalMeetingChannel(args.appointment);
+    const target = await openMirrorTarget(args.appointment);
     if (!target) return;
-
-    if (
-      target.channelType === "messaging" &&
-      target.consultantUserId &&
-      target.consulteeUserId
-    ) {
-      await createChannel({
-        channelType: "messaging",
-        channelId: target.channelId,
-        members: [target.consultantUserId, target.consulteeUserId],
-        createdById: args.hostUserId,
-        organizationId: target.organizationId,
-      });
-    }
 
     const formatted = `Q (${args.question.authorName}): ${args.question.text}\nA: ${args.question.answerText}`;
     await getStreamChatClient()

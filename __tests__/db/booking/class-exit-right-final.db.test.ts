@@ -7,6 +7,7 @@
  * deadlocking against the history rows their writes insert, so the exit email
  * goes out once and a miss racing the whole-event cancel lets both commit. Real Postgres, the real seat-leave door.
  */
+import { expect, it } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost } from "./harness";
@@ -122,7 +123,10 @@ it("two misses landing together both commit and send the exit email once", async
   const results = await Promise.allSettled([land(a), land(b)]);
   expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
   const emails = results.flatMap((r) =>
-    r.status === "fulfilled" && r.value.exitEmailArgs ? [r.value] : [],
+    r.status === "fulfilled" &&
+    r.value.emails.some((e) => e.emailType === "CLASS_SESSION_EXIT_AVAILABLE")
+      ? [r.value]
+      : [],
   );
   expect(emails).toHaveLength(1);
 });

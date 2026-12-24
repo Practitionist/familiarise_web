@@ -13,7 +13,7 @@
 3. **No JS Reconcilers for Postgres-Enforced Invariants**: before writing a reconciliation check or runtime assertion, read `prisma/AGENTS.md` and the constraints and triggers in `prisma/migrations/`. Only reconcile across external vendor boundaries (Razorpay, Stream, Resend, Supabase Storage). Booking-overlap limits, which also bind `lib/appointments/` and `utils/scheduling-engine/`: `lib/booking/AGENTS.md`.
 4. **No Dual Schedulers by Default**: every scheduled job runs on the one ticker, gated by `ops:active_cron_platform`; no second scheduler and no GitHub Actions schedule for a registry job. Details, which also bind `app/api/cleanup/`, `app/api/admin/system-jobs/` and `netlify/functions/`: `lib/cron/AGENTS.md`.
 5. **No Ticket-Number Archaeology in Code Comments**:
-   - **NEVER** write multi-paragraph docblocks or inline comments citing historical PR/issue numbers (`#1234`, `FIX #568`, `P1-W02a`, `owner decision Q3`) or narrating what old deleted code used to do. The `Release checks` workflow (`scripts/ci/check-comment-archaeology.ts`) fails comment lines added since `prod` that cite a ticket number, a planning id or "owner decision"; narrated history is caught in review, not by CI.
+   - **NEVER** write multi-paragraph docblocks or inline comments citing historical PR/issue numbers (`#1234`, `FIX #568`, `P1-W02a`, `owner decision Q3`) or narrating what old deleted code used to do. The release run of `ci.yaml` (`scripts/ci/check-comment-archaeology.ts`) fails comment lines added since `prod` that cite a ticket number, a planning id or "owner decision"; narrated history is caught in review, not by CI.
    - Comments must state **only** the current invariant or non-obvious runtime constraint in 1–2 concise lines. Git blame owns history.
 
 ## 2. Core Runtime, Database & Multi-Host Portability Invariants
@@ -26,12 +26,12 @@
    - Every status transition on `Payment`, `Appointment`, `Refund`, or `Payout` must use conditional `updateMany` with the expected prior status in `WHERE` (CAS-in-WHERE), never read-then-update. Payment confirmation rules: `lib/payments/AGENTS.md`.
 3. **Schema Discipline (`prisma/schema.prisma` + `prisma/migrations/`)**:
    - Every schema change, including a CHECK, trigger, partial index, view or SQL function, is a new migration folder in the same pull request as the code, reviewed with it. Write it against a LOCAL database with `npm run db:migrate:dev` (it refuses any other URL); never edit an applied migration.
-   - Two Supabase projects: `familiarise-dev` (local `.env`, previews, the `dev` branch deploy, CI) and `familiarise-prod` (production). A merged migration reaches each only through `.github/workflows/db-migrate.yml`: a push to `dev`, then `prod`, that changes `prisma/migrations` starts it, and it applies nothing until the owner approves it in that database's environment; a `_contract` folder runs only from a hand-started run that names it. **Never** run `prisma db push`, `migrate dev` or `migrate deploy` against either project, or the database-writing `npm run db:*` scripts; the owner runs the seed.
+   - Two Supabase projects: `familiarise-dev` (local `.env`, previews, the `dev` branch deploy, CI) and `familiarise-prod` (production). A merged migration reaches each only through `.github/workflows/db-migrate.yml`: every push to `dev`, then `prod`, starts it, it asks for approval only when `prisma/migrations` changed since the last migrated commit, and it applies nothing until the owner approves it in that database's environment; a `_contract` folder runs only from a hand-started run that names it. **Never** run `prisma db push`, `migrate dev` or `migrate deploy` against either project, or the database-writing `npm run db:*` scripts; the owner runs the seed.
    - Run `npx prisma generate` after editing `prisma/schema.prisma`. Everything else: `prisma/AGENTS.md`.
    - Supabase MCP: reads run freely, several batched into one `execute_sql` call. On familiarise-dev, data writes (`INSERT`, `UPDATE`, `DELETE`, `MERGE`) also run without a prompt; DDL there, and every write on familiarise-prod, another project or a call with no `project_id`, needs the owner's approval in the session, shown by the prompt from `.claude/hooks/supabase-sql-gate.ts` (bypass-permissions mode blocks it instead). MCP DDL is only for an owner-approved emergency, written as a migration in the same pull request.
 4. **Locking (`Postgres` vs `Upstash Redis`)**:
    - Cron mutual exclusion (`withCronLock` in `lib/cron/with-cron-lock.ts`) is backed by Postgres (`SystemJobExecution` lease). Do not add Redis locks for cron jobs.
-   - Upstash Redis (`lib/redis.ts`, `lib/rate-limit.ts`, `utils/appointmentlock.ts`) is used only for request rate limiting, maintenance-mode / `ops:active_cron_platform` edge state, and short-lived interactive checkout/payout mutexes.
+   - Upstash Redis (`lib/redis.ts`, `lib/rate-limit.ts`, `utils/appointmentlock.ts`) is used only for request rate limiting, maintenance-mode / `ops:active_cron_platform` edge state, and short-lived interactive checkout/payout mutexes. It may also hold short-lived state of a live meeting room (questions, room chat, who is on stage) that expires by itself and never decides a right.
 5. **Dual-Boot Multi-Host Portability (`Platform X <-> Hot-Standby Netlify`)**:
    - Keep `netlify.toml` and `netlify/functions/cron-tick.mts` intact alongside any container (`Dockerfile`) or platform (`vercel.json`) config so every `prod`/`dev` SHA builds cleanly on both active compute and hot-standby Netlify (`< 90s` failback; see `docs/deployment/README.md`).
    - Resolve the client IP once in edge middleware by runtime (the rightmost `x-forwarded-for` hop on Netlify's edge and generic proxies, `x-vercel-forwarded-for` **only** when `process.env.VERCEL === "1"`, `fly-client-ip` **only** on Fly) and stamp it as `x-familiarise-client-ip`; route handlers, Better Auth and the sign-in throttle trust **only** that middleware-stamped header (`lib/request-ip.ts`), so every path that reads the IP must stay inside the middleware matcher. Netlify sets `NETLIFY` on the build machine only, so `next.config.mjs` inlines it and runtime code must read it as a literal `process.env.NETLIFY`. Include standard `Vary: Cookie` alongside `Netlify-Vary` on public cookie-aware routes; exclude `sharp`/`@img` in `next.config.mjs` **only** on `NETLIFY === "true" || VERCEL === "1"`; and use direct Supabase Storage presigned URLs (`createSignedUploadUrl`) for any binary upload or download `> 4 MB`.
@@ -41,16 +41,20 @@
 
 ## 3. Cloudtop Worktree & Dependency Hygiene
 
-1. **Single Canonical `node_modules`**:
-   - In secondary git worktrees, always symlink the main checkout's `node_modules` (`ln -s <main-checkout>/node_modules node_modules`) and remove the worktree cleanly when finished. Never run standalone `npm ci` copies across worktrees. A worktree shares `node_modules`, so `npx prisma generate` in a worktree rewrites the main checkout's generated client; regenerate from the main checkout when finished (see `.claude/skills/booking/references/verification.md` §3).
+1. **Own `node_modules` per Worktree**:
+   - Create and remove worktrees with `scripts/dev/worktree.sh add <branch> [base]` and `remove <name>`: each gets its own copy of the main checkout's `node_modules` (hard links on Linux, clones on macOS) and its own `.prisma`, so `npx prisma generate` there touches no other. Never symlink `node_modules`. A hard-linked tree must never be written in place: a branch that changes `package.json` or the lockfile deletes its `node_modules` and runs `npm ci` in that worktree.
+   - Run `tsc`, a wide `vitest` run and other heavy commands through `scripts/dev/heavy.sh --mem <MB> -- <command>`, which queues them against this machine's memory; `scripts/dev/heavy.sh --machine` prints its size. The two check scripts queue their own steps.
 2. **Minimum Patched Versions**:
    - Never downgrade `next` (`>= 15.5.27`) or `sharp` (`>= 0.35.5`).
 3. **Verification Commands**:
    - Typecheck: `npx tsc --noEmit`
    - Lint: `npm run lint` (errors fail CI; warnings are advisory)
    - Format check: `npm run format:check`
-   - Targeted Jest test: `npx jest path/to/test.ts`
+   - Targeted test: `npx vitest run path/to/x.test.ts`.
+   - Browser journeys: Playwright specs in `tests/e2e/`, run by CI's `Browser journeys` job; `scripts/dev/e2e-local.sh` runs them with Docker (it builds the app, so the owner or CI runs it). Rules: `docs/testing/playwright.md`.
    - The owner runs `next dev`, `next build` and the database-writing `npm run db:*` scripts (seed, recompute-ratings); `db-migrate.yml` applies migrations once the owner approves the run a merge starts. `.claude/settings.json` deny rules block their usual command forms, and `prisma db push`, for Claude Code in every permission mode (the rules match command text, so they are a guard, not a boundary); `prisma migrate resolve` is denied and `prisma migrate deploy` asks first, so a rehearsal on a local database stays possible; `npm run db:generate` and the loopback-only `npm run db:migrate:dev` stay usable.
+4. **Unit Tests Are Vitest**:
+   - Tests are `__tests__/**/*.test.ts[x]`; one that needs a real Postgres is `__tests__/db/**/*.db.test.ts`. See `docs/testing/vitest.md`.
 
 ## 4. Engineering, Documentation & Review Practices
 
@@ -60,12 +64,13 @@
 2. **React & Sentry Discipline**:
    - List every effect dependency; never suppress `react-hooks/exhaustive-deps`. Never write `ref.current` during render — React is 18.3 (no `useEffectEvent`), so sync latest-value refs in an effect declared before the one that reads them.
    - Never capture to Sentry per row inside a loop or sweep; collect failures and report once per run. All errors share the free plan's 5,000/month quota.
-3. **Documentation Split**: keep 80–85% of every doc on the current architecture and 10–15% in a closing `## Deprecated & Superseded Approaches`. Details: `docs/AGENTS.md`.
+3. **Documentation Split**: keep 80–85% of every doc on the current architecture and 10–15% in a closing `## Deprecated & Superseded Approaches`. A decision is written beside the part it explains, never as a new file in `docs/decisions/`. Details: `docs/AGENTS.md`.
 4. **Contiguous Numbering Discipline**:
    - Whenever a numbered file, folder, subfolder, seed phase, or index table entry (`x, x+1, x+2`) is deleted or inserted, immediately renumber all subsequent items (`x+2` -> `x+1`, etc.) and update all imports and cross-references in the same commit so numbering remains strictly contiguous with zero gaps or duplicates.
 5. **CodeRabbit CLI & PR Comment Triage**:
-   - Use the `coderabbit` CLI (`coderabbit review`; plain text is the default) for local review checks and follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging.
+   - Follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging. The `coderabbit` CLI (`coderabbit review`) is an optional local check, run only when it is already installed (`command -v coderabbit`); otherwise rely on the review CodeRabbit posts on the pull request, and never install the CLI to satisfy a checklist.
+   - Close issues from the pull request: `Closes #N` when it fixes all the issue reports, `Part of #N` when something is left. Never write "partly fixes #N": GitHub closes on it.
 6. **Email Delivery Guard**:
-   - Every send goes through `deliver()`, or for the newsletter broadcast batch through `heldRecipientDomain()`, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
+   - Every send goes through `deliver()` (or its `stage()` and `attempt()` halves), and a newsletter campaign also screens each recipient with `heldRecipientDomain()` when it is queued and again when it is sent, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
 7. **Saved UI Designs**:
    - Keep alternative or retired UI in `design/screens/<page>/<variant>/` (a README, source under `src/` ending in `.txt`, optional `mockup.html` and `.webp` screenshots), never as live code; archive a parked UI pull request there before closing it. Index: `design/screens/README.md`.

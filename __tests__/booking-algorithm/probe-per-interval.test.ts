@@ -4,8 +4,9 @@
  * between two picked sessions is not a conflict.
  */
 
-const mockFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
@@ -13,8 +14,8 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import "../fixtures/no-open-dispute";
@@ -46,7 +47,9 @@ function answerFrom(rows: Array<{ startsAt: Date; endsAt: Date }>) {
 }
 
 describe("probeConfirmedOverlap — one arm per picked interval", () => {
-  beforeEach(() => mockFindFirst.mockReset());
+  beforeEach(() => {
+    mockFindFirst.mockReset();
+  });
 
   it("merges contiguous atoms into whole sessions", () => {
     expect(
@@ -68,7 +71,7 @@ describe("probeConfirmedOverlap — one arm per picked interval", () => {
       },
     ]);
     await expect(
-      probeConfirmedOverlap("cp-1", "subscription", "sub-1", [
+      probeConfirmedOverlap("cp-1", "mentorship", "sub-1", [
         MON_10,
         MON_1030,
         FRI_10,
@@ -87,12 +90,12 @@ describe("probeConfirmedOverlap — one arm per picked interval", () => {
         endsAt: new Date("2030-01-11T11:30:00.000Z"),
       },
     ]);
-    const refusal = await probeConfirmedOverlap(
-      "cp-1",
-      "subscription",
-      "sub-1",
-      [MON_10, MON_1030, FRI_10, FRI_1030],
-    ).catch((e: unknown) => e);
+    const refusal = await probeConfirmedOverlap("cp-1", "mentorship", "sub-1", [
+      MON_10,
+      MON_1030,
+      FRI_10,
+      FRI_1030,
+    ]).catch((e: unknown) => e);
     expect(refusal).toBeInstanceOf(AllocationConflictError);
     const error = refusal as AllocationConflictError;
     expect(error.errorCode).toBe("SLOT_TAKEN");
@@ -102,7 +105,7 @@ describe("probeConfirmedOverlap — one arm per picked interval", () => {
 
   it("keeps rows of other event types (NULL relation) in scope", async () => {
     answerFrom([]);
-    await probeConfirmedOverlap("cp-1", "subscription", "sub-1", [MON_10]);
+    await probeConfirmedOverlap("cp-1", "mentorship", "sub-1", [MON_10]);
     expect(mockFindFirst.mock.calls[0][0].where.appointment).toEqual({
       OR: [{ mentorshipId: null }, { mentorshipId: { not: "sub-1" } }],
     });

@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -8,8 +9,8 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
@@ -69,6 +70,7 @@ function message(id: string, overrides: Record<string, unknown> = {}) {
     attachments: [],
     createdAt: START,
     deletedBySender: false,
+    editedAt: null,
     ...overrides,
   };
 }
@@ -105,12 +107,12 @@ async function route(input: string, init?: RequestInit) {
   if (url.endsWith("/chat")) return routes.status(url, init);
   throw new Error(`Unexpected fetch ${url}`);
 }
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 type Call = [string, RequestInit | undefined];
 const callsTo = (fragment: string, method?: string): Call[] =>
-  fetchMock.mock.calls.filter(
-    ([url, init]: Call) =>
+  (fetchMock.mock.calls as Call[]).filter(
+    ([url, init]) =>
       String(url).includes(fragment) &&
       (method === undefined || (init?.method ?? "GET") === method),
   );
@@ -271,6 +273,7 @@ describe("CaseChatPanel transcript", () => {
               userName: null,
               role: "support",
               text: "We are looking into this",
+              editedAt: "2026-10-20T09:04:00.000Z",
               attachments: [{ type: "image/png", name: "receipt.png" }],
               createdAt: "2026-10-20T09:03:00.000Z",
             }),
@@ -282,7 +285,7 @@ describe("CaseChatPanel transcript", () => {
     };
   });
 
-  it("renders roles, the deleted badge and attachment names only", async () => {
+  it("renders roles, the deleted and edited badges and attachment names only", async () => {
     const { container } = renderPanel();
     const transcript = await screen.findByRole("list", {
       name: "Chat transcript",
@@ -292,6 +295,7 @@ describe("CaseChatPanel transcript", () => {
     expect(
       within(transcript).getByText("Deleted by sender"),
     ).toBeInTheDocument();
+    expect(within(transcript).getByText("Edited")).toBeInTheDocument();
     expect(
       within(transcript).getAllByText("Familiarise Support").length,
     ).toBeGreaterThan(0);
@@ -534,7 +538,7 @@ describe("CaseChatPanel composer", () => {
 
 describe("CaseChatPanel step-up", () => {
   it("re-authenticates on REAUTH_REQUIRED and retries the same request", async () => {
-    const reauth = jest.fn().mockResolvedValue(true);
+    const reauth = vi.fn().mockResolvedValue(true);
     registerReauthHandler(reauth);
     let attempts = 0;
     routes.action = () => {
@@ -559,7 +563,7 @@ describe("CaseChatPanel step-up", () => {
   });
 
   it("keeps the dialog open with the server's text when re-auth is cancelled", async () => {
-    registerReauthHandler(jest.fn().mockResolvedValue(false));
+    registerReauthHandler(vi.fn().mockResolvedValue(false));
     routes.action = () =>
       reply(403, { error: "Confirm it's you.", code: "REAUTH_REQUIRED" });
     renderPanel();

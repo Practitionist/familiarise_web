@@ -1,40 +1,43 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
- * A PATCH's webinarId must name an instance of the plan being edited, and an
- * organisation's plan is edited only by an ACTIVE EXPERT member of it.
+ * A PATCH's webinarId must name an instance of the plan being edited, an
+ * organisation's plan is edited only by an ACTIVE EXPERT member of it, and a
+ * sent certificateProvided is stored as false because no certificate is issued.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const mockTx = {
-  webinarPlan: { update: jest.fn() },
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  webinarPlan: { update: vi.fn() },
   webinar: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
+    findUnique: vi.fn(),
+    updateMany: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
   },
-  bookingStatusHistory: { create: jest.fn() },
+  bookingStatusHistory: { create: vi.fn() },
 };
 
-const transaction = jest.fn();
-const memberships: Array<Record<string, string>> = [];
+const transaction = vi.hoisted(() => vi.fn());
+const memberships: Array<Record<string, string>> = vi.hoisted(() => []);
 
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
-    webinarPlan: { findUnique: jest.fn() },
-    expertProfile: { findUnique: jest.fn() },
-    webinar: { findFirst: jest.fn() },
+    webinarPlan: { findUnique: vi.fn() },
+    expertProfile: { findUnique: vi.fn() },
+    webinar: { findFirst: vi.fn() },
     orgMembership: {
-      count: jest.fn(
+      count: vi.fn(
         async ({ where }: { where: Record<string, string> }) =>
           memberships.filter((m) =>
             Object.entries(where).every(([key, value]) => m[key] === value),
@@ -46,19 +49,23 @@ jest.mock("../../lib/prisma", () => ({
 
 // A published webinar's live run is checked against host and co-host time.
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  getSession: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
 }));
 
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
-jest.mock("../../lib/topics", () => ({
+vi.mock("../../lib/topics", () => ({
   __esModule: true,
-  findOrCreateTopics: jest.fn().mockResolvedValue(["topic-1"]),
-  transformNestedPlanTopics: jest.fn((row: unknown) => row),
+  findOrCreateTopics: vi.fn().mockResolvedValue(["topic-1"]),
+  transformNestedPlanTopics: vi.fn((row: unknown) => row),
 }));
 
 import "../fixtures/host-slots-free";
@@ -66,7 +73,7 @@ import prisma from "@/lib/prisma";
 import { PATCH } from "@/app/api/bookings/webinars/crud-with-plan/route";
 import { findOrCreateTopics } from "@/lib/topics";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const PLAN = {
   id: "plan-1",
@@ -211,6 +218,30 @@ describe("webinar PATCH moves status only along the publish edge", () => {
   });
 });
 
+describe("webinar PATCH never stores a certificate as offered", () => {
+  beforeEach(() => {
+    base.webinar.findFirst.mockResolvedValue(WEBINAR);
+  });
+
+  it("stores false when PATCH is sent true", async () => {
+    const response = await PATCH(
+      request({ id: "plan-1", webinarId: "web-1", certificateProvided: true }),
+    );
+    expect(response.status).toBe(200);
+    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
+    expect(data.certificateProvided).toBe(false);
+  });
+
+  it("does not write the flag when PATCH omits it", async () => {
+    const response = await PATCH(
+      request({ id: "plan-1", webinarId: "web-1", title: "Renamed" }),
+    );
+    expect(response.status).toBe(200);
+    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
+    expect("certificateProvided" in data).toBe(false);
+  });
+});
+
 describe("webinar PATCH on an organisation's plan", () => {
   const member = (status: string) => ({
     organizationId: "org-1",
@@ -246,6 +277,16 @@ describe("webinar PATCH on an organisation's plan", () => {
     memberships.push(member("ACTIVE"));
     const response = await PATCH(request({ id: "plan-1", title: "Renamed" }));
     expect(response.status).toBe(200);
+  });
+
+  it("stores a sent certificate flag as false for an active expert member", async () => {
+    memberships.push(member("ACTIVE"));
+    const response = await PATCH(
+      request({ id: "plan-1", webinarId: "web-1", certificateProvided: true }),
+    );
+    expect(response.status).toBe(200);
+    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
+    expect(data.certificateProvided).toBe(false);
   });
 
   it("leaves a personal plan to its expert with no membership read", async () => {

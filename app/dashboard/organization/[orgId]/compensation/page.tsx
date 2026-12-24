@@ -12,13 +12,16 @@
  *   3. Their recent earnings via this org so they can reconcile the
  *      personal earnings dashboard against the org-routed flow.
  *
- * Read-only. Mutations (changing payout arrangement, accepting a new
- * RateCard) live on operator pages — an EXPERT can't self-flip those.
+ * Read-only but for the expert's own exit. Mutations (changing payout
+ * arrangement, accepting a new RateCard) live on operator pages — an EXPERT
+ * can't self-flip those.
  */
 
 import { redirect } from "next/navigation";
 import Link from "next/link";
 
+import { resolveViewerZone } from "@/lib/time/viewer-zone";
+import { datedStamp } from "@/lib/time/zone-clock";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { deliversForOrg } from "@/lib/dashboard/nav/organization";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
@@ -35,6 +38,7 @@ import { humanizeEnum } from "@/lib/ui/tone";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { AWAITING_ORG_LABEL } from "@/lib/dashboard/hold-copy";
 
+import { LeaveOrganization } from "../LeaveOrganization";
 import { OrgScopedEarnings } from "./OrgScopedEarnings";
 
 const PAYOUT_RECIPIENT_LABEL: Record<string, string> = {
@@ -74,15 +78,21 @@ const PAYOUT_RECIPIENT_DESCRIPTION: Record<string, string> = {
 
 export default async function MyArrangementPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ orgId: string }>;
+  searchParams: Promise<{ leaveError?: string | string[] }>;
 }) {
   const { orgId } = await params;
+  const { leaveError } = await searchParams;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   // Same predicate as the nav item (#1527): the viewer delivers for the org.
   if (access.error || !deliversForOrg(access.member)) {
     redirect(`/dashboard/organization/${orgId}/home`);
   }
+  const zone = resolveViewerZone({
+    userTimezone: access.session.user.timezone,
+  });
   // #1527 — a sponsor-only org hosts nothing: explain instead of a 404.
   if (!access.org.canHost) {
     return (
@@ -182,13 +192,7 @@ export default async function MyArrangementPage({
                   {upcomingSessions.map((s) => (
                     <tr key={s.id} className="border-t">
                       <td className="px-4 py-2">
-                        {s.startsAt.toLocaleString("en-IN", {
-                          timeZone: "Asia/Kolkata", // RSC renders in UTC otherwise
-                          day: "2-digit",
-                          month: "short",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {datedStamp(s.startsAt, zone)}
                       </td>
                       <td className="px-4 py-2">{s.learner}</td>
                       <td className="px-4 py-2">{humanizeEnum(s.type)}</td>
@@ -459,6 +463,12 @@ export default async function MyArrangementPage({
             here.
           </div>
         )}
+
+        <LeaveOrganization
+          org={access.org}
+          page="compensation"
+          leaveError={leaveError}
+        />
       </DashboardContent>
     </>
   );

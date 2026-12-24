@@ -1,7 +1,11 @@
 import prisma, { type Tx } from "@/lib/prisma";
+import {
+  assertTimeToWrite,
+  writeTxOptions,
+  type RequestDeadline,
+} from "@/lib/api/request-budget";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 
-/** One replay after a deadlock: the victim rolled back, and one more attempt fits inside the caller's locks. */
 const BOOKING_TX_DEADLOCK_RETRIES = 1;
 
 /**
@@ -12,18 +16,29 @@ const BOOKING_TX_DEADLOCK_RETRIES = 1;
  *
  * `beforeAttempt` runs ahead of every attempt, outside the transaction: a
  * caller renews its locks there, so a replay never writes under a lapsed grant.
+ *
+ * Each attempt's limits are cut from what is left of the request once the
+ * renewals are done; an attempt that cannot finish in time throws
+ * RequestBudgetSpentError and writes nothing.
  */
 export function bookingTransaction<T>(
   fn: (tx: Tx) => Promise<T>,
   options: {
-    maxWait?: number;
-    timeout?: number;
+    budget: { deadline: RequestDeadline; stage: string };
     beforeAttempt?: () => Promise<void>;
-  } = {},
+  },
 ): Promise<T> {
-  const { beforeAttempt, ...txOptions } = options;
+  const { beforeAttempt, budget } = options;
+  const { deadline, stage } = budget;
+  let attempt = 0;
   return withSerializableRetry(async () => {
     await beforeAttempt?.();
-    return prisma.$transaction(fn, txOptions);
+    return prisma.$transaction(
+      async (tx) => {
+        assertTimeToWrite(deadline, stage);
+        return fn(tx);
+      },
+      writeTxOptions(deadline, stage, attempt++),
+    );
   }, BOOKING_TX_DEADLOCK_RETRIES);
 }

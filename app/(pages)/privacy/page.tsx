@@ -86,7 +86,7 @@ export default function PrivacyPolicyPage() {
                   Complete your profile (professional details, expertise,
                   education)
                 </li>
-                <li>Book consultations, classes, webinars, or subscriptions</li>
+                <li>Book consultations, classes, webinars, or mentorships</li>
                 <li>
                   Make payments (payment card information processed through
                   Razorpay)
@@ -151,9 +151,7 @@ export default function PrivacyPolicyPage() {
               <ul>
                 <li>Create and manage your account</li>
                 <li>Process bookings and schedule appointments</li>
-                <li>
-                  Facilitate communication between consultants and students
-                </li>
+                <li>Facilitate communication between experts and learners</li>
                 <li>Provide video conferencing and chat services</li>
                 <li>Deliver course materials and educational content</li>
                 <li>Send transactional emails and notifications</li>
@@ -229,12 +227,12 @@ export default function PrivacyPolicyPage() {
                     <tr>
                       <td className="p-2 align-top">
                         <strong>Bookings &amp; Scheduling</strong> (selected
-                        slots, consultation/subscription/class/webinar bookings,
+                        slots, consultation/mentorship/class/webinar bookings,
                         request notes)
                       </td>
                       <td className="p-2 align-top">
                         <strong>Booking sessions</strong> — Schedule, manage and
-                        deliver 1:1 consultations, subscriptions, webinars and
+                        deliver 1:1 consultations, mentorships, webinars and
                         classes.
                       </td>
                       <td className="p-2 align-top">
@@ -260,8 +258,8 @@ export default function PrivacyPolicyPage() {
                     <tr>
                       <td className="p-2 align-top">
                         <strong>Payments, Payouts &amp; Tax Records</strong>{" "}
-                        (Razorpay order/payment IDs, invoices, consultant
-                        earnings, payouts, and PAN, TDS and GST records)
+                        (Razorpay order/payment IDs, invoices, expert earnings,
+                        payouts, and PAN, TDS and GST records)
                       </td>
                       <td className="p-2 align-top">
                         <strong>Payments and legal tax records</strong> — Take
@@ -327,18 +325,18 @@ export default function PrivacyPolicyPage() {
                         (see section 3.6).
                       </td>
                       <td className="p-2 align-top">
-                        {/* counsel: confirm 180 days after closure is adequate for limitation periods and consumer-forum claims. */}
+                        {/* counsel: confirm 1 year for files and 3 years for case text after closure are adequate for limitation periods and consumer-forum claims. */}
                         {/* counsel: sign-off needed on the split: request, messages, files, chat excerpts and staff case notes deleted; decision explanations and refund and payment-hold reasons kept with the payment and refund records. */}
-                        <strong>Case-linked</strong> — Your request text,
-                        messages, uploaded files, any booking chat excerpts
-                        saved to the case and our team&rsquo;s case notes are
-                        deleted or anonymised 180 days after the case and any
-                        appeal close, unless a legal hold applies or we need
-                        them for a legal claim. We keep the decision record
-                        (including its explanation), the reasons for any refund
-                        or payment hold, and the related payment and refund
-                        records as the law requires. Staff access logs follow
-                        the security-log period above.
+                        <strong>Case-linked</strong> — Uploaded files are
+                        deleted 1 year after the case and any appeal close. Your
+                        request text, messages, any booking chat excerpts saved
+                        to the case and our team&rsquo;s case notes are deleted
+                        or anonymised 3 years after they close. Both wait while
+                        a legal hold applies or we need them for a legal claim.
+                        We keep the decision record (including its explanation),
+                        the reasons for any refund or payment hold, and the
+                        related payment and refund records as the law requires.
+                        Staff access logs follow the security-log period above.
                       </td>
                     </tr>
                     <tr>
@@ -354,9 +352,9 @@ export default function PrivacyPolicyPage() {
                       <td className="p-2 align-top">
                         <strong>Fixed period</strong> — One-on-one sessions and
                         trials: {RECORDING_RETENTION_SCHEDULE.oneToOneDays} days
-                        after the session. Subscriptions:{" "}
-                        {RECORDING_RETENTION_SCHEDULE.subscriptionDays} days
-                        after the subscription ends. Webinars and classes:{" "}
+                        after the session. Mentorships:{" "}
+                        {RECORDING_RETENTION_SCHEDULE.mentorshipDays} days after
+                        the mentorship ends. Webinars and classes:{" "}
                         {RECORDING_RETENTION_SCHEDULE.groupDays} days after the
                         session or the class&rsquo;s last session. A recording
                         its host has published for sale, or that someone has
@@ -497,8 +495,8 @@ export default function PrivacyPolicyPage() {
               </h3>
               <ul>
                 <li>Your profile information is visible to other users</li>
-                <li>Consultants can see student booking information</li>
-                <li>Students can see consultant profiles and availability</li>
+                <li>Experts can see learner booking information</li>
+                <li>Learners can see expert profiles and availability</li>
                 <li>Reviews and ratings are publicly visible</li>
               </ul>
 
@@ -516,8 +514,8 @@ export default function PrivacyPolicyPage() {
               <ul>
                 <li>
                   <strong>Razorpay and RazorpayX:</strong> Payment processing,
-                  refunds and consultant payouts. Razorpay handles your card and
-                  UPI details; we do not store them.
+                  refunds and expert payouts. Razorpay handles your card and UPI
+                  details; we do not store them.
                 </li>
                 <li>
                   <strong>GetStream.io:</strong> Video conferencing and
@@ -534,8 +532,9 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Cloudflare Turnstile:</strong> A bot check on sign-up,
-                  password-reset and code-resend forms. It sends Cloudflare
-                  information about your browser and connection.
+                  password-reset, code-resend, Contact Us and enterprise demo
+                  request forms. It sends Cloudflare information about your
+                  browser and connection.
                 </li>
                 <li>
                   <strong>Netlify:</strong> Hosting and content delivery. Our
@@ -685,7 +684,8 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Cloudflare Turnstile:</strong> the bot check on
-                  sign-up, password-reset and code-resend forms
+                  sign-up, password-reset, code-resend, Contact Us and
+                  enterprise demo request forms
                 </li>
                 <li>
                   <strong>Sentry:</strong> error monitoring, with its automatic
@@ -864,14 +864,15 @@ export default function PrivacyPolicyPage() {
                 {/* counsel: confirm early erasure on request may be refused while a case is open, given the other party's interest in the same evidence. */}
                 {/* counsel: sign-off needed on the split: request, messages, files, chat excerpts and staff case notes deleted; decision explanations and refund and payment-hold reasons kept with the payment and refund records. */}
                 <li>
-                  <strong>Erasure:</strong> your request text, messages, files,
-                  any chat excerpts saved to a case and our team&rsquo;s case
-                  notes are deleted or anonymised 180 days after the case and
-                  any appeal close. If you ask us to erase them sooner, we will,
-                  unless we need them for an open case, a legal claim or a legal
-                  hold. The decision record (including its explanation), the
-                  reasons for any refund or payment hold, and payment and refund
-                  records are kept as the law requires.
+                  <strong>Erasure:</strong> files you upload to a case are
+                  deleted 1 year, and your request text, messages, any chat
+                  excerpts saved to a case and our team&rsquo;s case notes are
+                  deleted or anonymised 3 years, after the case and any appeal
+                  close. If you ask us to erase them sooner, we will, unless we
+                  need them for an open case, a legal claim or a legal hold. The
+                  decision record (including its explanation), the reasons for
+                  any refund or payment hold, and payment and refund records are
+                  kept as the law requires.
                 </li>
                 <li>
                   <strong>Appeal and grievance:</strong> you can appeal a
@@ -939,11 +940,12 @@ export default function PrivacyPolicyPage() {
               </ul>
               {/* counsel: sign-off needed on the split: request, messages, files, chat excerpts and staff case notes deleted; decision explanations and refund and payment-hold reasons kept with the payment and refund records. */}
               <p>
-                The personal content of a support case (your request text,
-                messages, uploaded files, any booking chat excerpts saved to the
-                case and our team&rsquo;s case notes) is deleted or anonymised
-                180 days after the case and any appeal close, unless a legal
-                hold applies or we need it for a legal claim. We keep the
+                Files uploaded to a support case are deleted 1 year after the
+                case and any appeal close. The rest of its personal content
+                (your request text, messages, any booking chat excerpts saved to
+                the case and our team&rsquo;s case notes) is deleted or
+                anonymised 3 years after they close. Both wait while a legal
+                hold applies or we need them for a legal claim. We keep the
                 decision record (including its explanation), the reasons for any
                 refund or payment hold, and the related payment and refund
                 records as the law requires.

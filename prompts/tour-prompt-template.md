@@ -53,7 +53,7 @@ one-line description of what was expected.
 | `<ENUM_MATRIX>` | the central permutation table | `FundingSource × ProgramType` (2D grid the user supplies inline) |
 | `<CROSS_CUTTING_INTEGRATIONS>` | bulleted list | `[Audit log, DNS verification, SSO, Invoice PDF, Razorpay top-up, Reconcile cron, Novu notifications, Anti-lockout]` |
 | `<MOCK_SLUG_PREFIX>` | string for tour-only data | `tour-{YYYY-MM-DD}-` |
-| `<SUPABASE_PROJECT_ID>` | the project's MCP id | `pzmbxqdgibfkhjwzeprf` |
+| `<SUPABASE_PROJECT_ID>` | the MCP id of `familiarise-dev` | from `list_projects` |
 | `<DEV_SERVER_URL>` | base URL the tour drives | `http://localhost:3000` |
 | `<MCP_PROHIBITIONS>` | tools the tour MUST NOT call | `[evaluate_script]` (always include this default) |
 | `<READ_FIRST_LINK>` | optional: pointer to a glossary | `prompts/<SUBSYSTEM>-tests/e2e-<subsystem>-shared-setup.md` |
@@ -294,14 +294,14 @@ Generate a tour for SUBSYSTEM=onboarding using this template.
 Placeholders:
   SUBSYSTEM = onboarding
   SUBSYSTEM_DISPLAY_NAME = "User Onboarding (signup → role pick → profile)"
-  KEY_MODELS = [User, ConsulteeProfile, ConsultantProfile, OnboardingState]
+  KEY_MODELS = [User, LearnerProfile, ExpertProfile, OnboardingState]
   KEY_ROUTES = [/api/auth/signup, /api/auth/onboarding/*, /api/users/me/role]
   KEY_DASHBOARD_PAGES = [/onboarding, /dashboard]
-  ROLE_LIST = [CONSULTEE, CONSULTANT, ADMIN, STAFF]
+  ROLE_LIST = [LEARNER, EXPERT, ADMIN, STAFF]
   ENUM_MATRIX = "OnboardingStep × PlatformRole" — 6×4 grid in the tour body
   CROSS_CUTTING_INTEGRATIONS = [BetterAuth session, Email verification, Stream user upsert, Razorpay customer create, Novu subscriber create]
   MOCK_SLUG_PREFIX = "tour-onboarding-2026-04-25-"
-  SUPABASE_PROJECT_ID = pzmbxqdgibfkhjwzeprf
+  SUPABASE_PROJECT_ID = <the id of familiarise-dev, from list_projects>
   DEV_SERVER_URL = http://localhost:3000
   MCP_PROHIBITIONS = [evaluate_script]
   READ_FIRST_LINK = prompts/onboarding-algorithm-tests/<shared-setup if present>

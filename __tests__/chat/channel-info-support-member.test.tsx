@@ -3,6 +3,7 @@
  * in an event channel the owner can't remove anyone (Stream refuses it too),
  * and in a DM it is never the user that "Report" or "Block" targets.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
@@ -11,34 +12,30 @@ import {
   SUPPORT_STREAM_USER_NAME,
 } from "@/lib/stream/support-user";
 
-const flagUser = jest.fn();
-let viewerId = "host";
+const flagUser = vi.hoisted(() => vi.fn());
+let viewerId = vi.hoisted(() => "host");
 
-jest.mock("stream-chat-react", () => ({
+vi.mock("stream-chat-react", () => ({
   useChatContext: () => ({
     client: { userID: viewerId, flagUser },
-    setActiveChannel: jest.fn(),
+    setActiveChannel: vi.fn(),
   }),
 }));
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
   default: () => null,
 }));
-jest.mock("../../actions/stream/chat/member.action", () => ({
-  addMemberToChannel: jest.fn(),
+vi.mock("../../actions/stream/chat/member.action", () => ({
+  addMemberToChannel: vi.fn(),
 }));
-const removeUserFromEventChannel = jest.fn();
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  removeUserFromEventChannel: (...args: unknown[]) =>
-    removeUserFromEventChannel(...args),
+const removeUserFromEventChannel = vi.fn();
+vi.mock("../../components/ui/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("../../components/ui/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
-}));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-jest.mock("../../components/chat/AddMembersDialog", () => ({
+vi.mock("../../components/chat/AddMembersDialog", () => ({
   AddMembersDialog: () => null,
 }));
 
@@ -62,7 +59,7 @@ function fakeChannel(
       ),
     },
     muteStatus: () => ({ muted: false }),
-    removeMembers: jest.fn(),
+    removeMembers: vi.fn(),
   } as unknown as Channel;
 }
 
@@ -150,10 +147,12 @@ describe("DM with support present", () => {
   beforeEach(() => {
     viewerId = "me";
     flagUser.mockResolvedValue({});
-    global.fetch = jest.fn(async () => ({
-      ok: true,
-      json: async () => ({}),
-    })) as unknown as typeof fetch;
+    global.fetch = vi.fn(async function () {
+      return {
+        ok: true,
+        json: async () => ({}),
+      };
+    }) as unknown as typeof fetch;
   });
 
   function supportDm() {
@@ -187,4 +186,34 @@ describe("DM with support present", () => {
       screen.queryByRole("button", { name: /Clear Chat/ }),
     ).not.toBeInTheDocument();
   });
+});
+
+describe("Clear Chat", () => {
+  // No end-user role holds a truncate grant on `messaging` or `team`, so the control could never succeed.
+  it.each([
+    ["1:1", [{ id: "them", name: "Them" }]],
+    [
+      "group",
+      [
+        { id: "them", name: "Them" },
+        { id: "other", name: "Other" },
+      ],
+    ],
+  ])(
+    "is not offered to the creator of an unmanaged %s conversation",
+    (_label, others) => {
+      viewerId = "me";
+      const channel = fakeChannel(
+        "messaging",
+        "legacy-me-them",
+        [{ id: "me", name: "Me" }, ...others],
+        "me",
+      );
+      render(<ChannelInfoAndManageDialog channel={channel} />);
+      openDialog();
+      expect(
+        screen.queryByRole("button", { name: /Clear Chat/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
 });

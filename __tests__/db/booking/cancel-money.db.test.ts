@@ -5,15 +5,17 @@
  *  - a cancel never drives (or leaves undurable) a refund another door owns;
  *  - an unpaid checkout's discount use comes back only on the expiry CAS win.
  */
+import { describe, expect, it, type Mock } from "vitest";
 import "./harness-cancel-route";
 import { sessionUser } from "./harness-session";
+import { shownCancelBody } from "./harness-cancel-quote";
 import prisma from "../../../lib/prisma";
 import { NextRequest } from "next/server";
 import { randomUUID } from "node:crypto";
 import {
   futureAt,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./harness";
@@ -23,21 +25,18 @@ import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 
 // The capture's chat channels are a fire-and-forget step this suite does not judge; left real, it logs after the suite ends.
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () => ({
-  __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
-}));
 
-const refundDoor = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const refundDoor =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 async function seedPaid(
   window: { startsAt: Date; endsAt: Date },
   opts: { completionStatus?: "SCHEDULED" | "COMPLETED" } = {},
 ) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const booking = await seedOneToOne("consultation", host, buyer, window, {
     status: "APPROVED",
     isTentative: false,
@@ -97,7 +96,7 @@ describe("the cancel window on real rows", () => {
     expect(refundDoor.refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("refuses a held session even with a long-notice consultee reschedule on record", async () => {
+  it("refuses a held session even with a long-notice learner reschedule on record", async () => {
     const startsAt = new Date(Date.now() - 3 * HOUR_MS);
     const { booking, buyer } = await seedPaid(
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -154,7 +153,9 @@ describe("the cancel owns the refund it drives", () => {
       },
     });
 
-    const res = await cancelRequest(booking.appointmentId);
+    const res = await cancelRequest(booking.appointmentId, {
+      expectedRefundPaise: 100_000,
+    });
 
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("REFUND_IN_PROGRESS");
@@ -187,7 +188,9 @@ describe("a voided session not yet settled", () => {
       },
     });
 
-    const res = await cancelRequest(booking.appointmentId);
+    const res = await cancelRequest(booking.appointmentId, {
+      expectedRefundPaise: 100_000,
+    });
 
     expect(res.status).toBe(200);
     expect((await res.json()).refund.refundPct).toBe(100);
@@ -240,7 +243,7 @@ describe("a voided session whose verdict is not yet confirmed", () => {
     const learner = await cancelRequest(booking.appointmentId);
     sessionUser.current = {
       id: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       learnerProfileId: null,
       expertProfileId: host.expertProfileId,
       name: "Host",
@@ -262,7 +265,9 @@ describe("a voided session whose verdict is not yet confirmed", () => {
       where: { id: booking.occurrenceId },
       data: { outcomeConfirmedAt: new Date() },
     });
-    const res = await cancelRequest(booking.appointmentId);
+    const res = await cancelRequest(booking.appointmentId, {
+      expectedRefundPaise: 100_000,
+    });
 
     expect(res.status).toBe(200);
     expect((await res.json()).refund.refundPct).toBe(100);
@@ -281,10 +286,10 @@ describe("a voided session whose verdict is not yet confirmed", () => {
 describe("a plan with a voided session whose verdict is not yet confirmed", () => {
   it("refuses the learner's cancel with nothing committed, and no longer refuses it for the verdict once that is confirmed", async () => {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = new Date(Date.now() - 3 * HOUR_MS);
     const plan = await seedOneToOne(
-      "subscription",
+      "mentorship",
       host,
       buyer,
       { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -338,7 +343,10 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
       where: { id: plan.occurrenceId },
       data: { outcomeConfirmedAt: new Date() },
     });
-    const after = await cancelRequest(plan.appointmentId);
+    const after = await cancelRequest(
+      plan.appointmentId,
+      await shownCancelBody(plan.appointmentId),
+    );
 
     expect(await after.json()).not.toMatchObject({
       code: "CANCEL_WAITS_FOR_VERDICT",
@@ -349,7 +357,7 @@ describe("a plan with a voided session whose verdict is not yet confirmed", () =
 describe("discount use on an unpaid end", () => {
   async function seedUnpaidWithCode() {
     const host = await seedHost();
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const startsAt = futureAt(4, 9);
     const booking = await seedOneToOne(
       "consultation",

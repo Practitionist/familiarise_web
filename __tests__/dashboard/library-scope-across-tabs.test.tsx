@@ -1,18 +1,20 @@
 // Invariant: the org Library's Mine · Everyone pick survives a switch between
 // Session documents and Session recordings; the tab links read the live URL.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 // Next's patched replaceState re-syncs `useSearchParams`; mirror that here.
-const urlListeners = new Set<() => void>();
+const urlListeners = vi.hoisted(() => new Set<() => void>());
 // The session-backed zone hook loads the auth client, which jsdom cannot import.
-jest.mock("@/lib/time/use-viewer-zone", () => ({
+vi.mock("@/lib/time/use-viewer-zone", () => ({
   useViewerZone: () => ({ zone: "Asia/Kolkata", own: true }),
 }));
-jest.mock("next/navigation", () => {
-  const { useSyncExternalStore } = jest.requireActual("react");
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } =
+    await vi.importActual<typeof import("react")>("react");
   return {
     usePathname: () => globalThis.location.pathname,
     useSearchParams: () => {
@@ -25,7 +27,7 @@ jest.mock("next/navigation", () => {
       );
       return new URLSearchParams(search);
     },
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+    useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   };
 });
 
@@ -50,7 +52,7 @@ beforeEach(() => {
     urlListeners.forEach((notify) => notify());
   };
   nativeReplaceState(null, "", `${BASE}?tab=documents`);
-  globalThis.fetch = jest.fn(
+  globalThis.fetch = vi.fn(
     () => new Promise(() => {}),
   ) as unknown as typeof fetch;
   container = document.createElement("div");
@@ -131,16 +133,12 @@ it("keeps Mine when the page opened on Everyone", () => {
 });
 
 it("carries no scope for a personal Library", () => {
-  nativeReplaceState(
-    null,
-    "",
-    "/dashboard/consultee/c1/library?scope=everyone",
-  );
+  nativeReplaceState(null, "", "/dashboard/learner/c1/library?scope=everyone");
   act(() =>
     root.render(
       <LibraryTabNav
         title="Library"
-        basePath="/dashboard/consultee/c1/library"
+        basePath="/dashboard/learner/c1/library"
         tabs={["purchases", "recordings", "documents"]}
         active="purchases"
         carryScope={false}
@@ -148,6 +146,6 @@ it("carries no scope for a personal Library", () => {
     ),
   );
   expect(tabLink("Session documents")?.getAttribute("href")).toBe(
-    "/dashboard/consultee/c1/library?tab=documents",
+    "/dashboard/learner/c1/library?tab=documents",
   );
 });

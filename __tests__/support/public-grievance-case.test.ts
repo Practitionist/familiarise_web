@@ -1,57 +1,78 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => null),
+import {
+  afterAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email", () => ({
-  sendContactInquiryEmail: jest.fn(async () => ({ success: true })),
+vi.mock("../../lib/email", () => ({
+  sendContactInquiryEmail: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   getClientIp: () => "127.0.0.1",
   spamLimiter: {},
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/recipient-cap", () => ({
-  overRecipientCap: jest.fn(async () => false),
+vi.mock("../../lib/email/recipient-cap", () => ({
+  overRecipientCap: vi.fn(async () => false),
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
-jest.mock("../../lib/turnstile", () => ({
-  ...jest.requireActual("../../lib/turnstile"),
-  verifyTurnstileToken: jest.fn(),
+vi.mock("../../lib/turnstile", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/turnstile")>(
+    "../../lib/turnstile",
+  )),
+  verifyTurnstileToken: vi.fn(),
 }));
-jest.mock("../../lib/support/reference", () => ({
-  allocateTicketReference: jest.fn(async () => "SUP-000001"),
+vi.mock("../../lib/support/reference", () => ({
+  allocateTicketReference: vi.fn(async () => "SUP-000001"),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  stageSupportCaseIntakeTx: jest.fn(async () => undefined),
+vi.mock("../../lib/support/case-service", () => ({
+  stageSupportCaseIntakeTx: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/support/external-requester", () => ({
+vi.mock("../../lib/support/external-requester", () => ({
   INTAKE_RECEIPT_EMAIL_TYPE: "GRIEVANCE_RECEIPT",
-  resolvePublicIntakeUserId: jest.fn(
+  resolvePublicIntakeUserId: vi.fn(
     async () => "system-public-grievance-intake",
   ),
-  stageExternalIntakeReceiptTx: jest.fn(async () => null),
+  stageExternalIntakeReceiptTx: vi.fn(async () => null),
 }));
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     user: {
-      findUnique: jest.fn(async () => ({
-        id: "member-1",
-        email: "member@account.example",
-        name: "Account Holder",
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          id: "member-1",
+          email: "member@account.example",
+          name: "Account Holder",
+        };
+      }),
     },
-    lead: { create: jest.fn(async () => ({})) },
+    lead: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+    },
     supportCase: {
-      create: jest.fn(async ({ data }) => ({ ...data, id: "case" })),
+      create: vi.fn(async function ({ data }) {
+        return { ...data, id: "case" };
+      }),
     },
   };
   return {
     __esModule: true,
-    default: { ...db, $transaction: jest.fn(async (fn) => fn(db)) },
+    default: { ...db, $transaction: vi.fn(async (fn) => fn(db)) },
   };
 });
 
@@ -91,7 +112,7 @@ const post = (body: Record<string, unknown>, token?: string) =>
 const file = (email = "outside@example.com") => post({ ...grievance, email });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   delete process.env.TURNSTILE_SECRET_KEY;
   delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 });
@@ -127,10 +148,8 @@ it("holds an anonymous grievance on the system intake account and sends only a c
     "outside@example.com",
     "GRIEVANCE_RECEIPT",
   );
-  expect(
-    (overRecipientCap as jest.Mock).mock.invocationCallOrder[0],
-  ).toBeLessThan(
-    (prisma.$transaction as jest.Mock).mock.invocationCallOrder[0],
+  expect((overRecipientCap as Mock).mock.invocationCallOrder[0]).toBeLessThan(
+    (prisma.$transaction as Mock).mock.invocationCallOrder[0],
   );
   expect(sendContactInquiryEmail).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -141,14 +160,14 @@ it("holds an anonymous grievance on the system intake account and sends only a c
 });
 
 it("files a signed-in grievance on the account, ignoring the typed address", async () => {
-  (getSession as jest.Mock).mockResolvedValueOnce({
+  (getSession as Mock).mockResolvedValueOnce({
     user: { id: "member-1" },
   });
 
   const response = await file("typo@stranger.example");
 
   expect(response.status).toBe(202);
-  const { data } = (prisma.supportCase.create as jest.Mock).mock.calls[0][0];
+  const { data } = (prisma.supportCase.create as Mock).mock.calls[0][0];
   expect(data).toMatchObject({
     externalRequesterEmail: null,
     externalRequesterName: null,
@@ -167,7 +186,7 @@ it("files a signed-in grievance on the account, ignoring the typed address", asy
 });
 
 it("still files a capped address's grievance and shows the reference, without the receipt", async () => {
-  (overRecipientCap as jest.Mock).mockResolvedValueOnce(true);
+  (overRecipientCap as Mock).mockResolvedValueOnce(true);
 
   const response = await file();
 
@@ -181,7 +200,7 @@ it("still files a capped address's grievance and shows the reference, without th
 });
 
 describe("Turnstile on POST /api/contact", () => {
-  const verify = verifyTurnstileToken as jest.Mock;
+  const verify = verifyTurnstileToken as Mock;
   const SECRET = "1x0000000000000000000000000000000AA";
 
   const expectNothingWritten = () => {
@@ -190,11 +209,15 @@ describe("Turnstile on POST /api/contact", () => {
     expect(sendContactInquiryEmail).not.toHaveBeenCalled();
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     process.env.TURNSTILE_SECRET_KEY = SECRET;
     process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
     verify.mockImplementation(
-      jest.requireActual("../../lib/turnstile").verifyTurnstileToken,
+      (
+        await vi.importActual<typeof import("../../lib/turnstile")>(
+          "../../lib/turnstile",
+        )
+      ).verifyTurnstileToken,
     );
   });
   afterAll(() => {
@@ -238,12 +261,16 @@ describe("Turnstile on POST /api/contact", () => {
     expect(prisma.supportCase.create).toHaveBeenCalledTimes(1);
   });
 
-  it("lets the grievance through when siteverify is down, with one throttled warning", async () => {
+  it("refuses with a retry message when siteverify is down, with one throttled warning", async () => {
     const outage = new Error("Turnstile siteverify: 503");
     verify.mockResolvedValueOnce({ outcome: "UNAVAILABLE", error: outage });
     const res = await post(grievance, "good-token");
-    expect(res.status).toBe(202);
-    expect(prisma.supportCase.create).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      code: "VERIFICATION_UNAVAILABLE",
+      error: expect.stringContaining("try again"),
+    });
+    expectNothingWritten();
     expect(captureThrottled).toHaveBeenCalledWith("contact:turnstile", outage, {
       subsystem: "contact",
       op: "turnstile-siteverify",
@@ -251,16 +278,32 @@ describe("Turnstile on POST /api/contact", () => {
     });
   });
 
-  it("checks nothing when either key is unset", async () => {
+  it("checks nothing when either key is unset outside production", async () => {
     delete process.env.TURNSTILE_SECRET_KEY;
     const res = await post(grievance);
     expect(res.status).toBe(202);
     expect(verify).not.toHaveBeenCalled();
   });
 
+  it("refuses on a deployed build when either key is unset, whatever its environment label", async () => {
+    delete process.env.TURNSTILE_SECRET_KEY;
+    delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const res = await post(grievance);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({
+        code: "VERIFICATION_UNAVAILABLE",
+      });
+      expectNothingWritten();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("answers a honeypot hit and a rate-limited caller before the check", async () => {
     expect((await post({ ...grievance, website: "spam" })).status).toBe(202);
-    (applyRateLimit as jest.Mock).mockResolvedValueOnce(
+    (applyRateLimit as Mock).mockResolvedValueOnce(
       NextResponse.json({ error: "slow down" }, { status: 429 }),
     );
     expect((await post(grievance)).status).toBe(429);

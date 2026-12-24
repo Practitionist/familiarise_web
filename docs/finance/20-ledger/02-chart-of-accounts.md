@@ -3,132 +3,103 @@ title: Chart of accounts
 type: reference
 audience: engineers and finance operators reading ledger balances
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-24
 ---
 
 # Chart of accounts
 
-Sixteen `LedgerAccountKind` values are the buckets every posting touches. This page lists each one with its normal side, its scope, what it means and who writes to it, then explains how an account is addressed and how to read a balance. The postings that use these accounts are in [postings](04-postings.md).
+The 18 `LedgerAccountKind` values are every bucket a posting can touch. How to read a balance is in [the double-entry model](01-double-entry-model.md#4-balances-and-caches), and the lines of each event are in [postings](04-postings.md).
 
-## 1. Reading a balance
+## 1. Where money and obligations sit
 
-`ledgerBalancePaise` returns the signed balance `Σ DEBIT − Σ CREDIT` in paise. For a debit-normal account, which is every asset, expense and contra-revenue account, that figure is the balance as is. For a credit-normal account, which is every liability and revenue account, the meaningful figure is the negative of it: the amount owed, or the revenue booked. Callers must therefore know an account's normal side.
-
-```prisma
-enum LedgerAccountKind {
-  CASH // platform gateway/settlement cash
-  WALLET // an org's prepaid balance (a liability we owe the org)
-  PLATFORM_FEE // platform revenue
-  PLATFORM_PROMO // contra-revenue: platform-funded grants/comps + referral credits
-  REFERRAL_CREDIT_LIABILITY // vested, unredeemed referral credit owed as future discount
-  DISCOUNT // contra-revenue: discount given to the buyer (booking posting)
-  EXPERT_PAYABLE // owed to a consultant
-  ORG_PAYABLE // owed to a host org
-  ORG_RECEIVABLE // an INVOICE-funded org owes us (accrued, cleared on invoice payment)
-  EXPERT_RECEIVABLE // clawback owed BY a consultant (no inbound recovery path)
-  TDS_PAYABLE // TDS withheld, owed to the government
-  GST_PAYABLE // GST collected, owed to the government
-  UNAPPLIED_RECEIPTS // a capture staged for auto-refund, owed back to the payer
-  GATEWAY_CLEARING // PG captures the gateway holds for us until it settles them to CASH
-  GATEWAY_FEE // expense: the gateway's fee net of its GST
-  GST_INPUT_CREDIT // asset: GST charged on the gateway fee, claimable as input tax credit
-  EXPERT_DEBT_WRITE_OFF // expense: an expert's debt the platform cancelled
-}
-```
-
-## 2. The seventeen accounts
-
-| Kind                        | Class          | Normal | Scope      | Means                                                                              | Written by                                                                                                                                                                                  |
-| --------------------------- | -------------- | ------ | ---------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GATEWAY_CLEARING`          | asset          | DEBIT  | platform   | Card money Razorpay holds for the platform and has not yet settled                 | Every capture, wallet top-up, card invoice payment, gateway refund and chargeback, through `gatewayCashAccount()`                                                                           |
-| `CASH`                      | asset          | DEBIT  | platform   | Settled bank cash                                                                  | The settlement job (`settlement:<id>`), bank-transfer invoice receipts, payouts (credit)                                                                                                    |
-| `GATEWAY_FEE`               | expense        | DEBIT  | platform   | The gateway's fee net of its GST                                                   | `postGatewayFee`, key `gatewayfee:<pay_id>`                                                                                                                                                 |
-| `GST_INPUT_CREDIT`          | asset          | DEBIT  | platform   | GST Razorpay charges on its fee, claimable as input credit                         | `postGatewayFee`                                                                                                                                                                            |
-| `ORG_RECEIVABLE`            | asset          | DEBIT  | org        | An organisation owes the platform: invoice-funded usage, or a host payout clawback | Booking (`INVOICE_ACCRUAL` legs), invoice issue, overage accrual, top-up refund shortfall, payout clawback (`clawback:`), invoice payment, top-up settlement and clawback recovery (credit) |
-| `EXPERT_RECEIVABLE`         | asset          | DEBIT  | consultant | Cash already paid out that a refund or lost dispute now takes back                 | Clawback of a paid earning, key `clawback:<driver>:<payoutId>`; recovered from the next payout                                                                                              |
-| `EXPERT_DEBT_WRITE_OFF`     | expense        | DEBIT  | platform   | Part or all of an expert's debt the platform cancelled                             | The write-off door, key `expert-debt-write-off:<uuid>` (`writeOffExpertDebtTx`)                                                                                                             |
-| `PLATFORM_PROMO`            | contra-revenue | DEBIT  | platform   | Platform-funded referral credit and operator wallet credits                        | Booking (the `REFERRAL_CREDIT` leg), referral moves, `adjustWallet`                                                                                                                         |
-| `DISCOUNT`                  | contra-revenue | DEBIT  | platform   | Discount the platform funded for the buyer                                         | Booking (the gap between list price plus tax and funding), overage carve moves, refund (credit)                                                                                             |
-| `WALLET`                    | liability      | CREDIT | org        | Prepaid balance the platform owes an organisation                                  | Top-up, wallet-funded booking (debit), refunds, `adjustWallet`, top-up refund                                                                                                               |
-| `EXPERT_PAYABLE`            | liability      | CREDIT | consultant | Earnings owed to a consultant and not yet paid                                     | Booking (credit), payout and refund (debit), clawback                                                                                                                                       |
-| `ORG_PAYABLE`               | liability      | CREDIT | org        | Host-organisation share owed                                                       | Booking (credit), organisation payout and refund (debit)                                                                                                                                    |
-| `TDS_PAYABLE`               | liability      | CREDIT | platform   | Tax withheld at payout and owed to the government                                  | Payout completion (credit) and its reversal                                                                                                                                                 |
-| `GST_PAYABLE`               | liability      | CREDIT | platform   | GST collected, owed to the government                                              | Booking and invoice issue (credit), refund (debit)                                                                                                                                          |
-| `UNAPPLIED_RECEIPTS`        | liability      | CREDIT | platform   | A capture that funds no booking, owed back to the payer                            | `postUnappliedReceipt` (credit), the refund that returns it (debit)                                                                                                                         |
-| `REFERRAL_CREDIT_LIABILITY` | liability      | CREDIT | platform   | Vested, unredeemed referral credit owed as a future discount                       | Referral vest, redemption, restore, breakage, ops issue and reverse                                                                                                                         |
-| `PLATFORM_FEE`              | revenue        | CREDIT | platform   | The platform's recognised take                                                     | Booking, invoice issue and overage surcharge (credit); refund plug (debit)                                                                                                                  |
-
-`EXPERT_RECEIVABLE` comes down three ways: recovery from the consultant's next payouts (`Dr EXPERT_PAYABLE / Cr EXPERT_RECEIVABLE`, key `clawback-recovery:<payoutId>`, `recoverClawbackOnPayout`), a bank transfer an administrator records (`Dr CASH / Cr EXPERT_RECEIVABLE`, key `expert-debt-repayment:<expertProfileId>:<UTR>`), and a write-off (`Dr EXPERT_DEBT_WRITE_OFF / Cr EXPERT_RECEIVABLE`). See [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
+The arrows show where value goes, not single journals.
 
 ```mermaid
-flowchart LR
-  subgraph IN["Money in"]
-    CARD["learner card"] --> GC["GATEWAY_CLEARING<br/>asset"]
-    ORGW["WALLET<br/>liability, org"]
-    ORGR["ORG_RECEIVABLE<br/>asset, org"]
-  end
-  GC -->|"settlement job"| CASH["CASH<br/>asset"]
-  subgraph REC["What a booking recognises"]
-    FEE["PLATFORM_FEE<br/>revenue"]
-    CONTRA["PLATFORM_PROMO and DISCOUNT<br/>contra-revenue"]
-  end
-  subgraph OUT["Owed out"]
-    CP["EXPERT_PAYABLE"]
-    OP["ORG_PAYABLE"]
-    GST["GST_PAYABLE"]
-    TDS["TDS_PAYABLE"]
-  end
-  GC --> FEE
-  ORGW --> FEE
-  ORGR --> FEE
-  CONTRA -.->|"reduce recognised revenue"| FEE
-  CASH -->|"payout"| CP
-  CASH -->|"payout"| OP
-  CASH -->|"withheld at payout"| TDS
+flowchart TB
+  accTitle: Where money and obligations sit
+  accDescr: Card money, wallet balances and organisation receivables fund a sale, which becomes fee revenue, payables and GST. Payouts and settlement move cash.
+  GC["GATEWAY_CLEARING"]
+  WL["WALLET or<br/>ORG_RECEIVABLE"]
+  SALE(("booking"))
+  REV["PLATFORM_FEE<br/>GST_PAYABLE"]
+  PAY["EXPERT_PAYABLE<br/>ORG_PAYABLE"]
+  CASH["CASH"]
+  TDS["TDS_PAYABLE"]
+  GC --> SALE
+  WL --> SALE
+  SALE --> REV
+  SALE --> PAY
+  GC -->|"settlement"| CASH
+  PAY -->|"payout"| CASH
+  PAY -->|"withheld"| TDS
 ```
 
-The arrows show where obligation points, not individual postings. Each liability and revenue box is credit-normal, and each asset and contra-revenue box is debit-normal.
+## 2. The accounts
 
-## 3. Scope and addressing
+Debit-normal accounts are assets, expenses and contra-revenue. Credit-normal accounts are liabilities and revenue.
 
-An account belongs to the platform, an organisation or a consultant, and its id is its scope.
+| Account                     | Normal | Scope    | Holds                                                               |
+| --------------------------- | ------ | -------- | ------------------------------------------------------------------- |
+| `GATEWAY_CLEARING`          | debit  | platform | Card money Razorpay holds and has not settled                       |
+| `CASH`                      | debit  | platform | Bank cash: settlements and transfers in, payouts out                |
+| `GATEWAY_FEE`               | debit  | platform | Razorpay's fee without its GST                                      |
+| `GST_INPUT_CREDIT`          | debit  | platform | GST on that fee, claimable as input credit                          |
+| `ORG_RECEIVABLE`            | debit  | org      | What an organisation owes: invoiced usage, shortfalls and clawbacks |
+| `EXPERT_RECEIVABLE`         | debit  | expert   | Money already paid out that has been taken back                     |
+| `EXPERT_DEBT_WRITE_OFF`     | debit  | platform | Expert debt the platform cancelled                                  |
+| `PLATFORM_PROMO`            | debit  | platform | Referral credit and operator wallet credit the platform funds       |
+| `PLATFORM_GOODWILL`         | debit  | platform | Goodwill refunds, less what later counted as money owed             |
+| `DISCOUNT`                  | debit  | platform | The gap between list price plus tax and what funded the sale        |
+| `PLATFORM_FEE`              | credit | platform | The platform's take, and the balancing line of most reversals       |
+| `EXPERT_PAYABLE`            | credit | expert   | Earnings owed and not paid                                          |
+| `ORG_PAYABLE`               | credit | org      | A host organisation's share owed                                    |
+| `WALLET`                    | credit | org      | Prepaid balance owed to an organisation                             |
+| `GST_PAYABLE`               | credit | platform | GST collected for the government                                    |
+| `TDS_PAYABLE`               | credit | platform | Tax withheld at payout for the government                           |
+| `UNAPPLIED_RECEIPTS`        | credit | platform | A captured payment that funds no booking, owed back to the payer    |
+| `REFERRAL_CREDIT_LIABILITY` | credit | platform | Vested referral credit not yet used                                 |
 
-```
-<kind>|<organizationId or _>|<expertProfileId or _>|<currency>
-```
+`EXPERT_RECEIVABLE` comes down three ways: recovery from the expert's next payouts, a bank transfer that an administrator records, and a write-off. The doors are in [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
 
-- **Platform-wide** (both owners `_`): `CASH`, `GATEWAY_CLEARING`, `GATEWAY_FEE`, `GST_INPUT_CREDIT`, `EXPERT_DEBT_WRITE_OFF`, `PLATFORM_FEE`, `PLATFORM_PROMO`, `DISCOUNT`, `TDS_PAYABLE`, `GST_PAYABLE`, `UNAPPLIED_RECEIPTS`, `REFERRAL_CREDIT_LIABILITY`.
-- **Organisation-scoped**: `WALLET`, `ORG_PAYABLE`, `ORG_RECEIVABLE`.
-- **Consultant-scoped**: `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE`.
+## 3. Addressing
 
-Examples: `CASH|_|_|INR`, `WALLET|<org id>|_|INR`, `EXPERT_PAYABLE|_|<expertProfileId>|INR`. `ledgerAccountId` in `lib/payments/ledger/post.ts` builds the string, and `resolveAccountId` upserts on it, so two concurrent first postings to one scope converge on one row. A composite unique index on the owner columns and kind exists too, but Postgres treats `NULL` owners as distinct in a unique index, so the literal `_` inside the primary key is the guard that actually dedupes. The last segment is always `INR` (`SETTLEMENT_CURRENCY`); no account row stores a currency.
+An account's id is its scope. `ledgerAccountId` builds it, and the last segment is always `INR`.
 
-The schema comment on `LedgerAccount.id` still says `orgMembershipId`; the third segment is `expertProfileId`.
+| Scope    | Id                                          | Kinds                                     |
+| -------- | ------------------------------------------- | ----------------------------------------- |
+| Platform | `CASH\|_\|_\|INR`                           | every kind marked platform above          |
+| Org      | `WALLET\|<organizationId>\|_\|INR`          | `WALLET`, `ORG_PAYABLE`, `ORG_RECEIVABLE` |
+| Expert   | `EXPERT_PAYABLE\|_\|<expertProfileId>\|INR` | `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE`     |
+
+### Why an account id is its scope
+
+**Enforced by** the primary key of `LedgerAccount`.
+
+An account is created by the first posting that names it, so two postings can be first at once. Both compute the same id, the insert skips the duplicate, and one row results. The unique index on owner and kind cannot do this alone, because Postgres treats two `NULL` owners as distinct, so it would allow two platform `CASH` rows. The cost is that an account cannot be re-parented, and that `|` can never appear inside a segment.
+
+| Considered                                              | Why not                                                                          |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Random UUIDs, a unique scope tuple and find-or-create   | Find-or-create is a read-then-write race, and `NULL` owners are not deduplicated |
+| UUIDs with a partial unique index that coalesces `NULL` | It dedupes but keeps the race and adds a synthesised key                         |
+
+**Look again when** the ledger holds a second currency, so the segment starts to vary and the account needs a real currency column.
 
 ## Worked example
 
-LearnPro Academy is a host organisation on the 10/10/80 default rate card (1,000 bps platform, 1,000 bps organisation, 8,000 bps consultant). A learner pays by card for Aarav Anderson's session, listed at ₹10,000 (1,000,000 paise), plus 18 % GST of ₹1,800 (180,000 paise): the card is charged ₹11,800 (1,180,000 paise). Aarav is paid by himself (`payoutRecipient = SELF`), so the split is the card's: 100,000 platform, 800,000 consultant, and the remainder 100,000 to the organisation. Once the capture is confirmed, the booking posts `booking:<paymentId>`:
+Assume host organisations are enabled (`ENABLE_HOST_ORGS`) and Hannah sells through the host organisation LearnPro Academy, whose rate card is 1,000 bps platform, 1,000 bps organisation and 8,000 bps expert. Charlotte pays by card for a session listed at ₹10,000.00, plus 18 % GST. The organisation takes the remainder of the split, so no paise is lost.
 
-| Account                            | Direction |     Paise |     Rupees |
-| ---------------------------------- | --------- | --------: | ---------: |
-| `GATEWAY_CLEARING`                 | DEBIT     | 1,180,000 | ₹11,800.00 |
-| `PLATFORM_FEE`                     | CREDIT    |   100,000 |  ₹1,000.00 |
-| `EXPERT_PAYABLE` (Aarav)           | CREDIT    |   800,000 |  ₹8,000.00 |
-| `ORG_PAYABLE` (`learnpro-academy`) | CREDIT    |   100,000 |  ₹1,000.00 |
-| `GST_PAYABLE`                      | CREDIT    |   180,000 |  ₹1,800.00 |
-
-Debits 1,180,000 equal credits 1,180,000. Had Aarav been a salaried expert (`payoutRecipient = ORGANIZATION`), the organisation would take the consultant slice as well, `EXPERT_PAYABLE` would be absent, and `ORG_PAYABLE` would be 900,000. When the weekly organisation payout runs, `ORG_PAYABLE` is debited against `CASH` and `TDS_PAYABLE`; after Aarav's own payout and the organisation's, both payables return to zero and `PLATFORM_FEE` carries the recognised ₹1,000. Elsewhere, the wallet of IIT Madras is `WALLET|iit-madras|_|INR`, a credit-normal balance whose negative is the spending power the platform owes it, while Wipro, being invoice-funded, has no wallet at all and its obligation sits in `ORG_RECEIVABLE|wipro|_|INR`.
+| `booking:<paymentId>` line          | Hannah paid herself (`SELF`) | Hannah salaried (`ORGANIZATION`) |
+| ----------------------------------- | ---------------------------: | -------------------------------: |
+| Dr `GATEWAY_CLEARING`               |          1,180,000 (₹11,800) |              1,180,000 (₹11,800) |
+| Cr `PLATFORM_FEE`                   |             100,000 (₹1,000) |                 100,000 (₹1,000) |
+| Cr `EXPERT_PAYABLE` (Hannah)        |             800,000 (₹8,000) |                             none |
+| Cr `ORG_PAYABLE` (LearnPro Academy) |             100,000 (₹1,000) |                 900,000 (₹9,000) |
+| Cr `GST_PAYABLE`                    |             180,000 (₹1,800) |                 180,000 (₹1,800) |
 
 ## Where in code
 
-- `prisma/schema.prisma`: `LedgerAccountKind`, `LedgerDirection`, `LedgerAccount`.
-- `lib/payments/ledger/post.ts`: `AccountRef`, `ledgerAccountId`, `ledgerBalancePaise`.
-- `lib/payments/ledger/gateway-account.ts`: `gatewayCashAccount`.
-
-## Related
-
-- [Double-entry model](01-double-entry-model.md), [postings](04-postings.md), [gateway clearing](05-gateway-clearing-and-settlement.md), [integrity and reconciliation](06-integrity-and-reconciliation.md).
+`prisma/schema.prisma` (`LedgerAccountKind`, `LedgerAccount`), `lib/payments/ledger/post.ts`, `lib/payments/ledger/gateway-account.ts`, `resolveOrgSplit` in `lib/payments/payouts/earnings-service.ts`
 
 ## Deprecated & Superseded Approaches
 
-Older chart documents debited `CASH` for every card capture and top-up. Card money now sits in `GATEWAY_CLEARING` until a settlement journal moves its net to `CASH`, and RazorpayX payouts and bank-transfer receipts are the flows that still use `CASH` directly; delete any posting or doc that debits `CASH` on a capture. An earlier worked example showed LearnPro entries of 10, 10 and 80 that did not balance; the rate card is 1,000, 1,000 and 8,000 bps. A schema comment calls the third id segment `orgMembershipId`, and a code comment on `EXPERT_RECEIVABLE` says it has no recovery path; both are stale.
+Card captures and top-ups once debited `CASH`; card money now waits in `GATEWAY_CLEARING` until a [settlement journal](05-gateway-clearing-and-settlement.md) moves it. A comment on `LedgerAccount` still speaks of a `resolveAccountId` upsert; accounts are now inserted together by `postLedgerTxn`.

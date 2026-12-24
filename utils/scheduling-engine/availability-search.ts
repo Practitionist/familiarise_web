@@ -13,11 +13,11 @@
  *    candidate.
  *
  * 2. `createSearchBudget` — a wall-clock ceiling on the search itself. The
- *    search runs OUTSIDE the write transaction but still inside one request and
- *    under a Redis grant that is never renewed (`lockAutoAllocate`, 150 s), so a
- *    search that overruns both returns a 504 and leaves the grant unrenewed. A
- *    partial answer beats an infrastructure timeout, so the caller stops
- *    searching and answers with the same shortage it raises for a full calendar.
+ *    search runs OUTSIDE the write transaction but inside one request budget
+ *    and under the expert's `lockAutoAllocate` grant, which lives that budget
+ *    plus a margin (`ALLOCATION_GRANT_TTL_MS`). A typed answer beats an
+ *    infrastructure timeout, so a caller whose budget is exhausted stops
+ *    searching and throws `SearchTimeoutError` (503 `SEARCH_TIMEOUT`).
  */
 
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
@@ -76,7 +76,7 @@ export function buildAvailabilityIndex(
  *
  * Binary search for the last interval that STARTS at or before the atom, then
  * one containment test. No allocation, and the answer does not depend on how
- * many rows the consultant published.
+ * many rows the expert published.
  */
 export function indexCoversAtom(
   index: readonly AvailabilityInterval[],

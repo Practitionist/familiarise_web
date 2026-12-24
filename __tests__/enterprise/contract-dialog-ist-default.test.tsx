@@ -3,6 +3,7 @@
  * date, send each day as 00:00 IST, and read a stored term back as its IST day.
  * A supersession at 01:30 IST therefore starts a term checkout accepts at once.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   act,
   fireEvent,
@@ -18,13 +19,13 @@ import {
   SupersedeContractBodySchema,
 } from "@/schemas/contracts";
 
-// Next's React has `use`; jest's React 18 does not, so the page's params read is stubbed.
-jest.mock("react", () => ({
-  ...jest.requireActual<typeof import("react")>("react"),
+// Next's React has `use`; the installed React 18 does not, so the page's params read is stubbed.
+vi.mock("react", async () => ({
+  ...(await vi.importActual<typeof import("react")>("react")),
   use: () => ({ orgId: "org-1" }),
 }));
 
-jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ can: () => true }),
   useRequireOrgAccess: () => ({ allowed: true }),
 }));
@@ -54,7 +55,7 @@ function contract(over: Record<string, unknown>) {
 
 let contracts: unknown[] = [];
 const posted: { url: string; body: unknown }[] = [];
-const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const json = (body: unknown) => ({ ok: true, json: async () => body });
   if (init?.method && init.method !== "GET") {
     posted.push({ url, body: JSON.parse(String(init.body)) });
@@ -80,9 +81,9 @@ beforeEach(() => {
   contracts = [];
   posted.length = 0;
   global.fetch = fetchMock as unknown as typeof fetch;
-  jest.useFakeTimers({ now: AT_0130_IST, advanceTimers: true });
+  vi.useFakeTimers({ now: AT_0130_IST, shouldAdvanceTime: true });
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 async function renderPage() {
   await act(async () => {

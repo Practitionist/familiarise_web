@@ -42,6 +42,9 @@ function Message({ message }: Readonly<{ message: TranscriptMessage }>) {
         {message.deletedBySender && (
           <StatusBadge label="Deleted by sender" tone="critical" size="sm" />
         )}
+        {message.editedAt && (
+          <StatusBadge label="Edited" tone="caution" size="sm" />
+        )}
         <OperatorTime
           value={message.createdAt}
           className="text-muted-foreground"

@@ -35,7 +35,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-17 — `MAX_RESCHEDULES_EXCEEDED` (422)
 
-**Trigger:** CO-53 (consultee's third move of one session) and TR-20 (learner's second trial move).
+**Trigger:** CO-53 (learner's third move of one session) and TR-20 (learner's second trial move).
 
 **Expect:** consultation "You can move each session at most 2 times."; trial "You can move a trial once. If this time doesn't work either, cancel the trial."
 
@@ -53,7 +53,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** CO-54 (a second reschedule while one is open).
 
-**Expect:** "A reschedule request is already open for this booking." Card title "You already have a reschedule open". Inbox map: same sentence.
+**Expect:** "A reschedule request is already open for this booking." Card title "This booking already has an open reschedule". Inbox map: same sentence.
 
 **Probe further:** does it link to the open request or say who must answer it?
 
@@ -111,7 +111,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "This booking is still waiting for payment. Pay for it or cancel it first, then reschedule." The block covers any booking with a `PENDING` payment whose `expiresAt` is still ahead (or null), not only an approved request; a lapsed link no longer blocks.
 
-**Probe further:** does the consultee page hide Reschedule while a pay link is live (better than refusing)? For H1, "Pay or cancel it first" is addressed to the buyer.
+**Probe further:** does the learner page hide Reschedule while a pay link is live (better than refusing)? For H1, "Pay or cancel it first" is addressed to the buyer.
 
 ## UX-27 — `NOT_RESCHEDULABLE` (409)
 
@@ -143,7 +143,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "Move a class session by cancelling it and scheduling a make-up."
 
-**Probe further:** addressed to a host; a learner calling it gets host advice. For a sold class, "Move upcoming sessions" exists too; should the sentence mention it?
+**Probe further:** addressed to a host; a learner calling it gets host advice. For a sold class, "Move" exists too; should the sentence mention it?
 
 ## UX-31 — `TRIAL_PARTY_ONLY` (403)
 
@@ -179,9 +179,9 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-35 — `REFUND_QUOTE_CHANGED` and `REFUND_QUOTE_REQUIRED` (409)
 
-**Trigger:** CO-75 (move `startsAt` across a tier between dialog and confirm); TR-35 / a paid trial PATCH (`REFUND_QUOTE_REQUIRED`: "This trial was paid for. Cancel it from the cancel dialog, which shows the refund first.").
+**Trigger:** CO-75 (move `startsAt` across a tier between dialog and confirm); TR-35 / a paid trial PATCH (`REFUND_QUOTE_REQUIRED`: "This trial was paid for. Cancel it from the cancel dialog, which shows the refund first."); MO-17 (a paid booking cancel with no figure: "Check the refund for this booking, then confirm again.").
 
-**Expect:** the dialog refreshes with the new quote and says why; nothing committed.
+**Expect:** the dialog refreshes with the new quote and says why; nothing committed. `REFUND_QUOTE_REQUIRED` toasts "Check the refund first", never "The refund has changed".
 
 **Probe further:** does the new quote say what changed ("The refund is now ₹250 because the session is under 24 h away")? A bare "quote changed" is **MISSED-OPPORTUNITY**.
 
@@ -197,7 +197,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** PATCH a consultation's status to CANCELLED (`/api/bookings/consultations/[id]`), and a trial's (`/api/trials/[id]`), and approve an already-confirmed request.
 
-**Expect:** trial: "Cancel a scheduled trial from its cancel dialog, which shows the refund first."; confirmed request: "This booking was already confirmed. Place a new time, or cancel it to refund the client."
+**Expect:** trial: "Cancel a scheduled trial from its cancel dialog, which shows the refund first."; confirmed request: "This booking was already confirmed. Set times, or cancel it to refund the client."
 
 **Probe further:** the consultation path's sentence is "Cancelling bookings via status PATCH is not supported. Use POST /api/appointments/{appointmentId}/cancel instead." Developer text. If any UI can show it, **COPY** (P2); otherwise note it as API-only.
 
@@ -213,7 +213,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** CL-52 (cancel a class session that started, ended or was already cancelled).
 
-**Expect:** "This session can no longer be cancelled — it has started, finished or was already cancelled." The proposal card maps this code to "This session can no longer be rescheduled".
+**Expect:** "This session can no longer be cancelled — it has started, finished or was already cancelled." The proposal card maps this code to "This session can no longer be rescheduled". The same door on a class with no learner seat (CL-52 step 5) answers 409 `USE_TIMINGS`, "This class has no learners yet, so one session can't be cancelled on its own. Change the class's times with Timings instead."
 
 **Probe further:** the card's title talks about rescheduling for a cancel refusal. Record where each version appears.
 
@@ -223,7 +223,7 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Expect:** "A make-up must be held within 14 days of the missed session, and in the future."
 
-**Probe further:** the picker clamps to the window (`allowedEnd`); does it say the last allowed date?
+**Probe further:** the picker clamps the pick's start to the window (`latestStart`, the server's own deadline); does it say the last allowed date?
 
 ## UX-41 — `MAKEUP_EXISTS`
 
@@ -235,9 +235,9 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 ## UX-42 — `MAKEUP_NOT_SKIPPABLE`
 
-**Trigger:** CL-55 variants: skip with no upcoming make-up; skip a session before your seat; skip after it can no longer be refunded.
+**Trigger:** CL-55 variants: skip with no upcoming make-up; skip a session before your seat; skip after it can no longer be refunded; skip on a free seat of a zero-priced class.
 
-**Expect:** "This session has no upcoming make-up to skip, or you do not hold it." / "This session was before your seat was bought." / "This session can no longer be refunded."
+**Expect:** "This session has no upcoming make-up to skip, or you do not hold it." / "This session was before your seat was bought." / "This session can no longer be refunded." / "This seat was free, so there is nothing to refund for this session."
 
 **Probe further:** the first sentence joins two causes with "or". The learner can't tell which. **COPY** (P3).
 
@@ -253,6 +253,6 @@ Where the UI never reaches a door (API-only), say so and judge the sentence for 
 
 **Trigger:** TR-12 (second trial), TR-05 (held time; two buyers in parallel for 423), a PATCH accept of an unpaid trial, a non-learner linking a trial to an org.
 
-**Expect:** "You have already requested a trial with this consultant"; "Someone else is booking that time right now. Pick another time or try again." (423 and 409 share it); "This trial has not been paid yet — it can be accepted once the learner's payment is confirmed."; "Only learners in an organisation can link a trial to it. Request the trial without the organisation."
+**Expect:** "You have already requested a trial with this expert"; "Someone else is booking that time right now. Pick another time or try again." (423 and 409 share it); "This trial has not been paid yet — it can be accepted once the learner's payment is confirmed."; "Only learners in an organisation can link a trial to it. Request the trial without the organisation."
 
-**Probe further:** "requested a trial" for a flow where the buyer books it; "consultant" vs "expert" on the same modal. 423 is an unusual status; does the client treat it like 409 (refresh slots)?
+**Probe further:** "requested a trial" for a flow where the buyer books it; "expert" vs "expert" on the same modal. 423 is an unusual status; does the client treat it like 409 (refresh slots)?

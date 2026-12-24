@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * A chat-search term names a calendar day in the VIEWER's zone, so "today" at
  * 01:30 in Kolkata is already the next UTC day, and a day in a DST zone is not
  * always 24 hours long.
  */
+import { describe, expect, it } from "vitest";
 import { parseSearchDays } from "@/lib/stream/search-date";
 
 const KOLKATA = "Asia/Kolkata";
@@ -22,7 +23,7 @@ describe("parseSearchDays", () => {
   });
 
   it.each(["3 nov 2026", "nov 3 2026", "3rd November 2026", "Nov 3rd, 2026"])(
-    "reads %p as 3 Nov 2026",
+    "reads %j as 3 Nov 2026",
     (term) => {
       expect(iso(parseSearchDays(term, NOW, KOLKATA))).toEqual([
         ["2026-11-02T18:30:00.000Z", "2026-11-03T18:30:00.000Z"],
@@ -83,7 +84,7 @@ describe("parseSearchDays", () => {
     "__proto__",
     "3 constructor",
     "constructor 3",
-  ])("does not treat %p as a date", (term) => {
+  ])("does not treat %j as a date", (term) => {
     expect(parseSearchDays(term, NOW, KOLKATA)).toEqual([]);
   });
 

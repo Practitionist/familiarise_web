@@ -3,10 +3,10 @@ import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import {
-  planCollaboratorConsultantSelect,
+  planCollaboratorExpertSelect,
   planCollaboratorScalars,
-  planConsultantSelect,
-} from "@/lib/api/plans/consultant-projection";
+  planExpertSelect,
+} from "@/lib/api/plans/expert-projection";
 import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
 import {
   parsePlanFilters,
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 
     // The list never carries who holds a seat: that is the viewer's own business.
     const include: Record<string, unknown> = {
-      expertProfile: { select: planConsultantSelect },
+      expertProfile: { select: planExpertSelect },
       topics: true,
       collaborators: {
         // The owner's own list keeps the whole team; anyone else sees public profiles only.
@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
         },
         select: {
           ...planCollaboratorScalars,
-          expertProfile: { select: planCollaboratorConsultantSelect },
+          expertProfile: { select: planCollaboratorExpertSelect },
         },
       },
     };
@@ -64,6 +64,7 @@ export async function GET(request: NextRequest) {
             relationLoadStrategy: "join",
             where: { ...where, id: { in: ids } },
             include,
+            omit: { certificateProvided: true },
           }),
         skip,
         limit,
@@ -77,6 +78,7 @@ export async function GET(request: NextRequest) {
         relationLoadStrategy: "join",
         where,
         include,
+        omit: { certificateProvided: true },
         skip,
         take: limit,
         ...(orderBy && { orderBy }),

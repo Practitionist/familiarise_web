@@ -1,27 +1,23 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DM_ELIGIBLE_STATUSES } from "../../lib/stream/dm-eligibility-statuses";
 
-const mockUserFindUnique = jest.fn();
-const mockConsultationFindFirst = jest.fn();
-const mockSubscriptionFindFirst = jest.fn();
-const mockWebinarFindFirst = jest.fn();
-const mockClassFindFirst = jest.fn();
-const mockCollaboratorFindFirst = jest.fn();
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
+const mockConsultationFindFirst = vi.hoisted(() => vi.fn());
+const mockMentorshipFindFirst = vi.hoisted(() => vi.fn());
+const mockWebinarFindFirst = vi.hoisted(() => vi.fn());
+const mockClassFindFirst = vi.hoisted(() => vi.fn());
+const mockCollaboratorFindFirst = vi.hoisted(() => vi.fn());
 
-const mockConsultationFindMany = jest.fn();
-const mockSubscriptionFindMany = jest.fn();
-const mockWebinarFindMany = jest.fn();
-const mockClassFindMany = jest.fn();
+const mockConsultationFindMany = vi.hoisted(() => vi.fn());
+const mockMentorshipFindMany = vi.hoisted(() => vi.fn());
+const mockWebinarFindMany = vi.hoisted(() => vi.fn());
+const mockClassFindMany = vi.hoisted(() => vi.fn());
 
-const mockAppointmentFindUnique = jest.fn();
-const mockAppointmentUpdateMany = jest.fn();
-const mockCreateDirectMessageChannel = jest.fn();
-const mockAddUserToEventChannel = jest.fn();
-
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -32,8 +28,8 @@ jest.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockConsultationFindMany(...args),
     },
     mentorship: {
-      findFirst: (...args: unknown[]) => mockSubscriptionFindFirst(...args),
-      findMany: (...args: unknown[]) => mockSubscriptionFindMany(...args),
+      findFirst: (...args: unknown[]) => mockMentorshipFindFirst(...args),
+      findMany: (...args: unknown[]) => mockMentorshipFindMany(...args),
     },
     webinar: {
       findFirst: (...args: unknown[]) => mockWebinarFindFirst(...args),
@@ -46,48 +42,29 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: {
       findFirst: (...args: unknown[]) => mockCollaboratorFindFirst(...args),
     },
-    appointment: {
-      findUnique: (...args: unknown[]) => mockAppointmentFindUnique(...args),
-      updateMany: (...args: unknown[]) => mockAppointmentUpdateMany(...args),
-    },
   },
 }));
 
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: (...args: unknown[]) =>
-    mockCreateDirectMessageChannel(...args),
-}));
-
-jest.mock("../../lib/stream/event-channel-service", () => ({
-  addUserToEventChannel: (...args: unknown[]) =>
-    mockAddUserToEventChannel(...args),
-  grantEventChannelMember: (type: string, id: string, userId: string) =>
-    mockAddUserToEventChannel(type, id, userId),
-}));
-
-describe("DM eligibility rules and channel provisioning", () => {
+describe("DM eligibility rules", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockUserFindUnique.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.resolve(
-          where.id === "consultant-u1"
+          where.id === "expert-u1"
             ? { expertProfile: { id: "cp-1" }, learnerProfile: null }
             : { expertProfile: null, learnerProfile: { id: "ce-2" } },
         ),
     );
     mockConsultationFindFirst.mockResolvedValue(null);
-    mockSubscriptionFindFirst.mockResolvedValue(null);
+    mockMentorshipFindFirst.mockResolvedValue(null);
     mockWebinarFindFirst.mockResolvedValue(null);
     mockClassFindFirst.mockResolvedValue(null);
     mockCollaboratorFindFirst.mockResolvedValue(null);
     mockConsultationFindMany.mockResolvedValue([]);
-    mockSubscriptionFindMany.mockResolvedValue([]);
+    mockMentorshipFindMany.mockResolvedValue([]);
     mockWebinarFindMany.mockResolvedValue([]);
     mockClassFindMany.mockResolvedValue([]);
-    mockAppointmentUpdateMany.mockResolvedValue({ count: 1 });
-    mockCreateDirectMessageChannel.mockResolvedValue({ channelId: "dm-a-b" });
-    mockAddUserToEventChannel.mockResolvedValue({ success: true });
   });
 
   it("excludes APPROVED_PENDING_PAYMENT from DM_ELIGIBLE_STATUSES", () => {
@@ -100,7 +77,7 @@ describe("DM eligibility rules and channel provisioning", () => {
       await import("../../lib/stream/dm-eligibility");
     mockWebinarFindFirst.mockResolvedValueOnce({ id: "web-1" });
 
-    const allowed = await canDirectMessage("consultant-u1", "attendee-u2");
+    const allowed = await canDirectMessage("expert-u1", "attendee-u2");
     expect(allowed).toBe(true);
     expect(mockWebinarFindFirst).toHaveBeenCalledTimes(1);
     expect(mockClassFindFirst).toHaveBeenCalledTimes(1);
@@ -112,20 +89,47 @@ describe("DM eligibility rules and channel provisioning", () => {
     mockWebinarFindMany.mockResolvedValueOnce([
       {
         webinarPlan: { organizationId: "org-web-1" },
-        appointment: { organizationId: null },
+        appointment: {
+          organizationId: null,
+          participants: [{ organizationId: null }],
+        },
       },
     ]);
     mockClassFindMany.mockResolvedValueOnce([
       {
         classPlan: { organizationId: null },
-        appointment: { organizationId: null },
+        appointment: {
+          organizationId: null,
+          participants: [{ organizationId: null }],
+        },
       },
     ]);
 
-    const contexts = await pairBookingContexts("consultant-u1", "attendee-u2");
+    const contexts = await pairBookingContexts("expert-u1", "attendee-u2");
     expect(contexts).toEqual({
       personalAllowed: true,
       organizations: ["org-web-1"],
+    });
+  });
+
+  it("scopes a seat an organisation paid for on a personal webinar to that organisation", async () => {
+    const { pairBookingContexts } =
+      await import("../../lib/stream/dm-eligibility");
+    mockWebinarFindMany.mockResolvedValueOnce([
+      {
+        webinarPlan: { organizationId: null },
+        appointment: {
+          organizationId: null,
+          participants: [{ organizationId: "org-sponsor" }],
+        },
+      },
+    ]);
+    mockClassFindMany.mockResolvedValueOnce([]);
+
+    const contexts = await pairBookingContexts("expert-u1", "attendee-u2");
+    expect(contexts).toEqual({
+      personalAllowed: false,
+      organizations: ["org-sponsor"],
     });
   });
 
@@ -140,9 +144,9 @@ describe("DM eligibility rules and channel provisioning", () => {
           : { id: "consultation-from-trial" },
     );
 
-    await expect(
-      canDirectMessage("consultant-u1", "consultee-u2"),
-    ).resolves.toBe(false);
+    await expect(canDirectMessage("expert-u1", "learner-u2")).resolves.toBe(
+      false,
+    );
   });
 
   it("never lets a booking whose client seat was refunded keep a DM open", async () => {
@@ -160,126 +164,25 @@ describe("DM eligibility rules and channel provisioning", () => {
             },
           ];
     mockConsultationFindMany.mockImplementation(refundedOnly);
-    mockSubscriptionFindMany.mockImplementation(refundedOnly);
+    mockMentorshipFindMany.mockImplementation(refundedOnly);
 
     await expect(
-      pairBookingContexts("consultant-u1", "consultee-u2"),
+      pairBookingContexts("expert-u1", "learner-u2"),
     ).resolves.toEqual({ personalAllowed: false, organizations: [] });
     expect(mockConsultationFindMany).toHaveBeenCalled();
   });
 
-  it("leaves an event booking unstamped when the buyer never became a member", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-    mockAddUserToEventChannel.mockResolvedValueOnce({
-      success: false,
-      reason: "member_not_added",
+  it("links a webinar host and attendee only through a paid seat, never an unpaid hold", async () => {
+    const { canDirectMessage } =
+      await import("../../lib/stream/dm-eligibility");
+    const { paidParticipant } = await import("../../lib/booking/participants");
+
+    await canDirectMessage("expert-u1", "attendee-u2");
+
+    const where = mockWebinarFindFirst.mock.calls[0][0].where;
+    expect(where.OR[0].appointment.participants.some).toEqual({
+      ...paidParticipant("attendee-u2"),
+      role: "LEARNER",
     });
-    mockAppointmentFindUnique.mockResolvedValueOnce({
-      id: "appt-web-2",
-      appointmentType: "WEBINAR",
-      organizationId: null,
-      payments: [{ userId: "buyer-1" }],
-      participants: [{ userId: "buyer-1" }],
-      consultation: null,
-      mentorship: null,
-      webinar: {
-        id: "web-2",
-        webinarPlan: {
-          organizationId: null,
-          expertProfile: { userId: "consultant-1" },
-        },
-      },
-      class: null,
-      trial: null,
-    });
-
-    const res = await ensureChannelsForAppointment("appt-web-2");
-
-    expect(res.ensured).toBe(false);
-    expect(mockAppointmentUpdateMany).not.toHaveBeenCalled();
-  });
-
-  it("blocks trial chat in ensureChannelsForAppointment while stamping chatChannelEnsuredAt", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-
-    mockAppointmentFindUnique.mockResolvedValueOnce({
-      id: "appt-trial-1",
-      appointmentType: "TRIAL",
-      organizationId: null,
-      payments: [{ userId: "buyer-1" }],
-      consultation: null,
-      mentorship: null,
-      webinar: null,
-      class: null,
-      trial: { expertProfile: { userId: "consultant-1" } },
-    });
-
-    const res = await ensureChannelsForAppointment("appt-trial-1");
-    expect(res).toEqual({ ensured: true, skipped: "trial_chat_blocked" });
-    expect(mockCreateDirectMessageChannel).not.toHaveBeenCalled();
-    expect(mockAddUserToEventChannel).not.toHaveBeenCalled();
-    expect(mockAppointmentUpdateMany).toHaveBeenCalledWith({
-      where: { id: "appt-trial-1", chatChannelEnsuredAt: null },
-      data: { chatChannelEnsuredAt: expect.any(Date) },
-    });
-  });
-
-  it("provisions both event channel and 1:1 DM for confirmed webinar and class bookings", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-
-    mockAppointmentFindUnique.mockResolvedValueOnce({
-      id: "appt-web-1",
-      appointmentType: "WEBINAR",
-      organizationId: "org-1",
-      payments: [{ userId: "buyer-1" }],
-      participants: [{ userId: "buyer-1" }],
-      consultation: null,
-      mentorship: null,
-      webinar: {
-        id: "web-1",
-        webinarPlan: {
-          organizationId: "org-plan",
-          expertProfile: { userId: "consultant-1" },
-        },
-      },
-      class: null,
-      trial: null,
-    });
-
-    const res = await ensureChannelsForAppointment("appt-web-1");
-    expect(res).toEqual({ ensured: true });
-    expect(mockAddUserToEventChannel).toHaveBeenCalledWith(
-      "webinar",
-      "web-1",
-      "buyer-1",
-    );
-    expect(mockCreateDirectMessageChannel).toHaveBeenCalledWith(
-      "consultant-1",
-      "buyer-1",
-      "org-plan",
-    );
-  });
-});
-
-describe("ensureChannelsForAppointment's appointment read", () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it("loads the appointment and its booking branches in one statement", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-    mockAppointmentFindUnique.mockResolvedValueOnce(null);
-
-    const res = await ensureChannelsForAppointment("appt-missing");
-
-    expect(res).toEqual({ ensured: false, reason: "appointment_not_found" });
-    expect(mockAppointmentFindUnique).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "appt-missing" },
-        relationLoadStrategy: "join",
-      }),
-    );
   });
 });

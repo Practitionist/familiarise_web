@@ -207,7 +207,7 @@ and a test's mock row are invisible to the compiler. After the compiler is clean
 each old name as a string before you push: `git grep -n -P '\bOLD\b' -- . ':(exclude)docs'`
 (the `-P` is required, BSD `-E` ignores `\b`), read every hit that is a mock row, a
 `select`/`include`/`where` key, a hand-typed response type or a raw SQL string, and
-fix it; then run the jest directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
+fix it; then run the test directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
 
 ## Audit guards
 
@@ -433,7 +433,7 @@ The ordering is what matters.
    goes only in a folder ending `_contract` (`references/ci-migrations.md`).
 3. Update the seed suite so it populates the new shape from the first day,
    because new tables are written from every code path rather than backfilled.
-4. Run `npx prisma generate`, the type-check and the affected jest suites, and
+4. Run `npx prisma generate`, the type-check and the affected Vitest suites, and
    `scripts/dev/db-tier-local.sh` when the change touches booking, payment or
    Stream state. CI builds its database from the history, runs the history gate
    (`check-migrations.ts`: transaction shape, destructive DDL only in a contract
@@ -441,8 +441,9 @@ The ordering is what matters.
    diff on a shadow database), Squawk on the new migration file, the object
    check, and the database tier.
 5. The merge into `dev` starts `db-migrate.yml`, and the owner approves the
-   waiting run; it checks that no applied migration changed, refuses a pending
-   `_contract` folder its input does not name, runs `migrate deploy`,
+   waiting run (a merge that changes no migration ends without asking). It
+   checks that no applied migration changed, refuses a pending `_contract`
+   folder its input does not name, runs `migrate deploy`,
    `migrate status` and the object check, and fires the `dev` build hook. The
    release into `prod` starts it again against production. While a `_contract`
    folder added since the last migrated commit is pending, a merge-started run
@@ -465,7 +466,7 @@ an FX rate: every money column is INR paise by its `…Paise` name. Outgoing pay
 from `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`), as Razorpay,
 Google `Money`, Square and PayPal pair every amount with an ISO 4217 code; a type
 that mirrors a row drops `currency`, a type that describes a payload keeps it.
-Record: `docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`.
+Record: `docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`.
 
 A column that holds a fixed vocabulary is a Prisma enum, and code derives its Zod
 schema from that enum (`z.nativeEnum`), never from a second hand-written list:

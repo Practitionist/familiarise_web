@@ -22,23 +22,17 @@ import type {
  *  - Client hooks in app/explore/programs/hooks.ts handle infinite scroll
  */
 
-/** Shared select for consultant profile in plan queries.
+/** Shared select for expert profile in plan queries.
  *
  * Public explore-programs surface — explicit `select` (not bare `include`) so
  * we never leak India statutory PII (udyamNumber, MSME status, etc.) into a
- * client component. Mirrors the `ProgramConsultantProfile` shape in
+ * client component. Mirrors the `ProgramExpertProfile` shape in
  * app/explore/programs/utils.ts. */
-const planConsultantInclude = {
+const planExpertInclude = {
   select: {
-    // #1300 — the PUBLISHED scores, not the raw mean. A program card renders a
-    // star, and `rating` is unshrunk, unsuppressed and 0 for a consultant nobody
-    // has rated — so the card printed "0.0" or a single review's "5.0", the two
-    // things the publication threshold exists to prevent. A program is a group
-    // product, so `displayedScore` is asked for the GROUP track first.
-    publishedRatingOneToOne: true,
-    publishedRatingGroup: true,
-    ratedClientsOneToOne: true,
-    ratedEventsGroup: true,
+    // The host's published score, shown labelled "Instructor" while the plan's own is below the gate.
+    publishedRating: true,
+    ratedReviewerCount: true,
     headline: true,
     user: {
       select: {
@@ -84,13 +78,13 @@ const planCollaboratorsInclude = {
 
 // Only a verified, live owner's plans are listed. The owner relation is nullable on
 // Webinar/ClassPlan, so an ownerless plan stays.
-const liveConsultantWhere = {
+const liveExpertWhere = {
   OR: [{ expertProfile: null }, { expertProfile: publicExpertProfileWhere }],
 } satisfies Prisma.ClassPlanWhereInput & Prisma.WebinarPlanWhereInput;
 
 /** What the program catalog lists: discoverable plans of a verified, live owner or none. */
 export function listedProgramWhere() {
-  return { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere };
+  return { ...eventPlanDiscoverableWhere(), ...liveExpertWhere };
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +139,7 @@ const getTrendingClassPlanIds = unstable_cache(
   async (): Promise<string[]> => {
     const [plans, slots] = await Promise.all([
       prisma.classPlan.findMany({
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
@@ -172,7 +166,7 @@ const getTrendingWebinarPlanIds = unstable_cache(
   async (): Promise<string[]> => {
     const [plans, slots] = await Promise.all([
       prisma.webinarPlan.findMany({
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         select: { id: true, createdAt: true },
       }),
       prisma.appointmentOccurrence.findMany({
@@ -232,10 +226,10 @@ async function readCuratedPrograms(
           where: {
             id: { in: sortedIds },
             ...eventPlanDiscoverableWhere(),
-            ...liveConsultantWhere,
+            ...liveExpertWhere,
           }, // #726
           include: {
-            expertProfile: planConsultantInclude,
+            expertProfile: planExpertInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
             classContents: true,
@@ -252,9 +246,9 @@ async function readCuratedPrograms(
     } else {
       classPlans = await prisma.classPlan.findMany({
         relationLoadStrategy: "join",
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         include: {
-          expertProfile: planConsultantInclude,
+          expertProfile: planExpertInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
           classContents: true,
@@ -291,10 +285,10 @@ async function readCuratedPrograms(
           where: {
             id: { in: sortedIds },
             ...eventPlanDiscoverableWhere(),
-            ...liveConsultantWhere,
+            ...liveExpertWhere,
           }, // #726
           include: {
-            expertProfile: planConsultantInclude,
+            expertProfile: planExpertInclude,
             collaborators: planCollaboratorsInclude,
             topics: true,
           },
@@ -308,9 +302,9 @@ async function readCuratedPrograms(
     } else {
       webinarPlans = await prisma.webinarPlan.findMany({
         relationLoadStrategy: "join",
-        where: { ...eventPlanDiscoverableWhere(), ...liveConsultantWhere }, // #726
+        where: { ...eventPlanDiscoverableWhere(), ...liveExpertWhere }, // #726
         include: {
-          expertProfile: planConsultantInclude,
+          expertProfile: planExpertInclude,
           collaborators: planCollaboratorsInclude,
           topics: true,
         },
@@ -342,17 +336,17 @@ async function readCuratedPrograms(
 }
 
 // Newest order and card content change only on a plan write, and every plan write purges the tag.
-// The "v2" key part must change whenever the cached program shape changes: the Data Cache outlives deploys.
+// The "v3" key part must change whenever the cached program shape changes: the Data Cache outlives deploys.
 const getNewestPrograms = unstable_cache(
   readCuratedPrograms,
-  ["curated-programs-newest", "v2"],
+  ["curated-programs-newest", "v3"],
   { revalidate: 3600, tags: ["programs"] },
 );
 
 // Trending order moves with bookings in the last 30 days, which no plan write signals, so it stays short.
 const getTrendingPrograms = unstable_cache(
   readCuratedPrograms,
-  ["curated-programs", "v2"],
+  ["curated-programs", "v3"],
   { revalidate: 120, tags: ["programs"] },
 );
 
@@ -386,7 +380,7 @@ export const getTopicsWithCount = unstable_cache(
                   classPlans: {
                     where: {
                       ...eventPlanDiscoverableWhere(),
-                      ...liveConsultantWhere,
+                      ...liveExpertWhere,
                     },
                   },
                 }
@@ -396,7 +390,7 @@ export const getTopicsWithCount = unstable_cache(
                   webinarPlans: {
                     where: {
                       ...eventPlanDiscoverableWhere(),
-                      ...liveConsultantWhere,
+                      ...liveExpertWhere,
                     },
                   },
                 }

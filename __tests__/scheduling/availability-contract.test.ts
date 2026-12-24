@@ -1,11 +1,12 @@
 /**
  * Pins lib/scheduling/availability-contract — the one rule set every
- * availability write path shares (onboarding sync, per-row routes, settings
- * PUT). Each refusal code has one row here; a rule that moves must move a pin.
+ * availability write path shares (onboarding sync, settings PUT). Each
+ * refusal code has one row here; a rule that moves must move a pin.
  */
 
 // slotTimeUtils loads @prisma/client for the DayOfWeek enum; jsdom lacks
 // TextEncoder, which the client's runtime touches at import.
+import { describe, expect, it } from "vitest";
 import "../booking-algorithm/setup";
 import {
   MAX_WINDOW_MINUTES,
@@ -66,9 +67,8 @@ describe("weekly windows", () => {
     ).toBe("DURATION");
   });
 
-  it("refuses an empty set unless the caller allows it", () => {
+  it("refuses an empty set", () => {
     expect(validateWeeklyWindows([])?.code).toBe("EMPTY");
-    expect(validateWeeklyWindows([], { allowEmpty: true })).toBeNull();
   });
 
   it("refuses overlap but allows back-to-back", () => {

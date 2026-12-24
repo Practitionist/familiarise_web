@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
 import { useToast } from "@/hooks/use-toast";
+import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import { eventCapacityFromCount } from "@/lib/events/capacity";
 import {
   WEBINAR_STARTED_MESSAGE,
@@ -46,6 +47,7 @@ import {
   useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutWebinarPlanData = Omit<WebinarPlan, "pricePaise"> & {
@@ -83,6 +85,18 @@ type PlanResponse = {
   data: CheckoutWebinarPlanData;
 };
 
+/** The "Includes" lines: what the host listed, then facts the plan's own fields state. */
+export function webinarIncludes(
+  plan:
+    | Pick<CheckoutWebinarPlanData, "whatsIncluded" | "recordingEnabled">
+    | null
+    | undefined,
+): string[] {
+  return planIncludes(plan?.whatsIncluded, [
+    plan?.recordingEnabled && "Recording access",
+  ]);
+}
+
 /** Seats left moves as others buy: a short stale window, and a re-read on focus. */
 export const WEBINAR_SEATS_FRESHNESS = {
   staleTime: 15_000,
@@ -99,6 +113,11 @@ function webinarSeats(
     taken: webinar.appointment?._count.participants ?? 0,
   });
 }
+
+/** The live session on sale; one a new date replaced stays on the run and never sells. */
+export const sessionOnSale = (
+  webinar: CheckoutWebinarPlanData["webinars"][number] | undefined,
+) => liveOccurrencesOf(webinar?.appointment?.occurrences ?? [])[0];
 
 const mockErrorCopy = eventMockErrorCopy({
   noun: "webinar",
@@ -144,8 +163,8 @@ export function useWebinarCheckout(
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -153,7 +172,7 @@ export function useWebinarCheckout(
   const targetWebinar = validatedSearchParams?.eventId
     ? planDetails?.webinars?.find((w) => w.id === validatedSearchParams.eventId)
     : planDetails?.webinars?.[0];
-  const nextSession = targetWebinar?.appointment?.occurrences?.[0];
+  const nextSession = sessionOnSale(targetWebinar);
   // Seats, honestly: an instance override can contradict the plan's capacity.
   const capacity =
     targetWebinar && planDetails
@@ -175,11 +194,11 @@ export function useWebinarCheckout(
         setStaleError("This webinar has already ended.");
       } else if (target.status === "CANCELLED") {
         setStaleError("This webinar has been cancelled.");
-      } else if (
-        target.appointment?.occurrences?.[0] &&
-        webinarSaleClosed(target.appointment.occurrences[0].startsAt)
-      ) {
-        setStaleError(WEBINAR_STARTED_MESSAGE);
+      } else {
+        const session = sessionOnSale(target);
+        if (session && webinarSaleClosed(session.startsAt)) {
+          setStaleError(WEBINAR_STARTED_MESSAGE);
+        }
       }
     };
     checkStaleness();
@@ -237,7 +256,7 @@ export function useWebinarCheckout(
     if (target.status === "CANCELLED") {
       throw new Error("This webinar has been cancelled.");
     }
-    const session = target.appointment?.occurrences?.[0];
+    const session = sessionOnSale(target);
     if (session && webinarSaleClosed(session.startsAt)) {
       throw new Error(WEBINAR_STARTED_MESSAGE);
     }
@@ -260,7 +279,7 @@ export function useWebinarCheckout(
     [validatedSearchParams, planDetails],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  const complete = planData && planDetails && expertDetails && userDetails;
 
   return {
     appointmentType: "WEBINAR",
@@ -269,13 +288,11 @@ export function useWebinarCheckout(
     missingMessage: complete
       ? null
       : "Essential webinar data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Webinar",
       title: planDetails?.title || "Online Session",
     },
@@ -292,9 +309,12 @@ export function useWebinarCheckout(
               )}
             </CheckoutDetailRow>
             <CheckoutDetailRow label="Time">
-              {formatForViewer(nextSession.startsAt, viewer, "h:mm a")}
-              {" - "}
-              {formatForViewer(nextSession.endsAt, viewer, "h:mm a")}
+              {timeRange(
+                new Date(nextSession.startsAt),
+                new Date(nextSession.endsAt),
+                viewer.zone,
+                { named: true },
+              )}
             </CheckoutDetailRow>
           </>
         )}
@@ -329,10 +349,7 @@ export function useWebinarCheckout(
     basePricePaise: planDetails?.pricePaise || 0,
     pricingTitle: "Webinar Pricing",
     feeLabel: "Registration Fee",
-    includes: planIncludes(planDetails?.whatsIncluded, [
-      planDetails?.recordingEnabled && "Recording access",
-      planDetails?.certificateProvided && "Certificate of attendance",
-    ]),
+    includes: webinarIncludes(planDetails),
     renderFooter: (ctx) => (
       <>
         {/* The host's free-cancellation window. */}

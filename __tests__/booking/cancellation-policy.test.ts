@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,6 +13,8 @@
  * tier still restores nothing.
  */
 
+import { describe, expect, it } from "vitest";
+import { unmoved } from "../fixtures/scheduled-starts";
 import {
   computeRefundPct,
   quoteBookingRefund,
@@ -37,7 +39,7 @@ describe("computeRefundPct — platform default tiers", () => {
     [2, 50], // exactly at the 2h boundary → half
     [1.5, 0], // inside two hours → nothing
     [0, 0], // at start time → nothing
-  ])("%s hours before start → %s%%", (hours, pct) => {
+  ])("%s hours before start → %s%", (hours, pct) => {
     expect(computeRefundPct(null, hours, false)).toBe(pct);
   });
 
@@ -45,7 +47,7 @@ describe("computeRefundPct — platform default tiers", () => {
     expect(computeRefundPct(null, -3, false)).toBe(0);
   });
 
-  it("consultant-initiated always refunds 100%, even past start", () => {
+  it("expert-initiated always refunds 100%, even past start", () => {
     expect(computeRefundPct(null, 1, true)).toBe(100);
     expect(computeRefundPct(null, -3, true)).toBe(100);
   });
@@ -128,8 +130,8 @@ describe("quoteBookingRefund — #1500 credit-funded bookings", () => {
     slotsTotal: 1,
     sessionsRefunded: 0,
     sessionsRemaining: 1,
-    isSubscription: false,
-    isConsultantInitiated: false,
+    isMentorship: false,
+    isExpertInitiated: false,
     grossPaise: 0,
     refundablePaise: 0,
   };
@@ -175,18 +177,18 @@ describe("quoteBookingRefund: a voided session not yet settled", () => {
     slotsTotal: 1,
     sessionsRefunded: 0,
     sessionsRemaining: 0,
-    isSubscription: false,
+    isMentorship: false,
     isFreeCreditFunded: false,
     grossPaise: 100_000,
     refundablePaise: 100_000,
   };
 
   it.each([false, true])(
-    "comes back in full whoever cancels, whatever the ladder (consultant-initiated: %s)",
-    (isConsultantInitiated) => {
+    "comes back in full whoever cancels, whatever the ladder (expert-initiated: %s)",
+    (isExpertInitiated) => {
       const quote = quoteBookingRefund({
         ...voided,
-        isConsultantInitiated,
+        isExpertInitiated,
         unsettledVoid: true,
       });
       expect(quote).toMatchObject({ refundPct: 100, refundPaise: 100_000 });
@@ -196,7 +198,7 @@ describe("quoteBookingRefund: a voided session not yet settled", () => {
   it("stays on the ladder when no void is the cancel's to settle", () => {
     const quote = quoteBookingRefund({
       ...voided,
-      isConsultantInitiated: false,
+      isExpertInitiated: false,
     });
     expect(quote).toMatchObject({ refundPct: 0, refundPaise: 0 });
   });
@@ -214,14 +216,14 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       slotsTotal: 0,
       sessionsRefunded: 0,
       sessionsRemaining: 0,
-      isSubscription: true,
-      isConsultantInitiated: false,
+      isMentorship: true,
+      isExpertInitiated: false,
       isFreeCreditFunded: false,
       grossPaise: 12_000,
       refundablePaise: 12_000,
       sessionsTotal: 12,
       sessionsCompleted: 4,
-      scheduledStarts: [NOW + 1 * HOUR],
+      scheduledStarts: unmoved(NOW + 1 * HOUR),
       nowMs: NOW,
       ...overrides,
     });
@@ -236,8 +238,8 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
     expect(quote.refundPct).toBe(87.5);
   });
 
-  it("consultant-initiated pays every undelivered session in full", () => {
-    expect(plan({ isConsultantInitiated: true }).refundPaise).toBe(8_000);
+  it("expert-initiated pays every undelivered session in full", () => {
+    expect(plan({ isExpertInitiated: true }).refundPaise).toBe(8_000);
   });
 
   it("a never-scheduled session takes the ladder's infinite-notice rung, not a hardcoded 100%", () => {
@@ -248,13 +250,13 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
         { hoursBefore: 72, refundPct: 80 },
         { hoursBefore: 0, refundPct: 10 },
       ],
-      consultantInitiatedPct: 90,
+      expertInitiatedPct: 90,
     });
     // Seven never scheduled at the 80% top rung, one in an hour at 10%.
     expect(plan({ policy: strict }).refundPaise).toBe(5_600 + 100);
-    expect(
-      plan({ policy: strict, isConsultantInitiated: true }).refundPaise,
-    ).toBe(7_200);
+    expect(plan({ policy: strict, isExpertInitiated: true }).refundPaise).toBe(
+      7_200,
+    );
   });
 
   it("6 of 144 allocated, 3 delivered, 3 far out: 141 sessions come back, not half", () => {
@@ -263,7 +265,11 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       refundablePaise: 144_000,
       sessionsTotal: 144,
       sessionsCompleted: 3,
-      scheduledStarts: [NOW + 72 * HOUR, NOW + 96 * HOUR, NOW + 120 * HOUR],
+      scheduledStarts: unmoved(
+        NOW + 72 * HOUR,
+        NOW + 96 * HOUR,
+        NOW + 120 * HOUR,
+      ),
     });
     expect(quote.refundPaise).toBe(141_000);
     expect(quote.refundPct).toBe(100);
@@ -275,7 +281,11 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
       refundablePaise: 500_000,
       sessionsTotal: 3,
       sessionsCompleted: 0,
-      scheduledStarts: [NOW + 72 * HOUR, NOW + 96 * HOUR, NOW + 120 * HOUR],
+      scheduledStarts: unmoved(
+        NOW + 72 * HOUR,
+        NOW + 96 * HOUR,
+        NOW + 120 * HOUR,
+      ),
     });
     expect(quote.refundPaise).toBe(500_000);
     expect(quote.prorated).toBe(false);
@@ -283,6 +293,90 @@ describe("quoteBookingRefund — #1766 unused sessions against the plan", () => 
 
   it("clamps to the balance an earlier refund left", () => {
     expect(plan({ refundablePaise: 5_000 }).refundPaise).toBe(5_000);
+  });
+
+  describe("sessions a platform problem voided", () => {
+    const at = (refundPct: number) =>
+      terms({
+        policyId: "policy-org",
+        source: "ORG",
+        tiers: [{ hoursBefore: 0, refundPct }],
+        expertInitiatedPct: 100,
+      });
+    /** Four sessions for 4,000, nothing held or placed unless said. */
+    const four = (over: Parameters<typeof plan>[0]) =>
+      plan({
+        policy: at(0),
+        grossPaise: 4_000,
+        refundablePaise: 4_000,
+        sessionsTotal: 4,
+        sessionsCompleted: 0,
+        scheduledStarts: [],
+        outageVoids: 1,
+        ...over,
+      });
+
+    it.each([
+      ["a no-refund plan", {}, 1_000, 1],
+      ["a half-refund plan", { policy: at(50) }, 1_000 + 1_500, 1],
+      ["an expert-side cancel", { isExpertInitiated: true }, 4_000, 1],
+      [
+        "two ruined, one session left",
+        { outageVoids: 2, sessionsCompleted: 3 },
+        1_000,
+        1,
+      ],
+      ["every session held", { sessionsCompleted: 4 }, 0, 0],
+      [
+        "another session taken off the plan and refunded by support",
+        { sessionsRefunded: 1 },
+        1_000,
+        1,
+      ],
+      [
+        "every session not held taken off and refunded by support",
+        { sessionsRefunded: 3, sessionsCompleted: 1 },
+        0,
+        0,
+      ],
+      ["already refunded on its own", { alreadyRefundedPaise: 1_000 }, 0, 0],
+      [
+        "its replacement placed in an hour",
+        { sessionsCompleted: 3, scheduledStarts: unmoved(NOW + HOUR) },
+        1_000,
+        1,
+      ],
+      [
+        "less than its share left on the payment",
+        { refundablePaise: 600 },
+        600,
+        0,
+      ],
+    ])("%s", (_case, over, refundPaise, sessions) => {
+      const quote = four(over);
+      expect(quote.refundPaise).toBe(refundPaise);
+      expect(quote.outage).toEqual({ sessions, paise: sessions * 1_000 });
+    });
+
+    it("the last session placed is the replacement, so the nearer one keeps its own notice tier", () => {
+      expect(
+        four({
+          policy: null,
+          sessionsCompleted: 2,
+          scheduledStarts: unmoved(NOW + HOUR, NOW + 3 * HOUR),
+        }).refundPaise,
+      ).toBe(1_000);
+    });
+
+    it("a wholly credit-funded plan goes to an operator, since credit has no fraction", () => {
+      expect(
+        four({ grossPaise: 0, refundablePaise: 0, isFreeCreditFunded: true }),
+      ).toMatchObject({
+        creditRestoresInFull: false,
+        creditReturnNeedsReview: true,
+        refundPaise: 0,
+      });
+    });
   });
 
   it("falls back to the allocated-slot proration when the plan total is unknown", () => {

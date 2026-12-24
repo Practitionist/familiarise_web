@@ -2,10 +2,11 @@
  * The schedule-type lock prints the form's reason as it stands: the reason is
  * already whole sentences, so nothing is glued after it.
  */
+import { expect, it } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 
-import { AvailabilitySection } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/sections/AvailabilitySection";
+import { AvailabilitySection } from "@/app/dashboard/expert/[expertId]/(features)/settings/sections/AvailabilitySection";
 
 const noop = () => undefined;
 const section = (reason: string | null) => (
@@ -16,14 +17,16 @@ const section = (reason: string | null) => (
     onScheduleTypeChange={noop}
     weeklySlots={{}}
     customSlots={{}}
-    currentDate={new Date("2026-11-19T00:00:00Z")}
+    customTodayKey="2026-11-19"
+    calendarMonth={{ year: 2026, month: 11 }}
     onPrevMonth={noop}
     onNextMonth={noop}
     onToggleCustomDate={noop}
     onAddSlot={noop}
     onUpdateSlot={noop}
     onDeleteSlot={noop}
-    weeklyTimezone="Asia/Kolkata"
+    onCopyDay={noop}
+    timezone="Asia/Kolkata"
     profileTimezone="Asia/Kolkata"
     browserTimezone="Asia/Kolkata"
   />

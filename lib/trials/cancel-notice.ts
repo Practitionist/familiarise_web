@@ -12,11 +12,13 @@ import type { RequiredOverride } from "@/lib/notifications/required-notices";
 
 export interface TrialCancelNotice {
   trialId: string;
-  /** Everyone told: the trial's parties except the one who cancelled. */
+  /** The bell audience: the trial's parties except the one who cancelled. */
   userIds: string[];
+  /** The trial's learner, for whom the notice is service mail. */
+  learnerUserId: string;
   required: RequiredOverride | undefined;
-  consultantName: string;
-  consulteeName: string;
+  expertName: string;
+  learnerName: string;
   planTitle: string;
   dashboardUrl: string;
 }
@@ -24,12 +26,14 @@ export interface TrialCancelNotice {
 function emailArgs(n: TrialCancelNotice): TrialLifecycleEmailArgs {
   return {
     trialId: n.trialId,
-    userIds: n.userIds,
+    // The learner is emailed even when they cancelled: the bell still skips the actor.
+    userIds: [...new Set([...n.userIds, n.learnerUserId])],
+    attendeeUserIds: [n.learnerUserId],
     kind: "TRIAL_CANCELLED",
     requiredFor: n.required?.recipients,
     planTitle: n.planTitle,
-    consultantName: n.consultantName,
-    consulteeName: n.consulteeName,
+    expertName: n.expertName,
+    learnerName: n.learnerName,
     dashboardUrl: n.dashboardUrl,
   };
 }
@@ -50,19 +54,21 @@ export async function stageTrialCancelNotice(
   bells: Array<StagedTrigger | undefined>;
   emails: StagedRecipientEmail[];
 }> {
-  if (n.userIds.length === 0) return { bells: [], emails: [] };
-  const bells = await notifyTrialCancelled(
-    n.userIds,
-    {
-      consultantName: n.consultantName,
-      consulteeName: n.consulteeName,
-      planTitle: n.planTitle,
-      status: "CANCELLED",
-      dashboardUrl: n.dashboardUrl,
-    },
-    `trial-cancelled:${n.trialId}`,
-    { tx, deferAttempt: true, required: n.required },
-  );
+  const bells =
+    n.userIds.length > 0
+      ? await notifyTrialCancelled(
+          n.userIds,
+          {
+            expertName: n.expertName,
+            learnerName: n.learnerName,
+            planTitle: n.planTitle,
+            status: "CANCELLED",
+            dashboardUrl: n.dashboardUrl,
+          },
+          `trial-cancelled:${n.trialId}`,
+          { tx, deferAttempt: true, required: n.required },
+        )
+      : [];
   const emails = await stageTrialLifecycleEmail(tx, emailArgs(n), pre);
   return { bells: (bells ?? []).map((b) => b?.staged), emails };
 }

@@ -4,11 +4,12 @@
  * carries learner seats only: a staff row never comes back as a learner.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import "./setup";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
-  recomputeEarningsHold: jest.fn(async () => undefined),
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  recomputeEarningsHold: vi.fn(async () => undefined),
 }));
 
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";
@@ -67,10 +68,15 @@ const seat = (userId: string, role: string, extra: Row = {}): Row => ({
 
 function classWorld(
   sessions: Row[],
-  opts: { payments?: Row[]; seats?: Row[] } = {},
+  opts: { payments?: Row[]; seats?: Row[]; wrapper?: Row } = {},
 ) {
   const appointments: Row[] = [
-    { id: "apt-1", classId: "class-1", cancellationPolicyId: null },
+    {
+      id: "apt-1",
+      cancellationPolicyId: null,
+      allocationIdempotencyKey: null,
+      ...(opts.wrapper ?? { classId: "class-1" }),
+    },
   ];
   const occurrences: Row[] = [...sessions];
   const payments: Row[] = opts.payments ?? [HELD_SEAT_PAYMENT];
@@ -135,6 +141,13 @@ function classWorld(
       findFirst: async ({ where }: { where: Where }) => {
         const hit = appointments.find((a) => matchesWhere(a, where));
         return hit ? { ...hit } : null;
+      },
+      updateMany: async ({ where, data }: { where: Where; data: Row }) => {
+        const hits = appointments.filter((a) =>
+          matchesWhere({ ...a, payments: paymentsOf(a.id) }, where),
+        );
+        for (const hit of hits) Object.assign(hit, data);
+        return { count: hits.length };
       },
       // Payment.appointment is onDelete: Restrict, so Postgres refuses the delete.
       deleteMany: async ({ where }: { where: Where }) => {
@@ -284,7 +297,7 @@ describe("a re-plan carries learner seats only", () => {
   const learnerSeats = (world: ReturnType<typeof classWorld>) =>
     world.participants.rows.filter((s) => s.role === "LEARNER");
 
-  it("re-seats the learner and never the collaborator when the payment-free wrapper is replaced", async () => {
+  it("keeps the payment-free wrapper and every seat on it when the class is re-planned", async () => {
     const world = classWorld(
       [
         session("occ-a", 1, 7, "SCHEDULED"),
@@ -296,14 +309,15 @@ describe("a re-plan carries learner seats only", () => {
 
     await replan(world, false);
 
-    // The old wrapper went with its rows; the new one seats the learner again.
-    expect(world.appointments.map((a) => a.id)).toEqual(["apt-2"]);
+    // The booking row survives, so the staff row stays a staff row on it.
+    expect(world.appointments.map((a) => a.id)).toEqual(["apt-1"]);
+    expect(world.occurrences.map((o) => o.id)).toEqual(["occ-new-1"]);
     expect(
       world.participants.rows.filter((s) => s.userId === COLLABORATOR),
-    ).toEqual([]);
+    ).toEqual([expect.objectContaining({ role: "COLLABORATOR" })]);
     expect(learnerSeats(world)).toEqual([
       expect.objectContaining({
-        appointmentId: "apt-2",
+        appointmentId: "apt-1",
         userId: LEARNER,
         status: "CONFIRMED",
       }),
@@ -350,5 +364,103 @@ describe("a re-plan carries learner seats only", () => {
       "class-1",
     );
     expect(ids).toEqual([LEARNER]);
+  });
+});
+
+describe("a re-plan keeps the booking row", () => {
+  const FIRST = at(9);
+  const SECOND = new Date(FIRST.getTime() + 30 * 60_000);
+
+  it("an unpaid request approved by hand with different times keeps its link, its seats and its position", async () => {
+    const world = classWorld(
+      [{ ...session("occ-hold", 1, 7, "SCHEDULED"), isTentative: true }],
+      {
+        payments: [],
+        wrapper: {
+          consultationId: "consultation-1",
+          allocationIdempotencyKey: null,
+        },
+        seats: [
+          seat(HOST, "EXPERT", { status: "HELD" }),
+          seat(LEARNER, "LEARNER", { status: "HELD" }),
+        ],
+      },
+    );
+    const tx = world.tx as unknown as Tx;
+
+    const freed = await deleteExistingAppointments(
+      tx,
+      "consultation",
+      "consultation-1",
+    );
+    const { appointments } = await createAppointments(
+      tx,
+      "consultation",
+      "consultation-1",
+      [FIRST, SECOND],
+      HOST,
+      LEARNER,
+      { durationInHours: 1 },
+      null,
+      freed.reusableAppointmentId,
+      "batch-key",
+      freed.freedOrdinals,
+      { isReschedule: false, freedWindows: freed.freedWindows },
+    );
+
+    expect(appointments.map((a) => a.id)).toEqual(["apt-1"]);
+    expect(world.appointments).toEqual([
+      expect.objectContaining({
+        id: "apt-1",
+        consultationId: "consultation-1",
+        allocationIdempotencyKey: "batch-key",
+      }),
+    ]);
+    expect(world.occurrences).toEqual([
+      expect.objectContaining({
+        id: "occ-new-1",
+        appointmentId: "apt-1",
+        ordinal: 1,
+        startsAt: FIRST,
+        isTentative: false,
+      }),
+    ]);
+    // The request's own seat rows, still held until the payment confirms them.
+    expect(world.participants.rows).toEqual([
+      expect.objectContaining({ userId: HOST, status: "HELD" }),
+      expect.objectContaining({ userId: LEARNER, status: "HELD" }),
+    ]);
+  });
+
+  it("a second re-plan stamps its own batch key, so a double submit of it replays", async () => {
+    const world = classWorld([session("occ-a", 1, 7, "SCHEDULED")], {
+      payments: [],
+      wrapper: { classId: "class-1", allocationIdempotencyKey: "first-plan" },
+      seats: [seat(HOST, "EXPERT")],
+    });
+    const tx = world.tx as unknown as Tx;
+
+    const freed = await deleteExistingAppointments(tx, "class", "class-1");
+    await createAppointments(
+      tx,
+      "class",
+      "class-1",
+      [FIRST, SECOND],
+      HOST,
+      undefined,
+      undefined,
+      null,
+      freed.reusableAppointmentId,
+      "second-plan",
+      freed.freedOrdinals,
+      { isReschedule: false, freedWindows: freed.freedWindows },
+    );
+
+    expect(world.appointments).toEqual([
+      expect.objectContaining({
+        id: "apt-1",
+        allocationIdempotencyKey: "second-plan",
+      }),
+    ]);
   });
 });

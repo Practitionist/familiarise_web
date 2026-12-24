@@ -31,6 +31,7 @@ import {
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
+import type { CheckoutApiError } from "../utils";
 import {
   eventMockErrorCopy,
   loadErrorMessage,
@@ -39,6 +40,7 @@ import {
   useReportPlanLoadError,
   searchParamsKey,
 } from "./shared";
+import { timeRange } from "@/lib/time/time-range";
 
 // pricePaise arrives as number: extended client + JSON serialization
 export type CheckoutClassPlanData = Omit<ClassPlan, "pricePaise"> & {
@@ -84,11 +86,41 @@ const mockErrorCopy = eventMockErrorCopy({
   incompleteNoun: "enrollment",
 });
 
+/** The "Includes" lines: what the host listed, then facts the plan's own fields state. */
+export function classIncludes(
+  plan:
+    | Pick<
+        CheckoutClassPlanData,
+        | "whatsIncluded"
+        | "sessionDurationInHours"
+        | "materialProvided"
+        | "recordingEnabled"
+      >
+    | null
+    | undefined,
+  sessionCount: number,
+  sessionsPerWeek: number,
+  /** The sessions this seat is sold; fewer than the class's for a late joiner. */
+  soldCount = sessionCount,
+): string[] {
+  const hours = soldCount * (plan?.sessionDurationInHours ?? 1);
+  return planIncludes(plan?.whatsIncluded, [
+    soldCount < sessionCount
+      ? `${soldCount} of the class's ${sessionCount} sessions (${hours} hours)`
+      : `${sessionCount} total sessions (${hours} hours)`,
+    `${sessionsPerWeek} sessions per week`,
+    plan?.materialProvided && "Course materials",
+    plan?.recordingEnabled && "Session recordings",
+  ]);
+}
+
 export function useClassCheckout(
   planId: string,
   searchParams: CheckoutSearchParams,
 ): CheckoutPlanAdapter {
   const [staleError, setStaleError] = useState<string | null>(null);
+  // Set once checkout refused because the sessions on sale are not the ones shown.
+  const [sessionsChanged, setSessionsChanged] = useState(false);
   // One zone for the whole page: the batch derivation, the late-join price and
   // the session times must all resolve in the viewer's own saved zone.
   const viewer = useViewerZone();
@@ -106,13 +138,16 @@ export function useClassCheckout(
     queryKey: ["checkout-plan", planId, searchParamsString],
     staleTime: 60_000,
     retry: false,
+    // Every read is a new object, so the sessions on offer below are derived
+    // again at that read's time even when the plan itself did not change.
+    structuralSharing: false,
     queryFn: () =>
       fetchCheckoutPlan<PlanResponse>(`/api/plans/classes/${planId}`),
   });
   const planData = checkoutPlanQuery.data ?? null;
   const planDetails = planData?.data;
-  const consultantDetails = planDetails?.expertProfile;
-  const userDetails = consultantDetails?.user;
+  const expertDetails = planDetails?.expertProfile;
+  const userDetails = expertDetails?.user;
 
   useReportPlanLoadError(checkoutPlanQuery.error);
 
@@ -182,19 +217,35 @@ export function useClassCheckout(
     }
   }, [validatedSearchParams, planData, availableClassId]);
 
+  // The seat is sold exactly the session numbers the details and the price show.
   const checkoutPlanFields = useMemo(
     () =>
-      availableClassId && planDetails
+      batch?.enrolment.state === "open" && planDetails
         ? {
             appointmentType: "CLASS" as const,
             planId: planDetails.id,
-            eventId: availableClassId,
+            eventId: batch.classId,
+            classSessionsShown: batch.enrolment.soldOrdinals,
           }
         : null,
-    [availableClassId, planDetails],
+    [batch, planDetails],
   );
 
-  const complete = planData && planDetails && consultantDetails && userDetails;
+  // Checkout sold nothing because the sessions on sale moved: read the offer
+  // again now. The shell still shows the refusal's own sentence.
+  const { refetch: readOfferAgain } = checkoutPlanQuery;
+  const onCheckoutRefusal = useCallback(
+    (errorData: CheckoutApiError) => {
+      if (errorData.code === "CLASS_PRICE_CHANGED") {
+        setSessionsChanged(true);
+        void readOfferAgain();
+      }
+      return false;
+    },
+    [readOfferAgain],
+  );
+
+  const complete = planData && planDetails && expertDetails && userDetails;
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
   const durationInMonths = planDetails?.durationInMonths || 1;
@@ -207,17 +258,24 @@ export function useClassCheckout(
     missingMessage: complete
       ? null
       : "Essential class data is missing. Please try again later.",
-    expertProfileId: consultantDetails?.id,
+    expertProfileId: expertDetails?.id,
     header: {
       user: userDetails,
       headline:
-        consultantDetails?.headline ||
-        consultantDetails?.domain?.name ||
-        "Consultant",
+        expertDetails?.headline || expertDetails?.domain?.name || "Expert",
       typeLabel: "Class",
       title: planDetails?.title || "Online Class",
     },
     detailsTitle: "Class Details",
+    detailsBanner: sessionsChanged ? (
+      <div
+        role="alert"
+        className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+      >
+        The sessions on offer changed. Check the sessions and the price, then
+        confirm again. You have not been charged.
+      </div>
+    ) : undefined,
     detailRows: (
       <>
         {batch && (
@@ -247,13 +305,16 @@ export function useClassCheckout(
               )}
             </CheckoutDetailRow>
             <CheckoutDetailRow label="Time">
-              {formatForViewer(nextClassSession.startsAt, viewer, "h:mm a")}
-              {" - "}
-              {formatForViewer(nextClassSession.endsAt, viewer, "h:mm a")}
+              {timeRange(
+                new Date(nextClassSession.startsAt),
+                new Date(nextClassSession.endsAt),
+                viewer.zone,
+                { named: true },
+              )}
             </CheckoutDetailRow>
           </>
         )}
-        <CheckoutDetailRow label="Duration">
+        <CheckoutDetailRow label="Class length">
           {planDetails?.durationInMonths} month
           {planDetails?.durationInMonths !== 1 ? "s" : ""} (
           {totalSessions || (planDetails?.durationInMonths ?? 0) * 4} sessions)
@@ -262,7 +323,7 @@ export function useClassCheckout(
           {sessionsPerWeek}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Max Participants">
-          {planDetails?.maxParticipants || "Unlimited"}
+          {batch?.seats ?? planDetails?.maxParticipants}
         </CheckoutDetailRow>
         <CheckoutDetailRow label="Language">
           {planDetails?.language || "English"}
@@ -282,13 +343,14 @@ export function useClassCheckout(
     basePricePaise: batchPricePaise,
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
-    includes: planIncludes(planDetails?.whatsIncluded, [
-      `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
-      `${sessionsPerWeek} sessions per week`,
-      planDetails?.materialProvided && "Course materials",
-      planDetails?.recordingEnabled && "Session recordings",
-      planDetails?.certificateProvided && "Certificate of completion",
-    ]),
+    includes: classIncludes(
+      planDetails,
+      sessionCount,
+      sessionsPerWeek,
+      batch?.enrolment.state === "open"
+        ? batch.enrolment.soldOrdinals.length
+        : sessionCount,
+    ),
     renderFooter: (ctx) => (
       <>
         {/* The class leave ladder and the rail the money returns on. */}
@@ -308,6 +370,7 @@ export function useClassCheckout(
     ),
     checkoutPlanFields,
     soldOut: false,
+    onCheckoutRefusal,
     mockFlow: { kind: "unified", type: "CLASS" },
     preflight,
     describeMockError: mockErrorCopy,

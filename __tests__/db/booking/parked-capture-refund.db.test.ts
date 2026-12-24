@@ -6,6 +6,7 @@
  * moves nothing. Two deliveries racing apply one refund once, Postgres refuses an over-refund, and a refund of a
  * payment that is not parked takes the path it always took.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   capturedOn,
@@ -29,34 +30,53 @@ import {
   rupeeJournalsOf,
 } from "./harness-parked";
 import { closeUnpaidSeatOrdersAfterAll } from "./harness-seats";
-import { seedConsultee } from "./harness";
+import { seedLearner } from "./harness";
 import { gatewayReads } from "./harness-edges";
 
-jest.mock("next/server", () =>
-  jest.requireActual("./harness-webhook").afterCollectorMock(),
+vi.mock("next/server", async () =>
+  (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).afterCollectorMock(),
 );
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
-jest.mock("../../../lib/payments/core/razorpay", () => ({
-  ...jest.requireActual("./harness-webhook").razorpayClientMock(),
-  listRazorpayRefundsCreatedBetween: (...a: unknown[]) =>
-    jest.requireActual("./harness-edges").gatewayReads.listRefunds(...a),
+vi.mock("../../../lib/payments/core/razorpay", async () => ({
+  ...(await (
+    await vi.importActual<typeof import("./harness-webhook")>(
+      "./harness-webhook",
+    )
+  ).razorpayClientMock()),
+  listRazorpayRefundsCreatedBetween: async (...a: unknown[]) =>
+    (
+      await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+    ).gatewayReads.listRefunds(...a),
 }));
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+vi.mock("../../../lib/rate-limit", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).rateLimitMock(),
 );
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
 
 import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
@@ -279,7 +299,7 @@ describe("a refund of a payment that is not parked takes the path it always took
 
   it("a refund of a booking's captured payment is recorded on its Refund row", async () => {
     const { payment } = capturedOn(gatewayId("order_booked"));
-    const buyer = await seedConsultee();
+    const buyer = await seedLearner();
     const row = await prisma.payment.create({
       data: {
         amountPaise: BigInt(SEAT_PRICE),

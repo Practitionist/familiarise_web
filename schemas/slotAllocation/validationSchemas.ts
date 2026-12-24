@@ -18,6 +18,7 @@
 
 import { z } from "zod";
 import { isId } from "@/schemas/common/id";
+import { timeZoneSchema } from "@/schemas/common/time-zone";
 
 /**
  * The most 30-minute atoms one allocation can need: the largest plan the plan
@@ -47,7 +48,7 @@ export const slotStartsSchema = z
 /**
  * ALLOCATION REQUEST SCHEMA
  *
- * Used by: All allocate endpoints (consultations, subscriptions, webinars, classes)
+ * Used by: All allocate endpoints (consultations, mentorships, webinars, classes)
  *
  * Validates:
  * - isAuto: boolean flag for auto vs manual allocation
@@ -98,21 +99,25 @@ export const allocationRequestSchema = z
       .nonnegative()
       .optional(),
 
-    // Consultant's explicit acceptance of times outside their own published
+    // Expert's explicit acceptance of times outside their own published
     // availability. The dialog has always offered this ("Override and
     // Allocate"), but the field was absent from this schema and therefore
     // stripped, so the button reliably 400'd with OUTSIDE_AVAILABILITY. The
-    // route only honours it for the consultant or a privileged caller — a
-    // consultee cannot wave away the consultant's schedule.
+    // route only honours it for the expert or a privileged caller — a
+    // learner cannot wave away the expert's schedule.
     override: z
       .boolean({
         error: "'override' must be a boolean",
       })
       .optional(),
 
-    // #1206 — the consultant's explicit "place what fits now, the rest when
+    // The zone the page shows times in, for naming one in a refusal. It is only
+    // a label, so a name this runtime does not know is dropped, never refused.
+    displayZone: timeZoneSchema.optional().catch(undefined),
+
+    // the expert's explicit "place what fits now, the rest when
     // availability opens". Default false: a partial schedule is never chosen
-    // on the consultee's behalf, only after the shortfall has been shown.
+    // on the learner's behalf, only after the shortfall has been shown.
     allowPartial: z
       .boolean({
         error: "'allowPartial' must be a boolean",
@@ -122,7 +127,7 @@ export const allocationRequestSchema = z
 
     // #1206 — "place the sessions that are still missing and leave everything
     // already booked alone". Distinct from a plain re-allocation, which deletes
-    // the confirmed sessions and re-plans the whole event. Consultant-only for
+    // the confirmed sessions and re-plans the whole event. Expert-only for
     // the same reason as `allowPartial`.
     topUp: z
       .boolean({
@@ -167,7 +172,7 @@ export const allocationRequestSchema = z
 /**
  * VALIDATION REQUEST SCHEMA
  *
- * Used by: All validate endpoints (consultations, subscriptions, webinars, classes)
+ * Used by: All validate endpoints (consultations, mentorships, webinars, classes)
  *
  * Validates:
  * - slots: array of ISO datetime strings (required, non-empty)

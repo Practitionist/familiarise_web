@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,7 +7,7 @@
  *
  * `isAppointmentOwner` and `isRecordingEnabledForAppointment` each hand-rolled
  * an if/else over `webinar` and `class` only. For a consultation or a
- * subscription both fell through to `false`, so the consultant who owned the
+ * mentorship both fell through to `false`, so the expert who owned the
  * session failed the ownership check and `POST /api/stream/recordings/start`
  * answered 403 — to the owner. `recording-info` reported `recordingEnabled:
  * false` no matter what, above a comment noting the 1:1 plans had no such
@@ -17,7 +17,10 @@
  * plan they are looking at — which is the shape of the original bug.
  */
 
+import { describe, expect, it } from "vitest";
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import {
+  generateRecordingTitle,
   isAppointmentOwner,
   isRecordingEnabledForAppointment,
   resolveAppointmentPlan,
@@ -25,8 +28,8 @@ import {
   type OwnedPlan,
 } from "@/lib/stream/recording-utils";
 
-const OWNER = "consultant-profile-1";
-const OTHER = "consultant-profile-2";
+const OWNER = "expert-profile-1";
+const OTHER = "expert-profile-2";
 
 const withPlan = (kind: string, plan: OwnedPlan): AppointmentWithOwnership => {
   switch (kind) {
@@ -41,10 +44,10 @@ const withPlan = (kind: string, plan: OwnedPlan): AppointmentWithOwnership => {
   }
 };
 
-const KINDS = ["webinar", "class", "consultation", "subscription"] as const;
+const KINDS = ["webinar", "class", "consultation", "mentorship"] as const;
 
 describe("recording capability covers every appointment kind", () => {
-  it.each(KINDS)("%s: the owning consultant is the owner", (kind) => {
+  it.each(KINDS)("%s: the owning expert is the owner", (kind) => {
     const appointment = withPlan(kind, {
       expertProfileId: OWNER,
       recordingEnabled: true,
@@ -76,8 +79,8 @@ describe("recording capability covers every appointment kind", () => {
     ).toBe(false);
   });
 
-  it("never treats a missing consultantProfileId as ownership", () => {
-    // Guards the null-vs-null trap: an appointment whose plan has no consultant
+  it("never treats a missing expertProfileId as ownership", () => {
+    // Guards the null-vs-null trap: an appointment whose plan has no expert
     // must not match a caller who also has none.
     const appointment = withPlan("consultation", {
       expertProfileId: null,
@@ -125,4 +128,30 @@ describe("recording capability covers every appointment kind", () => {
       expect(isRecordingEnabledForAppointment(appointment)).toBe(true);
     }
   });
+});
+
+it.each([true, false])(
+  "an extra session is recorded by its class's setting: %s",
+  (recordingEnabled) => {
+    const extra: AppointmentWithOwnership = withParentPlan({
+      class: null,
+      mentorship: null,
+      extraOf: {
+        class: { classPlan: { expertProfileId: OWNER, recordingEnabled } },
+        mentorship: null,
+      },
+    });
+    expect(isRecordingEnabledForAppointment(extra)).toBe(recordingEnabled);
+    expect(isAppointmentOwner(extra, OWNER)).toBe(true);
+    expect(isAppointmentOwner(extra, OTHER)).toBe(false);
+  },
+);
+
+it("names an extra session in its recording's title", () => {
+  expect(
+    generateRecordingTitle(
+      { class: { classPlan: { title: "Spanish B1" } }, extraOf: {} },
+      new Date("2026-12-20T10:00:00.000Z"),
+    ),
+  ).toBe("Class: Spanish B1 (extra session) - Dec 20, 2026");
 });

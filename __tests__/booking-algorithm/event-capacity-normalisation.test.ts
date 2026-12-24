@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,55 +8,65 @@
  * seat-opened notices, and a shrink below the enrolled seats is refused.
  */
 
+import { beforeEach, expect, it, vi, type Mock } from "vitest";
 const mockTx = {
-  webinarPlan: { update: jest.fn() },
-  webinar: { update: jest.fn(), findUnique: jest.fn() },
-  appointment: { findUnique: jest.fn() },
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  webinarPlan: { update: vi.fn() },
+  webinar: { update: vi.fn(), findUnique: vi.fn() },
+  appointment: { findUnique: vi.fn() },
 };
 
-const transaction = jest.fn();
+const transaction = vi.hoisted(() => vi.fn());
 
 // The purge helpers revalidate the programs tag, which needs a Next request scope.
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
-    webinarPlan: { findUnique: jest.fn() },
-    webinar: { findFirst: jest.fn() },
+    webinarPlan: { findUnique: vi.fn() },
+    webinar: { findFirst: vi.fn() },
   },
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn().mockResolvedValue({ user: { id: "user-1" } }),
+  getSession: vi.fn().mockResolvedValue({ user: { id: "user-1" } }),
 }));
 
-jest.mock("../../utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+vi.mock(
+  "../../utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
-jest.mock("../../lib/topics", () => ({
+vi.mock("../../lib/topics", () => ({
   __esModule: true,
-  findOrCreateTopics: jest.fn().mockResolvedValue(["topic-1"]),
-  transformNestedPlanTopics: jest.fn((row: unknown) => row),
+  findOrCreateTopics: vi.fn().mockResolvedValue(["topic-1"]),
+  transformNestedPlanTopics: vi.fn((row: unknown) => row),
 }));
 
-jest.mock("../../lib/booking/event-waitlist", () => ({
-  ...jest.requireActual("../../lib/booking/event-waitlist"),
-  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
-  finishSeatOpenedNotices: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/event-waitlist", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/event-waitlist")>(
+    "../../lib/booking/event-waitlist",
+  )),
+  stageSeatOpenedNotices: vi.fn(async function () {
+    return { pages: [], email: null };
+  }),
+  finishSeatOpenedNotices: vi.fn(async () => undefined),
 }));
 
 import prisma from "@/lib/prisma";
 import { stageSeatOpenedNotices } from "@/lib/booking/event-waitlist";
 import { PATCH } from "@/app/api/bookings/webinars/crud-with-plan/route";
 
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
+const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const PLAN = {
   id: "plan-1",
@@ -99,12 +109,12 @@ function given(override: number | null) {
 
 const writtenCapacity = () =>
   mockTx.webinar.update.mock.calls.map(
-    ([args]: [{ data: { maxParticipants?: number | null } }]) =>
+    ([args]: { data: { maxParticipants?: number | null } }[]) =>
       args.data.maxParticipants,
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
     callback(mockTx),
   );

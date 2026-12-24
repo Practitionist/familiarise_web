@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,13 +10,14 @@
  * pins hold the seed's row builders to the same invariants production writes
  * hold to, without a database.
  */
-jest.mock("../../lib/prisma", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
 }));
 // faker ships ESM only; the builders under test need one integer draw, which
 // is pinned to the range's floor so the deadline assertion is deterministic.
-jest.mock("@faker-js/faker", () => ({
+vi.mock("@faker-js/faker", () => ({
   faker: {
     number: {
       int: ({ min }: { min: number; max: number }) => min,
@@ -28,8 +29,8 @@ jest.mock("@faker-js/faker", () => ({
     datatype: { boolean: () => false },
   },
 }));
-jest.mock("../../lib/payments/ledger/post", () => ({
-  postLedgerTxn: jest.fn(),
+vi.mock("../../lib/payments/ledger/post", () => ({
+  postLedgerTxn: vi.fn(),
 }));
 
 import {

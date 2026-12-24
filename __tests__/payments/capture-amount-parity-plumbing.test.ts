@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -22,6 +22,7 @@
  * still bypassed, which is exactly the bug being pinned.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type PaymentStampArgs = {
   where: { paymentStatus?: string };
   data: {
@@ -31,32 +32,40 @@ type PaymentStampArgs = {
   };
 };
 
-const mockParityState = {
-  captureException: jest.fn((..._a: unknown[]): unknown => undefined),
-  captureMessage: jest.fn((..._a: unknown[]): unknown => undefined),
-  paymentUpdateMany: jest.fn(async (_args: PaymentStampArgs) => ({ count: 1 })),
-  paymentFindUnique: jest.fn((..._a: unknown[]): Promise<unknown> =>
+const mockParityState = vi.hoisted(() => ({
+  captureException: vi.fn((..._a: unknown[]): unknown => undefined),
+  captureMessage: vi.fn((..._a: unknown[]): unknown => undefined),
+  paymentUpdateMany: vi.fn(async function (_args: PaymentStampArgs) {
+    return { count: 1 };
+  }),
+  paymentFindUnique: vi.fn((..._a: unknown[]): Promise<unknown> =>
     Promise.resolve(undefined),
   ),
-  appointmentFindUnique: jest.fn((..._a: unknown[]): Promise<unknown> =>
+  appointmentFindUnique: vi.fn((..._a: unknown[]): Promise<unknown> =>
     Promise.resolve(undefined),
   ),
-  txPaymentUpdate: jest.fn(async (..._a: unknown[]) => ({})),
-  trialUpdateMany: jest.fn(async (..._a: unknown[]) => ({ count: 1 })),
-  trialFindUnique: jest.fn((..._a: unknown[]): unknown => undefined),
-  occurrenceFindMany: jest.fn(),
-  txExecuteRaw: jest.fn(async (..._a: unknown[]) => 1),
-  prismaPaymentUpdate: jest.fn(async (..._a: unknown[]) => ({})),
-  createEarningsFromPayment: jest.fn(),
-  refundPayment: jest.fn((..._a: unknown[]): Promise<unknown> =>
+  txPaymentUpdate: vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+  trialUpdateMany: vi.fn(async function (..._a: unknown[]) {
+    return { count: 1 };
+  }),
+  trialFindUnique: vi.fn((..._a: unknown[]): unknown => undefined),
+  occurrenceFindMany: vi.fn(),
+  txExecuteRaw: vi.fn(async (..._a: unknown[]) => 1),
+  prismaPaymentUpdate: vi.fn(async function (..._a: unknown[]) {
+    return {};
+  }),
+  createEarningsFromPayment: vi.fn(),
+  refundPayment: vi.fn((..._a: unknown[]): Promise<unknown> =>
     Promise.resolve(undefined),
   ),
-  refundBookingPayment: jest.fn((..._a: unknown[]): unknown => undefined),
-  recordSystemEvent: jest.fn(async (..._a: unknown[]) => undefined),
-  validateWebhookMetadata: jest.fn((..._a: unknown[]): unknown => undefined),
-};
+  refundBookingPayment: vi.fn((..._a: unknown[]): unknown => undefined),
+  recordSystemEvent: vi.fn(async (..._a: unknown[]) => undefined),
+  validateWebhookMetadata: vi.fn((..._a: unknown[]): unknown => undefined),
+}));
 
-const mockParityTx = {
+const mockParityTx = vi.hoisted(() => ({
   $executeRaw: mockParityState.txExecuteRaw,
   $queryRaw: async () => [{ prior: "0" }],
   payment: {
@@ -70,35 +79,37 @@ const mockParityTx = {
     findUnique: mockParityState.trialFindUnique,
   },
   appointmentOccurrence: { findMany: mockParityState.occurrenceFindMany },
-};
+}));
 
 // The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
-jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
-  endIfRefundedAtGateway: jest.fn(async () => false),
+vi.mock("../../lib/payments/webhooks/gateway-refunded-capture", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/gateway-refunded-capture")
+  >("../../lib/payments/webhooks/gateway-refunded-capture")),
+  endIfRefundedAtGateway: vi.fn(async () => false),
 }));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  setTag: jest.fn(),
+  setTag: vi.fn(),
   captureException: (...a: unknown[]) => mockParityState.captureException(...a),
   captureMessage: (...a: unknown[]) => mockParityState.captureMessage(...a),
   logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
     fmt: (s: TemplateStringsArray) => s.join(""),
   },
-  getCurrentScope: () => ({ setTag: jest.fn() }),
+  getCurrentScope: () => ({ setTag: vi.fn() }),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-jest.mock("../../lib/db/serializable-retry", () => ({
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: async (run: () => unknown) => run(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (run: (tx: unknown) => unknown) => run(mockParityTx),
@@ -107,48 +118,49 @@ jest.mock("../../lib/prisma", () => ({
         mockParityState.prismaPaymentUpdate(...(a as [never])),
     },
     webhookEvent: {
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
   },
 }));
 
 // Routing reads the app's rows; in this suite every order is a booking payment's.
-jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
-  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
-  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
+vi.mock("../../lib/payments/webhooks/capture-rail", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/webhooks/capture-rail")
+  >("../../lib/payments/webhooks/capture-rail")),
+  resolveCaptureRail: vi.fn(async function () {
+    return { rail: "booking" };
+  }),
 }));
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
   createEarningsFromPayment: (...a: unknown[]) =>
     mockParityState.createEarningsFromPayment(...a),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   refundPayment: (...a: unknown[]) => mockParityState.refundPayment(...a),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) =>
     mockParityState.refundBookingPayment(...a),
 }));
-jest.mock("../../lib/email", () => ({
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
+vi.mock("../../lib/email", () => ({
+  sendPaymentSuccessEmail: vi.fn(),
+  sendPaymentFailedEmail: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyPaymentSuccess: vi.fn(),
+  notifyPaymentFailed: vi.fn(),
+  notifyAppointmentBooked: vi.fn(),
 }));
-jest.mock("../../lib/referrals/service", () => ({}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  addUserToEventChannel: jest.fn(),
+vi.mock("../../lib/referrals/service", () => ({}));
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), error: jest.fn() },
-}));
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemError: (...a: unknown[]) =>
     mockParityState.recordSystemEvent(...(a as [never])),
   recordSystemErrorSafe: (...a: unknown[]) =>
@@ -156,22 +168,22 @@ jest.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEventSafe: (...a: unknown[]) =>
     mockParityState.recordSystemEvent(...(a as [never])),
 }));
-jest.mock("../../schemas/webhooks/metadata", () => ({
+vi.mock("../../schemas/webhooks/metadata", () => ({
   normalizeLegacySlotKeys: (m: unknown) => m,
   validateWebhookMetadata: (...a: unknown[]) =>
     mockParityState.validateWebhookMetadata(...a),
 }));
-jest.mock("../../lib/payments/core/razorpay", () => ({}));
-jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
-  handleOverageMemberSuccess: jest.fn(),
-  handleOverageMemberFailure: jest.fn(),
+vi.mock("../../lib/payments/core/razorpay", () => ({}));
+vi.mock("../../lib/payments/webhooks/overage-handlers", () => ({
+  handleOverageMemberSuccess: vi.fn(),
+  handleOverageMemberFailure: vi.fn(),
 }));
 
-jest.mock("../../app/api/webhooks/utils", () => {
-  const realHandlers = jest.requireActual(
-    "../../lib/payments/webhooks/handlers",
-  );
-  const noopAsync = () => jest.fn(async () => undefined);
+vi.mock("../../app/api/webhooks/utils", async () => {
+  const realHandlers = await vi.importActual<
+    typeof import("../../lib/payments/webhooks/handlers")
+  >("../../lib/payments/webhooks/handlers");
+  const noopAsync = () => vi.fn(async () => undefined);
   return {
     __esModule: true,
     handlePaymentSuccess: realHandlers.handlePaymentSuccess,
@@ -183,11 +195,13 @@ jest.mock("../../app/api/webhooks/utils", () => {
     handleDisputeUpdated: noopAsync(),
     handleRazorpayPayoutWebhook: noopAsync(),
     DeferSignal: class DeferSignal {},
-    isDbHealthy: jest.fn(async () => true),
-    logWebhookEvent: jest.fn(async () => ({
-      isNew: true,
-      claim: { id: "we1" },
-    })),
+    isDbHealthy: vi.fn(async () => true),
+    logWebhookEvent: vi.fn(async function () {
+      return {
+        isNew: true,
+        claim: { id: "we1" },
+      };
+    }),
     markWebhookEventProcessed: noopAsync(),
   };
 });
@@ -262,8 +276,10 @@ function expectNoMismatchStamp() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  paymentUpdateMany.mockImplementation(async () => ({ count: 1 }));
+  vi.clearAllMocks();
+  paymentUpdateMany.mockImplementation(async function () {
+    return { count: 1 };
+  });
   validateWebhookMetadata.mockImplementation(() => undefined);
   refundPayment.mockResolvedValue({ id: "rfnd1" });
   appointmentFindUnique.mockResolvedValue(null);

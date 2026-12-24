@@ -4,6 +4,7 @@
  * team change on the same plan never read each other's stale state. Real
  * Postgres, disposable CI database only.
  */
+import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
@@ -11,11 +12,17 @@ import { raceBehindLock, settledValues } from "../seed";
 import { futureAt, seedHost } from "./harness";
 import { seedWebinar } from "./harness-seats";
 
-jest.mock("../../../lib/novu/service", () => {
-  const noop = jest.fn(async () => []);
+vi.mock("../../../lib/novu/service", () => {
+  const noop = vi.fn(async () => []);
   return new Proxy(
     {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
+    {
+      // Vitest refuses a read of an export the mock does not have.
+      has: (_target, prop) => prop !== "then",
+      // Not a thenable, so the factory result stays the module.
+      get: (_target, prop) =>
+        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
+    },
   );
 });
 
@@ -25,12 +32,13 @@ import {
   HostTimeHeldError,
   lockPlanForMove,
 } from "../../../lib/booking/host-slot-batch";
+import { publishEveryHour } from "./harness-host";
 import { currentTeam, lockPlanRow } from "../../../lib/collaborators/team";
 
-const invite = (planId: string, consultantProfileId: string) =>
+const invite = (planId: string, expertProfileId: string) =>
   prisma.collaborator.create({
     data: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       collaboratorType: "WEBINAR",
       webinarPlanId: planId,
       role: "GUEST_SPEAKER",
@@ -53,9 +61,10 @@ describe("a webinar re-time", () => {
       startsAt: futureAt(6, 9),
     });
     const member = await seedHost();
+    await publishEveryHour(member);
     await accept((await invite(webinar.planId, member.expertProfileId)).id);
     const newStart = futureAt(9, 14);
-    jest.mocked(notifyAppointmentRescheduled).mockClear();
+    vi.mocked(notifyAppointmentRescheduled, { deep: true }).mockClear();
 
     await retimeWebinar({
       appointmentId: webinar.appointmentId,
@@ -63,8 +72,8 @@ describe("a webinar re-time", () => {
       actorUserId: webinar.host.userId,
     });
 
-    const toTeam = jest
-      .mocked(notifyAppointmentRescheduled)
+    const toTeam = vi
+      .mocked(notifyAppointmentRescheduled, { deep: true })
       .mock.calls.filter(([recipients]) => recipients.includes(member.userId));
     expect(toTeam).toHaveLength(1);
     const [recipients, payload, options] = toTeam[0];

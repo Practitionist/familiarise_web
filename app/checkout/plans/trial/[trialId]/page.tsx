@@ -1,4 +1,5 @@
 import { AlertCircle, CalendarClock, Clock } from "lucide-react";
+import type { TrialStatus } from "@prisma/client";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -22,11 +23,15 @@ import {
 
 import { TrialPayButton } from "./TrialPayButton";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { trialBookingHref } from "@/lib/explore/plan-selection";
+import { TRIAL_LAPSED_REASON } from "@/lib/trials/eligibility";
+import { endedTrialCheckout } from "@/lib/trials/ended-checkout";
+import { trialOfferFor, trialOfferPlanSelect } from "@/lib/trials/plan-offer";
 
 /**
  * Branded checkout page for a paid trial.
  *
- * LINKED as of #1167 from the surfaces that hold a trial id — the consultee
+ * LINKED as of from the surfaces that hold a trial id — the learner
  * dashboard's pending-payments widget and the appointment sheet's "Pay now".
  * `Trial.pendingPaymentUrl` still stores the gateway pay-link (the
  * approval email opens it directly), and this page hands off to it; what
@@ -35,7 +40,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
  *
  * It deliberately does NOT create a payment intent. Unlike the four
  * direct-purchase checkout families, a trial's intent already exists — it was
- * minted when the consultant accepted. Re-creating one here would double-charge
+ * minted when the expert accepted. Re-creating one here would double-charge
  * and would trip the duplicate-payment guard in createApprovalPaymentIntent.
  * This page's job is to authorise the viewer, prove the trial is still payable,
  * and hand off to the gateway.
@@ -47,6 +52,60 @@ export const metadata: Metadata = {
   title: "Complete your trial booking | Familiarise",
   robots: { index: false, follow: false },
 };
+
+/** The state of a trial with nothing to pay; a new trial is offered only when this learner could book one. */
+async function endedViewOf(
+  trial: {
+    id: string;
+    status: TrialStatus;
+    paymentDueAt: Date | null;
+    learnerProfileId: string;
+    mentorshipPlan: Parameters<typeof trialOfferFor>[1];
+    appointment: { id: string; deletedAt: Date | null } | null;
+  },
+  viewerExpertProfileId: string | null,
+) {
+  const overdue =
+    trial.status === "AWAITING_PAYMENT" &&
+    !!trial.paymentDueAt &&
+    trial.paymentDueAt <= new Date();
+  const cancelled = trial.status === "CANCELLED";
+  const [lapse, offer] = await Promise.all([
+    cancelled
+      ? prisma.bookingStatusHistory.findFirst({
+          where: {
+            entity: "TRIAL",
+            entityId: trial.id,
+            toStatus: "CANCELLED",
+            reason: TRIAL_LAPSED_REASON,
+          },
+          select: { id: true },
+        })
+      : null,
+    cancelled || overdue
+      ? trialOfferFor(prisma, trial.mentorshipPlan, {
+          learnerProfileId: trial.learnerProfileId,
+          expertProfileId: viewerExpertProfileId,
+        })
+      : null,
+  ]);
+  return endedTrialCheckout({
+    id: trial.id,
+    status: trial.status,
+    lapsed: overdue || lapse !== null,
+    appointmentHref:
+      trial.appointment && !trial.appointment.deletedAt
+        ? `/dashboard/learner/${trial.learnerProfileId}/appointments/${trial.appointment.id}`
+        : null,
+    retryHref:
+      offer === "open"
+        ? trialBookingHref(
+            trial.mentorshipPlan.expertProfileId,
+            trial.mentorshipPlan.id,
+          )
+        : null,
+  });
+}
 
 export default async function TrialCheckoutPage({
   params,
@@ -68,29 +127,35 @@ export default async function TrialCheckoutPage({
         paymentDueAt: true,
         pendingPaymentUrl: true,
         mentorshipPlanId: true,
+        learnerProfileId: true,
         learnerProfile: { select: { userId: true } },
         mentorshipPlan: {
           select: {
+            ...trialOfferPlanSelect,
             title: true,
             trialPricePaise: true,
             trialDurationMinutes: true,
             expertProfile: {
-              select: { user: { select: { name: true } } },
+              select: {
+                ...trialOfferPlanSelect.expertProfile.select,
+                user: { select: { name: true } },
+              },
             },
           },
         },
         appointment: {
           select: {
             id: true,
+            deletedAt: true,
             occurrences: {
               select: { startsAt: true, endsAt: true },
               orderBy: { startsAt: "asc" },
               take: 1,
             },
             // The amount the gateway will actually take. `createApprovalPaymentIntent`
-            // froze it onto this row when the consultant accepted, and minted the
-            // pay-link for exactly that figure — while `SubscriptionPlan.trialPricePaise`
-            // stays editable underneath. Quoting the plan meant a consultant who
+            // froze it onto this row when the expert accepted, and minted the
+            // pay-link for exactly that figure — while `MentorshipPlan.trialPricePaise`
+            // stays editable underneath. Quoting the plan meant an expert who
             // repriced after accepting turned this page into a number the charge
             // would not honour.
             payments: {
@@ -157,6 +222,9 @@ export default async function TrialCheckoutPage({
     Boolean(trial.pendingPaymentUrl) &&
     payHref !== null &&
     (!trial.paymentDueAt || trial.paymentDueAt > new Date());
+  const ended = isPayable
+    ? null
+    : await endedViewOf(trial, session.user.expertProfileId ?? null);
 
   return (
     // Spans both columns of the checkout grid, so the single card sits centred.
@@ -164,7 +232,7 @@ export default async function TrialCheckoutPage({
       <Card>
         <CardHeader>
           <CardTitle>
-            {isPayable ? "Complete your trial booking" : "Trial unavailable"}
+            {ended ? ended.title : "Complete your trial booking"}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -207,7 +275,7 @@ export default async function TrialCheckoutPage({
             )}
           </div>
 
-          {isPayable ? (
+          {!ended ? (
             <>
               <TrialPayButton href={payHref!} />
               {trial.paymentDueAt && (
@@ -221,14 +289,10 @@ export default async function TrialCheckoutPage({
             <div className="space-y-4">
               <div className="flex gap-3 rounded-xl border border-border bg-muted/50 p-4">
                 <AlertCircle className="h-5 w-5 shrink-0 text-muted-foreground" />
-                <p className="text-sm text-muted-foreground">
-                  {trial.status === "SCHEDULED"
-                    ? "This trial is already paid for."
-                    : "This trial is no longer awaiting payment — it may have been cancelled, or the payment window may have closed. You can request a new trial with this expert."}
-                </p>
+                <p className="text-sm text-muted-foreground">{ended.body}</p>
               </div>
               <Button asChild variant="outline" className="w-full">
-                <Link href="/dashboard">Go to dashboard</Link>
+                <Link href={ended.action.href}>{ended.action.label}</Link>
               </Button>
             </div>
           )}

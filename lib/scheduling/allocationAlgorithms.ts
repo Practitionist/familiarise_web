@@ -19,14 +19,14 @@ import { AllocationService } from "./allocationService";
  */
 
 export interface AllocationOptions {
-  eventType: "consultation" | "subscription" | "webinar" | "class";
+  eventType: "consultation" | "mentorship" | "webinar" | "class";
   eventId: string;
   durationInMonths?: number;
   sessionsPerWeek?: number;
   sessionDurationInHours?: number;
   durationInHours?: number; // FIXED: Add durationInHours for consultations and webinars
-  startDate?: Date; // Required for subscriptions and classes
-  endDate?: Date; // Required for subscriptions and classes
+  startDate?: Date; // Required for mentorships and classes
+  endDate?: Date; // Required for mentorships and classes
   totalSessions?: number; // Authoritative session count from plan (overrides weeks × sessionsPerWeek)
   requestedSlots?: CalendarInterval[];
   pastConfirmedSlotCount?: number; // For in-progress recurring events
@@ -38,13 +38,13 @@ export interface AllocationOptions {
   /** #1012 — reschedule stale-tab precondition. */
   expectedTentativeSlotCount?: number;
   /**
-   * The consultant explicitly accepting the selected times as-is, outside
+   * The expert explicitly accepting the selected times as-is, outside
    * their published availability. Skips ONLY the availability-window check —
    * conflicts, caps, and period checks still apply. The server re-gates this
-   * on the event consultant, so a consultee sending it is silently downgraded.
+   * on the event expert, so a learner sending it is silently downgraded.
    */
   override?: boolean;
-  /** #1766 — the subscription already holds sessions; append the next cycle. */
+  /** the mentorship already holds sessions; append the next cycle. */
   topUp?: boolean;
   /**
    * The expert confirmed placing fewer sessions than the plan holds (recurring
@@ -54,6 +54,8 @@ export interface AllocationOptions {
   // Timezone defining the limit day/week buckets (ADR B9); defaults to
   // Asia/Kolkata in the shared helpers.
   schedulingTimezone?: string;
+  /** The zone the page shows times in, for a refusal that names one. */
+  displayZone?: string;
 }
 
 export interface AllocationResult {
@@ -66,7 +68,12 @@ export interface AllocationResult {
   takenSlotStarts?: string[];
   /** On a SLOT_SHORTAGE: whole sessions picked vs the plan's, for the partial confirm. */
   placeableSessions?: number;
+  /** The sessions the plan needs: on a SLOT_SHORTAGE, and on a partial save. */
   requiredSessions?: number;
+  /** A save that placed fewer sessions than the plan needs, in whole sessions. */
+  partial?: boolean;
+  placedSessions?: number;
+  unplacedSessions?: number;
   strategy?: string;
   /** HTTP status of a failed allocate call — 409 means "allocated elsewhere". */
   httpStatus?: number;
@@ -171,10 +178,7 @@ export class AllocationAlgorithms {
       }
 
       // BUSINESS RULE: Subscription/Class distribution validation
-      if (
-        options.eventType === "subscription" ||
-        options.eventType === "class"
-      ) {
+      if (options.eventType === "mentorship" || options.eventType === "class") {
         if (!options.sessionsPerWeek) {
           return {
             success: false,
@@ -233,6 +237,7 @@ export class AllocationAlgorithms {
           initialAllocation: options.initialAllocation,
           expectedTentativeSlotCount: options.expectedTentativeSlotCount,
           override: options.override,
+          displayZone: options.displayZone,
           topUp: options.topUp,
           allowPartial: options.allowPartial,
         },
@@ -255,6 +260,10 @@ export class AllocationAlgorithms {
         strategy: "manual",
         awaitingPayment: allocationResult.awaitingPayment,
         payExpiresAt: allocationResult.payExpiresAt,
+        partial: allocationResult.partial,
+        placedSessions: allocationResult.placedSessions,
+        requiredSessions: allocationResult.requiredSessions,
+        unplacedSessions: allocationResult.unplacedSessions,
       };
     } catch (error) {
       console.warn("Manual allocation error:", error);
@@ -275,7 +284,7 @@ export class AllocationAlgorithms {
   }
 
   /**
-   * Allocate using the slots the consultee requested (the server's
+   * Allocate using the slots the learner requested (the server's
    * "requested" mode). Formerly named preAllocate.
    */
   static async allocateRequestedSlots(

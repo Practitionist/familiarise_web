@@ -1,10 +1,11 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Founding-expert fee waiver: the sidecar invariants, the ADMIN grant door
  * (auth, cap, duplicate, unverified expert, success) and capture-time consumption.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
@@ -15,12 +16,14 @@ import {
 } from "../../lib/auth/backoffice-permissions";
 import { parseSidecarObjects } from "../../scripts/db/sidecar-objects";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
-let currentUser: { id: string; role: "ADMIN" | "STAFF" } | null = null;
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async (surface: BackofficeSurface) => {
+let currentUser: { id: string; role: "ADMIN" | "STAFF" } | null = vi.hoisted(
+  () => null,
+);
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async (surface: BackofficeSurface) => {
     if (!currentUser) {
       return {
         error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
@@ -35,18 +38,18 @@ jest.mock("../../lib/auth-helpers", () => ({
   }),
 }));
 
-const mockTx = {
-  $executeRaw: jest.fn().mockResolvedValue(1),
-  referralProgramConfig: { findUnique: jest.fn() },
-  expertProfile: { findUnique: jest.fn() },
-  expertFeeWaiver: { count: jest.fn(), create: jest.fn() },
-  opsActionLog: { create: jest.fn() },
-};
-jest.mock("../../lib/prisma", () => ({
+const mockTx = vi.hoisted(() => ({
+  $executeRaw: vi.fn().mockResolvedValue(1),
+  referralProgramConfig: { findUnique: vi.fn() },
+  expertProfile: { findUnique: vi.fn() },
+  expertFeeWaiver: { count: vi.fn(), create: vi.fn() },
+  opsActionLog: { create: vi.fn() },
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertFeeWaiver: { findMany: jest.fn() },
-    referralProgramConfig: { findUnique: jest.fn() },
+    expertFeeWaiver: { findMany: vi.fn() },
+    referralProgramConfig: { findUnique: vi.fn() },
     $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
   },
 }));
@@ -100,7 +103,7 @@ describe("founding waiver sidecar", () => {
 
 describe("POST /api/admin/referrals/founding-waivers", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     currentUser = { id: "admin_1", role: "ADMIN" };
     mockTx.referralProgramConfig.findUnique.mockResolvedValue(config);
     mockTx.expertProfile.findUnique.mockResolvedValue({
@@ -108,12 +111,16 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
       verificationStatus: "VERIFIED",
     });
     mockTx.expertFeeWaiver.count.mockResolvedValue(12);
-    mockTx.expertFeeWaiver.create.mockImplementation(
-      async ({ data }: { data: Record<string, unknown> }) => ({
+    mockTx.expertFeeWaiver.create.mockImplementation(async function ({
+      data,
+    }: {
+      data: Record<string, unknown>;
+    }) {
+      return {
         id: "w_1",
         ...data,
-      }),
-    );
+      };
+    });
     mockTx.opsActionLog.create.mockResolvedValue({ id: "ops_1" });
   });
 
@@ -149,7 +156,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     expect(mockTx.opsActionLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         action: "referrals.founding-waiver.grant",
-        targetKind: "ConsultantFeeWaiver",
+        targetKind: "ExpertFeeWaiver",
         targetId: "w_1",
         reason: validBody.reason,
       }),
@@ -186,7 +193,7 @@ describe("POST /api/admin/referrals/founding-waivers", () => {
     });
     const res = await post(validBody);
     expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("CONSULTANT_NOT_VERIFIED");
+    expect((await res.json()).code).toBe("EXPERT_NOT_VERIFIED");
     expect(mockTx.expertFeeWaiver.create).not.toHaveBeenCalled();
   });
 });
@@ -219,12 +226,12 @@ describe("founding waiver consumption", () => {
 
   /** Interprets the waiver query's where and orderBy the way Postgres would. */
   const txWith = (rows: Row[], payment: Record<string, unknown>) => {
-    const updateMany = jest.fn(async ({ where }: { where: Where }) => {
+    const updateMany = vi.fn(async ({ where }: { where: Where }) => {
       const hits = rows.filter((r) => matches(r, where));
       for (const r of hits) r.sessionsRemaining -= 1;
       return { count: hits.length };
     });
-    const findFirst = jest.fn(
+    const findFirst = vi.fn(
       async (q: { where: Where; orderBy?: { expiresAt?: "asc" | "desc" } }) => {
         const hits = rows.filter((r) => matches(r, q.where));
         const dir = q.orderBy?.expiresAt;
@@ -260,12 +267,12 @@ describe("founding waiver consumption", () => {
   it("spends this expert's live waiver that expires first, founding or referral", async () => {
     const waiver = (
       id: string,
-      consultantProfileId: string,
+      expertProfileId: string,
       sessionsRemaining: number,
       expiresInDays: number,
     ): Row => ({
       id,
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       reason: id === "w_founding" ? "FOUNDING_EXPERT" : "REFERRED_EXPERT",
       sessionsRemaining,
       expiresAt: day(expiresInDays),

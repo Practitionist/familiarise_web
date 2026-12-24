@@ -1,8 +1,17 @@
 /**
- * The consultee's mobile picker: day chips over the next two weeks and the
+ * The learner's mobile picker: day chips over the next two weeks and the
  * whole-session starts each day offers, from the same grid endpoint as the
  * desktop heat map.
  */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,7 +19,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MobileDayListPicker } from "@/components/scheduling/MobileDayListPicker";
 import type { DayListPick } from "@/lib/scheduling/day-list";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 
 function atom(iso: string, extra: Record<string, unknown> = {}) {
   return {
@@ -82,7 +91,7 @@ function Harness({
   initial = [],
   timesNeeded = 2,
   onChange,
-  mentorshipId: subscriptionId,
+  mentorshipId,
   releasingIds,
   dayCap,
   allowedStart,
@@ -110,12 +119,12 @@ function Harness({
   return (
     <QueryClientProvider client={client}>
       <MobileDayListPicker
-        consultantId="cp-1"
-        consulteeUserId="buyer-1"
+        expertId="cp-1"
+        learnerUserId="buyer-1"
         zone="UTC"
         sessionMinutes={sessionMinutes}
         timesNeeded={timesNeeded}
-        mentorshipId={subscriptionId}
+        mentorshipId={mentorshipId}
         releasingIds={releasingIds}
         dayCap={dayCap}
         allowedStart={allowedStart}
@@ -136,7 +145,7 @@ function Harness({
 /** react-query batches its notifications on a timer. */
 async function settle() {
   await act(async () => {
-    await jest.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(10);
   });
 }
 
@@ -156,14 +165,14 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.setSystemTime(new Date("2026-11-02T08:00:00.000Z"));
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-02T08:00:00.000Z"));
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(grid());
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 const times = () =>
@@ -172,16 +181,17 @@ const times = () =>
     .map((button) => button.textContent);
 
 describe("MobileDayListPicker", () => {
-  it("is its own scroll area, so the host's footer sits below the list instead of over it", async () => {
+  it("has no scroll area of its own: the page scrolls, under the host's pinned footer", async () => {
     await mount();
     const root = screen.getByTestId("mobile-day-list");
-    expect(root).toHaveClass("min-h-0", "overflow-y-auto");
+    expect(root).not.toHaveClass("overflow-y-auto");
+    expect(root).not.toHaveClass("min-h-0");
   });
 
-  it("reads the grid for the consultee in the display zone and lists 14 days", async () => {
+  it("reads the grid for the learner in the display zone and lists 14 days", async () => {
     await mount();
     const url = String(fetchMock.mock.calls[0][0]);
-    expect(url).toContain("consulteeUserId=buyer-1");
+    expect(url).toContain("learnerUserId=buyer-1");
     expect(url).toContain("timezone=UTC");
     expect(url).toContain("startDateInUtc=2026-11-02T00:00:00.000Z");
     expect(url).toContain("endDateInUtc=2026-11-16T00:00:00.000Z");
@@ -226,7 +236,7 @@ describe("MobileDayListPicker", () => {
   });
 
   it("never lets two picks overlap", async () => {
-    const onChange = jest.fn();
+    const onChange = vi.fn();
     await mount({ timesNeeded: 2, onChange });
     fireEvent.click(screen.getByRole("button", { name: "9:00 am – 10:00 am" }));
     const overlapping = screen.getByRole("button", {
@@ -301,7 +311,7 @@ describe("MobileDayListPicker", () => {
     });
     await act(async () => {
       await client.refetchQueries();
-      await jest.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(10);
     });
     records.push(...observer.takeRecords());
     const painted = records.some(
@@ -334,11 +344,11 @@ describe("MobileDayListPicker", () => {
       json: async () => ({ error: "Internal: redis down" }),
       headers: { get: () => null },
     });
-    jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await mount();
     // The hook retries once before it gives up.
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(5_000);
+      await vi.advanceTimersByTimeAsync(5_000);
     });
     expect(screen.getByRole("alert")).toHaveTextContent(
       "We couldn't load the available times.",
@@ -530,7 +540,7 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
     );
     await act(async () => {
       await client.refetchQueries();
-      await jest.advanceTimersByTimeAsync(10);
+      await vi.advanceTimersByTimeAsync(10);
     });
 
     expect(changes.at(-1)).toEqual([]);

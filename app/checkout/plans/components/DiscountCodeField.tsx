@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FieldError, invalidProps } from "@/components/ui/field-error";
@@ -65,15 +65,13 @@ export function useDiscountCode(params: {
   /** The item being bought; the buyer's own open order for it does not use up the code. */
   checkout?: CheckoutInput | null;
 }) {
-  const {
-    amountPaise,
-    expertProfileId: consultantProfileId,
-    checkout,
-  } = params;
+  const { amountPaise, expertProfileId, checkout } = params;
   const [input, setInputValue] = useState("");
   const [applied, setApplied] = useState<AppliedDiscount | null>(null);
   const [isApplying, setIsApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Only the newest read of a code may set it: an older answer priced another amount.
+  const latestRead = useRef(0);
 
   // An error stays until the buyer edits the code.
   const setInput = useCallback((value: string) => {
@@ -90,13 +88,13 @@ export function useDiscountCode(params: {
         body: JSON.stringify({
           code,
           amount: amountPaise,
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...(checkout ? { checkout } : {}),
         }),
       });
       return response.json();
     },
-    [amountPaise, consultantProfileId, checkout],
+    [amountPaise, expertProfileId, checkout],
   );
 
   const apply = useCallback(async () => {
@@ -104,10 +102,12 @@ export function useDiscountCode(params: {
       setError("Please enter a discount code");
       return;
     }
+    const read = ++latestRead.current;
     setIsApplying(true);
     setError(null);
     try {
       const data = await validate(input);
+      if (read !== latestRead.current) return;
       const accepted = appliedFrom(data);
       if (accepted) {
         setApplied(accepted);
@@ -116,9 +116,11 @@ export function useDiscountCode(params: {
         setError(data.message || "Invalid discount code");
       }
     } catch {
-      setError("Failed to validate discount code");
+      if (read === latestRead.current) {
+        setError("Failed to validate discount code");
+      }
     } finally {
-      setIsApplying(false);
+      if (read === latestRead.current) setIsApplying(false);
     }
   }, [input, validate]);
 
@@ -129,9 +131,11 @@ export function useDiscountCode(params: {
    */
   const requote = useCallback(async () => {
     if (!appliedCode) return;
+    const read = ++latestRead.current;
     setIsApplying(true);
     try {
       const data = await validate(appliedCode);
+      if (read !== latestRead.current) return;
       const accepted = appliedFrom(data);
       setApplied(accepted);
       if (!accepted) {
@@ -141,17 +145,21 @@ export function useDiscountCode(params: {
     } catch {
       // The applied figures stay as shown; checkout prices the order again at the confirm.
     } finally {
-      setIsApplying(false);
+      if (read === latestRead.current) setIsApplying(false);
     }
   }, [appliedCode, validate]);
 
   const remove = useCallback(() => {
+    latestRead.current += 1;
+    setIsApplying(false);
     setApplied(null);
     setError(null);
   }, []);
 
   /** A code checkout refused at pay time: drop it and say why, in the field. */
   const refuse = useCallback((message: string, code?: string) => {
+    latestRead.current += 1;
+    setIsApplying(false);
     setApplied(null);
     if (code) setInputValue(code);
     setError(message);

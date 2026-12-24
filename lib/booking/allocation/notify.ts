@@ -1,8 +1,9 @@
-// Stages the booked and partially-scheduled notices inside the allocation
-// transaction; the caller attempts them after commit.
+// Stages the booked and partially-scheduled notices, and a plan's started notice on its
+// first approval, inside the allocation transaction; the caller attempts them after commit.
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
+import type { StagedSeatOpened } from "@/lib/booking/event-waitlist";
 import type { Tx } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
@@ -10,11 +11,30 @@ import type { ApprovalOutcome } from "@/lib/booking/approve-request";
 import {
   notifyAppointmentBooked,
   notifyAppointmentPartiallyScheduled,
-  type StagedTrigger,
 } from "@/lib/novu";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { buyerBookingsHref, notificationHref } from "@/lib/novu/resolve-href";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
+import { stageMentorshipStartedTx } from "@/lib/booking/mentorship-started";
+
+/** People waiting for a class's dates hear once its last missing session is placed. */
+export async function stageDatesSet(
+  tx: Tx,
+  eventType: EventType,
+  wrapper: { id: string } | undefined,
+): Promise<StagedSeatOpened | undefined> {
+  if (eventType !== "class" || !wrapper) return undefined;
+  const waiting = await tx.appointmentWaitlist.findFirst({
+    where: { appointmentId: wrapper.id, status: "WAITING" },
+    select: { id: true },
+  });
+  if (!waiting) return undefined;
+  // Loaded on demand: few class saves have anyone to tell.
+  const { stageClassDatesSetNotices } =
+    await import("@/lib/booking/event-waitlist");
+  return stageClassDatesSetNotices(tx, wrapper.id, new Date());
+}
 
 /** The booked notice's recipients: the host and learners, then the plan's team, each once. */
 const withTeam = (userIds: string[], team: string[]): string[] => [
@@ -31,7 +51,7 @@ export async function stageAllocationNotices(
   eventType: EventType,
   eventId: string,
   /**
-   * #1206 — when only some of the plan's sessions were placed, the consultee
+   * when only some of the plan's sessions were placed, the learner
    * must be told how many are scheduled and what happens to the rest.
    */
   partial?: {
@@ -43,10 +63,10 @@ export async function stageAllocationNotices(
   outcome?: ApprovalOutcome,
   /** The rows this run wrote; each write is its own notice, never deduplicated into an earlier one. */
   placedIds: readonly (string | undefined)[] = [],
-): Promise<StagedTrigger[]> {
-  // #1775 B-9 — nothing is booked before payment: an awaiting-payment
-  // approval's only consultee message is the pay-link email the mint sends.
-  if (outcome === "awaiting_payment") return [];
+): Promise<StagedNotificationBundle> {
+  // Nothing is booked before payment: an awaiting-payment approval's only
+  // learner message is the pay-link email the mint sends.
+  if (outcome === "awaiting_payment") return {};
   const prisma = tx;
   // A top-up or reallocation keeps past and cancelled rows; the notice names the next live one.
   const nextLiveSession = {
@@ -56,16 +76,18 @@ export async function stageAllocationNotices(
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
   let context: {
     userIds: string[];
-    // #1206 — the partial notice goes to these only; the consultant was
+    // the partial notice goes to these only; the expert was
     // already shown the shortfall and confirmed it.
-    consulteeUserIds: string[];
-    consultantName: string;
-    consulteeName: string;
+    learnerUserIds: string[];
+    expertName: string;
+    learnerName: string;
     planTitle: string;
     firstStart: Date | null;
     organizationId: string | null;
     appointmentId?: string;
   } | null = null;
+  // A plan's first approval also tells the learner it has started.
+  let started: StagedNotificationBundle = {};
 
   if (eventType === "consultation") {
     // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
@@ -98,22 +120,21 @@ export async function stageAllocationNotices(
         },
       },
     });
-    if (!row?.appointment) return [];
+    if (!row?.appointment) return {};
     context = {
       userIds: [
         row.consultationPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
-      consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
-      consultantName:
-        row.consultationPlan.expertProfile.user.name || "Consultant",
-      consulteeName: row.requestedBy.user.name || "Consultee",
+      learnerUserIds: [row.requestedBy.user.id].filter(Boolean),
+      expertName: row.consultationPlan.expertProfile.user.name || "Expert",
+      learnerName: row.requestedBy.user.name || "Learner",
       planTitle: row.consultationPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
       organizationId: row.appointment.organizationId,
       appointmentId: row.appointment.id,
     };
-  } else if (eventType === "subscription") {
+  } else if (eventType === "mentorship") {
     // join-loading: allow read inside the allocation write transaction; joining a write-path read is a separate, named decision
     const row = await prisma.mentorship.findUnique({
       where: { id: eventId },
@@ -143,16 +164,24 @@ export async function stageAllocationNotices(
         },
       },
     });
-    if (!row?.appointment) return [];
+    if (!row) return {};
+    started = await stageMentorshipStartedTx(tx, {
+      mentorshipId: eventId,
+      learnerUserId: row.requestedBy.user.id,
+      learnerName: row.requestedBy.user.name,
+      planTitle: row.mentorshipPlan.title,
+      expertName: row.mentorshipPlan.expertProfile.user.name || "Expert",
+      organizationId: row.appointment?.organizationId ?? null,
+    });
+    if (!row.appointment) return started;
     context = {
       userIds: [
         row.mentorshipPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
-      consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
-      consultantName:
-        row.mentorshipPlan.expertProfile.user.name || "Consultant",
-      consulteeName: row.requestedBy.user.name || "Consultee",
+      learnerUserIds: [row.requestedBy.user.id].filter(Boolean),
+      expertName: row.mentorshipPlan.expertProfile.user.name || "Expert",
+      learnerName: row.requestedBy.user.name || "Learner",
       planTitle: row.mentorshipPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
       organizationId: row.appointment.organizationId,
@@ -190,10 +219,10 @@ export async function stageAllocationNotices(
         },
       },
     });
-    if (!row?.appointment) return [];
+    if (!row?.appointment) return {};
     const plan = row.webinarPlan;
     const hostUser = plan.expertProfile?.user;
-    if (!hostUser) return [];
+    if (!hostUser) return {};
     const userMap = new Map<string, string>();
     let firstStart: Date | null = null;
     for (const slot of row.appointment.occurrences) {
@@ -207,9 +236,9 @@ export async function stageAllocationNotices(
         [hostUser.id, ...userMap.keys()],
         await collaboratorUserIds("webinar", plan.id, tx),
       ),
-      consulteeUserIds: [...userMap.keys()],
-      consultantName: hostUser.name || "Consultant",
-      consulteeName:
+      learnerUserIds: [...userMap.keys()],
+      expertName: hostUser.name || "Expert",
+      learnerName:
         userMap.size === 1
           ? [...userMap.values()][0]
           : `${userMap.size} attendees`,
@@ -250,11 +279,11 @@ export async function stageAllocationNotices(
         },
       },
     });
-    if (!row?.appointment) return [];
+    if (!row?.appointment) return {};
     const appts = [row.appointment];
     const plan = row.classPlan;
     const hostUser = plan.expertProfile?.user;
-    if (!hostUser) return [];
+    if (!hostUser) return {};
     const host = hostUser;
     const userMap = new Map<string, string>();
     let firstStart: Date | null = null;
@@ -272,9 +301,9 @@ export async function stageAllocationNotices(
         [host.id, ...userMap.keys()],
         await collaboratorUserIds("class", plan.id, tx),
       ),
-      consulteeUserIds: [...userMap.keys()],
-      consultantName: host.name || "Consultant",
-      consulteeName:
+      learnerUserIds: [...userMap.keys()],
+      expertName: host.name || "Expert",
+      learnerName:
         userMap.size === 1
           ? [...userMap.values()][0]
           : `${userMap.size} attendees`,
@@ -285,15 +314,15 @@ export async function stageAllocationNotices(
     };
   }
 
-  if (!context || context.userIds.length === 0) return [];
+  if (!context || context.userIds.length === 0) return started;
 
   const payload = {
     ...notificationScope(context.organizationId),
     appointmentId: context.appointmentId,
     dateTime: context.firstStart?.toISOString(),
-    appointmentType: eventType === "subscription" ? "MENTORSHIP" : eventType,
-    consultantName: context.consultantName,
-    consulteeName: context.consulteeName,
+    appointmentType: eventType === "mentorship" ? "MENTORSHIP" : eventType,
+    expertName: context.expertName,
+    learnerName: context.learnerName,
     planTitle: context.planTitle,
     dashboardUrl: notificationHref(context.organizationId, "appointments"),
   };
@@ -312,11 +341,11 @@ export async function stageAllocationNotices(
 
   // #1206 — a second, separate notice rather than a flag on the booking one:
   // the times that WERE placed are a real booking and read as one, and the
-  // thing the consultee has to be told is what happened to the rest.
-  if (partial?.partial && context.consulteeUserIds.length > 0) {
+  // thing the learner has to be told is what happened to the rest.
+  if (partial?.partial && context.learnerUserIds.length > 0) {
     results.push(
       ...(await notifyAppointmentPartiallyScheduled(
-        context.consulteeUserIds,
+        context.learnerUserIds,
         {
           ...payload,
           placedSessions: partial.placedSessions ?? 0,
@@ -327,5 +356,67 @@ export async function stageAllocationNotices(
       )),
     );
   }
-  return results.flatMap((r) => (r.staged ? [r.staged] : []));
+  return {
+    bells: [
+      ...results.flatMap((r) => (r.staged ? [r.staged] : [])),
+      ...(started.bells ?? []),
+    ],
+    emails: [
+      ...(await firstPlacementConfirmation(tx, eventType, context, placedKeys)),
+      ...(started.emails ?? []),
+    ],
+  };
+}
+
+/**
+ * A booking paid before its time was set got no confirmation at checkout: its
+ * buyer gets one when this run places its first real session.
+ */
+async function firstPlacementConfirmation(
+  tx: Tx,
+  eventType: EventType,
+  context: {
+    learnerUserIds: string[];
+    learnerName: string;
+    expertName: string;
+    planTitle: string;
+    firstStart: Date | null;
+    organizationId: string | null;
+    appointmentId?: string;
+  },
+  placedIds: readonly string[],
+): Promise<NonNullable<StagedNotificationBundle["emails"]>> {
+  // A 1:1 or plan has one buyer; a webinar or class seat was confirmed at checkout.
+  const oneBuyer = eventType === "consultation" || eventType === "mentorship";
+  const [buyer] = context.learnerUserIds;
+  const { appointmentId, firstStart } = context;
+  if (!oneBuyer || !buyer || !appointmentId || !firstStart) return [];
+  if (placedIds.length === 0) return [];
+  const earlierRows = await tx.appointmentOccurrence.count({
+    where: { appointmentId, id: { notIn: [...placedIds] } },
+  });
+  if (earlierRows > 0) return [];
+  const confirmations = await tx.emailOutbox.count({
+    where: {
+      entityRef: `appointment:${appointmentId}`,
+      emailType: "APPOINTMENT_BOOKED",
+      deliveryUserId: buyer,
+    },
+  });
+  if (confirmations > 0) return [];
+  // Loaded on demand: only a first placement needs the email stack.
+  const { stageAppointmentBookedEmail } =
+    await import("@/lib/email/senders/booking");
+  const rows = await stageAppointmentBookedEmail(tx, {
+    appointmentId,
+    learnerUserId: buyer,
+    expertUserId: null,
+    learnerName: context.learnerName,
+    expertName: context.expertName,
+    planTitle: context.planTitle,
+    appointmentType: eventType === "mentorship" ? "MENTORSHIP" : "CONSULTATION",
+    startsAt: firstStart,
+    dashboardUrl: buyerBookingsHref(context.organizationId),
+  });
+  return [{ rows, emailType: "APPOINTMENT_BOOKED" }];
 }

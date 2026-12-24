@@ -6,6 +6,7 @@
  * row shows on that row at once, and a reply that never reaches the server
  * says so and keeps the editor open.
  */
+import { beforeEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -14,18 +15,18 @@ import {
   within,
 } from "@testing-library/react";
 
-jest.mock("server-only", () => ({}));
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: jest.fn() }),
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
 }));
-const mockToast = jest.fn();
-jest.mock("@/hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { ProductReviews } from "@/components/digital-products/reviews/ProductReviews";
-import { reviewCursorSchema } from "@/lib/data/digital-product-reviews";
+import { reviewCursorSchema } from "@/lib/data/review-cursor";
 
 const at = new Date("2026-12-01T10:00:00Z");
 const review = (id: string) => ({
@@ -45,7 +46,7 @@ const ok = (data: unknown) => ({
   status: 200,
   json: async () => ({ data }),
 });
-const mockFetch = jest.fn(async (url: string, init?: RequestInit) => {
+const mockFetch = vi.fn(async (url: string, init?: RequestInit) => {
   // The seller's writes answer only the review id and what was done.
   if (url.endsWith("/reply")) {
     return ok({
@@ -80,12 +81,14 @@ beforeEach(() => {
   mockFetch.mockClear();
   mockToast.mockClear();
   // The seller's report is a responsive modal; jsdom has no media queries.
-  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-  }));
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
 });
 
@@ -97,6 +100,7 @@ const mount = (managesProduct: boolean) =>
       managesProduct={managesProduct}
       view={{
         rating: { average: 4, count: 21 },
+        reviewCount: 21,
         reviews: [review("01a25518-8500-7000-8000-000000000020")],
         nextCursor: firstCursor,
       }}
@@ -211,6 +215,7 @@ it("starts the continuation again when a refresh moves the first page's boundary
   mockManager = false;
   const view = (ids: string[]) => ({
     rating: { average: 4, count: ids.length + 1 },
+    reviewCount: ids.length + 1,
     reviews: ids.map(review),
     nextCursor: `${at.getTime()}~${ids.at(-1)}`,
   });

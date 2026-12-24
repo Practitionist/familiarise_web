@@ -1,11 +1,14 @@
 /**
- * The pending-age gauges read the same ages on any session zone. Each case runs
+ * The raw-statement gauges read the same ages on any session zone. Each case runs
  * in one rolled-back transaction: the fixtures are written on the UTC session,
- * then the zone changes for the read.
+ * then the zone changes for the read. A scheduling gauge binds `now` through
+ * Prisma as its sweep does, so it is read on the UTC session the app runs on.
  */
+import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 
 import { readPendingAges } from "../../../lib/cron/pending-ages";
+import { OUTBOX_DRAINABLE } from "../../../lib/outbox/status";
 import { inRolledBackTransaction } from "../rollback-harness";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -58,4 +61,37 @@ describe("readPendingAges", () => {
       });
     },
   );
+
+  it("reads a scheduling gauge as the age of the oldest row its sweep is due to take", async () => {
+    const ages = await inRolledBackTransaction(async (tx) => {
+      // Other suites' rows leave the drainer's queue, so the fixtures are all it holds.
+      await tx.streamRevocationOutbox.updateMany({
+        where: { status: { in: [...OUTBOX_DRAINABLE] } },
+        data: { status: "SENT" },
+      });
+      const staged = (hoursAgo: number, retryInHours?: number) =>
+        tx.streamRevocationOutbox.create({
+          data: {
+            kind: "COLLAB_REVOKE",
+            userId: randomUUID(),
+            planId: randomUUID(),
+            createdAt: new Date(NOW.getTime() - hoursAgo * HOUR_MS),
+            ...(retryInHours === undefined
+              ? {}
+              : {
+                  status: "RETRY",
+                  attempts: 1,
+                  nextRetryAt: new Date(NOW.getTime() + retryInHours * HOUR_MS),
+                }),
+          },
+        });
+      await staged(2);
+      await staged(1);
+      // Older, but backing off for another hour: the drainer does not take it yet.
+      await staged(5, 1);
+      return readPendingAges(tx, NOW);
+    });
+
+    expect(ages.accessRevocations).toBe(2 * 3600);
+  });
 });

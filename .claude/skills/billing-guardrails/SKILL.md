@@ -22,7 +22,7 @@ Owner context: the owner is India-based, so cards are INR-billed and a vendor ch
 | Supabase                                     | [supabase](references/supabase.md)             | With the spend cap on, the item is blocked; compute and PITR are not capped.                                                         |
 | Upstash Redis                                | [upstash](references/upstash.md)               | Rate limited at the budget; interactive guards vary; cron leases use Postgres. The daily ops digest flags usage from 70 %.           |
 | Sentry                                       | [sentry](references/sentry.md)                 | Errors are silently dropped (HTTP 429 on the error item only).                                                                       |
-| Novu                                         | [novu](references/novu.md)                     | Workflow runs beyond the plan are refused or billed.                                                                                 |
+| Novu (Pro)                                   | [novu](references/novu.md)                     | Runs past the monthly allowance are billed per 1,000; a 402 (Free, or a lapsed payment) is refused.                                  |
 | Resend                                       | [resend](references/resend.md)                 | Free plan blocks at 100 per day and 3,000 per month.                                                                                 |
 | Stream (chat and video)                      | [stream](references/stream.md)                 | Paid cliff at the MAU and minute caps.                                                                                               |
 | Razorpay (fees as a cost line, not a quota)  | [razorpay](references/razorpay.md)             | No quota; every transaction and refund has a fee.                                                                                    |
@@ -75,7 +75,7 @@ The three real 2026 incidents, in order:
 ## Verification
 
 ```bash
-npx jest __tests__/performance/lighthouse-cwv-guardrails.test.ts __tests__/lib/next-config-preload.test.ts
+npx vitest run __tests__/performance/lighthouse-cwv-guardrails.test.ts __tests__/lib/next-config-preload.test.ts
 ```
 
 Related: `docs/performance/05-lighthouse-audit-and-cwv-playbook.md` (section 5), `docs/deployment/netlify.md`, `docs/observability/sentry/06-ingest-canary.md`, `docs/upstash/00-pricing-overview.md`. Umbrella issue: #2137.

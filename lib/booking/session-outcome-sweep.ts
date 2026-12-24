@@ -17,11 +17,15 @@ import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
-  stageAppointmentCancelledEmail,
-  stageClassExitAvailableEmails,
+  prepareSessionOutcomeEmail,
   stageSessionOutcomeEmails,
   type SessionOutcomeEmailArgs,
 } from "@/lib/email/senders/booking";
+import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
+import {
+  RequiredEmailRenderError,
+  type PreparedSpecEmails,
+} from "@/lib/email/senders/shared";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import {
   formatNotificationDateTime,
@@ -30,6 +34,7 @@ import {
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { personalHref } from "@/lib/novu/resolve-href";
+import { goHref } from "@/lib/dashboard/go";
 import { getAppUrl } from "@/lib/url";
 import { REJOIN_GRACE_MS } from "@/lib/appointments/occurrences";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
@@ -58,11 +63,12 @@ import {
   seatHeldSession,
   seatHeldSessionWhere,
 } from "./seat-session";
+import { extraSessionVerdict } from "./extra-sessions";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
   liveLearnerSeat,
-  liveParticipant,
+  paidParticipant,
   transitionParticipant,
 } from "./participants";
 import {
@@ -86,19 +92,28 @@ import {
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { onClassSessionVoided, onClassVoidConfirmed } from "./class-sessions";
+import { isNovuConfigured } from "@/lib/novu/client";
+import {
+  onClassSessionVoided,
+  onClassVoidConfirmed,
+  prepareClassVoidEmail,
+  type ClassSessionNotices,
+} from "./class-sessions";
 import {
   OUTAGE_SELECTS,
   readOverlappingOutages,
   toOutageWindows,
 } from "./outage-windows";
-import { confirmConsultantNoShow } from "./consultant-no-show";
+import { confirmExpertNoShow } from "./expert-no-show";
 import {
   applyPlanNoShowTx,
   finishPlanNoShow,
   PlanNoShowDuringOutageError,
   type PlanNoShowApplied,
 } from "./plan-no-show";
+import { applyEventHostMissTx } from "./event-host-miss";
+import { RETIME_TX_OPTIONS } from "./retime-leave";
+import { flushPlanSessionNotices } from "./plan-session-notices";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -111,10 +126,15 @@ import {
   type PreparedOutcomeNotices,
 } from "./outcome-notices";
 import { isId } from "@/schemas/common/id";
+import { lockBookingPayments } from "./plan-advances";
+import { settleCancelledClassMissTx } from "./cancelled-class-miss";
+import { oweReleasedSeats } from "./released-seat-outage";
+import { lockPlanTranches, settleMentorshipCycle } from "./mentorship-cycle";
 
 export const OUTCOME_SLOT_SELECT = {
   id: true,
   appointmentId: true,
+  ordinal: true,
   startsAt: true,
   endsAt: true,
   meeting: {
@@ -154,7 +174,7 @@ export interface OutcomeContext {
   onNoticesStuck?: (occurrenceId: string) => void;
   /** The run's Stream failure reporter, flushed once per run. */
   failures?: RunFailureReporter;
-  /** Epoch ms by which every Stream request of a settle, and every lock call of a void's write, must answer, so in-flight work fits the run. */
+  /** Epoch ms by which every Stream request of a settle, and every lock call of a locked write, must answer, so in-flight work fits the run. */
   settleDeadlineAt?: number;
 }
 
@@ -165,7 +185,7 @@ export type SlotDecision =
         | "live-overrun"
         | "no-show-detector"
         | "attendance-unsettled"
-        /** A void whose booking's lock could not be had in the run's time left. */
+        /** A void or a plan's verdict whose booking lock could not be had in the run's time left. */
         | "appointment-busy"
         | "notices-unprepared";
     }
@@ -341,10 +361,23 @@ async function writeSlotOutcomeTransaction(
   fence: { room: RoomFence | null; requireUnsettled: boolean },
   /** A negative verdict's notices, rendered before the transaction and staged only if this write moves the row. */
   proposal: PreparedOutcomeNotices | null,
+  /** Seat emails rendered before the transaction (a class void's, a held group session's missed recording), staged only if this write moves the row. */
+  emails: {
+    seat: PreparedSpecEmails | null;
+    missedRecording: PreparedSpecEmails | null;
+  },
+  failures?: RunFailureReporter,
 ): Promise<boolean> {
   const { requireUnsettled } = fence;
+  const plan = slot.appointment.mentorshipId !== null;
   const txResult = await prisma.$transaction(
     async (tx) => {
+      // A plan's tranche writers take turns on its advisory lock, taken before any row lock.
+      if (plan) await lockPlanTranches(tx, slot.appointmentId);
+      const classOutage =
+        slot.appointment.classId !== null &&
+        verdict.outcome === "PLATFORM_OUTAGE";
+      if (classOutage) await lockBookingPayments(tx, slot.appointmentId);
       if (
         fence.room &&
         (await roomChangedSinceRead(tx, slot.id, fence.room, requireUnsettled))
@@ -354,6 +387,7 @@ async function writeSlotOutcomeTransaction(
           proposed: null,
           missedRecording: null,
           voided: null,
+          cycle: null,
         };
       }
       const count = await transitionOccurrenceCompletion(tx, {
@@ -406,7 +440,11 @@ async function writeSlotOutcomeTransaction(
       );
       const missedRecording =
         count > 0 && verdict.outcome === "HELD" && isGroup
-          ? await stageMissedRecordingBells(tx, { ...slot, presences })
+          ? await stageMissedRecordingNotices(
+              tx,
+              { ...slot, presences },
+              emails.missedRecording,
+            )
           : null;
       // A void is a class miss: bells, and the exit right re-checked in this tx.
       const voided =
@@ -417,33 +455,31 @@ async function writeSlotOutcomeTransaction(
               startsAt: slot.startsAt,
               voidedAt: now,
               hostAttributed: verdict.hostAttributed,
+              seatEmail: emails.seat,
             })
           : null;
-      return { applied: count > 0, proposed, missedRecording, voided };
+      if (count > 0 && classOutage) {
+        await oweReleasedSeats(tx, { ...slot, voidedAt: null });
+      }
+      // A plan's cycle settles with the verdict that may close it: its tranche dates, bell and required email.
+      const cycle =
+        count > 0 && plan
+          ? await settleMentorshipCycle(tx, {
+              appointmentId: slot.appointmentId,
+              now,
+            })
+          : null;
+      return { applied: count > 0, proposed, missedRecording, voided, cycle };
     },
     { timeout: 15_000 },
   );
-  const [missedRecordingEmails, voidedEmails] = await Promise.all([
-    txResult.missedRecording?.emailArgs
-      ? stageSessionOutcomeEmails(
-          prisma,
-          txResult.missedRecording.emailArgs,
-        ).catch((err) => {
-          console.error(
-            "[session-outcome-sweep] Failed to stage MISSED_RECORDING emails:",
-            err,
-          );
-          return [];
-        })
-      : Promise.resolve([]),
-    stageClassVoidEmails(txResult.voided),
-  ]);
   await flushNotificationsAfter(
     {
       bells: [
         ...(txResult.proposed?.bells ?? []),
         ...(txResult.missedRecording?.bells ?? []),
         ...(txResult.voided?.bells ?? []),
+        ...(txResult.cycle?.bells ?? []),
       ],
       emails: [
         {
@@ -451,60 +487,42 @@ async function writeSlotOutcomeTransaction(
           emailType: "SESSION_OUTCOME_PROPOSED",
         },
         {
-          rows: missedRecordingEmails,
+          rows: txResult.missedRecording?.emails ?? [],
           emailType: "CLASS_SESSION_MISSED_RECORDING",
         },
-        ...voidedEmails,
+        {
+          rows: txResult.cycle?.emails ?? [],
+          emailType: "MENTORSHIP_RENEWED",
+        },
+        ...(txResult.voided?.emails ?? []),
       ],
     },
     "class-sessions.voided",
   );
+  if (txResult.cycle?.bells.length) reportUnsentCycleBell(slot.id, failures);
   return txResult.applied;
 }
 
-type ClassVoidNotices = Awaited<ReturnType<typeof onClassSessionVoided>>;
-
-/** Stages a class void's cancel and exit emails after its commit; a failed stage is logged, never thrown. */
-async function stageClassVoidEmails(voided: ClassVoidNotices | null) {
-  const [cancelRows, exitRows] = await Promise.all([
-    voided?.cancelEmailArgs
-      ? stageAppointmentCancelledEmail(prisma, voided.cancelEmailArgs).catch(
-          (err) => {
-            console.error(
-              "[session-outcome-sweep] Failed to stage VOIDED cancel emails:",
-              err,
-            );
-            return [];
-          },
-        )
-      : Promise.resolve([]),
-    voided?.exitEmailArgs
-      ? stageClassExitAvailableEmails(prisma, voided.exitEmailArgs).catch(
-          (err) => {
-            console.error(
-              "[session-outcome-sweep] Failed to stage VOIDED exit emails:",
-              err,
-            );
-            return [];
-          },
-        )
-      : Promise.resolve([]),
-  ]);
-  return [
-    { rows: cancelRows, emailType: "APPOINTMENT_CANCELLED" },
-    { rows: exitRows, emailType: "CLASS_SESSION_EXIT_AVAILABLE" },
-  ];
+/** A cycle bell waits in the outbox while Novu is unconfigured; production reports that to the run once. */
+function reportUnsentCycleBell(
+  occurrenceId: string,
+  failures: RunFailureReporter | undefined,
+): void {
+  if (process.env.NODE_ENV !== "production" || isNovuConfigured()) return;
+  failures?.add(
+    "session-outcome-sweep.novu-unconfigured",
+    new Error("Novu is not configured; the plan's cycle bell stays staged"),
+    { occurrenceId },
+    { level: "warning" },
+  );
 }
 
 /** The bells and emails a class void staged in its transaction, sent once it committed. */
 export async function flushClassVoidNotices(
-  voided: ClassVoidNotices | null,
+  voided: ClassSessionNotices | null,
 ): Promise<void> {
   if (!voided) return;
-  await flushNotificationsAfter(
-    { bells: voided.bells, emails: await stageClassVoidEmails(voided) },
-    "class-sessions.voided",
-  );
+  await flushNotificationsAfter(voided, "class-sessions.voided");
 }
 
 /** Classify one past session and write its outcome, or defer it. */
@@ -531,8 +549,9 @@ export async function decideSlotOutcome(
   const presences = evidence.kind === "intervals" ? evidence.intervals : [];
   // The end fields are read after the settle, so an end that committed during the Stream reads is the one judged.
   const room = meeting ? await readRoomEnd(meeting.id) : null;
-  const verdict =
-    evidence.kind === "unreadable"
+  const verdict = slot.appointment.extraOf
+    ? extraSessionVerdict(presences, evidence.kind === "unreadable")
+    : evidence.kind === "unreadable"
       ? UNREADABLE_VERDICT
       : classifySessionOutcome({
           startsAt: slot.startsAt,
@@ -573,20 +592,21 @@ export async function decideSlotOutcome(
         outcomeAt: ctx.now,
       });
     } catch (error) {
-      ctx.failures?.add("session-outcome-sweep.notices-unprepared", error, {
-        occurrenceId: slot.id,
-      });
-      // Decidable since its record settled (else its end); a failure this long is not transient.
-      const decidableAt = room?.attendanceSettledAt ?? slot.endsAt;
-      if (
-        ctx.now.getTime() - decidableAt.getTime() >=
-        NOTICES_UNPREPARED_ESCALATE_HOURS * 3_600_000
-      ) {
-        ctx.onNoticesStuck?.(slot.id);
-      }
-      return { kind: "deferred", reason: "notices-unprepared" };
+      return noticesUnprepared(slot, ctx, room, error);
     }
   }
+  // The seats' emails are rendered before the lock and the transaction that stage them.
+  const seatEmail =
+    to === OccurrenceCompletionStatus.VOIDED &&
+    slot.appointment.classId &&
+    !isNegativeMoneyOutcome(verdict.outcome)
+      ? await prepareClassVoidEmail(slot.appointmentId, slot.id, ctx.now)
+      : null;
+  const missedRecording =
+    verdict.outcome === "HELD" &&
+    (slot.appointment.classId ?? slot.appointment.webinarId)
+      ? await prepareMissedRecordingEmail({ ...slot, presences })
+      : null;
   const write = () =>
     writeSlotOutcomeTransaction(
       slot,
@@ -602,16 +622,27 @@ export async function decideSlotOutcome(
         requireUnsettled: evidence.kind === "unreadable",
       },
       proposal,
+      { seat: seatEmail, missedRecording },
+      ctx.failures,
     );
-  // A void is a miss the booking's doors price or wait on, so it takes turns with them.
-  const written =
-    to === OccurrenceCompletionStatus.VOIDED
-      ? await underAppointmentLock(
-          slot.appointmentId,
-          ctx.settleDeadlineAt,
-          write,
-        )
-      : { moved: await write() };
+  // A void is a miss the booking's doors price or wait on, and a plan's verdict settles the tranches its
+  // doors stamp, so either takes turns with them.
+  const plan = slot.appointment.mentorshipId !== null;
+  let written: { moved: boolean } | null;
+  try {
+    written =
+      plan || to === OccurrenceCompletionStatus.VOIDED
+        ? await underAppointmentLock(
+            slot.appointmentId,
+            ctx.settleDeadlineAt,
+            write,
+          )
+        : { moved: await write() };
+  } catch (error) {
+    // The plan's cycle email that did not render rolled the verdict back with it.
+    if (!plan || !(error instanceof RequiredEmailRenderError)) throw error;
+    return noticesUnprepared(slot, ctx, room, error);
+  }
   if (!written) return { kind: "deferred", reason: "appointment-busy" };
   const { moved } = written;
   if (moved && evidence.kind === "unreadable") ctx.onUnreadable?.(slot.id);
@@ -619,8 +650,32 @@ export async function decideSlotOutcome(
 }
 
 /**
- * Runs the void's write under the appointment lock the cancel, leave and ops doors hold, so a
- * door's check for a pending void and its refund never straddle the write. Each lock call gets
+ * A verdict whose notices could not be prepared or rendered waits for the next run; the failure goes to the
+ * run's reporter, and past the bound the session is reported stuck.
+ */
+function noticesUnprepared(
+  slot: OutcomeSlot,
+  ctx: OutcomeContext,
+  room: RoomEnd | null,
+  error: unknown,
+): SlotDecision {
+  ctx.failures?.add("session-outcome-sweep.notices-unprepared", error, {
+    occurrenceId: slot.id,
+  });
+  // Decidable since its record settled (else its end); a failure this long is not transient.
+  const decidableAt = room?.attendanceSettledAt ?? slot.endsAt;
+  if (
+    ctx.now.getTime() - decidableAt.getTime() >=
+    NOTICES_UNPREPARED_ESCALATE_HOURS * 3_600_000
+  ) {
+    ctx.onNoticesStuck?.(slot.id);
+  }
+  return { kind: "deferred", reason: "notices-unprepared" };
+}
+
+/**
+ * Runs a void's or a plan verdict's write under the appointment lock the cancel, leave and ops doors hold,
+ * so a door's check for a pending void, its refund and its tranche stamps never straddle the write. Each lock call gets
  * the smaller of its own bound and the run's time left; null when the lock is busy, stalled or
  * unreachable, and the session waits for the next run.
  */
@@ -654,7 +709,10 @@ async function underAppointmentLock(
 const PLAN_BELL = { select: { title: true, recordingEnabled: true } } as const;
 
 /** The slot fields a missed-recording bell reads; `presences` is who was in the call. */
-type BellSlot = Pick<OutcomeSlot, "id" | "appointmentId" | "startsAt"> & {
+type BellSlot = Pick<
+  OutcomeSlot,
+  "id" | "appointmentId" | "ordinal" | "startsAt" | "appointment"
+> & {
   presences: readonly { userId: string }[];
 };
 
@@ -670,7 +728,7 @@ async function buildSeatMissedRecordingBell(
   const { slot, seat, planTitle, zone } = args;
   const profileId = seat.user.learnerProfile?.id ?? null;
   const recordingUrl = profileId
-    ? personalHref("consultee", profileId, "recordings")
+    ? personalHref("learner", profileId, "recordings")
     : `${getAppUrl()}/dashboard`;
   return stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SESSION_MISSED_RECORDING,
@@ -687,24 +745,30 @@ async function buildSeatMissedRecordingBell(
   });
 }
 
-/**
- * A class or webinar seat with no presence in a held, recorded session gets one
- * bell and one email naming the recording, and nothing otherwise. No money moves.
- */
-async function stageMissedRecordingBells(
-  tx: Tx,
+/** The paid seats that held a group session whose plan records, who of them was absent, and whether its recording is ready, read on `db`. */
+async function missedRecordingAudience(
+  db: Pick<Tx, "appointment" | "recording">,
   slot: BellSlot,
-): Promise<{
-  bells: StagedTrigger[];
-  emailArgs: SessionOutcomeEmailArgs | null;
-}> {
-  const row = await tx.appointment.findUnique({
+) {
+  const row = await db.appointment.findUnique({
     where: { id: slot.appointmentId },
+    relationLoadStrategy: "join",
     select: {
       webinar: { select: { webinarPlan: PLAN_BELL } },
       class: { select: { classPlan: PLAN_BELL } },
+      // A seat mid-checkout, or one that joined after this session, holds no right to its recording.
       participants: {
-        where: { role: "LEARNER", ...liveParticipant() },
+        where: {
+          role: "LEARNER",
+          AND: [
+            paidParticipant(),
+            seatHeldSessionWhere({
+              isClass: !!slot.appointment.classId,
+              ordinal: slot.ordinal,
+              startsAt: slot.startsAt,
+            }),
+          ],
+        },
         select: {
           userId: true,
           user: { select: { learnerProfile: { select: { id: true } } } },
@@ -713,44 +777,98 @@ async function stageMissedRecordingBells(
     },
   });
   const plan = row?.class?.classPlan ?? row?.webinar?.webinarPlan ?? null;
-  if (!row || !plan?.recordingEnabled) return { bells: [], emailArgs: null };
-  const recording = await tx.recording.findFirst({
+  if (!row || !plan?.recordingEnabled) return null;
+  const recording = await db.recording.findFirst({
     where: {
       meeting: { appointmentOccurrenceId: slot.id },
       status: { in: ["READY", "AVAILABLE"] },
     },
     select: { id: true },
   });
-  if (!recording) return { bells: [], emailArgs: null };
   const present = new Set(slot.presences.map((p) => p.userId));
-  const absent = row.participants.filter((seat) => !present.has(seat.userId));
+  return {
+    planTitle: plan.title,
+    absent: row.participants.filter((seat) => !present.has(seat.userId)),
+    recordingReady: recording !== null,
+  };
+}
+
+/** The absent seats' missed-recording email; the same inputs give the same args before and inside the transaction. */
+function missedRecordingEmailArgs(
+  slot: BellSlot,
+  planTitle: string,
+  absentUserIds: readonly string[],
+): SessionOutcomeEmailArgs {
+  return {
+    appointmentId: slot.appointmentId,
+    userIds: [...absentUserIds].sort((a, b) => a.localeCompare(b)),
+    outcome: "MISSED_RECORDING",
+    planTitle,
+    startsAt: slot.startsAt,
+    dashboardUrl: goHref("client", "appointments"),
+  };
+}
+
+/** Renders the missed-recording email before the held session's write; null when none is owed or it failed, and the write renders it itself. */
+async function prepareMissedRecordingEmail(
+  slot: BellSlot,
+): Promise<PreparedSpecEmails | null> {
+  try {
+    const audience = await missedRecordingAudience(prisma, slot);
+    if (!audience || audience.absent.length === 0) return null;
+    return await prepareSessionOutcomeEmail(
+      missedRecordingEmailArgs(
+        slot,
+        audience.planTitle,
+        audience.absent.map((seat) => seat.userId),
+      ),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A paid seat absent from a held session whose plan records gets one required email at the
+ * verdict, recording ready or not, and a bell naming the recording once it is ready; staged
+ * in the held session's write. No money moves.
+ */
+async function stageMissedRecordingNotices(
+  tx: Tx,
+  slot: BellSlot,
+  pre: PreparedSpecEmails | null,
+): Promise<{ bells: StagedTrigger[]; emails: StagedRecipientEmail[] }> {
+  const audience = await missedRecordingAudience(tx, slot);
+  if (!audience) return { bells: [], emails: [] };
+  const { absent, planTitle, recordingReady } = audience;
   const zones = await resolveRecipientTimezones(
     absent.map((seat) => seat.userId),
     tx,
   );
   const bells: StagedTrigger[] = [];
-  for (const seat of absent) {
+  // The bell's copy hands over the recording, so it waits for one; the ready handler tells everyone later.
+  for (const seat of recordingReady ? absent : []) {
     const bell = await buildSeatMissedRecordingBell(tx, {
       slot,
       seat,
-      planTitle: plan.title,
+      planTitle,
       zone: zones.get(seat.userId),
     });
     if (bell) bells.push(bell);
   }
-  const absentUserIds = absent.map((seat) => seat.userId);
-  const emailArgs =
-    absentUserIds.length > 0
-      ? {
-          appointmentId: slot.appointmentId,
-          userIds: absentUserIds,
-          outcome: "MISSED_RECORDING" as const,
-          planTitle: plan.title,
-          startsAt: slot.startsAt,
-          dashboardUrl: `${getAppUrl()}/dashboard`,
-        }
-      : null;
-  return { bells, emailArgs };
+  const emails =
+    absent.length > 0
+      ? await stageSessionOutcomeEmails(
+          tx,
+          missedRecordingEmailArgs(
+            slot,
+            planTitle,
+            absent.map((seat) => seat.userId),
+          ),
+          pre,
+        )
+      : [];
+  return { bells, emails };
 }
 
 /** A negative verdict deferred this long for its notices raises a standing finding; it is still never written without them. */
@@ -1046,9 +1164,9 @@ function isStrongVerdict(
 }
 
 export interface OutcomeConfirmRun {
-  /** Stamped confirmed this run, the consultant no-shows claimed among them. */
+  /** Stamped confirmed this run, the expert no-shows claimed among them. */
   confirmed: number;
-  /** Consultant no-shows confirmed and claimed: cancelled, refund owed and driven, strike written. */
+  /** Expert no-shows confirmed and claimed: cancelled, refund owed and driven, strike written. */
   claimed: number;
   /** Strong no-show proposals whose booking no longer meets the detector's rules: left for ops. */
   declined: number;
@@ -1216,22 +1334,26 @@ const isNoShowProposal = (row: ConfirmRow) =>
 const isClassVoid = (row: ConfirmRow) =>
   row.completionStatus === "VOIDED" && !!row.appointment.classId;
 
-/** Stamps a class void and re-checks its series in the same transaction; the notices go after the commit. */
+/** Stamps a class void, re-checks its series and stages its notices in one transaction; they are sent after the commit. */
 async function confirmClassVoid(
   where: Prisma.AppointmentOccurrenceWhereInput,
   row: JudgedVerdict,
   now: Date,
 ): Promise<boolean> {
+  const seatEmail = await prepareClassVoidEmail(row.appointmentId, row.id, now);
   const voided = await prisma.$transaction(async (tx) => {
+    await lockBookingPayments(tx, row.appointmentId);
     const { count } = await tx.appointmentOccurrence.updateMany({
       where: confirmGuard(where, row),
       data: { outcomeConfirmedAt: now },
     });
     if (count === 0) return null;
+    await settleCancelledClassMissTx(tx, row.id);
     return onClassVoidConfirmed(tx, {
       appointmentId: row.appointmentId,
       occurrenceId: row.id,
       confirmedAt: now,
+      seatEmail,
     });
   });
   if (!voided) return false;
@@ -1273,6 +1395,34 @@ async function confirmPlanNoShow(
   return "confirmed";
 }
 
+/** An expert's absence from a webinar or a trial: confirming it strikes once and frees a free trial's pair. */
+const isEventHostMiss = (row: ConfirmRow) =>
+  row.completionStatus === "VOIDED" &&
+  row.outcome === "HOST_ABSENT" &&
+  !!(row.appointment.webinar ?? row.appointment.trial);
+
+/** Stamps the absence and applies it in the same transaction; the notices go after the commit. */
+async function confirmEventHostMiss(
+  where: Prisma.AppointmentOccurrenceWhereInput,
+  row: JudgedVerdict,
+  now: Date,
+  failures: RunFailureReporter,
+): Promise<boolean> {
+  const applied = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.appointmentOccurrence.updateMany({
+      where: confirmGuard(where, row),
+      data: { outcomeConfirmedAt: now },
+    });
+    if (count === 0) return null;
+    return {
+      notices: await applyEventHostMissTx(tx, { occurrenceId: row.id, now }),
+    };
+  }, RETIME_TX_OPTIONS);
+  if (!applied) return false;
+  await flushPlanSessionNotices(applied.notices, "event-host-miss", failures);
+  return true;
+}
+
 /** A page judged to its end, or cut by the deadline: `resumeAfter` is the last row before the first one not tried (null when that is the page's first row). */
 type PageResult = "judged" | { resumeAfter: Keyset | null };
 
@@ -1282,11 +1432,16 @@ function keysetBefore(rows: ConfirmRow[], id: string): Keyset | null {
   return prior?.outcomeAt ? { outcomeAt: prior.outcomeAt, id: prior.id } : null;
 }
 
-const confirmVerb = (row: { classVoid: boolean; planNoShow: boolean }) => {
+const confirmVerb = (row: {
+  classVoid: boolean;
+  planNoShow: boolean;
+  hostMiss: boolean;
+}) => {
   if (row.classVoid) return "confirm the class void";
+  if (row.hostMiss) return "confirm the expert's absence";
   return row.planNoShow
     ? "confirm the plan no-show"
-    : "claim the consultant no-show";
+    : "claim the expert no-show";
 };
 
 /** Judges one page and confirms its strong verdicts that are closed or agreed and not disputed. */
@@ -1309,6 +1464,7 @@ async function confirmPage(
     claim: boolean;
     classVoid: boolean;
     planNoShow: boolean;
+    hostMiss: boolean;
   })[] = [];
   for (const row of rows) {
     if (!isNegativeMoneyOutcome(row.outcome) || !row.outcomeAt) continue;
@@ -1336,6 +1492,7 @@ async function confirmPage(
         claim: isNoShowProposal(row),
         classVoid: isClassVoid(row),
         planNoShow: isPlanNoShow(row),
+        hostMiss: isEventHostMiss(row),
       });
     } else {
       run.weak++;
@@ -1343,7 +1500,7 @@ async function confirmPage(
   }
   // One CAS per row, so each is held only by a dispute in its own window; a relabel or confirm since the read skips it too.
   const stamped = strong.filter(
-    (row) => !row.claim && !row.classVoid && !row.planNoShow,
+    (row) => !row.claim && !row.classVoid && !row.planNoShow && !row.hostMiss,
   );
   const stamps = await Promise.allSettled(
     stamped.map((row) =>
@@ -1367,12 +1524,18 @@ async function confirmPage(
   // A class void or a plan no-show (each its own transaction, with notices) and a no-show claim (it drives
   // a refund) run one at a time inside the pass's share, in page order, so a cut names how far the page got.
   for (const row of strong.filter(
-    (r) => r.classVoid || r.claim || r.planNoShow,
+    (r) => r.classVoid || r.claim || r.planNoShow || r.hostMiss,
   )) {
     if (ctx.pastDeadline()) return { resumeAfter: keysetBefore(rows, row.id) };
     try {
       if (row.classVoid) {
         if (await confirmClassVoid(where, row, now)) run.confirmed++;
+        continue;
+      }
+      if (row.hostMiss) {
+        if (await confirmEventHostMiss(where, row, now, ctx.failures)) {
+          run.confirmed++;
+        }
         continue;
       }
       if (row.planNoShow) {
@@ -1382,7 +1545,7 @@ async function confirmPage(
         else if (result === "outage") run.weak++;
         continue;
       }
-      const result = await confirmConsultantNoShow(row.id, {
+      const result = await confirmExpertNoShow(row.id, {
         now,
         guard: confirmGuard(where, row),
         // Another proposed session of the booking is cancelled with this one only when this page judged it strong, closed or agreed, and undisputed too.

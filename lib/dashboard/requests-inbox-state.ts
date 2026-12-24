@@ -3,18 +3,18 @@
  * (lib/data/requests-inbox.ts) emits and the client renders, the URL enums
  * for tabs / chips / sort / cursor, and the bucket + sort rules the read
  * applies server-side. Prisma-free so the client component, the RSC page and
- * a jest pin share one definition.
+ * a unit pin share one definition.
  */
 
 import { z } from "zod";
 
-import type { SubscriptionEntitlement } from "@/lib/booking/entitlement";
+import type { MentorshipEntitlement } from "@/lib/booking/entitlement";
 import type {
   BookingPresentationInput,
   BookingStateKind,
 } from "@/lib/dashboard/money-state";
 
-export const INBOX_TYPES = ["consultation", "subscription", "trial"] as const;
+export const INBOX_TYPES = ["consultation", "mentorship", "trial"] as const;
 export type InboxType = (typeof INBOX_TYPES)[number];
 
 export const INBOX_CHIPS = [
@@ -25,10 +25,10 @@ export const INBOX_CHIPS = [
 ] as const;
 export type InboxChip = (typeof INBOX_CHIPS)[number];
 
-/** Which chips a tab offers; a next cycle only exists on a subscription. */
+/** Which chips a tab offers; a next cycle only exists on a mentorship. */
 export const CHIPS_FOR_TYPE: Record<InboxType, InboxChip[]> = {
   consultation: ["answer-today", "awaiting-payment", "declined"],
-  subscription: ["answer-today", "next-cycle", "declined"],
+  mentorship: ["answer-today", "next-cycle", "declined"],
   trial: ["awaiting-payment"],
 };
 
@@ -56,13 +56,13 @@ export const isCursorSort = (sort: InboxSort): sort is InboxCursorSort =>
 export const INBOX_RANKED_WINDOW = 200;
 
 export type InboxRowKind =
-  "consultation" | "subscription" | "trial" | "next-cycle";
+  "consultation" | "mentorship" | "trial" | "next-cycle";
 
 /**
  * Where a row sits inside its tab. "Answer today" is under 24 h (or overdue)
  * or has no clock at all (a trial request never expires on its own, so it is
  * always due); "This week" is under 7 d; "Later" is the rest of the rows this
- * consultant must answer (a subscription hold runs 30 d); "Waiting on the client"
+ * expert must answer (a mentorship hold runs 30 d); "Waiting on the client"
  * is every row whose clock is the other party's.
  */
 export const INBOX_BUCKETS = [
@@ -114,7 +114,7 @@ export interface InboxProposal {
 }
 
 export interface InboxRowInput {
-  /** The request row's own id (Consultation / Subscription / Trial). */
+  /** The request row's own id (Consultation / Mentorship / Trial). */
   id: string;
   kind: InboxRowKind;
   appointmentId: string | null;
@@ -130,7 +130,7 @@ export interface InboxRowInput {
   currency: string;
   /** Built through lifecycleOf / planOf — never by hand. */
   presentation: BookingPresentationInput;
-  names: { payer: string; consultant: string };
+  names: { payer: string; expert: string };
   hrefs: { detail: string | null; allocate: string | null };
   requestNotes: string | null;
   bookingSource: "DIRECT_CHECKOUT" | "REQUEST_SUBMITTED" | null;
@@ -141,14 +141,14 @@ export interface InboxRowInput {
   /** Tentative rows, the unit the allocate route's stale-tab check compares. */
   tentativeSlotCount: number;
   rescheduledSlotCount: number;
-  /** The live reschedule proposal, if the consultee named times. */
+  /** The live reschedule proposal, if the learner named times. */
   proposal: InboxProposal | null;
   schedulingPeriod: { start: Stamp; end: Stamp } | null;
   schedulingTimezone: string | null;
-  /** A subscription's one counter; drives "Schedule the next N · a of b booked". */
-  entitlement: SubscriptionEntitlement | null;
+  /** A mentorship's one counter; drives "Set times for the next N · a of b booked". */
+  entitlement: MentorshipEntitlement | null;
   /** The learner's user id lets the trial picker grey out their busy times. */
-  trial: { durationMinutes: number; consulteeUserId: string } | null;
+  trial: { durationMinutes: number; learnerUserId: string } | null;
   /**
    * The buyer is paying for a direct checkout right now: shown so the held
    * slot makes sense, never answerable and never counted.
@@ -183,7 +183,7 @@ export interface RequestsInboxPayload {
 
 const countsSchema = z.object({
   consultation: z.number(),
-  subscription: z.number(),
+  mentorship: z.number(),
   trial: z.number(),
 });
 
@@ -193,7 +193,7 @@ const records = z.array(z.record(z.string(), z.unknown()));
 /** Every field Home's card and the Requests rows read, to the depth they read it. */
 const inboxRowShape = z.object({
   id: z.string(),
-  kind: z.enum(["consultation", "subscription", "trial", "next-cycle"]),
+  kind: z.enum(["consultation", "mentorship", "trial", "next-cycle"]),
   appointmentId: z.string().nullable(),
   reminderExpiresAt: stampSchema.nullable(),
   planTitle: z.string(),
@@ -215,9 +215,9 @@ const inboxRowShape = z.object({
     childPayments: records,
     sponsorOrgName: z.string().nullable(),
     holdExpiresAt: stampSchema.nullable(),
-    names: z.object({ payer: z.string(), consultant: z.string() }),
+    names: z.object({ payer: z.string(), expert: z.string() }),
   }),
-  names: z.object({ payer: z.string(), consultant: z.string() }),
+  names: z.object({ payer: z.string(), expert: z.string() }),
   hrefs: z.object({
     detail: z.string().nullable(),
     allocate: z.string().nullable(),
@@ -262,7 +262,7 @@ const inboxRowShape = z.object({
     })
     .nullable(),
   trial: z
-    .object({ durationMinutes: z.number(), consulteeUserId: z.string() })
+    .object({ durationMinutes: z.number(), learnerUserId: z.string() })
     .nullable(),
   checkoutHold: z.object({ expiresAt: stampSchema }).nullable(),
   requestedStartPassed: z.boolean(),
@@ -309,7 +309,7 @@ export const toStampDate = (v: Stamp): Date =>
 
 /**
  * Bucketed by who acts next. A request to answer (REQUESTED) or sessions to
- * schedule (a paid plan's cycle 1, or its open week) is the consultant's, banded
+ * schedule (a paid plan's cycle 1, or its open week) is the expert's, banded
  * by how much of its clock is left; a pay link or a checkout in progress is the
  * client's.
  */
@@ -322,7 +322,7 @@ export function inboxBucketOf(
   },
   state: BookingStateKind,
   now: Date = new Date(),
-  /** The consultant must schedule sessions next (a paid plan's week, cycle 1 included). */
+  /** The expert must schedule sessions next (a paid plan's week, cycle 1 included). */
   schedulesNext = false,
 ): InboxBucket {
   if (row.checkoutHold) return "waiting-on-them";
@@ -337,6 +337,24 @@ export function inboxBucketOf(
   if (left < DAY_MS) return "answer-today";
   if (left < 7 * DAY_MS) return "this-week";
   return "later";
+}
+
+/**
+ * Where "Next request" goes: the grid of the first row, in the list's own
+ * order, that the expert must still answer and that is not the one on screen.
+ * Null when nothing else awaits them.
+ */
+export function nextRequestHref(
+  rows: readonly Pick<InboxRowInput, "id" | "bucket" | "hrefs">[],
+  currentId: string,
+): string | null {
+  const next = rows.find(
+    (row) =>
+      row.id !== currentId &&
+      row.bucket !== "waiting-on-them" &&
+      row.hrefs.allocate !== null,
+  );
+  return next?.hrefs.allocate ?? null;
 }
 
 const BUCKET_RANK: Record<InboxBucket, number> = {
@@ -432,7 +450,7 @@ export function isRequestToAnswer(row: {
     own.initiatorRole === "EXPERT" &&
     own.proposedTimes.length > 0;
   return (
-    (row.kind === "consultation" || row.kind === "subscription") &&
+    (row.kind === "consultation" || row.kind === "mentorship") &&
     row.presentation.request?.status === "PENDING" &&
     !row.checkoutHold &&
     !ownMoveWithTimes

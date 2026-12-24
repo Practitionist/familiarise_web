@@ -14,7 +14,7 @@
 
 **Steps:** HM-48 owns roving focus, arrows, Home/End, PageUp/PageDown, Enter/Space and the "x of y times picked" live region. Here, keyboard only on the allocate page:
 
-1. Tab from the page top to the grid. Count the tab stops before it (toolbar, zone switch, week navigation, Open hours / Full day, context chips).
+1. Tab from the page top to the grid. Count the tab stops before it (toolbar, zone switch, week navigation, the Key button, context chips). Inside the grid, count the Earlier, Later or break controls as stops of their own.
 2. From the grid, Tab into the tray: each pick's remove button, Auto-schedule, Save, Cancel.
 3. Open the partial dialog (SU-45) by keyboard, answer it, and note where focus lands after it closes.
 4. Trigger a refusal toast by keyboard (pick a busy cell). Read the toast's role in the tree.
@@ -46,7 +46,7 @@
 
 ## UX-91 — Dialogs: focus in, focus trapped, focus back
 
-**Steps:** for each dialog: consultation cancel, subscription cancel, seat leave, trial cancel, expert cancel, re-time, series move, session cancel, make-up, partial allocation, convert weekly hours, booking dialog on the expert page:
+**Steps:** for each dialog: consultation cancel, mentorship cancel, seat leave, trial cancel, expert cancel, re-time, series move, session cancel, make-up, partial allocation, convert weekly hours, booking dialog on the expert page:
 
 1. Open it by keyboard. Note the first focused element.
 2. Tab past the last control (trap?). Shift+Tab past the first.
@@ -59,7 +59,7 @@
 
 ## UX-92 — Checkout by keyboard
 
-**Steps:** keyboard only through `/checkout/plans/consultation/[planId]` and the subscription checkout: the org payer selector, discount field, terms, pay button, mock pay (local).
+**Steps:** keyboard only through `/checkout/plans/consultation/[planId]` and the mentorship checkout: the org payer selector, discount field, terms, pay button, mock pay (local).
 
 **Expect:** every control reachable with a visible focus ring; errors announced and linked to fields; the pay button's name includes the amount or the amount is read just before it.
 
@@ -75,7 +75,7 @@
 
 ## UX-94 — Grid states: colour as the only signal
 
-**Steps:** on the allocate grid and the consultee reschedule grid, with each painted state present (HM-19's legend), take a screenshot in greyscale (CSS `filter: grayscale(1)` via `evaluate_script`) and read whether each state is still distinguishable. Read each cell's name in the tree.
+**Steps:** on the allocate grid and the learner reschedule grid, with each painted state present (HM-19's legend), take a screenshot in greyscale (CSS `filter: grayscale(1)` via `evaluate_script`) and read whether each state is still distinguishable. Read each cell's name in the tree.
 
 **Expect:** each state differs by more than hue (pattern, icon, text, border), and each cell's accessible name includes its state.
 
@@ -91,7 +91,7 @@
 
 ## UX-96 — Four viewports, every booking page
 
-**Steps:** at each viewport, open: expert page and dialog, each checkout, allocate, Manage timings (grid and pattern), both reschedule pages, cancel dialogs, re-time and series move dialogs, appointment detail (both sides), inbox, consultee Home and Payments, org appointments.
+**Steps:** at each viewport, open: expert page and dialog, each checkout, allocate, Manage timings (grid and pattern), both reschedule pages, cancel dialogs, re-time and series move dialogs, appointment detail (both sides), inbox, learner Home and Payments, org appointments.
 
 **Expect:** no horizontal scroll except the week grid (the single-time picker stacks its month above its times); sticky actions visible; dialogs fit (scroll inside, never off-screen); tray docks right at ≥ 1280 px and under the grid below; phone allocate shows the desktop notice and "Auto-schedule this week"; phone reschedule shows the day list (HM-43).
 
@@ -128,3 +128,16 @@
 **Expect:** motion reduced or removed; nothing that matters depends on animation.
 
 **Probe further:** toasts slide in from the top on mobile and from the bottom on desktop (Radix classes): under reduced motion, still sliding? Record.
+
+## UX-101 — An appointment row by keyboard
+
+**Steps:** as H2 and as B1, open the appointments list with at least one row that can be joined. Keyboard only:
+
+1. Tab through one row. Note each stop and its name in the tree.
+2. Press Enter on the title. Escape. Press Space on the title. Escape.
+3. Tab to the row menu, open it with Enter, move with the arrows, Escape.
+4. With the mouse, click an empty part of the row, then Join, then the row menu.
+
+**Expect:** the stops are the title, the row's action when it has one ("Join <title>"), and "More actions for <title>". No button sits inside another button in the tree. The title opens the quick view and focus returns to it on close. A click on an empty part of the row opens the quick view; a click on Join or the menu does only that. Actions that end the booking are last in the menu.
+
+**Probe further:** is the focus ring on the title visible on a phone-width row? Two rows with the same accessible name for different bookings are **A11Y** (P3).

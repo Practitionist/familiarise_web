@@ -1,15 +1,18 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A same-key replay of a SUCCEEDED checkout answers what became of the money
  * and the booking, read from the payment's own rows: booked, refunded, being
- * refunded, or needs support. Only "booked" is a success.
+ * refunded, or needs support. Only "booked" is a success. A replay of an open
+ * checkout hands back the gateway deadline a fresh attempt would, and refuses
+ * one whose deadline has passed.
  */
 
-const mockPaymentFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+import { expect, it, vi } from "vitest";
+const mockPaymentFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: { findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a) },
@@ -35,8 +38,30 @@ function succeeded(over: Record<string, unknown> = {}) {
     description: null,
     refundOwedKey: null,
     refunds: [],
-    appointment: { deletedAt: null, participants: [{ id: "seat-1" }] },
+    appointment: {
+      deletedAt: null,
+      appointmentType: "WEBINAR",
+      participants: [{ id: "seat-1" }],
+    },
     ...over,
+  };
+}
+
+/** The row the replay's `select` returns for an open gateway checkout. */
+function pending(
+  appointmentType: "WEBINAR" | "CLASS" | "CONSULTATION",
+  expiresInMs: number,
+) {
+  return {
+    ...succeeded({
+      paymentStatus: "PENDING",
+      appointment: {
+        deletedAt: null,
+        appointmentType,
+        participants: [{ id: "seat-1" }],
+      },
+    }),
+    expiresAt: new Date(Date.now() + expiresInMs),
   };
 }
 
@@ -48,7 +73,13 @@ async function replay(row: Record<string, unknown>) {
 }
 
 const noBooking = { appointmentId: null, appointment: null };
-const endedBooking = { appointment: { deletedAt: null, participants: [] } };
+const endedBooking = {
+  appointment: {
+    deletedAt: null,
+    appointmentType: "WEBINAR",
+    participants: [],
+  },
+};
 
 it("a paid checkout with a live booking is booked, and still skips payment", async () => {
   const { status, body } = await replay(succeeded());
@@ -67,6 +98,7 @@ it("a paid checkout with a live booking is booked, and still skips payment", asy
         appointment: {
           select: {
             deletedAt: true,
+            appointmentType: true,
             participants: expect.objectContaining({
               where: expect.objectContaining({ userId: "user-1" }),
             }),
@@ -195,3 +227,44 @@ it("a free seat that is still live is booked", async () => {
   expect(status).toBe(200);
   expect(body).toMatchObject({ outcome: "booked", skipPayment: true });
 });
+
+it.each([
+  ["a seat", "WEBINAR", 3 * 60_000],
+  ["a class seat", "CLASS", 3 * 60_000],
+  ["a consultation", "CONSULTATION", 0],
+] as const)(
+  "%s's open checkout resumes with the gateway deadline a fresh attempt answers",
+  async (_label, appointmentType, graceMs) => {
+    const row = pending(appointmentType, 10 * 60_000);
+    const { status, body } = await replay(row);
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ reused: true, orderId: "order_x" });
+    expect(body.holdExpiresAt).toBe(
+      new Date(row.expiresAt.getTime() - graceMs).toISOString(),
+    );
+  },
+);
+
+it.each([
+  ["a consultation past its hold", "CONSULTATION", -60_000],
+  ["a seat past its hold", "WEBINAR", -60_000],
+  // The hold still counts the seat, but the payment sheet can no longer open.
+  ["a seat inside its capture grace", "WEBINAR", 60_000],
+] as const)(
+  "%s is refused 409 CHECKOUT_HOLD_EXPIRED, not resumed",
+  async (_label, appointmentType, expiresInMs) => {
+    const { status, body } = await replay(
+      pending(appointmentType, expiresInMs),
+    );
+
+    expect(status).toBe(409);
+    expect(body).toMatchObject({ errorType: "CHECKOUT_HOLD_EXPIRED" });
+    expect(body.reused).toBeUndefined();
+    // A late capture can still land, so the copy never says nothing was charged.
+    expect(body.error).not.toMatch(/not charged|nothing was charged/i);
+    expect(getErrorToast(body.errorType, body.error).title).toBe(
+      "Your reserved time ran out",
+    );
+  },
+);

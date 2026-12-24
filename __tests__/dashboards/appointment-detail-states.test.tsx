@@ -1,60 +1,69 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1675 / #1586 P1-J07/J08 / #1527 W2 — one rendering pin per role page. The
- * consultant's REQUESTED page offers Approve/Decline in the needs-you slot,
+ * expert's REQUESTED page offers Approve/Decline in the needs-you slot,
  * never says "awaiting payment" on a session row, and draws no progress bar;
- * the consultee's AWAITING_PAYMENT page offers "Pay ₹X" with a countdown.
+ * the learner's AWAITING_PAYMENT page offers "Pay ₹X" with a countdown.
  */
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
 }));
-jest.mock("@tanstack/react-query", () => ({
+vi.mock("@tanstack/react-query", () => ({
+  // The page's own read by its key; the review form's; no session was moved.
   useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
     data:
-      queryKey[0] === "reviewable-session" ? currentReviewable : currentDetail,
+      queryKey[0] === "appointment-detail"
+        ? currentDetail
+        : queryKey[0] === "reviewable-session"
+          ? currentReviewable
+          : // Not read yet unless a test sets it, so the page shows no extra sessions.
+            queryKey[0] === "extra-sessions"
+            ? currentExtras
+            : [],
     isLoading: false,
     isError: false,
     error: null,
-    refetch: jest.fn(),
+    refetch: vi.fn(),
   }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useMutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: {
       user: { id: viewerId, name: "Viewer", organizationMemberships: [] },
     },
   }),
 }));
-jest.mock("../../hooks/useSessionFeedback", () => ({
+vi.mock("../../hooks/useSessionFeedback", () => ({
   useSessionFeedback: () => ({
     ratings: {},
     rateable: new Set<string>(),
     isError: false,
-    retry: jest.fn(),
+    retry: vi.fn(),
   }),
 }));
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
+vi.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
+vi.mock("../../components/support/AppointmentSupportStatusCard", () => ({
   AppointmentSupportStatusCard: () => null,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 // The resource cards read their own APIs; this suite pins the booking states.
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
+vi.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
   ResourceSnapshot: (props: { withheld: unknown }) => {
     mockResourcesWithheld.push(props.withheld);
     return null;
   },
   SessionFiles: () => null,
 }));
-const mockResourcesWithheld: unknown[] = [];
+const mockResourcesWithheld: unknown[] = vi.hoisted(() => []);
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -65,13 +74,15 @@ import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 const NOW = Date.now();
 const DAY = 24 * 60 * 60 * 1000;
 let currentDetail: TAppointmentDetail;
-let currentReviewable: unknown[] = [];
-let viewerId = "u-ethan";
+let currentReviewable: unknown[] = vi.hoisted(() => []);
+let viewerId = vi.hoisted(() => "u-ethan");
+/** What the read of the free extra sessions answers. */
+let currentExtras: Record<string, unknown> | undefined;
 
 const user = (id: string, name: string) => ({ id, name, image: null });
 
-/** A six-session REQUEST-mode subscription, Rachel → Ethan. */
-function subscriptionDetail(over: {
+/** A six-session REQUEST-mode mentorship, Rachel → Ethan. */
+function mentorshipDetail(over: {
   status: string;
   payments?: TAppointmentDetail["appointment"]["payments"];
   /** Sessions placed so far; six held rows when omitted. */
@@ -109,7 +120,7 @@ function subscriptionDetail(over: {
             : null,
         mentorshipPlan: {
           id: "plan-1",
-          title: "Comprehensive Subscription",
+          title: "Comprehensive Mentorship",
           pricePaise: 600_000,
           priceCurrency: "INR",
           totalSessions: 6,
@@ -134,9 +145,7 @@ function subscriptionDetail(over: {
   } as unknown as TAppointmentDetail;
 }
 
-const adapter = (
-  role: "consultee" | "consultant",
-): AppointmentActionAdapter => ({
+const adapter = (role: "learner" | "expert"): AppointmentActionAdapter => ({
   role,
   detailHref: () => null,
   primaryAction: () => ({ kind: "view", label: "View" }),
@@ -151,7 +160,7 @@ const adapter = (
   renderDialogs: () => null,
 });
 
-function render(role: "consultee" | "consultant", operatorView = false) {
+function render(role: "learner" | "expert", operatorView = false) {
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
@@ -163,22 +172,22 @@ function render(role: "consultee" | "consultant", operatorView = false) {
         recordings: "/back/appt-1/recordings",
       }}
       supportRequestsBase="/support/requests"
-      consultantId="cp-1"
+      expertId="cp-1"
       operatorView={operatorView}
     />,
   );
 }
 
-describe("consultant · REQUESTED subscription", () => {
+describe("expert · REQUESTED mentorship", () => {
   it("Approve/Decline own the slot; no money word on a session row; no progress bar; no Cancel", () => {
     viewerId = "u-ethan";
-    currentDetail = subscriptionDetail({ status: "PENDING" });
-    const html = render("consultant");
+    currentDetail = mentorshipDetail({ status: "PENDING" });
+    const html = render("expert");
     expect(html).toContain("Requested");
     expect(html).toContain("Rachel Anderson is waiting for your answer.");
     expect(html).toContain(">Approve<");
     expect(html).toContain("Decline…");
-    // A PENDING subscription holds for 30 d (expire-stale-requests.ts).
+    // A PENDING mentorship holds for 30 d (expire-stale-requests.ts).
     expect(html).toMatch(/Held · 2\dd/);
     expect(html).toContain("Sessions · 6 held");
     expect(html).toContain(
@@ -191,10 +200,10 @@ describe("consultant · REQUESTED subscription", () => {
   });
 });
 
-describe("consultee · AWAITING_PAYMENT subscription", () => {
+describe("learner · AWAITING_PAYMENT mentorship", () => {
   it("Pay ₹X with the GST split, the deadline and a countdown", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({
+    currentDetail = mentorshipDetail({
       status: "APPROVED_PENDING_PAYMENT",
       payments: [
         {
@@ -218,7 +227,7 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
         },
       ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
-    const html = render("consultee");
+    const html = render("learner");
     expect(html).toContain("Awaiting payment");
     expect(html).toContain("Pay ₹7,080.00 (₹6,000.00 + 18% GST) by ");
     expect(html).toContain("to keep your 6 held slots.");
@@ -244,11 +253,11 @@ describe("consultee · AWAITING_PAYMENT subscription", () => {
   });
 });
 
-describe("consultee · REQUESTED subscription (#1675 owner decision 2026-09-20)", () => {
+describe("learner · REQUESTED mentorship (#1675 owner decision 2026-09-20)", () => {
   it("says the wait in the reason line, draws no action banner, and puts Withdraw after Get help", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({ status: "PENDING" });
-    const html = render("consultee");
+    currentDetail = mentorshipDetail({ status: "PENDING" });
+    const html = render("learner");
     // A wait is not an action: the badge's reason line says it, the banner stays away.
     expect(html).toContain("Waiting for Ethan to answer (within 48 hours).");
     expect(html).not.toContain('aria-label="Needs you"');
@@ -262,27 +271,27 @@ describe("consultee · REQUESTED subscription (#1675 owner decision 2026-09-20)"
   });
 });
 
-describe("consultee · COMPLETED subscription", () => {
+describe("learner · COMPLETED mentorship", () => {
   it("offers the review form in the page, never a link to the public profile", () => {
     viewerId = "u-rachel";
-    currentDetail = subscriptionDetail({ status: "COMPLETED" });
+    currentDetail = mentorshipDetail({ status: "COMPLETED" });
     // The reviewable-sessions route's answer for this appointment.
     currentReviewable = [
       {
         appointmentId: "appt-1",
         expertProfileId: "cp-1",
-        consultantName: "Ethan",
+        expertName: "Ethan",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
         appointmentType: "MENTORSHIP",
-        title: "Comprehensive Subscription",
+        title: "Comprehensive Mentorship",
         heldAt: new Date(NOW - DAY).toISOString(),
         reviewed: false,
         profileIsPublic: true,
         existingReview: null,
       },
     ];
-    const html = render("consultee");
+    const html = render("learner");
     currentReviewable = [];
     expect(html).toContain('id="review"');
     expect(html).toContain("Write a review of Ethan");
@@ -291,7 +300,7 @@ describe("consultee · COMPLETED subscription", () => {
 });
 
 function confirmedOneOfFour(): TAppointmentDetail {
-  const paid = subscriptionDetail({
+  const paid = mentorshipDetail({
     status: "APPROVED",
     payments: [
       {
@@ -329,12 +338,12 @@ function confirmedOneOfFour(): TAppointmentDetail {
   return paid;
 }
 
-describe("consultee · CONFIRMED subscription, one of four allocated (#1766)", () => {
+describe("learner · CONFIRMED mentorship, one of four allocated (#1766)", () => {
   it("shows the entitlement count once in the header and no second bar", () => {
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
 
-    const html = render("consultee");
+    const html = render("learner");
 
     expect(html).not.toContain("0 of 1");
     expect(html.split("1 of 4 sessions scheduled")).toHaveLength(2);
@@ -342,11 +351,42 @@ describe("consultee · CONFIRMED subscription, one of four allocated (#1766)", (
   });
 });
 
+describe("the free extra sessions of a mentorship", () => {
+  it.each([
+    ["the expert of an approved plan", true, "u-ethan", "expert", "APPROVED"],
+    [
+      "the expert of one still requested",
+      false,
+      "u-ethan",
+      "expert",
+      "PENDING",
+    ],
+    ["its learner", false, "u-rachel", "learner", "APPROVED"],
+  ] as const)("%s: may add one is %s", (_who, mayAdd, viewer, role, status) => {
+    viewerId = viewer;
+    currentDetail = { ...confirmedOneOfFour() };
+    const { appointment } = currentDetail as {
+      appointment: { mentorship: object };
+    };
+    appointment.mentorship = { ...appointment.mentorship, status };
+    currentExtras = {
+      allowed: 1,
+      used: 0,
+      longestMinutes: 60,
+      lastSoldEndsAt: new Date(NOW).toISOString(),
+      extras: [],
+    };
+    const html = render(role);
+    currentExtras = undefined;
+    expect(html.includes("Add an extra session")).toBe(mayAdd);
+  });
+});
+
 describe("the next-session card at 390 px", () => {
   it("gives the time column a base width, so the countdown and Join wrap below it instead of squeezing it", () => {
     viewerId = "u-rachel";
     currentDetail = confirmedOneOfFour();
-    const html = render("consultee");
+    const html = render("learner");
     const card = html.match(
       /<div class="mt-5 flex flex-wrap items-center gap-4 rounded-xl[^"]*">.*?<div class="([^"]*)"><p class="text-xs font-medium text-muted-foreground">/,
     );
@@ -354,10 +394,10 @@ describe("the next-session card at 390 px", () => {
   });
 });
 
-describe("consultant · paid subscription with no session scheduled yet", () => {
+describe("expert · paid mentorship with no session scheduled yet", () => {
   it("counts down the time to schedule, never a held slot", () => {
     viewerId = "u-ethan";
-    currentDetail = subscriptionDetail({
+    currentDetail = mentorshipDetail({
       status: "PENDING",
       sessions: 0,
       payments: [
@@ -382,7 +422,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
         },
       ] as unknown as TAppointmentDetail["appointment"]["payments"],
     });
-    const html = render("consultant").replace(/<!-- -->/g, "");
+    const html = render("expert").replace(/<!-- -->/g, "");
     expect(html).toMatch(/\d+h \d+m to schedule/);
     expect(html).not.toContain("Slot held");
   });
@@ -390,7 +430,7 @@ describe("consultant · paid subscription with no session scheduled yet", () => 
 
 /** A scheduled webinar Ethan hosts, with nobody registered. */
 function hostedWebinarDetail(): TAppointmentDetail {
-  const base = subscriptionDetail({ status: "PENDING", sessions: 1 });
+  const base = mentorshipDetail({ status: "PENDING", sessions: 1 });
   return {
     appointment: {
       ...base.appointment,
@@ -430,19 +470,17 @@ function headerText(html: string) {
     .trim();
 }
 
-describe("consultant · hosted webinar header", () => {
+describe("expert · hosted webinar header", () => {
   it("never reads 'with Registered attendees'; a 1:1 keeps the learner's name", () => {
     viewerId = "u-ethan";
     currentDetail = hostedWebinarDetail();
-    const webinar = headerText(render("consultant"));
+    const webinar = headerText(render("expert"));
     expect(webinar).toContain("Expert Workshop Webinar");
     expect(webinar).not.toContain("Registered attendees");
     expect(webinar).not.toMatch(/\bwith\b/);
 
-    currentDetail = subscriptionDetail({ status: "PENDING" });
-    expect(headerText(render("consultant"))).toMatch(
-      /\bwith Rachel Anderson\b/,
-    );
+    currentDetail = mentorshipDetail({ status: "PENDING" });
+    expect(headerText(render("expert"))).toMatch(/\bwith Rachel Anderson\b/);
   });
 });
 
@@ -452,15 +490,15 @@ describe("Resources card: which reads the page sends", () => {
     viewerId = "u-rachel";
     mockResourcesWithheld.length = 0;
     currentDetail = paid();
-    render("consultee");
+    render("learner");
     const closed = paid();
     (closed.appointment as Record<string, unknown>).deletedAt = new Date(NOW);
     currentDetail = closed;
-    render("consultee");
-    render("consultant");
+    render("learner");
+    render("expert");
     viewerId = "u-staff";
     currentDetail = paid();
-    render("consultee", true);
+    render("learner", true);
     expect(mockResourcesWithheld).toEqual([
       null,
       "closed",
@@ -526,12 +564,22 @@ function endedConsultationDetail(): TAppointmentDetail {
   } as unknown as TAppointmentDetail;
 }
 
-describe("consultee · a consultation whose one session has ended", () => {
+describe("learner · a consultation whose one session has ended", () => {
   it("offers that session's report in the header, with no Sessions card to carry it", () => {
     viewerId = "u-rachel";
     currentDetail = endedConsultationDetail();
-    const html = render("consultee");
+    const html = render("learner");
     expect(html).not.toContain(">Sessions<");
     expect(html).toContain("Report a problem with this session");
+  });
+});
+
+describe("learner · a cancelled plan that never had a session", () => {
+  it("says the booking has ended, not that sessions are still to be scheduled", () => {
+    viewerId = "u-rachel";
+    currentDetail = mentorshipDetail({ status: "CANCELLED", sessions: 0 });
+    const html = render("learner");
+    expect(html).toContain("This booking has ended, so it has no sessions.");
+    expect(html).not.toContain("No sessions scheduled yet.");
   });
 });

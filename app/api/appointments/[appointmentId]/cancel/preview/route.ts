@@ -102,7 +102,7 @@ async function quoteWholeEventRefund(
     estimatedRefundPaise: quote.owedPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
-    /** Paid seats whose refund a person decides, because a refund on their payment records no purpose. */
+    /** Paid seats whose refund a person decides. */
     supportSeatCount: quote.parkedSeats,
     currency: quote.currency,
   };
@@ -119,7 +119,7 @@ async function quoteWholeEventRefund(
  */
 async function quoteIndividualBooking(
   appointment: PreviewAppointment,
-  isConsultantInitiated: boolean,
+  isExpertInitiated: boolean,
   readerUserId: string,
 ) {
   const bookingRef = {
@@ -133,7 +133,7 @@ async function quoteIndividualBooking(
   const windowRefusal = cancelWindowRefusal(
     ctx.windowState,
     { appointmentId: appointment.id },
-    isConsultantInitiated ? "host" : "buyer",
+    isExpertInitiated ? "host" : "buyer",
   );
   if (windowRefusal) throw windowRefusal;
   // The cancel itself refuses while a consultation's or a plan's void waits for its verdict, with the same sentence.
@@ -185,9 +185,10 @@ async function quoteIndividualBooking(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    outageVoids: ctx.outageVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
-    isSubscription: !!appointment.mentorshipId,
-    isConsultantInitiated,
+    isMentorship: !!appointment.mentorshipId,
+    isExpertInitiated,
     // #1500 — a booking funded entirely by referral credit. The rail alone is not
     // enough: `free_` with a non-zero amount is a mixed payment and settles on the
     // money arm, so both halves of the predicate are load-bearing.
@@ -207,7 +208,11 @@ async function quoteIndividualBooking(
       : 0;
   return {
     refundPct: quote.refundPct,
+    lessEarlierRefunds: quote.lessEarlierRefunds,
     estimatedRefundPaise: quote.refundPaise,
+    // The part of the estimate for sessions a platform problem took, named to whoever cancels.
+    outageSessions: quote.outage.sessions,
+    outageRefundPaise: quote.outage.paise,
     // #1500 — the dialog must say "your credit comes back in full" rather than show
     // a ₹0 refund next to a 100% tier, which is what a credit-funded quote looks
     // like when only the money fields are read.
@@ -223,7 +228,7 @@ async function quoteIndividualBooking(
     currency: SETTLEMENT_CURRENCY,
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     // Only true when proration actually moves the number — an untouched
-    // subscription refunds off the whole price, like every other booking.
+    // mentorship refunds off the whole price, like every other booking.
     // Keyed on the same two numbers the base is: any session that is no
     // longer live has already shrunk the quote, whether or not it COMPLETED.
     prorated: quote.prorated,
@@ -358,13 +363,16 @@ export async function GET(
     }
 
     // Group events never reach the notice tiers or the viewer's own payment:
-    // the POST route refunds the entire roster in full. Quote that instead.
+    // the POST route refunds each seat what it was not delivered. Quote that.
     const groupEvent = groupEventOf(appointment);
     if (groupEvent) {
       const windowRefusal = cancelWindowRefusal(
-        await readCancelWindowState(prisma, appointment.id),
+        await readCancelWindowState(prisma, {
+          appointmentId: appointment.id,
+          classId: appointment.classId,
+        }),
         { appointmentId: appointment.id },
-        actor.isConsultantInitiated ? "host" : "buyer",
+        actor.isExpertInitiated ? "host" : "buyer",
       );
       if (windowRefusal) throw windowRefusal;
       // The cancel itself refuses while a class void's verdict is pending, with the same sentence.
@@ -393,7 +401,7 @@ export async function GET(
     return NextResponse.json(
       await quoteIndividualBooking(
         appointment,
-        actor.isConsultantInitiated,
+        actor.isExpertInitiated,
         session.user.id,
       ),
       NO_STORE,

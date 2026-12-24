@@ -10,7 +10,7 @@ import { PaymentStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { incidentRefundKey } from "@/lib/booking/incident-keys";
-import { freeTrialPair } from "@/lib/booking/platform-incidents";
+import { freeTrialPair } from "@/lib/trials/free-trial-pair";
 import { findDedupedRefund } from "./refund";
 import {
   driveRefundOwed,
@@ -27,6 +27,8 @@ interface IncidentRefundSeat {
   paymentId: string;
   /** A paid trial is cancelled in the commit that stamps its refund. */
   trialId: string | null;
+  /** One session of a plan or class: its share was stamped with the remedy, so a marker no longer there was settled. */
+  oneSession: boolean;
 }
 
 type IncidentRefundOutcome =
@@ -60,7 +62,8 @@ export async function refundIncidentSeat(
 
   const claim = await prisma.$transaction(async (tx) => {
     let owed = marker;
-    if (!(await stampRefundOwed(tx, marker))) {
+    // Never stamped here: this marker is the payment's whole balance, not the session's share.
+    if (seat.oneSession || !(await stampRefundOwed(tx, marker))) {
       const pay = await tx.payment.findUnique({
         where: { id: marker.paymentId },
         select: { ...REFUND_OWED_SELECT, paymentStatus: true, deletedAt: true },
@@ -72,6 +75,10 @@ export async function refundIncidentSeat(
       ) {
         return { kind: "nothing" as const };
       }
+      // A share an operator refunded by hand, or a payment that owed nothing.
+      if (seat.oneSession && pay.refundOwedKey !== marker.key) {
+        return { kind: "done" as const, refundedPaise: 0 };
+      }
       // The first marker wins; a different key is never overwritten.
       if (pay.refundOwedKey && pay.refundOwedKey !== marker.key) {
         return { kind: "conflict" as const, heldKey: pay.refundOwedKey };
@@ -79,7 +86,8 @@ export async function refundIncidentSeat(
       // This key stamped earlier (a settled plan's one-session unit) keeps its amount.
       owed = markerFromRow(pay) ?? marker;
     }
-    if (seat.trialId) await freeTrialPair(tx, seat.trialId, seat.incidentId);
+    if (seat.trialId)
+      await freeTrialPair(tx, seat.trialId, `incident:${seat.incidentId}`);
     return { kind: "drive" as const, owed };
   });
   if (claim.kind !== "drive") return claim;

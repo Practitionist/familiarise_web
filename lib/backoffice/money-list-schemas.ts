@@ -7,7 +7,6 @@ import {
   AppointmentsType,
   DisputeStatus,
   EarningStatus,
-  OpsActionProposalStatus,
   PaymentGateway,
   PaymentStatus,
   PayoutMethod,
@@ -81,6 +80,7 @@ export const paymentListItemSchema = z.object({
   gatewayPaymentId: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
   paymentStatus: z.nativeEnum(PaymentStatus),
+  /** A development mock order, read by `isDevelopmentMockPayment`. */
   isMockPayment: z.boolean(),
   createdAt: z.string(),
   buyer: personRefSchema.nullable(),
@@ -174,8 +174,8 @@ export const mentorshipListItemSchema = z.object({
   userId: z.string(),
   userName: z.string(),
   userEmail: z.string(),
-  consultantUserId: z.string().nullable(),
-  consultantName: z.string().nullable().optional(),
+  expertUserId: z.string().nullable(),
+  expertName: z.string().nullable().optional(),
   planTitle: z.string(),
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable(),
@@ -186,7 +186,7 @@ export const mentorshipListItemSchema = z.object({
 export type MentorshipListItem = z.infer<typeof mentorshipListItemSchema>;
 
 export const mentorshipListPageSchema = z.object({
-  subscriptions: z.array(mentorshipListItemSchema),
+  mentorships: z.array(mentorshipListItemSchema),
   stats: z.object({
     activeCount: z.number().int().nonnegative(),
     expiringCount: z.number().int().nonnegative(),
@@ -199,9 +199,9 @@ export const mentorshipListPageSchema = z.object({
 export const payoutListItemSchema = z.object({
   id: z.string(),
   expertProfileId: z.string(),
-  consultantUserId: z.string(),
-  consultantName: z.string(),
-  consultantEmail: z.string().nullable(),
+  expertUserId: z.string(),
+  expertName: z.string(),
+  expertEmail: z.string().nullable(),
   /** Paise. */
   amountPaise: z.number(),
   currency: z.string(),
@@ -294,37 +294,6 @@ export const earningListPageSchema = z.object({
   /** The expert the list is filtered to; null with no filter or when the person is not an expert. */
   expert: personRefSchema.nullable(),
 });
-
-const namedUserSchema = z.object({ id: z.string(), name: z.string() });
-
-/** One second-approval proposal, with what its target names. */
-export const proposalListItemSchema = z.object({
-  id: z.string(),
-  action: z.string(),
-  surface: z.string(),
-  targetKind: z.string(),
-  targetId: z.string(),
-  target: targetRefSchema.nullable(),
-  /** Paise; null for an action without a bounded amount. */
-  amountPaise: z.number().nullable(),
-  reason: z.string(),
-  status: z.nativeEnum(OpsActionProposalStatus),
-  proposedBy: namedUserSchema.nullable(),
-  decidedBy: namedUserSchema.nullable(),
-  decidedAt: z.string().nullable(),
-  decisionReason: z.string().nullable(),
-  expiresAt: z.string(),
-  createdAt: z.string(),
-});
-export type ProposalListItem = z.infer<typeof proposalListItemSchema>;
-
-export const proposalPageSchema = z.object({
-  proposals: z.array(proposalListItemSchema),
-  total: z.number().int().nonnegative(),
-  page: z.number().int().positive(),
-  pageSize: z.number().int().positive(),
-});
-export type ProposalPage = z.infer<typeof proposalPageSchema>;
 
 /** Parses a list body, so a malformed 200 takes the screen's error path. */
 export async function readListBody<S extends z.ZodTypeAny>(

@@ -9,80 +9,30 @@
  * sent back unverified before release re-dates the weeks from the sessions
  * still held, so no week releases on the voided session's clock.
  */
+import { expect, it } from "vitest";
 import type { OccurrenceOutcome } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import {
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
-import {
-  settleSubscriptionCycleWithNotice,
-  stampTranchesOnCancel,
-} from "../../../lib/booking/subscription-cycle";
+import { stampTranchesOnCancel } from "../../../lib/booking/mentorship-cycle";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { PAYOUT_CONSTANTS } from "../../../lib/payments/payouts/constants";
-import {
-  HOUR_MS,
-  seedConsultee,
-  seedHost,
-  seedPaidSubscription,
-} from "./harness";
+import { HOUR_MS, seedApprovedPlan, seedLearner } from "./harness";
 import { declareOver } from "./harness-incident";
 
 const DAY_MS = 24 * HOUR_MS;
 
 /** A live plan of two weekly sessions: the first ended three days ago with no room on record, the second next week. */
 async function seedPlanWithRoomlessSession() {
-  const host = await seedHost();
-  const buyer = await seedConsultee();
-  const periodStart = new Date(Date.now() - 10 * DAY_MS);
-  const { mentorshipId, appointmentId } = await seedPaidSubscription(
-    host,
-    buyer,
-    periodStart,
-    { sessionsPerWeek: 1, totalSessions: 2 },
-  );
-  await prisma.mentorship.update({
-    where: { id: mentorshipId },
-    data: { status: "APPROVED" },
-  });
-  const payment = await prisma.payment.findFirstOrThrow({
-    where: { appointmentId },
-    select: { id: true },
-  });
-  const session = (ordinal: number, startsAt: Date) =>
-    prisma.appointmentOccurrence.create({
-      data: {
-        appointmentId,
-        ordinal,
-        startsAt,
-        endsAt: new Date(startsAt.getTime() + HOUR_MS),
-        isTentative: false,
-        expertProfileId: host.expertProfileId,
-        completionStatus: "SCHEDULED",
-      },
-      select: { id: true, endsAt: true },
-    });
-  const past = await session(1, new Date(Date.now() - 3 * DAY_MS));
-  await session(2, new Date(Date.now() + 4 * DAY_MS));
-  for (const cycleOrdinal of [0, 1]) {
-    await prisma.expertEarnings.create({
-      data: {
-        expertProfileId: host.expertProfileId,
-        paymentId: payment.id,
-        grossAmountPaise: BigInt(200_000),
-        platformFeePaise: BigInt(40_000),
-        expertSharePaise: BigInt(160_000),
-        cycleOrdinal,
-        status: "PENDING",
-        holdUntilAt: null,
-      },
-    });
-  }
+  const plan = await seedApprovedPlan(new Date(Date.now() - 10 * DAY_MS));
+  const past = await plan.session(1, new Date(Date.now() - 3 * DAY_MS));
+  await plan.session(2, new Date(Date.now() + 4 * DAY_MS));
   return {
-    appointmentId,
-    paymentId: payment.id,
+    appointmentId: plan.appointmentId,
+    paymentId: plan.paymentId,
     sessionId: past.id,
     sessionEndsAt: past.endsAt,
   };
@@ -116,17 +66,11 @@ it.each<[string, OccurrenceOutcome, { dated: boolean; status: string }]>([
     expect(
       await decideSlotOutcome(slot, { now: new Date(), outages: [] }),
     ).toMatchObject({ kind: "written", to: "UNVERIFIED", moved: true });
-    await prisma.$transaction((tx) =>
-      settleSubscriptionCycleWithNotice(tx, {
-        appointmentId: plan.appointmentId,
-        now: new Date(),
-      }),
-    );
     expect((await firstTranche(plan.paymentId)).holdUntilAt).toBeNull();
     await releaseEarningsFromHold();
     expect((await firstTranche(plan.paymentId)).status).toBe("PENDING");
 
-    const operator = await seedConsultee();
+    const operator = await seedLearner();
     const ruledAt = new Date();
     await prisma.$transaction((tx) =>
       setSessionOutcome(tx, {
@@ -178,7 +122,7 @@ it("a cancel dates a week whose session is parked UNVERIFIED, and the release ru
   await releaseEarningsFromHold();
   const held = await firstTranche(plan.paymentId);
 
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   await prisma.$transaction((tx) =>
     setSessionOutcome(tx, {
       occurrenceId: plan.sessionId,
@@ -210,50 +154,15 @@ const PLAN_HOLD_MS =
  * Monday's has two hours to run.
  */
 async function seedTwoHeldWeeks() {
-  const host = await seedHost();
-  const buyer = await seedConsultee();
-  const { mentorshipId, appointmentId } = await seedPaidSubscription(
-    host,
-    buyer,
+  const plan = await seedApprovedPlan(
     new Date(Date.now() - PLAN_HOLD_MS - 10 * DAY_MS),
-    { sessionsPerWeek: 1, totalSessions: 2 },
   );
-  await prisma.mentorship.update({
-    where: { id: mentorshipId },
-    data: { status: "APPROVED" },
-  });
-  const payment = await prisma.payment.findFirstOrThrow({
-    where: { appointmentId },
-    select: { id: true },
-  });
-  for (const cycleOrdinal of [0, 1]) {
-    await prisma.expertEarnings.create({
-      data: {
-        expertProfileId: host.expertProfileId,
-        paymentId: payment.id,
-        grossAmountPaise: BigInt(125_000),
-        platformFeePaise: BigInt(25_000),
-        expertSharePaise: BigInt(100_000),
-        cycleOrdinal,
-        status: "PENDING",
-        holdUntilAt: null,
-      },
-    });
-  }
-  const operator = await seedConsultee();
+  const operator = await seedLearner();
   const held = async (ordinal: number, endsAt: Date) => {
-    const { id } = await prisma.appointmentOccurrence.create({
-      data: {
-        appointmentId,
-        ordinal,
-        startsAt: new Date(endsAt.getTime() - HOUR_MS),
-        endsAt,
-        isTentative: false,
-        expertProfileId: host.expertProfileId,
-        completionStatus: "SCHEDULED",
-      },
-      select: { id: true },
-    });
+    const { id } = await plan.session(
+      ordinal,
+      new Date(endsAt.getTime() - HOUR_MS),
+    );
     const slot = await prisma.appointmentOccurrence.findUniqueOrThrow({
       where: { id },
       select: OUTCOME_SLOT_SELECT,
@@ -275,7 +184,7 @@ async function seedTwoHeldWeeks() {
   const sunday = await held(1, sundayEndsAt);
   await held(2, mondayEndsAt);
   return {
-    paymentId: payment.id,
+    paymentId: plan.paymentId,
     operator,
     sunday,
     sundayStartsAt: new Date(sundayEndsAt.getTime() - HOUR_MS),

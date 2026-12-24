@@ -1,13 +1,14 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockFindUnique = jest.fn();
-const mockAuth = jest.fn();
-const mockOpsCreate = jest.fn();
-const mockUpsert = jest.fn();
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockFindUnique = vi.hoisted(() => vi.fn());
+const mockAuth = vi.hoisted(() => vi.fn());
+const mockOpsCreate = vi.hoisted(() => vi.fn());
+const mockUpsert = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const tx = {
     platformVideoConfig: {
       findUnique: (...a: unknown[]) => mockFindUnique(...a),
@@ -24,15 +25,15 @@ jest.mock("../../lib/prisma", () => {
   };
 });
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockAuth(...a),
 }));
 
-jest.mock("../../lib/auth/step-up", () => ({ requireFreshSession: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/auth/step-up", () => ({ requireFreshSession: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
 
 import { NextRequest, NextResponse } from "next/server";
 import { getPlatformVideoConfig } from "../../lib/stream/video-config";
@@ -51,7 +52,7 @@ const patch = (body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockAuth.mockResolvedValue({ session });
   mockFindUnique.mockResolvedValue(null);
   mockOpsCreate.mockResolvedValue({ id: "ops-1" });

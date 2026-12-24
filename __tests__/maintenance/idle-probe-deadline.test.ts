@@ -1,7 +1,13 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PrismaLike } from "../../lib/prisma";
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({
+  ALLOCATION_TX_TIMEOUT_MS: undefined,
+  ALLOCATION_TX_MAX_WAIT_MS: undefined,
+  __esModule: true,
+  default: {},
+}));
 
 type Probe = (
   db: PrismaLike,
@@ -9,14 +15,14 @@ type Probe = (
   outOfTime: () => boolean,
 ) => Promise<boolean>;
 
-jest.mock("../../lib/cron/cleanup-registry", () => {
-  const real = (path: string, name: string): Probe =>
-    jest.requireActual<Record<string, Probe>>(path)[name];
+vi.mock("../../lib/cron/cleanup-registry", async () => {
+  const real = async (path: string, name: string): Promise<Probe> =>
+    (await vi.importActual<Record<string, Probe>>(path))[name];
   return {
     CLEANUP_JOB_BUILDERS: {
       "release-earnings": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../scripts/earnings/release-earnings",
             "hasReleasableEarningsWork",
           ),
@@ -24,7 +30,7 @@ jest.mock("../../lib/cron/cleanup-registry", () => {
       },
       "auto-complete-appointments": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../scripts/appointments/auto-complete-appointments",
             "hasAutoCompleteWork",
           ),
@@ -32,7 +38,7 @@ jest.mock("../../lib/cron/cleanup-registry", () => {
       },
       "support-sla-sweep": {
         idle: {
-          hasWork: real(
+          hasWork: await real(
             "../../lib/support/sla-sweep",
             "hasSupportSlaSweepWork",
           ),
@@ -48,6 +54,7 @@ import {
   probeTick,
 } from "../../lib/cron/idle-probe";
 import { samplePendingAges } from "../../lib/cron/pending-ages";
+import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle";
 
 const TICK_CLAIM_TIMEOUT_MS = 5_000;
 const due = [
@@ -109,11 +116,11 @@ beforeEach(() => {
   txOptions = undefined;
   gaugeRows = () => [];
   gaugeReads = 0;
-  jest.spyOn(Date, "now").mockImplementation(() => clock);
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 const earnings = new Set(["expertEarnings", "organizationEarnings"]);
 
@@ -181,6 +188,8 @@ describe("pending-age gauges", () => {
     webhookEvents: 120,
     emailRetries: 0,
     notificationRetries: 0,
+    chatMarks: 0,
+    chatDirty: 0,
   };
 
   it("reads the gauges in their own bounded transaction", async () => {
@@ -190,11 +199,93 @@ describe("pending-age gauges", () => {
       new Date(),
     );
 
-    // No parked capture: the fake finds no payment.
-    expect(pendingAges).toEqual({ ...ages, parkedCaptures: 0 });
+    // No parked capture and no scheduling cohort: the fake finds no row.
+    expect(pendingAges).toEqual({
+      ...ages,
+      parkedCaptures: 0,
+      ...NO_SCHEDULING_AGES,
+    });
     expect(gaugeReads).toBe(1);
     expect(settings).toEqual([String(IDLE_PROBE_STATEMENT_TIMEOUT_MS)]);
-    expect(starts.filter((s) => s.model === "payment")).toHaveLength(1);
+    // The parked-capture read, then one read per scheduling cohort.
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+      "payment",
+      "consultation",
+      "mentorship",
+      "streamRevocationOutbox",
+      "appointmentOccurrence",
+    ]);
+  });
+
+  const MONEY = { ...ages, parkedCaptures: 0 };
+
+  it("returns the money gauges when the budget is spent before the scheduling reads start", async () => {
+    gaugeRows = () => [ages];
+    // The parked-capture read ends with less than one statement timeout of budget left.
+    const pendingAges = await samplePendingAges(
+      fakeDb((model) =>
+        model === "payment"
+          ? IDLE_PROBE_BUDGET_MS - IDLE_PROBE_STATEMENT_TIMEOUT_MS
+          : 10,
+      ) as never,
+      new Date(),
+    );
+
+    expect(pendingAges).toStrictEqual(MONEY);
+    expect(starts.map((s) => s.model)).toEqual(["payment"]);
+  });
+
+  it("returns the money gauges and the scheduling gauges already read when the budget is spent part-way", async () => {
+    gaugeRows = () => [ages];
+    const pendingAges = await samplePendingAges(
+      fakeDb((model) =>
+        model === "rescheduleRequest" ? IDLE_PROBE_BUDGET_MS : 10,
+      ) as never,
+      new Date(),
+    );
+
+    expect(pendingAges).toStrictEqual({
+      ...MONEY,
+      unpaidTrialHolds: 0,
+      rescheduleProposals: 0,
+    });
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+    ]);
+  });
+
+  it("returns the money gauges when a scheduling read throws, and when the transaction then fails to commit", async () => {
+    gaugeRows = () => [ages];
+    const failing = () =>
+      fakeDb((model) =>
+        model === "rescheduleRequest" ? new Error("statement timeout") : 10,
+      );
+    const read = { ...MONEY, unpaidTrialHolds: 0 };
+
+    expect(
+      await samplePendingAges(failing() as never, new Date()),
+    ).toStrictEqual(read);
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+    ]);
+
+    const { $transaction } = failing();
+    const uncommitted = {
+      $transaction: async (...args: Parameters<typeof $transaction>) => {
+        await $transaction(...args);
+        throw new Error("current transaction is aborted");
+      },
+    };
+    expect(
+      await samplePendingAges(uncommitted as never, new Date()),
+    ).toStrictEqual(read);
   });
 
   it("starts no parked-capture read once the gauge statement spends the budget", async () => {

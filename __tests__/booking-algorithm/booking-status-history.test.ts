@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,9 +7,10 @@
  * the same tx, AFTER the compare-and-set succeeded, and never when it failed.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import {
   transitionConsultationRequest,
-  transitionSubscriptionRequest,
+  transitionMentorshipRequest,
   transitionWebinarEvent,
   transitionClassEvent,
   transitionRescheduleRequest,
@@ -20,15 +21,15 @@ import { IllegalTransitionError } from "../../lib/enterprise/transitions";
 
 function makeTx(model: string, opts: { count: number; before: string | null }) {
   const order: string[] = [];
-  const findUnique = jest.fn(async () => {
+  const findUnique = vi.fn(async () => {
     order.push("read");
     return opts.before === null ? null : { status: opts.before };
   });
-  const updateMany = jest.fn(async () => {
+  const updateMany = vi.fn(async () => {
     order.push("cas");
     return { count: opts.count };
   });
-  const create = jest.fn(async (_args: { data: Record<string, unknown> }) => {
+  const create = vi.fn(async (_args: { data: Record<string, unknown> }) => {
     order.push("history");
     return {};
   });
@@ -60,12 +61,12 @@ const cases: Array<{
       }),
   },
   {
-    name: "subscription",
+    name: "mentorship",
     model: "mentorship",
     entity: "MENTORSHIP",
     to: "CANCELLED",
     run: (tx) =>
-      transitionSubscriptionRequest(tx, {
+      transitionMentorshipRequest(tx, {
         where: { id: "s1" },
         to: "CANCELLED",
       }),
@@ -146,13 +147,13 @@ describe("attribution rides the row", () => {
       where: { id: "c1" },
       to: "APPROVED",
       actorUserId: "u1",
-      reason: "consultant approved",
+      reason: "expert approved",
       organizationId: "org1",
       appointmentId: "a1",
     });
     expect(create.mock.calls[0][0].data).toMatchObject({
       actorUserId: "u1",
-      reason: "consultant approved",
+      reason: "expert approved",
       organizationId: "org1",
       appointmentId: "a1",
     });
@@ -168,15 +169,15 @@ describe("slot completion history", () => {
     movedIds: string[] = rows.map((r) => r.id),
   ) {
     const order: string[] = [];
-    const findMany = jest.fn(async () => {
+    const findMany = vi.fn(async () => {
       order.push("read");
       return rows;
     });
-    const updateManyAndReturn = jest.fn(async () => {
+    const updateManyAndReturn = vi.fn(async () => {
       order.push("cas");
       return movedIds.map((id) => ({ id }));
     });
-    const create = jest.fn(async (_args: { data: Record<string, unknown> }) => {
+    const create = vi.fn(async (_args: { data: Record<string, unknown> }) => {
       order.push("history");
       return {};
     });

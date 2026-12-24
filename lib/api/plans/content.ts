@@ -2,7 +2,7 @@
  * Nested-write helpers for a plan's child content rows.
  *
  * `PlanFaq` and the two curriculum tables (`ClassContent`,
- * `SubscriptionContent`) are authored as a whole ordered list, not as
+ * `MentorshipContent`) are authored as a whole ordered list, not as
  * individually-addressable rows: the planner hands back the full array on every
  * save. Replacing the set is therefore the correct update semantic, and doing
  * it as a single nested write keeps it inside the update's own transaction — an
@@ -10,7 +10,7 @@
  * no FAQ if the second call failed.
  *
  * `order` is always re-derived from array position rather than trusted from the
- * client, so the sequence a consultant sees is the sequence a buyer gets.
+ * client, so the sequence an expert sees is the sequence a buyer gets.
  */
 
 type FaqInput = {
@@ -68,7 +68,10 @@ export function curriculumCreateNested(items: CurriculumInput[] | undefined) {
 /** See {@link faqReplaceNested} for the undefined-means-untouched contract. */
 export function curriculumReplaceNested(items: CurriculumInput[] | undefined) {
   if (items === undefined) return undefined;
-  return { deleteMany: {}, create: items.map((item, i) => curriculumRow(item, i)) };
+  return {
+    deleteMany: {},
+    create: items.map((item, i) => curriculumRow(item, i)),
+  };
 }
 
 /** Standard include for reading a plan's buyer-facing content back out. */

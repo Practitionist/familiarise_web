@@ -1,7 +1,8 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   openUpload,
   recordingUploadPath,
@@ -40,7 +41,7 @@ interface Call {
 function fakeFetch(putStatus: (partNumber: number, attempt: number) => number) {
   const calls: Call[] = [];
   const attempts = new Map<number, number>();
-  const fetchMock = jest.fn(async (url: string, init: RequestInit) => {
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
     const method = init.method ?? "GET";
     const body =
       typeof init.body === "string" ? JSON.parse(init.body) : init.body;
@@ -128,7 +129,7 @@ describe("sendMissingParts", () => {
   /** The presign route answers `status` the first `times` times, then signs every asked part. */
   function throttledPresign(status: number, code: string, times = 1) {
     let presigns = 0;
-    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit) => {
       if (!url.endsWith("/parts")) return new Response(null, { status: 200 });
       presigns += 1;
       if (presigns <= times) return Response.json({ code }, { status });
@@ -177,11 +178,11 @@ describe("sendMissingParts", () => {
   });
 
   it("gives up a stalled part PUT at its deadline and retries it, without a pause", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       const puts: string[] = [];
       let stalled = false;
-      global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      global.fetch = vi.fn(async (url: string, init: RequestInit) => {
         if (url.endsWith("/parts")) {
           const { partNumbers } = presignPartsBodySchema.parse(
             JSON.parse(String(init.body)),
@@ -211,12 +212,12 @@ describe("sendMissingParts", () => {
         onProgress: () => undefined,
         backoffMs: 1,
       });
-      await jest.advanceTimersByTimeAsync(61_000);
+      await vi.advanceTimersByTimeAsync(61_000);
       expect(puts.filter((u) => u.endsWith("/1"))).toHaveLength(2);
       await expect(done).resolves.toBeUndefined();
       expect(outer.signal.aborted).toBe(false);
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -227,7 +228,7 @@ describe("sendMissingParts", () => {
     const signed = new Promise<void>((resolve) => {
       signParts = resolve;
     });
-    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit) => {
       methods.push(init.method ?? "GET");
       if (url.endsWith("/parts")) {
         await signed;
@@ -256,10 +257,10 @@ describe("sendMissingParts", () => {
   });
 
   it("gives up a stalled part-signing request at its deadline and signs again", async () => {
-    jest.useFakeTimers();
+    vi.useFakeTimers();
     try {
       let presigns = 0;
-      global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+      global.fetch = vi.fn(async (url: string, init: RequestInit) => {
         if (!url.endsWith("/parts")) return new Response(null, { status: 200 });
         presigns += 1;
         if (presigns === 1) {
@@ -285,18 +286,18 @@ describe("sendMissingParts", () => {
         onProgress: () => undefined,
         backoffMs: 1,
       });
-      await jest.advanceTimersByTimeAsync(31_000);
+      await vi.advanceTimersByTimeAsync(31_000);
       expect(presigns).toBeGreaterThan(1);
       await expect(done).resolves.toBeUndefined();
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
   it("pausing aborts the in-flight PUTs and sends nothing that would close the session", async () => {
     const controller = new AbortController();
     const calls: string[] = [];
-    global.fetch = jest.fn(async (url: string, init: RequestInit) => {
+    global.fetch = vi.fn(async (url: string, init: RequestInit) => {
       calls.push(`${init.method} ${url}`);
       if (url.endsWith("/parts")) {
         const { partNumbers } = presignPartsBodySchema.parse(
@@ -332,7 +333,7 @@ describe("sendMissingParts", () => {
 describe("contract", () => {
   it("the open request parses under the route's schema", async () => {
     const sent: unknown[] = [];
-    global.fetch = jest.fn(async (_url: string, init: RequestInit) => {
+    global.fetch = vi.fn(async (_url: string, init: RequestInit) => {
       sent.push(JSON.parse(String(init.body)));
       return Response.json(
         { code: "UPLOAD_IN_PROGRESS", uploadId: "s-9" },

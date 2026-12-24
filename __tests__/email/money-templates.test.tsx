@@ -1,16 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * #1653 — the six money templates render their amount, their CTA and, for a
  * refund, the policy link; the payout template says "reversed" or "failed"
  * by `kind`. Rendered with react-dom's static markup, which is what
- * `@react-email/render` wraps; its node build needs a dynamic import jest
- * cannot service.
+ * `@react-email/render` wraps.
  */
 
-jest.mock("../../lib/url", () => ({ getAppUrl: () => "https://app.test" }));
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/url", () => ({ getAppUrl: () => "https://app.test" }));
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -46,6 +46,40 @@ it("refund processed: amount, credit note, receipt CTA and the /refund link", as
   expect(html).toContain('href="https://app.test/dashboard"');
   expect(html).toContain('href="https://app.test/refund"');
   expect(html).toContain(`href="${unsubscribeUrl}"`);
+});
+
+it("refund processed to an organisation's balance: says so, and promises nothing from a bank", async () => {
+  const { text } = await renderEmail(
+    <RefundProcessedEmail
+      recipientName="Asha"
+      amountText="₹1,200.00"
+      planTitle="Weekly Class"
+      returnedTo="ORGANISATION"
+      refundPolicyUrl="https://app.test/refund"
+      dashboardUrl="https://app.test/dashboard"
+    />,
+  );
+  expect(text).toContain(
+    "went back to your organisation&#x27;s balance. You were not charged",
+  );
+  expect(text).not.toContain("on its way");
+  expect(text).not.toContain("5–7 working days");
+});
+
+it("credits restored: says the credits are back on the account, and names no bank", async () => {
+  const { text } = await renderEmail(
+    <RefundProcessedEmail
+      recipientName="Asha"
+      amountText="₹1,200.00"
+      planTitle="Weekly Class"
+      returnedTo="CREDITS"
+      refundPolicyUrl="https://app.test/refund"
+      dashboardUrl="https://app.test/dashboard"
+    />,
+  );
+  expect(text).toContain("Your credits have been restored");
+  expect(text).toContain("have been returned to your account");
+  expect(text).not.toMatch(/bank|on its way|working days/i);
 });
 
 it("refund failed: amount and a mailto CTA to the support inbox", async () => {

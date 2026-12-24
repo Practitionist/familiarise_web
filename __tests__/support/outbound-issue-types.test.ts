@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The outbound request dialog offers an allowlist of issue types, grouped by
@@ -7,41 +7,56 @@
  * staff open for a customer, and no one else's filing.
  */
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "staff-1", role: "STAFF" } },
-  })),
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: "staff-1", role: "STAFF", email: "Staff.One@example.test" },
-    },
-  })),
+  requireApiAuth: vi.fn(async function () {
+    return {
+      session: { user: { id: "staff-1", role: "STAFF" } },
+    };
+  }),
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: "staff-1", role: "STAFF", email: "Staff.One@example.test" },
+      },
+    };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: { id: "spam" },
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  ...jest.requireActual("../../lib/support/case-service"),
-  createOrReuseSupportCase: jest.fn(async () => ({
-    supportCase: { id: "case-1" },
-    reused: false,
-    dedupeReason: null,
-  })),
-  readSupportCaseForViewer: jest.fn(async () => ({ id: "case-1" })),
+vi.mock("../../lib/support/case-service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/support/case-service")>(
+    "../../lib/support/case-service",
+  )),
+  createOrReuseSupportCase: vi.fn(async function () {
+    return {
+      supportCase: { id: "case-1" },
+      reused: false,
+      dedupeReason: null,
+    };
+  }),
+  readSupportCaseForViewer: vi.fn(async function () {
+    return { id: "case-1" };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    orgMembership: { findFirst: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findFirst: vi.fn(), findMany: vi.fn(async () => []) },
     user: {
-      findFirst: jest.fn(async () => ({ id: "customer-1" })),
-      findUnique: jest.fn(async () => ({ id: "customer-1" })),
+      findFirst: vi.fn(async function () {
+        return { id: "customer-1" };
+      }),
+      findUnique: vi.fn(async function () {
+        return { id: "customer-1" };
+      }),
     },
-    appointment: { findUnique: jest.fn() },
-    payment: { findFirst: jest.fn() },
+    appointment: { findUnique: vi.fn() },
+    payment: { findFirst: vi.fn() },
   },
 }));
 
@@ -67,8 +82,8 @@ const OTHER_ISSUE_TYPES = Object.values(SupportIssueType).filter(
 );
 
 const signIn = (id: string, role: string) =>
-  jest
-    .mocked(requireApiAuth)
+  vi
+    .mocked(requireApiAuth, { deep: true })
     .mockResolvedValue({ session: { user: { id, role } } } as never);
 
 const post = (body: Record<string, unknown>) =>
@@ -86,7 +101,7 @@ const post = (body: Record<string, unknown>) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   signIn("staff-1", "STAFF");
 });
 
@@ -223,6 +238,33 @@ describe("an issue type the dialog does not offer", () => {
       expect.objectContaining({ category: "GENERAL_INQUIRY" }),
     );
   });
+});
+
+describe("a statutory complaint category on the generic create route", () => {
+  it.each([
+    ["GRIEVANCE", {}],
+    ["PRIVACY_COMPLAINT", {}],
+    [
+      "PRIVACY_COMPLAINT",
+      { ownershipScope: "ORG_OPERATIONS", organizationId: "org-1" },
+    ],
+  ])(
+    "refuses %s from staff (%j): it is filed only through its own intake",
+    async (category, scope) => {
+      const response = await post({
+        requesterUserId: "customer-1",
+        issueType: "GENERAL_INQUIRY",
+        category,
+        activeChannel: "HUMAN",
+        ...scope,
+      });
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({
+        code: "VALIDATION_FAILED",
+      });
+      expect(createOrReuseSupportCase).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("the staff-only outbound door, POST /api/support/tickets", () => {

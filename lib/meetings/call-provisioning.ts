@@ -1,19 +1,25 @@
+import { withParentPlan } from "@/lib/booking/extra-sessions";
 import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 import type { AppointmentsType, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
-import { resolvePlanOwnerIds } from "@/lib/booking/plan-owners";
 import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+  resolvePlanOwnerIds,
+  resolvePrimaryPlanOwnerIds,
+} from "@/lib/booking/plan-owners";
+import { liveParticipant } from "@/lib/booking/participants";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { teamPlanOf } from "@/lib/collaborators/team";
 import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { streamLogger } from "@/lib/stream-logger";
-import { CALL_MEMBER_ROLE } from "@/lib/stream/call-cid";
+import { SYSTEM_VIDEO_USER_ID } from "@/lib/stream/system-users";
+import { callRoleFor, collaboratorCallRole } from "@/lib/meetings/call-roles";
+import { HOST_CALL_ROLE } from "@/lib/stream/call-cid";
+import type { RoomGrant } from "@/lib/stream/access-revocation";
 import { bookingOrgId } from "@/lib/stream-utils";
 import {
   resolveRoomCapSeconds,
@@ -25,11 +31,10 @@ import {
 } from "@/lib/meetings/room-ready";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import { getPlatformVideoConfig } from "@/lib/stream/video-config";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 
 /** Callers here are already entitled via readSlotForCaller, so syncing the session's other members is allowed. */
-export const STREAM_SERVER_TRUSTED = Symbol.for(
-  "familiarise.stream.serverTrusted",
-);
+const STREAM_SERVER_TRUSTED = Symbol.for("familiarise.stream.serverTrusted");
 
 export const slotIdSchema = z.string().min(1, "Slot ID is required");
 
@@ -59,29 +64,52 @@ const collaboratorsSelect = {
   select: { role: true, expertProfile: ownerProfileSelect },
 } as const;
 
+/** The plan of the two kinds of booking that may have extra sessions. */
+const soldPlanSelect = {
+  mentorship: {
+    select: {
+      mentorshipPlan: {
+        select: {
+          title: true,
+          organizationId: true,
+          expertProfile: ownerProfileSelect,
+        },
+      },
+    },
+  },
+  class: {
+    select: {
+      maxParticipants: true,
+      classPlan: {
+        select: {
+          id: true,
+          maxParticipants: true,
+          title: true,
+          organizationId: true,
+          expertProfile: ownerProfileSelect,
+          collaborators: collaboratorsSelect,
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+/** The caller's own seat; an expert enters on the plan, never on their own row in a 1:1. */
+const learnerSeat = (userId: string) =>
+  ({
+    where: { ...liveParticipant(userId), role: "LEARNER" },
+    select: { id: true },
+    take: 1,
+  }) satisfies Prisma.Appointment$participantsArgs;
+
 const appointmentAccessSelect = (userId: string) =>
   ({
     appointmentType: true,
     organizationId: true,
-    participants: {
-      where: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
-      select: { id: true },
-      take: 1,
-    },
+    participants: learnerSeat(userId),
     consultation: {
       select: {
         consultationPlan: {
-          select: {
-            title: true,
-            organizationId: true,
-            expertProfile: ownerProfileSelect,
-          },
-        },
-      },
-    },
-    mentorship: {
-      select: {
-        mentorshipPlan: {
           select: {
             title: true,
             organizationId: true,
@@ -95,6 +123,7 @@ const appointmentAccessSelect = (userId: string) =>
         maxParticipants: true,
         webinarPlan: {
           select: {
+            id: true,
             maxParticipants: true,
             title: true,
             organizationId: true,
@@ -104,18 +133,14 @@ const appointmentAccessSelect = (userId: string) =>
         },
       },
     },
-    class: {
+    ...soldPlanSelect,
+    // An extra session is entered by the seat on its class or mentorship.
+    extraOf: {
       select: {
-        maxParticipants: true,
-        classPlan: {
-          select: {
-            maxParticipants: true,
-            title: true,
-            organizationId: true,
-            expertProfile: ownerProfileSelect,
-            collaborators: collaboratorsSelect,
-          },
-        },
+        id: true,
+        appointmentType: true,
+        participants: learnerSeat(userId),
+        ...soldPlanSelect,
       },
     },
     trial: {
@@ -130,6 +155,26 @@ const appointmentAccessSelect = (userId: string) =>
       },
     },
   }) satisfies Prisma.AppointmentSelect;
+
+/** The plan behind a booking, as `mayHostSession` reads it. */
+function hostedPlanOf(
+  appointment: Prisma.AppointmentGetPayload<{
+    select: ReturnType<typeof appointmentAccessSelect>;
+  }>,
+) {
+  const plan =
+    appointment.consultation?.consultationPlan ??
+    appointment.mentorship?.mentorshipPlan ??
+    appointment.webinar?.webinarPlan ??
+    appointment.class?.classPlan ??
+    appointment.trial?.mentorshipPlan;
+  return plan
+    ? {
+        organizationId: plan.organizationId,
+        expertProfileId: plan.expertProfile?.id ?? null,
+      }
+    : null;
+}
 
 /** Loads an occurrence and its appointment only when the caller is entitled to the session. */
 export async function readSlotForCaller(slotId: string) {
@@ -147,13 +192,21 @@ export async function readSlotForCaller(slotId: string) {
   });
   if (!row?.appointment) return null;
 
-  const { appointment, ...slot } = row;
-  const consultantProfileId = session.user.expertProfileId;
+  const { appointment: own, ...slot } = row;
+  const appointment = own.extraOf
+    ? { ...withParentPlan(own), participants: own.extraOf.participants }
+    : own;
+  const expertProfileId = session.user.expertProfileId;
   const entitled =
     appointment.participants.length > 0 ||
-    (!!consultantProfileId &&
-      (slot.expertProfileId === consultantProfileId ||
-        resolvePlanOwnerIds(appointment).includes(consultantProfileId))) ||
+    (!!expertProfileId &&
+      (slot.expertProfileId === expertProfileId ||
+        resolvePlanOwnerIds(appointment).includes(expertProfileId)) &&
+      (await mayHostSession(
+        prisma,
+        hostedPlanOf(appointment),
+        expertProfileId,
+      ))) ||
     isPrivileged(session.user.role);
 
   if (!entitled) {
@@ -164,7 +217,7 @@ export async function readSlotForCaller(slotId: string) {
     return null;
   }
 
-  return { slot, appointment, userId, expertProfileId: consultantProfileId };
+  return { slot, appointment, userId, expertProfileId };
 }
 
 type SessionCallMember = { user_id: string; role: string };
@@ -232,14 +285,14 @@ function collectAppointmentProfiles(
 
 async function ensureOccurrenceProfileMapped(args: {
   occurrenceProfileId: string | null;
-  callerConsultantProfileId: string | null | undefined;
+  callerExpertProfileId: string | null | undefined;
   callerUserId: string;
   profileToUser: Map<string, string>;
   userToName: Map<string, string>;
 }): Promise<void> {
   const { occurrenceProfileId, profileToUser, userToName } = args;
   if (!occurrenceProfileId || profileToUser.has(occurrenceProfileId)) return;
-  if (args.callerConsultantProfileId === occurrenceProfileId) {
+  if (args.callerExpertProfileId === occurrenceProfileId) {
     profileToUser.set(occurrenceProfileId, args.callerUserId);
     return;
   }
@@ -301,6 +354,32 @@ function resolveHostIdentitySets(
   return { hostUserIds, hostControlUserIds };
 }
 
+/** Each host-side person's call role, by user id: the occurrence's host and the plan owner, then the accepted team. */
+function teamCallRoles(
+  occurrenceProfileId: string | null,
+  appointment: AuthorizedAppointment,
+  isGroupEvent: boolean,
+  profileToUser: Map<string, string>,
+): Map<string, string> {
+  const roles = new Map<string, string>();
+  const collaborators = [
+    ...(appointment.webinar?.webinarPlan?.collaborators ?? []),
+    ...(appointment.class?.classPlan?.collaborators ?? []),
+  ];
+  for (const { role, expertProfile } of collaborators) {
+    const userId = profileToUser.get(expertProfile.id);
+    if (userId) roles.set(userId, collaboratorCallRole(role));
+  }
+  for (const profileId of [
+    occurrenceProfileId,
+    ...resolvePrimaryPlanOwnerIds(appointment),
+  ]) {
+    const userId = profileId ? profileToUser.get(profileId) : undefined;
+    if (userId) roles.set(userId, callRoleFor({ role: "host" }, isGroupEvent));
+  }
+  return roles;
+}
+
 async function resolveGuestUserIds(
   appointmentId: string,
   isGroupEvent: boolean,
@@ -310,7 +389,7 @@ async function resolveGuestUserIds(
   if (isGroupEvent) return [];
   const hosts = new Set(hostUserIds);
   const attendees = await prisma.appointmentParticipant.findMany({
-    where: { appointmentId, ...liveParticipant() },
+    where: { appointmentId, ...liveParticipant(), role: "LEARNER" },
     select: { user: { select: { id: true, name: true } } },
   });
   for (const { user: attendee } of attendees) {
@@ -347,23 +426,29 @@ async function resolveSessionCallProfile(
       slot: anchor,
       appointment,
       userId: callerUserId,
-      expertProfileId: callerConsultantProfileId,
+      expertProfileId: callerExpertProfileId,
     } = authorized;
     if (!anchor.appointmentId || isDeadOccurrence(anchor)) return null;
 
-    const isGroupEvent =
-      appointment.appointmentType === "WEBINAR" ||
-      appointment.appointmentType === "CLASS";
+    const isGroupEvent = !!(appointment.webinar ?? appointment.class);
     const profileToUser = new Map<string, string>();
     const userToName = new Map<string, string>();
     collectAppointmentProfiles(appointment, profileToUser, userToName);
     await ensureOccurrenceProfileMapped({
       occurrenceProfileId: anchor.expertProfileId,
-      callerConsultantProfileId,
+      callerExpertProfileId,
       callerUserId,
       profileToUser,
       userToName,
     });
+
+    // Someone the plan's organisation no longer lets host is named nowhere on the call.
+    const plan = hostedPlanOf(appointment);
+    for (const profileId of [...profileToUser.keys()]) {
+      if (!(await mayHostSession(prisma, plan, profileId))) {
+        profileToUser.delete(profileId);
+      }
+    }
 
     const { hostUserIds, hostControlUserIds } = resolveHostIdentitySets(
       anchor.expertProfileId,
@@ -371,12 +456,19 @@ async function resolveSessionCallProfile(
       profileToUser,
     );
     const guestUserIds = await resolveGuestUserIds(
-      anchor.appointmentId,
+      appointment.extraOf?.id ?? anchor.appointmentId,
       isGroupEvent,
       hostUserIds,
       userToName,
     );
 
+    const teamRoles = teamCallRoles(
+      anchor.expertProfileId,
+      appointment,
+      isGroupEvent,
+      profileToUser,
+    );
+    const guestRole = callRoleFor({ role: "participant" }, isGroupEvent);
     const candidateUserIds = [...hostUserIds, ...guestUserIds];
     let droppedIds = new Set<string>();
     try {
@@ -408,7 +500,7 @@ async function resolveSessionCallProfile(
         .filter((user_id) => !droppedIds.has(user_id))
         .map((user_id) => ({
           user_id,
-          role: CALL_MEMBER_ROLE,
+          role: teamRoles.get(user_id) ?? guestRole,
         })),
       hostUserIds,
       hostControlUserIds,
@@ -528,6 +620,7 @@ function buildCallCustom(args: {
   occurrenceId: string;
   appointmentId: string | null | undefined;
   appointmentType: AppointmentsType;
+  roomType: string | null;
   organizationId: string | null;
   profile: SessionCallProfile | null;
   extension: RoomExtension;
@@ -539,8 +632,8 @@ function buildCallCustom(args: {
     profile,
   );
 
-  const consultantUserId = profile?.hostUserIds[0] ?? null;
-  const consulteeUserId = profile?.guestUserIds[0] ?? null;
+  const expertUserId = profile?.hostUserIds[0] ?? null;
+  const learnerUserId = profile?.guestUserIds[0] ?? null;
   const hostUserIds = profile?.hostControlUserIds ?? [];
 
   return {
@@ -550,15 +643,19 @@ function buildCallCustom(args: {
     slotId: args.occurrenceId,
     occurrenceId: args.occurrenceId,
     appointmentType: args.appointmentType,
+    // Stated only when the room is shaped by another booking: the meeting page follows it.
+    ...(args.roomType !== args.appointmentType
+      ? { roomType: args.roomType }
+      : {}),
     ...(args.organizationId
       ? {
           organizationId: args.organizationId,
           organization_id: args.organizationId,
         }
       : {}),
-    ...(consultantUserId ? { consultantUserId } : {}),
+    ...(expertUserId ? { consultantUserId: expertUserId } : {}),
     ...(hostUserIds.length > 0 ? { hostUserIds } : {}),
-    ...(consulteeUserId ? { consulteeUserId } : {}),
+    ...(learnerUserId ? { learnerUserId } : {}),
     ...(profile
       ? {
           sessionStartsAt: profile.startsAt.toISOString(),
@@ -593,7 +690,10 @@ function resolveEventCapacity(
   return null;
 }
 
-/** The one getOrCreate payload a room is created with, whether provisioned or reopened. */
+/**
+ * The one getOrCreate payload a room is created with, whether provisioned or reopened.
+ * It names people as they stand now, so the caller re-checks them with `fenceRoomGrant` once the room is saved.
+ */
 export async function buildRoomCallPlan(
   authorized: AuthorizedSlot,
   extension: RoomExtension,
@@ -604,17 +704,16 @@ export async function buildRoomCallPlan(
     getPlatformVideoConfig(),
   ]);
   const startsAt = profile?.startsAt ?? authorized.slot.startsAt;
-  const authorUserId = profile?.hostUserIds[0] ?? authorized.userId;
   if (!profile?.hostUserIds.length) {
     streamLogger.warn("Minting a call without a resolvable host", {
       slotId: occurrenceId,
-      authorUserId,
     });
   }
 
   const { appointmentType } = authorized.appointment;
+  const roomType = roomAppointmentType(authorized.appointment);
   const settingsOverride = buildCallSettingsOverride(
-    appointmentType,
+    roomType,
     profile
       ? resolveRoomCapSeconds(
           startsAt,
@@ -623,20 +722,21 @@ export async function buildRoomCallPlan(
         )
       : null,
     resolveCallParticipantLimits(
-      appointmentType,
+      roomType,
       resolveEventCapacity(authorized.appointment),
     ),
     videoConfig,
   );
   const payload = {
     data: {
-      created_by_id: authorUserId,
+      created_by_id: SYSTEM_VIDEO_USER_ID,
       starts_at: startsAt,
       settings_override: settingsOverride,
       custom: buildCallCustom({
         occurrenceId,
         appointmentId: authorized.slot.appointmentId,
         appointmentType,
+        roomType,
         organizationId: resolveAppointmentOrgId(authorized.appointment),
         profile,
         extension,
@@ -646,5 +746,24 @@ export async function buildRoomCallPlan(
         : {}),
     },
   };
-  return { authorUserId, payload };
+  return payload;
+}
+
+/** The people a create names, with the booking and plan their places are re-checked against. A person listed twice counts under the first role. */
+export function roomGrantOf(
+  { slot, appointment }: AuthorizedSlot,
+  members: readonly { user_id: string; role?: string }[],
+): RoomGrant {
+  const roles = new Map<string, string | undefined>();
+  for (const { user_id, role } of members) {
+    if (!roles.has(user_id)) roles.set(user_id, role);
+  }
+  const userIds = [...roles.keys()];
+  return {
+    appointmentId: appointment.extraOf?.id ?? slot.appointmentId,
+    plan: teamPlanOf(appointment),
+    userIds,
+    // An organisation cannot take out an expert who still hosts its sessions, so a `host` place needs no re-check.
+    teamUserIds: userIds.filter((id) => roles.get(id) !== HOST_CALL_ROLE),
+  };
 }

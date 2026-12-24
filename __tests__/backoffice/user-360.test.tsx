@@ -1,5 +1,5 @@
 /**
- * @jest-environment jsdom
+ * @vitest-environment jsdom
  */
 
 /**
@@ -9,6 +9,15 @@
  * is for an account with an expert profile; each tab links to its full list.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -19,18 +28,18 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-const mockRefresh = jest.fn();
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+const mockRefresh = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => new URLSearchParams());
+vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
   usePathname: () => "/dashboard/admin/users/u-1",
   useSearchParams: () => mockSearch,
 }));
-jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("../../hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock(
+vi.mock(
   "../../components/dashboard/backoffice/support/StaffSupportComposeDialog",
   () => ({
     StaffSupportComposeDialog: ({
@@ -49,6 +58,7 @@ import { User360Client } from "../../app/dashboard/(backoffice)/[tree]/users/[us
 import { BackofficeCapabilityProvider } from "../../components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { resolveBackofficeCapability } from "../../lib/backoffice/capability";
 import type { User360 } from "../../lib/backoffice/user-360";
+import { refuseNextWriteAsStale } from "../fixtures/stale-sign-in";
 
 // jsdom has no media queries or ResizeObserver; the dialogs and radios read them.
 beforeAll(() => {
@@ -235,17 +245,15 @@ const originalFetch = global.fetch;
 let requests: { url: string; init?: RequestInit }[] = [];
 function serve() {
   requests = [];
-  global.fetch = jest.fn(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      requests.push({ url, init });
-      const section = /\/sections\/(\w+)$/.exec(url)?.[1];
-      return {
-        ok: true,
-        json: async () => (section ? SECTIONS[section] : {}),
-      };
-    },
-  ) as unknown as typeof fetch;
+  global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    requests.push({ url, init });
+    const section = /\/sections\/(\w+)$/.exec(url)?.[1];
+    return {
+      ok: true,
+      json: async () => (section ? SECTIONS[section] : {}),
+    };
+  }) as unknown as typeof fetch;
 }
 const sectionRequests = () =>
   requests.map((r) => r.url).filter((url) => url.includes("/sections/"));
@@ -288,7 +296,7 @@ const hrefOf = (name: string | RegExp) =>
   screen.getByRole("link", { name }).getAttribute("href");
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   serve();
 });
 afterEach(() => {
@@ -297,7 +305,7 @@ afterEach(() => {
 
 describe("the header", () => {
   it("names the person, their roles, status and join date, with the email, phone and id each copyable", () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPage(expert());
 
@@ -375,12 +383,12 @@ describe("the overflow menu", () => {
   });
 
   it("opens the dashboard through the audited action, with the reason", async () => {
-    global.fetch = jest.fn(
+    global.fetch = vi.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         requests.push({ url: String(input), init });
         return {
           ok: true,
-          json: async () => ({ href: "/dashboard/consultant/ep-1/home" }),
+          json: async () => ({ href: "/dashboard/expert/ep-1/home" }),
         };
       },
     ) as unknown as typeof fetch;
@@ -400,12 +408,12 @@ describe("the overflow menu", () => {
       within(dialog).getByRole("button", { name: "Open dashboard" }),
     );
     await waitFor(() =>
-      expect(mockPush).toHaveBeenCalledWith("/dashboard/consultant/ep-1/home"),
+      expect(mockPush).toHaveBeenCalledWith("/dashboard/expert/ep-1/home"),
     );
     const sent = requests.find((r) => r.url.endsWith("/view-dashboard"));
     expect(sent?.url).toBe("/api/admin/users/u-1/view-dashboard");
     expect(JSON.parse(String(sent?.init?.body))).toEqual({
-      facet: "consultant",
+      facet: "expert",
       reason: "Checking a reported booking",
     });
   });
@@ -503,7 +511,7 @@ describe("tabs", () => {
   });
 
   it("writes the picked tab to the URL, and takes it out again for the Overview", () => {
-    const replace = jest.spyOn(window.history, "replaceState");
+    const replace = vi.spyOn(window.history, "replaceState");
     const first = renderPage(expert());
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Payments" }), {
       button: 0,
@@ -626,6 +634,9 @@ describe("the Reports tab", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "Repeated harassment in chat" },
     });
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Suspend account" }),
     );
@@ -638,7 +649,37 @@ describe("the Reports tab", () => {
       notes: "Repeated harassment in chat",
       reason: "Repeated harassment in chat",
       suspensionDays: 30,
+      confirm: "CANCEL",
     });
+  });
+
+  it("a suspension with an old sign-in asks to sign in once, then sends the same typed suspension again", async () => {
+    renderPage(person(), "ADMIN", "tab=reports");
+    const row = within(
+      (await (await ready()).findByText("Message · Harassment")).closest(
+        "tr",
+      ) as HTMLElement,
+    );
+    const { signIn, writes } = refuseNextWriteAsStale();
+    fireEvent.click(row.getByRole("button", { name: "Suspend or ban" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(dialog.getByRole("radio", { name: /^Suspend/ }));
+    fireEvent.change(dialog.getByLabelText("Reason"), {
+      target: { value: "Repeated harassment in chat" },
+    });
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Suspend account" }));
+
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(writes[0]).toMatchObject({
+      actionType: "USER_SUSPENDED",
+      confirm: "CANCEL",
+    });
+    expect(writes[1]).toEqual(writes[0]);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
   });
 
   it("gives staff the rows, linked to the report, with no account action", async () => {

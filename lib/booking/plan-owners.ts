@@ -1,14 +1,10 @@
 /**
- * Who may act on a booking as its consultant.
- *
- * This was written out by hand at every route that needed it, and the copies
- * drifted: the manage-timings read omitted `trial`, so a consultant
- * opening the timings of their own trial was refused by a check the reschedule
- * route passed. Two hand-maintained ownership predicates is one too many —
- * the failure mode is silent, and it is an authorization decision.
+ * Who may act on a booking as its expert: one predicate for every route
+ * that asks, because it is an authorization decision. A trial's owner is here
+ * for its reschedule; the timings page opens no trial.
  *
  * Collaborators count only for webinars and classes. Consultation and
- * subscription plans have no collaborator relation on this read, and widening
+ * mentorship plans have no collaborator relation on this read, and widening
  * the set here would grant access the other surfaces do not.
  */
 

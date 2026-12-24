@@ -26,6 +26,7 @@ const reportResponse = z.object({
     acknowledgedWithin24h: z.number(),
     resolvedWithinDeadline: z.number(),
     appealed: z.number(),
+    legacyGrievances: z.number(),
     cases: z.array(
       z.object({
         referenceNumber: z.string().nullable(),
@@ -170,6 +171,11 @@ export function GrievanceSummary() {
             </>
           )}
         </StatRow>
+      )}
+      {data && data.legacyGrievances > 0 && (
+        <p className="mt-3 text-sm text-destructive">
+          {`${data.legacyGrievances} ${data.legacyGrievances === 1 ? "complaint" : "complaints"} from the old form, not in the queue.`}
+        </p>
       )}
     </Section>
   );

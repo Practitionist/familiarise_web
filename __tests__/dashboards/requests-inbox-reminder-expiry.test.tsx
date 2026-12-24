@@ -4,14 +4,18 @@
  * from the page.
  */
 
-const mockConsultation = { findMany: jest.fn(), count: jest.fn() };
+import { afterEach, expect, it, vi } from "vitest";
+const mockConsultation = vi.hoisted(() => ({
+  findMany: vi.fn(),
+  count: vi.fn(),
+}));
 // The inbox reaches payout setup, whose clawback notices load the email stack (unloadable in jsdom).
-jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
-  stageClawbackNotice: jest.fn(),
-  stageRaisedClawback: jest.fn(),
+vi.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: vi.fn(),
+  stageRaisedClawback: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: {
@@ -19,13 +23,13 @@ jest.mock("../../lib/prisma", () => ({
       count: (...args: unknown[]) => mockConsultation.count(...args),
     },
     mentorship: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
     },
-    trial: { findMany: jest.fn(), count: jest.fn() },
+    trial: { findMany: vi.fn(), count: vi.fn() },
   },
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useIsDesktop: () => true,
 }));
 
@@ -42,7 +46,7 @@ import {
 } from "../fixtures/requests-inbox";
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 it("drops Remind when the pay window closes while the inbox stays open", async () => {
@@ -60,7 +64,7 @@ it("drops Remind when the pay window closes while the inbox stays open", async (
   expect(row.reminderExpiresAt).not.toBeNull();
   const closesAt = toStampDate(row.reminderExpiresAt ?? NOW).getTime();
 
-  jest.useFakeTimers({ now: closesAt - 60_000 });
+  vi.useFakeTimers({ now: closesAt - 60_000 });
   render(
     <InboxRow
       row={row}
@@ -77,7 +81,7 @@ it("drops Remind when the pay window closes while the inbox stays open", async (
   );
 
   act(() => {
-    jest.advanceTimersByTime(60_000 + 1_000);
+    vi.advanceTimersByTime(60_000 + 1_000);
   });
   expect(screen.queryAllByRole("button", { name: "Remind" })).toHaveLength(0);
 });

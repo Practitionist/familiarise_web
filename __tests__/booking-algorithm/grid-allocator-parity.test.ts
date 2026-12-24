@@ -2,24 +2,25 @@
  * The availability grid and the allocator must agree about who is busy.
  *
  * They did not. The grid asked "is there an active appointment under one of
- * THIS consultant's plans" (plan ownership); the allocator asked "is this
- * consultant connected to a slot" (participation), and additionally folded in
- * the consultee's bookings with any consultant. Three consequences, all of
+ * THIS expert's plans" (plan ownership); the allocator asked "is this
+ * expert connected to a slot" (participation), and additionally folded in
+ * the learner's bookings with any expert. Three consequences, all of
  * which showed the user a green, clickable cell that allocation then rejected:
  *
- *   - a consultant who is themselves a consultee elsewhere,
- *   - a consultee already booked with a different consultant,
+ *   - an expert who is themselves a learner elsewhere,
+ *   - a learner already booked with a different expert,
  *   - an expired APPROVED_PENDING_PAYMENT hold, which conversely made the grid
  *     show BUSY where the allocator was happy to book.
  *
- * Both sides now build their filter from buildConsultantOccupancyWhere, and the
+ * Both sides now build their filter from buildExpertOccupancyWhere, and the
  * grid runs the same isOccupiedByLiveAppointment the allocator does.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 import {
   buildCohostCommitmentFilter,
-  buildConsultantOccupancyWhere,
+  buildExpertOccupancyWhere,
   buildDeadHoldFilter,
   buildDeadSeatFilter,
   buildOccupiedAppointmentFilter,
@@ -28,26 +29,26 @@ import {
 } from "../../utils/scheduling-engine/occupancyPolicy";
 import { isOccupiedByLiveAppointment } from "../../utils/scheduling-engine/ScheduleValidationService";
 
-const PROFILE = "consultant-profile-1";
-const USER = "consultant-user-1";
+const PROFILE = "expert-profile-1";
+const USER = "expert-user-1";
 const NOW = new Date("2026-06-01T00:00:00Z");
 
-type WhereShape = ReturnType<typeof buildConsultantOccupancyWhere>;
+type WhereShape = ReturnType<typeof buildExpertOccupancyWhere>;
 
-/** The three arms of the "reaches this consultant" clause. */
+/** The three arms of the "reaches this expert" clause. */
 function reachArms(where: WhereShape) {
   const and = (where.AND ?? []) as Record<string, unknown>[];
   const reach = and[1] as { OR?: Record<string, unknown>[] };
   return reach.OR ?? [];
 }
 
-describe("buildConsultantOccupancyWhere", () => {
+describe("buildExpertOccupancyWhere", () => {
   it("matches on slot participation as well as plan ownership", () => {
-    const arms = reachArms(buildConsultantOccupancyWhere(PROFILE, USER, NOW));
+    const arms = reachArms(buildExpertOccupancyWhere(PROFILE, USER, NOW));
 
     expect(arms).toHaveLength(3);
 
-    // Participation: the consultant holds a seat that still holds its time
+    // Participation: the expert holds a seat that still holds its time
     // (a lapsed seat hold holds nothing), whatever plan the appointment
     // belongs to, on a row that still holds its time.
     expect(arms[0]).toEqual({
@@ -95,11 +96,24 @@ describe("buildConsultantOccupancyWhere", () => {
           },
         },
       },
+      {
+        extraOf: {
+          is: {
+            class: {
+              classPlan: {
+                collaborators: {
+                  some: { expertProfileId: PROFILE, status: "ACCEPTED" },
+                },
+              },
+            },
+          },
+        },
+      },
     ]);
   });
 
   it("still constrains to active parent statuses", () => {
-    const where = buildConsultantOccupancyWhere(PROFILE, USER, NOW);
+    const where = buildExpertOccupancyWhere(PROFILE, USER, NOW);
     const and = (where.AND ?? []) as Record<string, unknown>[];
 
     expect(and[0]).toEqual({ OR: buildOccupiedAppointmentFilter() });
@@ -114,7 +128,7 @@ describe("buildConsultantOccupancyWhere", () => {
   });
 
   it("falls back to participation alone when no profile id is known", () => {
-    const arms = reachArms(buildConsultantOccupancyWhere(undefined, USER, NOW));
+    const arms = reachArms(buildExpertOccupancyWhere(undefined, USER, NOW));
 
     expect(arms).toHaveLength(1);
     expect(arms[0]).toEqual({
@@ -133,8 +147,8 @@ describe("buildConsultantOccupancyWhere", () => {
   it("is the same predicate whichever caller builds it", () => {
     // Grid and allocator pass the same pair, so the objects must be identical —
     // this is the invariant that broke.
-    expect(buildConsultantOccupancyWhere(PROFILE, USER, NOW)).toEqual(
-      buildConsultantOccupancyWhere(PROFILE, USER, NOW),
+    expect(buildExpertOccupancyWhere(PROFILE, USER, NOW)).toEqual(
+      buildExpertOccupancyWhere(PROFILE, USER, NOW),
     );
   });
 });

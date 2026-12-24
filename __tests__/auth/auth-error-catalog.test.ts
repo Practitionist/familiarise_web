@@ -18,6 +18,7 @@
  *      which can be a raw `TypeError` meant for developers.
  */
 
+import { describe, expect, it } from "vitest";
 import {
   humanizeAuthError,
   formatRetryAfter,

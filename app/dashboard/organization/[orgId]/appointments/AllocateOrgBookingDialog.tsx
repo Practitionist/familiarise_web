@@ -55,7 +55,7 @@ export function AllocateOrgBookingDialog({
   expertName,
   learnerName,
   learnerUserId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   sessionMinutes,
   trigger,
   onAllocated,
@@ -120,7 +120,10 @@ export function AllocateOrgBookingDialog({
       const body = await res.json().catch(() => null);
       if (!res.ok) {
         setError(
-          errorMessageFromBody(body, "Could not allocate slots for booking."),
+          errorMessageFromBody(
+            body,
+            "Could not set the times for this booking.",
+          ),
         );
         return;
       }
@@ -162,7 +165,7 @@ export function AllocateOrgBookingDialog({
           }}
         >
           <CalendarClock className="mr-1.5 h-3.5 w-3.5" />
-          Allocate Slot
+          Set times
         </Button>
       )}
 
@@ -177,14 +180,12 @@ export function AllocateOrgBookingDialog({
           className={mode === "manual" ? "sm:max-w-3xl" : "sm:max-w-md"}
         >
           <ResponsiveModalHeader>
-            <ResponsiveModalTitle>
-              Allocate Slot — {planTitle}
-            </ResponsiveModalTitle>
+            <ResponsiveModalTitle>Set times — {planTitle}</ResponsiveModalTitle>
           </ResponsiveModalHeader>
 
           <div className="space-y-4">
             <p className="text-xs text-muted-foreground">
-              Allocate calendar slots on behalf of the organization
+              Set this booking's times for the organisation
               {expertName ? ` with ${expertName}` : ""}
               {learnerName ? ` for ${learnerName}` : ""}. All slots are
               validated against the delivering expert&apos;s availability and
@@ -217,8 +218,8 @@ export function AllocateOrgBookingDialog({
               <div className="space-y-3">
                 <Label>Session times</Label>
                 <SingleTimePicker
-                  consultantId={consultantProfileId}
-                  consulteeUserId={learnerUserId ?? undefined}
+                  expertId={expertProfileId}
+                  learnerUserId={learnerUserId ?? undefined}
                   sessionMinutes={sessionMinutes}
                   zone={zone}
                   theme="light"

@@ -393,7 +393,7 @@ export const ChannelSearch = ({
               No results found for &ldquo;{query}&rdquo;
             </div>
           )}
-          {/* Conversations Section (Consultants with consultations/subscriptions) */}
+          {/* Conversations Section (Experts with consultations/subscriptions) */}
           {groupedConversations.length > 0 && (
             <>
               <div className="px-3 py-2 bg-muted border-b border-border">
@@ -432,7 +432,7 @@ export const ChannelSearch = ({
                     onClick={() => handleEventClick(event)}
                   >
                     <div className="flex items-start gap-3">
-                      {/* Consultant Image */}
+                      {/* Expert Image */}
                       {event.counterpartyImage ? (
                         <Image
                           src={event.counterpartyImage}
@@ -455,7 +455,7 @@ export const ChannelSearch = ({
                           {event.name}
                         </div>
 
-                        {/* Type Badge + Consultant Name */}
+                        {/* Type Badge + Expert Name */}
                         <div className="flex items-center gap-2 mt-1">
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary text-secondary-foreground text-xs font-medium">
                             <Icon className="w-3 h-3" />

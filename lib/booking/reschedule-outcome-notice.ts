@@ -3,13 +3,13 @@ import { reportSentryError } from "@/lib/observability/report";
 import { notifyAppointmentRescheduled } from "@/lib/novu";
 import { sendAppointmentRescheduledEmail } from "@/lib/email";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 
 const PARTY_USER = { select: { user: { select: { id: true, name: true } } } };
 
 /**
  * The parties' names and the plan title a reschedule notice needs, for each
- * 1:1 kind that can be moved (consultation, subscription, trial). Spread into
+ * 1:1 kind that can be moved (consultation, mentorship, trial). Spread into
  * an appointment select and read back with {@link rescheduleParties}.
  */
 export const RESCHEDULE_PARTIES_SELECT = {
@@ -47,8 +47,8 @@ type PlanSide = {
 
 export interface RescheduleParties {
   planTitle: string;
-  consultantUser: PartyUser;
-  consulteeUser: PartyUser;
+  expertUser: PartyUser;
+  learnerUser: PartyUser;
 }
 
 /** The two parties of a moved booking, or null for a kind that never reschedules. */
@@ -66,10 +66,10 @@ export function rescheduleParties(appointment: {
     mentorshipPlan: PlanSide;
   } | null;
 }): RescheduleParties | null {
-  const pick = (consultee: PartyUser, plan: PlanSide): RescheduleParties => ({
+  const pick = (learner: PartyUser, plan: PlanSide): RescheduleParties => ({
     planTitle: plan.title,
-    consultantUser: plan.expertProfile.user,
-    consulteeUser: consultee,
+    expertUser: plan.expertProfile.user,
+    learnerUser: learner,
   });
   if (appointment.consultation) {
     return pick(
@@ -128,11 +128,11 @@ export async function notifyRescheduleRestored(
     const parties = appt ? rescheduleParties(appt) : null;
     if (!detail || !parties || !appt) return;
 
-    const { planTitle, consultantUser, consulteeUser } = parties;
+    const { planTitle, expertUser, learnerUser } = parties;
     const userIds = [
       detail.initiatedById,
-      consultantUser.id,
-      consulteeUser.id,
+      expertUser.id,
+      learnerUser.id,
     ].filter((id, i, arr) => arr.indexOf(id) === i);
 
     const restored = await prisma.appointmentOccurrence.findFirst({
@@ -144,7 +144,7 @@ export async function notifyRescheduleRestored(
       orderBy: { startsAt: "asc" },
       select: { startsAt: true },
     });
-    const dashboardUrl = notificationHref(appt.organizationId, "appointments");
+    const dashboardUrl = appointmentItemHref(appt.id);
     // A lapse reaches every party; a withdrawal reaches everyone but the proposer who withdrew.
     const required =
       outcome === "EXPIRED"
@@ -158,9 +158,10 @@ export async function notifyRescheduleRestored(
       userIds,
       {
         ...notificationScope(appt.organizationId),
+        appointmentId: appt.id,
         appointmentType: appt.appointmentType,
-        consultantName: consultantUser.name || "Consultant",
-        consulteeName: consulteeUser.name || "Consultee",
+        expertName: expertUser.name || "Expert",
+        learnerName: learnerUser.name || "Learner",
         planTitle,
         dashboardUrl,
         outcome,

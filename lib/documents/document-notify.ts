@@ -1,13 +1,9 @@
-import "server-only";
-
 import {
   notifyDocumentReviewed,
   notifyDocumentUploaded,
 } from "@/lib/novu/service";
-import {
-  stageNowAttemptAfter,
-  type StagedNotificationBundle,
-} from "@/lib/novu/stage-then-attempt";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
+import type { Tx } from "@/lib/prisma";
 import type { TriggerResult } from "@/lib/novu/outbox";
 import {
   stageDocumentAndRecordingEmail,
@@ -30,40 +26,33 @@ function workspaceUrl(
     appointmentId: booking.id,
     organizationId: booking.organizationId,
     personal: {
-      kind: recipient === "learner" ? "consultee" : "consultant",
+      kind: recipient === "expert" ? "expert" : recipient,
       profileId: person.profileId,
     },
     threadRootId,
   })}`;
 }
 
-/** Stages the bell and the email together; one channel failing never drops the other. */
-async function stageBellAndEmail(
-  bell: () => Promise<TriggerResult>,
+/** Stages the email beside its bell; an email that fails to render stages nothing and never throws. */
+async function withEmail(
+  tx: Tx,
+  bell: TriggerResult,
   email: DocumentAndRecordingEmailArgs,
 ): Promise<StagedNotificationBundle> {
-  const [bellOutcome, emailOutcome] = await Promise.allSettled([
-    bell(),
-    stageDocumentAndRecordingEmail(email),
-  ]);
-  if (bellOutcome.status === "rejected" && emailOutcome.status === "rejected") {
-    throw bellOutcome.reason;
-  }
   return {
-    bells: [
-      bellOutcome.status === "fulfilled" ? bellOutcome.value.staged : null,
-    ],
+    bells: [bell.staged],
     emails: [
       {
-        list: emailOutcome.status === "fulfilled" ? emailOutcome.value : [],
+        list: await stageDocumentAndRecordingEmail(tx, email),
         emailType: email.kind,
       },
     ],
   };
 }
 
-/** Tells the other side of the booking that a file was added. */
-export async function notifyDocumentAdded(
+/** Tells the other side of the booking that a file was added, in the transaction that adds it. */
+export async function stageDocumentAdded(
+  tx: Tx,
   party: DocumentParty,
   document: {
     id: string;
@@ -71,7 +60,7 @@ export async function notifyDocumentAdded(
     versionNo: number;
     rootDocumentId: string | null;
   },
-): Promise<void> {
+): Promise<StagedNotificationBundle> {
   const recipient = party.role === "learner" ? "expert" : "learner";
   const booking = party.booking;
   const recipientUserId =
@@ -81,41 +70,37 @@ export async function notifyDocumentAdded(
     recipient,
     document.rootDocumentId ?? document.id,
   );
-  await stageNowAttemptAfter("document-upload notice", () =>
-    stageBellAndEmail(
-      () =>
-        notifyDocumentUploaded(
-          recipientUserId,
-          {
-            ...notificationScope(booking.organizationId),
-            appointmentId: booking.id,
-            documentId: document.id,
-            uploadedByRole: party.role === "learner" ? "LEARNER" : "EXPERT",
-            fileName: document.originalName,
-            isThreaded: document.rootDocumentId !== null,
-            versionNo: document.versionNo,
-            consultantName: booking.expert.name,
-            consulteeName: booking.learner.name,
-            dashboardUrl,
-          },
-          { deferAttempt: true },
-        ),
-      {
-        entityId: document.id,
-        userIds: [recipientUserId],
-        kind: "DOCUMENT_UPLOADED",
-        actorName:
-          party.role === "learner" ? booking.learner.name : booking.expert.name,
-        fileName: document.originalName,
-        versionNo: document.versionNo,
-        dashboardUrl,
-      },
-    ),
+  const bell = await notifyDocumentUploaded(
+    recipientUserId,
+    {
+      ...notificationScope(booking.organizationId),
+      appointmentId: booking.id,
+      documentId: document.id,
+      uploadedByRole: party.role === "learner" ? "LEARNER" : "EXPERT",
+      fileName: document.originalName,
+      isThreaded: document.rootDocumentId !== null,
+      versionNo: document.versionNo,
+      expertName: booking.expert.name,
+      learnerName: booking.learner.name,
+      dashboardUrl,
+    },
+    { tx },
   );
+  return withEmail(tx, bell, {
+    entityId: document.id,
+    userIds: [recipientUserId],
+    kind: "DOCUMENT_UPLOADED",
+    actorName:
+      party.role === "learner" ? booking.learner.name : booking.expert.name,
+    fileName: document.originalName,
+    versionNo: document.versionNo,
+    dashboardUrl,
+  });
 }
 
-/** Tells the learner their version was reviewed. */
-export async function notifyDocumentReviewOutcome(
+/** Tells the learner their version was reviewed, in the transaction that reviews it. */
+export async function stageDocumentReviewOutcome(
+  tx: Tx,
   party: DocumentParty,
   document: {
     id: string;
@@ -124,40 +109,35 @@ export async function notifyDocumentReviewOutcome(
   },
   reviewStatus: ReviewStatus,
   reviewNotes: string | null,
-): Promise<void> {
+): Promise<StagedNotificationBundle> {
   const booking = party.booking;
   const dashboardUrl = workspaceUrl(
     party,
     "learner",
     document.rootDocumentId ?? document.id,
   );
-  await stageNowAttemptAfter("document-review notice", () =>
-    stageBellAndEmail(
-      () =>
-        notifyDocumentReviewed(
-          booking.learner.userId,
-          {
-            ...notificationScope(booking.organizationId),
-            appointmentId: booking.id,
-            documentId: document.id,
-            reviewStatus,
-            reviewNotes: reviewNotes ?? undefined,
-            originalName: document.originalName,
-            consultantName: booking.expert.name,
-            dashboardUrl,
-          },
-          { deferAttempt: true },
-        ),
-      {
-        entityId: document.id,
-        userIds: [booking.learner.userId],
-        kind: "DOCUMENT_REVIEWED",
-        actorName: booking.expert.name,
-        fileName: document.originalName,
-        reviewStatus,
-        reviewNotes,
-        dashboardUrl,
-      },
-    ),
+  const bell = await notifyDocumentReviewed(
+    booking.learner.userId,
+    {
+      ...notificationScope(booking.organizationId),
+      appointmentId: booking.id,
+      documentId: document.id,
+      reviewStatus,
+      reviewNotes: reviewNotes ?? undefined,
+      originalName: document.originalName,
+      expertName: booking.expert.name,
+      dashboardUrl,
+    },
+    { tx },
   );
+  return withEmail(tx, bell, {
+    entityId: document.id,
+    userIds: [booking.learner.userId],
+    kind: "DOCUMENT_REVIEWED",
+    actorName: booking.expert.name,
+    fileName: document.originalName,
+    reviewStatus,
+    reviewNotes,
+    dashboardUrl,
+  });
 }

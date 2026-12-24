@@ -25,7 +25,9 @@ import {
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
+import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout-requirements";
 import {
+  approvedBatchCopy,
   ORG_PAYOUTS_PARKED_COPY,
   paidOutHint,
   payoutBatchConfirmCopy,
@@ -141,8 +143,12 @@ const STATUS_FILTERS = [
 ] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
 
-const filterLabel = (s: StatusFilter) =>
-  s === "ALL" ? "All statuses" : STATUS[s].label;
+const filterLabel = (s: StatusFilter, livePayoutsEnabled: boolean) => {
+  if (s === "ALL") return "All statuses";
+  return s === "APPROVED" && !livePayoutsEnabled
+    ? "Held until transfers go live"
+    : STATUS[s].label;
+};
 
 /** A refusal from the approve PATCH, with its typed code when it has one. */
 class ApproveError extends Error {
@@ -176,12 +182,13 @@ async function approvePayout(
   }
 }
 
+/** What approving a batch does, and who may approve it. */
+const approveBatchCopy = (livePayoutsEnabled: boolean) =>
+  `${approvedBatchCopy(livePayoutsEnabled)} A batch ${ORG_PAYOUT_PLATFORM_APPROVAL_RULE}, also waits for Familiarise to approve it. If you created this batch, another Owner or Billing admin approves it. If you are the only one here who can approve payouts, you approve your own batch by typing the organization's slug.`;
+
 /**
- * Payouts › Runs: the org's settlement batches. Creating a batch is Q10's
- * typed confirm (the org slug) — it had no confirmation at all before #1527.
- * #1851 — a batch is paid only once approved. The creator cannot approve
- * their own batch while the org has a second approver; a one-person org
- * approves its own by typing the slug, and the audit row flags it.
+ * Payouts › Runs: the org's settlement batches, created behind the typed org slug.
+ * A batch is paid only once approved; its creator approves it only in a one-person org, by typing the slug.
  */
 export function PayoutRunsPanel({
   orgId,
@@ -388,7 +395,7 @@ export function PayoutRunsPanel({
                   value: statusFilter,
                   options: STATUS_FILTERS.map((s) => ({
                     value: s,
-                    label: filterLabel(s),
+                    label: filterLabel(s, livePayoutsEnabled),
                   })),
                   onChange: (v) => {
                     setStatusFilter(v as StatusFilter);
@@ -402,8 +409,8 @@ export function PayoutRunsPanel({
         <CardContent>
           {totalPayoutsCount === 0 ? (
             <p className="text-sm text-zinc-500 text-center py-8">
-              No payouts yet. Earnings accumulate, and a batch collects them for
-              the next payout run.
+              No payouts yet. Earnings accumulate, and a batch collects them to
+              be paid out.
             </p>
           ) : (
             <div className="overflow-x-auto">
@@ -540,7 +547,9 @@ export function PayoutRunsPanel({
                                 !payout.platformApprovalRequiredAt && (
                                   <ConfirmDialog
                                     title="Approve this payout batch?"
-                                    description="Approved batches are paid in the next payout run. If you created this batch, another Owner or Billing admin has to approve it."
+                                    description={approveBatchCopy(
+                                      livePayoutsEnabled,
+                                    )}
                                     confirmLabel="Approve"
                                     onConfirm={() => approve(payout.id)}
                                     trigger={

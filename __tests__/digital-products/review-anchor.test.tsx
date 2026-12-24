@@ -1,15 +1,16 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * A seller's new-review bell lands on its review: the item carries the anchor,
  * and the seller's own listing opens to them on or off sale, never taken down.
  */
+import { expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-jest.mock("server-only", () => ({}));
-jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { ReviewItem } from "@/components/digital-products/reviews/ReviewItem";
 import { sellerOpensProductWhere } from "@/lib/digital-products/seller";

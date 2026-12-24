@@ -5,6 +5,7 @@
  * never claims "All caught up" for items the operator cannot read.
  */
 
+import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -15,45 +16,45 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockSessionUser = {
+const mockSessionUser = vi.hoisted(() => ({
   id: "u_expert",
-  role: "CONSULTANT",
+  role: "EXPERT",
   expertProfileId: "cp_expert",
   organizationMemberships: [],
-};
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/dashboard/organization/o1/catalog",
   useSearchParams: () => new URLSearchParams(),
 }));
-let mockSessionPending = false;
-jest.mock("../../lib/auth-client", () => ({
+let mockSessionPending = vi.hoisted(() => false);
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({
     data: mockSessionPending ? null : { user: mockSessionUser },
     isPending: mockSessionPending,
   }),
 }));
-jest.mock("../../lib/navigation/history", () => ({ replaceUrl: jest.fn() }));
+vi.mock("../../lib/navigation/history", () => ({ replaceUrl: vi.fn() }));
 
-const mockFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     orgMembership: { findMany: (...a: unknown[]) => mockFindMany(...a) },
     planMaterial: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
     },
-    consultationPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    mentorshipPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    webinarPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    classPlan: { findMany: jest.fn().mockResolvedValue([]) },
+    consultationPlan: { findMany: vi.fn().mockResolvedValue([]) },
+    mentorshipPlan: { findMany: vi.fn().mockResolvedValue([]) },
+    webinarPlan: { findMany: vi.fn().mockResolvedValue([]) },
+    classPlan: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn().mockResolvedValue({ error: null }),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn().mockResolvedValue({ error: null }),
 }));
-jest.mock(
+vi.mock(
   "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
   () => ({
     CatalogClient: (props: { experts: unknown }) => (
@@ -62,10 +63,10 @@ jest.mock(
   }),
 );
 
-import { ShareProfilePrompt } from "../../app/dashboard/consultant/[consultantId]/(features)/home/ThisMonthCard";
-import HomeTab from "../../app/dashboard/consultee/[consulteeId]/(features)/home/HomeTab";
+import { ShareProfilePrompt } from "../../app/dashboard/expert/[expertId]/(features)/home/ThisMonthCard";
+import HomeTab from "../../app/dashboard/learner/[learnerId]/(features)/home/HomeTab";
 import OrgCatalogPage from "../../app/dashboard/organization/[orgId]/catalog/page";
-import type { TConsulteeEventsResponse } from "../../types/consultee-events";
+import type { TLearnerEventsResponse } from "../../types/learner-events";
 
 const originalFetch = global.fetch;
 afterEach(() => {
@@ -74,7 +75,7 @@ afterEach(() => {
 });
 
 function mockFetch(verificationStatus: string | "pending") {
-  global.fetch = jest.fn((url: string) => {
+  global.fetch = vi.fn((url: string) => {
     if (url.includes("/api/verification/status")) {
       if (verificationStatus === "pending") return new Promise(() => {});
       return Promise.resolve({
@@ -95,7 +96,7 @@ describe("Share your page on an expert's Home", () => {
   const renderPrompt = () =>
     render(
       <QueryClientProvider client={client()}>
-        <ShareProfilePrompt consultantId="cp_expert" />
+        <ShareProfilePrompt expertId="cp_expert" />
       </QueryClientProvider>,
     );
 
@@ -170,11 +171,13 @@ describe("organisation catalog experts", () => {
 
 describe("Delivered by picker", () => {
   it("labels an unverified expert and will not let it be picked", async () => {
-    const { CatalogClient } = jest.requireActual(
+    const { CatalogClient } = (await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
+    >(
       "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-    ) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
-    window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-    window.HTMLElement.prototype.scrollIntoView = jest.fn();
+    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+    window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
     mockFetch("VERIFIED");
     render(
       <QueryClientProvider client={client()}>
@@ -200,10 +203,12 @@ describe("Delivered by picker", () => {
     expect(ananya).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("drops the creation links when the picked expert is no longer verified", () => {
-    const { CatalogClient } = jest.requireActual(
+  it("drops the creation links when the picked expert is no longer verified", async () => {
+    const { CatalogClient } = (await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
+    >(
       "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-    ) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
     mockFetch("VERIFIED");
     const page = (isVerified: boolean) => (
       <QueryClientProvider client={client()}>
@@ -226,10 +231,12 @@ describe("Delivered by picker", () => {
     expect(screen.queryByRole("link", { name: /New class/ })).toBeNull();
   });
 
-  it("does not preselect a lone unverified expert", () => {
-    const { CatalogClient } = jest.requireActual(
+  it("does not preselect a lone unverified expert", async () => {
+    const { CatalogClient } = (await vi.importActual<
+      typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient")
+    >(
       "../../app/dashboard/organization/[orgId]/catalog/CatalogClient",
-    ) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
+    )) as typeof import("../../app/dashboard/organization/[orgId]/catalog/CatalogClient");
     mockFetch("VERIFIED");
     render(
       <QueryClientProvider client={client()}>
@@ -249,12 +256,12 @@ describe("Delivered by picker", () => {
   });
 });
 
-const NO_EVENTS: TConsulteeEventsResponse = {
+const NO_EVENTS: TLearnerEventsResponse = {
   trials: [],
   classes: [],
   webinars: [],
   consultations: [],
-  subscriptions: [],
+  mentorships: [],
 };
 
 describe("learner Home empty state", () => {
@@ -265,7 +272,7 @@ describe("learner Home empty state", () => {
           learner={{ userId: "u_learner", name: "Daniel Brown", image: null }}
           viewerOwnsProfile={viewerOwnsProfile}
           eventsData={NO_EVENTS}
-          consulteeId="cp_learner"
+          learnerId="cp_learner"
           viewerZone={{ zone: "Asia/Kolkata", own: viewerOwnsProfile }}
         />
       </QueryClientProvider>,

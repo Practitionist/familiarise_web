@@ -33,7 +33,7 @@ import type { CustomSlot, SlotsType, WeeklySlot } from "./types";
  * property of the INSTANT and the instant is what the server tests, so ceiling
  * in instant space is the exact inverse of the server's own check and cannot
  * disagree with it the way a separately-resolved offset can — `fromZonedTime`
- * has already decided what the consultant's 09:00 means, including on a
+ * has already decided what the expert's 09:00 means, including on a
  * spring-forward day where 02:30 does not exist.
  *
  * The zone is the reason the two can ever differ, which is what makes a
@@ -43,7 +43,7 @@ import type { CustomSlot, SlotsType, WeeklySlot } from "./types";
  *   Asia/Kathmandu (+05:45)  09:00 local → 03:15Z → off by half an atom
  *
  * An offset that is a whole number of 30 minutes (every :00 and :30 zone, which
- * is every zone this app ships for) leaves the consultant's local lattice
+ * is every zone this app ships for) leaves the expert's local lattice
  * already equal to the grid, so their round hours publish untouched. The 15
  * minutes of a :45 zone is what shifts that lattice off :00/:30, and fifteen
  * minutes is therefore the most a snap can ever cost.
@@ -60,14 +60,14 @@ const PROBE_NEXT_DATE = "1970-01-02";
 
 /**
  * The smallest FORWARD move that puts an instant on the booking grid. Never
- * negative, so a row only ever loses bookable time the consultant said they
+ * negative, so a row only ever loses bookable time the expert said they
  * had — it never gains an hour they did not.
  *
  * Forward, not nearest and not floor. Nearest is not available as a plain rule:
  * half an atom is the ONLY residue a real zone produces (every IANA offset is a
  * multiple of 15 minutes), so "nearest" is ambiguous on precisely the values
  * that need snapping and would need a tie-break invented on top. Floor is worse
- * than ambiguous — it publishes hours the consultant never agreed to, e.g.
+ * than ambiguous — it publishes hours the expert never agreed to, e.g.
  * 23:45–00:45 becoming 23:30–00:30, which puts them on the books half an hour
  * before their own day starts. Ceiling has no tie-break case at all: a value
  * already on the grid moves zero.
@@ -92,7 +92,7 @@ export interface GridSnappedInstants {
  * arrives INDIRECTLY, as a GRID refusal of `endsAt`. Snapping the boundaries
  * independently can give them different shifts, which turns a legal 60-minute
  * row into a 45- or 75-minute one and leaves the end off the grid, so the
- * consultant is refused for a second reason than the one that was actually
+ * expert is refused for a second reason than the one that was actually
  * wrong with their hours. A shared shift preserves the typed duration exactly
  * and lands both ends on the grid together.
  */
@@ -112,31 +112,35 @@ export function snapInstantsToSchedulingGrid(
  * The local HH:MM a slot will actually be PUBLISHED as.
  *
  * Used by the availability pickers so the snapped value is visible in the input
- * the consultant typed in, before the save, rather than only in the rows the
+ * the expert typed in, before the save, rather than only in the rows the
  * form re-reads afterwards. The save path (`weeklySlotForSave`,
  * `formatCustomSlot`) re-applies the same shift, so a caller that never routes
  * through a picker still cannot publish an off-grid row.
  *
+ * A weekly row is snapped on the save probe date, as `weeklySlotForSave` does.
+ * A custom row passes its `dateKey` (YYYY-MM-DD) and is snapped with the zone's
+ * offset on that date, through the conversion `formatCustomSlot` saves with, so
+ * the input shows the time that will be stored.
+ *
  * Returns the slot untouched when either boundary is blank (a row still being
- * filled in) or when the zone cannot resolve it — an unusable timezone is the
- * save path's error to raise with a real message, not the picker's to swallow.
+ * filled in) or when the zone or the date cannot resolve it: an unusable
+ * timezone is the save path's error to raise with a real message, not the
+ * picker's to swallow.
  */
 export function normaliseSlotToSchedulingGrid<
   T extends { startTime: string; endTime: string },
->(slot: T, timezone: string): T {
+>(slot: T, timezone: string, dateKey?: string): T {
   if (!slot.startTime || !slot.endTime) return slot;
 
-  const startsAt = convertTimezoneToUtc(slot.startTime, PROBE_DATE, timezone);
-  const endsAt = convertTimezoneToUtc(
-    slot.endTime,
-    isOvernight(slot.startTime, slot.endTime) ? PROBE_NEXT_DATE : PROBE_DATE,
-    timezone,
-  );
-  if (!startsAt || !endsAt) return slot;
+  const instants =
+    dateKey === undefined
+      ? probeDateInstants(slot, timezone)
+      : customSlotInstants(slot, dateKey, timezone);
+  if (!instants) return slot;
 
   const snapped = snapInstantsToSchedulingGrid(
-    new Date(startsAt).getTime(),
-    new Date(endsAt).getTime(),
+    instants.startsAtMs,
+    instants.endsAtMs,
   );
   const startTime = convertUtcToTimezone(
     new Date(snapped.startsAtMs).toISOString(),
@@ -149,6 +153,59 @@ export function normaliseSlotToSchedulingGrid<
   if (!startTime || !endTime) return slot;
 
   return { ...slot, startTime, endTime };
+}
+
+interface SlotInstants {
+  startsAtMs: number;
+  endsAtMs: number;
+}
+
+const toInstants = (startsAt: string, endsAt: string): SlotInstants | null =>
+  startsAt && endsAt
+    ? {
+        startsAtMs: new Date(startsAt).getTime(),
+        endsAtMs: new Date(endsAt).getTime(),
+      }
+    : null;
+
+/** A weekly slot's instants on the save probe date; null when the zone cannot resolve it. */
+function probeDateInstants(
+  slot: { startTime: string; endTime: string },
+  timezone: string,
+): SlotInstants | null {
+  return toInstants(
+    convertTimezoneToUtc(slot.startTime, PROBE_DATE, timezone),
+    convertTimezoneToUtc(
+      slot.endTime,
+      isOvernight(slot.startTime, slot.endTime) ? PROBE_NEXT_DATE : PROBE_DATE,
+      timezone,
+    ),
+  );
+}
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A custom slot's instants on its own date, an overnight end landing on the
+ * next day; null when the key is not a date or the zone cannot resolve it. The
+ * editor's snap and the save both read a custom row through this.
+ */
+function customSlotInstants(
+  slot: { startTime: string; endTime: string },
+  dateKey: string,
+  timezone: string,
+): SlotInstants | null {
+  if (!DATE_KEY.test(dateKey)) return null;
+  return toInstants(
+    convertTimezoneToUtcWithOvernight(slot.startTime, dateKey, timezone, false),
+    convertTimezoneToUtcWithOvernight(
+      slot.endTime,
+      dateKey,
+      timezone,
+      true,
+      slot.startTime,
+    ),
+  );
 }
 
 /** The line the editor shows when the grid moved a typed slot; undefined when it did not. */
@@ -166,7 +223,7 @@ export function gridSnapNotice(
 }
 
 /**
- * API format for weekly slots (dashboard → PUT /api/user/consultants/[id])
+ * API format for weekly slots (dashboard → PUT /api/user/experts/[id])
  */
 export interface WeeklySlotApiFormat {
   dayOfWeekforStartTimeInUTC: string;
@@ -210,7 +267,7 @@ const getNextDayOfWeek = (dayOfWeek: string): string => {
  * the payload, and an outer one returned `[]` for the whole schedule. The result
  * is a PUT body (SettingsTab.tsx), so degrading here does not mean "render less"
  * — it means SAVE less. A single throwing slot silently vanished from the
- * consultant's availability, and the outer catch wiped it entirely; SettingsTab
+ * expert's availability, and the outer catch wiped it entirely; SettingsTab
  * then refetched and displayed the wiped state as "what was actually saved". An
  * availability save has to be all-or-nothing, and the caller already has a
  * try/catch with a destructive toast to fail into. (#1125)
@@ -265,7 +322,7 @@ export function formatSlotsForApi(
  * the onboarding server action) build exactly the same row and differ only in
  * the envelope they hand to their caller. `dayOfWeekforStartTimeInUTC` keeps
  * its historical name because the PUT body's Zod schema and the settings form
- * still speak it, but it carries `startDay` — the consultant's LOCAL day.
+ * still speak it, but it carries `startDay` — the expert's LOCAL day.
  */
 function formatWeeklySlot(
   slot: { startTime: string; endTime: string; isOvernightUTC?: boolean },
@@ -297,33 +354,14 @@ function formatCustomSlot(
   dateKey: string,
   timezone: string,
 ): CustomSlotApiFormat {
-  const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
-  if (!dateRegex.test(dateKey)) {
+  if (!DATE_KEY.test(dateKey)) {
     throw new Error(`Invalid date format: ${dateKey}`);
   }
 
-  const startTimeUtc = convertTimezoneToUtcWithOvernight(
-    slot.startTime,
-    dateKey,
-    timezone,
-    false, // isEndTime
-  );
-
-  const endTimeUtc = convertTimezoneToUtcWithOvernight(
-    slot.endTime,
-    dateKey,
-    timezone,
-    true, // isEndTime
-    slot.startTime, // startTimeStr for overnight detection
-  );
-
-  // Throws rather than returning null, which the caller then filtered away.
-  // `convertTimezoneToUtcWithOvernight` returns "" for both an unparseable time
-  // and a caught conversion error, so a null here was indistinguishable from
-  // "this slot is fine but omitted" — and it was omitted from a SAVE payload.
-  // Dropping a boundary the consultant typed is not a degradation we get to
-  // make on their behalf. (#1125)
-  if (!startTimeUtc || !endTimeUtc) {
+  // Throws rather than dropping the slot: an empty conversion cannot be told
+  // from a slot left out on purpose, and this feeds a save payload.
+  const instants = customSlotInstants(slot, dateKey, timezone);
+  if (!instants) {
     throw new Error(
       `Could not convert slot ${slot.startTime}-${slot.endTime} on ${dateKey} to UTC in ${timezone}`,
     );
@@ -332,8 +370,8 @@ function formatCustomSlot(
   // Both boundaries in real instants, so a shift that carries the start across
   // a UTC midnight carries the end with it and the date lands where it belongs.
   const snapped = snapInstantsToSchedulingGrid(
-    new Date(startTimeUtc).getTime(),
-    new Date(endTimeUtc).getTime(),
+    instants.startsAtMs,
+    instants.endsAtMs,
   );
 
   return {
@@ -350,16 +388,16 @@ export type WeeklySlotForSave = WeeklySlot & {
 
 /**
  * Builds the one canonical weekly row from a local HH:MM slot and the day key
- * the consultant typed it under.
+ * the expert typed it under.
  *
  * #1343 — there were two builders and they disagreed about what `startDay`
  * means. This one shifted the day forward or back by the UTC day the converted
  * instant landed on, storing the UTC day; `buildWeeklySlotsForSave` stored the
  * local day; the validator, the allocator and the settings loader all read the
- * local day. For a consultant in IST every row starting before 05:30 local
+ * local day. For an expert in IST every row starting before 05:30 local
  * therefore walked back one weekday on every save — Monday 01:00 was saved as
  * Sunday, reloaded into Sunday's form row, and saved again as Saturday. The
- * day key IS the day the consultant meant, so it is stored verbatim.
+ * day key IS the day the expert meant, so it is stored verbatim.
  *
  * `endDay` still records whether the row crosses midnight IN UTC, because that
  * is what `validateWeeklySlotTimeOrder` and the overlap SQL require of the
@@ -368,7 +406,7 @@ export type WeeklySlotForSave = WeeklySlot & {
  *
  * THROWS on a conversion failure rather than dropping the slot — see
  * `formatSlotsForApi`'s contract note (#1125); both save paths feed a payload,
- * so degrading here means saving less than the consultant typed.
+ * so degrading here means saving less than the expert typed.
  */
 export function weeklySlotForSave(
   slot: { startTime: string; endTime: string; isOvernightUTC?: boolean },
@@ -473,7 +511,7 @@ export function buildWeeklySlotsForSave(
  * Delegates to `formatCustomSlot` rather than repeating its conversion. This
  * used to be a second, near-identical copy that returned `[]` for a row whose
  * timezone would not resolve — so onboarding silently published LESS than the
- * consultant typed while the settings path refused loudly, and it had no grid
+ * expert typed while the settings path refused loudly, and it had no grid
  * snap at all. One converter, one answer, and the throwing contract (#1125)
  * both save paths now share.
  */

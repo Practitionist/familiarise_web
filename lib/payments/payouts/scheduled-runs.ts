@@ -20,7 +20,7 @@ import { readPayoutControls } from "./payout-controls";
 export interface CreatePayoutBatchesRun {
   success: boolean;
   batchId: string;
-  consultantPayoutsMinted: number;
+  expertPayoutsMinted: number;
   org: OrgBatchResult;
   failed: number;
   remaining: number;
@@ -29,7 +29,7 @@ export interface CreatePayoutBatchesRun {
 }
 
 /**
- * The scheduled consultant and org batch, `limit` units per rail. The org
+ * The scheduled expert and org batch, `limit` units per rail. The org
  * period ends at `windowStart` so every slice of one window reuses the same
  * idempotency key; a manual run without it ends the period now. Both rails
  * stop starting payees at one deadline counted from `startedAt`, and report
@@ -46,7 +46,7 @@ export async function runCreatePayoutBatches(opts: {
     { failMode: "closed" },
     async ({ signal }) => {
       const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
-      const consultant = await createPayoutBatchSlice({
+      const expert = await createPayoutBatchSlice({
         limit: opts.limit,
         windowStart: opts.windowStart,
         createdBy: opts.createdBy,
@@ -59,20 +59,20 @@ export async function runCreatePayoutBatches(opts: {
         pastDeadline,
       });
       const notices = [
-        consultant.stopped || org.stopped
+        expert.stopped || org.stopped
           ? "payouts are stopped; the batch minted nothing more"
           : null,
-        consultant.capSplits.payouts > 0
-          ? `the cap per payout left ${consultant.capSplits.leftPaise} paise of ${consultant.capSplits.payouts} expert(s) for a later payout`
+        expert.capSplits.payouts > 0
+          ? `the cap per payout left ${expert.capSplits.leftPaise} paise of ${expert.capSplits.payouts} expert(s) for a later payout`
           : null,
       ].filter((n): n is string => n !== null);
       return {
         success: true,
-        batchId: consultant.batchId,
-        consultantPayoutsMinted: consultant.minted,
+        batchId: expert.batchId,
+        expertPayoutsMinted: expert.minted,
         org,
-        failed: consultant.failed + org.failed,
-        remaining: consultant.remaining + org.remaining,
+        failed: expert.failed + org.failed,
+        remaining: expert.remaining + org.remaining,
         notice: notices.length > 0 ? notices.join("; ") : null,
       };
     },
@@ -130,14 +130,13 @@ export interface ProcessPayoutsRun {
 }
 
 /**
- * The scheduled disbursement run, consultant then org, `limit` units per rail. Transient failures whose
+ * The scheduled disbursement run, expert then org, `limit` units per rail. Transient failures whose
  * retry is due get their successor first, which joins this run's approved queue in its order and gates.
  * `success` is false only when APPROVED rows wait behind a held lock or a balance hold;
  * row failures are counted in `failed` and `orgErrors`.
  */
 export async function runProcessPayouts(opts: {
   limit: number;
-  triggeredByUserId?: string;
 }): Promise<ProcessPayoutsRun> {
   return withCronLock(
     "process-payouts",
@@ -151,7 +150,6 @@ export async function runProcessPayouts(opts: {
       const results = await processApprovedPayouts({
         ...REQUEST_PAYOUT_RUN_BOUNDS,
         limit: opts.limit,
-        triggeredByUserId: opts.triggeredByUserId,
         signal,
       });
       // A row claimed by a concurrent run belongs to that run.
@@ -163,7 +161,6 @@ export async function runProcessPayouts(opts: {
 
       const org = await processPendingOrgPayouts({
         limit: opts.limit,
-        triggeredByUserId: opts.triggeredByUserId,
         signal,
       });
       errors.push(...org.errors);

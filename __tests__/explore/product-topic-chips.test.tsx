@@ -1,9 +1,10 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ProductTopicChips } from "@/components/explore/ProductTopicChips";
 import { productTopicPath } from "@/lib/explore/domain-slug";
 
-const mockTopics = jest.fn();
-jest.mock("@/lib/data/digital-products-public", () => ({
+const mockTopics = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/data/digital-products-public", () => ({
   listProductTopics: () => mockTopics(),
 }));
 

@@ -1,47 +1,59 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // An erased expert leaves every team: the scrub ends their invitations and
 // team places as REMOVED inside its transaction and takes Stream access back
 // per plan after it, through the erasure's own outbox.
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/erasure-side-legs-free";
 import "../fixtures/erasure-outbound-free";
 
 // Digital product erasure has its own suite; these scrubs own no products.
-const mockStageNotices = jest.fn(async (..._args: unknown[]) => ({}));
-const mockSendOwed = jest.fn(async (..._args: unknown[]) => undefined);
-jest.mock("@/lib/collaborators/notifications", () => ({
+const mockStageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {};
+  }),
+);
+const mockSendOwed = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => undefined),
+);
+vi.mock("@/lib/collaborators/notifications", () => ({
   stageCollaboratorNotifications: (...args: unknown[]) =>
     mockStageNotices(...args),
   sendOwedCohostEmails: (...args: unknown[]) => mockSendOwed(...args),
 }));
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
-const mockLogDb = {
-  $queryRaw: jest.fn(async () => [{ ready: true }]),
-  $executeRaw: jest.fn(),
-};
-jest.mock("../../lib/prisma", () => ({
+const mockLogDb = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async () => [{ ready: true }]),
+  $executeRaw: vi.fn(),
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockLogDb;
   },
 }));
-const mockPersistRevocation = jest.fn();
-jest.mock("../../lib/stream/access-revocation", () => ({
+const mockPersistRevocation = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/stream/access-revocation", () => ({
   persistCollaboratorRevocationInTx: (...args: unknown[]) =>
     mockPersistRevocation(...args),
-  revokeCollaboratorAccess: jest.fn(),
+  revokeCollaboratorAccess: vi.fn(),
+  revokeAccountSeatRooms: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/stream/collaborator-access", () => ({
-  driveCollaboratorRevocation: jest.fn(async () => null),
+vi.mock("../../lib/stream/collaborator-access", () => ({
+  driveCollaboratorRevocation: vi.fn(async () => null),
 }));
-jest.mock("../../lib/stream-client", () =>
-  jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock(
+  "../../lib/stream-client",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/erasure-stream-client-stub")
+    >("../fixtures/erasure-stream-client-stub"),
 );
 
 import { driveCollaboratorRevocation } from "@/lib/stream/collaborator-access";
@@ -50,6 +62,7 @@ import { supportScrubModels } from "../fixtures/support-erasure-models";
 import {
   endedCollaboratorModel,
   erasureClient,
+  lockReads,
   quietBookingModels,
 } from "../fixtures/erasure-scrub-models";
 
@@ -57,37 +70,69 @@ const tx = {
   ...supportScrubModels(),
   ...quietBookingModels(),
   user: {
-    update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ expertProfileId: "cp-1" })),
+    update: vi.fn(async function () {
+      return {};
+    }),
+    findUnique: vi.fn(async function () {
+      return { expertProfileId: "cp-1" };
+    }),
   },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUnique: jest.fn(async () => ({ userId: "u1" })),
-    findFirst: jest.fn(async () => null),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findUnique: vi.fn(async function () {
+      return { userId: "u1" };
+    }),
+    findFirst: vi.fn(async () => null),
   },
   collaborator: endedCollaboratorModel(),
   session: {
-    findMany: jest.fn(async () => []),
-    deleteMany: jest.fn(async () => ({ count: 0 })),
+    findMany: vi.fn(async () => []),
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
   },
-  sessionAccessLog: { updateMany: jest.fn(async () => ({ count: 2 })) },
-  $queryRaw: jest.fn(async () => [{ ready: true }]),
-  account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  referral: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  sessionAccessLog: {
+    updateMany: vi.fn(async function () {
+      return { count: 2 };
+    }),
+  },
+  $queryRaw: lockReads(),
+  account: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  passkey: {
+    deleteMany: vi.fn(async function () {
+      return { count: 0 };
+    }),
+  },
+  referral: {
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
   // The outbox: the request being processed and the rows the scrub writes
   // for it inside the transaction.
   erasureRequest: {
-    updateManyAndReturn: jest.fn(async () => [{ id: "er-1" }]),
+    updateManyAndReturn: vi.fn(async () => [{ id: "er-1" }]),
   },
-  streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
+  streamRevocationOutbox: {
+    createMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+  },
 };
 const db = erasureClient(tx, {
-  updateMany: jest.fn(async () => ({ count: 1 })),
+  updateMany: vi.fn(async function () {
+    return { count: 1 };
+  }),
 });
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 describe("DPDP erasure flips collaborator rows", () => {
   it("ends the user's PENDING and ACCEPTED rows as REMOVED in the transaction and revokes each plan after it", async () => {
@@ -119,7 +164,7 @@ describe("DPDP erasure flips collaborator rows", () => {
   it("stages the seat holders' emails of an erased co-presenter once the scrub has committed", async () => {
     const owed = { collaboratorId: "c-1", userIds: ["u-l1"] };
     mockStageNotices.mockResolvedValueOnce({ learnerEmails: owed });
-    const committed = jest.fn();
+    const committed = vi.fn();
     db.$transaction.mockImplementationOnce(async (fn) => {
       const result = await fn(tx);
       committed();
@@ -163,7 +208,7 @@ describe("DPDP erasure flips collaborator rows", () => {
     ] as never);
     tx.session.deleteMany.mockResolvedValueOnce({ count: 1 });
     mockLogDb.$executeRaw.mockRejectedValueOnce(new Error("log table locked"));
-    jest.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
     await expect(scrubUser(db as never, "u1")).resolves.toMatchObject({
       scrubbed: true,
@@ -196,21 +241,14 @@ describe("DPDP erasure flips collaborator rows", () => {
   it("writes the outbox row inside the transaction and settles it after the attempt", async () => {
     // The revocation fails this time: the row was already durable before the
     // attempt, and is left FAILED with its first retry slot for the sweep.
-    (driveCollaboratorRevocation as jest.Mock).mockResolvedValueOnce(
+    (driveCollaboratorRevocation as Mock).mockResolvedValueOnce(
       "1 of 2 event channels not left",
     );
 
     await scrubUser(db as never, "u1");
 
     expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
-      data: [
-        { erasureRequestId: "er-1", planType: "WEBINAR", planId: "wp-1" },
-        {
-          erasureRequestId: "er-1",
-          planType: "WEBINAR",
-          planId: "principal:u1",
-        },
-      ],
+      data: [{ erasureRequestId: "er-1", planType: "WEBINAR", planId: "wp-1" }],
       skipDuplicates: true,
     });
     expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith(

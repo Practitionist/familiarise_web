@@ -68,10 +68,11 @@ export const staffAppointmentsKey = (args: StaffAppointmentsListArgs) =>
 /** The row's kind, lowercased from `AppointmentsType`. */
 export const STAFF_APPOINTMENT_TYPES = [
   "consultation",
-  "subscription",
+  "mentorship",
   "webinar",
   "class",
   "trial",
+  "extra",
 ] as const;
 export type StaffAppointmentType = (typeof STAFF_APPOINTMENT_TYPES)[number];
 
@@ -101,8 +102,8 @@ export const staffAppointmentSchema = z.object({
   id: z.string(),
   type: z.enum(STAFF_APPOINTMENT_TYPES),
   title: z.string(),
-  consultant: participantSchema,
-  consultee: participantSchema,
+  expert: participantSchema,
+  learner: participantSchema,
   /** When the shown session starts; null for a booking with no session yet. */
   scheduledAt: z.string().nullable(),
   endsAt: z.string().optional(),
@@ -122,7 +123,7 @@ export const staffAppointmentSchema = z.object({
   removed: z.boolean(),
   /** Sessions parked for ops; any makes a finished booking wait on that decision. */
   parkedSessions: z.number().int().nonnegative(),
-  /** A subscription's plan end has passed; false for every other kind. */
+  /** A mentorship's plan end has passed; false for every other kind. */
   planEnded: z.boolean(),
   hasIssue: z.boolean(),
   issueType: z.enum(STAFF_ISSUE_TYPES).nullable(),

@@ -30,7 +30,9 @@ function toTypeLabel(value: unknown): string | null {
 export interface SessionInfo {
   counterpartName: string | null;
   offeringTitle: string | null;
+  /** The type that shapes the room; `typeLabel` names the booking itself. */
   appointmentType: string | null;
+  isExtraSession: boolean;
   typeLabel: string | null;
   startsAt: Date | null;
   endsAt: Date | null;
@@ -56,7 +58,7 @@ export function useSessionInfo(
   const custom = useCallCustomData();
   const { data: session } = useSession();
 
-  const consultantUserId = str(custom?.consultantUserId);
+  const expertUserId = str(custom?.consultantUserId);
   const hostUserIds = Array.isArray(custom?.hostUserIds)
     ? custom.hostUserIds.filter((id): id is string => typeof id === "string")
     : [];
@@ -67,8 +69,8 @@ export function useSessionInfo(
     isHost = serverRole === "host";
   } else if (hostUserIds.length > 0) {
     isHost = Boolean(me) && hostUserIds.includes(me as string);
-  } else if (consultantUserId) {
-    isHost = me === consultantUserId;
+  } else if (expertUserId) {
+    isHost = me === expertUserId;
   } else {
     // No host metadata on the call grants no host controls.
     isHost = false;
@@ -97,7 +99,8 @@ export function useSessionInfo(
   return {
     counterpartName: isHost ? guestName : hostName,
     offeringTitle: str(custom?.offeringTitle),
-    appointmentType: str(custom?.appointmentType),
+    appointmentType: str(custom?.roomType) ?? str(custom?.appointmentType),
+    isExtraSession: custom?.appointmentType === "EXTRA_SESSION",
     typeLabel: toTypeLabel(custom?.appointmentType),
     startsAt,
     endsAt,
@@ -124,19 +127,21 @@ export function sessionSubheading(info: SessionInfo): string | null {
   return info.offeringTitle;
 }
 
-import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
+import {
+  formatInViewerZone,
+  resolveViewerZone,
+  zoneLabel,
+} from "@/lib/time/viewer-zone";
 
 export function formatScheduledAt(
   startsAt: Date | null,
   zone?: string | null,
 ): string | null {
   if (!startsAt) return null;
-  const resolvedZone =
-    zone ||
-    (typeof Intl !== "undefined"
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : "UTC") ||
-    "UTC";
+  const resolvedZone = resolveViewerZone({
+    userTimezone: zone,
+    fallbackZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
   const tz = zoneLabel(startsAt, resolvedZone);
   const time = `${formatInViewerZone(startsAt, resolvedZone, "h:mm a")} ${tz}`;
   const dayNumber = (key: string): number => {

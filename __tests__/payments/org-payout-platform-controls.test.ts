@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,6 +10,7 @@
  * payout is retried in place only when the gateway confirms it holds none.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
@@ -29,40 +30,48 @@ function matches(row: Row, where: Where): boolean {
 }
 
 let payout: Row;
-let actorId = "admin_1";
+let actorId = vi.hoisted(() => "admin_1");
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
-  requireBackofficeSurface: jest.fn(async () => ({
-    session: {
-      user: { id: actorId, role: "ADMIN" },
-      session: { createdAt: new Date() },
-    },
-  })),
-  requireOrgAccess: jest.fn(async () => ({
-    member: { id: "mem_owner", role: "OWNER" },
-    session: {
-      user: { id: "user_owner" },
-      session: { createdAt: new Date() },
-    },
-    org: { slug: "acme" },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: vi.fn(async function () {
+    return {
+      session: {
+        user: { id: actorId, role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    };
+  }),
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      member: { id: "mem_owner", role: "OWNER" },
+      session: {
+        user: { id: "user_owner" },
+        session: { createdAt: new Date() },
+      },
+      org: { slug: "acme" },
+    };
+  }),
 }));
-const mockLease = { controller: new AbortController() };
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+const mockLease = vi.hoisted(() => ({ controller: new AbortController() }));
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   // The job has recorded the debit account configured now.
-  readJobCheckpoint: jest.fn(async () => "debit-account:test"),
+  readJobCheckpoint: vi.fn(async () => "debit-account:test"),
   withCronLock: (
     _job: string,
     _opts: unknown,
@@ -70,45 +79,53 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   ) => fn({ signal: mockLease.controller.signal }),
   LONG_JOB_TTL_MS: 1000,
 }));
-jest.mock("../../lib/redis", () => ({
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
+vi.mock("../../lib/redis", () => ({
+  acquireLock: vi.fn(async () => "tok"),
+  releaseLock: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/maintenance", () => ({
-  getActiveOrgMaintenanceWindow: jest.fn(async () => null),
+vi.mock("../../lib/maintenance", () => ({
+  getActiveOrgMaintenanceWindow: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeOrgSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeOrgSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/compliance/tds", () => ({
-  ...jest.requireActual("../../lib/compliance/tds"),
-  resolveEffectiveTdsRate: jest.fn(async () => 0.001),
+vi.mock("../../lib/compliance/tds", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/compliance/tds")>(
+    "../../lib/compliance/tds",
+  )),
+  resolveEffectiveTdsRate: vi.fn(async () => 0.001),
 }));
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
-  recoverClawbackOnPayout: jest.fn(async () => 0),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
+  recoverClawbackOnPayout: vi.fn(async () => 0),
 }));
-jest.mock("../../lib/payments/payouts/balance-preflight", () => ({
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
-  reportPayoutBalance: jest.fn(),
-}));
-const createPayout = jest.fn(async () => ({ id: "pout_1" }));
-let onProxyAgent: () => void = () => {};
-const egressFetch = jest.fn();
-jest.mock(
-  "undici",
-  () => ({
-    ProxyAgent: class {
-      constructor() {
-        onProxyAgent();
-      }
-    },
-    fetch: (...a: unknown[]) => egressFetch(...a),
+vi.mock("../../lib/payments/payouts/balance-preflight", () => ({
+  assertPayoutBalance: vi.fn(async function () {
+    return { ok: true };
   }),
-  { virtual: true },
+  reportPayoutBalance: vi.fn(),
+}));
+const createPayout = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { id: "pout_1" };
+  }),
 );
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
+let onProxyAgent: () => void = vi.hoisted(() => () => {});
+const egressFetch = vi.hoisted(() => vi.fn());
+vi.mock("undici", () => ({
+  ProxyAgent: class {
+    constructor() {
+      onProxyAgent();
+    }
+  },
+  fetch: (...a: unknown[]) => egressFetch(...a),
+}));
+vi.mock("../../lib/payments/payouts/razorpay-payouts", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/razorpay-payouts")
+  >("../../lib/payments/payouts/razorpay-payouts")),
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
   debitAccountFingerprint: () => "debit-account:test",
   getRazorpayPayoutsService: () => ({
@@ -117,85 +134,110 @@ jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
     createPayout,
   }),
 }));
-const findByReference = jest.fn();
-jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
+const findByReference = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
   findRazorpayPayoutByReference: (...a: unknown[]) => findByReference(...a),
-  getRazorpayPayoutStatus: jest.fn(),
+  getRazorpayPayoutStatus: vi.fn(),
 }));
-const retryStagedOrgPayout = jest.fn();
-jest.mock("../../lib/payments/payouts", () => ({
-  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
-  applyOrgGatewayStatus: jest.fn(),
-  handlePayoutWebhook: jest.fn(),
-  markOrgPayoutFailed: jest.fn(),
+const retryStagedOrgPayout = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts", () => ({
+  parkOrgPayoutForOperator: vi.fn(async () => "parked"),
+  applyOrgGatewayStatus: vi.fn(),
+  handlePayoutWebhook: vi.fn(),
+  markOrgPayoutFailed: vi.fn(),
   retryStagedOrgPayout: (...a: unknown[]) => retryStagedOrgPayout(...a),
 }));
 
-const db = {
-  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
-  organizationPayout: {
-    findFirst: jest.fn(async () => payout),
-    findUnique: jest.fn(async (): Promise<Row | null> => payout),
-    findUniqueOrThrow: jest.fn(async () => payout),
-    findMany: jest.fn(async ({ where }: { where: Where }) =>
-      [payout].filter((r) => matches(r, where)),
-    ),
-    updateMany: jest.fn(
-      async ({ where, data }: { where: Where; data: Row }) => {
-        if (!matches(payout, where)) return { count: 0 };
-        for (const [k, v] of Object.entries(data)) {
-          const inc = v as { increment?: number } | null;
-          payout[k] =
-            inc && typeof inc === "object" && "increment" in inc
-              ? (payout[k] as number) + (inc.increment ?? 0)
-              : v;
-        }
+const db = await vi.hoisted(async () => {
+  const { OPEN_CONTROLS_ROW } =
+    await import("../fixtures/payout-controls-open");
+  return {
+    platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+    organizationPayout: {
+      findFirst: vi.fn(async () => payout),
+      findUnique: vi.fn(async (): Promise<Row | null> => payout),
+      findUniqueOrThrow: vi.fn(async () => payout),
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        [payout].filter((r) => matches(r, where)),
+      ),
+      updateMany: vi.fn(
+        async ({ where, data }: { where: Where; data: Row }) => {
+          if (!matches(payout, where)) return { count: 0 };
+          for (const [k, v] of Object.entries(data)) {
+            const inc = v as { increment?: number } | null;
+            payout[k] =
+              inc && typeof inc === "object" && "increment" in inc
+                ? (payout[k] as number) + (inc.increment ?? 0)
+                : v;
+          }
+          return { count: 1 };
+        },
+      ),
+      update: vi.fn(async ({ data }: { data: Row }) =>
+        Object.assign(payout, data),
+      ),
+      create: vi.fn(),
+    },
+    organizationPayoutAccount: { findUnique: vi.fn() },
+    organizationEarnings: {
+      findFirst: vi.fn(async () => null),
+      // The batched earnings still owe exactly what the payout was minted for.
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { orgSharePaise: payout.amountPaise, refundedAmountPaise: 0 },
+        };
+      }),
+      findMany: vi.fn(),
+      groupBy: vi.fn(),
+      updateMany: vi.fn(async function (_a: { where: Where }) {
         return { count: 1 };
-      },
+      }),
+    },
+    expertEarnings: {
+      updateMany: vi.fn(async function (_a: { where: Where }) {
+        return { count: 1 };
+      }),
+    },
+    expertPayout: { findMany: vi.fn(async () => []) },
+    platformIncident: { findMany: vi.fn(async () => []) },
+    organization: {
+      findUnique: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    chatChannelDirtyMark: { createMany: vi.fn() },
+    orgAuditLog: {
+      create: vi.fn(async function () {
+        return {};
+      }),
+      findFirst: vi.fn(async () => null),
+    },
+    opsActionLog: {
+      create: vi.fn(async function (_a: { data: Row }) {
+        return { id: "ops" };
+      }),
+    },
+    // user_maker created the batch from the organisation's side.
+    orgMembership: {
+      findFirst: vi.fn(async ({ where }: { where: { userId: string } }) =>
+        where.userId === "user_maker" ? { id: "membership_maker" } : null,
+      ),
+    },
+    overageEvent: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+    },
+    $transaction: vi.fn(
+      async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
     ),
-    update: jest.fn(async ({ data }: { data: Row }) =>
-      Object.assign(payout, data),
-    ),
-    create: jest.fn(),
-  },
-  organizationPayoutAccount: { findUnique: jest.fn() },
-  organizationEarnings: {
-    findFirst: jest.fn(async () => null),
-    // The batched earnings still owe exactly what the payout was minted for.
-    aggregate: jest.fn(async () => ({
-      _sum: { orgSharePaise: payout.amountPaise, refundedAmountPaise: 0 },
-    })),
-    findMany: jest.fn(),
-    groupBy: jest.fn(),
-    updateMany: jest.fn(async (_a: { where: Where }) => ({ count: 1 })),
-  },
-  expertEarnings: {
-    updateMany: jest.fn(async (_a: { where: Where }) => ({ count: 1 })),
-  },
-  expertPayout: { findMany: jest.fn(async () => []) },
-  platformIncident: { findMany: jest.fn(async () => []) },
-  organization: {
-    findUnique: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-  },
-  orgAuditLog: {
-    create: jest.fn(async () => ({})),
-    findFirst: jest.fn(async () => null),
-  },
-  opsActionLog: {
-    create: jest.fn(async (_a: { data: Row }) => ({ id: "ops" })),
-  },
-  // The second-approval count: one active admin, so the door runs directly.
-  user: { count: jest.fn(async () => 1) },
-  overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(db),
-  ),
-  $disconnect: jest.fn(),
-  $executeRaw: jest.fn(async () => 0),
-};
-jest.mock("../../lib/prisma", () => ({
+    $disconnect: vi.fn(),
+    $executeRaw: vi.fn(async () => 0),
+  };
+});
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return db;
@@ -203,7 +245,6 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { NextRequest } from "next/server";
-import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import { PATCH as tenantPatch } from "../../app/api/organizations/[orgId]/payouts/[payoutId]/route";
 import { POST as approve } from "../../app/api/admin/org-payouts/[id]/approve/route";
 import { POST as hold } from "../../app/api/admin/org-payouts/[id]/hold/route";
@@ -230,7 +271,7 @@ const door = (
 ) => route(req(body), { params: Promise.resolve(params) });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   actorId = "admin_1";
   process.env.ENABLE_LIVE_PAYOUTS = "true";
   payout = {
@@ -274,17 +315,23 @@ it("keeps an over-threshold payout PENDING after the org approves, and only a th
   });
   expect(payout.platformApprovalRequiredAt).toBeInstanceOf(Date);
 
+  const typed = { reason: "checked the bank proof", confirm: "APPROVE" };
   for (const self of ["user_maker", "user_owner"]) {
     actorId = self;
-    const refused = await door(approve, { id: "op_1" });
+    const refused = await door(approve, { id: "op_1" }, typed);
     expect(refused.status).toBe(403);
     expect(payout.status).toBe("PENDING");
   }
   actorId = "admin_1";
-  expect((await door(approve, { id: "op_1" })).status).toBe(200);
+  // ₹60,000 is past the typed-confirm line: without the word nothing moves.
+  const unconfirmed = await door(approve, { id: "op_1" });
+  expect(unconfirmed.status).toBe(400);
+  expect((await unconfirmed.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+  expect(payout.status).toBe("PENDING");
+  expect((await door(approve, { id: "op_1" }, typed)).status).toBe(200);
   expect(payout).toMatchObject({ status: "APPROVED", approvedBy: "admin_1" });
   actorId = "admin_2";
-  expect((await door(approve, { id: "op_1" })).status).toBe(409);
+  expect((await door(approve, { id: "op_1" }, typed)).status).toBe(409);
   expect(payout.approvedBy).toBe("admin_1");
 });
 
@@ -385,10 +432,14 @@ describe("a staged org payout's retry refused at the transport", () => {
     let fenced: unknown;
     refuseAtTransport(lease, async () => {
       // A second retry read the row before this one took its attempt.
-      db.organizationPayout.findUnique.mockImplementationOnce(async () => ({
-        ...payout,
-        retryCount: 1,
-      }));
+      db.organizationPayout.findUnique.mockImplementationOnce(
+        async function () {
+          return {
+            ...payout,
+            retryCount: 1,
+          };
+        },
+      );
       fenced = await retryStagedOrgPayoutForReal("op_1");
     });
 
@@ -414,9 +465,10 @@ it("a lease lost while the re-drive reads its batch looks up nothing", async () 
     lease.abort();
     return [payout];
   });
-  const { getRazorpayPayoutStatus } = jest.requireMock(
-    "../../lib/payments/payouts/payout-gateway-lookup",
-  ) as { getRazorpayPayoutStatus: jest.Mock };
+  const { getRazorpayPayoutStatus } =
+    (await import("../../lib/payments/payouts/payout-gateway-lookup")) as unknown as {
+      getRazorpayPayoutStatus: Mock;
+    };
 
   await processPendingOrgPayouts({ signal: lease.signal });
 
@@ -476,12 +528,16 @@ it("counts an org's batch failure once and still batches the next org", async ()
     },
   );
   db.organizationPayout.findUnique.mockResolvedValue(null);
-  db.organizationPayout.create.mockImplementation(
-    async ({ data }: { data: Row }) => ({
+  db.organizationPayout.create.mockImplementation(async function ({
+    data,
+  }: {
+    data: Row;
+  }) {
+    return {
       id: "op_b",
       ...data,
-    }),
-  );
+    };
+  });
   db.organizationEarnings.findMany.mockResolvedValue([
     {
       id: "oe_b",

@@ -25,19 +25,20 @@ The site-wide staged read-traffic test (100, 300 and 1,000 virtual users) is a d
 
 ## The warning that comes before everything else
 
-**One Supabase project serves both the development and the production
-deployment.** There are no database branches. A deploy preview and the
-production site read and write the same rows. Every appointment this harness
-creates is a real appointment on a real consultant's calendar, every event
-seat it takes is a real seat, and — because a mock purchase commits as
-`SUCCEEDED` inside the request rather than waiting for a webhook — every mock
-consultation also writes a real `ConsultantEarnings` row.
+**A run writes real rows into the database of the deployment it targets.** The
+workflow admits only Netlify preview and branch-deploy hosts, which are set up to
+use `familiarise-dev`; production has its own project, `familiarise-prod`. That
+setting lives in Netlify, so confirm it before a run. Every appointment this
+harness creates is a real appointment on an expert's calendar in that
+database, every event seat it takes is a real seat, and, because a mock purchase
+commits as `SUCCEEDED` inside the request rather than waiting for a webhook,
+every mock consultation also writes a real `ExpertEarnings` row.
 
 Three consequences follow, and none of them is optional.
 
 The first is that the run must use fixtures nobody minds being disturbed: a
-seeded consultant, a seeded event, seeded buyer accounts. Pointing the harness
-at a real consultant's calendar is a customer incident.
+seeded expert, a seeded event, seeded buyer accounts. Pointing the harness
+at a real expert's calendar is a customer incident.
 
 The second is that cleanup is part of the run, not a courtesy afterwards. The
 workflow runs it on every path, including after a failed storm, and treats its
@@ -111,7 +112,7 @@ figure before comparing against the budgets below.
 Against a **deploy preview** the checkout stops at a tentative hold: a real
 gateway order, a `PENDING` payment with a thirty-minute `expiresAt`, and slots
 written `isTentative: true`. The concurrency guards under test — the event
-mutex, the consultee lock, the tentative-inclusive capacity recount, the
+mutex, the learner lock, the tentative-inclusive capacity recount, the
 Serializable transaction — all run identically, because they run before the
 payment resolves. What is _not_ exercised is the confirm-time recheck. A
 preview run is a valid measurement of the lock and capacity stack and an
@@ -128,7 +129,7 @@ credential:
 - **Org admins.** For scenario 14c, the accounts that race each other to
   allocate. One admin retrying ten times is not the race; ten admins racing
   once is.
-- **A verifier.** The consultant who owns the fixtures, or an `ADMIN`/`STAFF`
+- **A verifier.** The expert who owns the fixtures, or an `ADMIN`/`STAFF`
   account. Both integrity oracles are self-scoped routes and will answer 403 to
   anyone else.
 
@@ -168,31 +169,32 @@ The identifiers below are repository variables rather than secrets, because an
 id is not a secret and hiding it makes the run log unreadable. Each one is
 listed with what it must point at.
 
-| Variable                                    | What it is                                                                                                                                                                                                                                           |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `LOAD_GATE_CONSULTANT_IDS`                  | `consultantProfile` ids the browse mix reads availability for.                                                                                                                                                                                       |
-| `LOAD_GATE_CONSULTANT_PROFILE_IDS`          | The profiles the integrity check sweeps for double-booked minutes.                                                                                                                                                                                   |
-| `LOAD_GATE_PLAN_IDS`                        | `ConsultationPlan` ids, positionally paired with the consultant ids.                                                                                                                                                                                 |
-| `LOAD_GATE_SLOT_AVAILABILITY_WEEKLY_ID`     | A published weekly availability row for the target consultant. Exactly one of this and the custom id may be set.                                                                                                                                     |
-| `LOAD_GATE_SLOT_AVAILABILITY_CUSTOM_ID`     | The custom-schedule alternative.                                                                                                                                                                                                                     |
-| `LOAD_GATE_EVENT_ID`                        | The webinar or class instance the hot-event storm attacks.                                                                                                                                                                                           |
-| `LOAD_GATE_EVENT_PLAN_ID`                   | Its plan.                                                                                                                                                                                                                                            |
-| `LOAD_GATE_EVENT_TYPE`                      | `WEBINAR` or `CLASS`.                                                                                                                                                                                                                                |
-| `LOAD_GATE_EVENT_CAPACITY`                  | The effective seat count — the instance's `maxParticipants` when it overrides, otherwise the plan's.                                                                                                                                                 |
-| `LOAD_GATE_EVENT_EXCLUDE_USER_IDS`          | The host's user id. See "what the API cannot tell you".                                                                                                                                                                                              |
-| `LOAD_GATE_HOT_PLAN_ID`                     | The plan for the single contested consultant-minute.                                                                                                                                                                                                 |
-| `LOAD_GATE_HOT_SLOT_STARTS_AT` / `_ENDS_AT` | That minute, as ISO-8601 instants exactly thirty minutes apart.                                                                                                                                                                                      |
-| `LOAD_GATE_ALLOCATE_EVENT_IDS`              | Consultation, subscription, webinar or class ids for the allocation race. The first is the one every racer targets.                                                                                                                                  |
-| `LOAD_GATE_ALLOCATE_EVENT_KIND`             | The route family: `consultations`, `subscriptions`, `webinars` or `classes`.                                                                                                                                                                         |
-| `LOAD_GATE_CANCEL_APPOINTMENT_IDS`          | Cancellable appointments the buyer pool owns. A run consumes them.                                                                                                                                                                                   |
-| `LOAD_GATE_RESCHEDULE_APPOINTMENT_IDS`      | Reschedulable appointments the buyer pool owns, and whose consultant is in the `LOAD_GATE_CONSULTANT_TOKEN` pool — the respond leg answers the counterparty only, so a consultant who does not own the appointment is refused 404 and the run fails. |
-| `LOAD_GATE_CONSULTEE_PROFILE_IDS`           | Optional, positionally paired with the buyer credentials; only cleanup's third pass uses them.                                                                                                                                                       |
-| `LOAD_GATE_WINDOW_START`                    | Optional. The start of the marked booking window. When it is unset the workflow resolves 04:00 UTC tomorrow ONCE and hands the same instant to all three k6 processes; set it here rather than through `fixture_overrides`.                          |
+| Variable                                    | What it is                                                                                                                                                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LOAD_GATE_CONSULTANT_IDS`                  | `expertProfile` ids the browse mix reads availability for.                                                                                                                                                                                    |
+| `LOAD_GATE_CONSULTANT_PROFILE_IDS`          | The profiles the integrity check sweeps for double-booked minutes.                                                                                                                                                                            |
+| `LOAD_GATE_PLAN_IDS`                        | `ConsultationPlan` ids, positionally paired with the expert ids.                                                                                                                                                                              |
+| `LOAD_GATE_SLOT_AVAILABILITY_WEEKLY_ID`     | A published weekly availability row for the target expert. Exactly one of this and the custom id may be set.                                                                                                                                  |
+| `LOAD_GATE_SLOT_AVAILABILITY_CUSTOM_ID`     | The custom-schedule alternative.                                                                                                                                                                                                              |
+| `LOAD_GATE_EVENT_ID`                        | The webinar or class instance the hot-event storm attacks.                                                                                                                                                                                    |
+| `LOAD_GATE_EVENT_PLAN_ID`                   | Its plan.                                                                                                                                                                                                                                     |
+| `LOAD_GATE_EVENT_TYPE`                      | `WEBINAR` or `CLASS`.                                                                                                                                                                                                                         |
+| `LOAD_GATE_CLASS_SESSIONS_SHOWN`            | For a class only: the session numbers its checkout page shows now, comma-separated and ascending (`3,4,5`). Checkout sells exactly these or refuses with `CLASS_PRICE_CHANGED`, so reset it when a session starts.                            |
+| `LOAD_GATE_EVENT_CAPACITY`                  | The effective seat count — the instance's `maxParticipants` when it overrides, otherwise the plan's.                                                                                                                                          |
+| `LOAD_GATE_EVENT_EXCLUDE_USER_IDS`          | The host's user id. See "what the API cannot tell you".                                                                                                                                                                                       |
+| `LOAD_GATE_HOT_PLAN_ID`                     | The plan for the single contested expert-minute.                                                                                                                                                                                              |
+| `LOAD_GATE_HOT_SLOT_STARTS_AT` / `_ENDS_AT` | That minute, as ISO-8601 instants exactly thirty minutes apart.                                                                                                                                                                               |
+| `LOAD_GATE_ALLOCATE_EVENT_IDS`              | Consultation, mentorship, webinar or class ids for the allocation race. The first is the one every racer targets.                                                                                                                             |
+| `LOAD_GATE_ALLOCATE_EVENT_KIND`             | The route family: `consultations`, `mentorships`, `webinars` or `classes`.                                                                                                                                                                    |
+| `LOAD_GATE_CANCEL_APPOINTMENT_IDS`          | Cancellable appointments the buyer pool owns. A run consumes them.                                                                                                                                                                            |
+| `LOAD_GATE_RESCHEDULE_APPOINTMENT_IDS`      | Reschedulable appointments the buyer pool owns, and whose expert is in the `LOAD_GATE_CONSULTANT_TOKEN` pool — the respond leg answers the counterparty only, so an expert who does not own the appointment is refused 404 and the run fails. |
+| `LOAD_GATE_CONSULTEE_PROFILE_IDS`           | Optional, positionally paired with the buyer credentials; only cleanup's third pass uses them.                                                                                                                                                |
+| `LOAD_GATE_WINDOW_START`                    | Optional. The start of the marked booking window. When it is unset the workflow resolves 04:00 UTC tomorrow ONCE and hands the same instant to all three k6 processes; set it here rather than through `fixture_overrides`.                   |
 
-The slot times must sit inside the consultant's published availability. Since
+The slot times must sit inside the expert's published availability. Since
 #1320 checkout validates the booking window as interval containment against the
-union of the consultant's published rows, and the named availability row only
-proves ownership — but a window the consultant does not publish is still
+union of the expert's published rows, and the named availability row only
+proves ownership — but a window the expert does not publish is still
 refused, with a 400 rather than the 409 a lost race earns.
 
 ### Secrets
@@ -202,9 +204,9 @@ These must exist as repository secrets before the workflow can run.
 | Secret                       | Required                         | What it holds                                                                                                                                                                                              |
 | ---------------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `LOAD_GATE_AUTH_TOKEN`       | Yes (or the e-mail pair)         | Pre-minted buyer session cookies, `\|`-separated. Each entry is a full cookie header value, e.g. `__Secure-better-auth.session_token=...` (the cookie cache is off, so there is no `session_data` cookie). |
-| `LOAD_GATE_VERIFY_TOKEN`     | Yes                              | One pre-minted cookie for the consultant who owns the fixtures, or an `ADMIN`/`STAFF` account. Both integrity oracles are self-scoped.                                                                     |
+| `LOAD_GATE_VERIFY_TOKEN`     | Yes                              | One pre-minted cookie for the expert who owns the fixtures, or an `ADMIN`/`STAFF` account. Both integrity oracles are self-scoped.                                                                         |
 | `LOAD_GATE_ORG_ADMIN_TOKEN`  | For scenario 14c                 | Pre-minted org-admin cookies, same format.                                                                                                                                                                 |
-| `LOAD_GATE_CONSULTANT_TOKEN` | For the reschedule respond leg   | Pre-minted cookies for the consultants that own the reschedule fixtures, same format. The respond route answers the counterparty only.                                                                     |
+| `LOAD_GATE_CONSULTANT_TOKEN` | For the reschedule respond leg   | Pre-minted cookies for the experts that own the reschedule fixtures, same format. The respond route answers the counterparty only.                                                                         |
 | `LOAD_GATE_AUTH_ORIGIN`      | Yes when the target is a preview | The production URL, which is what `BETTER_AUTH_TRUSTED_ORIGINS` contains.                                                                                                                                  |
 | `LOAD_GATE_BUYER_EMAILS`     | Fallback                         | Comma-separated seed e-mails, used only when no cookies are supplied.                                                                                                                                      |
 | `LOAD_GATE_ORG_ADMIN_EMAILS` | Fallback                         | The same for org admins.                                                                                                                                                                                   |
@@ -220,7 +222,7 @@ which scenario to run.
 it, which is what the chaos runbook asks for; entering the ceiling there halves
 the test.
 
-`skip_cleanup` leaves the rows this run created in the shared production
+`skip_cleanup` leaves the rows this run created in the shared
 database, and the workflow therefore **fails on purpose** when it is used. That
 is not a bug to be worked around: the red X is the record that a human still
 owes the database a manual cleanup. Use it only to debug a cleanup that is
@@ -289,11 +291,11 @@ past it is a 504 to the buyer regardless of what the application intended.
 
 This is the point most easily got wrong. In a hot-slot storm, fifty of the
 fifty-one requests are _supposed_ to fail — only one buyer may hold a
-consultant-minute. Counting those as errors would make a correct system look
+expert-minute. Counting those as errors would make a correct system look
 broken. What the gate grades is _how_ a loser is turned away.
 
 A structured 409 is a pass: the guard did its job and said so. That covers
-`EVENT_CHECKOUT_BUSY` and `CONSULTEE_BOOKING_BUSY`, which carry a `retryAfter`
+`EVENT_CHECKOUT_BUSY` and `LEARNER_BOOKING_BUSY`, which carry a `retryAfter`
 and are the client's cue to auto-retry once, and `SERIALIZATION_CONFLICT`,
 which is an exhausted P2034 retry meaning the transaction never committed and
 nothing was charged. A sold-out 4xx is a pass: the optimistic capacity
@@ -342,7 +344,7 @@ are exercised at the service level; this is the first time they are exercised
 through the API.
 
 **Scenario 17 passes** when exactly one buyer holds the contested
-consultant-minute, the event holds no more registrations than it has seats,
+expert-minute, the event holds no more registrations than it has seats,
 there are no raw 502 or 504 responses, and every non-winner received either an
 honest sold-out or busy 4xx or a successful auto-retry. The storm's own
 thresholds assert the first two from the request side; `verify-integrity.js`
@@ -368,8 +370,8 @@ listed in `LOAD_GATE_EVENT_EXCLUDE_USER_IDS` or the event will read as one seat
 over-booked.
 
 **The public availability route reports only free slots.** A booked minute
-simply vanishes from `GET /api/scheduling/availability-with-allocation/[consultantId]`
-(the bespoke `GET /api/scheduling/availability/[consultantId]` route it replaced
+simply vanishes from `GET /api/scheduling/availability-with-allocation/[expertId]`
+(the bespoke `GET /api/scheduling/availability/[expertId]` route it replaced
 was deleted in #1583 B-P0-05/E-P0-01 for painting weekly rows with `getUTCDay()`/`Date.UTC`
 instead of the frozen-offset projection); there is no
 field distinguishing free from tentative from confirmed, and the response is
@@ -377,7 +379,7 @@ CDN-cached for fifteen seconds. It is useless as a double-booking oracle. The
 verifier uses `GET /api/scheduling/appointments` instead, which returns full slot
 scalars including `isTentative`, `completionStatus` and `deletedAt` — and which
 answers 403 to anyone not filtering by their own profile, which is why
-`LOAD_GATE_VERIFY_TOKEN` must belong to the consultant or to `ADMIN`/`STAFF`.
+`LOAD_GATE_VERIFY_TOKEN` must belong to the expert or to `ADMIN`/`STAFF`.
 
 **Every seat counts, including unpaid holds.** A user connected to a slot
 occupies a seat whether or not their payment has landed. So the capacity
@@ -395,7 +397,7 @@ decide how a run must be shaped.
 | ----------------- | ----------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | sign-in           | 30 / 15 min | IP       | The whole run may sign in thirty times. Pre-mint cookies.                                                                                                                                            |
 | availability read | 30 / min    | IP       | About 0.5 requests per second of browse from one runner. The browse mix runs on its own arrival-rate executor below this ceiling; raising `BROWSE_RPM` without raising the limiter measures Upstash. |
-| consultant search | 60 / min    | IP       | Same shape, twice the room.                                                                                                                                                                          |
+| expert search     | 60 / min    | IP       | Same shape, twice the room.                                                                                                                                                                          |
 | checkout          | 5 / min     | user     | N distinct buyers is a ceiling of 5N checkouts per minute _sustained_. An instantaneous burst of two hundred is fine; two hundred sustained needs forty accounts.                                    |
 | event mutation    | 10 / min    | user     | Caps cancels and reschedules, and therefore caps cleanup.                                                                                                                                            |
 | cancel pending    | 10 / min    | user     | Caps cleanup's optional third pass.                                                                                                                                                                  |
@@ -426,7 +428,7 @@ starts inside it. Do not change `WINDOW_START` between a run and its cleanup.
 The storm, the integrity check and the cleanup are three separate k6 processes,
 so each of them would derive its own "04:00 UTC tomorrow" if left to. A run that
 crossed midnight UTC would then book into one day's window and clean the next
-one, leaving production rows behind. The workflow resolves the window once,
+one, leaving rows behind. The workflow resolves the window once,
 before k6 is even installed, and passes that instant to all three steps. A
 standalone run must set `WINDOW_START` explicitly for the same reason.
 
@@ -437,13 +439,13 @@ cleanup failure, so the verdict reads `NEEDS ATTENTION` instead of `CLEAN`.
 Raise `CLEANUP_MAX_PER_USER` and run the script again until it comes back clean.
 
 Three passes run in order. The first cancels the consultations and
-subscriptions in the window through `POST /api/appointments/[id]/cancel`; the
+mentorships in the window through `POST /api/appointments/[id]/cancel`; the
 CAS refuses a second cancel, so re-running the script is safe. The second
 releases event seats through `DELETE /api/participants/{webinar,class}/[id]`,
 which is idempotent and answers 200 with `removed: false` when the seat is
 already gone. The third, which only matters for a preview run, cancels the
 pending gateway holds through `DELETE /api/checkout/pending/[paymentId]`; it
-needs `CONSULTEE_PROFILE_IDS` and is safe to skip, because those holds carry a
+needs `LEARNER_PROFILE_IDS` and is safe to skip, because those holds carry a
 thirty-minute `expiresAt` and the abandoned-payment sweep expires them anyway.
 
 That third route is useless against a development-mode run, and knowing why
@@ -454,7 +456,7 @@ undone by cancelling the appointment, which is what the first pass does.
 Cleanup is slow on purpose. The event-mutation limiter is ten per minute per
 user, so the script pauses six and a half seconds between cancels for each
 credential. A loop that does not pause measures the limiter and leaves
-production rows behind.
+rows behind.
 
 ## Recording the result on #874
 

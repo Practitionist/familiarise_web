@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 2026-11-21. Ships in the pull request that adds this record.
 - **Date**: 2026-11-21
 - **Author**: Platform engineering
-- **Related**: [Refunds](../finance/30-refunds-disputes/01-refunds.md), [Money remedies](../support/05-money-remedies.md), [Request again closes the old order first](2026-11-20-request-again-closes-the-old-order.md)
+- **Related**: [Refunds](../finance/30-refunds-disputes/01-refunds.md), [Money remedies](../support/05-money-remedies.md), [Request again closes the old order first](../finance/10-money-in/06-holds-retries-and-deadlines.md#6-why-request-again-closes-the-old-order-first)
 
 ## Context
 

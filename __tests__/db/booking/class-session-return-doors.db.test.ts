@@ -2,6 +2,7 @@
  * A class session's money goes back once across a seat's leave, the sweep, the operator's session door and the
  * failed-refund queue, on real Postgres through the real participant DELETE, sweep and refund writer.
  */
+import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -19,23 +20,33 @@ import {
   type SeatRef,
 } from "./harness-seat-leave-route";
 
-const mockCreateRefund = jest.fn(async (params: { amount: number }) => ({
-  refundId: `rfnd_dbtier_${globalThis.crypto.randomUUID()}`,
-  amount: params.amount,
-  currency: "INR",
-  status: "PENDING",
-}));
-jest.mock("../../../lib/payments/index", () => ({
-  ...jest.requireActual("../../../lib/payments/index"),
+const mockCreateRefund = vi.hoisted(() =>
+  vi.fn(async function (params: { amount: number }) {
+    return {
+      refundId: `rfnd_dbtier_${globalThis.crypto.randomUUID()}`,
+      amount: params.amount,
+      currency: "INR",
+      status: "PENDING",
+    };
+  }),
+);
+vi.mock("../../../lib/payments/index", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/payments/index")>(
+    "../../../lib/payments/index",
+  )),
   __esModule: true,
   // The gateway takes each refund and settles it later.
   createRefund: (params: { amount: number }) => mockCreateRefund(params),
 }));
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 import { occurrenceRefundKey } from "../../../lib/booking/class-sessions";
@@ -57,16 +68,21 @@ type RefundWriter = (input: {
 }) => Promise<{ amountRefundedPaise: number }>;
 
 /** The real writer, as the operator's refund door calls it; the seat's own leave refunds through the row double. */
-const writer = jest.requireActual(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: RefundWriter };
-const door = jest.requireMock(
-  "../../../lib/payments/operations/booking-refund",
-) as { refundBookingPayment: jest.Mock };
+const writer = (await vi.importActual<
+  typeof import("../../../lib/payments/operations/booking-refund")
+>("../../../lib/payments/operations/booking-refund")) as {
+  refundBookingPayment: RefundWriter;
+};
+const door =
+  (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+    refundBookingPayment: Mock;
+  };
 
 refundOnRowsEachTest();
-beforeEach(() => mockCreateRefund.mockClear());
-afterEach(() => jest.useRealTimers());
+beforeEach(() => {
+  mockCreateRefund.mockClear();
+});
+afterEach(() => vi.useRealTimers());
 
 /** A class of `sessions` sessions for `price`, `delivered` of them held, and a card seat sold every session. */
 async function cardSeatOnClass(
@@ -140,7 +156,7 @@ it("a ₹3,000 seat with session 1 held leaves with notice for ₹2,000 after th
   // Before its refund is reserved, the learner leaves with sessions 2 and 3 both 24 hours or more away.
   atClock((await startOf(session2)).getTime() - 30 * HOUR_MS);
   expect((await leaveSeat(seat, await shownSeatTerms(seat))).status).toBe(200);
-  jest.useRealTimers();
+  vi.useRealTimers();
   expect(await refundedPaise(paymentId)).toBe(2 * UNIT);
 
   // The operator's request resumes into the refund writer.
@@ -197,7 +213,7 @@ it("session 2's ₹333.33 is answered PENDING, the learner leaves for ₹666.67,
 
   atClock((await startOf(cls.occurrenceIds[0])).getTime() - 30 * HOUR_MS);
   expect((await leaveSeat(seat, await shownSeatTerms(seat))).status).toBe(200);
-  jest.useRealTimers();
+  vi.useRealTimers();
   expect(await refundedPaise(paymentId)).toBe(UNIT);
 
   const order = await prisma.payment.findUniqueOrThrow({

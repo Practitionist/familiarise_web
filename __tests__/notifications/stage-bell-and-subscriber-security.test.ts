@@ -1,45 +1,46 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockAttemptTrigger = jest.fn();
-const mockAttemptStaged = jest.fn();
-const mockCaptureException = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockAttemptTrigger = vi.hoisted(() => vi.fn());
+const mockAttemptStaged = vi.hoisted(() => vi.fn());
+const mockCaptureException = vi.hoisted(() => vi.fn());
 
-jest.mock("next/server", () => ({
-  ...jest.requireActual("next/server"),
-  after: jest.fn(() => {
+vi.mock("next/server", async () => ({
+  ...(await vi.importActual<typeof import("next/server")>("next/server")),
+  after: vi.fn(() => {
     throw new Error("after() called outside request scope");
   }),
 }));
 
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
+vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
-  captureMessage: jest.fn(),
+  captureMessage: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     notificationOutbox: {
-      upsert: jest.fn(),
-      update: jest.fn(),
+      upsert: vi.fn(),
+      update: vi.fn(),
     },
   },
 }));
 
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({}),
 }));
 
-jest.mock("../../lib/email/send-to-recipients", () => ({
+vi.mock("../../lib/email/send-to-recipients", () => ({
   attemptStaged: (...args: unknown[]) => mockAttemptStaged(...args),
 }));
 
-jest.mock("../../lib/novu/outbox", () => {
-  const actual = jest.requireActual<typeof import("../../lib/novu/outbox")>(
+vi.mock("../../lib/novu/outbox", async () => {
+  const actual = await vi.importActual<typeof import("../../lib/novu/outbox")>(
     "../../lib/novu/outbox",
   );
   return {
@@ -59,7 +60,7 @@ const OLD_PROD_KEY = process.env.NOVU_PRODUCTION_KEY;
 const OLD_SENTRY_ENV = process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 afterEach(() => {
@@ -80,7 +81,7 @@ describe("1. stageBell(tx, ...) preference gating", () => {
   it("never schedules a delayed survey earlier than its explicit receipt window", async () => {
     const tx = {
       user: {
-        findMany: jest.fn(async () => [
+        findMany: vi.fn(async () => [
           {
             id: "recipient",
             timezone: "UTC",
@@ -92,7 +93,9 @@ describe("1. stageBell(tx, ...) preference gating", () => {
         ]),
       },
       notificationOutbox: {
-        upsert: jest.fn(async ({ create }) => ({ id: "scheduled", ...create })),
+        upsert: vi.fn(async function ({ create }) {
+          return { id: "scheduled", ...create };
+        }),
       },
     };
     const notBeforeAt = new Date(Date.now() + 24 * 3_600_000);
@@ -111,7 +114,7 @@ describe("1. stageBell(tx, ...) preference gating", () => {
   });
 
   it("filters out erased, allNotifications:false, inAppEnabled:false, and muted categories, stages with no deferral, and returns null when all opt out", async () => {
-    const txFindMany = jest.fn().mockResolvedValue([
+    const txFindMany = vi.fn().mockResolvedValue([
       {
         id: "u_allowed",
         notificationPreferences: {
@@ -148,10 +151,12 @@ describe("1. stageBell(tx, ...) preference gating", () => {
         },
       },
     ]);
-    const txUpsert = jest.fn().mockImplementation(async (args) => ({
-      id: "nx-staged-1",
-      ...args.create,
-    }));
+    const txUpsert = vi.fn().mockImplementation(async function (args) {
+      return {
+        id: "nx-staged-1",
+        ...args.create,
+      };
+    });
     const tx = {
       user: { findMany: txFindMany },
       notificationOutbox: { upsert: txUpsert },

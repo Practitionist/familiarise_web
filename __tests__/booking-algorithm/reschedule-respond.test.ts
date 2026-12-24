@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -20,28 +20,29 @@
 
 // @novu/node pulls undici's Request at import time, which this environment
 // lacks; the notification is fire-and-forget and asserted through the stub.
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "./setup";
 
-const mockRequestFindUnique = jest.fn();
-const mockRequestFindFirst = jest.fn();
-const mockAllocate = jest.fn();
-const mockGetSession = jest.fn();
-const mockHasActiveDispute = jest.fn();
+const mockRequestFindUnique = vi.hoisted(() => vi.fn());
+const mockRequestFindFirst = vi.hoisted(() => vi.fn());
+const mockAllocate = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockHasActiveDispute = vi.hoisted(() => vi.fn());
 // #1846 — the decline's own notify read.
 // `mockOccurrenceCount` is no longer on this path: the route used to recount the
 // restored rows to pick its outcome code, and the module now reports
 // `restoredFully` instead. The stub keeps `count` so it still mirrors the real
 // client, and a test that sets it is asserting nothing.
-const mockOccurrenceFindFirst = jest.fn();
-const mockOccurrenceCount = jest.fn();
+const mockOccurrenceFindFirst = vi.hoisted(() => vi.fn());
+const mockOccurrenceCount = vi.hoisted(() => vi.fn());
 // #1166 ORG-9 — what isOrgAdminOfAppointment reads to tell a payer admin's
 // initiation from a stranger's.
-const mockMembershipFindUnique = jest.fn();
+const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
 // #1854 — …and the funding half of the same answer: the booking's own Payment,
 // which is what separates an org-FUNDED booking from one merely TAGGED to the org.
-const mockOrgFundingPayment = jest.fn();
+const mockOrgFundingPayment = vi.hoisted(() => vi.fn());
 // #1340 — pass-through by default (set in beforeEach); one case makes it throw.
-const mockWithAppointmentLock = jest.fn();
+const mockWithAppointmentLock = vi.hoisted(() => vi.fn());
 const passThroughLock = (...args: unknown[]) =>
   (args[1] as () => Promise<unknown>)();
 
@@ -59,42 +60,42 @@ const passThroughLock = (...args: unknown[]) =>
 function makeTxStub() {
   return {
     // A restore re-anchors the payout hold; these bookings carry no earnings.
-    appointment: { findUnique: jest.fn().mockResolvedValue(null) },
+    appointment: { findUnique: vi.fn().mockResolvedValue(null) },
     rescheduleRequest: {
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING_REVIEW" }),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
+      create: vi.fn().mockResolvedValue({}),
       // #1589 R-P1-01 — the origin read `settleParentAfterReschedule` uses to pick
       // the parent's restore target. APPROVED is the paid-booking shape, which is
       // also the one that keeps the booking out of the refunded sweeps' cohort.
-      findFirst: jest.fn().mockResolvedValue({ fromStatus: "APPROVED" }),
+      findFirst: vi.fn().mockResolvedValue({ fromStatus: "APPROVED" }),
     },
     appointmentOccurrence: {
       // #1846 — a decline restores, so the occurrence write is on this path, and it
       // must go through `transitionOccurrenceCompletion`: `updateManyAndReturn`
       // carries the from-set CAS and the history rows, and `updateMany` is here
       // only as the tripwire that catches a write which skipped both.
-      findMany: jest.fn(),
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      updateManyAndReturn: jest.fn(),
+      findMany: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: vi.fn(),
     },
     consultation: {
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     mentorship: {
-      findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "PENDING" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
   };
 }
 
-let txStub = makeTxStub();
+let txStub = vi.hoisted(() => makeTxStub());
 
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(txStub),
@@ -109,7 +110,7 @@ jest.mock("../../lib/prisma", () => ({
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
-    // The host side of a consultee-side proposal: the plan's own expert.
+    // The host side of a learner-side proposal: the plan's own expert.
     consultation: {
       findUnique: async () => ({
         consultationPlan: { expertProfileId: "cp-1", organizationId: null },
@@ -126,34 +127,34 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/booking/allocation", () => ({
+vi.mock("../../lib/booking/allocation", () => ({
   allocate: (...a: unknown[]) => mockAllocate(...a),
 }));
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
 
 // CI runs a real Redis; every case here is the same user.
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   rescheduleAppointmentLimiter: {},
 }));
 
-jest.mock("../../lib/payments/dispute-guard", () => ({
+vi.mock("../../lib/payments/dispute-guard", () => ({
   hasActiveDisputeForAppointment: (...a: unknown[]) =>
     mockHasActiveDispute(...a),
-  bookingIsFrozen: jest.fn(async () => false),
+  bookingIsFrozen: vi.fn(async () => false),
 }));
 
 // #1846 — named so the stranded-decline reports can be asserted by `op`. Both
 // reporters are stubbed: `reschedule-restore.ts` calls the message form when a
 // restore finds no origin history row, and an absent export would throw there.
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...args: unknown[]) => reportSentryError(...args),
   reportSentryMessage: (...args: unknown[]) => reportSentryMessage(...args),
@@ -161,26 +162,26 @@ jest.mock("../../lib/observability/report", () => ({
 
 // #1846 — the email twin of the notification. The real sender resolves
 // recipients and hands off to the provider, which has nothing to talk to here.
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
   EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: jest.fn().mockResolvedValue(undefined),
+  sendAppointmentRescheduledEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
 // #1846 — a decline whose restore could not land records its durable operator
 // trace through this writer, and the call is NOT inside the notify try/catch: an
 // unmocked one throws on the mocked prisma and turns a successful decline into
 // a 500, which would hide the very outcome under test.
-jest.mock("../../lib/enterprise/system-events", () => ({
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemErrorSafe: jest.fn().mockResolvedValue(undefined),
+  recordSystemErrorSafe: vi.fn().mockResolvedValue(undefined),
 }));
 
 // #1340 — the accept path now serializes on the appointment atom. The real
 // module pulls @upstash/redis (ESM) in, so the lock is stubbed to a pass-through
 // that records which appointment it was asked for; the two error classes are
 // re-declared here because the route matches them with `instanceof`.
-jest.mock("../../utils/appointmentlock", () => {
+vi.mock("../../utils/appointmentlock", () => {
   class AppointmentBusyError extends Error {
     readonly httpStatus = 423 as const;
     readonly code = "APPOINTMENT_BUSY" as const;
@@ -237,8 +238,8 @@ const NOTHING_MOVED = {
   placed: [],
 };
 const REQ = "resched-1";
-const CONSULTANT_USER = "consultant-user-1";
-const CONSULTEE_USER = "consultee-user-1";
+const EXPERT_USER = "expert-user-1";
+const LEARNER_USER = "learner-user-1";
 /** The sessions the proposal released, and the ones a decline has to put back. */
 const RELEASED_IDS = ["released-slot-1", "released-slot-2"];
 
@@ -272,11 +273,11 @@ function proposalRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** The row the route reads: a CONSULTANT-initiated proposal on a consultation. */
+/** The row the route reads: an EXPERT-initiated proposal on a consultation. */
 function openRequestRow(overrides: Record<string, unknown> = {}) {
   return {
     id: REQ,
-    initiatedById: CONSULTANT_USER,
+    initiatedById: EXPERT_USER,
     initiatorRole: "EXPERT",
     // #1846 — the route reads the released ids with the request because it
     // reports which of the two decline outcomes it got.
@@ -285,8 +286,8 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
       consultationId: "cons-1",
       mentorshipId: null,
       consultation: {
-        requestedBy: { userId: CONSULTEE_USER },
-        consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
+        requestedBy: { userId: LEARNER_USER },
+        consultationPlan: { expertProfile: { userId: EXPERT_USER } },
       },
       mentorship: null,
     },
@@ -306,7 +307,7 @@ function declineRow(overrides: Record<string, unknown> = {}) {
     status: "PENDING_REVIEW",
     createdAt: new Date("2026-09-01T09:00:00.000Z"),
     releasedOccurrenceIds: RELEASED_IDS,
-    initiatedById: CONSULTANT_USER,
+    initiatedById: EXPERT_USER,
     appointment: {
       id: APPT,
       organizationId: null,
@@ -314,11 +315,11 @@ function declineRow(overrides: Record<string, unknown> = {}) {
       consultationId: "cons-1",
       mentorshipId: null,
       consultation: {
-        requestedBy: { user: { id: CONSULTEE_USER, name: "Consultee" } },
+        requestedBy: { user: { id: LEARNER_USER, name: "Learner" } },
         consultationPlan: {
           title: "Plan",
           expertProfile: {
-            user: { id: CONSULTANT_USER, name: "Consultant" },
+            user: { id: EXPERT_USER, name: "Expert" },
           },
         },
       },
@@ -332,13 +333,13 @@ function sessionOf(userId: string) {
   return {
     user: {
       id: userId,
-      expertProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
+      expertProfileId: userId === EXPERT_USER ? "cp-1" : null,
     },
   };
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // Rebuilt, not cleared — see `makeTxStub`.
   // #1846 — a FULL restore is the default: both released rows are in the
   // from-set, and both come back. Every other decline case narrows one of these.
@@ -370,7 +371,7 @@ beforeEach(() => {
   mockHasActiveDispute.mockResolvedValue(false);
   mockRequestFindUnique.mockResolvedValue(proposalRow());
   mockRequestFindFirst.mockResolvedValue(openRequestRow());
-  mockGetSession.mockResolvedValue(sessionOf(CONSULTEE_USER));
+  mockGetSession.mockResolvedValue(sessionOf(LEARNER_USER));
   // #1854 — the org actor's funding proof, read off the booking's own Payment.
   // WALLET by default, so the `orgFundedRow` fixture below is honest about
   // being org-FUNDED; the tagged-but-personal case overrides it.
@@ -387,7 +388,7 @@ function useDeclineRow(overrides: Record<string, unknown> = {}) {
 function decline() {
   return declineProposal({
     rescheduleRequestId: REQ,
-    resolvedById: CONSULTEE_USER,
+    resolvedById: LEARNER_USER,
   });
 }
 
@@ -405,7 +406,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(out).toEqual({ done: true });
@@ -421,7 +422,7 @@ describe("accept re-validates through the allocator before anything is written",
       // #1340 — the allocator must not close this proposal as superseded by
       // its own times.
       excludeRescheduleRequestId: REQ,
-      actorUserId: CONSULTEE_USER,
+      actorUserId: LEARNER_USER,
       inTx: expect.any(Function),
     });
   });
@@ -445,7 +446,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(hookError).toMatchObject({ errorCode: "RESCHEDULE_NO_LONGER_OPEN" });
@@ -458,7 +459,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     const [args] = txStub.rescheduleRequest.updateMany.mock.calls[0] as [
@@ -476,7 +477,7 @@ describe("accept re-validates through the allocator before anything is written",
     expect(args.where.status.in).not.toContain("EXPIRED");
     expect(args.data).toMatchObject({
       status: "ACCEPTED",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
       openForAppointmentId: null,
     });
   });
@@ -492,7 +493,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(out).toEqual({ done: false, reason: "SLOT_CONFLICT" });
@@ -513,7 +514,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(out).toEqual({ done: false, reason: "PROPOSAL_EXPIRED" });
@@ -547,7 +548,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     const [write] = txStub.rescheduleRequest.updateMany.mock.calls[0] as [
@@ -567,7 +568,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(out).toEqual({ done: false, reason: "NO_PROPOSED_TIMES" });
@@ -584,7 +585,7 @@ describe("accept re-validates through the allocator before anything is written",
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(out).toEqual({ done: false, reason: "PROPOSAL_NOT_OPEN" });
@@ -612,7 +613,7 @@ describe("an expert's proposal is checked when it is made", () => {
       errorCode: "VALIDATION_ERROR",
       error: "That time is outside the plan week.",
     });
-    const out = await checkProposalPlaceable(REQ, "subscription", "sub-1");
+    const out = await checkProposalPlaceable(REQ, "mentorship", "sub-1");
     expect(out).toMatchObject({
       placeable: false,
       reason: "VALIDATION_ERROR",
@@ -634,7 +635,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
       rescheduleRequestId: REQ,
       eventType: "consultation",
       eventId: "cons-1",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
 
     expect(out).toEqual({ done: true });
@@ -687,7 +688,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
     let hookError: unknown;
     mockAllocate.mockImplementation(
       async (req: { inTx: (tx: unknown, moved: unknown) => Promise<void> }) => {
-        jest.setSystemTime(Date.now() + 2_000);
+        vi.setSystemTime(Date.now() + 2_000);
         try {
           await req.inTx(txStub, NOTHING_MOVED);
         } catch (error) {
@@ -697,8 +698,8 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
         return { success: true };
       },
     );
-    jest.useFakeTimers({
-      doNotFake: [
+    vi.useFakeTimers({
+      toNotFake: [
         "nextTick",
         "setImmediate",
         "queueMicrotask",
@@ -714,7 +715,7 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
       expect(hookError).toMatchObject({ errorCode: "NEEDS_ACCEPTANCE" });
       expect(txStub.rescheduleRequest.updateMany).not.toHaveBeenCalled();
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
     }
   });
 
@@ -756,9 +757,9 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
  *
  * It used to be a status transition and nothing else, on the reasoning that the
  * initiator still wants to move so the booking belongs in the allocate queue.
- * That left a paid booking in exactly the shape `expireUnallocatedPaidSubscriptions`
+ * That left a paid booking in exactly the shape `expireUnallocatedPaidMentorships`
  * selects — PENDING, zero live sessions, no open proposal — and the decline is
- * what removed the proposal from that cohort, so a consultant saying "no, not
+ * what removed the proposal from that cohort, so an expert saying "no, not
  * that time" ended with the platform refunding the buyer in full 48 hours later.
  * Withdraw and expiry already restored; decline joins them, and adds the case
  * they do not have: the original time has since been taken, so the slots cannot
@@ -781,7 +782,7 @@ describe("decline ends the request and restores what it released", () => {
     ];
     expect(args.data).toMatchObject({
       status: "DECLINED",
-      resolvedById: CONSULTEE_USER,
+      resolvedById: LEARNER_USER,
     });
     // The restore is the CAS'd helper's write, not a bare update: the from-set
     // is what keeps a row an allocation already replaced from being resurrected.
@@ -834,7 +835,7 @@ describe("decline ends the request and restores what it released", () => {
     await decline();
 
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([CONSULTEE_USER, CONSULTANT_USER]),
+      expect.arrayContaining([LEARNER_USER, EXPERT_USER]),
       expect.objectContaining({ outcome: "DECLINED" }),
       expect.objectContaining({
         required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
@@ -882,7 +883,7 @@ describe("decline ends the request and restores what it released", () => {
 
   it("re-throws a held lock instead of answering as if the decline landed", async () => {
     // A lock outcome is the ROUTE's answer (423/503), not this module's to
-    // swallow: returning `{done:true}` here would tell a consultant their decline
+    // swallow: returning `{done:true}` here would tell an expert their decline
     // was recorded while the proposal is still open and still answerable.
     useDeclineRow();
     mockWithAppointmentLock.mockImplementation(() => {
@@ -950,7 +951,7 @@ describe("the respond route answers 404 to everyone who is not the counterparty"
   });
 
   it("404s the initiator — they have withdraw, not accept", async () => {
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
 
     const res = await respondHandler(makeRequest(), makeParams());
 
@@ -1056,7 +1057,7 @@ describe("the respond route drives the loop for the counterparty", () => {
 
   // #1583 A-P0-04 — decline writes occurrence rows, so it takes the appointment
   // atom too. A held lock must be answered, not swallowed: reporting a decline
-  // that never landed would tell a consultant their answer was recorded.
+  // that never landed would tell an expert their answer was recorded.
   it("answers 423 on a decline while the appointment lock is held", async () => {
     useDeclineRow();
     mockWithAppointmentLock.mockImplementation(() => {
@@ -1110,7 +1111,36 @@ describe("the respond route drives the loop for the counterparty", () => {
     expect(body.code).toBe("OUTSIDE_AVAILABILITY");
   });
 
-  it("resolves a subscription proposal against the subscription event", async () => {
+  it("hands the allocator the request's own deadline, 22 s from when the accept arrived", async () => {
+    const arrivedAt = Date.now();
+
+    await respondHandler(makeRequest(), makeParams());
+
+    const { deadline } = mockAllocate.mock.calls[0][0] as {
+      deadline: { until: number };
+    };
+    expect(deadline.until).toBeGreaterThanOrEqual(arrivedAt + 22_000);
+    expect(deadline.until).toBeLessThanOrEqual(Date.now() + 22_000);
+  });
+
+  it("tells the counterparty nothing was changed and to try again when the accept ran out of time or met a held lock", async () => {
+    mockAllocate.mockResolvedValue({
+      success: false,
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
+    });
+
+    const res = await respondHandler(makeRequest(), makeParams());
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error:
+        "We couldn't confirm these times just now, so nothing was changed. Please try again in a moment.",
+      code: "LOCK_CONTENTION",
+    });
+  });
+
+  it("resolves a mentorship proposal against the mentorship event", async () => {
     mockRequestFindFirst.mockResolvedValue(
       openRequestRow({
         appointment: {
@@ -1118,9 +1148,9 @@ describe("the respond route drives the loop for the counterparty", () => {
           mentorshipId: "sub-1",
           consultation: null,
           mentorship: {
-            requestedBy: { userId: CONSULTEE_USER },
+            requestedBy: { userId: LEARNER_USER },
             mentorshipPlan: {
-              expertProfile: { userId: CONSULTANT_USER },
+              expertProfile: { userId: EXPERT_USER },
             },
           },
         },
@@ -1131,7 +1161,7 @@ describe("the respond route drives the loop for the counterparty", () => {
 
     expect(res.status).toBe(200);
     expect(mockAllocate).toHaveBeenCalledWith(
-      expect.objectContaining({ eventType: "subscription", eventId: "sub-1" }),
+      expect.objectContaining({ eventType: "mentorship", eventId: "sub-1" }),
     );
   });
 });
@@ -1183,9 +1213,9 @@ describe("#1008 — a disputed booking is frozen against acceptance", () => {
  * which reads correctly only while the initiator IS one of the two
  * participants. An org admin rescheduling a session their organization funded
  * matches neither profile, so the test was true for BOTH parties at once: the
- * consultee could accept a proposal opened on their own behalf, and either
+ * learner could accept a proposal opened on their own behalf, and either
  * party could confirm a move the other had never seen. An org admin acts on the
- * payer's side, so the consultant is the one who answers.
+ * payer's side, so the expert is the one who answers.
  */
 describe("who counts as the counterparty", () => {
   const ORG_ADMIN_USER = "org-admin-user-1";
@@ -1194,63 +1224,63 @@ describe("who counts as the counterparty", () => {
   function orgFundedRow(initiatedById: string) {
     return openRequestRow({
       initiatedById,
-      initiatorRole: initiatedById === CONSULTANT_USER ? "EXPERT" : "LEARNER",
+      initiatorRole: initiatedById === EXPERT_USER ? "EXPERT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
         mentorshipId: null,
         organizationId: ORG,
         consultation: {
-          requestedBy: { userId: CONSULTEE_USER },
-          consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
+          requestedBy: { userId: LEARNER_USER },
+          consultationPlan: { expertProfile: { userId: EXPERT_USER } },
         },
         mentorship: null,
       },
     });
   }
 
-  it("consultant opened it — the consultee answers, the consultant cannot", async () => {
-    mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTANT_USER));
+  it("expert opened it — the learner answers, the expert cannot", async () => {
+    mockRequestFindFirst.mockResolvedValue(orgFundedRow(EXPERT_USER));
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTEE_USER));
+    mockGetSession.mockResolvedValue(sessionOf(LEARNER_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       404,
     );
   });
 
-  it("consultee opened it — the consultant answers, the consultee cannot", async () => {
-    mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
+  it("learner opened it — the expert answers, the learner cannot", async () => {
+    mockRequestFindFirst.mockResolvedValue(orgFundedRow(LEARNER_USER));
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTEE_USER));
+    mockGetSession.mockResolvedValue(sessionOf(LEARNER_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       404,
     );
   });
 
-  it("an org admin opened it — that is a payer-side act, so only the consultant answers", async () => {
+  it("an org admin opened it — that is a payer-side act, so only the expert answers", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(ORG_ADMIN_USER));
     mockMembershipFindUnique.mockResolvedValue({
       status: "ACTIVE",
       role: "OWNER",
     });
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
 
     // The regression: pre-fix this was 200, letting the sponsored learner
     // confirm a move made on their own behalf.
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTEE_USER));
+    mockGetSession.mockResolvedValue(sessionOf(LEARNER_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       404,
     );
@@ -1259,19 +1289,19 @@ describe("who counts as the counterparty", () => {
   // The same tagged-only booking with a PARTY opener — the case the name above
   // used to describe. The funding gate is consulted only for an opener who is
   // NEITHER party, so a learner's own proposal on a booking their org merely
-  // tagged resolves exactly as it does on a funded one: the consultant
+  // tagged resolves exactly as it does on a funded one: the expert
   // answers it, and the learner may not confirm their own request. Pinned so
   // the tag is never read as authority over a learner's own negotiation.
-  it("a learner who opened a tagged-only proposal is still answered by the consultant", async () => {
-    mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
+  it("a learner who opened a tagged-only proposal is still answered by the expert", async () => {
+    mockRequestFindFirst.mockResolvedValue(orgFundedRow(LEARNER_USER));
     mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
+    mockGetSession.mockResolvedValue(sessionOf(EXPERT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       200,
     );
 
-    mockGetSession.mockResolvedValue(sessionOf(CONSULTEE_USER));
+    mockGetSession.mockResolvedValue(sessionOf(LEARNER_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
       404,
     );
@@ -1303,8 +1333,8 @@ describe("lifecycle hygiene wiring", () => {
 
   it("the booked notification carries the session time (#1085)", () => {
     const handlers = read("lib/payments/webhooks/handlers.ts");
-    // B9 — the notification is SKIPPED when no slot exists yet (a
-    // subscription placeholder rendered a blank date placeholder), and when
+    // The notification is SKIPPED when no slot exists yet (a
+    // mentorship placeholder rendered a blank date placeholder), and when
     // it fires the time is guaranteed present (non-optional chain).
     expect(handlers).toContain(
       "appointment_booked_notification_skipped_no_slots",

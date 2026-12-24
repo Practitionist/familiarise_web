@@ -7,26 +7,29 @@
  * FAILED/EXPIRED answer.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-const push = jest.fn();
+const push = vi.hoisted(() => vi.fn());
 // Stable identities: the page's effect lists `router` in its deps, so a fresh
 // object per render would restart the poll on every render.
-const router = { push };
-const searchParams = new URLSearchParams("payment_intent=order_1");
-jest.mock("next/navigation", () => ({
+const router = vi.hoisted(() => ({ push }));
+const searchParams = vi.hoisted(
+  () => new URLSearchParams("payment_intent=order_1"),
+);
+vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => searchParams,
 }));
-jest.mock("../../app/checkout/CheckoutSkeletons", () => ({
+vi.mock("../../app/checkout/CheckoutSkeletons", () => ({
   CheckoutResultSkeleton: () => <div data-testid="skeleton" />,
 }));
-jest.mock("../../app/checkout/plans/utils", () => ({
-  reportPaymentsError: jest.fn(),
+vi.mock("../../app/checkout/plans/utils", () => ({
+  reportPaymentsError: vi.fn(),
 }));
-jest.mock("../../lib/auth-client", () => ({
+vi.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
@@ -56,12 +59,12 @@ async function step(ms: number) {
     await Promise.resolve();
   });
   await act(async () => {
-    jest.advanceTimersByTime(ms);
+    vi.advanceTimersByTime(ms);
   });
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
+  vi.useFakeTimers();
   push.mockClear();
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -72,13 +75,13 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   delete (global as { fetch?: unknown }).fetch;
-  jest.clearAllTimers();
-  jest.useRealTimers();
+  vi.clearAllTimers();
+  vi.useRealTimers();
 });
 
 describe("checkout-success terminal states", () => {
   it("stays on the still-confirming card after nine PENDING 400s, never the failure card", async () => {
-    const fetchMock = jest.fn().mockResolvedValue(
+    const fetchMock = vi.fn().mockResolvedValue(
       verifyAnswer(400, {
         error: "Payment not completed",
         status: "PENDING",
@@ -105,7 +108,7 @@ describe("checkout-success terminal states", () => {
   it.each(["FAILED", "EXPIRED"])(
     "keeps polling on a %s answer and ends on still confirming, never the failure card",
     async (status) => {
-      const fetchMock = jest
+      const fetchMock = vi
         .fn()
         .mockResolvedValue(
           verifyAnswer(400, { error: "Payment not completed", status }),
@@ -129,9 +132,9 @@ describe("checkout-success terminal states", () => {
   );
 
   // The MENTORSHIP card must not headline "Activated!" over a request the
-  // consultant had not approved.
-  it("never says Activated for a REQUESTED subscription", async () => {
-    global.fetch = jest.fn().mockResolvedValue(
+  // expert had not approved.
+  it("never says Activated for a REQUESTED mentorship", async () => {
+    global.fetch = vi.fn().mockResolvedValue(
       verifyAnswer(200, {
         appointmentType: "MENTORSHIP",
         status: "SUCCEEDED",
@@ -146,14 +149,14 @@ describe("checkout-success terminal states", () => {
     });
     await step(0);
 
-    expect(container.textContent).toContain("awaiting consultant approval");
+    expect(container.textContent).toContain("awaiting expert approval");
     expect(container.textContent).not.toContain("Activated");
   });
 
   // CodeRabbit on #1752 — an instant (wallet/credit) refund is already back;
   // the page must not promise it is "on its way".
   it("says refunded, not on its way, for a REFUNDED money state", async () => {
-    global.fetch = jest.fn().mockResolvedValue(
+    global.fetch = vi.fn().mockResolvedValue(
       verifyAnswer(200, {
         appointmentType: "CONSULTATION",
         status: "SUCCEEDED",
@@ -174,7 +177,7 @@ describe("checkout-success terminal states", () => {
   // #1763 — REFUND_PENDING is terminal even while the pipeline is unsettled;
   // the verify route now answers it, so this must not sit on "confirming".
   it("renders the refund copy for an unsettled REFUND_PENDING answer", async () => {
-    global.fetch = jest.fn().mockResolvedValue(
+    global.fetch = vi.fn().mockResolvedValue(
       verifyAnswer(200, {
         appointmentType: "CONSULTATION",
         status: "SUCCEEDED",
@@ -197,7 +200,7 @@ describe("checkout-success terminal states", () => {
   // qa-1752 — the session lookup's replica-lag 503 (Retry-After) must be
   // waited out like a 429, never routed to the failure page.
   it("keeps polling on a 503 with Retry-After instead of routing to failure", async () => {
-    global.fetch = jest
+    global.fetch = vi
       .fn()
       .mockResolvedValueOnce(
         verifyAnswer(503, {
@@ -224,7 +227,7 @@ describe("checkout-success terminal states", () => {
 
   // A trial paid from the pay page lands here while its capture is still landing.
   it("waits through a PENDING trial and ends on its confirmed state, never a pay prompt", async () => {
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
         verifyAnswer(400, {
@@ -260,7 +263,7 @@ describe("checkout-success terminal states", () => {
 
   // #1586 P1-J32 — a typed 500 is the route failing, not the payment.
   it("keeps the confirming card on a VERIFICATION_FAILED 500", async () => {
-    global.fetch = jest.fn().mockResolvedValue(
+    global.fetch = vi.fn().mockResolvedValue(
       verifyAnswer(500, {
         error: "Internal server error",
         errorType: "VERIFICATION_FAILED",
@@ -278,7 +281,7 @@ describe("checkout-success terminal states", () => {
     ).not.toBeNull();
   });
   it("an ended session asks the buyer to sign in back to this payment, never the failure page", async () => {
-    const fetchMock = jest
+    const fetchMock = vi
       .fn()
       .mockResolvedValue(
         verifyAnswer(401, { code: "UNAUTHORIZED", error: "Unauthorized" }),
@@ -306,7 +309,7 @@ describe("checkout-success terminal states", () => {
 
   // The page reads the order's server state, never the browser's word that it paid.
   it("never says a payment was received while the server has no capture", async () => {
-    global.fetch = jest.fn().mockResolvedValue(
+    global.fetch = vi.fn().mockResolvedValue(
       verifyAnswer(400, {
         error: "Payment not completed",
         status: "PENDING",
@@ -349,7 +352,7 @@ describe("checkout-success terminal states", () => {
     ])(
       "%s keeps polling and ends on still confirming",
       async (_case, answer) => {
-        const fetchMock = jest.fn(async () => answer());
+        const fetchMock = vi.fn(async () => answer());
         global.fetch = fetchMock as unknown as typeof fetch;
 
         await act(async () => {
@@ -374,7 +377,7 @@ describe("checkout-success terminal states", () => {
     ])(
       "a %i says the payment cannot be shown here, without claiming or failing it",
       async (status, body) => {
-        const fetchMock = jest.fn(async () => verifyAnswer(status, body));
+        const fetchMock = vi.fn(async () => verifyAnswer(status, body));
         global.fetch = fetchMock as unknown as typeof fetch;
 
         await act(async () => {
@@ -387,7 +390,7 @@ describe("checkout-success terminal states", () => {
         expect(container.textContent).toContain(
           "We could not show this payment here",
         );
-        expect(container.textContent).toContain("Payment ID: order_1");
+        expect(container.textContent).toContain("Order ID: order_1");
         expect(container.querySelector('a[href="/dashboard"]')).not.toBeNull();
         expect(container.textContent).not.toMatch(
           /failed|not completed|payment received|we have your payment/i,
@@ -398,7 +401,7 @@ describe("checkout-success terminal states", () => {
 
   it("renders the identical card for a 403 and a 404, so the buyer learns nothing about whose order it is", async () => {
     const cardFor = async (status: number, body: Record<string, unknown>) => {
-      global.fetch = jest.fn(async () =>
+      global.fetch = vi.fn(async () =>
         verifyAnswer(status, body),
       ) as unknown as typeof fetch;
       await act(async () => {
@@ -425,7 +428,7 @@ describe("checkout-success terminal states", () => {
     const REFUNDED = "We have refunded it in full.";
 
     it("keeps polling past the expired row until the capture lands, then says the refund is coming", async () => {
-      const fetchMock = jest
+      const fetchMock = vi
         .fn()
         .mockResolvedValueOnce(
           verifyAnswer(400, LATE_CAPTURE_ANSWERS.expiredNotCaptured),
@@ -483,9 +486,7 @@ describe("checkout-success terminal states", () => {
     ])(
       "%s reads the hold-expired card",
       async (_case, answer, paid, statusText) => {
-        const fetchMock = jest
-          .fn()
-          .mockResolvedValue(verifyAnswer(200, answer));
+        const fetchMock = vi.fn().mockResolvedValue(verifyAnswer(200, answer));
         global.fetch = fetchMock as unknown as typeof fetch;
 
         await act(async () => {

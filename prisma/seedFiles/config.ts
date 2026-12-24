@@ -15,30 +15,31 @@
 export type SeedMode = "small" | "medium" | "large";
 
 export interface UserVolumes {
-  consultants: number;
-  consultees: number;
+  experts: number;
+  learners: number;
   staff: number;
-  admins: number;
+  /** One in every mode: the team has one ADMIN, so no seeded environment looks like a two-admin team. */
+  admins: 1;
 }
 
 export interface VolumeConfig {
   users: UserVolumes;
   // Phase 2: Professional background
-  workExperiencesPerConsultant: { min: number; max: number };
-  certificationsPerConsultant: { min: number; max: number };
+  workExperiencesPerExpert: { min: number; max: number };
+  certificationsPerExpert: { min: number; max: number };
   educationPerPerson: { min: number; max: number };
   // Phase 3: Topics
   topics: number;
   // Phase 4: Plans
-  plansPerConsultant: number;
+  plansPerExpert: number;
   classContentsPerPlan: { min: number; max: number };
   // Phase 5: Availability
-  weeklySlotsPerConsultant: { min: number; max: number };
-  customSlotsPerConsultant: { min: number; max: number };
+  weeklySlotsPerExpert: { min: number; max: number };
+  customSlotsPerExpert: { min: number; max: number };
   // Phase 6: Appointments
   appointments: {
     consultation: number;
-    subscription: number;
+    mentorship: number;
     webinar: number;
     class: number;
   };
@@ -52,18 +53,18 @@ export interface VolumeConfig {
   rescheduleProposals: {
     openConsultation: number;
     /**
-     * Subscription-originated OPEN proposals. Was `counteredSubscription`, which
+     * Subscription-originated OPEN proposals. Was `counteredMentorship`, which
      * seeded `RescheduleRequestStatus.COUNTERED` rows — a state no production
      * path writes, so the seed was the only producer of a status the UI offered
-     * an Accept for. The cohort is kept (a subscription proposal is worth having
+     * an Accept for. The cohort is kept (a mentorship proposal is worth having
      * in a dev database) and re-pointed at the only open status.
      */
-    openSubscription: number;
+    openMentorship: number;
     resolved: number;
   };
   // Phase 7: Engagement
   newsletterMailingListMembers: number;
-  reviewsPercentage: number; // % of consultants that get reviews
+  reviewsPercentage: number; // % of experts that get reviews
   // Phase 8: Payments
   discountCodes: number;
   payments: number;
@@ -79,7 +80,7 @@ export interface VolumeConfig {
   refunds: number;
   disputes: number;
   // Phase 13: Payout System
-  payoutAccountsPerConsultant: { min: number; max: number };
+  payoutAccountsPerExpert: { min: number; max: number };
   earningsPercentage: number; // % of payments that generate earnings
   payoutsPercentage: number; // % of earnings that get paid out
   invoicesPercentage: number; // % of payments that get invoices
@@ -101,29 +102,29 @@ export interface VolumeConfig {
 const VOLUMES: Record<SeedMode, VolumeConfig> = {
   small: {
     users: {
-      consultants: 30,
-      consultees: 40,
-      staff: 4,
-      admins: 3,
+      experts: 30,
+      learners: 40,
+      staff: 6,
+      admins: 1,
     },
-    workExperiencesPerConsultant: { min: 1, max: 3 },
-    certificationsPerConsultant: { min: 1, max: 2 },
+    workExperiencesPerExpert: { min: 1, max: 3 },
+    certificationsPerExpert: { min: 1, max: 2 },
     educationPerPerson: { min: 1, max: 2 },
     topics: 50,
-    plansPerConsultant: 2,
+    plansPerExpert: 2,
     classContentsPerPlan: { min: 2, max: 4 },
-    weeklySlotsPerConsultant: { min: 3, max: 5 },
-    customSlotsPerConsultant: { min: 1, max: 3 },
+    weeklySlotsPerExpert: { min: 3, max: 5 },
+    customSlotsPerExpert: { min: 1, max: 3 },
     appointments: {
       consultation: 75,
-      subscription: 150,
+      mentorship: 150,
       webinar: 75,
       class: 75,
     },
     draftSessions: { webinar: 3, class: 2 },
     rescheduleProposals: {
       openConsultation: 4,
-      openSubscription: 2,
+      openMentorship: 2,
       resolved: 3,
     },
     newsletterMailingListMembers: 50,
@@ -138,7 +139,7 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     recordingsPerSession: 0.5,
     refunds: 15,
     disputes: 8,
-    payoutAccountsPerConsultant: { min: 1, max: 2 },
+    payoutAccountsPerExpert: { min: 1, max: 2 },
     earningsPercentage: 70,
     payoutsPercentage: 50,
     invoicesPercentage: 80,
@@ -155,29 +156,29 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
 
   medium: {
     users: {
-      consultants: 80,
-      consultees: 120,
-      staff: 12,
-      admins: 8,
+      experts: 80,
+      learners: 120,
+      staff: 19,
+      admins: 1,
     },
-    workExperiencesPerConsultant: { min: 2, max: 5 },
-    certificationsPerConsultant: { min: 1, max: 4 },
+    workExperiencesPerExpert: { min: 2, max: 5 },
+    certificationsPerExpert: { min: 1, max: 4 },
     educationPerPerson: { min: 1, max: 3 },
     topics: 100,
-    plansPerConsultant: 3,
+    plansPerExpert: 3,
     classContentsPerPlan: { min: 3, max: 6 },
-    weeklySlotsPerConsultant: { min: 4, max: 7 },
-    customSlotsPerConsultant: { min: 2, max: 5 },
+    weeklySlotsPerExpert: { min: 4, max: 7 },
+    customSlotsPerExpert: { min: 2, max: 5 },
     appointments: {
       consultation: 200,
-      subscription: 400,
+      mentorship: 400,
       webinar: 200,
       class: 200,
     },
     draftSessions: { webinar: 6, class: 4 },
     rescheduleProposals: {
       openConsultation: 12,
-      openSubscription: 5,
+      openMentorship: 5,
       resolved: 8,
     },
     newsletterMailingListMembers: 150,
@@ -192,7 +193,7 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     recordingsPerSession: 0.6,
     refunds: 60,
     disputes: 30,
-    payoutAccountsPerConsultant: { min: 1, max: 3 },
+    payoutAccountsPerExpert: { min: 1, max: 3 },
     earningsPercentage: 75,
     payoutsPercentage: 60,
     invoicesPercentage: 85,
@@ -209,29 +210,29 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
 
   large: {
     users: {
-      consultants: 150,
-      consultees: 250,
-      staff: 25,
-      admins: 15,
+      experts: 150,
+      learners: 250,
+      staff: 39,
+      admins: 1,
     },
-    workExperiencesPerConsultant: { min: 2, max: 5 },
-    certificationsPerConsultant: { min: 2, max: 5 },
+    workExperiencesPerExpert: { min: 2, max: 5 },
+    certificationsPerExpert: { min: 2, max: 5 },
     educationPerPerson: { min: 1, max: 3 },
     topics: 200,
-    plansPerConsultant: 4,
+    plansPerExpert: 4,
     classContentsPerPlan: { min: 4, max: 8 },
-    weeklySlotsPerConsultant: { min: 5, max: 10 },
-    customSlotsPerConsultant: { min: 3, max: 7 },
+    weeklySlotsPerExpert: { min: 5, max: 10 },
+    customSlotsPerExpert: { min: 3, max: 7 },
     appointments: {
       consultation: 500,
-      subscription: 1000,
+      mentorship: 1000,
       webinar: 500,
       class: 500,
     },
     draftSessions: { webinar: 12, class: 8 },
     rescheduleProposals: {
       openConsultation: 30,
-      openSubscription: 12,
+      openMentorship: 12,
       resolved: 20,
     },
     newsletterMailingListMembers: 400,
@@ -246,7 +247,7 @@ const VOLUMES: Record<SeedMode, VolumeConfig> = {
     recordingsPerSession: 0.7,
     refunds: 150,
     disputes: 80,
-    payoutAccountsPerConsultant: { min: 1, max: 3 },
+    payoutAccountsPerExpert: { min: 1, max: 3 },
     earningsPercentage: 80,
     payoutsPercentage: 65,
     invoicesPercentage: 90,
@@ -292,7 +293,7 @@ export function getVolumeConfig(): VolumeConfig {
  */
 export function getTotalUsers(): number {
   const { users } = getVolumeConfig();
-  return users.consultants + users.consultees + users.staff + users.admins;
+  return users.experts + users.learners + users.staff + users.admins;
 }
 
 /**
@@ -302,7 +303,7 @@ export function getTotalAppointments(): number {
   const { appointments } = getVolumeConfig();
   return (
     appointments.consultation +
-    appointments.subscription +
+    appointments.mentorship +
     appointments.webinar +
     appointments.class
   );
@@ -436,8 +437,8 @@ export function printConfigSummary(): void {
   console.log("=".repeat(60));
   console.log("Volume Configuration:");
   console.log(`  Users: ${totalUsers} total`);
-  console.log(`    - Consultants: ${volumes.users.consultants}`);
-  console.log(`    - Consultees: ${volumes.users.consultees}`);
+  console.log(`    - Experts: ${volumes.users.experts}`);
+  console.log(`    - Learners: ${volumes.users.learners}`);
   // #1927 — the two counts are conditional, and saying so is the point. A
   // seed that silently produced zero privileged accounts once made "why can't
   // I get into the console" a ten-minute question, and a seed that produced
@@ -451,7 +452,7 @@ export function printConfigSummary(): void {
   );
   console.log(`  Appointments: ${totalAppointments} total`);
   console.log(`    - Consultation: ${volumes.appointments.consultation}`);
-  console.log(`    - Subscription: ${volumes.appointments.subscription}`);
+  console.log(`    - Mentorship: ${volumes.appointments.mentorship}`);
   console.log(`    - Webinar: ${volumes.appointments.webinar}`);
   console.log(`    - Class: ${volumes.appointments.class}`);
   console.log(
@@ -459,7 +460,7 @@ export function printConfigSummary(): void {
   );
   const proposals = volumes.rescheduleProposals;
   console.log(
-    `  Reschedule proposals: ${proposals.openConsultation} consultation + ${proposals.openSubscription} subscription open, ${proposals.resolved} resolved`,
+    `  Reschedule proposals: ${proposals.openConsultation} consultation + ${proposals.openMentorship} mentorship open, ${proposals.resolved} resolved`,
   );
   console.log(`  Payments: ${volumes.payments}`);
   console.log(`  Topics: ${volumes.topics}`);

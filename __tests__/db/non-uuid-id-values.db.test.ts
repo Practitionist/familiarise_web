@@ -3,27 +3,24 @@
  * id, or no value at all. A uuid column raises on each, so each reader must
  * answer as it does for an id no row holds.
  */
+import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   isStreamConfigured: () => false,
-  getStreamChatClient: jest.fn(),
-  getStreamVideoClient: jest.fn(),
-  withStreamCircuitBreaker: jest.fn(),
+  getStreamChatClient: vi.fn(),
+  getStreamVideoClient: vi.fn(),
+  withStreamCircuitBreaker: vi.fn(),
 }));
 
 import prisma from "../../lib/prisma";
 import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
-import {
-  principalStreamPlanId,
-  scrubUser,
-} from "../../lib/compliance/erasure/scrub-user";
 import { resolveMeetingAccess } from "../../lib/meetings/access";
 import { handlePayoutWebhook } from "../../lib/payments/payouts/payout-service";
 import { readAvailabilityGridMarker } from "../../lib/scheduling/availabilityGridMarker";
 import {
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
@@ -37,17 +34,17 @@ it("the availability grid of a signed-out visitor, who names no learner and no e
     null,
     { startsAt: new Date(), endsAt: new Date(Date.now() + HOUR_MS) },
   );
-  expect(marker?.consultantUserId).toBe(host.userId);
+  expect(marker?.expertUserId).toBe(host.userId);
 });
 
 it("a room rebuilt under a new call id still opens by it", async () => {
   const host = await seedHost();
-  const consultee = await seedConsultee();
+  const learner = await seedLearner();
   const startsAt = new Date(Date.now() + HOUR_MS);
   const { occurrenceId } = await seedOneToOne(
     "consultation",
     host,
-    consultee,
+    learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
     { status: "APPROVED", isTentative: false },
   );
@@ -90,18 +87,4 @@ it("a payout webhook whose reference another system chose is recorded as unmatch
       where: { category: "PAYOUT", message: { contains: providerPayoutId } },
     }),
   ).toBe(1);
-});
-
-it("an erasure queues the user's own Stream removal, whose target is a label", async () => {
-  const { userId } = await seedUser();
-  const request = await prisma.erasureRequest.create({
-    data: { userId, status: "IN_PROGRESS" },
-  });
-  await scrubUser(prisma, userId);
-  expect(
-    await prisma.streamRevocationOutbox.findMany({
-      where: { erasureRequestId: request.id },
-      select: { planId: true },
-    }),
-  ).toEqual([{ planId: principalStreamPlanId(userId) }]);
 });

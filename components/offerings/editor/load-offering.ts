@@ -13,6 +13,7 @@ import {
   DigitalProductStatus,
 } from "@prisma/client";
 
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { ApiResponseError } from "@/lib/fetch-helpers";
 
 import { OFFERING_MANIFESTS } from "./manifests";
@@ -21,7 +22,7 @@ import type { OfferingType } from "./manifest";
 const PLAN_PATH: Record<OfferingType, (id: string) => string> = {
   consultation: (id) => `/api/plans/consultations/${id}`,
   // The author also learns how many live buyers keep their current terms.
-  subscription: (id) => `/api/plans/subscriptions/${id}?include=activeClients`,
+  mentorship: (id) => `/api/plans/mentorships/${id}?include=activeClients`,
   // The host-only editor reads: the public plan GET is CDN-cached.
   webinar: (id) => `/api/plans/webinars/${id}/editor`,
   class: (id) => `/api/plans/classes/${id}/editor`,
@@ -31,9 +32,15 @@ interface InstanceRow {
   id?: string;
   status?: string | null;
   maxParticipants?: number | null;
-  schedulingPeriodStartsAt?: string | Date | null;
   appointment?: {
-    occurrences?: Array<{ startsAt?: string | Date | null }>;
+    id?: string;
+    /** Seats taken, host excluded. */
+    _count?: { participants?: number };
+    occurrences?: Array<{
+      startsAt?: string | Date | null;
+      completionStatus?: string | null;
+      deletedAt?: string | Date | null;
+    }>;
   } | null;
 }
 
@@ -62,8 +69,6 @@ function withEffectiveCapacity(
 
 /**
  * Adapters expect a planner-shaped event wrapper, not the bare plan row.
- * Class start date lives on the Class instance (`schedulingPeriodStartsAt`),
- * so it is lifted onto the wrapper the same way the planner list does.
  */
 export function wrapPlanAsEvent(
   type: OfferingType,
@@ -74,16 +79,18 @@ export function wrapPlanAsEvent(
   if (type === "consultation") {
     return { type, id, consultationPlan: plan };
   }
-  if (type === "subscription") {
-    return { type, id, subscriptionPlan: plan };
+  if (type === "mentorship") {
+    return { type, id, mentorshipPlan: plan };
   }
   if (type === "webinar") {
     const webinar = pickInstance(
       plan.webinars as InstanceRow[] | undefined,
       instanceId,
     );
-    // The plan row has no scheduledAt column; the first slot is the session.
-    const startsAt = webinar?.appointment?.occurrences?.[0]?.startsAt ?? null;
+    // The plan row has no scheduledAt column; the first live slot is the session.
+    const startsAt =
+      webinar?.appointment?.occurrences?.find((row) => !isDeadOccurrence(row))
+        ?.startsAt ?? null;
     const scheduledAt =
       startsAt instanceof Date ? startsAt.toISOString() : startsAt;
     return {
@@ -91,6 +98,11 @@ export function wrapPlanAsEvent(
       id,
       instanceId: webinar?.id,
       instanceStatus: webinar?.status ?? null,
+      // Once someone has booked, the booking page moves it, not the editor.
+      soldAppointmentId:
+        (webinar?.appointment?._count?.participants ?? 0) > 0
+          ? (webinar?.appointment?.id ?? null)
+          : null,
       webinarPlan: { ...withEffectiveCapacity(plan, webinar), scheduledAt },
     };
   }
@@ -104,7 +116,6 @@ export function wrapPlanAsEvent(
     instanceId: cls?.id,
     instanceStatus: cls?.status ?? null,
     classPlan: withEffectiveCapacity(plan, cls),
-    schedulingPeriodStartsAt: cls?.schedulingPeriodStartsAt ?? null,
   };
 }
 

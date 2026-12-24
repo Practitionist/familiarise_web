@@ -2,6 +2,7 @@
  * What the editor's section controls send, parsed by the routes' own schemas:
  * add, rename and reorder a section, and move a file into a section or out.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
@@ -13,7 +14,7 @@ import {
   reorderProductSectionsSchema,
 } from "@/schemas/digital-products";
 
-const fetchMock = jest.fn();
+const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockResolvedValue({ ok: true, json: async () => ({ data: {} }) });
@@ -167,7 +168,7 @@ describe("while a section write and its read-back are in flight", () => {
   /** An onChanged whose read-back finishes only when `release` is called. */
   function heldReadBack() {
     let release = () => {};
-    const onChanged = jest.fn(
+    const onChanged = vi.fn(
       () => new Promise<void>((resolve) => (release = resolve)),
     );
     return { onChanged, release: () => release() };
@@ -248,7 +249,7 @@ it("ignores Enter that confirms an IME composition in either title", async () =>
 
 it("keeps a file's section select locked until its move is read back", async () => {
   let release = () => {};
-  const onChanged = jest.fn(
+  const onChanged = vi.fn(
     () => new Promise<void>((resolve) => (release = resolve)),
   );
   mount(

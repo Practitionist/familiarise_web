@@ -1,24 +1,30 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a Data Cache entry written by a deploy that stored the plan price
 // as `price` is never read by code that reads `pricePaise`.
 
-const mockStore = new Map<string, unknown>();
-const cacheKey = (keyParts: string[], args: unknown[]) =>
-  JSON.stringify([keyParts, args]);
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const mockStore = vi.hoisted(() => new Map<string, unknown>());
+const mockTags = vi.hoisted(() => new Map<string, string[]>());
+const cacheKey = vi.hoisted(
+  () => (keyParts: string[], args: unknown[]) =>
+    JSON.stringify([keyParts, args]),
+);
 
 // Models the persisted Data Cache: the function body is unchanged across the
 // rename (the select lives in a shared constant), so only keyParts and args
 // tell an old entry from a new one.
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   unstable_cache:
     <A extends unknown[], R>(
       fn: (...args: A) => Promise<R>,
       keyParts: string[],
+      options: { tags: string[] },
     ) =>
     async (...args: A): Promise<R> => {
+      mockTags.set(keyParts[0], options.tags);
       const key = cacheKey(keyParts, args);
       if (mockStore.has(key)) return mockStore.get(key) as R;
       const value = await fn(...args);
@@ -26,19 +32,19 @@ jest.mock("next/cache", () => ({
       return value;
     },
 }));
-jest.mock("@/lib/supabase", () => ({
+vi.mock("@/lib/supabase", () => ({
   fetchImagesFromSupabaseStorage: async () => [],
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: {
-      findMany: jest.fn().mockResolvedValue([]),
-      count: jest.fn().mockResolvedValue(0),
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
     },
-    classPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    webinarPlan: { findMany: jest.fn().mockResolvedValue([]) },
-    appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
+    classPlan: { findMany: vi.fn().mockResolvedValue([]) },
+    webinarPlan: { findMany: vi.fn().mockResolvedValue([]) },
+    appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
   },
 }));
 
@@ -46,20 +52,20 @@ import prisma from "@/lib/prisma";
 import { getHomeExperts } from "@/lib/data/home";
 import {
   getCuratedExperts,
-  getDefaultConsultantsPage,
+  getDefaultExpertsPage,
   getTopExpertsInDomain,
 } from "@/lib/data/explore-experts";
 import { getCuratedPrograms } from "@/lib/data/explore-programs";
 
-const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const OLD_SHAPE = [{ id: "stale", subscriptionPlans: [{ price: 50000 }] }];
+const db = prisma as unknown as Record<string, Record<string, Mock>>;
+const OLD_SHAPE = [{ id: "stale", mentorshipPlans: [{ price: 50000 }] }];
 
 const cases: {
   name: string;
   oldKey: string;
   args: unknown[];
   read: () => Promise<unknown>;
-  reader: () => jest.Mock;
+  reader: () => Mock;
 }[] = [
   {
     name: "curated experts",
@@ -76,10 +82,10 @@ const cases: {
     reader: () => db.expertProfile.findMany,
   },
   {
-    name: "default consultants page",
-    oldKey: "default-consultants-page",
+    name: "default experts page",
+    oldKey: "default-experts-page",
     args: ["rating", 12, null],
-    read: () => getDefaultConsultantsPage("rating", 12, null),
+    read: () => getDefaultExpertsPage("rating", 12, null),
     reader: () => db.expertProfile.findMany,
   },
   {
@@ -101,7 +107,7 @@ const cases: {
 describe("Data Cache keys after the plan price rename", () => {
   beforeEach(() => {
     mockStore.clear();
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it.each(cases)(
@@ -139,3 +145,68 @@ describe("Data Cache keys after the plan price rename", () => {
     );
   });
 });
+
+describe("Data Cache keys after the single review score", () => {
+  beforeEach(() => {
+    mockStore.clear();
+    vi.clearAllMocks();
+  });
+
+  it.each([
+    [
+      "curated experts",
+      "curated-experts",
+      "v3",
+      ["rating", 8, null],
+      () => getCuratedExperts("rating", 8, null),
+    ],
+    [
+      "top experts in a domain",
+      "top-experts-in-domain",
+      "v3",
+      ["d1", 12],
+      () => getTopExpertsInDomain("d1", 12),
+    ],
+    [
+      "default experts page",
+      "default-experts-page",
+      "v3",
+      ["rating", 12, null],
+      () => getDefaultExpertsPage("rating", 12, null),
+    ],
+    ["home experts", "home-experts", "v3", [], () => getHomeExperts()],
+    [
+      "newest programs",
+      "curated-programs-newest",
+      "v2",
+      ["class", "newest", 8],
+      () => getCuratedPrograms("class", "newest", 8),
+    ],
+    [
+      "trending programs",
+      "curated-programs",
+      "v2",
+      ["class", "trending", 8],
+      () => getCuratedPrograms("class", "trending", 8),
+    ],
+  ] as const)(
+    "%s never serves an entry written before the score fields changed",
+    async (_name, key, version, args, read) => {
+      mockStore.set(cacheKey([key, version], [...args]), OLD_SHAPE);
+      expect(await read()).not.toBe(OLD_SHAPE);
+    },
+  );
+});
+
+it.each(cases.filter((c) => c.reader() === db.expertProfile.findMany))(
+  "$name never serves an entry whose star sample held organisation-only reviews",
+  async ({ oldKey, args, read }) => {
+    mockStore.clear();
+    mockStore.set(cacheKey([oldKey, "v4"], args), OLD_SHAPE);
+    expect(await read()).not.toBe(OLD_SHAPE);
+    // The sample depends on plan visibility, so a plan write's `reviews` purge clears the entry.
+    expect(mockTags.get(oldKey)).toEqual(
+      expect.arrayContaining(["experts", "reviews"]),
+    );
+  },
+);

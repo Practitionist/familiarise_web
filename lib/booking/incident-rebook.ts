@@ -24,17 +24,18 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { mayDeliverPlan } from "@/lib/enterprise/membership-guards";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import type { OpenIncidentRemedySchema } from "@/schemas/appointments";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
-  lockConsulteeBooking,
+  lockLearnerBooking,
   lockSlotBatch,
   requestLockBudget,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   unlockSlotInterval,
   withAppointmentLock,
 } from "@/utils/appointmentlock";
@@ -80,6 +81,7 @@ const REMEDY_SELECT = {
               consultationPlan: {
                 select: {
                   title: true,
+                  organizationId: true,
                   expertProfileId: true,
                   expertProfile: { select: { user: PERSON } },
                 },
@@ -94,7 +96,7 @@ const REMEDY_SELECT = {
               expertProfileId: true,
               learnerProfile: { select: { user: PERSON } },
               expertProfile: { select: { user: PERSON } },
-              mentorshipPlan: { select: { title: true } },
+              mentorshipPlan: { select: { title: true, organizationId: true } },
             },
           },
         },
@@ -113,6 +115,8 @@ interface VoidedBooking {
   id: string;
   status: string;
   expertProfileId: string;
+  /** The organisation that owns the plan, or null for the expert's own. */
+  organizationId: string | null;
   expert: { id: string; name: string | null };
   learnerName: string | null;
   title: string;
@@ -127,6 +131,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       id: trial.id,
       status: trial.status,
       expertProfileId: trial.expertProfileId,
+      organizationId: trial.mentorshipPlan.organizationId,
       expert: trial.expertProfile.user,
       learnerName: trial.learnerProfile.user.name,
       title: trial.mentorshipPlan.title,
@@ -140,6 +145,7 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       id: consultation.id,
       status: consultation.status,
       expertProfileId: plan.expertProfileId,
+      organizationId: plan.organizationId,
       expert: plan.expertProfile.user,
       learnerName: consultation.requestedBy.user.name,
       title: plan.title,
@@ -225,7 +231,11 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     },
   });
   const expert = ctx.booking.expert.name ?? "Your expert";
-  if (!profile || profile.deletedAt) {
+  if (
+    !profile ||
+    profile.deletedAt ||
+    !(await mayDeliverPlan(tx, ctx.booking, ctx.booking.expertProfileId))
+  ) {
     throw slotUnavailable(`${expert} is no longer taking bookings.`);
   }
   const result = await new ScheduleValidationService(tx).validate(
@@ -245,7 +255,7 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     },
     undefined,
     {
-      consulteeUserId: ctx.userId,
+      learnerUserId: ctx.userId,
       expertProfileId: ctx.expertProfileId,
     },
   );
@@ -416,7 +426,7 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
   const userIds = [...new Set([booking.expert.id, ctx.userId])];
   // The move confirmed itself: the party who did not rebook hears it whatever their switches say.
   const others = userIds.filter((id) => id !== ctx.userId);
-  const dashboardUrl = notificationHref(organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(appointmentId);
   const variant = rescheduleNotificationVariant({
     releasedAt: remedy.occurrence.startsAt,
     proposedAt: ctx.startsAt,
@@ -430,8 +440,8 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
         ...variant,
         appointmentId,
         appointmentType,
-        consultantName: booking.expert.name ?? "Consultant",
-        consulteeName: booking.learnerName ?? "Participant",
+        expertName: booking.expert.name ?? "Expert",
+        learnerName: booking.learnerName ?? "Participant",
         planTitle: planTitleOrSessionLabel(booking.title, appointmentType),
         dashboardUrl,
       },
@@ -499,20 +509,20 @@ export async function rebookIncidentRemedy(args: {
   const slotProfileIds = [ctx.expertProfileId, buyerProfile?.id].filter(
     (id, i, all): id is string => !!id && all.indexOf(id) === i,
   );
-  // Global lock order: appointment, then consultee, then one all-or-nothing slot batch.
+  // Global lock order: appointment, then learner, then one all-or-nothing slot batch.
   // One deadline for all three tiers: a wait on one is not available to the next.
   const lockBudget = requestLockBudget();
   const committed = await withAppointmentLock(
     voided.appointmentId,
     async () => {
-      const consulteeLock = await lockConsulteeBooking(
+      const learnerLock = await lockLearnerBooking(
         args.userId,
         undefined,
         lockBudget,
       );
       try {
-        const slotEntries = slotProfileIds.map((consultantProfileId) => ({
-          expertProfileId: consultantProfileId,
+        const slotEntries = slotProfileIds.map((expertProfileId) => ({
+          expertProfileId,
           startsAt: ctx.startsAt,
           endsAt: ctx.endsAt,
         }));
@@ -559,7 +569,7 @@ export async function rebookIncidentRemedy(args: {
           await unlockSlotInterval(slotLocks);
         }
       } finally {
-        await unlockConsulteeBooking(consulteeLock);
+        await unlockLearnerBooking(learnerLock);
       }
     },
     lockBudget,

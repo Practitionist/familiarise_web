@@ -13,7 +13,7 @@ import { POST as rescheduleAppointment } from "@/app/api/appointments/[appointme
 const Params = z.object({ appointmentId: z.string().uuid() });
 
 const Body = z.object({
-  /** Sessions of a subscription or class to release; omitted releases every live one. */
+  /** Sessions of a mentorship or class to release; omitted releases every live one. */
   slotIds: z.array(z.string().min(1)).min(1).max(200).optional(),
 });
 

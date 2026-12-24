@@ -1,4 +1,4 @@
-# 03-e · Consultations: rescheduling (the consultee moves it; the expert moves it; the caps)
+# 03-e · Consultations: rescheduling (the learner moves it; the expert moves it; the caps)
 
 **Needs:** 01 (F-AV1, S-08), local mock pay for the fixture bookings. H1 in "Instant booking".
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles).
@@ -8,22 +8,22 @@ Rules under test (verified in code):
 
 - Each release opens a `RescheduleRequest` (with times or "Any time works"). One open request per booking (`openForAppointmentId`).
 - Inside 24 h a move is an agreed move: a session less than 24 h away moves only with proposed times (no times: 409 `RESCHEDULE_WINDOW` "This session starts within 24 hours. To move it, propose new times; …"), each new time at least 15 min away (400 `PROPOSAL_TOO_SOON`), and it never confirms itself.
-- With 24 h or more on both ends, a consultee's pick where the expert is free and published ("green") **auto-confirms** (`AUTO_ACCEPTED`); otherwise, and always for the expert's proposals, it waits for the other side (`PENDING_REVIEW`).
+- With 24 h or more on both ends, a learner's pick where the expert is free and published ("green") **auto-confirms** (`AUTO_ACCEPTED`); otherwise, and always for the expert's proposals, it waits for the other side (`PENDING_REVIEW`).
 - A proposal's deadline is min(now + 72 h, the released session's start − 24 h), or 15 minutes before the session's start (its join window) when it was opened inside 24 h; an accept after it is refused (`PROPOSAL_EXPIRED`).
 - An expert's bare release of a paid session cannot be placed by the expert (409 `PROPOSE_TIMES_REQUIRED`); a released session is never placed under 24 h away without an accepted proposal (409 `NEEDS_ACCEPTANCE`).
 - Allocate on a consultation that already has a confirmed session is 409 `ALREADY_ALLOCATED` ("This booking already has a time. Use Reschedule to move it.") in every mode.
-- Caps: the consultee may move each session at most 2 times (422 `MAX_RESCHEDULES_EXCEEDED`); requests that moved nothing (withdrawn, declined or expired with a restore) don't count.
+- Caps: the learner may move each session at most 2 times (422 `MAX_RESCHEDULES_EXCEEDED`); requests that moved nothing (withdrawn, declined or expired with a restore) don't count.
 - Payment is untouched by a move.
 
 Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**); as B3 book S-08 at Fri D+4 10:00 IST (**R-2**); as B1 book S-08 at Mon D+7 17:00 IST (**R-3**). Record ids. After every case: R-03 (watch `RescheduleRequest`), R-04 (payment unchanged), R-05, R-07.
 
-## CO-46 — Consultee picks a free time: the move confirms at once
+## CO-46 — Learner picks a free time: the move confirms at once
 
 **Why it matters:** the fast path; the expert's published hours are standing consent.
 
 **Steps:**
 
-1. As B2 open R-1 → **Reschedule** (`/dashboard/consultee/[B2 uid]/appointments/[R-1]/reschedule`). Read the hint ("Green means your consultant is free — choosing one of those confirms straight away. Anything else is sent to them to approve.") and the notice chip.
+1. As B2 open R-1 → **Reschedule** (`/dashboard/learner/[B2 uid]/appointments/[R-1]/reschedule`). Read the hint ("Green means your expert is free — choosing one of those confirms straight away. Anything else is sent to them to approve.") and the notice chip.
 2. Pick Thu D+3 12:00 IST (shown as 06:30 GMT). Submit **Request this time**.
 3. Read the toast and the detail page.
 
@@ -37,7 +37,7 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Probe further:** does H1 learn the reason B2 gave? Does B2's success copy say "confirmed" before the server confirmed (optimistic copy)? Count this move toward B2's cap (CO-53).
 
-## CO-47 — Consultee proposes a time the expert hasn't published: it waits
+## CO-47 — Learner proposes a time the expert hasn't published: it waits
 
 **Why it matters:** outside published hours needs the expert's consent; the original slot is released but still held.
 
@@ -64,7 +64,7 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 ## CO-49 — The expert keeps the original time (declines)
 
-**Why it matters:** a decline restores the booking exactly and costs the consultee nothing.
+**Why it matters:** a decline restores the booking exactly and costs the learner nothing.
 
 **Setup:** R-2 again: B3 proposes another out-of-hours time (Sun D+6 11:00 IST) the same way.
 
@@ -74,7 +74,7 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Cross-check:** B3 sees "Proposal declined" and the original time; H1's grid shows a normal Booked block.
 
-## CO-50 — The consultee withdraws their own proposal
+## CO-50 — The learner withdraws their own proposal
 
 **Steps:** B3 proposes again (out of hours) on R-2; then on B3's card click **Withdraw request** (`POST …/reschedule/withdraw`). Then as H1 call the withdraw route on a new B3 proposal.
 
@@ -115,7 +115,7 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Probe further:** does each side's copy say who must accept and by when, in their own zone?
 
-## CO-53 — The consultee's cap: two moves per session
+## CO-53 — The learner's cap: two moves per session
 
 **Why it matters:** caps count real moves only; withdrawn, declined and restored requests are free.
 
@@ -129,7 +129,13 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Steps:** as B3 propose an out-of-hours time on R-2 (stays open). Propose again.
 
-**Expect:** 409 `RESCHEDULE_ALREADY_OPEN` "A reschedule request is already open for this booking." The UI shows the open card ("You already have a reschedule open"). Withdraw it afterwards.
+**Expect:** 409 `RESCHEDULE_ALREADY_OPEN` "A reschedule request is already open for this booking." The UI shows the open card ("This booking already has an open reschedule"). Withdraw it afterwards.
+
+## CO-54b — Both sides move the same mentorship session at once
+
+**Steps:** open the same mentorship as expert and learner in two browsers. Both choose the same session, pick different times and submit together.
+
+**Expect:** one proposal is created. The other side gets 409 `RESCHEDULE_ALREADY_OPEN` ("This booking already has an open reschedule"), never "Specified slot not found".
 
 ## CO-55 — A proposal nobody answers expires and restores `[sweep]`
 
@@ -170,7 +176,7 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 ## CO-59 — A booking waiting for payment can't be moved
 
-**Steps:** on an `APPROVED_PENDING_PAYMENT` booking (03-d), as the consultee open Reschedule / POST the route.
+**Steps:** on an `APPROVED_PENDING_PAYMENT` booking (03-d), as the learner open Reschedule / POST the route.
 
 **Expect:** 409 `PAY_LINK_LIVE` "This booking is still waiting for payment. Pay for it or cancel it first, then reschedule." The detail page hides Reschedule or explains it. Then (owner-approved) set the `PENDING` payment's `expiresAt` to 1 minute ago and POST again: the block no longer applies, because only a live, unexpired payment holds the booking.
 
@@ -180,9 +186,9 @@ Fixtures for this file `[local]`: as B2 book S-08 at Thu D+3 10:00 IST (**R-1**)
 
 **Needs (part 2):** book the fresh fixtures below, local mock pay. H1 in "Instant booking".
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles).
-**Docs under test:** `docs/booking/07-rescheduling-flow.md` ("The response loop"), `components/scheduling/time-picker-policy.ts` (`rescheduleConsultantPolicy`), `lib/booking/allocation/preference.ts`, `lib/booking/reschedule-caps.ts`.
+**Docs under test:** `docs/booking/07-rescheduling-flow.md` ("The response loop"), `components/scheduling/time-picker-policy.ts` (`rescheduleExpertPolicy`), `lib/booking/allocation/preference.ts`, `lib/booking/reschedule-caps.ts`.
 
-Rules under test: an expert's proposal **never** auto-confirms ("merely being free is not consent to be moved"); the consultee accepts or declines; the expert may move one booking at most 2 times (409 `EXPERT_RESCHEDULE_CAP`); the allocator refuses to place times over the expert's own open proposal (409 `PROPOSAL_AWAITING_CLIENT`); only the counterparty may respond (anti-oracle 404 "No open reschedule request for this booking.").
+Rules under test: an expert's proposal **never** auto-confirms ("merely being free is not consent to be moved"); the learner accepts or declines; the expert may move one booking at most 2 times (409 `EXPERT_RESCHEDULE_CAP`); the allocator refuses to place times over the expert's own open proposal (409 `PROPOSAL_AWAITING_CLIENT`); only the counterparty may respond (anti-oracle 404 "No open reschedule request for this booking.").
 
 Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S-08 at Wed D+9 10:00 IST (**R-5**); as B1 book S-08 at Thu D+10 10:00 IST (**R-6**). After every case: R-03, R-04, R-05, R-07.
 
@@ -192,16 +198,16 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Steps:**
 
-1. As H1 open `/dashboard/consultant/[H1 cid]/appointments/[R-4]/reschedule`. Read the hint ("Green means you are free. Whatever you propose is sent to the consultee to accept.").
+1. As H1 open `/dashboard/expert/[H1 cid]/appointments/[R-4]/reschedule`. Read the hint ("Green means you are free. Whatever you propose is sent to the learner to accept.").
 2. Pick Tue D+8 17:00 IST (free). Reason "qa-CO-60". Submit **Propose this time**.
 
 **Expect:**
 
 - `RescheduleRequest` `PENDING_REVIEW`, `initiatorRole = 'EXPERT'`, `openForAppointmentId = R-4`, `expiresAt` = min(now + 72 h, Tue D+8 04:30Z − 24 h); the original occurrence `RESCHEDULED`, tentative, not deleted. Not `AUTO_ACCEPTED`.
-- B2's detail: "Your consultant proposed new times", the proposed time in London time (11:30 GMT), "Needs an answer by <London time>", buttons to accept or decline.
+- B2's detail: "Your expert proposed new times", the proposed time in London time (11:30 GMT), "Needs an answer by <London time>", buttons to accept or decline.
 - H1's row: "You asked to move this to Tue <d> 5:00 pm IST · waiting for <B2>".
 
-**Probe further:** what does B2 see on home (Needs-you)? Is the original time still shown so B2 can compare? The PR noted an old bug where a consultant proposal rendered as "Awaiting schedule confirmation" forever on the consultee side: check it's gone.
+**Probe further:** what does B2 see on home (Needs-you)? Is the original time still shown so B2 can compare? The PR noted an old bug where an expert proposal rendered as "Awaiting schedule confirmation" forever on the learner side: check it's gone.
 
 ## CO-61 — The client accepts the expert's proposal
 
@@ -213,11 +219,11 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 ## CO-62 — The client declines the expert's proposal
 
-**Steps:** as H1 propose again on R-4 (Tue D+8 19:00 IST). As B2 click decline; read the dialog ("Decline the proposed times?" / "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your consultant places that session at a new time instead.") → **Decline proposal**.
+**Steps:** as H1 propose again on R-4 (Tue D+8 19:00 IST). As B2 click decline; read the dialog ("Decline the proposed times?" / "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead.") → **Decline proposal**.
 
 **Expect:** `DECLINED`, `restoredAt`; the booking back at 11:30Z (the time after CO-61); counts as an expert move? Record: the decline restored, so by the cap rule it shouldn't count (`countedReleases`).
 
-**Probe further:** does H1 get a clear "declined, original time kept" notice? Does B2's copy say "your consultant places that session at a new time instead" even when nothing was taken (confusing)?
+**Probe further:** does H1 get a clear "declined, original time kept" notice? Does B2's copy say "your expert places that session at a new time instead" even when nothing was taken (confusing)?
 
 ## CO-63 — The expert withdraws their own proposal
 
@@ -229,11 +235,11 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Why it matters:** the client's consent is pending; placing a time anyway would bypass it.
 
-**Steps:** H1 proposes on R-5 (Wed D+9 17:00 IST). Then as H1 open R-5's Manage timings (`…/appointments/[R-5]/timings`) or allocate path and save a different time; or `PATCH /api/bookings/consultations/[cid]/allocate` manual with Wed D+9 18:00 IST.
+**Steps:** H1 proposes on R-5 (Wed D+9 17:00 IST). Then as H1 open R-5's timings URL (`…/appointments/[R-5]/timings`) and its allocate page, and send `PATCH /api/bookings/consultations/[cid]/allocate` manual with Wed D+9 18:00 IST.
 
 **Expect:** 409 `PROPOSAL_AWAITING_CLIENT` with copy telling H1 to withdraw the proposal first; nothing moves; the proposal stays open. Withdraw it afterwards.
 
-**Probe further:** does Manage timings even offer Save while a proposal is open? If it does, report MISSED-OPPORTUNITY (should say "waiting for <B3>").
+**Probe further:** the timings URL leads to the allocate page (or the Reschedule pointer), never to a grid of its own; record what the allocate page offers while the proposal is open. A Save there is a MISSED-OPPORTUNITY (should say "waiting for <B3>").
 
 ## CO-65 — The expert's cap: two moves per booking
 
@@ -243,7 +249,7 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Expect:** third: 409 `EXPERT_RESCHEDULE_CAP` "You've already rescheduled this booking 2 times. If the time no longer works, cancel instead — the client gets a full refund." The page shows it before the submit if possible.
 
-**Probe further:** does the consultant reschedule page show "moves left"? Do withdrawn/declined proposals stay free (CO-62, CO-63 didn't consume moves on R-4/R-5)? Query `countedReleases` equivalents in SQL: `SELECT status, "initiatorRole", "restoredAt", "releasedSessions" FROM "RescheduleRequest" WHERE "appointmentId" = :aid;`.
+**Probe further:** does the expert reschedule page show "moves left"? Do withdrawn/declined proposals stay free (CO-62, CO-63 didn't consume moves on R-4/R-5)? Query `countedReleases` equivalents in SQL: `SELECT status, "initiatorRole", "restoredAt", "releasedSessions" FROM "RescheduleRequest" WHERE "appointmentId" = :aid;`.
 
 ## CO-66 — Only the other party may answer
 
@@ -257,7 +263,7 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Why it matters:** an expert release without times is preference-only; the expert then places it, but it must still not bypass the client.
 
-**Steps:** on a fresh booking (B2, Fri D+11 10:00 IST), as H1 open its reschedule page, tick **Any time works**, submit. Then as H1 try to place a time via Manage timings.
+**Steps:** on a fresh booking (B2, Fri D+11 10:00 IST), as H1 open its reschedule page, tick **Any time works**, submit. Then as H1 try to place a time on its allocate page (the booking's `…/timings` URL leads there too).
 
 **Expect:** the expert's page offers no **Any time works**; sent by `evaluate_script`, a `PENDING_REVIEW` request with no times. Placing it answers 409 `PROPOSE_TIMES_REQUIRED` "Propose new times so your client can accept one." and writes nothing; the expiry restores the original time.
 
@@ -289,7 +295,7 @@ Fixtures `[local]`: as B2 book S-08 at Tue D+8 10:00 IST (**R-4**); as B3 book S
 
 **Why it matters:** history and dashboards must tell the story of every move after the fact.
 
-**Steps:** for R-1 (two consultee moves), R-4 (accepted + declined), R-6 (two expert moves): read B's and H1's detail pages, staff booking page and `BookingStatusHistory`.
+**Steps:** for R-1 (two learner moves), R-4 (accepted + declined), R-6 (two expert moves): read B's and H1's detail pages, staff booking page and `BookingStatusHistory`.
 
 **Expect:** each page shows the current time; history lists each proposal with who, when and outcome; no duplicate or illegal transitions; counts match the caps.
 

@@ -9,6 +9,7 @@
  * This is why a seat's share can keep an incident's refund apart from its
  * sessions without paying a session twice.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
@@ -155,6 +156,7 @@ describe("an incident's cash refund on an event seat never overlaps a live seat'
         userId: seat.userId,
         paymentId: seat.paymentId,
         trialId: null,
+        oneSession: false,
       }),
     ).resolves.toEqual({ kind: "done", refundedPaise: 100_000 });
 

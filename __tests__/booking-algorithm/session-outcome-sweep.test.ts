@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The webhooks only close the room (meeting-window-early-end pins that); the
 // end + 1 h sweep settles Stream's record and writes the outcome.
-const transition = jest.fn().mockResolvedValue(1);
-jest.mock("../../lib/booking/transitions", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+const transition = vi.hoisted(() => vi.fn().mockResolvedValue(1));
+vi.mock("../../lib/booking/transitions", () => ({
   transitionOccurrenceCompletion: (...a: unknown[]) => transition(...a),
 }));
 type Settlement = Awaited<
@@ -13,50 +14,68 @@ type Settlement = Awaited<
     typeof import("../../lib/meetings/settle-attendance").settleOccurrenceAttendance
   >
 >;
-const settle = jest.fn<Promise<Settlement>, unknown[]>();
-jest.mock("../../lib/meetings/settle-attendance", () => ({
-  ...jest.requireActual("../../lib/meetings/settle-attendance"),
+const settle = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<Settlement>>(),
+);
+vi.mock("../../lib/meetings/settle-attendance", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/meetings/settle-attendance")
+  >("../../lib/meetings/settle-attendance")),
   settleOccurrenceAttendance: (...a: unknown[]) => settle(...a),
 }));
-const stageBell = jest.fn();
-jest.mock("../../lib/novu/stage-bell", () => ({
+const stageBell = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/stage-bell", () => ({
   stageBell: (...a: unknown[]) => stageBell(...a),
 }));
-const reportStandingFinding = jest.fn(
-  async (_args: unknown, report?: () => void) => {
+const reportStandingFinding = vi.hoisted(() =>
+  vi.fn(async (_args: unknown, report?: () => void) => {
     report?.();
     return true;
-  },
+  }),
 );
-jest.mock("../../lib/observability/standing-finding", () => ({
+vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (a: unknown, r?: () => void) =>
     reportStandingFinding(a, r),
 }));
-const reportSentryError = jest.fn();
-const reportSentryMessage = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+const reportSentryMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
   reportSentryMessage: (...a: unknown[]) => reportSentryMessage(...a),
 }));
 // The proposed-verdict notices: prepared before the write, staged only inside a write that moved the row.
-const proposal = { entityRef: "appointment:apt-1", bells: [], emails: null };
-const prepareProposed = jest.fn(async (..._a: unknown[]) => proposal);
-const stageNotices = jest.fn(async (..._a: unknown[]) => ({
+const proposal = vi.hoisted(() => ({
+  entityRef: "appointment:apt-1",
   bells: [],
-  emails: [],
+  emails: null,
 }));
-jest.mock("../../lib/booking/outcome-notices", () => ({
+const prepareProposed = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => proposal),
+);
+const stageNotices = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+vi.mock("../../lib/booking/outcome-notices", () => ({
   prepareProposedOutcomeNotices: (...a: unknown[]) => prepareProposed(...a),
   stageOutcomeNotices: (...a: unknown[]) => stageNotices(...a),
 }));
 /** The appointment lock as the pass takes it: what was asked, and what the lock answers. */
-const lockAsks: { appointmentId: string; config: unknown }[] = [];
-const mockLock: { refuse: Error | null; events: string[] } = {
+const lockAsks: { appointmentId: string; config: unknown }[] = vi.hoisted(
+  () => [],
+);
+const mockLock: { refuse: Error | null; events: string[] } = vi.hoisted(() => ({
   refuse: null,
   events: [],
-};
-jest.mock("../../utils/appointmentlock", () => {
-  const actual = jest.requireActual("../../utils/appointmentlock");
+}));
+vi.mock("../../utils/appointmentlock", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../utils/appointmentlock")
+  >("../../utils/appointmentlock");
   return {
     ...actual,
     withAppointmentLock: async (
@@ -75,9 +94,33 @@ jest.mock("../../utils/appointmentlock", () => {
     },
   };
 });
-const recording = { current: null as { id: string } | null };
-const seatUpdate = jest.fn().mockResolvedValue({ count: 1 });
-jest.mock("../../lib/prisma", () => {
+// A plan's verdict settles its cycle in its own transaction, behind the plan's advisory lock.
+const lockPlan = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+const settleCycle = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      bells: [],
+      emails: [],
+    };
+  }),
+);
+const novu = vi.hoisted(() => ({ configured: true }));
+vi.mock("../../lib/novu/client", () => ({
+  __esModule: true,
+  isNovuConfigured: () => novu.configured,
+  getNovuClient: () => {
+    throw new Error("never sent here");
+  },
+}));
+vi.mock("../../lib/booking/mentorship-cycle", () => ({
+  lockPlanTranches: (...a: unknown[]) => lockPlan(...a),
+  settleMentorshipCycle: (...a: unknown[]) => settleCycle(...a),
+}));
+const recording = vi.hoisted(() => ({
+  current: null as { id: string } | null,
+}));
+const seatUpdate = vi.hoisted(() => vi.fn().mockResolvedValue({ count: 1 }));
+vi.mock("../../lib/prisma", () => {
   const client: Record<string, unknown> = {
     // A class whose plan records, with one present and one absent seat.
     appointment: {
@@ -94,24 +137,26 @@ jest.mock("../../lib/prisma", () => {
     recording: { findFirst: async () => recording.current },
     // The end fields the sweep re-reads after settling: the room as the fixture ended it.
     meeting: {
-      findUnique: jest.fn(async () => ({
-        endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
-        endedReason: "CALL_ENDED",
-        streamCallId: "c",
-        attendanceSettledAt: null,
-      })),
+      findUnique: vi.fn(async function () {
+        return {
+          endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
+          endedReason: "CALL_ENDED",
+          streamCallId: "c",
+          attendanceSettledAt: null,
+        };
+      }),
     },
     appointmentParticipant: {
       updateMany: (...a: unknown[]) => seatUpdate(...a),
     },
-    user: { findMany: jest.fn().mockResolvedValue([]) },
-    emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
-    emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
+    user: { findMany: vi.fn().mockResolvedValue([]) },
+    emailOutbox: { create: vi.fn().mockResolvedValue({ id: "fe-1" }) },
+    emailSuppression: { findMany: vi.fn().mockResolvedValue([]) },
   };
   // Every write locks the rows and re-reads the room's end: unchanged and unsettled here.
-  client.$executeRaw = jest.fn().mockResolvedValue(1);
+  client.$executeRaw = vi.fn().mockResolvedValue(1);
   // A raw read returns the stored label, not the enum value.
-  client.$queryRaw = jest.fn().mockResolvedValue([
+  client.$queryRaw = vi.fn().mockResolvedValue([
     {
       endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
       endedReason: "call_ended",
@@ -119,7 +164,7 @@ jest.mock("../../lib/prisma", () => {
       settledAt: null,
     },
   ]);
-  client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
+  client.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(client));
   return { __esModule: true, default: client };
 });
 
@@ -130,6 +175,7 @@ import {
   reportNoticesUnprepared,
   type OutcomeSlot,
 } from "../../lib/booking/session-outcome-sweep";
+import { RequiredEmailRenderError } from "../../lib/email/senders/shared";
 
 const at = (m: number) => new Date(Date.UTC(2026, 8, 25, 10, 0) + m * 60_000);
 const stays = (hostLeaves: number) => [
@@ -174,15 +220,28 @@ const slot = (hostLeaves: number): OutcomeSlot => {
   } as unknown as OutcomeSlot;
 };
 
+/** The same session on a consultation, which has no plan to settle. */
+const consultation = (hostLeaves: number): OutcomeSlot => {
+  const target = slot(hostLeaves);
+  return {
+    ...target,
+    appointment: {
+      ...target.appointment,
+      mentorshipId: null,
+      consultationId: "con-1",
+    },
+  } as OutcomeSlot;
+};
+
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   lockAsks.length = 0;
   mockLock.refuse = null;
   mockLock.events = [];
 });
 
-describe("a void and the booking's doors take turns", () => {
-  it("writes a void under the booking's appointment lock, each lock call bounded by the run's time left; a held session takes no lock", async () => {
+describe("a void, and any verdict on a plan, take turns with the booking's doors", () => {
+  it("writes a void under the booking's appointment lock, each lock call bounded by the run's time left; a consultation's held session takes no lock", async () => {
     transition.mockImplementationOnce(async () => {
       mockLock.events.push("write");
       return 1;
@@ -205,36 +264,127 @@ describe("a void and the booking's doors take turns", () => {
     ]);
 
     lockAsks.length = 0;
-    await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+    lockPlan.mockClear();
+    settleCycle.mockClear();
+    await decideSlotOutcome(consultation(60), { now: at(120), outages: [] });
     expect(lockAsks).toEqual([]);
+    expect(lockPlan).not.toHaveBeenCalled();
+    expect(settleCycle).not.toHaveBeenCalled();
+  });
+
+  it("writes a plan's held verdict under the lock, the plan's advisory lock before any row lock, and settles the cycle only when the write moved the row", async () => {
+    const db = (await import("../../lib/prisma")).default as unknown as {
+      $executeRaw: Mock;
+    };
+    const d = await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+
+    expect(d).toMatchObject({ kind: "written", to: "COMPLETED", moved: true });
+    expect(lockAsks.map((ask) => ask.appointmentId)).toEqual(["apt-1"]);
+    expect(lockPlan).toHaveBeenCalledWith(db, "apt-1");
+    expect(lockPlan.mock.invocationCallOrder[0]).toBeLessThan(
+      db.$executeRaw.mock.invocationCallOrder[0],
+    );
+    expect(settleCycle).toHaveBeenCalledWith(db, {
+      appointmentId: "apt-1",
+      now: at(120),
+    });
+
+    settleCycle.mockClear();
+    transition.mockResolvedValueOnce(0);
+    await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+    expect(settleCycle).not.toHaveBeenCalled();
+  });
+
+  it("a cycle bell staged while Novu is not configured in production goes to the run's reporter, not to Sentry per plan", async () => {
+    const env = process.env.NODE_ENV;
+    novu.configured = false;
+    Object.assign(process.env, { NODE_ENV: "production" });
+    const bell = {
+      id: "outbox-1",
+      transactionId: "t",
+      workflowId: "mentorship-renewed",
+      kind: "SINGLE",
+      recipients: ["learner"],
+      payload: {},
+      attempts: 0,
+      status: "PENDING",
+    };
+    settleCycle.mockResolvedValueOnce({ bells: [bell], emails: [] } as never);
+    const failures = { add: vi.fn(), flush: vi.fn() };
+    try {
+      await decideSlotOutcome(slot(60), {
+        now: at(120),
+        outages: [],
+        failures,
+      });
+    } finally {
+      novu.configured = true;
+      Object.assign(process.env, { NODE_ENV: env });
+    }
+    expect(failures.add).toHaveBeenCalledTimes(1);
+    expect(failures.add).toHaveBeenCalledWith(
+      "session-outcome-sweep.novu-unconfigured",
+      expect.any(Error),
+      { occurrenceId: "occ-1" },
+      { level: "warning" },
+    );
+    expect(reportSentryError).not.toHaveBeenCalled();
+  });
+
+  it("a plan verdict whose required cycle email does not render is deferred, reported to the run once per pass, and escalated past the bound", async () => {
+    const failed = () => new RequiredEmailRenderError("MENTORSHIP_RENEWED", 1);
+    settleCycle.mockRejectedValueOnce(failed()).mockRejectedValueOnce(failed());
+    const failures = { add: vi.fn(), flush: vi.fn() };
+    const stuck: string[] = [];
+    const pass = (hours: number) =>
+      decideSlotOutcome(slot(60), {
+        now: new Date(at(60).getTime() + hours * 3_600_000),
+        outages: [],
+        failures,
+        onNoticesStuck: (id) => stuck.push(id),
+      });
+
+    expect(await pass(1)).toEqual({
+      kind: "deferred",
+      reason: "notices-unprepared",
+    });
+    await pass(NOTICES_UNPREPARED_ESCALATE_HOURS);
+    expect(stuck).toEqual(["occ-1"]);
+    expect(failures.add).toHaveBeenCalledTimes(2);
   });
 
   it.each([
     [
       "a door holds the booking",
-      () =>
-        new (jest.requireActual(
-          "../../utils/appointmentlock",
-        ).AppointmentBusyError)("apt-1"),
+      async () =>
+        new (
+          await vi.importActual<typeof import("../../utils/appointmentlock")>(
+            "../../utils/appointmentlock",
+          )
+        ).AppointmentBusyError("apt-1"),
     ],
     [
       "the lock service does not answer",
-      () =>
-        new (jest.requireActual(
-          "../../utils/appointmentlock",
-        ).BookingLockUnavailableError)("appointment"),
+      async () =>
+        new (
+          await vi.importActual<typeof import("../../utils/appointmentlock")>(
+            "../../utils/appointmentlock",
+          )
+        ).BookingLockUnavailableError("appointment"),
     ],
   ])(
-    "while %s the void is not written: the session stays SCHEDULED for the next run",
+    "while %s neither a plan's void nor its held verdict is written: the session stays SCHEDULED for the next run",
     async (_label, refusal) => {
-      mockLock.refuse = refusal();
+      mockLock.refuse = await refusal();
 
-      const d = await decideSlotOutcome(slot(30), {
-        now: at(120),
-        outages: [],
-      });
-
-      expect(d).toEqual({ kind: "deferred", reason: "appointment-busy" });
+      for (const hostLeaves of [30, 60]) {
+        expect(
+          await decideSlotOutcome(slot(hostLeaves), {
+            now: at(120),
+            outages: [],
+          }),
+        ).toEqual({ kind: "deferred", reason: "appointment-busy" });
+      }
       expect(transition).not.toHaveBeenCalled();
     },
   );
@@ -253,9 +403,9 @@ describe("a void and the booking's doors take turns", () => {
 });
 
 it("a room rotated while its record was settled leaves the session SCHEDULED: the write fences on the call id loaded before the settle", async () => {
-  const db = jest.requireMock("../../lib/prisma").default as {
-    meeting: { findUnique: jest.Mock };
-    $queryRaw: jest.Mock;
+  const db = (await import("../../lib/prisma")).default as unknown as {
+    meeting: { findUnique: Mock };
+    $queryRaw: Mock;
   };
   const rotated = {
     endedAt: new Date(Date.UTC(2026, 8, 25, 11, 0)),
@@ -338,7 +488,7 @@ it.each([
   [{ id: "rec-1" }, 1],
   [null, 0],
 ])(
-  "owner decision — a group seat absent from a HELD session: recording %p → %i bell",
+  "owner decision — a group seat absent from a HELD session: recording %j → %i bell",
   async (rec, bells) => {
     recording.current = rec;
     const group = slot(60);
@@ -365,7 +515,7 @@ it.each([
 );
 
 it("a proposed negative verdict stages both sides' notices once, inside the write that moved the row", async () => {
-  const db = jest.requireMock("../../lib/prisma").default;
+  const db = (await import("../../lib/prisma")).default;
   await decideSlotOutcome(slot(30), { now: at(120), outages: [] });
   expect(prepareProposed).toHaveBeenCalledWith({
     occurrenceId: "occ-1",
@@ -380,7 +530,7 @@ it("a proposed negative verdict stages both sides' notices once, inside the writ
 });
 
 it("a proposal whose notices cannot be prepared is deferred, so the next pass writes the verdict and its notices together", async () => {
-  const failures = { add: jest.fn(), flush: jest.fn() };
+  const failures = { add: vi.fn(), flush: vi.fn() };
   prepareProposed.mockRejectedValueOnce(new Error("recipient read timed out"));
 
   const first = await decideSlotOutcome(slot(30), {
@@ -556,7 +706,7 @@ it.each([
   async (kind, hours) => {
     const target = slot(60);
     settle.mockResolvedValue({ kind });
-    const onUnreadable = jest.fn();
+    const onUnreadable = vi.fn();
     const d = await decideSlotOutcome(target, {
       now: new Date(at(60).getTime() + hours * 3_600_000),
       outages: [],
@@ -588,8 +738,8 @@ it("a declared incident voids before any Stream read, so a Stream outage never b
 it("a needs-human item older than 72 h records one finding keyed on the queued ids, not a Sentry event", async () => {
   const db = {
     appointmentOccurrence: {
-      count: jest.fn(async () => 2),
-      findMany: jest.fn(async () => [{ id: "o1" }, { id: "o2" }]),
+      count: vi.fn(async () => 2),
+      findMany: vi.fn(async () => [{ id: "o1" }, { id: "o2" }]),
     },
   };
   await alertStaleNeedsHuman(db as never, at(0));

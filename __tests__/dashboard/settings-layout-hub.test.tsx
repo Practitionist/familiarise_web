@@ -1,7 +1,8 @@
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-let mockPathname = "/s";
-jest.mock("next/navigation", () => ({
+let mockPathname = vi.hoisted(() => "/s");
+vi.mock("next/navigation", () => ({
   usePathname: () => mockPathname,
 }));
 

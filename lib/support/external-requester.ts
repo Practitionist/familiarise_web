@@ -238,6 +238,9 @@ export function confirmExternalRequesterEmail(input: {
   return withSerializableRetry(() =>
     prisma.$transaction(
       async (tx): Promise<ConfirmExternalEmailOutcome> => {
+        // Lock order: the case row first, as a staff resolve takes it before reading the
+        // confirmation, so one of the two always sees the other's note or confirmation.
+        await tx.$executeRaw`SELECT id FROM "SupportCase" WHERE id = ${input.caseId} FOR UPDATE`;
         const supportCase = await tx.supportCase.findFirst({
           where: { id: input.caseId, deletedAt: null },
           select: {

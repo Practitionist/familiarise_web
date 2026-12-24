@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -26,46 +26,57 @@
  * See `capture-amount-parity-plumbing.test.ts` for the redelivery pins.
  */
 
-const captureException = jest.fn();
-const captureMessage = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const captureException = vi.hoisted(() => vi.fn());
+const captureMessage = vi.hoisted(() => vi.fn());
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: (...a: unknown[]) => captureException(...a),
   captureMessage: (...a: unknown[]) => captureMessage(...a),
 }));
 // reportSentryError and the shared loggers capture through @sentry/core; share the one mock.
-jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 
-const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
-jest.mock("../../lib/db/serializable-retry", () => ({
+const withSerializableRetry = vi.hoisted(() =>
+  vi.fn(async (fn: () => unknown) => fn()),
+);
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
 }));
 
 // #1439 — every in-tx status stamp is now a CAS, so the tx writer is
 // `updateMany` and its count decides whether the flow continues.
-const paymentUpdateMany = jest.fn(
-  async (_args: {
+const paymentUpdateMany = vi.hoisted(() =>
+  vi.fn(async function (_args: {
     where: { paymentStatus?: string };
     data: { description?: string };
-  }) => ({ count: 1 }),
+  }) {
+    return { count: 1 };
+  }),
 );
-const paymentFindUnique = jest.fn();
-const appointmentFindUnique = jest.fn();
+const paymentFindUnique = vi.hoisted(() => vi.fn());
+const appointmentFindUnique = vi.hoisted(() => vi.fn());
 // #1695 — the trial CAS and the in-tx marker write; the occurrence read is
 // the first thing confirmExistingAppointment does, so "never called" proves
 // a released hold was not confirmed.
-const trialUpdateMany = jest.fn(
-  async (_args: { where: { id: string; status: string } }) => ({ count: 1 }),
+const trialUpdateMany = vi.hoisted(() =>
+  vi.fn(async function (_args: { where: { id: string; status: string } }) {
+    return { count: 1 };
+  }),
 );
-const trialFindUnique = jest.fn();
-const txPaymentUpdate = jest.fn(async () => ({}));
-const occurrenceFindMany = jest.fn();
+const trialFindUnique = vi.hoisted(() => vi.fn());
+const txPaymentUpdate = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {};
+  }),
+);
+const occurrenceFindMany = vi.hoisted(() => vi.fn());
 // The started-hold probe for a trial capture; null means the held session
 // has not started, so the capture takes the normal trial branch.
-const occurrenceFindFirst = jest.fn(async () => null);
-const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
-const txStub = {
+const occurrenceFindFirst = vi.hoisted(() => vi.fn(async () => null));
+const txExecuteRaw = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => 1));
+const txStub = vi.hoisted(() => ({
   $executeRaw: txExecuteRaw,
   $queryRaw: async () => [{ prior: "0" }],
   payment: {
@@ -79,31 +90,40 @@ const txStub = {
     findMany: occurrenceFindMany,
     findFirst: occurrenceFindFirst,
   },
-};
+}));
 // The Phase-2 marker write runs on the base client (outside the tx): it reads
 // the marker by id, then replaces it by compare-and-set on what it read.
-const PENDING_MARKER =
-  "Auto-refund pending: capture funded no booking. Booking NOT confirmed.";
-const markerRead = jest.fn(
-  async (): Promise<{ description: string | null } | null> => ({
-    description: PENDING_MARKER,
+const PENDING_MARKER = vi.hoisted(
+  () =>
+    "Auto-refund pending: capture funded no booking. Booking NOT confirmed.",
+);
+const markerRead = vi.hoisted(() =>
+  vi.fn(async function (): Promise<{ description: string | null } | null> {
+    return {
+      description: PENDING_MARKER,
+    };
   }),
 );
-const prismaPaymentUpdate = jest.fn(
-  async (_args: { where: unknown; data: { description?: string } }) => ({
-    count: 1,
+const prismaPaymentUpdate = vi.hoisted(() =>
+  vi.fn(async function (_args: {
+    where: unknown;
+    data: { description?: string };
+  }) {
+    return {
+      count: 1,
+    };
   }),
 );
-const postUnappliedReceipt = jest.fn();
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+const postUnappliedReceipt = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   postUnappliedReceipt: (...a: unknown[]) => postUnappliedReceipt(...a),
 }));
 // The room gate's reads, for the rejected-capture admission case below.
-const meetingFindUnique = jest.fn();
-const userFindUnique = jest.fn();
-const seatFindFirst = jest.fn();
-const consentFindFirst = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const meetingFindUnique = vi.hoisted(() => vi.fn());
+const userFindUnique = vi.hoisted(() => vi.fn());
+const seatFindFirst = vi.hoisted(() => vi.fn());
+const consentFindFirst = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(txStub),
@@ -126,45 +146,40 @@ jest.mock("../../lib/prisma", () => ({
 
 // Side-effectful import graph — present only so the module loads; the mismatch
 // branch returns before any of it runs.
-const createEarningsFromPayment = jest.fn();
-jest.mock("../../lib/payments/payouts", () => ({
+const createEarningsFromPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/payouts", () => ({
+  planEarningsForPayment: undefined,
   createEarningsFromPayment: (...a: unknown[]) =>
     createEarningsFromPayment(...a),
 }));
-const refundPayment = jest.fn();
-jest.mock("../../lib/payments/operations/refund", () => ({
+const refundPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/refund", () => ({
   refundPayment: (...a: unknown[]) => refundPayment(...a),
 }));
-const refundBookingPayment = jest.fn();
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
 }));
-jest.mock("../../lib/email", () => ({
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
+vi.mock("../../lib/email", () => ({
+  sendPaymentSuccessEmail: vi.fn(),
+  sendPaymentFailedEmail: vi.fn(),
 }));
-jest.mock("../../lib/novu", () => ({
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
+vi.mock("../../lib/novu", () => ({
+  notifyPaymentSuccess: vi.fn(),
+  notifyPaymentFailed: vi.fn(),
+  notifyAppointmentBooked: vi.fn(),
 }));
-const reverseCreditsForPayment = jest.fn();
-jest.mock("../../lib/referrals/service", () => ({
+const reverseCreditsForPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: (...a: unknown[]) => reverseCreditsForPayment(...a),
 }));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  addUserToEventChannel: jest.fn(),
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), error: jest.fn() },
-}));
-const recordSystemError = jest.fn(
-  async (_args: { context?: Record<string, unknown> }) => undefined,
+const recordSystemError = vi.hoisted(() =>
+  vi.fn(async (_args: { context?: Record<string, unknown> }) => undefined),
 );
-jest.mock("../../lib/enterprise/system-events", () => {
+vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) =>
       recordSystemError(...(a as [never])),
@@ -172,8 +187,8 @@ jest.mock("../../lib/enterprise/system-events", () => {
       recordSystemError(...(a as [never])),
   };
 });
-const validateWebhookMetadata = jest.fn();
-jest.mock("../../schemas/webhooks/metadata", () => ({
+const validateWebhookMetadata = vi.hoisted(() => vi.fn());
+vi.mock("../../schemas/webhooks/metadata", () => ({
   normalizeLegacySlotKeys: (m: unknown) => m,
   validateWebhookMetadata: (...a: unknown[]) => validateWebhookMetadata(...a),
 }));
@@ -187,8 +202,10 @@ import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
 import { expectCaptureLockFirst } from "../fixtures/capture-order-lock";
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  paymentUpdateMany.mockImplementation(async () => ({ count: 1 }));
+  vi.clearAllMocks();
+  paymentUpdateMany.mockImplementation(async function () {
+    return { count: 1 };
+  });
   validateWebhookMetadata.mockImplementation(() => undefined);
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
@@ -246,7 +263,7 @@ describe("#677 / #990 — handlePaymentSuccess capture-amount parity", () => {
     );
 
     // Booking was never confirmed and no Phase-2 confirm work ran.
-    expect(appointmentFindUnique).not.toHaveBeenCalled();
+    expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
   });
 
@@ -272,7 +289,7 @@ describe("#677 / #990 — handlePaymentSuccess capture-amount parity", () => {
     expect(prismaPaymentUpdate).not.toHaveBeenCalled();
 
     // Still no booking confirmation.
-    expect(appointmentFindUnique).not.toHaveBeenCalled();
+    expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
   });
 
@@ -381,10 +398,8 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
       10000,
     );
 
-    // #1846 SM-B13 — the CAS now rides transitionTrial's from-set.
-    expect(trialUpdateMany.mock.calls[0][0]).toMatchObject({
-      where: { id: "trial1", status: { in: ["AWAITING_PAYMENT"] } },
-    });
+    // A trial that no longer awaits payment is left as it ended.
+    expect(trialUpdateMany).not.toHaveBeenCalled();
     expect(occurrenceFindMany).not.toHaveBeenCalled();
     expect(refundBookingPayment).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -505,13 +520,21 @@ describe("a capture rejected for its amount opens no group room", () => {
       Object.assign(payment, data);
       return { count: 1 };
     });
-    markerRead.mockImplementation(async () => ({
-      description:
-        typeof payment.description === "string" ? payment.description : null,
-    }));
+    markerRead.mockImplementation(async function () {
+      return {
+        description:
+          typeof payment.description === "string" ? payment.description : null,
+      };
+    });
     prismaPaymentUpdate.mockImplementation(async ({ data }) => {
       Object.assign(payment, data);
       return { count: 1 };
+    });
+    appointmentFindUnique.mockResolvedValue({
+      id: "appt1",
+      appointmentType: "WEBINAR",
+      trial: null,
+      payments: [],
     });
     if (refunded) refundPayment.mockResolvedValue({ status: "SUCCEEDED" });
     else refundPayment.mockRejectedValue(new Error("gateway unavailable"));
@@ -526,7 +549,7 @@ describe("a capture rejected for its amount opens no group room", () => {
     expect(payment.description).toMatch(
       refunded ? /^Auto-refunded:/ : /^Auto-refund pending:/,
     );
-    expect(appointmentFindUnique).not.toHaveBeenCalled();
+    expect(occurrenceFindMany).not.toHaveBeenCalled();
 
     const now = Date.now();
     meetingFindUnique.mockResolvedValue({

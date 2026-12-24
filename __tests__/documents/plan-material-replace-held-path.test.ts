@@ -1,8 +1,9 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * Replacing a material byte-checks only a claim of a staged object: another
  * material's key is never a commit path, so the check can never delete it.
  */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleReplaceMaterial } from "@/app/api/plans/shared/materials-handler";
 import prisma from "@/lib/prisma";
 import { deletePlanMaterial } from "@/lib/supabase";
@@ -24,28 +25,35 @@ const PDF_BYTES = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e]);
 
 let mockRows: Row[];
 // The committing user's share lock reads no row once erasure has stamped them.
-let mockCommitterErased = false;
-const mockRemove = jest.fn(async (..._args: unknown[]) => ({
-  data: [],
-  error: null,
-}));
-const mockUpdateMany = jest.fn(async (..._args: unknown[]) => ({ count: 1 }));
-const mockCopy = jest.fn(
-  async (
-    ..._args: unknown[]
-  ): Promise<{
+let mockCommitterErased = vi.hoisted(() => false);
+const mockRemove = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return {
+      data: [],
+      error: null,
+    };
+  }),
+);
+const mockUpdateMany = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { count: 1 };
+  }),
+);
+const mockCopy = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]): Promise<{
     data: { path: string } | null;
     error: { status: number; statusCode: string } | null;
-  }> => ({ data: { path: "claimed" }, error: null }),
+  }> {
+    return { data: { path: "claimed" }, error: null };
+  }),
 );
-const mockDeleteAsset = jest.fn(async (..._args: unknown[]) => true);
-const mockInfo = jest.fn(
-  async (
-    ..._args: unknown[]
-  ): Promise<{
-    data: { size: number } | null;
-    error: { status: number; statusCode: string } | null;
-  }> => ({ data: { size: 100 }, error: null }),
+const mockDeleteAsset = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => true),
+);
+const mockInfo = vi.hoisted(() =>
+  vi.fn(async function (..._args: unknown[]) {
+    return { data: { size: 100 }, error: null };
+  }),
 );
 
 const row = (id: string, storagePath: string): Row => ({
@@ -56,16 +64,24 @@ const row = (id: string, storagePath: string): Row => ({
   fileSize: 100,
   mimeType: "application/pdf",
 });
-const byId = (id: string) => mockRows.find((r) => r.id === id) ?? null;
-const byPath = (storagePath: unknown) =>
-  mockRows.filter((r) => r.storagePath === storagePath);
+const byId = vi.hoisted(
+  () => (id: string) => mockRows.find((r) => r.id === id) ?? null,
+);
+const byPath = vi.hoisted(
+  () => (storagePath: unknown) =>
+    mockRows.filter((r) => r.storagePath === storagePath),
+);
 
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { findUnique: jest.fn(async () => ({ erasedAt: null })) },
+    user: {
+      findUnique: vi.fn(async function () {
+        return { erasedAt: null };
+      }),
+    },
     planMaterial: {
-      findUnique: jest.fn(async ({ where }: { where: { id: string } }) => {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = byId(where.id);
         return found
           ? {
@@ -82,19 +98,19 @@ jest.mock("@/lib/prisma", () => ({
             }
           : null;
       }),
-      findUniqueOrThrow: jest.fn(async ({ where }: { where: { id: string } }) =>
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) =>
         byId(where.id),
       ),
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({ where }: { where: { storagePath?: string } }) =>
           byPath(where.storagePath)[0] ?? null,
       ),
-      count: jest.fn(
+      count: vi.fn(
         async ({ where }: { where: { storagePath?: string } }) =>
           byPath(where.storagePath).length,
       ),
     },
-    $transaction: jest.fn(async (run: (tx: object) => Promise<unknown>) =>
+    $transaction: vi.fn(async (run: (tx: object) => Promise<unknown>) =>
       run({
         $queryRaw: async () => (mockCommitterErased ? [] : [{ id: "expert" }]),
         planMaterial: { updateMany: mockUpdateMany },
@@ -102,24 +118,26 @@ jest.mock("@/lib/prisma", () => ({
     ),
   },
 }));
-jest.mock("@/lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: { id: "expert" } })),
+vi.mock("@/lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: { id: "expert" } };
+  }),
 }));
-jest.mock("@/lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => {
+vi.mock("@/lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async () => {
     throw new Error("Unexpected org access");
   }),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentCommitLimiter: {},
   documentUploadLimiter: {},
 }));
-jest.mock("@/lib/supabase", () => ({
-  deletePlanMaterial: jest.fn(async () => true),
+vi.mock("@/lib/supabase", () => ({
+  deletePlanMaterial: vi.fn(async () => true),
 }));
-jest.mock("@/lib/supabase-storage-core", () => ({
-  generateStorageFileName: jest.fn(),
+vi.mock("@/lib/supabase-storage-core", () => ({
+  generateStorageFileName: vi.fn(),
   deleteAsset: (...args: unknown[]) => mockDeleteAsset(...args),
   supabaseAdmin: {
     storage: {
@@ -135,9 +153,9 @@ jest.mock("@/lib/supabase-storage-core", () => ({
     },
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 /** PUT for material B claiming a PNG; every stored object is really a PDF. */
@@ -157,22 +175,24 @@ function replaceB(storagePath: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRows = [row("material-a", PATH_A), row("material-b", PATH_B)];
   mockCommitterErased = false;
-  jest
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async () => new Response(PDF_BYTES));
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () => new Response(PDF_BYTES),
+  );
 });
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("finds no staged object for another material's key and never touches its object", async () => {
-  mockCopy.mockImplementationOnce(async () => ({
-    data: null,
-    error: { status: 404, statusCode: "404" },
-  }));
+  mockCopy.mockImplementationOnce(async function () {
+    return {
+      data: null,
+      error: { status: 404, statusCode: "404" },
+    };
+  });
   const response = await replaceB(PATH_A);
   expect(response.status).toBe(404);
   expect(await response.json()).toMatchObject({ code: "STORAGE_MISSING" });

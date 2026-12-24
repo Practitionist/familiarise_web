@@ -552,7 +552,7 @@ export async function readEntityTrace(args: {
             }),
           (c) => [
             ...makeRow("refund", c.id, "parked", c.createdAt, {
-              status: "Capture parked: no booking can take it",
+              status: "Capture parked: no booking or invoice can take it",
               amountPaise: c.amountMinor,
               // The one stored currency: a parked capture keeps the code the gateway sent.
               currency: c.currency,
@@ -1243,7 +1243,7 @@ export async function readEntityTrace(args: {
     { targetKind: "Appointment", ids: [A] },
     { targetKind: "AppointmentOccurrence", ids: occurrenceIds },
     { targetKind: "Dispute", ids: disputeIds },
-    { targetKind: "ConsultantPayout", ids: payoutIds },
+    { targetKind: "ExpertPayout", ids: payoutIds },
     { targetKind: "OrganizationPayout", ids: orgPayoutIds },
     { targetKind: "SupportCase", ids: caseIds },
     { targetKind: "SupportFinancialRecommendation", ids: recommendationIds },

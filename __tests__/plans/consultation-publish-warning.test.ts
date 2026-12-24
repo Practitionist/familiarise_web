@@ -2,8 +2,13 @@
  * A published consultation whose session is longer than every open window is
  * saved with a warning, never refused; the editor's save toast shows it.
  */
-jest.mock("@/utils/contentValidation", () =>
-  jest.requireActual("../fixtures/content-validation-stub"),
+import { describe, expect, it, vi } from "vitest";
+vi.mock(
+  "@/utils/contentValidation",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/content-validation-stub")>(
+      "../fixtures/content-validation-stub",
+    ),
 );
 
 import { sessionLongerThanWindowsWarning } from "@/lib/booking/feasibility";
@@ -30,15 +35,17 @@ describe("sessionLongerThanWindowsWarning", () => {
 
 it("the consultation save hands the route's warnings to the editor toast", async () => {
   const message = "Learners can't book this yet.";
-  globalThis.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 201,
-    headers: new Headers({ "Content-Type": "application/json" }),
-    json: async () => ({
-      data: { id: "plan-1", title: "Career strategy" },
-      feasibilityWarnings: [{ code: "SESSION_LONGER_THAN_WINDOWS", message }],
-    }),
-  })) as unknown as typeof fetch;
+  globalThis.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      status: 201,
+      headers: new Headers({ "Content-Type": "application/json" }),
+      json: async () => ({
+        data: { id: "plan-1", title: "Career strategy" },
+        feasibilityWarnings: [{ code: "SESSION_LONGER_THAN_WINDOWS", message }],
+      }),
+    };
+  }) as unknown as typeof fetch;
 
   const saved = await OFFERING_ADAPTERS.consultation.save(
     { title: "Career strategy", durationInHours: 2, status: "PUBLISHED" },

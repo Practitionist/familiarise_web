@@ -3,17 +3,28 @@
  * against 60-minute windows is saved with a warning, the same plan against a
  * 2-hour window or saved as a draft is not, and neither is ever refused.
  */
+import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { futureAt, HOUR_MS, seedHost, type SeededHost } from "./harness";
 
-const mockSession = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-server", () => ({
+const mockSession = vi.hoisted(() => ({
+  current: null as null | Record<string, unknown>,
+}));
+vi.mock("../../../lib/auth-server", () => ({
   getSession: async () =>
     mockSession.current ? { user: mockSession.current } : null,
 }));
-jest.mock("../../../utils/contentValidation", () =>
-  jest.requireActual("../../fixtures/content-validation-stub"),
+vi.mock("next/cache", () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+}));
+vi.mock(
+  "../../../utils/contentValidation",
+  async () =>
+    await vi.importActual<
+      typeof import("../../fixtures/content-validation-stub")
+    >("../../fixtures/content-validation-stub"),
 );
 
 import { POST } from "../../../app/api/plans/consultations/route";

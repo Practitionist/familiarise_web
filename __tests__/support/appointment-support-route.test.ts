@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,76 +8,85 @@
  * The regression that started this: seeded demo databases mint readable slug
  * ids (`demo0813-appt-ba`), and the old `z.string().uuid()` param gate 400'd
  * them with "Invalid appointment id" before the DB lookup could speak — the
- * toast every consultant on the preview deploy saw. These pin the opaque-id
+ * toast every expert on the preview deploy saw. These pin the opaque-id
  * contract and the coded envelope at the route boundary.
  */
 
-jest.mock("@sentry/nextjs", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  flush: undefined,
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 // The REAL appointmentAuthzError must run (its mapping is what the route
 // ships), so appointment-access is only half-mocked below — which means its
 // own imports need mocks too, or requireActual drags in better-auth's ESM.
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: vi.fn(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  isPrivileged: jest.fn(),
-  requireApiAuth: jest.fn(async () => ({ session: { user: { id: "u1" } } })),
+  isPrivileged: vi.fn(),
+  requireApiAuth: vi.fn(async function () {
+    return { session: { user: { id: "u1" } } };
+  }),
 }));
-jest.mock("../../lib/auth/org-permissions", () => ({
+vi.mock("../../lib/auth/org-permissions", () => ({
   __esModule: true,
-  hasOrgPermission: jest.fn(),
+  hasOrgPermission: vi.fn(),
 }));
-jest.mock("../../lib/data/appointment-detail", () => ({
+vi.mock("../../lib/data/appointment-detail", () => ({
   __esModule: true,
-  readAppointmentDetail: jest.fn(),
-  canAccessAppointment: jest.fn(),
-}));
-
-jest.mock("../../lib/api/appointment-access", () => ({
-  __esModule: true,
-  ...jest.requireActual("../../lib/api/appointment-access"),
-  authorizeAppointment: jest.fn(),
+  readAppointmentDetail: vi.fn(),
+  canAccessAppointment: vi.fn(),
 }));
 
-jest.mock("../../lib/prisma", () => {
-  const { memTable } = jest.requireActual("../fixtures/mem-db");
+vi.mock("../../lib/api/appointment-access", async () => ({
+  __esModule: true,
+  ...(await vi.importActual<typeof import("../../lib/api/appointment-access")>(
+    "../../lib/api/appointment-access",
+  )),
+  authorizeAppointment: vi.fn(),
+}));
+
+vi.mock("../../lib/prisma", async () => {
+  const { memTable } =
+    await vi.importActual<typeof import("../fixtures/mem-db")>(
+      "../fixtures/mem-db",
+    );
   return {
     __esModule: true,
     default: {
       supportCase: {
-        findFirst: jest.fn(),
-        findUnique: jest.fn(),
-        findMany: jest.fn(async () => []),
+        findFirst: vi.fn(),
+        findUnique: vi.fn(),
+        findMany: vi.fn(async () => []),
       },
       appointmentOccurrence: memTable([], "occ"),
       // The thread readers apply the case read policy, which reads the viewer's memberships; none here.
-      orgMembership: { findMany: jest.fn(async () => []) },
+      orgMembership: { findMany: vi.fn(async () => []) },
     },
   };
 });
 
-jest.mock("../../lib/support/service", () => ({
+vi.mock("../../lib/support/service", () => ({
   __esModule: true,
-  runSupportTurn: jest.fn(),
+  runSupportTurn: vi.fn(),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: { id: "spamLimiter" },
   supportTurnLimiter: { id: "supportTurnLimiter" },
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
 }));
 
-jest.mock("../../lib/support/context", () => ({
+vi.mock("../../lib/support/context", () => ({
   __esModule: true,
-  buildSupportContext: jest.fn(),
+  buildSupportContext: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -98,10 +107,10 @@ import {
   POST,
 } from "../../app/api/appointments/[appointmentId]/support/route";
 
-const mockedAuthorize = authorizeAppointment as jest.Mock;
-const mockedFindThread = prisma.supportCase.findFirst as jest.Mock;
-const mockedBuildContext = buildSupportContext as jest.Mock;
-const mockedRunTurn = runSupportTurn as jest.Mock;
+const mockedAuthorize = authorizeAppointment as Mock;
+const mockedFindThread = prisma.supportCase.findFirst as Mock;
+const mockedBuildContext = buildSupportContext as Mock;
+const mockedRunTurn = runSupportTurn as Mock;
 
 const SLUG = "demo0813-appt-ba";
 
@@ -118,7 +127,7 @@ function req(method: string, body?: unknown): NextRequest {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuthorize.mockResolvedValue({
     userId: "u1",
     isOrgParty: false,
@@ -159,7 +168,10 @@ describe("GET /api/appointments/[appointmentId]/support", () => {
   });
 
   it("shows the booking-wide thread by default, and a session's case only when the page names it", async () => {
-    const { matchesWhere } = jest.requireActual("../fixtures/mem-db");
+    const { matchesWhere } =
+      await vi.importActual<typeof import("../fixtures/mem-db")>(
+        "../fixtures/mem-db",
+      );
     const own = {
       appointmentId: SLUG,
       requesterUserId: "u1",
@@ -225,7 +237,7 @@ describe("GET /api/appointments/[appointmentId]/support", () => {
     expect(await shown("?caseId=case-foreign")).toBe("case-pay");
     rows.splice(0, 1);
     // With no booking-wide thread the booking's page starts fresh, and links the open report instead.
-    (prisma.supportCase.findMany as jest.Mock).mockImplementation(
+    (prisma.supportCase.findMany as Mock).mockImplementation(
       async (args: { where: Record<string, unknown> }) =>
         rows
           .filter((r) =>
@@ -365,14 +377,14 @@ describe("POST /api/appointments/[appointmentId]/support", () => {
     }
     expect(mockedRunTurn).toHaveBeenCalledTimes(6);
     expect(applyRateLimit).toHaveBeenCalledTimes(6);
-    for (const [limiter, key] of (applyRateLimit as jest.Mock).mock.calls) {
+    for (const [limiter, key] of (applyRateLimit as Mock).mock.calls) {
       expect(limiter).toEqual({ id: "supportTurnLimiter" });
       expect(key).toBe("appt-turn:u1");
     }
   });
 
   it("answers the limiter's 429 without running the turn", async () => {
-    (applyRateLimit as jest.Mock).mockResolvedValueOnce(
+    (applyRateLimit as Mock).mockResolvedValueOnce(
       new Response(null, { status: 429 }),
     );
     const res = await POST(req("POST", { userMessage: "again" }), {

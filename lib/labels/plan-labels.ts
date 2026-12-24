@@ -2,7 +2,7 @@
  * Shared user-facing labels for the offering (plan) vocabulary.
  *
  * `PlanLevel` replaced a free-text `level String` on all four plan models, so
- * every surface that used to print whatever the consultant typed now holds an
+ * every surface that used to print whatever the expert typed now holds an
  * enum member. Rendering those raw would put `ALL_LEVELS` in front of buyers —
  * the raw-enum leak issue #487 catalogues across the dashboard. Everything that
  * shows a level pulls its copy from here instead.
@@ -39,18 +39,19 @@ export const PLAN_LEVEL_ORDER: PlanLevel[] = [
 
 const PLAN_TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   CLASS: "Class",
   WEBINAR: "Webinar",
   TRIAL: "Trial session",
+  EXTRA_SESSION: "Extra session",
 };
 
-/** The lowercase buyer word for a stored type; MENTORSHIP still reads "subscription" until the wording sweep. */
+/** The lowercase buyer word for a stored type. */
 export function planTypeWord(planType: string): string {
-  return planType === "MENTORSHIP" ? "subscription" : planType.toLowerCase();
+  return planType.toLowerCase();
 }
 
-/** The buyer word with a capital: "Subscription", "Consultation". */
+/** The buyer word with a capital: "Mentorship", "Consultation". */
 export function planTypeTitle(planType: string): string {
   const word = planTypeWord(planType);
   return word.charAt(0).toUpperCase() + word.slice(1);

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,30 +8,31 @@
  * authoriser refuses the wrong caller before anything is minted or written.
  */
 
-const mockGetSession = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-const mockRequireOrgAccess = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: (...a: unknown[]) => mockRequireOrgAccess(...a),
 }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentUploadUrlLimiter: {},
   documentCommitLimiter: {},
 }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockCreate = jest.fn();
-const mockCommit = jest.fn();
-jest.mock("@/lib/storage/image-upload", () => ({
+const mockCreate = vi.hoisted(() => vi.fn());
+const mockCommit = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/storage/image-upload", () => ({
   createImageUpload: (...a: unknown[]) => mockCreate(...a),
   commitImageUpload: (...a: unknown[]) => mockCommit(...a),
 }));
-const planOwner = jest.fn();
-jest.mock("@/lib/prisma", () => {
+const planOwner = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/prisma", () => {
   const plan = { findUnique: () => planOwner() };
   return {
     __esModule: true,
@@ -44,8 +45,8 @@ jest.mock("@/lib/prisma", () => {
     },
   };
 });
-const mockPut = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("@/lib/documents/direct-upload", () => ({
+const mockPut = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => undefined));
+vi.mock("@/lib/documents/direct-upload", () => ({
   putFileWithProgress: (...a: unknown[]) => mockPut(...a),
 }));
 
@@ -69,8 +70,8 @@ const post = (handler: (r: Request) => Promise<Response>, body: unknown) =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  mockGetSession.mockResolvedValue({ user: { id: "u1", role: "CONSULTANT" } });
+  vi.clearAllMocks();
+  mockGetSession.mockResolvedValue({ user: { id: "u1", role: "EXPERT" } });
   mockCreate.mockResolvedValue({
     ok: true,
     path: `avatars/u1/${KEY}.png`,
@@ -93,7 +94,7 @@ describe("what each uploader sends", () => {
   const sent: unknown[] = [];
   beforeEach(() => {
     sent.length = 0;
-    jest.spyOn(global, "fetch").mockImplementation(async (url, init) => {
+    vi.spyOn(global, "fetch").mockImplementation(async (url, init) => {
       sent.push(JSON.parse(String(init?.body)));
       const body = String(url).endsWith("/upload-url")
         ? {
@@ -156,7 +157,7 @@ describe("authorisers", () => {
   });
 
   it("answers 400 for an unknown target", async () => {
-    expect((await upload({ target: "CONSULTANT_COVER" })).status).toBe(400);
+    expect((await upload({ target: "EXPERT_COVER" })).status).toBe(400);
   });
 
   it("scopes an avatar to the session's user whatever the body names", async () => {

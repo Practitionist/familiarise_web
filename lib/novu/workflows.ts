@@ -3,6 +3,8 @@
  * All workflow IDs match their counterparts in the Novu template manifest.
  */
 
+import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
+
 // ============================================================================
 // Workflow ID Constants
 // ============================================================================
@@ -58,15 +60,16 @@ export const NOVU_WORKFLOWS = {
   TRIAL_SESSION_CANCELLED: "trial-session-cancelled",
   TRIAL_REFUNDED: "trial-refunded",
 
-  // Subscriptions
-  SUBSCRIPTION_STARTED: "subscription-started",
-  SUBSCRIPTION_CANCELLED: "subscription-cancelled",
-  SUBSCRIPTION_RENEWED: "subscription-renewed",
-  SUBSCRIPTION_UNALLOCATED_REFUNDED: "subscription-unallocated-refunded",
+  // Mentorships
+  MENTORSHIP_STARTED: "mentorship-started",
+  MENTORSHIP_CANCELLED: "mentorship-cancelled",
+  MENTORSHIP_RENEWED: "mentorship-renewed",
+  MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
-  // Consultant-specific
+  // Expert-specific
   NEW_BOOKING_REQUEST: "new-booking-request",
   VERIFICATION_STATUS_CHANGED: "verification-status-changed",
+  BLOG_SUBMISSION_STATUS: "blog-submission-status",
   EARNINGS_AVAILABLE: "earnings-available",
   PAYOUT_PROCESSED: "payout-processed",
   PAYOUT_FAILED: "payout-failed",
@@ -74,7 +77,7 @@ export const NOVU_WORKFLOWS = {
 
   // Admin / System
   GENERAL_ANNOUNCEMENT: "general-announcement",
-  NEW_CONSULTANT_APPLICATION: "new-consultant-application",
+  NEW_EXPERT_APPLICATION: "new-expert-application",
 
   // Moderation & Account Security
   ACCOUNT_SECURITY_NOTICE: "account-security-notice",
@@ -177,11 +180,12 @@ export function notificationScope(
 // ============================================================================
 
 export type AppointmentPayload = NotificationScope & {
+  /** The booking the bell opens (`itemHref`, lib/novu/templates/index.ts); without it the bell opens its list. */
   appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
-  consultantName: string;
-  consulteeName: string;
+  expertName: string;
+  learnerName: string;
   planTitle: string;
   dateTime?: string;
   dateTimeIso?: string;
@@ -192,6 +196,13 @@ export type AppointmentPayloadInput = Omit<
   AppointmentPayload,
   "appointmentTypeCode" | "dateTimeIso"
 >;
+
+/** `paidBy` names the paying organisation to the learner; `subscribed` is a plan bought before any session, told to its expert. */
+type BookedFields = { paidBy?: string; subscribed?: boolean };
+
+export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+
+export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
 
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;
@@ -205,19 +216,24 @@ export type AppointmentPartiallyScheduledInput = AppointmentPayloadInput & {
   unplacedSessions: number;
 };
 
-/** Rung to every waiter on a sold-out webinar or class when a seat frees; nothing is reserved. */
+/** Rung to every waiter when a sold-out webinar or class frees a seat, or a class gets its dates; nothing is reserved. */
 export type EventSeatOpenedPayload = NotificationScope & {
   planTitle: string;
   eventLabel: "webinar" | "class";
   checkoutUrl: string;
+  /** The class was published without times and now has them all. */
+  datesSet?: true;
 };
 
 /** Rung once per session to its paid seats when the host first joins through the app. */
 export type SessionHostLivePayload = NotificationScope & {
+  appointmentId?: string;
   appointmentType: string;
   planTitle: string;
-  consultantName: string;
+  expertName: string;
   dashboardUrl: string;
+  /** The session's end; the relay discards the bell from then on. */
+  endsAtIso?: string;
 };
 
 /** One side of a session-outcome notice; `subject` and `message` are rendered in the recipient's zone. */
@@ -253,18 +269,24 @@ export type ChatUnreadDigestPayload = NotificationScope & {
 export type AppointmentCancelledPayload = AppointmentPayload & {
   reason: string;
   cancelledBy: string;
-  cancelledByRole?: "consultant" | "consultee" | "system";
+  cancelledByRole?: "expert" | "learner" | "system";
   /** A host removed this one seat; the event itself goes ahead. */
   seatRemoved?: boolean;
   /** A conduct removal's reason and support case, shown after the removal line. */
   removalNote?: string;
+  /** The request was declined before it was ever confirmed. */
+  declined?: boolean;
+  /** A decline's money line, from `lib/notifications/refund-wording.ts`. */
+  moneyText?: string;
 };
 
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
-  cancelledBy: "consultant" | "consultee" | "system";
+  cancelledBy: "expert" | "learner" | "system";
   seatRemoved?: boolean;
   removalNote?: string;
+  declined?: boolean;
+  moneyText?: string;
 };
 
 export type RescheduleOutcomeFields =
@@ -276,6 +298,10 @@ export type RescheduleOutcomeFields =
       leaveBy?: string;
       /** The attendee already holds another session at the new time. */
       clash?: boolean;
+      /** A class: only the listed sessions moved, the others keep their times. */
+      onlySessions?: true;
+      /** The attendee may take a moved session's own share back until it starts. */
+      shareBack?: true;
     }
   | {
       outcome: "RELEASED";
@@ -283,6 +309,8 @@ export type RescheduleOutcomeFields =
       newDateTime?: never;
       leaveBy?: never;
       clash?: never;
+      onlySessions?: never;
+      shareBack?: never;
     }
   | {
       outcome: "DECLINED" | "WITHDRAWN" | "EXPIRED";
@@ -290,6 +318,8 @@ export type RescheduleOutcomeFields =
       newDateTime?: never;
       leaveBy?: never;
       clash?: never;
+      onlySessions?: never;
+      shareBack?: never;
     };
 
 export type AppointmentRescheduledInput = AppointmentPayloadInput &
@@ -309,6 +339,8 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   leaveBy?: string;
   leaveByIso?: string;
   clash?: boolean;
+  onlySessions?: true;
+  shareBack?: true;
   respondBy?: string;
   respondByIso?: string;
   /** "old → new" per moved session, at most ten, then "and N more". */
@@ -321,7 +353,7 @@ export type PaymentSuccessPayload = NotificationScope & {
   amountFormatted: string;
   amountPaise: number;
   currency: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   planTitle: string;
@@ -341,7 +373,7 @@ export type PaymentFailedPayload = {
   amountFormatted: string;
   amountPaise: number;
   currency: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   planTitle?: string;
@@ -363,7 +395,7 @@ export type PaymentLinkPayload = Partial<NotificationScope> & {
   amountFormatted: string;
   amountPaise: number;
   currency: string;
-  consultantName: string;
+  expertName: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   planTitle?: string;
@@ -392,9 +424,13 @@ export type RefundPayload = NotificationScope & {
   amountPaise: number;
   currency: string;
   reason?: string;
+  /** What the refund covers, when its cause needs saying. */
+  note?: string;
+  /** Where the money went; absent on a gateway refund, which goes to a bank or card. */
+  returnedTo?: RefundReturnedTo;
   appointmentType?: string;
   appointmentTypeCode?: string;
-  consultantName?: string;
+  expertName?: string;
   dashboardUrl: string;
 };
 
@@ -480,8 +516,8 @@ export type ProductReviewReminderPayload = NotificationScope & {
 };
 
 export type TrialPayload = {
-  consultantName: string;
-  consulteeName: string;
+  expertName: string;
+  learnerName: string;
   planTitle: string;
   dateTime?: string;
   dateTimeIso?: string;
@@ -494,18 +530,20 @@ export type TrialPayload = {
 
 export type TrialInput = Omit<TrialPayload, "dateTimeIso" | "statusCode">;
 
-export type SubscriptionPayload = {
-  subscriptionId?: string;
+export type MentorshipPayload = Partial<NotificationScope> & {
+  mentorshipId?: string;
   planTitle: string;
-  consultantName: string;
-  consulteeName?: string;
+  expertName: string;
+  learnerName?: string;
   dashboardUrl: string;
   remainingSessions?: number;
   nextBatch?: number;
 };
 
 export type BookingRequestPayload = NotificationScope & {
-  consulteeName: string;
+  /** The consultation or mentorship a personal request bell opens in the expert's inbox. */
+  requestId?: string;
+  learnerName: string;
   planTitle: string;
   appointmentType: string;
   appointmentTypeCode?: string;
@@ -534,6 +572,14 @@ export type BookingRequestInput = Omit<
 export type VerificationPayload = {
   status: string;
   reason?: string;
+  dashboardUrl: string;
+};
+
+/** `title` is the article's; `message` is staff's feedback, as plain text. */
+export type BlogSubmissionStatusPayload = {
+  status: string;
+  title: string;
+  message?: string;
   dashboardUrl: string;
 };
 
@@ -622,8 +668,8 @@ export type DisputePayload = {
   currency: string;
   reason?: string;
   status?: string;
-  consultantName?: string;
-  consulteeName?: string;
+  expertName?: string;
+  learnerName?: string;
   dashboardUrl: string;
 };
 
@@ -632,16 +678,17 @@ export type DisputeInput = Omit<DisputePayload, "amount" | "amountPaise"> & {
 };
 
 export type RecordingPayload = NotificationScope & {
+  appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
-  consultantName: string;
-  consulteeName?: string;
+  expertName: string;
+  learnerName?: string;
   dashboardUrl: string;
 };
 
 export type RecordingRemovedPayload = NotificationScope & {
   recordingTitle: string;
-  consultantName: string;
+  expertName: string;
   dashboardUrl: string;
 };
 
@@ -674,8 +721,8 @@ export type DocumentUploadedPayload = NotificationScope & {
   fileName: string;
   isThreaded: boolean;
   versionNo: number;
-  consultantName: string;
-  consulteeName: string;
+  expertName: string;
+  learnerName: string;
   dashboardUrl: string;
 };
 
@@ -686,11 +733,11 @@ export type DocumentReviewedPayload = NotificationScope & {
     "PENDING" | "IN_REVIEW" | "APPROVED" | "REJECTED" | "NEEDS_REVISION";
   reviewNotes?: string;
   originalName: string;
-  consultantName: string;
+  expertName: string;
   dashboardUrl: string;
 };
 
-export type ConsultantApplicationPayload = {
+export type ExpertApplicationPayload = {
   applicantName: string;
   applicantEmail: string;
   dashboardUrl: string;

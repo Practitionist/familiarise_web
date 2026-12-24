@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -38,10 +38,11 @@
  * cohort read.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { AppointmentStatus, PaymentStatus } from "@prisma/client";
 
-const refundBookingPayment = jest.fn();
-const mockDriveRefundOwed = jest.fn();
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+const mockDriveRefundOwed = vi.hoisted(() => vi.fn());
 const isPartialMarkerPresenceQuery = (
   select: Record<string, unknown> | undefined,
 ) => select?.id === true && Object.keys(select).length === 1;
@@ -66,35 +67,40 @@ const forwardOwedMarker = async (marker: {
     },
   };
 };
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
   refundBookingPayment: (...a: unknown[]) =>
     refundBookingPayment(...(a as [never])),
 }));
 
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
-  ...jest.requireActual("../fixtures/booking-expiry-test-doubles")
-    .refundOwedTestModule,
+vi.mock("../../lib/payments/operations/refund-owed", async () => ({
+  ...(
+    await vi.importActual<
+      typeof import("../fixtures/booking-expiry-test-doubles")
+    >("../fixtures/booking-expiry-test-doubles")
+  ).refundOwedTestModule,
   driveRefundOwed: (...args: unknown[]) => mockDriveRefundOwed(...args),
 }));
 
-// The no-show detector moves money only on Stream's settled record: only the consultee was there.
-jest.mock("../../lib/meetings/settle-attendance", () => ({
+// The no-show detector moves money only on Stream's settled record: only the learner was there.
+vi.mock("../../lib/meetings/settle-attendance", () => ({
   __esModule: true,
-  settleOccurrenceAttendance: jest.fn(async () => ({
-    kind: "settled",
-    intervals: [
-      {
-        userId: "user-consultee",
-        joinedAt: new Date(Date.now() - 4 * 3_600_000),
-        leftAt: new Date(Date.now() - 3 * 3_600_000),
-      },
-    ],
-  })),
+  settleOccurrenceAttendance: vi.fn(async function () {
+    return {
+      kind: "settled",
+      intervals: [
+        {
+          userId: "user-learner",
+          joinedAt: new Date(Date.now() - 4 * 3_600_000),
+          leftAt: new Date(Date.now() - 3 * 3_600_000),
+        },
+      ],
+    };
+  }),
 }));
 
-jest.mock("../../lib/enterprise/system-events", () => {
-  const recordSystemError = jest.fn(async () => undefined);
+vi.mock("../../lib/enterprise/system-events", () => {
+  const recordSystemError = vi.fn(async () => undefined);
   return {
     __esModule: true,
     recordSystemError,
@@ -102,56 +108,76 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-jest.mock("../../lib/support/create-ticket", () => ({
+vi.mock("../../lib/support/create-ticket", () => ({
   __esModule: true,
-  createTicket: jest.fn(async () => ({ id: "ticket-1" })),
-  createSupportTicket: jest.fn(async () => ({ id: "ticket-1" })),
+  createTicket: vi.fn(async function () {
+    return { id: "ticket-1" };
+  }),
+  createSupportTicket: vi.fn(async function () {
+    return { id: "ticket-1" };
+  }),
 }));
 
-jest.mock("../../lib/novu/service", () => ({
+vi.mock("../../lib/novu/service", () => ({
   __esModule: true,
-  notifyUnscheduledSubscriptionNudge: jest.fn(async () => ({ success: true })),
-  notifyAppointmentCancelled: jest.fn(async () => undefined),
-  notifyRefundProcessed: jest.fn(async () => undefined),
+  notifyUnscheduledMentorshipNudge: vi.fn(async function () {
+    return { success: true };
+  }),
+  notifyAppointmentCancelled: vi.fn(async () => undefined),
+  notifyRefundProcessed: vi.fn(async () => undefined),
 }));
 
-jest.mock("../../lib/novu/outbox", () => ({
+vi.mock("../../lib/novu/outbox", () => ({
   __esModule: true,
   deriveTransactionId: (...parts: unknown[]) => parts.join("|"),
 }));
 
-jest.mock("../../lib/novu/stage-bell", () => ({
+vi.mock("../../lib/novu/stage-bell", () => ({
   __esModule: true,
-  stageBell: jest.fn(async () => undefined),
+  stageBell: vi.fn(async () => undefined),
 }));
 
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/email", () => ({
+  requestExpiringEntityRef: undefined,
+  REQUEST_EXPIRING_EMAIL_TYPE: undefined,
   __esModule: true,
   EMAIL_BUDGET_MS: { JOB: 1 },
   refundOnItsWay: (paise: number) => `₹${paise / 100}`,
-  SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUB_NUDGE",
+  MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUB_NUDGE",
   unscheduledNudgeEntityRef: (id: string, s: number) => `sub:${id}:${s}`,
-  stageUnscheduledSubscriptionNudgeEmail: jest.fn(async () => ({
-    staged: [],
-    renderFailures: 0,
-  })),
-  sendAppointmentCancelledEmail: jest.fn(async () => ({ sent: 1 })),
-  sendRefundProcessedEmail: jest.fn(async () => ({ sent: 1 })),
+  stageUnscheduledMentorshipNudgeEmail: vi.fn(async function () {
+    return {
+      staged: [],
+      renderFailures: 0,
+    };
+  }),
+  sendAppointmentCancelledEmail: vi.fn(async function () {
+    return { sent: 1 };
+  }),
+  sendRefundProcessedEmail: vi.fn(async function () {
+    return { sent: 1 };
+  }),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
   __esModule: true,
-  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
+  withCronLock: (
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).runWithLease,
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", async () => {
   const {
     bookingExpiryPrismaModels,
     withNoRefundOwedMarker,
     countRefundOwedBatch,
-  } = jest.requireActual("../fixtures/booking-expiry-test-doubles");
-  const paymentRows = jest.fn(async (): Promise<{ id: string }[]> => []);
+  } = await vi.importActual<
+    typeof import("../fixtures/booking-expiry-test-doubles")
+  >("../fixtures/booking-expiry-test-doubles");
+  const paymentRows = vi.fn(async (): Promise<{ id: string }[]> => []);
   const db: Record<string, unknown> = {
     ...bookingExpiryPrismaModels(),
     payment: {
@@ -159,44 +185,55 @@ jest.mock("../../lib/prisma", () => {
       updateMany: async () => ({ count: 1 }),
     },
     refund: {
-      findMany: jest.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([]),
       findUnique: async () => null,
     },
-    emailOutbox: { findMany: jest.fn().mockResolvedValue([]) },
+    emailOutbox: { findMany: vi.fn().mockResolvedValue([]) },
     // The no-show claim writes the expert's reliability strike.
-    systemEvent: { create: jest.fn().mockResolvedValue({}) },
-    supportTicket: { findFirst: jest.fn().mockResolvedValue(null) },
-    maintenanceWindow: { findMany: jest.fn().mockResolvedValue([]) },
-    platformIncident: { findMany: jest.fn().mockResolvedValue([]) },
+    systemEvent: { create: vi.fn().mockResolvedValue({}) },
+    supportTicket: { findFirst: vi.fn().mockResolvedValue(null) },
+    maintenanceWindow: { findMany: vi.fn().mockResolvedValue([]) },
+    platformIncident: { findMany: vi.fn().mockResolvedValue([]) },
     windowBackupInterest: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
     notificationOutbox: {
-      upsert: jest.fn(async () => ({})),
-      findMany: jest.fn().mockResolvedValue([]),
+      upsert: vi.fn(async function () {
+        return {};
+      }),
+      findMany: vi.fn().mockResolvedValue([]),
     },
-    $queryRaw: jest.fn(async (query: { text: string }) => {
+    // The claim owes the cancelled booking's room access with its own rows.
+    streamRevocationOutbox: {
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
+      }),
+      createMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
+    },
+    $queryRaw: vi.fn(async (query: { text: string }) => {
       if (query.text.includes('JOIN "Mentorship"')) return [];
       return withNoRefundOwedMarker(await paymentRows());
     }),
-    $executeRaw: jest.fn((query: { values: unknown[] }) =>
+    $executeRaw: vi.fn((query: { values: unknown[] }) =>
       countRefundOwedBatch(query),
     ),
-    $disconnect: jest.fn(),
+    $disconnect: vi.fn(),
   };
   // Every arm runs its CAS callback against this same client.
-  db.$transaction = jest.fn(async (fn: (tx: unknown) => unknown) => fn(db));
+  db.$transaction = vi.fn(async (fn: (tx: unknown) => unknown) => fn(db));
   return { __esModule: true, default: db };
 });
 
 import prisma from "../../lib/prisma";
 import { expireStaleRequests } from "../../scripts/appointments/expire-stale-requests";
-import { confirmConsultantNoShow } from "../../lib/booking/consultant-no-show";
+import { confirmExpertNoShow } from "../../lib/booking/expert-no-show";
 import { createRunFailureReporter } from "../../lib/observability/run-failures";
 
-const db = prisma as unknown as Record<string, Record<string, jest.Mock>> & {
-  $transaction: jest.Mock;
+const db = prisma as unknown as Record<string, Record<string, Mock>> & {
+  $transaction: Mock;
 };
 
 const HOUR = 60 * 60 * 1000;
@@ -210,7 +247,7 @@ const refundKeys = (): string[] =>
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/** A paid, stale wrapper whose consultant never allocated a session. */
+/** A paid, stale wrapper whose expert never allocated a session. */
 function paidPlanRow(id: string) {
   return {
     id,
@@ -232,7 +269,7 @@ function paidPlanRow(id: string) {
   };
 }
 
-/** A paid, stale PENDING consultation, consultant never answered. */
+/** A paid, stale PENDING consultation, expert never answered. */
 function pendingConsultationRow(id: string) {
   return {
     id,
@@ -246,7 +283,7 @@ function pendingConsultationRow(id: string) {
   };
 }
 
-/** A proposed consultant no-show on `occ-1`, as the claim's read returns it. */
+/** A proposed expert no-show on `occ-1`, as the claim's read returns it. */
 function noShowCandidate(paymentId: string) {
   return {
     id: "cons-1",
@@ -254,9 +291,9 @@ function noShowCandidate(paymentId: string) {
     consultationPlan: {
       title: "Career strategy",
       expertProfileId: "cp-1",
-      expertProfile: { userId: "user-consultant", user: { name: "C" } },
+      expertProfile: { userId: "user-expert", user: { name: "C" } },
     },
-    requestedBy: { userId: "user-consultee", user: { name: "K" } },
+    requestedBy: { userId: "user-learner", user: { name: "K" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
@@ -272,7 +309,7 @@ function noShowCandidate(paymentId: string) {
           seatsSettledAt: null,
           deletedAt: null,
           isTentative: false,
-          meeting: { presences: [{ userId: "user-consultee" }] },
+          meeting: { presences: [{ userId: "user-learner" }] },
         },
       ],
     },
@@ -281,7 +318,7 @@ function noShowCandidate(paymentId: string) {
 
 /** The window-close pass confirming that proposal: the claim, then its refund. */
 const confirmNoShow = () =>
-  confirmConsultantNoShow("occ-1", {
+  confirmExpertNoShow("occ-1", {
     now: new Date(),
     guard: {},
     siblingGuard: () => null,
@@ -329,7 +366,7 @@ const RELEASED_SLOT = {
 
 describe("P0-4 — every automatic sweep refund is keyed", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     refundBookingPayment.mockResolvedValue({
       amountRefundedPaise: 150000,
       rail: "GATEWAY",
@@ -407,7 +444,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
   // Pinned for completeness: the PENDING-subscription arm cannot reach a
   // SUCCEEDED payment in production (its cohort carries
   // NOT: HAS_SUCCEEDED_PAYMENT), but the key it WOULD use has to stay distinct
-  // from the APPROVED arm's — both are subscription arms, which is exactly why
+  // from the APPROVED arm's — both are mentorship arms, which is exactly why
   // the key cannot be built from the wrapper.
   it("keys the PENDING-subscription arm separately from the APPROVED arm", async () => {
     db.mentorship.findMany.mockImplementation(
@@ -420,10 +457,10 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
 
     await expireStaleRequests();
 
-    expect(refundKeys()).toEqual(["pending-subscription:pay-1"]);
+    expect(refundKeys()).toEqual(["pending-mentorship:pay-1"]);
   });
 
-  it("keys the consultant no-show refund under its own arm", async () => {
+  it("keys the expert no-show refund under its own arm", async () => {
     db.consultation.findFirst.mockResolvedValue(noShowCandidate("pay-1"));
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
       { id: "occ-1", appointmentId: "apt-1" },
@@ -434,7 +471,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     expect(result).toMatchObject({ kind: "claimed", refunded: true });
     expect(refundBookingPayment.mock.calls[0][0]).toMatchObject({
       paymentId: "pay-1",
-      dedupeKey: "consultant-no-show:pay-1",
+      dedupeKey: "expert-no-show:pay-1",
     });
   });
 
@@ -496,9 +533,9 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
 
     expect([...refundKeys()].sort()).toEqual([
       "approved-unallocated:pay-1",
-      "consultant-no-show:pay-1",
+      "expert-no-show:pay-1",
       "pending-consultation:pay-1",
-      "pending-subscription:pay-1",
+      "pending-mentorship:pay-1",
     ]);
   });
 
@@ -515,8 +552,8 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
     // row. Identical strings are the whole point: the unique index only
     // dedupes if the second run asks for the same key.
     expect(refundKeys()).toEqual([
-      "consultant-no-show:pay-1",
-      "consultant-no-show:pay-1",
+      "expert-no-show:pay-1",
+      "expert-no-show:pay-1",
     ]);
   });
 });
@@ -527,7 +564,7 @@ describe("P0-4 — every automatic sweep refund is keyed", () => {
 
 describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     refundBookingPayment.mockResolvedValue({
       amountRefundedPaise: 150000,
       rail: "GATEWAY",
@@ -578,7 +615,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
     // The lost race moves no money and reports nothing expired.
     expect(refundBookingPayment).not.toHaveBeenCalled();
     expect(result.refundsIssued).toBe(0);
-    expect(result.subscriptionsExpired).toBe(0);
+    expect(result.mentorshipsExpired).toBe(0);
   });
 
   it("still expires and refunds an ordinary unallocated paid plan", async () => {
@@ -590,7 +627,7 @@ describe("P0-3 — the 48 h arm refuses a booking parked by a reschedule", () =>
 
     const result = await expireStaleRequests();
 
-    expect(result.subscriptionsExpired).toBe(1);
+    expect(result.mentorshipsExpired).toBe(1);
     // The 48 h arm's own pre-existing key is untouched by this change.
     expect(refundKeys()).toEqual(["sub-unalloc:pay-1"]);
   });

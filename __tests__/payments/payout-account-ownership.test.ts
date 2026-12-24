@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,45 +8,46 @@
  * that is not theirs both answer 404, before any write.
  */
 
-const mockGetSession = jest.fn();
-const mockFindProfile = jest.fn();
-const mockFindAccount = jest.fn();
-const mockPendingCount = jest.fn();
-jest.mock("@/lib/auth-server", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetSession = vi.hoisted(() => vi.fn());
+const mockFindProfile = vi.hoisted(() => vi.fn());
+const mockFindAccount = vi.hoisted(() => vi.fn());
+const mockPendingCount = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({
   getSession: (...a: unknown[]) => mockGetSession(...a),
 }));
-jest.mock("@/lib/auth/step-up", () => ({ requireFreshSession: () => null }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/auth/step-up", () => ({ requireFreshSession: () => null }));
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     expertProfile: { findUnique: (...a: unknown[]) => mockFindProfile(...a) },
     payoutAccount: {
       findUnique: (...a: unknown[]) => mockFindAccount(...a),
-      delete: jest.fn(),
+      delete: vi.fn(),
     },
     expertPayout: { count: (...a: unknown[]) => mockPendingCount(...a) },
-    $transaction: jest.fn(),
+    $transaction: vi.fn(),
   },
 }));
-jest.mock("@/lib/payments/payouts/payout-account-change", () => ({
-  consultantDefaultSwitchStamp: jest.fn(),
-  consultantPayoutFreezeUrl: jest.fn(),
-  emailPayoutAccountChanged: jest.fn(),
+vi.mock("@/lib/payments/payouts/payout-account-change", () => ({
+  expertDefaultSwitchStamp: vi.fn(),
+  expertPayoutFreezeUrl: vi.fn(),
+  prepareAccountChangedNotice: vi.fn(),
 }));
-jest.mock("@/lib/payments/payouts/razorpay-payouts", () => ({
-  getRazorpayPayoutsService: jest.fn(),
+vi.mock("@/lib/payments/payouts/razorpay-payouts", () => ({
+  getRazorpayPayoutsService: vi.fn(),
   isRazorpayPayoutsConfigured: () => false,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
-import { DELETE, PATCH } from "@/app/api/consultant/payout-accounts/[id]/route";
+import { DELETE, PATCH } from "@/app/api/expert/payout-accounts/[id]/route";
 
 const params = { params: Promise.resolve({ id: "pa-1" }) };
 const patch = () =>
   PATCH(
-    new NextRequest("http://localhost/api/consultant/payout-accounts/pa-1", {
+    new NextRequest("http://localhost/api/expert/payout-accounts/pa-1", {
       method: "PATCH",
       body: JSON.stringify({ isDefault: true }),
     }),
@@ -54,14 +55,14 @@ const patch = () =>
   );
 const del = () =>
   DELETE(
-    new NextRequest("http://localhost/api/consultant/payout-accounts/pa-1", {
+    new NextRequest("http://localhost/api/expert/payout-accounts/pa-1", {
       method: "DELETE",
     }),
     params,
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "u1" } });
   mockFindProfile.mockResolvedValue({ id: "cp-1" });
   mockFindAccount.mockResolvedValue({
@@ -81,7 +82,7 @@ describe.each([
     const res = await call();
 
     expect(res.status).toBe(404);
-    expect(await res.json()).toEqual({ error: "Consultant profile not found" });
+    expect(await res.json()).toEqual({ error: "Expert profile not found" });
     expect(mockFindAccount).not.toHaveBeenCalled();
   });
 

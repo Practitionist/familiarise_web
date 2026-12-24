@@ -10,12 +10,13 @@ import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/c
 import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
 import { findSelfHoldAppointmentIds } from "@/lib/payments/checkout/self-hold";
 import {
-  assertConsulteeHasNoOverlappingSession,
-  consulteeOverlapError,
+  assertLearnerHasNoOverlappingSession,
+  learnerOverlapError,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";
-import { handleSubscriptionCheckout } from "@/lib/payments/checkout/handlers/subscription";
+import { handleMentorshipCheckout } from "@/lib/payments/checkout/handlers/mentorship";
 import { handleConsultationCheckout } from "@/lib/payments/checkout/handlers/consultation";
 import {
   assertWithinInvoiceCreditLimit,
@@ -27,9 +28,10 @@ import { settleCheckoutLegs } from "@/lib/payments/checkout/commit/payment-legs"
 import { writeCheckoutPayment } from "@/lib/payments/checkout/commit/payment-row";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 import type { PriorSeatPayment } from "@/lib/payments/checkout/seats";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import {
   readSeatJoin,
-  stageConsultationNoticeTx,
+  stageOneToOneNoticeTx,
   stageSeatNoticeTx,
 } from "@/lib/payments/checkout/booked-notice";
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
@@ -60,12 +62,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     isOrgSponsoredPayment,
     isZeroAmountPayment,
     preparedSeatNotice,
+    paidBy,
   } = input;
   const {
     amount,
     learnerProfileId,
     classSessionsQuoted,
-    subscriptionSchedulingPeriod,
+    mentorshipSchedulingPeriod,
   } = input.priced;
 
   let attempts = 0;
@@ -82,7 +85,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           tx,
           hostTimeEntries,
           (held) =>
-            held.learnerUserId ? consulteeOverlapError() : new SlotTakenError(),
+            held.learnerUserId ? learnerOverlapError() : new SlotTakenError(),
           learnerTimes,
         );
         // Every attempt re-reads the expert's standing with the write: a reject
@@ -119,9 +122,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         // engagement = one Appointment row = one calendar occurrence.
         //   - CONSULTATION/WEBINAR: 1 (single Appointment created here)
         //   - CLASS: N (count of appointments the learner enrolled in,
-        //     all known at checkout because consultant pre-allocated)
+        //     all known at checkout because expert pre-allocated)
         //   - MENTORSHIP: null → SKIP recordBookingUtilization at
-        //     checkout. Slots are allocated lazily by the consultant;
+        //     checkout. Slots are allocated lazily by the expert;
         //     debits land in createAppointments (lib/booking/allocation/commit),
         //     1 per allocation batch.
         let engagementsForCap: number | null = null;
@@ -151,14 +154,18 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         const appointmentOrganizationId =
           fundingSource === "PERSONAL" ? null : organizationId;
 
-        // A direct-slot 1:1 (consultation or subscription) re-checks the
+        // A direct-slot 1:1 (consultation or mentorship) re-checks the
         // buyer's calendar inside the commit that writes the hold.
         const assertBuyerSlotFree = async () => {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
-          await assertConsulteeHasNoOverlappingSession(tx, {
+          await assertLearnerHasNoOverlappingSession(tx, {
             userId,
-            startsAt: validatedData.startsAt,
-            endsAt: validatedData.endsAt,
+            windows: [
+              {
+                startsAt: validatedData.startsAt,
+                endsAt: validatedData.endsAt,
+              },
+            ],
             selfHoldAppointmentIds: await findSelfHoldAppointmentIds(tx, {
               buyerUserId: userId,
               appointmentType: validatedData.appointmentType,
@@ -194,17 +201,17 @@ export async function commitCheckout(input: CheckoutCommitInput) {
 
           case "MENTORSHIP": {
             await assertBuyerSlotFree();
-            const subscriptionResult = await handleSubscriptionCheckout(
+            const mentorshipResult = await handleMentorshipCheckout(
               tx,
               validatedData,
               learnerProfileId,
               skipPayment,
               appointmentOrganizationId,
               cancellationPolicyId,
-              subscriptionSchedulingPeriod,
+              mentorshipSchedulingPeriod,
             );
-            createdAppointment = subscriptionResult.appointment;
-            bookedPlan = subscriptionResult.plan;
+            createdAppointment = mentorshipResult.appointment;
+            bookedPlan = mentorshipResult.plan;
             break;
           }
 
@@ -216,23 +223,16 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               skipPayment,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            for (const occ of webinarResult.appointment?.occurrences ?? []) {
-              if (
-                occ.startsAt &&
-                occ.endsAt &&
-                !occ.deletedAt &&
-                occ.completionStatus !== "CANCELLED"
-              ) {
-                await assertConsulteeHasNoOverlappingSession(tx, {
-                  userId,
-                  startsAt: occ.startsAt,
-                  endsAt: occ.endsAt,
-                  selfHoldAppointmentIds: webinarResult.appointment
-                    ? [webinarResult.appointment.id]
-                    : [],
-                });
-              }
-            }
+            await assertLearnerHasNoOverlappingSession(tx, {
+              userId,
+              windows: seatSessionsToClear(
+                webinarResult.appointment?.occurrences ?? [],
+                webinarResult.heldAt ?? new Date(),
+              ),
+              selfHoldAppointmentIds: webinarResult.appointment
+                ? [webinarResult.appointment.id]
+                : [],
+            });
             createdAppointment = webinarResult.appointment;
             bookedPlan = webinarResult.plan;
             priorSeat = webinarResult.priorSeat;
@@ -251,23 +251,16 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               classSessionsQuoted,
               seatPayerOrganizationId(organizationId, isOrgSponsoredPayment),
             );
-            for (const occ of classResult.appointment?.occurrences ?? []) {
-              if (
-                occ.startsAt &&
-                occ.endsAt &&
-                !occ.deletedAt &&
-                occ.completionStatus !== "CANCELLED"
-              ) {
-                await assertConsulteeHasNoOverlappingSession(tx, {
-                  userId,
-                  startsAt: occ.startsAt,
-                  endsAt: occ.endsAt,
-                  selfHoldAppointmentIds: classResult.appointment
-                    ? [classResult.appointment.id]
-                    : [],
-                });
-              }
-            }
+            await assertLearnerHasNoOverlappingSession(tx, {
+              userId,
+              windows: seatSessionsToClear(
+                classResult.appointment?.occurrences ?? [],
+                classResult.heldAt,
+              ),
+              selfHoldAppointmentIds: classResult.appointment
+                ? [classResult.appointment.id]
+                : [],
+            });
             createdAppointment = classResult.appointment || null;
             bookedPlan = classResult.plan;
             priorSeat = classResult.priorSeat;
@@ -295,7 +288,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
               }
             : null;
         // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
-        const stageConfirmedSeatNotice = async () => {
+        const stageConfirmedSeatNotice = async (payer: string | null) => {
           if (!confirmedSeat) return null;
           const join = await readSeatJoin(
             tx,
@@ -308,9 +301,17 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 userId,
                 join,
                 prepared: preparedSeatNotice,
+                paidBy: payer,
               })
             : null;
         };
+        // The chat of a booking this commit wrote; a free seat or consultation writes no capture.
+        const markChat = () =>
+          createdAppointment
+            ? markChatDirty(tx, [
+                { scope: "APPOINTMENT", scopeId: createdAppointment.id },
+              ])
+            : Promise.resolve();
         const payment = await writeCheckoutPayment(tx, input, {
           createdAppointment,
           bookedPlan,
@@ -321,11 +322,12 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         });
         // A rejoined free seat revived on its earlier payment, whose legs and earnings already exist.
         if (payment.rejoined) {
+          await markChat();
           return {
             appointmentId: createdAppointment?.id,
             paymentId: payment.id,
             reusedPaymentIntent: payment.reusedPaymentIntent,
-            bookedNotice: await stageConfirmedSeatNotice(),
+            bookedNotice: await stageConfirmedSeatNotice(paidBy),
             holdExpiresAt: payment.expiresAt,
             creditsApplied: 0,
             creditNotices: {},
@@ -348,18 +350,24 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             payment,
           });
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
+        // A learner who owes the part over the programme's limit is told so by the
+        // overage notice, so the booked one never says there is nothing to pay.
+        const noticePaidBy = overageBell ? null : paidBy;
         // Every notice is staged after the commit's last refusal.
-        const seatNotice = await stageConfirmedSeatNotice();
-        // A consultation confirmed here never sees a capture; a subscription is announced when placed.
-        const consultationNotice =
+        const seatNotice = await stageConfirmedSeatNotice(noticePaidBy);
+        // A consultation or mentorship confirmed here never sees a capture.
+        const oneToOneType = validatedData.appointmentType;
+        const oneToOneNotice =
           skipPayment &&
           createdAppointment &&
-          validatedData.appointmentType === "CONSULTATION"
-            ? await stageConsultationNoticeTx(tx, {
+          (oneToOneType === "CONSULTATION" || oneToOneType === "MENTORSHIP")
+            ? await stageOneToOneNoticeTx(tx, {
                 appointmentId: createdAppointment.id,
+                appointmentType: oneToOneType,
                 userId,
                 buyerName: input.priced.buyerName,
                 paymentId: payment.id,
+                paidBy: noticePaidBy,
               })
             : null;
         // A gateway payment's notice waits for its capture; these rails never see one.
@@ -373,12 +381,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 appointmentType: validatedData.appointmentType,
               })
             : {};
+        await markChat();
 
         return {
           appointmentId: createdAppointment?.id,
           paymentId: payment.id,
           reusedPaymentIntent: null as string | null,
-          bookedNotice: seatNotice ?? consultationNotice,
+          bookedNotice: seatNotice ?? oneToOneNotice,
           holdExpiresAt: payment.expiresAt,
           creditsApplied: actualCreditsApplied,
           creditNotices,

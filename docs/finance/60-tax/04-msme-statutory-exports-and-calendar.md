@@ -22,9 +22,9 @@ Section 43B(h) of the Income-tax Act lets an expense owed to a micro or small en
 | `MICRO` or `SMALL`  | Yes                       | 45 days                             |
 | `MEDIUM` or `NONE`  | Either                    | 60 days                             |
 
-The 15 and 45 days are a hard ceiling that a longer payment term cannot extend. The agreement flag defaults to false, so a forgotten flag errs toward the shorter deadline rather than toward a tax disallowance. The status comes from the consultant's profile (`msmeStatus`, `writtenAgreementWithFamiliarise`) or the organisation's MSME information, not from the buyer. `isValidUdyamNumber` checks the registration number format `UDYAM-XX-NN-NNNNNNN`.
+The 15 and 45 days are a hard ceiling that a longer payment term cannot extend. The agreement flag defaults to false, so a forgotten flag errs toward the shorter deadline rather than toward a tax disallowance. The status comes from the expert's profile (`msmeStatus`, `writtenAgreementWithFamiliarise`) or the organisation's MSME information, not from the buyer. `isValidUdyamNumber` checks the registration number format `UDYAM-XX-NN-NNNNNNN`.
 
-Both payout models stamp the deadline when the payout is created, through `resolvePayoutMsmeDeadline` (`lib/payments/payouts/shared-lifecycle.ts`): `mustPayByAt` on `ConsultantPayout` and on `OrganizationPayout`. The date counts from the moment the payout is created (the call time inside the creating transaction), and a payee with no status is treated as `NONE`, so every payout has a deadline.
+Both payout models stamp the deadline when the payout is created, through `resolvePayoutMsmeDeadline` (`lib/payments/payouts/shared-lifecycle.ts`): `mustPayByAt` on `ExpertPayout` and on `OrganizationPayout`. The date counts from the moment the payout is created (the call time inside the creating transaction), and a payee with no status is treated as `NONE`, so every payout has a deadline.
 
 For example, LearnPro Academy declares itself a small enterprise with a written agreement. A payout created on 2026-10-20 gets `mustPayByAt` 2026-12-04, 45 days later. Without the agreement it would be 2026-11-04. A payee with status `NONE` would get 2026-12-19.
 
@@ -32,7 +32,7 @@ For example, LearnPro Academy declares itself a small enterprise with a written 
 
 `msme-payment-alerts` (`jobs/compliance/msme-payment-alerts.ts`) runs once a day. The ticker fires it in a one-hour window from 03:00 UTC at the :45 slot, 03:45 UTC or 09:15 IST. It is one slot on purpose: the digest email is not idempotent, so it must not repeat.
 
-1. It reads consultant and organisation payouts that are not COMPLETED and whose `mustPayByAt` falls within the next 5 days or has passed, earliest first, up to 21 rows per rail.
+1. It reads expert and organisation payouts that are not COMPLETED and whose `mustPayByAt` falls within the next 5 days or has passed, earliest first, up to 21 rows per rail.
 2. If any exist, it sends a compliance alert through the notification service to every administrator, an email to the same people, and a direct email to `COMPLIANCE_ALERT_EMAIL` (a constant in `lib/company.ts`) when that address is not already an administrator. The link goes to the Compliance page in the back office, tab `msme`.
 3. It logs a structured line, `msme.payout.at_risk`, with the count.
 
@@ -42,14 +42,14 @@ The lock is fail-open (`withCronLock`, `failMode: "open"`), because the side eff
 
 All four run from the Netlify five-minute ticker (`netlify/functions/cron-tick.mts`), each inside a calendar window, in bounded slices.
 
-| Job                           | When (UTC)                                                                  | When (IST)                           | Lock        | Held while DEGRADED | Output                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------ | ----------- | ------------------- | ------------------------------------------------------------------------ |
-| `gst-outward-register-export` | The 2nd of each month, hourly slices at :45 from 04:45 to 22:45             | 10:15 on the 2nd to 04:15 on the 3rd | fail-closed | Yes                 | `compliance/gst/<first day>_<last day>.csv` for the previous India month |
-| `tds-return-draft`            | The 5th of January, April, July and October, 01:55 and 02:55                | 07:25 and 08:25                      | fail-open   | No                  | `compliance/tds/<FY>-Q<n>.csv` plus a masked draft in the job log        |
-| `irp-uploader`                | Daily from 03:00 for 17 hours, hourly slices at :25, ten invoices per slice | 08:55 onward                         | fail-closed | Yes                 | IRN, acknowledgement and QR stored on the organisation invoice           |
-| `msme-payment-alerts`         | Daily at 03:45                                                              | 09:15                                | fail-open   | No                  | A digest to administrators and finance                                   |
+| Job                           | When (UTC)                                                                  | When (IST)                           | Lock        | Held while DEGRADED | Output                                                                                                           |
+| ----------------------------- | --------------------------------------------------------------------------- | ------------------------------------ | ----------- | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `gst-outward-register-export` | The 2nd of each month, hourly slices at :45 from 04:45 to 22:45             | 10:15 on the 2nd to 04:15 on the 3rd | fail-closed | Yes                 | `compliance/gst/<first day>_<last day>.csv` for the previous India month                                         |
+| `tds-return-draft`            | The 5th of January, April, July and October, 01:55 and 02:55                | 07:25 and 08:25                      | fail-closed | No                  | `compliance/tds/<FY>-Q<n>.a.csv` or `.b.csv`, its record ids (`.records.json`) and a masked draft in the job log |
+| `irp-uploader`                | Daily from 03:00 for 17 hours, hourly slices at :25, ten invoices per slice | 08:55 onward                         | fail-closed | Yes                 | IRN, acknowledgement and QR stored on the organisation invoice                                                   |
+| `msme-payment-alerts`         | Daily at 03:45                                                              | 09:15                                | fail-open   | No                  | A digest to administrators and finance                                                                           |
 
-Fail-closed means the job does nothing if the lease cannot be taken, because two concurrent runs would damage a gapless number series (the register's healer) or register an e-invoice twice. Fail-open means the job runs unlocked when the lease cannot be taken for a reason other than a lost database connection. For `tds-return-draft` an overlapping run only rewrites the same CSV; `msme-payment-alerts` is not idempotent, so a fail-open run or a manual rerun can send its digest twice. Every job in this table is also reachable by its HTTP twin, `POST /api/cleanup/<slug>` with `Authorization: Bearer $CRON_SECRET`, which is how to run one by hand.
+Fail-closed means the job does nothing if the lease cannot be taken, because two concurrent runs would damage a gapless number series (the register's healer), register an e-invoice twice, or write the same TDS return CSV. Fail-open means the job runs unlocked when the lease cannot be taken for a reason other than a lost database connection. `msme-payment-alerts` is not idempotent, so a fail-open run or a manual rerun can send its digest twice. Every job in this table is also reachable by its HTTP twin, `POST /api/cleanup/<slug>` with `Authorization: Bearer $CRON_SECRET`, which is how to run one by hand.
 
 ### What each export needs to run
 

@@ -1,24 +1,26 @@
 /**
  * A void and a session completion on one plan serialise, on real Postgres: each
- * takes the plan's advisory lock before it reads the sessions, so the second
+ * takes the plan's advisory lock before any row lock or write, so the second
  * waits for the first to commit and reads its result. Whichever commits first,
  * every tranche whose cycle is delivered ends with a date and every tranche
  * whose cycle is not ends with none.
  */
+import { describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import {
   gate,
   HOUR_MS,
-  seedConsultee,
+  seedLearner,
   seedHost,
-  seedPaidSubscription,
+  seedPaidMentorship,
   untilLockWaiter,
 } from "./harness";
 
 import {
-  settleSubscriptionCycle,
+  lockPlanTranches,
+  settleMentorshipCycle,
   redateTranchesAfterVoid,
-} from "../../../lib/booking/subscription-cycle";
+} from "../../../lib/booking/mentorship-cycle";
 import type { Tx } from "../../../lib/prisma";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -35,15 +37,19 @@ async function seedPlan(shape: {
   stampedThrough: number;
 }) {
   const host = await seedHost();
-  const buyer = await seedConsultee();
+  const buyer = await seedLearner();
   const periodStart = new Date(Date.now() - 20 * DAY_MS);
-  const { mentorshipId: subscriptionId, appointmentId } =
-    await seedPaidSubscription(host, buyer, periodStart, {
+  const { mentorshipId, appointmentId } = await seedPaidMentorship(
+    host,
+    buyer,
+    periodStart,
+    {
       sessionsPerWeek: 2,
       totalSessions: shape.totalSessions,
-    });
+    },
+  );
   await prisma.mentorship.update({
-    where: { id: subscriptionId },
+    where: { id: mentorshipId },
     data: { status: "APPROVED" },
   });
   const payment = await prisma.payment.findFirstOrThrow({
@@ -107,9 +113,10 @@ async function seedPlan(shape: {
 
 type Plan = Awaited<ReturnType<typeof seedPlan>>;
 
-/** The void door's order: the session leaves delivery, then the stamps follow. */
+/** The void door's order: the plan's tranche lock, the session leaves delivery, then the stamps follow. */
 const voidDelivered = (plan: Plan) => async (tx: Tx) => {
   const now = new Date();
+  await lockPlanTranches(tx, plan.appointmentId);
   await tx.appointmentOccurrence.update({
     where: { id: plan.voided },
     data: { completionStatus: "VOIDED", voidedAt: now, completedAt: null },
@@ -122,11 +129,12 @@ const voidDelivered = (plan: Plan) => async (tx: Tx) => {
 
 const completeNext = (plan: Plan) => async (tx: Tx) => {
   const now = new Date();
+  await lockPlanTranches(tx, plan.appointmentId);
   await tx.appointmentOccurrence.update({
     where: { id: plan.completing },
     data: { completionStatus: "COMPLETED", completedAt: now },
   });
-  await settleSubscriptionCycle(tx, { appointmentId: plan.appointmentId, now });
+  await settleMentorshipCycle(tx, { appointmentId: plan.appointmentId, now });
 };
 
 /** Runs `first` to the end of its work, starts `second` behind its lock, then lets both commit. */

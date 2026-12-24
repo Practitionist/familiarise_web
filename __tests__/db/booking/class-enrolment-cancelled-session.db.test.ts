@@ -6,6 +6,7 @@
  * other seat's; once the window lapsed into refunds they are sold the five that
  * will run for ₹5,000. Real quote, checkout, capture, sweep and leave.
  */
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import "./harness-seat-leave-route";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -25,32 +26,42 @@ import {
   seatPaidWith,
 } from "./harness-seat-leave-route";
 
-jest.mock("../../../lib/payments/index", () =>
-  jest.requireActual("./harness-edges").orderGatewayMock(),
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
 );
-jest.mock("../../../lib/payments/webhooks/ensure-channels", () =>
-  jest.requireActual("./harness-edges").channelsEnsuredMock(),
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
 );
-jest.mock("../../../lib/compliance/dpdp", () =>
-  jest.requireActual("./harness-edges").consentGrantedMock(),
-);
-jest.mock("../../../lib/cron/with-cron-lock", () =>
-  jest.requireActual("./harness-edges").cronLockPassThroughMock(),
+vi.mock("../../../lib/cron/with-cron-lock", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).cronLockPassThroughMock(),
 );
 /** The op of every error report sent, so a run's report can be counted. */
-const mockReported: string[] = [];
-jest.mock("../../../lib/observability/report", () => {
-  const actual = jest.requireActual("../../../lib/observability/report");
+const mockReported: string[] = vi.hoisted(() => []);
+vi.mock("../../../lib/observability/report", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/observability/report")
+  >("../../../lib/observability/report");
   return {
     ...actual,
-    reportSentryError: (error: unknown, opts: { op: string }) => {
+    reportSentryError: (
+      error: unknown,
+      opts: Parameters<typeof actual.reportSentryError>[1] & { op: string },
+    ) => {
       mockReported.push(opts.op);
       return actual.reportSentryError(error, opts);
     },
   };
 });
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
+vi.mock("../../../lib/novu/stage-then-attempt", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).noFlushMock(),
 );
 
 import { handleCheckout } from "../../../lib/payments/checkout";
@@ -59,14 +70,16 @@ import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import {
   cancelClassSession,
+  HOST_CANCELLED_SESSION_REASON,
   readHostedClass,
   scheduleClassMakeUp,
 } from "../../../lib/booking/class-sessions";
 import { retimeClassSeries } from "../../../lib/booking/class-retime";
 import { seatLedger } from "../../../lib/booking/class-series";
+import { transitionOccurrenceCompletion } from "../../../lib/booking/transitions";
 
 refundOnRowsEachTest();
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 const UNIT = 100_000;
 
@@ -95,11 +108,30 @@ async function verifiedClass(delivered: number) {
   return { ...cls, classPlanId, host, hosted };
 }
 
+type VerifiedClass = Awaited<ReturnType<typeof verifiedClass>>;
+
+/**
+ * Hand-set: a host's cancel of one session on a class with no learner seat, as
+ * the cancel door wrote it; the door itself refuses such a class.
+ */
+const cancelledWithNoSeat = (cls: VerifiedClass, occurrenceId: string) =>
+  prisma.$transaction((tx) =>
+    transitionOccurrenceCompletion(tx, {
+      where: { id: occurrenceId, appointmentId: cls.appointmentId },
+      to: "CANCELLED",
+      fromIn: ["SCHEDULED"],
+      data: { hostCancelledAt: new Date() },
+      reason: HOST_CANCELLED_SESSION_REASON,
+      actorUserId: cls.host.userId,
+    }),
+  );
+
 /** The ₹8,000 class with sessions 1–2 held and session 5 cancelled by the host; `lapsed` runs its make-up window out into refunds. */
 async function classWithSession5Cancelled(opts: { lapsed: boolean }) {
-  const { host, hosted, ...cls } = await verifiedClass(2);
+  const verified = await verifiedClass(2);
+  const { host: _host, hosted: _hosted, ...cls } = verified;
   const session5 = cls.occurrenceIds[4];
-  await cancelClassSession(hosted, session5, host.userId);
+  await cancelledWithNoSeat(verified, session5);
   if (opts.lapsed) {
     // Hand-set: the cancel is dated 15 days back, so the sweep settles it.
     await prisma.appointmentOccurrence.update({
@@ -119,7 +151,7 @@ type Sold = Pick<Cls, "classId" | "classPlanId" | "appointmentId">;
 /** The quote, then the checkout that holds the seat: what the quote priced and the open order. */
 async function holdSeat(cls: Sold) {
   const buyer = await seedBuyer();
-  const input = classCheckoutInput(cls, `cancelled-5-${randomUUID()}`);
+  const input = await classCheckoutInput(cls, `cancelled-5-${randomUUID()}`);
   const quoted = await calculateAmountAndValidate(input, buyer.userId);
   await handleCheckout(input, buyer.userId);
   const order = await prisma.payment.findFirstOrThrow({
@@ -279,7 +311,7 @@ describe("inside session 5's make-up window", () => {
 
     expect(await leaveWithNotice(cls, buyer.userId)).toBe(200);
     expect(await refundedPaise(order.id)).toBe(6 * UNIT);
-    jest.useRealTimers();
+    vi.useRealTimers();
 
     await lapseSession5(cls);
     expect(await refundedPaise(order.id)).toBe(6 * UNIT);
@@ -313,7 +345,7 @@ it("a class whose host never placed every session is refused by the quote and th
     where: { id: cls.occurrenceIds[7] },
   });
   const buyer = await seedBuyer();
-  const input = classCheckoutInput(cls, `unplaced-${randomUUID()}`);
+  const input = await classCheckoutInput(cls, `unplaced-${randomUUID()}`);
 
   const refusals = [
     await calculateAmountAndValidate(input, buyer.userId).catch(
@@ -633,8 +665,7 @@ describe("the sessions a seat stores at purchase", () => {
 /** How session 5 is missed, and how its make-up window is aged out so the sweep settles it. */
 const SESSION_5_MISSES = {
   "cancelled by the host": {
-    miss: (cls: Awaited<ReturnType<typeof verifiedClass>>, id: string) =>
-      cancelClassSession(cls.hosted, id, cls.host.userId),
+    miss: (cls: VerifiedClass, id: string) => cancelledWithNoSeat(cls, id),
     lapse: (id: string) =>
       prisma.appointmentOccurrence.update({
         where: { id },
@@ -701,9 +732,10 @@ describe.each(Object.entries(SESSION_5_MISSES))(
       });
       const held = await holdSeat(cls);
       await lapse(cls.session5);
-      const door = jest.requireMock(
-        "../../../lib/payments/operations/booking-refund",
-      ) as { refundBookingPayment: jest.Mock };
+      const door =
+        (await import("../../../lib/payments/operations/booking-refund")) as unknown as {
+          refundBookingPayment: Mock;
+        };
       door.refundBookingPayment.mockImplementationOnce(
         async (args: Parameters<typeof refundOnRows>[0]) => {
           await captureSeat(cls, held);
@@ -732,7 +764,7 @@ describe("a sold session missed twice, its first miss settled between checkout a
   async function classWithSession5MissedTwice() {
     const cls = await verifiedClass(0);
     const session5 = cls.occurrenceIds[4];
-    await cancelClassSession(cls.hosted, session5, cls.host.userId);
+    await cancelledWithNoSeat(cls, session5);
     await scheduleClassMakeUp(cls.hosted, session5, futureAt(1, 3));
     const makeUp = await prisma.appointmentOccurrence.findFirstOrThrow({
       where: {
@@ -742,7 +774,7 @@ describe("a sold session missed twice, its first miss settled between checkout a
       },
       select: { id: true },
     });
-    await cancelClassSession(cls.hosted, makeUp.id, cls.host.userId);
+    await cancelledWithNoSeat(cls, makeUp.id);
     return { ...cls, session5, makeUp: makeUp.id };
   }
   /** Ages the host's cancel of `occurrenceId` past its window and runs the sweep for it. */

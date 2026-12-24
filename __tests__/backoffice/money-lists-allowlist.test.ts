@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,6 +8,7 @@
  * failure text. Paging is clamped, and each row names its buyer and booking.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
@@ -15,17 +16,17 @@ import {
   refundListPageSchema,
 } from "@/lib/backoffice/money-list-schemas";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: { user: { id: "staff-1", role: "STAFF" } },
   }),
 }));
 
-const mockPaymentFindMany = jest.fn();
-const mockPaymentCount = jest.fn();
-const mockRefundFindMany = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const mockPaymentFindMany = vi.hoisted(() => vi.fn());
+const mockPaymentCount = vi.hoisted(() => vi.fn());
+const mockRefundFindMany = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payment: {

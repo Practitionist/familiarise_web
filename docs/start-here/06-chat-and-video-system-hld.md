@@ -4,436 +4,281 @@ type: explanation
 band: index
 audience: sde2
 status: live
-last-reviewed: 2026-10-25
+last-reviewed: 2026-12-24
 ---
 
 # Chat and Video System — High-Level Design
 
-This document is the real-time counterpart of [01-booking-system-hld.md](./01-booking-system-hld.md) and [02-money-system-hld.md](./02-money-system-hld.md). It explains what the chat and video subsystem is for, which system owns which fact, how a session moves through its states, what happens when Stream, Cloudflare R2 or our own jobs fail, and which of the recovery jobs actually run today. It describes only behaviour merged on `dev`. Anything that is not wired yet is labelled **(planned)**. The reference pages are in [docs/stream/](../stream/README.md), and the decisions behind this design are in [docs/stream/18-architecture-decision-records.md](../stream/18-architecture-decision-records.md).
+Who may be in a room or a chat, what is true when a vendor is down, and which job repairs it. Postgres is the source of truth and Stream is a projection of it: if the two disagree, Postgres wins and a retry or a job brings Stream back. The one thing Stream owns is message text.
 
-A reader with no code open should be able to answer three questions after this page: who is allowed in a room or a chat, what is true when a vendor is down, and which job repairs it.
+Reference pages are in [docs/stream](../stream/README.md) and the decisions in [the Stream decision records](../stream/18-architecture-decision-records.md). A **CAS** (compare-and-set) is a conditional write whose `WHERE` states the expected prior value, so a late or repeated event changes nothing.
 
 ## 1. What the subsystem is for, and what it is not
 
-Stream.io supplies two products under one API key: Stream Chat (text threads) and Stream Video (WebRTC rooms). Familiarise uses them for exactly the following at launch.
-
-| In scope at launch                                                                                                                | Why it is bounded this way                                                                                                                                                                                                                        |
-| :-------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Booking-scoped, text-only chat (direct messages, webinar and class channels, collaborator channels) plus an unread-message digest | The owner chose a thread that supports a booking, not a general messenger. File uploads are disabled on the Stream channel types (`scripts/stream/ensure-chat-text-only.ts`), so there is no user-file storage or moderation story to build.      |
-| 1:1 and 1:N video rooms over WebRTC, with a 200-participant cap on webinars and classes                                           | The interactive WebRTC room lets every attendee ask a question or be brought on stage. At 200 people it is the right tool; see ADR-07.                                                                                                            |
-| Recordings copied from Stream into Cloudflare R2                                                                                  | Stream keeps its own copy for 14 days only, so the platform pulls the file into storage it controls.                                                                                                                                              |
-| Not in scope: HLS or livestream broadcasts                                                                                        | HLS adds 10 to 30 seconds of latency, which breaks Q&A and stage requests, and costs an extra per-viewer add-on. It is only worth considering above 1,000 viewers, after launch (**planned**, parked).                                            |
-| Not in scope: 4K                                                                                                                  | Stream recording tops out at 1440p. The staff-editable `PlatformVideoConfig` offers 480p, 720p and 1080p only, and defaults to 720p calls, 720p recordings and 1080p screen share (ADR-08).                                                       |
-| Not in scope: a Supabase or second-store fallback for recordings                                                                  | The risk to recordings is scheduling and alarms, not durability. R2 is the single store, Supabase's Free plan caps every object at 50 MB, far below a multi-gigabyte recording, and a second copy path would double the failure surface (ADR-11). |
-| Not in scope: Stream pushing recordings straight into our bucket                                                                  | Stream documents no retry for a failed push, so a bad credential could lose a recording. Pulling keeps Stream's own copy as the retry source (ADR-11).                                                                                            |
+| In scope                                                                                        | Why it is bounded this way                                                                                       |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Text-only chat tied to bookings (direct, webinar, class and team channels) and an unread digest | A thread that supports a booking, not a messenger. File uploads are off, so there is no file storage to moderate |
+| 1:1 and group video rooms over WebRTC, up to 200 participants in a webinar or class             | Every attendee can ask a question or be brought on stage                                                         |
+| Recordings copied from Stream into Cloudflare R2, or uploaded by the host                       | Stream keeps its copy for 14 days only                                                                           |
+| Not in scope: HLS broadcast, 4K                                                                 | HLS adds 10 to 30 seconds of delay, which breaks Q&A. Quality is 480p, 720p or 1080p, default 720p               |
+| Not in scope: a second recording store, or Stream pushing files into our bucket                 | Supabase caps objects at 50 MB; Stream documents no retry for a failed push, so pulling is the safe direction    |
 
 ## 2. Who owns which fact
 
-The central rule is that Postgres is the source of truth and Stream is a projection of it. If the two disagree, Postgres wins and a job or a retry brings Stream back into line.
+| Fact                              | Owner and writer                                                                              | What Stream holds                        |
+| --------------------------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Booking, host, sold start and end | `Appointment`, `AppointmentOccurrence`; no session rewrites `endsAt`                          | A copy on the call for the in-room clock |
+| Room state and its end            | `Meeting` (`streamCallId`, `endedAt`, `endedReason`): the meeting routes and webhooks, by CAS | The call, sealed once ended              |
+| The 15-minute extension           | `Meeting.extendedSeconds`, `extensionsUsed`: the extend route                                 | A mirror of the duration cap             |
+| Who may be in a channel or call   | Bookings, seats, collaborators, memberships, read by the server only                          | Member lists and call roles              |
+| Attendance and session outcome    | `MeetingPresence` (stored once) and `AppointmentOccurrence.outcome`                           | Participant sessions, which we read once |
+| Recordings and their retention    | `Recording`: webhooks, the copy job, the expiry job                                           | A 14-day copy                            |
+| Message text and unread counts    | Stream; the platform stores no message text                                                   | Everything                               |
 
-| Fact                                          | Owner                                                          | Who writes it                                                                                              | What Stream holds                                                                 |
-| :-------------------------------------------- | :------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------- |
-| Who booked, who hosts, the sold start and end | Postgres: `Appointment`, `AppointmentOccurrence`               | The booking pipeline. `AppointmentOccurrence.endsAt` is never rewritten by a session.                      | Nothing authoritative; the call `custom` carries a copy for the in-room clock.    |
-| The room and its end state                    | Postgres: `Meeting` (`streamCallId`, `endedAt`, `endedReason`) | The meeting routes (`end`, `reopen`) by compare-and-set, and the Stream webhooks.                          | The call object, which becomes permanently sealed once ended.                     |
-| The `+15m` extension                          | Postgres: `Meeting.extendedSeconds`, `Meeting.extensionsUsed`  | The `extend` route, one compare-and-set.                                                                   | A mirror: `max_duration_seconds` and call `custom`, always derived from Postgres. |
-| Who may be in a chat channel or call          | Postgres: bookings, seats, collaborators, memberships          | Predicates in `lib/stream/channel-access.ts`, `lib/stream/dm-eligibility.ts` and `lib/meetings/access.ts`. | Channel and call membership lists, written by server code only.                   |
-| Who was present, and the session outcome      | Postgres: `MeetingPresence`, `AppointmentOccurrence.outcome`   | The settle step stores Stream's settled record once; the outcome sweep is the only writer of the outcome.  | Stream's participant sessions, which the settle step reads.                       |
-| Recordings and their retention                | Postgres: `Recording`                                          | The recording webhooks, the copy job and the expiry job.                                                   | A 14-day copy and the raw video.                                                  |
-| Message text and unread counters              | Stream                                                         | Users, through the client SDK under Stream's role grants.                                                  | Everything. The platform never stores message text.                               |
-
-Stream also holds a small identity record per user: id, display name, avatar and role, built only by `toStreamUser()` (`lib/stream/user-payload.ts`). New upserts never send an email address or other contact detail, because Stream shows a user's fields to every co-member of a channel. Users written before that rule may still carry an email until the scheduled `stream-sync` job reaches them and unsets it. Stream is the owner of exactly one thing: message content. Everything else it holds is rebuilt from Postgres if it is lost. Two consequences follow. First, no Stream call is ever made inside a Postgres transaction, because Prisma runs on a single connection on Netlify (`PG_POOL_MAX=1`) and a network wait there would stall every query. Second, every state change that matters is a compare-and-set (a conditional `updateMany` whose `WHERE` carries the expected prior state), so a webhook arriving late or twice cannot move a row backwards.
+Stream also holds id, display name, avatar and role for each user, built only by `toStreamUser()`. New upserts carry no email address, because every co-member of a channel can see a user's fields; the `stream-sync` job removes it from older users. No Stream call runs inside a Postgres transaction.
 
 ## 3. Component map
 
+Look for which side of the webhook arrow writes what.
+
 ```mermaid
 flowchart LR
-  subgraph Client["Browser"]
-    CHATUI["Chat provider and surfaces<br/>providers/StreamProviderImpl.tsx, components/chat"]
-    ROOMUI["Meeting room and lobby<br/>app/meetings/[id]"]
-  end
-  subgraph Server["Next.js server on Netlify"]
-    TOK["Token minting<br/>actions/stream/chat/stream.action.ts"]
-    ROUTES["Meeting routes<br/>join, end, reopen, extend, live, stage"]
-    PROV["Room provisioning<br/>lib/meetings/call-provisioning.ts"]
-    HOOK["Webhook ingress<br/>app/api/stream/webhooks/route.ts"]
-    REV["Access revocation and retry queue<br/>lib/stream/access-revocation.ts"]
-    REC["Recording pipeline<br/>lib/stream/recording-*.ts"]
-    CLIENTS["Server clients and breaker<br/>lib/stream-client.ts"]
-  end
-  subgraph PG["Postgres"]
-    TABLES["Meeting, MeetingPresence, Recording,<br/>WebhookEvent, StreamRevocationOutbox,<br/>PlatformVideoConfig"]
-  end
-  subgraph Vendors["Vendors"]
-    STREAM["Stream Chat and Video"]
-    R2["Cloudflare R2"]
-  end
-  CHATUI --> TOK
-  ROOMUI --> ROUTES
-  ROUTES --> PROV
-  ROUTES --> CLIENTS
-  PROV --> CLIENTS
-  REV --> CLIENTS
-  TOK --> CLIENTS
-  CLIENTS --> STREAM
-  STREAM -- "signed webhooks" --> HOOK
-  HOOK --> TABLES
-  ROUTES --> TABLES
-  REV --> TABLES
-  REC --> TABLES
-  REC --> STREAM
-  REC --> R2
+  accTitle: Chat and video components
+  accDescr: The browser asks server routes for tokens and rooms. Server code calls Stream through a circuit breaker. Stream sends signed webhooks back. Postgres holds the state and the recording pipeline copies files to R2.
+  B["Browser: chat and<br/>meeting room"] --> RT["Token and<br/>meeting routes"]
+  RT --> SC["Stream clients<br/>and breaker"]
+  SC --> ST["Stream Chat<br/>and Video"]
+  ST -->|"signed webhooks"| WH["Webhook route"]
+  RT --> PG[("Postgres")]
+  WH --> PG
+  REV["Revocation and<br/>chat reconciler"] --> SC
+  REV --> PG
+  REC["Recording jobs"] --> PG
+  REC --> ST
+  REC --> R2["Cloudflare R2"]
+  B -->|"media and messages"| ST
 ```
 
-The responsibilities, in the order a request meets them:
-
-- **Server clients and circuit breaker** (`lib/stream-client.ts`). The chat client has a 30-second timeout and the video client 15 seconds, which stays under the roughly 26-second Netlify function ceiling. Every Stream call goes through `withStreamCircuitBreaker`. An expected miss such as a channel not found, a 429 and a billing refusal do not trip it. When it is open, callers get a `StreamUnavailableError`, which the routes turn into a 503 with "Video is temporarily unavailable".
-- **Token minting** (`actions/stream/chat/stream.action.ts`, `lib/stream/token-ttl.ts`). A chat or video token lives 3,600 seconds and the client reuses it for 50 minutes. Tokens always carry both `iat` and `exp`, because Stream rejects tokens without `iat` once `revoke_tokens_issued_before` is set on a user. `assertCanMintToken` refuses banned, erased, missing or consent-less users.
-- **Room provisioning** (`provisionAppointmentMeeting` in `actions/stream/meetings/meeting.action.ts`, `buildRoomCallPlan` in `lib/meetings/call-provisioning.ts`). A room is created lazily, by the server, the first time an entitled participant presses Join. The browser never creates or ends a call. One `AppointmentOccurrence` has one `Meeting` and one active Stream call id (`occurrence-<uuid>`, rotated to `occurrence-<uuid>-r<base36>` when the host reopens).
-- **Webhook ingress** (`app/api/stream/webhooks/route.ts`, `lib/stream/webhook-receipt.ts`, `lib/stream/webhook-dispatch.ts`). Described in section 7.
-- **Revocation, retry queue and reconciler** (`lib/stream/access-revocation.ts`, `scripts/cleanup/retry-moderation-enforcement.ts`, `lib/stream/membership-reconciler.ts`). Described in section 6.
-- **Recording pipeline** (`lib/stream/recording-handlers.ts`, `recording-transfer-service.ts`, `recording-retention.ts`, `recording-stream-delete.ts`). Described in section 8.
-- **Control-plane contract and drift job** (`lib/stream/control-plane-contract.ts`, `control-plane-drift.ts`, `scripts/stream/ensure*.ts`). The contract is the intended state of the Stream app, which lives outside this repository: webhook hooks, call-type grants, app settings and chat reminders. The `ensure` scripts write it and the read-only drift job compares it with the live app.
-- **Staff video config** (`lib/stream/video-config.ts`, `app/api/admin/video-config/route.ts`, backoffice page `app/dashboard/(backoffice)/[tree]/video-config/page.tsx`). A singleton `PlatformVideoConfig` row. Call, recording and screen-share quality are applied when a room is created, reopened or extended. An unreadable row falls back to the defaults, so quality never fails a room.
-- **Chat client and provider** (`providers/StreamProviderImpl.tsx`, `lib/stream/connection-store.ts`, `components/chat/`). The provider keeps the layout mounted through a reconnect and shows a visible failure for an unsent message.
+- **Clients and breaker** (`lib/stream-client.ts`): chat calls time out at 30 s and video at 15 s. A missing channel, a 429 or a billing refusal does not trip the breaker. When it is open, routes answer 503.
+- **Tokens** live 3,600 s and the browser reuses one for 50 minutes. They are never minted for a banned or erased user, or one without communication consent.
+- **Rooms** are created lazily by the server on the first entitled Join. The browser never creates or ends a call. One session has one `Meeting` and one active call id (`occurrence-<uuid>`, rotated when the host reopens).
+- **Chat client**: a dropped socket keeps the chat surface mounted while it reconnects, and an unsent message shows as failed.
+- **Video quality** is a staff-edited `PlatformVideoConfig` row, applied when a room is created, reopened or extended; an unreadable row falls back to the defaults.
+- **Contract**: the webhook hooks, call-type grants and reminders live in the Stream app, outside the repository. `scripts/stream/ensure*.ts` writes them and a daily read-only drift job compares them.
 
 ## 4. State machines
 
 ### 4.1 Meeting
 
-A `Meeting` has no status column. Its state is read from `endedAt`, `endedReason`, the occurrence window and Stream. The end reason is the enum `MeetingEndReason`, so the database refuses any other value; `lib/meetings/end-reasons.ts` gives each value its policy.
+There is no status column: the state is read from `endedAt`, `endedReason` and the clock. Look for which ends a plain Join can undo and which need the host.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Scheduled: occurrence booked, no Meeting yet
-  Scheduled --> Live: first entitled Join provisions the room
-  Live --> Ended: host End (call_ended), Stream session ends (session_timeout) or Stream ends the call itself (stream_ended), maintenance or org drain
-  Live --> Ended: pre-start end (ended_early), room is rebuilt on next join
-  Ended --> Reopened: host Reopen inside the rejoin window, fresh call id
-  Reopened --> Live: Meeting.streamCallId rotated by compare-and-set
-  Ended --> Concluded: now is after room end plus 30 minutes
-  Live --> Concluded: orphan reconciler stamps an end whose webhook never came
-  Concluded --> [*]
+  accTitle: Meeting state
+  accDescr: A session has no room until the first join. A live room ends in a way that a later join rebuilds, or in a sealed way that only a host reopen or nothing can undo.
+  [*] --> NoRoom: session booked
+  NoRoom --> Live: first entitled Join
+  Live --> Rejoinable: inactivity timeout, or host ends before the start
+  Live --> Sealed: host End, maintenance, org drain, Stream ends it, reconciler
+  Rejoinable --> Live: next Join rebuilds the room
+  Sealed --> Live: host Reopen with a fresh call id
 ```
 
-Each end reason carries a policy, which is the table the code reads. A deliberate end (`call_ended`, `maintenance`, `org_deactivated`, `org_deleted`) can never be overwritten by a later webhook. The host may reopen after `call_ended`, `maintenance` or `stream_ended`. After `session_timeout` or `ended_early` the room is simply rejoinable, so a participant's next join rebuilds it. `maintenance` counts as a platform outage for money and `call_ended` as a host's own close; every other reason counts as neither. The enforcers are `END_REASON_POLICY`, `recordedEndHolds` and `endAllowsHostReopen`. The join window is `[startsAt - 15 minutes, roomEndsAt + 30 minutes]` (`CONSULTEE_JOIN_WINDOW_MS`, `CONSULTANT_JOIN_WINDOW_MS`, `REJOIN_GRACE_MS` in `lib/appointments/occurrences.ts`), and the room end is `endsAt + extendedSeconds`.
+The join window opens 15 minutes before the start and closes 30 minutes after the room end, which is the booked end plus any extension. `MeetingEndReason` is an enum, so the database refuses any other value, and `END_REASON_POLICY` answers per reason: a **deliberate** end (`call_ended`, `maintenance`, organisation closure) is never overwritten by a later webhook; the host may reopen only after `call_ended`, `maintenance` or `stream_ended`; `maintenance` counts as a platform outage for money and `call_ended` as the host's own close. The full table is in [video implementation](../stream/05-video-implementation.md#end-reasons-the-decision-table).
 
 ### 4.2 Recording
 
 ```mermaid
 stateDiagram-v2
-  [*] --> READY: call.recording_ready, Stream copy live for 14 days
-  [*] --> FAILED: call.recording_failed
-  FAILED --> READY: a later recording_ready for the same segment
-  READY --> TRANSFERRING: copy job claims one row, attempts + 1
-  TRANSFERRING --> AVAILABLE: size-verified R2 object, claim still held
-  TRANSFERRING --> READY: copy failed, or claim stale after 15 minutes
-  READY --> EXPIRED: Stream copy lapsed before any copy
-  AVAILABLE --> EXPIRED: retention, host delete or user erasure
-  EXPIRED --> EXPIRED: assets and Stream copy deleted, pointers cleared
+  accTitle: Recording state
+  accDescr: A recording arrives ready or failed from Stream, or available when the host uploads it. A ready one is claimed and copied to R2. Expiry, deletion and erasure end it.
+  [*] --> READY: recording_ready
+  [*] --> FAILED: recording_failed
+  [*] --> AVAILABLE: host upload
+  FAILED --> READY: a later recording_ready
+  READY --> TRANSFERRING: copy job claims it
+  TRANSFERRING --> AVAILABLE: size-verified R2 copy
+  TRANSFERRING --> READY: copy failed or claim stale
+  READY --> EXPIRED: copy lapsed, deleted or declined
+  AVAILABLE --> EXPIRED: retention, delete, decline, erasure
   EXPIRED --> [*]
 ```
 
-Only a `READY` row on `STREAM_S3` storage with a live Stream URL can be claimed (`claimForTransfer` in `lib/stream/recording-transfer-service.ts`). An erasure claim is the same `EXPIRED` write: `scrubUser` (`lib/compliance/erasure/scrub-user.ts`) marks the row `EXPIRED` first and captures its asset identities in one `updateManyAndReturn`. A copy that finishes afterwards cannot publish, because its completion update requires status `TRANSFERRING`. The pointers are cleared only after the R2 object and Stream's copy are confirmed deleted.
+Every move is a CAS on the previous status. A copy that finishes after an erasure or delete cannot publish, because publishing requires `TRANSFERRING`. The file pointers are cleared only after R2 and Stream confirm the delete. Retention: 90 days after a 1:1 session or a mentorship ends, 365 days after a webinar or a class's last session; an organisation can shorten it. Detail is in [recordings lifecycle](../stream/19-recordings-lifecycle-and-access.md) and [the storage and retention decision](../decisions/2026-10-09-recording-storage-retention-visibility.md).
 
-### 4.3 Revocation retry row
+## 5. Joining, extending and recording
 
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING: Stream refused a synchronous removal
-  PENDING --> SENT: drain sweep removes the access, or Postgres has re-granted it
-  PENDING --> RETRY: drain attempt failed, next try after backoff
-  RETRY --> SENT: a later drain succeeds
-  RETRY --> RETRY: seat, refund or erasure row past 6 attempts, retried daily
-  RETRY --> DEAD_LETTER: a capped kind fails its 6th attempt, one Sentry error
-  RETRY --> PENDING: a new revocation for the same target re-arms the row
-  DEAD_LETTER --> PENDING: a new revocation for the same target re-arms the row
-  SENT --> [*]
-```
-
-The kinds are `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE`, `ORG_REVOKE`, `SEAT_ACCESS_REVOKE` (an ended seat's channel, DM and room access, keyed by appointment) and `REFUND_ACCESS_REVOKE` (a refund's seats, keyed by the `Refund` row), plus `ERASURE_REVOKE` for DPDP erasure, which is written by the erasure scrub rather than by `access-revocation.ts`. The attempt cap is `REVOCATION_ATTEMPT_CAP = 6` in `lib/stream/revocation-retry-policy.ts`, and the waits between attempts come from `lib/retry/backoff.ts`: 1 minute, 5 minutes, 30 minutes, 2 hours, then 8 hours. Seat, refund and erasure rows do not give up at the cap; they retry once a day, and the ops digest counts them.
-
-## 5. Sequence diagrams
-
-### 5.1 Join
+Look for the two checks: Postgres decides entry, then Stream is told the role.
 
 ```mermaid
 sequenceDiagram
+  accTitle: Joining a room
+  accDescr: The lobby asks the server to create the room if needed, the join route checks the window, seat and consent, writes a call role in Stream, and the browser then mints a token and connects.
   autonumber
   participant B as Browser lobby
-  participant S as Server action and join route
+  participant S as Server
   participant P as Postgres
   participant V as Stream
-  B->>S: press Join (provisionAppointmentMeeting)
-  S->>P: read slot, entitlement, consent
-  S->>V: getOrCreate call (breaker, 15 s timeout)
-  S->>P: create Meeting row
+  B->>S: press Join
+  S->>P: check session, seat, consent
+  S->>V: get or create the call
+  S->>P: create the Meeting row
   B->>S: POST /api/meetings/[id]/join
-  S->>P: resolveMeetingAccess (window, seat, consent)
-  S->>V: upsert user, add call member, set publish permissions
-  S-->>B: callType and callId
-  B->>S: mint video token
-  B->>V: connect with token, join the call
-```
-
-The enforcers are `resolveMeetingAccess` (`lib/meetings/access.ts`) for who may enter and when, and `guardMeetingRoute` (`lib/meetings/route-guard.ts`) for authentication, the per-user rate limit and the "Stream is configured" check. An attendee of a webinar or class is admitted on their seat alone, so the seat must hold a fulfilled entitlement (`paidParticipant`): a confirmed or attended seat with a `SUCCEEDED` payment or none, or a held seat whose `SUCCEEDED` capture owes no refund, has no pending or completed refund, and carries no settled-elsewhere marker (auto-refund, `REQUIRES_MANUAL_RECOVERY:` or digital product sale). In a 1:N room only the host keeps publish permissions, and the join route skips the membership write when Stream already shows the caller with the right role, because that write is broadcast to the whole room.
-
-### 5.2 End and host reopen
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant H as Host browser
-  participant S as Meeting routes
-  participant V as Stream
-  participant P as Postgres
-  H->>S: POST end
-  S->>V: call.end() for everyone
-  S->>P: CAS Meeting.endedAt, endedReason call_ended
-  S-->>H: ended
-  V-->>S: call.ended webhook, converges monotonically
-  H->>S: POST reopen (inside the rejoin window)
-  S->>V: getOrCreate fresh call occurrence-uuid-r...
-  S->>P: CAS streamCallId from old id to new, clear endedAt
-  S-->>H: reopened with the new call id
-```
-
-On end, Stream is told first and Postgres second: if the Stream call fails the route answers 503 and nothing changes, and if the Postgres stamp fails the route answers 500 and the `call.ended` webhook (or the orphan reconciler, section 9) writes the end. On reopen the order is the same. The fresh Stream call is created first and `Meeting.streamCallId` is rotated only after it exists, by a compare-and-set on the old call id and `endedAt`. A reopen that loses a race leaves its new call unused. Older call ids still resolve to the same `Meeting` through `parseOccurrenceIdFromCallId`, and recordings and presence from earlier segments attach by occurrence id.
-
-### 5.3 The `+15m` extension
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant H as Host browser
-  participant S as Extend route
-  participant P as Postgres
-  participant V as Stream
-  H->>S: POST extend (offered from 5 minutes before the booked end)
-  S->>P: schedule conflict check over startsAt to max(roomEnd, now) + 15 minutes
-  S->>P: CAS extendedSeconds + 900, extensionsUsed + 1
-  S->>V: set max_duration_seconds and call custom, derived from Postgres
-  S-->>H: extended, new room end
-  Note over S,V: Stream failure answers 503 EXTEND_SYNC_PENDING. Postgres keeps the extension and a retry only re-mirrors.
-```
-
-The booked end never moves, so "extend, then leave on time" cannot be classified as cutting the session short (ADR-04). The extension is free, once per `Meeting`, and refused with `409 SESSION_NOT_EXTENDABLE` if the room has ended, the occurrence already has an outcome or it is no longer `SCHEDULED`. The database overlap constraint `occurrence_no_confirmed_overlap` sees booked ends only, so the only guard against a collision with the host's next booking is the conflict check inside this route.
-
-### 5.4 Recording ready, copy, expiry and erasure
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant V as Stream
-  participant W as Webhook handler
-  participant P as Postgres
-  participant J as Copy job
-  participant R as R2
-  participant E as Expiry job
-  V-->>W: call.recording_ready
-  W->>P: upsert Recording READY, streamUrlExpiresAt = end + 14 days
-  J->>P: claim READY row to TRANSFERRING (CAS, attempts + 1)
-  J->>V: download from Stream CDN (12 minute abort)
-  J->>R: multipart upload to recordings/id/attempt-n.mp4, HEAD to verify size
-  J->>P: CAS TRANSFERRING to AVAILABLE, PLATFORM storage
-  E->>V: 24 hours or more later, delete Stream's copy
-  E->>P: retention due: status EXPIRED, recordingUrl cleared
-  E->>R: delete object and preview, then clear pointers
-```
-
-### 5.5 Cancellation, synchronous revocation, retry and reconciler
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant U as Cancel route
-  participant P as Postgres
-  participant V as Stream
-  participant Q as StreamRevocationOutbox
-  participant D as Drain sweep (every 30 min)
-  participant C as Membership reconciler (daily window)
-  U->>P: commit the cancellation
-  U->>V: remove user from event channel and from DMs the booking no longer justifies
-  alt Stream refuses
-    U->>Q: enqueue PENDING row
-    D->>Q: pick due rows
-    D->>V: retry removal, re-check eligibility first
-    D->>Q: SUCCEEDED, or FAILED with backoff
+  S->>P: resolveMeetingAccess
+  alt refused
+    S-->>B: 401, 403 or 404, a gate card
+  else admitted
+    S->>V: upsert user, set call role
+    S-->>B: call type and id
+    B->>V: connect with a minted token
   end
-  C->>V: walk webinar, class and collaborator channels by created_at
-  C->>V: remove members Postgres no longer admits
 ```
 
-### 5.6 Unread reminder webhook to digest
+`resolveMeetingAccess()` decides who and when, and `guardMeetingRoute()` handles authentication and rate limit. A webinar or class attendee is admitted on the seat alone, so the seat must hold a fulfilled entitlement: paid, not refunded, not settled elsewhere. In a group room a learner is a view-only `viewer` and publishes only while a host has them on stage; a rejoin with the right role skips the membership write, which Stream would broadcast to the whole room.
+
+**Ending and reopening.** Stream is told first and Postgres second. If Stream fails the route changes nothing; if the Postgres stamp fails, the `call.ended` webhook or the reconciler writes it. A reopen creates the new call first and rotates `streamCallId` by CAS, so a losing reopen leaves an unused call.
+
+**Extension.** From 5 minutes before the booked end the host may add 15 minutes, once, if nothing is booked into that time (else 409 `SESSION_NOT_EXTENDABLE`). The booked end never moves, so leaving on time is never counted as cutting short. If Stream cannot be told, the answer is 503 `EXTEND_SYNC_PENDING` and a retry only re-mirrors. The overlap constraint sees booked ends only, so this route's conflict check is the only guard.
+
+**Recording consent** is opt-in and a missing answer means no. A 1:1 needs a yes from every learner; a host or anyone else who can be heard is waited for only while in the room, and silenced until they say yes. If the app cannot confirm that everyone agreed, it stops the recording and owes the stop until Stream confirms it. A 1:1 learner's no, at or before a recording's end, discards that recording ([who a recording waits for](../stream/13-recording-webhooks.md#who-a-recording-waits-for)).
+
+## 6. Access: taking someone out
+
+Entry is decided at join time. Leaving is the hard part, because Stream keeps a member until told otherwise. Look for the intent being committed before any Stream call.
 
 ```mermaid
 sequenceDiagram
+  accTitle: Revoking access
+  accDescr: The cancel commits the seat end and an outbox row together, tries the removal within eight seconds, leaves failures to a half-hourly sweep, and a chat reconciler converges membership every 90 minutes.
   autonumber
-  participant V as Stream Chat
-  participant W as Webhook route
+  participant C as Cancel route
   participant P as Postgres
-  participant O as Outbox drains
-  V-->>W: user.unread_message_reminder (at the app's reminder interval while messages stay unread)
-  W->>P: receipt row, then handleUnreadMessageReminder
-  W->>P: one transaction: IdempotencyRecord for user and window, bell row, email row
-  O->>O: drain-notification-outbox and drain-email-outbox deliver
+  participant V as Stream
+  participant S as Retry sweep
+  participant R as Chat reconciler
+  C->>P: one commit: seat ended and outbox row
+  C->>V: remove from channels, DMs and rooms
+  alt Stream refuses or time runs out
+    S->>P: pick due rows every 30 min
+    S->>V: recheck eligibility, then remove
+    S->>P: SENT, or RETRY with backoff
+  end
+  R->>P: desired members from Postgres
+  R->>V: set members and read-only state
 ```
 
-The digest names counterparts, counts and session dates, and never message text, because the event schema does not declare the text. The enforcer of "one per user per window" is the unique `IdempotencyRecord` on scope `stream.chat-digest`, the window start and the user. The app's `reminders_interval` and `CHAT_DIGEST_WINDOW_MS` are both 30 minutes (ADR-09).
-
-## 6. Access: who may be in a chat or call
-
-Entry is decided at join time by Postgres predicates. Leaving is the hard part, because Stream keeps membership until told otherwise.
-
-1. **Intent first, then removal on the action.** The cancel route and the seat-leave path call `revokeEndedSeatAccess`, and a refund that ends a seat calls `revokeRefundedSeatAccess` (its intent is written before the seat is stamped refunded), after their commit; the seat-leave path writes its intent before any refund work. The parked-consultation sweep only writes the intent and leaves the removal to the retry sweep, so no Stream call spends its money job's budget. Each writes a `StreamRevocationOutbox` intent before any lookup or Stream call, then removes the user from the event channel, from every direct-message channel the ended booking no longer justifies (checking `isDmContextEligible` first, so a DM that another booking still justifies is kept), and from every room the appointment provisioned. The request spends at most 8 seconds on Stream and the sweep finishes the rest. `/join`, seat-holder adds and room provisioning re-check the seat after writing membership (`fenceSeatGrants`), so a grant racing a cancel cannot restore access. If that re-check cannot be read, `/join` refuses a non-host with 503 `SEAT_UNVERIFIED` and a retry row is persisted; hosts are admitted. Staff (the plan owner, accepted collaborators, occurrence hosts) are never removed by the drive. Collaborator removal and organisation-member removal use the same pattern.
-2. **Durable retry.** Any removal Stream refuses becomes a `StreamRevocationOutbox` row. The `drain-vendor-revocations` job drains the queue every 30 minutes on the Netlify ticker, stops starting rows at its 16-second start deadline, resumes a seat's room removal from a saved per-room cursor (`resumeAfter`), re-checks eligibility before acting, and gives up after six attempts with one Sentry error, except that seat, refund and erasure rows retry daily past the cap. Without Stream's keys nothing is attempted and the rows stay owed, and the sweep warns Sentry at most once a day. The same holds for organisation-member removal: `revokeMemberStreamAccess` reports the removal incomplete, so an `ORG_REVOKE` row is queued and stays owed until the keys are back.
-3. **Daily reconciler.** `reconcile-stream-memberships` walks webinar, class and collaborator channels, in 50-channel slices on the hours 00:20, 01:20 and 02:20 UTC, resuming from a persisted checkpoint. It removes members the channel's own access predicate no longer admits. It skips direct messages entirely, so a DM's only backstops are steps 1 and 2. It also refuses to act on a channel where more than half the members would go, because that is more likely a bad read than a real revocation, and it never removes the support user, `system-` users or staff.
-
-The client no longer takes part in revocation. The old session-flag gates that waited for the affected user's browser to resync were deleted.
+- A direct message stays if another booking between the same two people still justifies it. Staff are never removed.
+- After writing a membership, `/join`, seat adds and room setup re-check the seat, so a grant racing a cancel cannot restore access. If that re-check cannot be read, a non-host gets 503 `SEAT_UNVERIFIED`.
+- The waits between tries are 1 min, 5 min, 30 min, 2 h and 8 h. Six attempts give up as `DEAD_LETTER` with one Sentry error, except rows that would leave someone access they lost (seat, refund, erasure, collaborator, conduct block, recording stop), which then retry daily.
+- A conduct removal blocks the person from the booking's rooms until it is overturned.
+- **The reconciler** (`reconcile-chat-channels`, 30 channels a run) owns chat membership, read-only state (30 days after the last session for a DM, 7 for an event or team chat) and deletion (180 days, never while a message is younger). It refuses an audit that would remove more than half a channel's people. See [channel lifecycle](../stream/17-channel-lifecycle.md).
+- The browser takes no part in revocation.
 
 ## 7. Webhooks: durable receipt, then work
 
-Stream gives a failed delivery a 6-second timeout and then drops the event, which a cold Netlify instance cannot always beat. The route therefore does only what must be synchronous.
+Stream gives a delivery about six seconds and may then drop it, which a cold instance cannot always beat. So the route does only what must be synchronous:
 
-1. It checks the header formats, the `x-api-key`, the body size limits, and the HMAC signature (`lib/stream/webhook-signature.ts`).
-2. It acknowledges but ignores a delivery whose `created_at` is more than 10 minutes old or more than 2 minutes in the future (`classifyStreamDeliveryAge`).
-3. It writes a `WebhookEvent` receipt with one `create`, through `recordStreamEventReceipt` (`lib/stream/webhook-receipt.ts`). The unique `eventId` index is the duplicate check. Stored payloads are scrubbed to the fields the handlers read (`lib/stream/webhook-payload-scrub.ts`). If the receipt cannot be written the route answers 503 so Stream retries.
-4. It acknowledges and processes the event after the response (`runAfterOrInline`).
+1. It checks headers, API key, body size and the HMAC signature.
+2. It acknowledges and ignores a delivery older than 10 minutes or more than 2 minutes in the future.
+3. It writes one `WebhookEvent` receipt; the unique `eventId` is the duplicate check. Stored payloads keep only the fields the handlers read. A failed write answers 503 so Stream retries.
+4. It answers, then processes the event after the response.
 
-If the process dies after step 3, the row stays unprocessed. `sweep-stuck-webhook-events` runs every 15 minutes on the ticker, reclaims receipts that have been claimed or waiting for more than 5 minutes (a fenced compare-and-set on the claim stamp), and re-drives them, up to 5 reclaims per event. A redelivery from Stream can re-claim an abandoned receipt the same way. The dispatcher (`processStreamEvent`) always receives the claim from its caller and never claims for itself. Handlers advance state monotonically and by compare-and-set, so a replay is harmless. The handled events are listed once in `lib/stream/webhook-events.ts`: the recording events, `call.session_ended`, `call.ended`, `call.session_participant_joined` (room state only: it reopens a room Stream resumed after a timeout), `call.stats_report_ready` (a readiness signal: it records the session id as ready on the room and writes no attendance intervals) and `user.unread_message_reminder`. No webhook writes attendance. Events for call types other than `default` are ignored.
+A process that dies after step 3 leaves the row unprocessed; `sweep-stuck-webhook-events` reclaims receipts idle for more than 5 minutes, at most 5 times each. The handled events are listed once in `lib/stream/webhook-events.ts`: the four recording events, `call.ended`, `call.session_ended`, `call.session_participant_joined` (it reopens a room that resumed after a timeout), `call.stats_report_ready` and the unread reminder. Events for call types other than `default` are ignored. **No webhook writes attendance.**
+
+The unread reminder becomes one digest per user per 30-minute window, naming people and session dates, never message text (unique `IdempotencyRecord`).
 
 ## 8. Attendance, outcomes and the Stream witness
 
-Attendance is Stream's own settled record of the call, stored once; no webhook writes it. From one hour after the booked end, the outcome sweep (`lib/booking/session-outcome-sweep.ts`, run by `auto-complete-appointments` on the ticker every 30 minutes) checks for a declared incident and otherwise calls `settleOccurrenceAttendance` (`lib/meetings/settle-attendance.ts`). That step lists every call id the occurrence used (the current one plus each rotation Stream returns for `custom.occurrenceId`), every session of each call, and every device stay of each session (`lib/stream/call-presence.ts`). It reads nothing until six hours (`ATTENDANCE_SETTLE_DELAY_MS`) past the room's last known activity, the latest of the room end, the recorded end and the last join, to give late webhooks and lagging session stats time to arrive (time, not a guarantee that they have). It then accepts the answer only when every session has ended, none is live, each session is announced ready by Stream (`call.stats_report_ready`) or corroborated by our room-state webhooks, the call's own current session is listed and ended, and the rows collected equal Stream's detail total exactly and reach at least session stats' counts of stays and people. A second check follows: if session stats report a session that ended less than six hours before the read, nothing is stored yet (a room recorded as ending at 11:00 whose stats show a session ending at 11:20 is stored only from 17:20). Then it writes the `MeetingPresence` rows, `Meeting.attendanceSettledAt` and `Meeting.attendanceCorroboratedSessionIds` (the sessions accepted without Stream's ready announcement, which later decides whether a negative verdict's evidence is strong) in one compare-and-set transaction. Stream's answers stay distinct: read, no session, not final, expired (past its 90 days), unavailable, and out of time (the caller's own deadline passed first, which is always retried and never parked). A session that cannot be settled is retried at each run and, 72 hours past the booked end, parked `UNVERIFIED` for ops, who can ask Stream again until day 80. The no-show detector and the rating gate call the same step. This is ADR-06, revised by [Session outcomes from Stream's settled record](../decisions/2026-11-22-session-outcomes-from-settled-stream-record.md).
+Attendance is Stream's own settled record of the call, read once by `settleOccurrenceAttendance()` and stored once. The outcome sweep looks from an hour after the booked end, but reads nothing until **six hours** after the room's last activity, to let late data arrive. It accepts an answer only when every session has ended, is announced ready or corroborated, and the counts match exactly. Otherwise it stores nothing and retries. After 72 hours past the booked end it parks the session `UNVERIFIED` for ops, who can ask again until day 80.
 
-The verdict is then computed by `classifySessionOutcome` (`lib/booking/session-outcome.ts`). A session is voided when minutes inside the booked window with no host-side person present reach `min(15, booked minutes / 2)`; minutes both sides spend together after the booked end, up to 30, are credited back. The outcomes are `HELD` and `LEARNER_ABSENT` (completed), `CUT_SHORT`, `PLATFORM_OUTAGE` and `HOST_ABSENT` (voided), and `NOBODY_JOINED`, `INCONCLUSIVE` and `OFFLINE` (unverified, for a human). The money consequence is in the [session outcomes ADR](../decisions/2026-09-25-session-outcomes.md).
+`classifySessionOutcome()` voids a session when the minutes with no host-side person inside the booked window reach `min(15, booked / 2)`; up to 30 minutes spent together after the booked end are credited back. The outcomes are `HELD` and `LEARNER_ABSENT` (completed), `CUT_SHORT`, `PLATFORM_OUTAGE` and `HOST_ABSENT` (voided), and `NOBODY_JOINED`, `INCONCLUSIVE` and `OFFLINE` (left for a person). A negative verdict is only proposed at first: the parties have 48 hours to report. The money rules are in [the session outcomes decision](../decisions/2026-09-25-session-outcomes.md).
 
 ## 9. Failure promises
 
-Only numbers that exist in code are stated here. Where a target is a goal rather than a measurement, it says so.
+| Failure                             | What the person sees                                                    | What recovers it                                                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Stream down or slow at join         | "Video provider unavailable" with retries; a full room has its own face | The route answers 503 without paging; a session lost to an outage can be `PLATFORM_OUTAGE`                       |
+| A webhook never arrives             | A card may lag; a host's End still ends the room                        | `reconcile-orphaned-sessions`, the outcome sweep and the receipt sweeper                                         |
+| Stream refuses a removal            | The person may stay in a chat for a while                               | The outbox retries, then the chat reconciler                                                                     |
+| The R2 copy fails                   | Nothing: Stream's copy still plays until it lapses                      | Back to `READY`, retried after 15 min, 1 h, 6 h, 24 h, up to 12 attempts; a claim older than 15 min is reclaimed |
+| Stream's copy cannot be deleted     | Nothing: the viewer plays R2                                            | The daily expiry job retries; erasure stays `IN_PROGRESS` until Stream confirms                                  |
+| The extension cannot reach Stream   | "Saved, the room has not picked it up yet"                              | The retry re-mirrors without adding time twice                                                                   |
+| The Stream app drifts from contract | A missing digest or webhook                                             | `stream-control-plane-drift` reports it once a day                                                               |
 
-| Failure                                   | What the user sees                                                                                                                                                                                         | What recovers it, and the enforcer                                                                                                                                                                                                                                                                                                                                                                  |
-| :---------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Stream is down or slow when someone joins | The room shows a designed "video provider unavailable" face with a retry button (`app/meetings/[id]/join-failure.ts`, `app/meetings/[id]/components/JoinFailureCard.tsx`). A full room shows its own face. | The join route answers 503 on an open breaker, a Stream 5xx or a 429, and does not page Sentry for provider outages. The user retries. The 15-second video timeout and the breaker bound how long a request waits. If the outage swallowed a session, the outcome sweep can classify `PLATFORM_OUTAGE` using Stream participant sessions and declared incident windows.                             |
-| A webhook never arrives                   | A dashboard card may lag. An ended room still ends through the host's own End.                                                                                                                             | `recordMeetingEndedSynchronously` stamps the end on the host path. `reconcile-orphaned-sessions` (`lib/meetings/reconcile-orphaned-sessions.ts`) stamps rooms whose end never came. The outcome sweep asks Stream for lost leaves. The receipt sweeper re-drives events that arrived but were not processed.                                                                                        |
-| Stream returns 5xx when removing a member | The cancelled user may remain in a channel for a while; the cancellation itself is already committed.                                                                                                      | A `StreamRevocationOutbox` row is queued and drained every 30 minutes, with 1 min, 5 min, 30 min, 2 h and 8 h waits; seat, refund and erasure rows then retry daily, and other kinds give up at six attempts. The membership reconciler is the backstop for event and collaborator channels.                                                                                                        |
-| The R2 copy fails                         | Nothing yet. The recording stays playable from Stream's copy until it lapses.                                                                                                                              | The row returns to `READY` and is retried with waits of 15 min, 1 h, 6 h and 24 h, up to `MAX_TRANSFER_ATTEMPTS = 12`. A stale claim older than 15 minutes is reclaimed. Each run emits at most one bounded Sentry message for remaining READY Stream sources expiring within 72 hours or with at least three attempts. Only one recording is copied per run, inside a fail-closed 15-minute lease. |
-| Stream's copy cannot be deleted           | Nothing. The viewer plays the R2 object.                                                                                                                                                                   | The row keeps its Stream pointer and `recordingUrl`, counts as a failure, and the daily expiry job retries it. Erasure keeps the admin request `IN_PROGRESS` and the pointers on the row until Stream confirms.                                                                                                                                                                                     |
-| The extension cannot reach Stream         | The host sees "saved, room has not picked it up yet, try again".                                                                                                                                           | `503 EXTEND_SYNC_PENDING`; the retry re-mirrors from Postgres without adding time twice.                                                                                                                                                                                                                                                                                                            |
-| The Stream app drifts from the contract   | Possibly no unread digest, or a missing webhook hook.                                                                                                                                                      | `stream-control-plane-drift` runs once a day at 01:15 UTC (06:45 IST), read-only, and sends one Sentry message of finding keys.                                                                                                                                                                                                                                                                     |
-
-There is no stated service-level number for how quickly any of these recover. The cadences above are the only timing promises the code makes.
+No service level is promised beyond the schedule below. The copy job runs one recording at a time, at most 96 a day, and sends one Sentry warning per run for copies that expire within 72 hours or have failed three times.
 
 ## 10. Scheduling truth
 
-`lib/cron/schedule.ts` owns the five-minute ticker's roster, UTC phases, daily
-windows and admission timeouts. Stream's jobs have one automatic owner: the active
-Netlify ticker. Their former GitHub Actions steps and manual dispatch allowlists
-are removed. No Actions workflow schedules a registry job. Configuration
-must still be verified on the published deployment.
+`lib/cron/schedule.ts` owns every cadence. The five-minute Netlify ticker is the only automatic owner of these jobs; no GitHub Actions workflow schedules one.
 
-| Job                                                               | Configured cadence (UTC) | Execution                                  |
-| ----------------------------------------------------------------- | ------------------------ | ------------------------------------------ |
-| `sweep-stuck-webhook-events`                                      | Every 15 minutes         | Bounded HTTP sweep                         |
-| `drain-vendor-revocations`                                        | Every 30 minutes         | Revocation retry queue                     |
-| `reconcile-stream-memberships`                                    | 00:20, 01:20, 02:20      | Bounded HTTP sweep                         |
-| `stream-control-plane-drift`                                      | 01:15 daily              | Read-only HTTP check                       |
-| `auto-complete-appointments`, `detect-consultant-no-shows`        | Every 30 minutes         | Outcome sweeps                             |
-| `transfer-recordings`                                             | :00/:15/:30/:45          | Recording background worker; one copy      |
-| `reconcile-orphaned-sessions` (`reconcile-sessions` cleanup slug) | :10/:40                  | At most five rooms; rotating ID checkpoint |
-| `expire-recordings`                                               | 00:05, 01:05, 02:05      | Lifecycle background worker                |
-| `reconcile-orphaned-recordings`                                   | 00:25, 01:25, 02:25      | Lifecycle background worker                |
-| `wind-down-deactivated-orgs`                                      | 03:55, 04:55, 05:55      | Lifecycle background worker                |
-| `stream-sync`                                                     | 08:50, 09:50, 10:50      | Lifecycle background worker                |
-| `expire-event-channels`                                           | 08:55, 09:55, 10:55      | Registered lifecycle background worker     |
+| Job                                                    | Cadence (UTC)       | How it runs                   |
+| ------------------------------------------------------ | ------------------- | ----------------------------- |
+| `transfer-recordings`                                  | every 15 min        | Background function, one copy |
+| `sweep-stuck-webhook-events`                           | every 15 min        | HTTP sweep                    |
+| `drain-vendor-revocations`                             | every 30 min        | HTTP sweep                    |
+| `auto-complete-appointments`, `detect-expert-no-shows` | every 30 min        | Outcome sweeps                |
+| `reconcile-sessions` (orphaned rooms)                  | :10 and :40         | At most five rooms            |
+| `reconcile-chat-channels`                              | every 90 min        | On the ticker, 30 channels    |
+| `stream-control-plane-drift`                           | 01:15 daily         | Read-only check               |
+| `expire-recordings`                                    | 00:05, 01:05, 02:05 | Background function           |
+| `reconcile-orphaned-recordings`                        | 00:25, 01:25, 02:25 | Background function           |
+| `wind-down-deactivated-orgs`                           | 03:55, 04:55, 05:55 | Background function           |
+| `stream-sync`                                          | 08:50, 09:50, 10:50 | Background function           |
 
-The week and 400-day calendar tests enforce at most eleven targets on every tick (the cap is twelve, leaving one free slot),
-including monthly/quarterly collisions. The resumable ledger job retains its
-crowded-slot yield. Existing Stream membership and control-plane coverage stays
-in the roster. Daily windows run bounded slices rather than an unbounded nightly
-fleet. See [background sync](../stream/09-background-sync.md) for limits, progress,
-failure handling and the distinction between slices and complete backlog coverage.
+A background job answers 202 on admission, which proves nothing: `/api/health/jobs` wants a completed run within a budget derived from each job's schedule. These background adapters are Netlify functions, so another active host needs equivalents first ([background sync](../stream/09-background-sync.md), [worker runbook](../stream/recording-background-worker.md)).
 
-Background dispatch accepts only HTTP 202 and appears in `accepted`, separately
-from completed HTTP targets. Cleanup and staff recovery queue the same adapters.
-The recording core retains a fail-closed 15-minute Postgres lease, a 12-minute
-copy abort, claim-time attempt consumption and attempt-specific R2 keys. Reclaiming
-a stale claim preserves its consumed attempt. All five lifecycle cores also fail
-closed on unavailable ownership. The adapters have no independent schedules.
+## 11. Worked example: one hour with an extension and a recording
 
-`/api/health/jobs` requires a successful environment-scoped transfer completion
-within 60 minutes, session recovery within 90 minutes, and each daily lifecycle
-capability within 28.5 hours (budgets derived from the schedule). Admission cannot satisfy completion health. The risk
-alarm samples at most 100 READY Stream sources with a future expiry that is within
-72 hours or with at least three attempts. Each recording is conditionally claimed
-for an alarm at most once per six hours; expired sources are excluded. Alert
-bookkeeping preserves `updatedAt`, so it does not postpone transfer retry backoff.
-A crash between claim and telemetry can defer that recording's next alert by six
-hours. The sample is not a backlog count; one successful slice cannot prove
-capacity. One copy every 15 minutes has a theoretical ceiling of 96 copies/day.
+Grace Anderson (expert) hosts Charlotte Brown (learner) on Tuesday 3 November 2026, 16:00 to 17:00 IST. The price is illustrative: ₹2,360.00 (236,000 paise).
 
-Current background destinations are Netlify function URLs. Automatic background
-work requires Netlify as the active cron host; switching hosts requires equivalent
-worker adapters. Retain Netlify standby configuration. The [worker runbook](../stream/recording-background-worker.md)
-contains deployment verification and manual orphan-object recovery gates. No
-configuration change proves a real source was copied or authorizes fixture copies.
+| IST                  | What happens                                                                      | State afterwards                                            |
+| -------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Tue 15:50            | Grace joins (window from 15:45); the call is created with a 6-person cap          | `Meeting` row; call cap 6,300 s (3,600 + 900 early + 1,800) |
+| 15:58                | Charlotte joins and allows recording                                              | Stream keeps who is in the call                             |
+| 16:03                | Grace starts recording                                                            | `isRecording` true                                          |
+| 16:56                | Grace takes the extension offered from 16:55; nothing is booked until 17:15       | `extendedSeconds` 900; room end 17:15, cap 7,200 s          |
+| 17:08 to 17:12       | Grace stops the recording and leaves, then Charlotte leaves                       | Stream's copy lapses 17 November 17:08                      |
+| about 17:17          | The 300-second inactivity timeout ends the empty session                          | `endedReason` `session_timeout`, rejoinable                 |
+| after 17:25          | `recording_ready` arrives, the next copy run claims it and verifies the R2 size   | `AVAILABLE` on R2                                           |
+| Tue 23:45            | First sweep run after the six-hour wait: two stays, both covering the booked hour | `HELD`, `COMPLETED`; the extension changed nothing          |
+| Thu 5 Nov 05:35      | The expiry job deletes Stream's copy, a day or more after the verified copy       | Stream holds nothing                                        |
+| Tue 2 Feb 2027 05:35 | The 90 days from the session's end passed on Mon 1 February                       | `EXPIRED`, `RETENTION`; R2 objects deleted                  |
 
-## 11. Worked example: one 60-minute session with an extension and a recording
+What if Grace had dropped for good at 16:40? Twenty booked minutes had no host, above `min(15, 30) = 15`, so the proposed verdict is `CUT_SHORT`. What if Stream had been unreadable that night? Nothing is stored, the next run tries again, and at 72 hours the session parks for ops.
 
-**Cast.** Grace Anderson (independent consultant) hosts a one-hour consultation for Charlotte Brown (independent consultee), both from the seeded cohort in `prisma/seedFiles/1a-create-users.ts`. The price is illustrative: ₹2,000 plus ₹360 GST, so Charlotte paid ₹2,360 (236,000 paise). The booked slot is Tuesday 3 November 2026, 16:00 to 17:00 IST (10:30 to 11:30 UTC).
+## 12. Operator pointers, and what is open
 
-| Time (IST)                                                                   | What happens                                                                                                                                                                                       | State afterwards                                                                                                                                                                       |
-| :--------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tue 15:50                                                                    | The join window opened at 15:45 (`startsAt - 15m`). Grace presses Join; `provisionAppointmentMeeting` creates the call `occurrence-<uuid>` with a 6-person pair cap, and `/join` admits her.       | `Meeting` row exists, `endedAt` null. Call cap `max_duration_seconds` is 6,300 (3,600 booked + 900 early + 1,800 grace).                                                               |
-| 15:58                                                                        | Charlotte joins.                                                                                                                                                                                   | Nothing is written about who is in the call; Stream keeps that record.                                                                                                                 |
-| 16:03                                                                        | Grace starts recording; Charlotte sees the recording notice.                                                                                                                                       | `Meeting.isRecording` true.                                                                                                                                                            |
-| 16:56                                                                        | The overrun banner (shown from 16:55) offers the extension. Grace accepts. The conflict check covers 16:00 to 17:15 and finds nothing.                                                             | `extendedSeconds` 900, `extensionsUsed` 1. Room end 17:15 IST. Stream cap mirrored to 7,200 seconds. Booked `endsAt` still 17:00.                                                      |
-| 17:08                                                                        | Grace stops the recording; Stream's recording ends.                                                                                                                                                | Stream copy will lapse on Tue 17 Nov 17:08 IST.                                                                                                                                        |
-| 17:10                                                                        | Grace leaves.                                                                                                                                                                                      | No webhook is needed for the leave.                                                                                                                                                    |
-| 17:12                                                                        | Charlotte leaves. Stream ends the empty session (`call.session_ended`).                                                                                                                            | `endedAt` 17:12, `endedReason` `session_timeout` (rejoinable).                                                                                                                         |
-| ~17:25 (illustrative)                                                        | `call.recording_ready` arrives; it is scrubbed, receipted and processed.                                                                                                                           | `Recording` is `READY`, `streamUrlExpiresAt` 17 Nov 17:08 IST. Ready notices go out at most once.                                                                                      |
-| Tue 18:15 (12:45 UTC tick)                                                   | The outcome sweep runs. Stream reports one ended session and two device stays: Grace to 17:10:12 and Charlotte to 17:12.                                                                           | Both stays are stored with `attendanceSettledAt`. Both were present for the whole booked hour, so the outcome is `HELD` and the occurrence `COMPLETED`. The extension changed nothing. |
-| Next eligible 15-minute tick (illustrative: Tue 3 Nov 17:30 IST / 12:00 UTC) | The ticker queues the background worker. If this row wins the next eligible claim, the worker streams about 730 MB (illustrative) to `recordings/<id>/attempt-1.mp4` and verifies its stored size. | Admission is 202; after successful copy the row is `AVAILABLE` / `PLATFORM` with `transferredAt` set. Backlog, backoff or a held lease can defer it.                                   |
-| Thu 5 Nov 08:30 IST (03:00 UTC batch)                                        | The expiry job finds an `AVAILABLE` row copied at least 24 hours ago and deletes Stream's copy, then clears `recordingUrl`.                                                                        | Stream holds nothing. The delete lands between 24 and 48 hours after the copy.                                                                                                         |
-| Tue 2 Feb 2027 08:30 IST (03:00 UTC batch)                                   | Retention for a 1:1 is 90 days after the session ended (`endedAt` Tue 3 Nov 17:12 IST), so the deadline was Mon 1 Feb 2027 17:12 IST.                                                              | The row is `EXPIRED` with `removalReason` `RETENTION`; the R2 object and preview are deleted and the pointers cleared.                                                                 |
+- After a change to the Stream contract run `npx tsx scripts/stream/ensure.ts` (dry run), then `--apply --additive`; then `ensure-chat-text-only.ts --apply` after any restore and `ensure-webhook-subscription.ts` (`--check`, then `--apply`). `--routes-are-deployed` also removes grants, so use it only when no open call was created by a person ([setup](../stream/02-setup-configuration.md)).
+- One Stream app serves development, preview and production until launch; production then gets a new one ([vendor separation](../deployment/vendor-environment-separation.md)). Keep the `streamio` MCP read-only.
+- Symptoms and live checks are in [troubleshooting](../stream/troubleshooting.md).
 
-The two expiry rows above describe the configured lifecycle batch after its S1 handoff; until then, the blocked Actions clock requires an authorized operator invocation as noted in section 10.
-
-**What if** Grace had actually dropped for good at 16:40? Stream's record shows her stay ending at 16:40, so the 20 minutes with no host before the booked end exceed `min(15, 60 / 2) = 15`, and the verdict is `CUT_SHORT`, a voided session attributed to the host; no webhook could have hidden that. **What if** Stream had been down at 18:15? Nothing is stored, no verdict is written, and the next run tries again; 72 hours past the booked end the session would park `UNVERIFIED` for ops.
-
-## 12. Operator pointers
-
-- **After deploying a change to the Stream contract**, run `npx tsx scripts/stream/ensure.ts` (dry run) and then with `--apply --routes-are-deployed`, which writes app settings, `default` and unused call-type grants, the `co_presenter` role, the 300-second inactivity timeout, the messaging grants and the chat reminders. Run `npx tsx scripts/stream/ensure-chat-text-only.ts --apply` after any control-plane restore. Run `scripts/stream/ensure-webhook-subscription.ts` (`--check`, then `--apply`) for the two hooks. Details: [02-setup-configuration.md](../stream/02-setup-configuration.md).
-- **Read the live app before trusting the code.** On 25 October 2026 a read-only settings read showed one video hook and `reminders_interval` of 300 seconds, which is not the contract's 1,800 seconds, so the unread digest receives no events until the reminder settings and the chat hook are applied by the owner. The drift job reports exactly this on its daily run.
-- **Staff video quality** is edited in the backoffice page `video-config`.
-- **Dev, preview and production share one Stream app** until the separate dev app lands (a separate non-production Stream app is **planned**). The streamio MCP in `.mcp.json` should stay read-only.
-- **Troubleshooting** symptoms and live checks: [troubleshooting.md](../stream/troubleshooting.md).
+**Open, not confirmed.** On 25 October 2026 a read-only settings read showed one video hook and `reminders_interval` of 300 seconds, not the contract's 1,800 with a chat hook, so the unread digest received no events. The code cannot show whether the owner has applied them since; the drift job reports it daily.
 
 ## 13. Glossary
 
-- **Compare-and-set (CAS):** a conditional `updateMany` whose `WHERE` states the expected prior value, so a stale writer changes zero rows.
-- **Receipt:** the `WebhookEvent` row written before a webhook is acknowledged, so the work survives a killed process.
-- **Sweeper:** a ticker job that finds rows stuck between states and re-drives them.
-- **Witness:** a second source of truth for presence; here, Stream's own participant sessions.
-- **Breaker:** the circuit breaker around Stream calls that fails fast once Stream looks down.
-- **Projection:** state Stream holds that is derived from Postgres and can be rebuilt.
-- **Segment:** one Stream call id for an occurrence; a reopen starts a new segment.
+- **Receipt:** the `WebhookEvent` row written before a webhook is acknowledged.
+- **Breaker:** the circuit breaker that fails fast once Stream looks down.
+- **Projection:** state Stream holds that is derived from Postgres.
+- **Witness:** Stream's own participant sessions, the evidence for attendance.
+- **Outbox:** a row that records work owed to Stream, written with the change that creates it.
+- **Reconciler:** a job that compares Postgres with Stream and corrects Stream.
 
-## 14. Appendix: review of the 2026-10-24 productionization brief
+## Where in code
 
-The brief gave 63 findings. Checked against code and the live Stream app, it overstated several items: it framed the state as "already an incident" when the system is pre-launch and only one real recording exists, it treated the generic client-side findings as launch-blocking when many are post-launch, and it claimed grants that the live call types already deny. It missed things that mattered more. There was no removal from chat on booking cancellation at all; the outcome sweep force-closed open presences before classification; Stream's copy of a recording was never deleted; a copy that kept being killed never counted as a failed attempt; `expire-event-channels` had been failing since 6 October; the Stream region is `gcp-us-east4` (placement `gcp-us-east4.vega`), not east5; and Stream's built-in unread reminders were not considered. It also over-prescribed a stack of separate product, authority and race documents, which this page and the ADRs replace. The first five of those are fixed on `dev`. The scheduling gap in section 10 is the one that remains.
+- `lib/stream-client.ts`, `actions/stream/chat/stream.action.ts`, `actions/stream/meetings/meeting.action.ts`
+- `lib/meetings/access.ts`, `lib/meetings/call-provisioning.ts`, `lib/meetings/end-reasons.ts`, `lib/meetings/settle-attendance.ts`
+- `app/api/meetings/`, `app/api/stream/webhooks/route.ts`, `lib/stream/webhook-receipt.ts`
+- `lib/stream/access-revocation.ts`, `lib/stream/revocation-retry-policy.ts`, `lib/stream/chat-channel/reconcile.ts`
+- `lib/stream/recording-consent.ts`, `lib/stream/recording-transfer-service.ts`, `lib/stream/recording-retention.ts`
+- `lib/booking/session-outcome.ts`, `lib/booking/session-outcome-sweep.ts`, `lib/cron/schedule.ts`
 
-## 15. Related
-
-- [docs/stream/README.md](../stream/README.md) and the numbered pages `01` to `19` for reference depth.
-- [Recording storage, retention and visibility ADR](../decisions/2026-10-09-recording-storage-retention-visibility.md).
-- Umbrella issue #2364.
+Related issue: #2364.
 
 ## Deprecated & Superseded Approaches
 
-- **Extending a session by moving `AppointmentOccurrence.endsAt`, with the counter in Stream `custom`:** superseded by `Meeting.extendedSeconds` (ADR-04). Delete any extend-path write to `endsAt`.
-- **Client-cooperative revocation** (a browser sync gate and a session flag deciding when a removed user left a channel): superseded by synchronous removal, `StreamRevocationOutbox` and the daily reconciler (ADR-10).
-- **Closing every open presence at the end stamp as fact:** superseded by the Stream witness (ADR-06).
-- **A webhook mirror of attendance, patched from Stream:** presence and `MeetingAttendance` rows built from join and leave webhooks, with assumed closes resolved from Stream's latest session. Superseded by Stream's settled record, stored once (ADR-06 as revised on 2026-11-22).
-- **Supabase Storage as a recording destination, and R2-only deletes that left Stream's copy for 14 days:** superseded by the R2 pull model and the Stream-copy delete (ADR-11).
-- **Browser-created or browser-ended calls:** superseded by server-only provisioning and the `end` and `reopen` routes.
-- **`logWebhookEvent` as the Stream receipt writer:** superseded by `recordStreamEventReceipt`, a single `create` guarded by the unique `eventId` index. The dispatcher's own self-claim branch (`claimAlreadyHeld`) went with it, and the one stale-reclaim function with two modes is now two: `reclaimStaleProcessingWebhookEvent` and `reclaimAbandonedWebhookReceipt`.
+- **Extending by moving `AppointmentOccurrence.endsAt`**, with a counter on the Stream call: replaced by `Meeting.extendedSeconds`.
+- **Client-cooperative revocation** (a browser sync gate and session flag): replaced by server removal, the outbox and the reconciler.
+- **Attendance mirrored from join and leave webhooks**, or presence closed at the end stamp: replaced by Stream's settled record.
+- **Supabase as a recording destination**, and R2-only deletes that left Stream's copy: replaced by the pull model.
+- **Browser-created or browser-ended calls**, and GitHub Actions schedules for Stream jobs, are gone.
+- **`logWebhookEvent` as the Stream receipt writer**, and the dispatcher claiming rows for itself, were replaced by `recordStreamEventReceipt`.

@@ -5,36 +5,31 @@
  * runtime in UTC.
  */
 
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 process.env.TZ = "UTC";
 
-jest.mock("@/lib/time/viewer-zone-server", () => ({
+vi.mock("@/lib/time/viewer-zone-server", () => ({
   getViewerZone: async () => ({ zone: "America/Los_Angeles", own: true }),
 }));
-jest.mock("@/lib/auth-guard", () => ({
+vi.mock("@/lib/auth-guard", () => ({
   requireOnboarded: async () => ({ user: { id: "u-1" } }),
 }));
-jest.mock("@/lib/dashboard/profile-access", () => ({
+vi.mock("@/lib/dashboard/profile-access", () => ({
   viewerMayOpenProfile: async () => true,
 }));
-jest.mock(
-  "@/app/dashboard/consultee/[consulteeId]/ConsulteeDashboardLayout",
-  () => ({
-    __esModule: true,
-    default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  }),
-);
-jest.mock(
-  "@/app/dashboard/consultant/[consultantId]/ConsultantDashboardLayout",
-  () => ({
-    __esModule: true,
-    default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  }),
-);
+vi.mock("@/app/dashboard/learner/[learnerId]/LearnerDashboardLayout", () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock("@/app/dashboard/expert/[expertId]/ExpertDashboardLayout", () => ({
+  __esModule: true,
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
-import ConsulteeLayout from "@/app/dashboard/consultee/[consulteeId]/layout";
-import ConsultantLayout from "@/app/dashboard/consultant/[consultantId]/layout";
+import LearnerLayout from "@/app/dashboard/learner/[learnerId]/layout";
+import ExpertLayout from "@/app/dashboard/expert/[expertId]/layout";
 import { SupportBubble } from "@/components/support/SupportBubble";
 import { describeWait } from "@/components/support/useSupportThread";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
@@ -62,8 +57,8 @@ function ChatSheet() {
 }
 
 it.each([
-  ["consultee", ConsulteeLayout, { consulteeId: "ce-1" }],
-  ["consultant", ConsultantLayout, { consultantId: "cp-1" }],
+  ["learner", LearnerLayout, { learnerId: "ce-1" }],
+  ["expert", ExpertLayout, { expertId: "cp-1" }],
 ] as const)(
   "the %s layout prints the profile zone on a chat sheet under TZ=UTC",
   async (_tree, Layout, params) => {

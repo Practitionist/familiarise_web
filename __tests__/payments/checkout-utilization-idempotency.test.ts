@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -13,9 +13,10 @@
  * resumed order against the same Payment charged the org's cap twice.
  */
 
-jest.mock("../../lib/payments/operations/prior-intent-tombstone", () => ({
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/operations/prior-intent-tombstone", () => ({
   __esModule: true,
-  tombstonePriorIntent: jest.fn(async () => undefined),
+  tombstonePriorIntent: vi.fn(async () => undefined),
 }));
 
 import { recordBookingUtilization } from "@/lib/api/organizations/program-helpers";

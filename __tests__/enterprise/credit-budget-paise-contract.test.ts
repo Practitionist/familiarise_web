@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,24 +9,25 @@
  * `creditBudgetPaise`; the old key and a sub-rupee value are refused.
  */
 
-jest.mock("../../lib/prisma", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    contract: { findUnique: jest.fn() },
-    program: { create: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    $transaction: jest.fn(),
-    $disconnect: jest.fn(),
+    contract: { findUnique: vi.fn() },
+    program: { create: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+    orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    $transaction: vi.fn(),
+    $disconnect: vi.fn(),
   },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(),
   orgRoleSatisfies: () => true,
 }));
 
-jest.mock("../../lib/enterprise/config-lock", () => ({
-  getProgramLockState: jest.fn().mockResolvedValue({ locked: false }),
+vi.mock("../../lib/enterprise/config-lock", () => ({
+  getProgramLockState: vi.fn().mockResolvedValue({ locked: false }),
   PROGRAM_CONFIG_LOCKED_MESSAGE: "locked",
 }));
 
@@ -41,9 +42,9 @@ import { PATCH as programPATCH } from "@/app/api/organizations/[orgId]/programs/
 import { POST as supersedePOST } from "@/app/api/organizations/[orgId]/programs/[programId]/supersede/route";
 
 const db = prisma as unknown as {
-  contract: { findUnique: jest.Mock };
-  program: { create: jest.Mock };
-  $transaction: jest.Mock;
+  contract: { findUnique: Mock };
+  program: { create: Mock };
+  $transaction: Mock;
 };
 
 const form = (creditsPerCycle: string) =>
@@ -59,8 +60,8 @@ const form = (creditsPerCycle: string) =>
   });
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  (requireOrgAccess as jest.Mock).mockResolvedValue({
+  vi.clearAllMocks();
+  (requireOrgAccess as Mock).mockResolvedValue({
     error: null,
     session: { user: { id: "u-m", email: "m@test.com" } },
     member: { id: "m-actor", role: "MAINTAINER" },
@@ -152,12 +153,12 @@ describe("POST /api/organizations/[orgId]/programs", () => {
 describe("PATCH /api/organizations/[orgId]/programs/[programId]", () => {
   const tx = {
     program: {
-      findFirst: jest.fn(),
-      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "p-1" }),
-      update: jest.fn(),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "p-1" }),
+      update: vi.fn(),
     },
-    creditPoolConfig: { update: jest.fn() },
-    orgAuditLog: { create: jest.fn() },
+    creditPoolConfig: { update: vi.fn() },
+    orgAuditLog: { create: vi.fn() },
   };
   const patch = (body: Record<string, unknown>) =>
     programPATCH(
@@ -197,7 +198,7 @@ describe("PATCH /api/organizations/[orgId]/programs/[programId]", () => {
   });
 
   it("locks the budget once the program is in use", async () => {
-    (getProgramLockState as jest.Mock).mockResolvedValueOnce({ locked: true });
+    (getProgramLockState as Mock).mockResolvedValueOnce({ locked: true });
     expect((await patch({ creditBudgetPaise: 250_000 })).status).toBe(409);
     expect(tx.creditPoolConfig.update).not.toHaveBeenCalled();
   });

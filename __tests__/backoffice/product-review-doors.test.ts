@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,28 +10,29 @@
  * product's surfaces are purged after the commit.
  */
 
+import { beforeEach, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockEvents: string[] = [];
-jest.mock("@/lib/api/after-safe", () => ({
+const mockEvents: string[] = vi.hoisted(() => []);
+vi.mock("@/lib/api/after-safe", () => ({
   scheduleAfter: async (fn: () => unknown) => fn(),
 }));
-jest.mock("next/cache", () => ({
+vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => mockEvents.push(`purge ${path}`),
-  revalidateTag: jest.fn(),
+  revalidateTag: vi.fn(),
 }));
-const mockSurfaceGate = jest.fn();
-jest.mock("@/lib/auth-helpers", () => ({
+const mockSurfaceGate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: (...a: unknown[]) => mockSurfaceGate(...a),
 }));
 
 type Row = Record<string, unknown>;
 let mockReview: Row | null;
-const mockAudit: Row[] = [];
+const mockAudit: Row[] = vi.hoisted(() => []);
 
 function matches(where: Row): boolean {
   if (!mockReview) return false;
@@ -42,7 +43,7 @@ function matches(where: Row): boolean {
   );
 }
 
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const tx = {
     digitalProductReview: {
       updateMany: async ({ where, data }: { where: Row; data: Row }) => {

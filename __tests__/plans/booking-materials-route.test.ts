@@ -1,33 +1,36 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * GET /api/appointments/[appointmentId]/materials answers only the booking's
  * own people: a learner on another batch or another learner's 1:1 booking of
  * the same plan gets the stranger answer and none of the booking's session ids.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "../../app/api/appointments/[appointmentId]/materials/route";
 import { getSession } from "../../lib/auth-server";
 import { readAppointmentDetail } from "../../lib/data/appointment-detail";
 import prisma from "../../lib/prisma";
 
-jest.mock("server-only", () => ({}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("server-only", () => ({}));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string) => role === "ADMIN",
 }));
-jest.mock("../../lib/data/appointment-detail", () => ({
-  ...jest.requireActual("../../lib/data/appointment-detail"),
-  readAppointmentDetail: jest.fn(),
-  scopeAppointmentDetail: jest.fn(async (detail: unknown) => detail),
-  viewerMayWithdrawReschedule: jest.fn(async () => false),
+vi.mock("../../lib/data/appointment-detail", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/data/appointment-detail")>(
+    "../../lib/data/appointment-detail",
+  )),
+  readAppointmentDetail: vi.fn(),
+  scopeAppointmentDetail: vi.fn(async (detail: unknown) => detail),
+  viewerMayWithdrawReschedule: vi.fn(async () => false),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findFirst: jest.fn() },
-    appointmentParticipant: { findUnique: jest.fn(async () => null) },
-    orgMembership: { findFirst: jest.fn(async () => null) },
-    planMaterial: { findMany: jest.fn(), count: jest.fn(async () => 0) },
+    appointment: { findFirst: vi.fn() },
+    appointmentParticipant: { findUnique: vi.fn(async () => null) },
+    orgMembership: { findFirst: vi.fn(async () => null) },
+    planMaterial: { findMany: vi.fn(), count: vi.fn(async () => 0) },
   },
 }));
 
@@ -80,35 +83,37 @@ const get = (appointmentId: string) =>
   });
 
 const signIn = (id: string) =>
-  jest.mocked(getSession).mockResolvedValue({ user: { id } } as never);
+  vi
+    .mocked(getSession, { deep: true })
+    .mockResolvedValue({ user: { id } } as never);
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.mocked(prisma.appointment.findFirst).mockImplementation((async (args: {
-    where: { id: string };
-  }) =>
-    args.where.id === "appt-a"
-      ? {
-          consultation: null,
-          mentorship: null,
-          trial: null,
-          webinar: null,
-          class: {
-            id: "batch-a",
-            classPlanId: "plan-1",
-            classPlan: { totalSessions: 2, classContents: [] },
-          },
-          occurrences: [{ id: "occ-a-1", ordinal: 1 }],
-        }
-      : {
-          consultation: null,
-          mentorship: { mentorshipPlanId: "sub-plan" },
-          trial: null,
-          webinar: null,
-          class: null,
-          occurrences: [{ id: "occ-1-1", ordinal: 1 }],
-        }) as never);
-  jest.mocked(prisma.planMaterial.findMany).mockResolvedValue([
+  vi.clearAllMocks();
+  vi.mocked(prisma.appointment.findFirst, { deep: true }).mockImplementation(
+    (async (args: { where: { id: string } }) =>
+      args.where.id === "appt-a"
+        ? {
+            consultation: null,
+            mentorship: null,
+            trial: null,
+            webinar: null,
+            class: {
+              id: "batch-a",
+              classPlanId: "plan-1",
+              classPlan: { totalSessions: 2, classContents: [] },
+            },
+            occurrences: [{ id: "occ-a-1", ordinal: 1 }],
+          }
+        : {
+            consultation: null,
+            mentorship: { mentorshipPlanId: "sub-plan" },
+            trial: null,
+            webinar: null,
+            class: null,
+            occurrences: [{ id: "occ-1-1", ordinal: 1 }],
+          }) as never,
+  );
+  vi.mocked(prisma.planMaterial.findMany, { deep: true }).mockResolvedValue([
     {
       id: "m-whole",
       originalName: "Handout.pdf",
@@ -136,7 +141,9 @@ beforeEach(() => {
 
 describe("a caller who is not on the booking", () => {
   it("a learner seated on another batch of the plan gets the stranger answer and no session ids", async () => {
-    jest.mocked(readAppointmentDetail).mockResolvedValue(classBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      classBooking as never,
+    );
     signIn("learner-b");
     const res = await get("appt-a");
     expect(res.status).toBe(403);
@@ -147,9 +154,9 @@ describe("a caller who is not on the booking", () => {
   });
 
   it("a learner with their own 1:1 booking on the plan cannot read another learner's booking", async () => {
-    jest
-      .mocked(readAppointmentDetail)
-      .mockResolvedValue(oneToOneBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      oneToOneBooking as never,
+    );
     signIn("learner-2");
     const res = await get("appt-1");
     expect(res.status).toBe(403);
@@ -158,7 +165,7 @@ describe("a caller who is not on the booking", () => {
   });
 
   it("an unknown booking reads not found", async () => {
-    jest.mocked(readAppointmentDetail).mockResolvedValue(null);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(null);
     signIn("learner-a");
     const res = await get("appt-missing");
     expect(res.status).toBe(404);
@@ -171,7 +178,9 @@ describe("the booking's own people", () => {
     ["its host", "host"],
     ["an accepted co-host", "cohost"],
   ])("%s still gets the materials", async (_label, userId) => {
-    jest.mocked(readAppointmentDetail).mockResolvedValue(classBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      classBooking as never,
+    );
     signIn(userId);
     const res = await get("appt-a");
     expect(res.status).toBe(200);
@@ -182,9 +191,9 @@ describe("the booking's own people", () => {
   });
 
   it("the 1:1 booking's own learner still gets the materials", async () => {
-    jest
-      .mocked(readAppointmentDetail)
-      .mockResolvedValue(oneToOneBooking as never);
+    vi.mocked(readAppointmentDetail, { deep: true }).mockResolvedValue(
+      oneToOneBooking as never,
+    );
     signIn("learner-1");
     const res = await get("appt-1");
     expect(res.status).toBe(200);

@@ -1,8 +1,9 @@
-/** @jest-environment node */
-const findSlots = jest.fn();
-const findOverlap = jest.fn();
-const transaction = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+/** @vitest-environment node */
+import { beforeEach, expect, it, vi } from "vitest";
+const findSlots = vi.fn();
+const findOverlap = vi.fn();
+const transaction = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   ALLOCATION_TX_MAX_WAIT_MS: 8_000,
   ALLOCATION_TX_TIMEOUT_MS: 30_000,
@@ -15,43 +16,40 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: (...args: unknown[]) => transaction(...args),
   },
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentCancelled: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentCancelled: vi.fn(),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentCancelledEmail: jest.fn(),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentCancelledEmail: vi.fn(),
 }));
-jest.mock("../../lib/novu/workflows", () => ({ notificationScope: jest.fn() }));
-jest.mock("../../lib/novu/resolve-href", () => ({
-  notificationHref: jest.fn(),
-}));
-jest.mock("../../lib/payments/operations/refund-owed", () => ({
+vi.mock("../../lib/novu/workflows", () => ({ notificationScope: vi.fn() }));
+vi.mock("../../lib/payments/operations/refund-owed", () => ({
   // The freeze owns every marker it stamps here.
-  stampRefundsOwed: jest.fn(
+  stampRefundsOwed: vi.fn(
     async (_tx: unknown, markers: unknown[]) => markers.length,
   ),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
+vi.mock("../../lib/booking/transitions", () => ({
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
-  transitionConsultationRequest: jest.fn(),
-  transitionOccurrenceCompletion: jest.fn(),
+  transitionConsultationRequest: vi.fn(),
+  transitionOccurrenceCompletion: vi.fn(),
 }));
-jest.mock("../../lib/booking/reschedule-decline", () => ({
-  declineOpenReschedules: jest.fn(),
+vi.mock("../../lib/booking/reschedule-decline", () => ({
+  declineOpenReschedules: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/transitions", () => ({
+vi.mock("../../lib/enterprise/transitions", () => ({
   IllegalTransitionError: class extends Error {},
 }));
-jest.mock("../../lib/trials/cancellation", () => ({
-  softCancelTrialAppointmentInTx: jest.fn(),
+vi.mock("../../lib/trials/cancellation", () => ({
+  softCancelTrialAppointmentInTx: vi.fn(),
 }));
 import { stampRefundsOwed } from "../../lib/payments/operations/refund-owed";
 import { notifyAppointmentCancelled } from "../../lib/novu/service";
 import { freezeAppointments } from "../../actions/maintenance/freeze-appointments";
 import { assertMaintenanceRemediationCapacity } from "../../lib/maintenance-remediation-capacity";
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   findOverlap.mockResolvedValue({ id: "overlap" });
   transaction.mockImplementation((run: (tx: unknown) => Promise<unknown>) =>
     run({
@@ -90,7 +88,7 @@ it("reads and rejects oversized worker input inside its serializable transaction
   );
 });
 it("rejects current database counts instead of loading and truncating a large roster", async () => {
-  const findMany = jest.fn().mockResolvedValue([
+  const findMany = vi.fn().mockResolvedValue([
     {
       id: "large",
       _count: { participants: 9000, occurrences: 1, payments: 1 },

@@ -5,11 +5,12 @@
  *  - a seat still in the class gets every undelivered session back.
  * Real Postgres, the real cancel route, a refund door that writes Refund rows.
  */
+import { describe, expect, it } from "vitest";
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, type SeededHost } from "./harness";
 
-import { occurrenceRefundsPaise } from "../../../lib/booking/class-series";
+import { sessionsOwedPaiseFrom } from "../../../lib/booking/class-series";
 import { leaveAsShown } from "./harness-seat-leave";
 import {
   CLASS_UNDER_WAY as SHAPE,
@@ -49,7 +50,11 @@ describe("series cancel after a seat already left", () => {
     expect(paidOnLeave).toBeGreaterThan(0);
     expect(paidOnLeave).toBeLessThanOrEqual(UNDELIVERED);
     // The leave's refund counts as sessions already returned on this payment.
-    expect(await occurrenceRefundsPaise(prisma, leaver.paymentId)).toBe(
+    const refunds = await prisma.refund.findMany({
+      where: { paymentId: leaver.paymentId },
+      select: { dedupeKey: true, amountPaise: true, metadata: true },
+    });
+    expect(sessionsOwedPaiseFrom(leaver.paymentId, refunds, null)).toBe(
       paidOnLeave,
     );
 

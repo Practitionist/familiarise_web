@@ -30,6 +30,7 @@ import {
   stageSeatOpenedNotices,
 } from "./event-waitlist";
 import { liveParticipant, releaseParticipant } from "./participants";
+import { syncExtraSeats } from "./extra-session-seats";
 import { notifySeatRemoved } from "./seat-removed-notice";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
 import { caseKeyOf } from "@/lib/support/case-key";
@@ -128,6 +129,7 @@ export async function removeAttendeeForConduct(
             },
           });
           if (released === 0) return null;
+          await syncExtraSeats(tx, input.appointmentId, now);
           const seatRevocation = await persistSeatRevocationInTx(
             tx,
             input.appointmentId,

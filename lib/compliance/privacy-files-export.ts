@@ -4,7 +4,7 @@ import { resolveMaterialPlanRef } from "@/lib/plans/material-plan-ref";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 /**
- * The self-serve export's files and product purchases, as metadata only: no
+ * The self-serve export's files, blog submissions and product purchases, as metadata only: no
  * file bytes, storage paths or URLs ever leave this module.
  */
 
@@ -25,6 +25,8 @@ export async function readFilesExport(userId: string) {
     materialRows,
     recordingRows,
     purchaseRows,
+    blogRows,
+    blogFileRows,
   ] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
@@ -148,6 +150,45 @@ export async function readFilesExport(userId: string) {
         },
       },
     }),
+    prisma.blogSubmission.findMany({
+      where: { expertProfile: { userId } },
+      orderBy: { createdAt: "desc" },
+      take: FILES_LISTED + 1,
+      // What they wrote and what they were told; the staff note is ours.
+      select: {
+        id: true,
+        status: true,
+        title: true,
+        summary: true,
+        category: true,
+        subcategory: true,
+        sources: true,
+        authorBio: true,
+        round: true,
+        confirmedAt: true,
+        confirmationVersion: true,
+        submittedAt: true,
+        decidedAt: true,
+        feedback: true,
+        publishedPath: true,
+        publishedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.blogSubmissionFile.findMany({
+      where: { uploadedByUserId: userId },
+      orderBy: { uploadedAt: "desc" },
+      take: FILES_LISTED + 1,
+      select: {
+        kind: true,
+        originalName: true,
+        mimeType: true,
+        fileSize: true,
+        submissionId: true,
+        round: true,
+        uploadedAt: true,
+      },
+    }),
   ]);
 
   const listed = <T>(rows: T[]) => rows.slice(0, FILES_LISTED);
@@ -214,7 +255,19 @@ export async function readFilesExport(userId: string) {
         status: r.status,
       })),
       uploadedRecordingsTruncated: recordingRows.length > FILES_LISTED,
+      blogSubmissionFiles: listed(blogFileRows).map((f) => ({
+        kind: f.kind,
+        fileName: f.originalName,
+        mimeType: f.mimeType,
+        sizeBytes: f.fileSize,
+        submissionId: f.submissionId,
+        version: f.round,
+        uploadedAt: f.uploadedAt,
+      })),
+      blogSubmissionFilesTruncated: blogFileRows.length > FILES_LISTED,
     },
+    blogSubmissions: listed(blogRows),
+    blogSubmissionsTruncated: blogRows.length > FILES_LISTED,
     digitalProductPurchases: listed(purchaseRows).map((p) => {
       const amountPaise = Number(p.amountPaise);
       return {

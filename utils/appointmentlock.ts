@@ -132,17 +132,19 @@ export const REQUEST_LOCK_BUDGET_MS = 8_000;
 /**
  * One deadline for a request's lock tiers: pass the same value to each tier, so
  * a wait spent on one tier is not available to the next. Out of time reads as
- * contention, the tier's own busy answer.
+ * contention, the tier's own busy answer. `until` (ms epoch) ends the wait
+ * sooner when the request's own budget leaves less.
  */
-export function requestLockBudget(): LockRetryConfig {
+export function requestLockBudget(until?: number): LockRetryConfig {
+  const deadlineAt = Date.now() + REQUEST_LOCK_BUDGET_MS;
   return {
     ...REQUEST_PATH_RETRY_CONFIG,
-    deadlineAt: Date.now() + REQUEST_LOCK_BUDGET_MS,
+    deadlineAt: until === undefined ? deadlineAt : Math.min(deadlineAt, until),
   };
 }
 
 /**
- * The allocator's wait per lock tier (appointment, consultant, consultee):
+ * The allocator's wait per lock tier (appointment, expert, learner):
  * at most ~0.9 s, so three tiers stay inside the allocate request budget.
  */
 export const ALLOCATOR_LOCK_RETRY_CONFIG: LockRetryConfig = {
@@ -564,17 +566,17 @@ export async function lockConsultationApproval(
 
 export const APPROVAL_LOCK_TTL_MS = 45_000;
 
-export async function lockSubscriptionApproval(
-  subscriptionId: string,
+export async function lockMentorshipApproval(
+  mentorshipId: string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<ApprovalLock> {
-  const key = `subscription-approval:${subscriptionId}`;
+  const key = `mentorship-approval:${mentorshipId}`;
   try {
-    return await acquireGuarded(key, ttl, "subscription-approval");
+    return await acquireGuarded(key, ttl, "mentorship-approval");
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new Error(
-      "Lock contention: Another approval is in progress for this subscription. Please try again.",
+      "Lock contention: Another approval is in progress for this mentorship. Please try again.",
     );
   }
 }
@@ -691,15 +693,15 @@ export class EventCheckoutBusyError extends Error {
   }
 }
 
-export class ConsulteeBookingBusyError extends Error {
+export class LearnerBookingBusyError extends Error {
   readonly httpStatus = 409 as const;
   readonly retryAfterSeconds = 30;
-  readonly code = "CONSULTEE_BOOKING_BUSY";
+  readonly code = "LEARNER_BOOKING_BUSY";
   constructor() {
     super(
       "Another booking is already in progress for your account. Please try again in a moment.",
     );
-    this.name = "ConsulteeBookingBusyError";
+    this.name = "LearnerBookingBusyError";
   }
 }
 
@@ -728,8 +730,8 @@ export type SlotBatchGrant = ApprovalLock[];
 
 const SLOT_KEY_PREFIX = "slot-booking:";
 
-function slotKey(consultantProfileId: string, atom: Date): string {
-  return `${SLOT_KEY_PREFIX}${consultantProfileId}:${atom.toISOString()}`;
+function slotKey(expertProfileId: string, atom: Date): string {
+  return `${SLOT_KEY_PREFIX}${expertProfileId}:${atom.toISOString()}`;
 }
 
 /** The interval a slot key names, so a refused batch can say which times are taken. */
@@ -761,7 +763,7 @@ const LEARNER_KEY_PREFIX = "learner-time:";
 /**
  * Every half-hour atom of every learner entry, de-duplicated and sorted. These
  * keys exist only as Postgres advisory locks inside a 1:1 write transaction;
- * nothing sets them in Redis, where the consultee key serialises the learner.
+ * nothing sets them in Redis, where the learner key serialises the learner.
  */
 export function learnerTimeKeys(
   entries: readonly LearnerTimeEntry[],
@@ -966,15 +968,12 @@ export async function lockSlotBatch(
 }
 
 export async function lockSlotInterval(
-  consultantProfileId: string,
+  expertProfileId: string,
   startsAt: Date | string,
   endsAt: Date | string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<SlotBatchGrant> {
-  return lockSlotBatch(
-    [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
-    ttl,
-  );
+  return lockSlotBatch([{ expertProfileId, startsAt, endsAt }], ttl);
 }
 
 /** Compare-value DEL of every key in one call; never throws. */
@@ -1032,12 +1031,12 @@ export async function extendSlotInterval(
 }
 
 export async function lockSlotBooking(
-  consultantProfileId: string,
+  expertProfileId: string,
   startsAt: string,
   endsAt: string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<ApprovalLock[]> {
-  return lockSlotInterval(consultantProfileId, startsAt, endsAt, ttl);
+  return lockSlotInterval(expertProfileId, startsAt, endsAt, ttl);
 }
 
 export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
@@ -1045,7 +1044,7 @@ export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
 }
 
 // ============================================================================
-// Public API - Event Checkout, Appointment, Auto-Allocate & Consultee Locks
+// Public API - Event Checkout, Appointment, Auto-Allocate & Learner Locks
 // ============================================================================
 
 /** The key keeps the old spelling of MENTORSHIP, so an old and a new build contend on one mutex. */
@@ -1173,9 +1172,10 @@ export async function withAppointmentLock<T>(
  * The event and appointment tiers of one lifecycle door, sharing one request
  * deadline: the outermost tier mints it when the door starts acquiring, and
  * the appointment tier under it waits only for what is left. A door with no
- * event tier gets a fresh deadline for its appointment tier.
+ * event tier gets a fresh deadline for its appointment tier. A budgeted door
+ * passes `until` (ms epoch), which ends every tier's wait no later.
  */
-export function requestLockTiers(): {
+export function requestLockTiers(until?: number): {
   withEventCheckoutLock: <T>(
     key: { appointmentType: string; eventId: string } | null,
     fn: (renew: () => Promise<void>) => Promise<T>,
@@ -1188,11 +1188,15 @@ export function requestLockTiers(): {
   let budget: LockRetryConfig | null = null;
   return {
     withEventCheckoutLock: (key, fn) => {
-      budget = requestLockBudget();
+      budget = requestLockBudget(until);
       return withEventCheckoutLock(key, fn, budget);
     },
     withAppointmentLock: (appointmentId, fn) =>
-      withAppointmentLock(appointmentId, fn, budget ?? requestLockBudget()),
+      withAppointmentLock(
+        appointmentId,
+        fn,
+        budget ?? requestLockBudget(until),
+      ),
   };
 }
 
@@ -1224,7 +1228,7 @@ export async function renewAppointmentLock(
   if (!(await extendLock(lock, ttl))) throw new LockLostError(lock.key);
 }
 
-/** Another allocation for the same expert holds the consultant tier right now. */
+/** Another allocation for the same expert holds the expert tier right now. */
 export class AutoAllocateBusyError extends Error {
   readonly httpStatus = 409 as const;
   readonly retryAfterSeconds = 5;
@@ -1238,17 +1242,13 @@ export class AutoAllocateBusyError extends Error {
 }
 
 export async function lockAutoAllocate(
-  consultantProfileId: string,
-  ttl: number = 150000,
+  expertProfileId: string,
+  ttl: number,
+  retryConfig: LockRetryConfig = ALLOCATOR_LOCK_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `auto-allocate:${consultantProfileId}`;
+  const key = `auto-allocate:${expertProfileId}`;
   try {
-    return await acquireGuarded(
-      key,
-      ttl,
-      "auto-allocate",
-      ALLOCATOR_LOCK_RETRY_CONFIG,
-    );
+    return await acquireGuarded(key, ttl, "auto-allocate", retryConfig);
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new AutoAllocateBusyError();
@@ -1276,11 +1276,11 @@ const REQUEST_CAP_TTL_MS = 60_000;
 
 /** One expert's open-request cap: held across its count and the request insert. */
 export async function lockRequestCap(
-  consultantProfileId: string,
+  expertProfileId: string,
   ttl: number = REQUEST_CAP_TTL_MS,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `request-cap:${consultantProfileId}`;
+  const key = `request-cap:${expertProfileId}`;
   try {
     return await acquireGuarded(key, ttl, "request-cap", retryConfig);
   } catch (error) {
@@ -1305,39 +1305,37 @@ export async function renewRequestCap(
 }
 
 /** One booking attempt plus slack; a writer renews it before each attempt it makes. */
-export const CONSULTEE_LOCK_TTL_MS = 60_000;
+export const LEARNER_LOCK_TTL_MS = 60_000;
 
-export async function lockConsulteeBooking(
-  consulteeUserId: string,
-  ttl: number = CONSULTEE_LOCK_TTL_MS,
+export async function lockLearnerBooking(
+  learnerUserId: string,
+  ttl: number = LEARNER_LOCK_TTL_MS,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `consultee-booking:${consulteeUserId}`;
+  const key = `learner-booking:${learnerUserId}`;
   try {
-    return await acquireGuarded(key, ttl, "consultee-booking", retryConfig);
+    return await acquireGuarded(key, ttl, "learner-booking", retryConfig);
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
-    throw new ConsulteeBookingBusyError();
+    throw new LearnerBookingBusyError();
   }
 }
 
-export async function unlockConsulteeBooking(
-  lock: ApprovalLock,
-): Promise<void> {
+export async function unlockLearnerBooking(lock: ApprovalLock): Promise<void> {
   await releaseLock(lock);
 }
 
 /**
- * Re-arm the consultee key ahead of a write attempt, outside its transaction.
+ * Re-arm the learner key ahead of a write attempt, outside its transaction.
  * A grant that is no longer ours answers the key's busy 409, so the attempt
  * never writes unserialised.
  */
-export async function renewConsulteeBooking(
+export async function renewLearnerBooking(
   lock: ApprovalLock | null | undefined,
-  ttl: number = CONSULTEE_LOCK_TTL_MS,
+  ttl: number = LEARNER_LOCK_TTL_MS,
 ): Promise<void> {
   if (!lock) return;
-  if (!(await extendLock(lock, ttl))) throw new ConsulteeBookingBusyError();
+  if (!(await extendLock(lock, ttl))) throw new LearnerBookingBusyError();
 }
 
 /** Code-unit string order (never locale-aware): one lock order on every host. */

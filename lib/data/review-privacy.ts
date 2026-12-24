@@ -22,7 +22,7 @@ interface AnonymisableReview {
    */
   learnerProfileId?: string;
   /**
-   * Provenance. Harmless to a stranger, decisive to the reviewed consultant:
+   * Provenance. Harmless to a stranger, decisive to the reviewed expert:
    * they know their own appointment ids, so this names the reviewer to the one
    * party the flag exists to withhold them from.
    */
@@ -40,7 +40,7 @@ interface AnonymisableReview {
 /**
  * What a sanitised row actually is. The old signature returned `T`, which was a
  * lie: the anonymous branch sets `learnerProfile` to null, so a caller whose
- * `T` declares that relation non-nullable — `consultant-detail.ts` includes it
+ * `T` declares that relation non-nullable — `expert-detail.ts` includes it
  * with `user` — was handed a type promising a profile that is not there, and
  * `review.learnerProfile.user.name` type-checked its way to a runtime crash.
  * Widening it makes the null explicit and forces every reader to handle it.
@@ -81,4 +81,22 @@ export function stripAnonymousReviewers<T extends AnonymisableReview>(
   reviews: T[],
 ): SanitisedReview<T>[] {
   return reviews.map(stripAnonymousReviewer);
+}
+
+/** What a public review shows for an author who erased their account. */
+export const ERASED_REVIEWER_NAME = "Deleted user";
+
+/** A stored name in its public form: the first word, then the last word's first letter and a full stop. */
+export function publicReviewerName(name: string): string {
+  const words = name.trim().split(/\s+/u).filter(Boolean);
+  if (words.length < 2) return words[0] ?? "";
+  // By code point, so a letter outside the Basic Multilingual Plane is never split.
+  const [initial] = Array.from(words.at(-1) ?? "");
+  return `${words[0]} ${initial.toUpperCase()}.`;
+}
+
+/** The first letter of a shown name for an avatar, by code point. */
+export function avatarInitial(name: string): string {
+  const [first = ""] = Array.from(name.trim());
+  return first.toUpperCase();
 }

@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,18 +8,19 @@
  * user. None of these routes may reach the Novu API.
  */
 
-const mockGetNovuClient = jest.fn();
-const mockPreferenceUpsert = jest.fn();
-const mockPreferenceFindUnique = jest.fn();
-const mockProfileUpdate = jest.fn();
-const mockUserFindUnique = jest.fn();
-const mockGetSession = jest.fn();
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+const mockGetNovuClient = vi.hoisted(() => vi.fn());
+const mockPreferenceUpsert = vi.hoisted(() => vi.fn());
+const mockPreferenceFindUnique = vi.hoisted(() => vi.fn());
+const mockProfileUpdate = vi.hoisted(() => vi.fn());
+const mockUserFindUnique = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: (...args: unknown[]) => mockGetNovuClient(...args),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     notificationPreference: {
@@ -34,18 +35,18 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: () => mockGetSession(),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () => ({
     session: { user: { id: "u1", orgWorkspaceProfileId: "ows1" } },
   }),
 }));
-jest.mock("../../lib/data/org-workspace", () => ({
-  getWorkspaceSettings: jest.fn(),
+vi.mock("../../lib/data/org-workspace", () => ({
+  getWorkspaceSettings: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -56,7 +57,7 @@ import { PATCH as patchWorkspaceSettings } from "@/app/api/org-workspace/[orgWor
 const OLD_DEV_KEY = process.env.NOVU_DEVELOPMENT_KEY;
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockGetSession.mockResolvedValue({ user: { id: "u1" } });
   process.env.NOVU_DEVELOPMENT_KEY = "sk_dev_single_owner";
 });

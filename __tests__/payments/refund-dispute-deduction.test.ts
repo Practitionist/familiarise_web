@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The refund door's balance counts what the bank took on a dispute that ended
@@ -9,6 +9,7 @@
 // refund runs through the reservation, a stubbed successful gateway and the
 // settling transaction, so it must end SUCCEEDED for its amount.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type DisputeRow = {
   paymentId: string;
   status: string;
@@ -46,28 +47,33 @@ type RefundWhere = {
   cascadedAt?: null;
 };
 
-const PAYMENT = {
-  id: "pay-1",
-  userId: "payer",
-  amountPaise: 10_000,
-  currency: "INR",
-  paymentStatus: "SUCCEEDED",
-  paymentGateway: "RAZORPAY",
-  paymentIntent: "order_1",
-  organizationId: null,
-  appointmentId: "apt-1",
-  billableToOrgInvoiceId: null,
-  billingAccountId: null,
-  refundOwedKey: null,
-  taxAmountPaise: 0,
-} as const;
+const PAYMENT = vi.hoisted(
+  () =>
+    ({
+      id: "pay-1",
+      userId: "payer",
+      amountPaise: 10_000,
+      currency: "INR",
+      paymentStatus: "SUCCEEDED",
+      paymentGateway: "RAZORPAY",
+      paymentIntent: "order_1",
+      organizationId: null,
+      appointmentId: "apt-1",
+      billableToOrgInvoiceId: null,
+      billingAccountId: null,
+      refundOwedKey: null,
+      taxAmountPaise: 0,
+    }) as const,
+);
 
-const mockDisputes: DisputeRow[] = [];
-const mockRefunds: RefundRow[] = [];
+const mockDisputes: DisputeRow[] = vi.hoisted(() => []);
+const mockRefunds: RefundRow[] = vi.hoisted(() => []);
 /** The gateway's answer to the refund call; a test may swap it. */
-const mockGatewayStatus: { status: "SUCCEEDED" | "PENDING" } = {
-  status: "SUCCEEDED",
-};
+const mockGatewayStatus: { status: "SUCCEEDED" | "PENDING" } = vi.hoisted(
+  () => ({
+    status: "SUCCEEDED",
+  }),
+);
 
 function mockAggregate({ where }: DisputeAggregateArgs) {
   const rows = mockDisputes.filter(
@@ -100,39 +106,41 @@ function mockRefundMatches(r: RefundRow, where: RefundWhere): boolean {
   return true;
 }
 
-const mockDb = {
+const mockDb = vi.hoisted(() => ({
   payment: {
-    findUnique: jest.fn(async () => ({
-      ...PAYMENT,
-      refunds: mockRefunds.map((r) => ({
-        amountPaise: r.amountPaise,
-        status: r.status,
-      })),
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        ...PAYMENT,
+        refunds: mockRefunds.map((r) => ({
+          amountPaise: r.amountPaise,
+          status: r.status,
+        })),
+      };
+    }),
     // The cascade's read: a card payment with no legs, earnings or seat to reverse.
-    findUniqueOrThrow: jest.fn(async () => ({
-      ...PAYMENT,
-      legs: [],
-      earnings: [],
-      organizationEarnings: [],
-      bookingUtilization: null,
-      appointment: { mentorship: null, trial: null },
-      refunds: mockRefunds.map((r) => ({ ...r })),
-      disputes: mockDisputes.map((d) => ({ ...d })),
-    })),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        ...PAYMENT,
+        legs: [],
+        earnings: [],
+        organizationEarnings: [],
+        bookingUtilization: null,
+        appointment: { mentorship: null, trial: null },
+        refunds: mockRefunds.map((r) => ({ ...r })),
+        disputes: mockDisputes.map((d) => ({ ...d })),
+      };
+    }),
   },
   dispute: {
-    aggregate: jest.fn(async (args: DisputeAggregateArgs) =>
-      mockAggregate(args),
-    ),
+    aggregate: vi.fn(async (args: DisputeAggregateArgs) => mockAggregate(args)),
     // No dispute here is live.
-    findFirst: jest.fn(async () => null),
+    findFirst: vi.fn(async () => null),
   },
   refund: {
-    findMany: jest.fn(async ({ where }: { where: RefundWhere }) =>
+    findMany: vi.fn(async ({ where }: { where: RefundWhere }) =>
       mockRefunds.filter((r) => mockRefundMatches(r, where)),
     ),
-    findUnique: jest.fn(
+    findUnique: vi.fn(
       async ({ where }: { where: { id?: string; dedupeKey?: string } }) =>
         mockRefunds.find((r) =>
           where.id !== undefined
@@ -140,7 +148,7 @@ const mockDb = {
             : r.dedupeKey === where.dedupeKey,
         ) ?? null,
     ),
-    create: jest.fn(
+    create: vi.fn(
       async ({
         data,
       }: {
@@ -161,7 +169,7 @@ const mockDb = {
         return { ...row };
       },
     ),
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -176,38 +184,48 @@ const mockDb = {
     ),
   },
   // Not credit-funded: nothing to restore.
-  referralCreditUsage: { findMany: jest.fn(async () => []) },
+  referralCreditUsage: { findMany: vi.fn(async () => []) },
   // No parked receipt, and no journal the cascade looks up.
-  ledgerTransaction: { findUnique: jest.fn(async () => null) },
+  ledgerTransaction: { findUnique: vi.fn(async () => null) },
   // The raise notice reads the operators; none here.
-  user: { findMany: jest.fn(async () => []) },
-  $transaction: jest.fn(
-    async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(mockDb),
+  user: { findMany: vi.fn(async () => []) },
+  $transaction: vi.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> =>
+    fn(mockDb),
   ),
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
-jest.mock("../../lib/payments", () => ({
+vi.mock("../../lib/payments", () => ({
   __esModule: true,
-  createRefund: jest.fn(async (args: { amount: number }) => ({
-    refundId: "rfnd_gw_1",
-    amount: args.amount,
-    currency: "INR",
-    status: mockGatewayStatus.status,
-  })),
+  createRefund: vi.fn(async function (args: { amount: number }) {
+    return {
+      refundId: "rfnd_gw_1",
+      amount: args.amount,
+      currency: "INR",
+      status: mockGatewayStatus.status,
+    };
+  }),
 }));
 // No consumer tax invoice to credit on this payment.
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
-  ...jest.requireActual("../../lib/payments/billing/consumer-invoice"),
-  mintConsumerCreditNote: jest.fn(async () => ({ consumerCreditNoteId: null })),
+vi.mock("../../lib/payments/billing/consumer-invoice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/billing/consumer-invoice")
+  >("../../lib/payments/billing/consumer-invoice")),
+  mintConsumerCreditNote: vi.fn(async function () {
+    return { consumerCreditNoteId: null };
+  }),
 }));
-jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
-  jest.requireActual("../fixtures/no-refund-reversal-basis"),
+vi.mock(
+  "../../lib/payments/ledger/refund-reversal-basis",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/no-refund-reversal-basis")
+    >("../fixtures/no-refund-reversal-basis"),
 );
 
 import { refundPayment } from "../../lib/payments/operations/refund";
@@ -232,7 +250,7 @@ beforeEach(() => {
   mockDisputes.length = 0;
   mockRefunds.length = 0;
   mockGatewayStatus.status = "SUCCEEDED";
-  jest.clearAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("what the bank left after a dispute bounds a refund", () => {

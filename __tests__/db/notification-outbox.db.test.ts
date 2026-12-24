@@ -9,11 +9,12 @@
  *  - neither relay overwrites a row another attempt already settled;
  *  - a Novu step failure found twice leaves one dead-letter sibling.
  */
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 
-const mockTrigger = jest.fn();
-const mockTriggerBulk = jest.fn();
-jest.mock("../../lib/novu/client", () => ({
+const mockTrigger = vi.hoisted(() => vi.fn());
+const mockTriggerBulk = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/novu/client", () => ({
   __esModule: true,
   isNovuConfigured: () => true,
   getNovuClient: () => ({
@@ -22,8 +23,10 @@ jest.mock("../../lib/novu/client", () => ({
   }),
 }));
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../lib/cron/with-cron-lock"),
+vi.mock("../../lib/cron/with-cron-lock", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
+    "../../lib/cron/with-cron-lock",
+  )),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
 
@@ -257,6 +260,7 @@ describe("email relay settles", () => {
     const { id } = await prisma.emailOutbox.create({
       data: {
         recipient: `${randomUUID()}@example.test`,
+        fromAddress: "Familiarise <notifications@mail.familiarise.test>",
         subject: "Race",
         htmlBody: "<p>hi</p>",
         emailType: "DB_TIER_TEST",
@@ -269,6 +273,9 @@ describe("email relay settles", () => {
     const store: FailedEmailStore = {
       user: prisma.user,
       emailSuppression: prisma.emailSuppression,
+      emailSendingStop: prisma.emailSendingStop,
+      $queryRaw: prisma.$queryRaw.bind(prisma),
+      $transaction: (fn) => prisma.$transaction(fn),
       emailOutbox: {
         findMany: (args) =>
           prisma.emailOutbox.findMany({
@@ -282,7 +289,7 @@ describe("email relay settles", () => {
         updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
       },
     };
-    const send = jest.fn(async () => {
+    const send = vi.fn(async () => {
       await prisma.emailOutbox.update({
         where: { id },
         data: { status: "SENT", sentAt: new Date() },
@@ -291,7 +298,7 @@ describe("email relay settles", () => {
     });
     const resend = {
       emails: { send },
-      batch: { send: jest.fn() },
+      batch: { send: vi.fn() },
     } as unknown as RelaySender;
 
     const result = await runEmailRetryTick({ prisma: store, resend });

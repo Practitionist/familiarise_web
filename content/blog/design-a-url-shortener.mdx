@@ -1,0 +1,92 @@
+---
+title: Design a URL shortener, step by step
+description: A walk through a classic system design question, from requirements to failure handling.
+date: 2026-12-23
+author: familiarise-team
+category: technology
+subcategory: system-design
+tags: [system-design, interviews]
+draft: false
+---
+
+A URL shortener turns a long address into a short one and sends visitors on to the original. It is small enough to finish in an interview and still tests storage, caching and failure.
+
+## 1. Agree on the requirements
+
+Ask before you draw. A reasonable first scope:
+
+- Create a short link for a long address.
+- Redirect a short link to its address, quickly.
+- Optional expiry. No editing, no user accounts.
+
+Then set example numbers and say that they are assumptions: 100 new links a second and 100 redirects for every link created. That is 10,000 redirects a second, so this is a read-heavy system.
+
+Over five years, 100 links a second is about 16 billion links. At an assumed 500 bytes a row, that is about 8 TB before indexes and copies.
+
+## 2. Choose the short code
+
+Use the 62 characters a to z, A to Z and 0 to 9. Seven characters give 62⁷, about 3.5 trillion codes, far more than we need.
+
+There are two common ways to make one:
+
+| Method                      | Good          | Cost                                                |
+| --------------------------- | ------------- | --------------------------------------------------- |
+| Random code, retry on clash | Hard to guess | A write can fail and retry                          |
+| Counter, written in base 62 | Never clashes | Codes are easy to guess; the counter must be shared |
+
+We pick random codes and let a unique index on the code reject a clash.
+
+## 3. Draw the system
+
+```mermaid
+flowchart LR
+  accTitle: URL shortener architecture with load balancer, app servers, cache and database
+  Browser --> LB[Load balancer]
+  LB --> App[App servers]
+  App --> Cache[(Cache)]
+  App --> DB[(Database)]
+  App --> Queue[[Click queue]]
+  Queue --> Stats[(Analytics store)]
+```
+
+The app servers hold no state, so you can add more. The database is a key-value shaped table: code, address, created time and expiry. It can be split by code when one machine is no longer enough.
+
+## 4. Follow one redirect
+
+```mermaid
+sequenceDiagram
+  accTitle: Redirect request served from the cache, or from the database on a miss
+  participant B as Browser
+  participant A as App server
+  participant C as Cache
+  participant D as Database
+  B->>A: GET /aZ3k9Qp
+  A->>C: look up code
+  alt cache hit
+    C-->>A: long address
+  else cache miss
+    C-->>A: nothing
+    A->>D: select by code
+    D-->>A: long address
+    A->>C: store with a time limit
+  end
+  A-->>B: 302 redirect
+```
+
+Why 302 and not 301? A browser may remember a permanent (301) redirect and skip your server next time. That saves load but loses click counts and makes a bad link harder to switch off.
+
+<Callout title="Interview tip">
+  Say what you are giving up each time you choose. "302, because we want counts,
+  and we accept more traffic" is a stronger answer than the choice alone.
+</Callout>
+
+## 5. Talk about failure
+
+- **Cache down.** Reads fall through to the database, which must survive the spike or shed load.
+- **Popular link.** One code can get most of the traffic. Keep it in memory on the app servers for a few seconds.
+- **Click queue down.** Redirect anyway. Losing some counts is better than losing redirects.
+- **Abuse.** Limit how fast one client can create links, and check addresses against a block list.
+
+## 6. Close the loop
+
+Return to the requirements and say which ones your design meets and how you would check: redirect latency, cache hit rate and error rate. Then name one thing you would do next with more time, such as serving redirects from several regions.

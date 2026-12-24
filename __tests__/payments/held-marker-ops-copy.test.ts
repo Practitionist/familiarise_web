@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,11 +8,12 @@
  * for, never settled by hand while it is in flight.
  */
 
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+import { expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  findDedupedRefund: jest.fn(async () => null),
+vi.mock("../../lib/payments/operations/refund", () => ({
+  findDedupedRefund: vi.fn(async () => null),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));

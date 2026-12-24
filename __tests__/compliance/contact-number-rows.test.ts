@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { contactNumberRows, getTelLink } from "../../app/(pages)/constants";
 
 describe("contact number rows", () => {

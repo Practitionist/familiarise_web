@@ -2,6 +2,7 @@
  * #1703 F3 — every clock and date label on the grid comes from Intl in the
  * viewer's locale, and a zone is shown under one name however it was spelled.
  */
+import { describe, expect, it } from "vitest";
 import { formatClockTime, formatDateTimeLabel } from "@/lib/time/display";
 import {
   canonicalZone,

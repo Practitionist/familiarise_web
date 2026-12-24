@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const create = jest.fn();
-const updateMany = jest.fn();
-const findUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const create = vi.hoisted(() => vi.fn());
+const updateMany = vi.hoisted(() => vi.fn());
+const findUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
@@ -16,19 +17,19 @@ jest.mock("../../lib/prisma", () => ({
     },
   },
 }));
-jest.mock("../../lib/cron/cleanup-route", () => ({
+vi.mock("../../lib/cron/cleanup-route", () => ({
   bearerMatches: (header: string | null, secret: string) =>
     header === `Bearer ${secret}`,
 }));
-jest.mock("../../lib/cron/cleanup-registry", () => ({
+vi.mock("../../lib/cron/cleanup-registry", () => ({
   CLEANUP_JOB_BUILDERS: {
     "maintenance-booking-remediation": {
-      idle: { hasWork: jest.fn(async () => false) },
+      idle: { hasWork: vi.fn(async () => false) },
     },
-    "release-earnings": { idle: { hasWork: jest.fn(async () => true) } },
+    "release-earnings": { idle: { hasWork: vi.fn(async () => true) } },
     "sync-payment-earnings": {
       idle: {
-        hasWork: jest.fn(async () => {
+        hasWork: vi.fn(async () => {
           throw new Error("statement timeout");
         }),
       },
@@ -36,6 +37,13 @@ jest.mock("../../lib/cron/cleanup-registry", () => ({
     "reconcile-ledgers": { idle: { alwaysRun: "aggregates" } },
   },
 }));
+vi.mock(
+  "@/lib/cron/scheduling-ages",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/scheduling-ages-idle")>(
+      "../fixtures/scheduling-ages-idle",
+    ),
+);
 
 import { PATCH, POST } from "../../app/api/health/jobs/tick/route";
 import { probeTick } from "../../lib/cron/idle-probe";
@@ -45,7 +53,7 @@ import { CLEANUP_JOB_BUILDERS } from "../../lib/cron/cleanup-registry";
 const due = Object.keys(CLEANUP_JOB_BUILDERS);
 function probeOf(slug: string) {
   const idle = CLEANUP_JOB_BUILDERS[slug].idle;
-  return "hasWork" in idle ? jest.mocked(idle.hasWork) : null;
+  return "hasWork" in idle ? vi.mocked(idle.hasWork, { deep: true }) : null;
 }
 const call = (targets: string[], extra = "") =>
   POST(
@@ -56,7 +64,7 @@ const call = (targets: string[], extra = "") =>
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   create.mockReset().mockResolvedValue({ id: "tick" });
   updateMany.mockReset().mockResolvedValue({ count: 1 });
   findUnique.mockReset().mockResolvedValue({
@@ -68,7 +76,7 @@ beforeEach(() => {
     },
   });
   process.env.CRON_SECRET = "s3cret";
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 
 describe("tick claim idle probe", () => {
@@ -94,11 +102,11 @@ describe("tick claim idle probe", () => {
 
   it("records the host, both releases and the receipt skew on the claim row", async () => {
     process.env.BUILD_SHA = "app-sha";
-    jest.useFakeTimers({ now: new Date("2026-11-01T10:00:07Z") });
+    vi.useFakeTimers({ now: new Date("2026-11-01T10:00:07Z") });
     try {
       await call([], "&host=netlify&release=deploy-42");
     } finally {
-      jest.useRealTimers();
+      vi.useRealTimers();
       delete process.env.BUILD_SHA;
     }
     expect(create.mock.calls[0][0].data.result).toMatchObject({

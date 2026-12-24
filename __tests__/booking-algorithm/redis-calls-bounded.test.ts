@@ -2,14 +2,25 @@
  * Every Redis call a booking lock makes is cut at its bound, a hung Redis fails
  * closed, and the lock tiers of one request share one deadline.
  */
-jest.mock("../../lib/redis", () => {
-  const { MockRedis } = jest.requireActual("../../lib/redis-mock");
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+vi.mock("../../lib/redis", async () => {
+  const { MockRedis } = await vi.importActual<
+    typeof import("../../lib/redis-mock")
+  >("../../lib/redis-mock");
   const client = new MockRedis();
   return {
     __esModule: true,
     default: client,
-    withCircuitBreaker: jest.fn(async (fn: () => unknown) => fn()),
-    checkRedisHealth: jest.fn(async () => true),
+    withCircuitBreaker: vi.fn(async (fn: () => unknown) => fn()),
+    checkRedisHealth: vi.fn(async () => true),
     __test: { client },
   };
 });
@@ -19,22 +30,24 @@ import { join } from "node:path";
 import {
   REQUEST_LOCK_BUDGET_MS,
   extendLock,
-  lockConsulteeBooking,
+  lockLearnerBooking,
   lockRequestCap,
   lockSlotBatch,
   requestLockBudget,
   requestLockTiers,
   tryLockSlotBatch,
-  unlockConsulteeBooking,
+  unlockLearnerBooking,
   withEventCheckoutLock,
 } from "../../utils/appointmentlock";
 import type { MockRedis } from "../../lib/redis-mock";
 
-const redis = jest.requireMock("../../lib/redis") as {
-  checkRedisHealth: jest.Mock;
-  __test: { client: MockRedis };
-};
-const { client } = redis.__test;
+const redis = await vi.hoisted(async () => {
+  return (await import("../../lib/redis")) as unknown as {
+    checkRedisHealth: Mock;
+    __test: { client: MockRedis };
+  };
+});
+const { client } = vi.hoisted(() => redis.__test);
 
 const hang = () => new Promise<never>(() => undefined);
 const CALL_BOUND_MS = 1_500;
@@ -52,39 +65,39 @@ async function after<T>(pending: Promise<T>, ms: number) {
     (value) => ({ value }),
     (error: unknown) => ({ error: (error as Error).name }),
   );
-  await jest.advanceTimersByTimeAsync(ms);
+  await vi.advanceTimersByTimeAsync(ms);
   return Promise.race([settled, Promise.resolve("pending" as const)]);
 }
 
 beforeEach(() => {
-  jest.useFakeTimers();
-  jest.restoreAllMocks();
+  vi.useFakeTimers();
+  vi.restoreAllMocks();
   client.clear();
   redis.checkRedisHealth.mockReset().mockResolvedValue(true);
 });
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 describe("a hung Redis call is cut at its bound", () => {
   it("an acquire on the request path answers lock-unavailable (503), never hangs", async () => {
-    jest.spyOn(client, "set").mockImplementation(hang);
-    expect(await after(lockConsulteeBooking("user-1"), CALL_BOUND_MS)).toEqual({
+    vi.spyOn(client, "set").mockImplementation(hang);
+    expect(await after(lockLearnerBooking("user-1"), CALL_BOUND_MS)).toEqual({
       error: "BookingLockUnavailableError",
     });
   });
 
   it("a release returns", async () => {
-    const lock = await lockConsulteeBooking("user-1");
-    jest.spyOn(client, "eval").mockImplementation(hang);
-    expect(await after(unlockConsulteeBooking(lock), CALL_BOUND_MS)).toEqual({
+    const lock = await lockLearnerBooking("user-1");
+    vi.spyOn(client, "eval").mockImplementation(hang);
+    expect(await after(unlockLearnerBooking(lock), CALL_BOUND_MS)).toEqual({
       value: undefined,
     });
   });
 
   it("a renewal reads as a lost grant", async () => {
-    const lock = await lockConsulteeBooking("user-1");
-    jest.spyOn(client, "eval").mockImplementation(hang);
+    const lock = await lockLearnerBooking("user-1");
+    vi.spyOn(client, "eval").mockImplementation(hang);
     expect(await after(extendLock(lock, 45_000), CALL_BOUND_MS)).toEqual({
       value: false,
     });
@@ -92,7 +105,7 @@ describe("a hung Redis call is cut at its bound", () => {
 
   it("the slot batch's health probe answers lock-unavailable and takes no atom", async () => {
     redis.checkRedisHealth.mockImplementation(hang);
-    const acquire = jest.spyOn(client, "eval");
+    const acquire = vi.spyOn(client, "eval");
     expect(await after(tryLockSlotBatch(WINDOW), CALL_BOUND_MS)).toEqual({
       error: "BookingLockUnavailableError",
     });
@@ -114,12 +127,12 @@ describe("the lock tiers of one request share one deadline", () => {
     ).toEqual({ error: "RequestCapBusyError" });
     expect(Date.now() - startedAt).toBeLessThanOrEqual(REQUEST_LOCK_BUDGET_MS);
 
-    const set = jest.spyOn(client, "set");
-    const evaluated = jest.spyOn(client, "eval");
+    const set = vi.spyOn(client, "set");
+    const evaluated = vi.spyOn(client, "eval");
     redis.checkRedisHealth.mockClear();
     expect(
-      await after(lockConsulteeBooking("user-1", undefined, budget), 0),
-    ).toEqual({ error: "ConsulteeBookingBusyError" });
+      await after(lockLearnerBooking("user-1", undefined, budget), 0),
+    ).toEqual({ error: "LearnerBookingBusyError" });
     expect(await after(lockSlotBatch(WINDOW, undefined, budget), 0)).toEqual({
       error: "SlotLockError",
     });
@@ -150,26 +163,26 @@ describe("a call the request deadline cuts short is out of time, not an outage",
     redis.checkRedisHealth.mockImplementation(hang);
     expect(
       await after(
-        lockConsulteeBooking("user-1", undefined, closeDeadline()),
+        lockLearnerBooking("user-1", undefined, closeDeadline()),
         100,
       ),
-    ).toEqual({ error: "ConsulteeBookingBusyError" });
+    ).toEqual({ error: "LearnerBookingBusyError" });
   });
 
   it("the slot batch sends no acquire once its probe has used the time left", async () => {
     redis.checkRedisHealth.mockImplementation(
       () => new Promise((resolve) => setTimeout(() => resolve(true), 200)),
     );
-    const acquire = jest.spyOn(client, "eval");
+    const acquire = vi.spyOn(client, "eval");
     expect(
       await after(lockSlotBatch(WINDOW, undefined, closeDeadline()), 100),
     ).toEqual({ error: "SlotLockError" });
-    await jest.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(200);
     expect(acquire).not.toHaveBeenCalled();
   });
 
   it("a slot-batch acquire that hangs is cut at the deadline and answers busy", async () => {
-    jest.spyOn(client, "eval").mockImplementation(hang);
+    vi.spyOn(client, "eval").mockImplementation(hang);
     expect(
       await after(lockSlotBatch(WINDOW, undefined, closeDeadline()), 100),
     ).toEqual({ error: "SlotLockError" });
@@ -178,25 +191,23 @@ describe("a call the request deadline cuts short is out of time, not an outage",
 
 it("a SET that lands after its acquire gave up is given back", async () => {
   const realSet = client.set.bind(client);
-  jest
-    .spyOn(client, "set")
-    .mockImplementation(
-      (...args: Parameters<typeof realSet>) =>
-        new Promise((resolve) =>
-          setTimeout(() => resolve(realSet(...args)), CALL_BOUND_MS + 500),
-        ),
-    );
-  expect(await after(lockConsulteeBooking("user-1"), CALL_BOUND_MS)).toEqual({
+  vi.spyOn(client, "set").mockImplementation(
+    (...args: Parameters<typeof realSet>) =>
+      new Promise((resolve) =>
+        setTimeout(() => resolve(realSet(...args)), CALL_BOUND_MS + 500),
+      ),
+  );
+  expect(await after(lockLearnerBooking("user-1"), CALL_BOUND_MS)).toEqual({
     error: "BookingLockUnavailableError",
   });
-  await jest.advanceTimersByTimeAsync(1_000);
-  expect(await client.get("consultee-booking:user-1")).toBeNull();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(await client.get("learner-booking:user-1")).toBeNull();
 });
 
 describe("a lifecycle door's tiers share the request deadline", () => {
   it("the event tier stops waiting at the deadline and never runs the door", async () => {
     await client.set("event-checkout:WEBINAR:w-1", "a-buyer", { px: 600_000 });
-    const door = jest.fn(async () => "ran");
+    const door = vi.fn(async () => "ran");
     const waiting = withEventCheckoutLock(
       { appointmentType: "WEBINAR", eventId: "w-1" },
       door,
@@ -225,21 +236,44 @@ describe("a lifecycle door's tiers share the request deadline", () => {
     expect(Date.now() - startedAt).toBeLessThanOrEqual(REQUEST_LOCK_BUDGET_MS);
   });
 
+  it("a budgeted door's tiers stop at the door's own deadline when it is sooner than the 8 s", async () => {
+    await client.set("appointment-lock:appt-1", "a-cancel", { px: 600_000 });
+    const startedAt = Date.now();
+    const tiers = requestLockTiers(startedAt + 2_000);
+    const door = tiers.withEventCheckoutLock(null, () =>
+      tiers.withAppointmentLock("appt-1", async () => "ran"),
+    );
+    expect(await after(door, 2_000)).toEqual({
+      error: "AppointmentBusyError",
+    });
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(2_000);
+  });
+
+  it("a deadline later than the 8 s never lengthens the lock wait", () => {
+    const startedAt = Date.now();
+    expect(requestLockBudget(startedAt + 60_000).deadlineAt).toBe(
+      startedAt + REQUEST_LOCK_BUDGET_MS,
+    );
+    expect(requestLockBudget(startedAt + 3_000).deadlineAt).toBe(
+      startedAt + 3_000,
+    );
+  });
+
   it.each([
     "app/api/appointments/[appointmentId]/cancel/route.ts",
     "app/api/appointments/[appointmentId]/reschedule/route.ts",
     "lib/booking/event-retime.ts",
-    "lib/booking/class-retime.ts",
+    "lib/booking/class-move.ts",
   ])("%s takes its lock tiers from one shared deadline", (file) => {
     const source = readFileSync(join(__dirname, "..", "..", file), "utf8");
-    expect(source).toMatch(/= requestLockTiers\(\);/);
+    expect(source).toMatch(/= requestLockTiers\(/);
     expect(source).not.toMatch(
       /import \{[^}]*\bwith(?:Appointment|EventCheckout)Lock\b[^}]*\} from "@\/utils\/appointmentlock"/,
     );
   });
 });
 
-it("the consultee key lives one attempt plus slack, not minutes", async () => {
-  const lock = await lockConsulteeBooking("user-1");
+it("the learner key lives one attempt plus slack, not minutes", async () => {
+  const lock = await lockLearnerBooking("user-1");
   expect(lock.ttl).toBeLessThanOrEqual(60_000);
 });

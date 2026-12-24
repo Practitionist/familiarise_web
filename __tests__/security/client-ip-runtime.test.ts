@@ -1,7 +1,10 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/maintenance-edge", () => ({
-  ...jest.requireActual("../../lib/maintenance-edge"),
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/maintenance-edge", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/maintenance-edge")>(
+    "../../lib/maintenance-edge",
+  )),
   getMaintenanceState: async () => ({
     phase: "OFF",
     reason: null,
@@ -9,7 +12,18 @@ jest.mock("../../lib/maintenance-edge", () => ({
     bypassSecret: null,
   }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
+  eligibilityLimiter: undefined,
+  newsletterLimiter: undefined,
+  availabilityLimiter: undefined,
+  availabilityGridLimiter: undefined,
+  orgWalletTopUpLimiter: undefined,
+  searchLimiter: undefined,
+  streamApiLimiter: undefined,
+  streamJoinLimiter: undefined,
+  sessionMgmtLimiter: undefined,
+  inviteAcceptIpLimiter: undefined,
+  ssoDomainCheckLimiter: undefined,
   applyRateLimit: async () => null,
   isBypassableIp: () => false,
 }));

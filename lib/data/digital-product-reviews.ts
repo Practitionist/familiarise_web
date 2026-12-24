@@ -1,9 +1,11 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
-import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { isId } from "@/schemas/common/id";
+import {
+  formatReviewCursor,
+  reviewCursorSchema,
+} from "@/lib/data/review-cursor";
 import {
   productRating,
   reviewerDisplayName,
@@ -43,6 +45,8 @@ export interface ProductReviewsPage {
 
 export interface ProductReviewsView extends ProductReviewsPage {
   rating: ProductRating | null;
+  /** Every live review, whether or not the average is published. */
+  reviewCount: number;
 }
 
 const REVIEW_SELECT = {
@@ -95,22 +99,11 @@ function toPage(
 ): ProductReviewsPage {
   return {
     reviews: rows.map(toReview),
-    nextCursor: last ? `${last.createdAt.getTime()}~${last.id}` : null,
+    nextCursor: last ? formatReviewCursor(last) : null,
   };
 }
 
-/** `<epoch ms>~<review id>`, as {@link toPage} writes it. */
-export const reviewCursorSchema = z
-  .string()
-  .max(200)
-  .regex(/^\d{1,15}~[^~\s]{1,100}$/)
-  .transform((cursor) => {
-    const [ms, id] = cursor.split("~");
-    return { ms: Number(ms), id };
-  })
-  .refine(({ id }) => isId(id));
-
-/** The product's average, count and newest reviews, in two reads issued together. */
+/** The product's published average, review count and newest reviews, in two reads issued together. */
 export async function readProductReviews(
   productId: string,
 ): Promise<ProductReviewsView> {
@@ -131,6 +124,7 @@ export async function readProductReviews(
   const shown = rows.slice(0, PRODUCT_REVIEWS_SHOWN);
   return {
     rating: productRating(totals._avg.rating, totals._count._all),
+    reviewCount: totals._count._all,
     ...toPage(shown, rows.length > shown.length ? shown.at(-1) : undefined),
   };
 }
@@ -175,7 +169,7 @@ export async function readProductReviewsAfter(
   );
 }
 
-/** Each listed product's rating from one grouped read; a product with no live review is absent. */
+/** Each listed product's rating from one grouped read; a product with no published average is absent. */
 export async function readProductRatings(
   productIds: readonly string[],
 ): Promise<Map<string, ProductRating>> {

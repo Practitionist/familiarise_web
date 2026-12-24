@@ -11,8 +11,8 @@ import {
 } from "@/lib/booking/host-slot-batch";
 import { liveParticipant } from "@/lib/booking/participants";
 import {
-  assertConsultantAvailableForWindows,
-  ConsultantScheduleConflictError,
+  assertExpertAvailableForWindows,
+  ExpertScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import {
   afterCollaborationEnded,
@@ -48,7 +48,11 @@ import { purgeProgramSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
-import { grantCollaboratorAccess } from "@/lib/stream/collaborator-access";
+import {
+  markChatDirty,
+  planChatMark,
+} from "@/lib/stream/chat-channel/dirty-mark";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 import {
   COLLABORATOR_ROLES_BY_PLAN_TYPE,
   MAX_SHARE_PERCENT,
@@ -219,10 +223,10 @@ type Standing =
  */
 async function readStanding(
   db: PrismaLike,
-  consultantProfileId: string,
+  expertProfileId: string,
 ): Promise<Standing> {
   const profile = await db.expertProfile.findUnique({
-    where: { id: consultantProfileId },
+    where: { id: expertProfileId },
     select: {
       deletedAt: true,
       verificationStatus: true,
@@ -332,7 +336,7 @@ const NOT_INVITABLE = "This expert cannot be invited right now.";
 export type InviteCollaboratorArgs = CollaborationTerms & {
   ref: PlanRef;
   expertProfileId: string;
-  /** The inviter's own consultant profile; null for an organisation operator who has none. */
+  /** The inviter's own expert profile; null for an organisation operator who has none. */
   invitedByProfileId: string | null;
 };
 
@@ -343,7 +347,7 @@ export type InviteCollaboratorArgs = CollaborationTerms & {
 export async function inviteCollaborator(
   args: InviteCollaboratorArgs,
 ): Promise<CollaborationSummary> {
-  const { ref, expertProfileId: consultantProfileId } = args;
+  const { ref, expertProfileId } = args;
   assertTerms(ref, args);
   const revenueShareBps = percentToBps(args.sharePercent);
 
@@ -352,15 +356,15 @@ export async function inviteCollaborator(
       await lockPlanRow(tx, ref);
       const plan = await readOpenPlan(tx, ref);
       if (
-        consultantProfileId === plan.expertProfileId ||
-        consultantProfileId === args.invitedByProfileId
+        expertProfileId === plan.expertProfileId ||
+        expertProfileId === args.invitedByProfileId
       ) {
         throw new CollaborationError(
           "INVITEE_INELIGIBLE",
           "A plan's host cannot be its collaborator, and you cannot invite yourself.",
         );
       }
-      const standing = await readStanding(tx, consultantProfileId);
+      const standing = await readStanding(tx, expertProfileId);
       // One answer for every standing reason, so an invite tells nothing about another expert's account.
       if (!standing.ok) {
         throw new CollaborationError("INVITEE_INELIGIBLE", NOT_INVITABLE);
@@ -373,7 +377,7 @@ export async function inviteCollaborator(
       );
 
       const earlier = await tx.collaborator.findMany({
-        where: { ...planWhere(ref), expertProfileId: consultantProfileId },
+        where: { ...planWhere(ref), expertProfileId },
         select: { status: true, endedAt: true },
         orderBy: { createdAt: "desc" },
       });
@@ -402,7 +406,7 @@ export async function inviteCollaborator(
 
       const collaborator = await tx.collaborator.create({
         data: {
-          expertProfileId: consultantProfileId,
+          expertProfileId,
           ...(ref.planType === "webinar"
             ? { collaboratorType: "WEBINAR", webinarPlanId: ref.planId }
             : { collaboratorType: "CLASS", classPlanId: ref.planId }),
@@ -649,16 +653,16 @@ async function acceptInTx(
   }
   if (windows.length > 0) {
     try {
-      await assertConsultantAvailableForWindows(tx, {
+      await assertExpertAvailableForWindows(tx, {
         expertProfileId: args.expertProfileId,
-        consultantUserId: standing.userId,
+        expertUserId: standing.userId,
         windows,
         excludeAppointmentIds: [
           ...new Set(windows.map((w) => w.appointmentId)),
         ],
       });
     } catch (error) {
-      if (error instanceof ConsultantScheduleConflictError) {
+      if (error instanceof ExpertScheduleConflictError) {
         // The detail names the plan's session; the invitee's other commitment is never described.
         throw new CollaborationError(
           "CALENDAR_CLASH",
@@ -715,6 +719,7 @@ async function acceptInTx(
       "This invitation is no longer open.",
     );
   }
+  await markChatDirty(tx, [planChatMark(ref, standing.userId)]);
   const notices = await stageCollaboratorNotifications(
     tx,
     "ACCEPTED",
@@ -769,7 +774,7 @@ async function acceptInvitation(
 
   purgeProgramSurfaces();
   await flushNotificationsAfter(committed.notices, "collaborator.accepted");
-  await grantCollaboratorAccess(ref, committed.userId);
+  await scheduleChatPass(planChatMark(ref).scope, ref.planId);
   const { learnerEmails } = committed.notices;
   if (learnerEmails) {
     await sendOwedCohostEmails([learnerEmails], "collaborator.accepted");

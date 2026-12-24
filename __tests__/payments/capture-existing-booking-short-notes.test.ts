@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,187 +9,250 @@
  * client really sends, or are empty, or name another booking.
  */
 
-const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
-jest.mock("../../lib/db/serializable-retry", () => ({
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+const withSerializableRetry = vi.hoisted(() =>
+  vi.fn(async (fn: () => unknown) => fn()),
+);
+vi.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
 }));
-jest.mock("@sentry/nextjs", () => ({
+vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
-const tx = {
-  $executeRaw: jest.fn(async () => 0),
-  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
+const tx = vi.hoisted(() => ({
+  $executeRaw: vi.fn(async () => 0),
+  $queryRaw: vi.fn(async () => [{ prior: "0" }]),
   payment: {
-    findUnique: jest.fn(),
-    update: jest.fn(async () => ({})),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    count: jest.fn(async () => 1),
+    findUnique: vi.fn(),
+    update: vi.fn(async function () {
+      return {};
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    count: vi.fn(async () => 1),
   },
-  appointment: { findUnique: jest.fn() },
+  appointment: { findUnique: vi.fn(), updateMany: vi.fn() },
+  systemEvent: { findFirst: vi.fn(async () => null) },
   appointmentOccurrence: {
-    findMany: jest.fn(async () => []),
-    findFirst: jest.fn(async () => null),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    findMany: vi.fn(async (): Promise<unknown[]> => []),
+    findFirst: vi.fn(async (): Promise<unknown> => null),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    count: vi.fn(async () => 0),
   },
-  appointmentParticipant: { findMany: jest.fn(async () => []) },
-  expertProfile: { findUnique: jest.fn(async () => null) },
-  consultation: { findUnique: jest.fn() },
-  mentorship: { findUnique: jest.fn() },
-  trial: { findUnique: jest.fn() },
-};
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  appointmentParticipant: {
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 2 };
+    }),
+  },
+  expertProfile: { findUnique: vi.fn(async () => null) },
+  consultation: { findUnique: vi.fn() },
+  mentorship: { findUnique: vi.fn() },
+  trial: { findUnique: vi.fn() },
+}));
 
+const runTransaction = vi.hoisted(() =>
+  vi.fn(async (fn: (t: unknown) => unknown) => fn(tx)),
+);
 /** The pre-transaction lookups read the same Payment row the transaction does. */
-const globalPaymentFindUnique = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const globalPaymentFindUnique = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
+    $transaction: (fn: (t: unknown) => unknown) => runTransaction(fn),
     payment: {
       findUnique: (...a: unknown[]) => globalPaymentFindUnique(...a),
-      update: jest.fn(async () => ({})),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      update: vi.fn(async function () {
+        return {};
+      }),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    appointment: { findUnique: jest.fn(async () => null) },
-    appointmentOccurrence: { findFirst: jest.fn(async () => null) },
+    appointment: { findUnique: vi.fn(async () => null) },
+    appointmentOccurrence: { findFirst: vi.fn(async () => null) },
   },
 }));
 
 // The gateway is never reached from a unit suite: a pin that wanders into an order read fails loudly.
-const fetchRazorpayOrder = jest.fn(async () => {
-  throw new Error("unit suite reached the gateway");
-});
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const fetchRazorpayOrder = vi.hoisted(() =>
+  vi.fn(async () => {
+    throw new Error("unit suite reached the gateway");
+  }),
+);
+vi.mock("../../lib/payments/core/razorpay", async () => ({
   __esModule: true,
-  sanitizeRazorpayNotes: jest.requireActual("../../lib/payments/core/razorpay")
-    .sanitizeRazorpayNotes,
+  sanitizeRazorpayNotes: (
+    await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(
+      "../../lib/payments/core/razorpay",
+    )
+  ).sanitizeRazorpayNotes,
   fetchRazorpayOrder: (...a: unknown[]) => fetchRazorpayOrder(...(a as [])),
 }));
 
-const createEarningsFromPayment = jest.fn(
-  async (..._a: unknown[]) => undefined,
+const createEarningsFromPayment = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
 );
-const planEarningsForPayment = jest.fn(
-  async (..._a: unknown[]): Promise<unknown> => null,
+const planEarningsForPayment = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]): Promise<unknown> => null),
 );
-const resolvePaymentForEarnings = jest.fn(async (..._a: unknown[]) => ({
-  paymentForEarnings: { id: "pay1" },
-  earningsAppointmentType: "MENTORSHIP",
-  expertProfileId: "consultant-profile-1",
-}));
-jest.mock("../../lib/payments/payouts", () => ({
+const resolvePaymentForEarnings = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      paymentForEarnings: { id: "pay1" },
+      earningsAppointmentType: "MENTORSHIP",
+      expertProfileId: "expert-profile-1",
+    };
+  }),
+);
+vi.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
   createEarningsFromPayment: (...a: unknown[]) =>
     createEarningsFromPayment(...a),
   planEarningsForPayment: (...a: unknown[]) => planEarningsForPayment(...a),
   resolvePaymentForEarnings: (...a: unknown[]) =>
     resolvePaymentForEarnings(...a),
-  reverseEarningsForPayment: jest.fn(),
+  reverseEarningsForPayment: vi.fn(),
 }));
-const postUnappliedReceipt = jest.fn(async () => undefined);
-jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+const postUnappliedReceipt = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
   __esModule: true,
   postUnappliedReceipt: (...a: unknown[]) => postUnappliedReceipt(...(a as [])),
-  releaseUnappliedReceipt: jest.fn(async () => undefined),
+  releaseUnappliedReceipt: vi.fn(async () => undefined),
 }));
-const transitionTrial = jest.fn(async () => undefined);
-jest.mock("../../lib/booking/transitions", () => ({
+const transitionTrial = vi.hoisted(() => vi.fn(async () => undefined));
+const transitionOccurrenceCompletion = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/transitions", () => ({
   __esModule: true,
   REQUEST_ALLOWED_FROM: {},
-  transitionClassEvent: jest.fn(),
-  transitionConsultationRequest: jest.fn(async () => undefined),
-  transitionOccurrenceCompletion: jest.fn(),
-  transitionSubscriptionRequest: jest.fn(),
+  transitionClassEvent: vi.fn(),
+  transitionConsultationRequest: vi.fn(async () => undefined),
+  transitionOccurrenceCompletion: (...a: unknown[]) =>
+    transitionOccurrenceCompletion(...a),
+  transitionMentorshipRequest: vi.fn(),
   transitionTrial: (...a: unknown[]) => transitionTrial(...(a as [])),
-  transitionWebinarEvent: jest.fn(),
+  transitionWebinarEvent: vi.fn(),
 }));
-const transitionParticipant = jest.fn(async () => 1);
-jest.mock("../../lib/booking/participants", () => ({
-  ...jest.requireActual("../../lib/booking/participants"),
+const transitionParticipant = vi.hoisted(() => vi.fn(async () => 1));
+vi.mock("../../lib/booking/participants", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/participants")>(
+    "../../lib/booking/participants",
+  )),
   transitionParticipant: (...a: unknown[]) =>
     transitionParticipant(...(a as [])),
 }));
-jest.mock("../../lib/booking/backup-interest", () => ({
+vi.mock("../../lib/booking/backup-interest", () => ({
   __esModule: true,
-  markAppointmentWindowsBooked: jest.fn(async () => undefined),
+  markAppointmentWindowsBooked: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/trials/conversion", () => ({
+vi.mock("../../lib/trials/conversion", () => ({
   __esModule: true,
-  convertCompletedTrial: jest.fn(async () => undefined),
+  convertCompletedTrial: vi.fn(async () => undefined),
 }));
 // The real savepoint runs only where a pin asks for it.
-const referralSavepoint = { real: false };
-jest.mock("../../lib/referrals/capture", () => ({
+const referralSavepoint = vi.hoisted(() => ({ real: false }));
+vi.mock("../../lib/referrals/capture", () => ({
   __esModule: true,
-  recordReferralCaptureInSavepoint: (...a: unknown[]) =>
+  recordReferralCaptureInSavepoint: async (
+    ...a: Parameters<
+      typeof import("../../lib/referrals/capture").recordReferralCaptureInSavepoint
+    >
+  ) =>
     referralSavepoint.real
-      ? jest
-          .requireActual("../../lib/referrals/capture")
-          .recordReferralCaptureInSavepoint(...a)
+      ? (
+          await vi.importActual<typeof import("../../lib/referrals/capture")>(
+            "../../lib/referrals/capture",
+          )
+        ).recordReferralCaptureInSavepoint(...a)
       : Promise.resolve(undefined),
 }));
-jest.mock("../../lib/referrals/referral-notify", () => ({
+vi.mock("../../lib/referrals/referral-notify", () => ({
   __esModule: true,
-  readCreditsApplied: jest.fn(async () => null),
-  prepareCreditsAppliedEmail: jest.fn(async () => null),
-  stageCreditsApplied: jest.fn(async () => ({})),
+  readCreditsApplied: vi.fn(async () => null),
+  prepareCreditsAppliedEmail: vi.fn(async () => null),
+  stageCreditsApplied: vi.fn(async function () {
+    return {};
+  }),
 }));
-jest.mock("../../lib/referrals/service", () => ({ __esModule: true }));
-jest.mock("../../lib/payments/webhooks/staged-emails", () => ({
+vi.mock("../../lib/referrals/service", () => ({ __esModule: true }));
+vi.mock("../../lib/payments/webhooks/staged-emails", () => ({
   __esModule: true,
-  loadAppointmentForEmails: jest.fn(async () => null),
-  prepareBookedEmails: jest.fn(),
-  preparePaymentFailedEmail: jest.fn(),
-  preparePaymentSuccessEmail: jest.fn(),
-  resolveAppointmentNotificationContext: jest.fn(async () => null),
-  stageBookedEmails: jest.fn(),
-  stagePaymentFailedEmail: jest.fn(),
-  stagePaymentSuccessBells: jest.fn(),
-  stagePaymentSuccessEmail: jest.fn(),
+  loadAppointmentForEmails: vi.fn(async () => null),
+  prepareBookedEmails: vi.fn(),
+  preparePaymentFailedEmail: vi.fn(),
+  preparePaymentSuccessEmail: vi.fn(),
+  resolveAppointmentNotificationContext: vi.fn(async () => null),
+  stageBookedEmails: vi.fn(),
+  stagePaymentFailedEmail: vi.fn(),
+  stagePaymentSuccessBells: vi.fn(),
+  stagePaymentSuccessEmail: vi.fn(),
 }));
-const createAppointmentFromWebhook = jest.fn();
-jest.mock("../../lib/payments/webhooks/legacy-appointment-creation", () => ({
+const createAppointmentFromWebhook = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/legacy-appointment-creation", () => ({
   __esModule: true,
   createAppointmentFromWebhook: (...a: unknown[]) =>
     createAppointmentFromWebhook(...a),
+  LegacyHostTimeHeldError: class extends Error {},
   RecoveryAlreadyDoneError: class extends Error {},
   RecoveryRefusedError: class extends Error {},
 }));
-jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
+vi.mock("../../lib/payments/billing/consumer-invoice", () => ({
   __esModule: true,
-  mintConsumerInvoiceBestEffort: jest.fn(async () => undefined),
+  mintConsumerInvoiceBestEffort: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
+vi.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
-  ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+  refundPayment: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/refund", () => ({
+vi.mock("../../lib/email", () => ({
   __esModule: true,
-  refundPayment: jest.fn(),
-}));
-jest.mock("../../lib/email", () => ({
-  __esModule: true,
-  attempt: jest.fn(),
-  attemptStaged: jest.fn(),
+  attempt: vi.fn(),
+  attemptStaged: vi.fn(),
   EMAIL_BUDGET_MS: { WEBHOOK: 1 },
 }));
-jest.mock("../../lib/novu", () => ({
+vi.mock("../../lib/novu", () => ({
   __esModule: true,
-  attemptTrigger: jest.fn(),
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
-  notifyTrialCancelled: jest.fn(),
+  attemptTrigger: vi.fn(),
+  notifyPaymentSuccess: vi.fn(),
+  notifyPaymentFailed: vi.fn(),
+  notifyAppointmentBooked: vi.fn(),
+  notifyTrialCancelled: vi.fn(),
 }));
-jest.mock("../../lib/stream-logger", () => ({
+vi.mock("../../lib/stream-logger", () => ({
   __esModule: true,
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-const recordSystemErrorSafe = jest.fn(async (..._a: unknown[]) => undefined);
-jest.mock("../../lib/enterprise/system-events", () => ({
+const flushNotificationsAfter = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  __esModule: true,
+  flushNotificationsAfter: (...a: unknown[]) => flushNotificationsAfter(...a),
+}));
+vi.mock("../../lib/email/senders/booking", () => ({
+  __esModule: true,
+  stageTrialLifecycleEmail: vi.fn(async () => []),
+}));
+const recordSystemErrorSafe = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => undefined),
+);
+vi.mock("../../lib/enterprise/system-events", () => ({
   __esModule: true,
   recordSystemError: () => Promise.resolve(),
   recordSystemErrorSafe: (...a: unknown[]) => recordSystemErrorSafe(...a),
@@ -198,6 +261,10 @@ jest.mock("../../lib/enterprise/system-events", () => ({
 import { AppointmentsType, TrialStatus } from "@prisma/client";
 
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
+import { refundPayment } from "../../lib/payments/operations/refund";
+import { mintConsumerInvoiceBestEffort } from "../../lib/payments/billing/consumer-invoice";
+import { loadAppointmentForEmails } from "../../lib/payments/webhooks/staged-emails";
+import { notifyTrialCancelled } from "../../lib/novu";
 import { isLockTimeout } from "../../lib/db/pg-errors";
 import { buildPaymentMetadata } from "../../lib/payments/checkout/schema";
 import { buildApprovalMetadata } from "../../lib/payments/operations/approval-payment";
@@ -205,10 +272,10 @@ import { sanitizeRazorpayNotes } from "../../lib/payments/core/razorpay";
 import { checkoutSchema, createCheckoutData } from "../../schemas/checkout";
 
 const BUYER = "buyerUserId00000000000000000001";
-const PLAN = "clw1111111111111111111111";
+const PLAN = "0196f0a0-0000-7000-8000-000000000001";
 const TRIAL = "clw2222222222222222222222";
 const OTHER_TRIAL = "clw4444444444444444444444";
-const RENEWED = "clw3333333333333333333333";
+const RENEWED = "0196f0a0-0000-7000-8000-000000000003";
 const HOUR_MS = 60 * 60 * 1000;
 const FUTURE = new Date(Date.now() + 72 * HOUR_MS);
 
@@ -224,8 +291,8 @@ function checkoutNotes(
   return notes;
 }
 
-/** The subscription hook's payload: the period start, and a renewal source when renewing. */
-const subscriptionNotes = (extra: { renewsSubscriptionId?: string } = {}) =>
+/** The mentorship hook's payload: the period start, and a renewal source when renewing. */
+const mentorshipNotes = (extra: { renewsMentorshipId?: string } = {}) =>
   checkoutNotes({
     appointmentType: AppointmentsType.MENTORSHIP,
     planId: PLAN,
@@ -285,19 +352,22 @@ function primeAppointment(kind: BookedType, opts: { trial?: boolean } = {}) {
   tx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     appointmentType: kind,
-    trial: kind === "TRIAL" && opts.trial !== false ? { id: TRIAL } : null,
+    trial:
+      kind === "TRIAL" && opts.trial !== false
+        ? { id: TRIAL, expertProfileId: "expert-profile-1" }
+        : null,
     consultation:
       kind === "CONSULTATION"
         ? {
             id: "cons-1",
-            consultationPlan: { expertProfileId: "consultant-profile-1" },
+            consultationPlan: { expertProfileId: "expert-profile-1" },
           }
         : null,
     mentorship:
       kind === "MENTORSHIP"
         ? {
             id: "sub-1",
-            mentorshipPlan: { expertProfileId: "consultant-profile-1" },
+            mentorshipPlan: { expertProfileId: "expert-profile-1" },
           }
         : null,
     webinar: null,
@@ -351,7 +421,7 @@ function expectOneParkedEvent(reason: RegExp) {
 
 /** The structured console line the parking branch prints. */
 const parkedLogLine = () =>
-  (console.error as jest.Mock).mock.calls
+  (console.error as Mock).mock.calls
     .map((call) => call[0])
     .filter((line): line is string => typeof line === "string")
     .map((line) => {
@@ -382,19 +452,26 @@ function expectTrialScheduled(trialId: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "error").mockImplementation(() => {});
+  vi.clearAllMocks();
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
   tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.consultation.findUnique.mockResolvedValue({
     id: "cons-1",
     status: "PENDING",
   });
+  tx.trial.findUnique.mockResolvedValue({
+    status: TrialStatus.AWAITING_PAYMENT,
+    paymentId: null,
+    mentorshipPlan: { title: "Plan" },
+    expertProfile: { user: { id: "expert-1", name: "Expert" } },
+    learnerProfile: { user: { id: BUYER, name: "Buyer" } },
+  });
 });
 
 afterEach(() => {
   referralSavepoint.real = false;
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("a lock timeout inside a Phase 1 savepoint fails the whole capture", () => {
@@ -437,8 +514,8 @@ describe("a lock timeout inside a Phase 1 savepoint fails the whole capture", ()
 });
 
 describe("a capture on a booking that already exists", () => {
-  it("confirms a subscription whose minted notes carry the period start and no end", async () => {
-    const notes = subscriptionNotes();
+  it("confirms a mentorship whose minted notes carry the period start and no end", async () => {
+    const notes = mentorshipNotes();
     expect(notes.schedulingPeriodStartsAt).toBeDefined();
     expect(notes).not.toHaveProperty("schedulingPeriodEndsAt");
     primeBooking("MENTORSHIP");
@@ -458,14 +535,11 @@ describe("a capture on a booking that already exists", () => {
   });
 
   it.each([
-    [
-      "the start only",
-      () => subscriptionNotes({ renewsSubscriptionId: RENEWED }),
-    ],
+    ["the start only", () => mentorshipNotes({ renewsMentorshipId: RENEWED })],
     [
       "neither period key",
       () => {
-        const notes = subscriptionNotes({ renewsSubscriptionId: RENEWED });
+        const notes = mentorshipNotes({ renewsMentorshipId: RENEWED });
         delete notes.schedulingPeriodStartsAt;
         return notes;
       },
@@ -513,6 +587,44 @@ describe("a capture on a booking that already exists", () => {
     },
   );
 
+  it.each<BookedType>(["TRIAL", "CONSULTATION", "MENTORSHIP"])(
+    "links the %s booking's seats to the captured payment, by the booked type",
+    async (kind) => {
+      primeBooking(kind);
+
+      // The notes name another kind; the booked row decides.
+      expectConfirmed(
+        await handlePaymentSuccess(
+          "order_1",
+          { appointmentType: "WEBINAR" },
+          599400,
+          "pay_1",
+        ),
+      );
+      expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith({
+        where: { appointmentId: "appt-1", paymentId: null },
+        data: { paymentId: "pay1" },
+      });
+    },
+  );
+
+  it("links no seat when the capture lands after the session started", async () => {
+    primeBooking("CONSULTATION");
+    tx.appointmentOccurrence.findMany.mockResolvedValueOnce([
+      {
+        id: "occ-1",
+        startsAt: new Date(Date.now() - 60 * 60 * 1000),
+        endsAt: new Date(Date.now() - 30 * 60 * 1000),
+      },
+    ]);
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { paymentId: "pay1" } }),
+    );
+  });
+
   it("confirms a trial capture whose notes are empty and moves the booked trial", async () => {
     primeBooking("TRIAL");
 
@@ -548,13 +660,13 @@ describe("a capture on a booking that already exists", () => {
     );
   });
 
-  it("moves no trial for a subscription whose notes name one", async () => {
+  it("moves no trial for a mentorship whose notes name one", async () => {
     primeBooking("MENTORSHIP");
 
     expectConfirmed(
       await handlePaymentSuccess(
         "order_1",
-        { ...subscriptionNotes(), trialId: OTHER_TRIAL },
+        { ...mentorshipNotes(), trialId: OTHER_TRIAL },
         599400,
         "pay_1",
       ),
@@ -573,7 +685,7 @@ describe("a capture on a booking that already exists", () => {
       resolvedPayment: {
         paymentForEarnings: { id: "pay1" },
         earningsAppointmentType: "CONSULTATION",
-        expertProfileId: "consultant-profile-1",
+        expertProfileId: "expert-profile-1",
       },
     });
 
@@ -611,6 +723,9 @@ describe("a capture on a booking that already exists", () => {
     ]);
     expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
     expect(transitionTrial).not.toHaveBeenCalled();
+    expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { paymentId: "pay1" } }),
+    );
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
     expectNoGatewayRead();
     expectOneParkedEvent(/^Trial booking appt-1 has no trial$/);
@@ -650,18 +765,202 @@ describe("a capture on a booking that already exists", () => {
   );
 });
 
+describe("a paid trial whose time went to someone else", () => {
+  const trialMoves = () =>
+    transitionTrial.mock.calls.map(
+      (call) => (call as unknown as [unknown, { to: TrialStatus }])[1].to,
+    );
+
+  /** The trial ended CANCELLED in the capture's commit, with its hold and seats. */
+  function expectTrialReleased() {
+    expect(trialMoves()).toEqual([TrialStatus.CANCELLED]);
+    expect(transitionTrial).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { id: TRIAL },
+        data: { pendingPaymentUrl: null, paymentDueAt: null },
+      }),
+    );
+    expect(tx.appointment.updateMany).toHaveBeenCalledWith({
+      where: { id: "appt-1", deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(transitionParticipant).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ appointmentId: "appt-1" }),
+      "CANCELLED",
+    );
+  }
+
+  /** The money went back once, nothing was sold, and one notice went out. */
+  function expectRefundedOnce() {
+    expect(refundPayment).toHaveBeenCalledWith(
+      expect.not.objectContaining({ amountPaise: expect.anything() }),
+    );
+    expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
+    expect(createEarningsFromPayment).not.toHaveBeenCalled();
+    expect(mintConsumerInvoiceBestEffort).not.toHaveBeenCalled();
+    // The success email and the booked bell are staged off this read of the transaction.
+    expect(loadAppointmentForEmails).not.toHaveBeenCalledWith(
+      tx,
+      expect.anything(),
+    );
+    expect(notifyTrialCancelled).toHaveBeenCalledTimes(1);
+    expect(notifyTrialCancelled).toHaveBeenCalledWith(
+      ["expert-1", BUYER],
+      expect.anything(),
+      `trial-cancelled:${TRIAL}`,
+      expect.objectContaining({ tx }),
+    );
+    expect(flushNotificationsAfter).toHaveBeenCalledTimes(1);
+  }
+
+  beforeEach(() => {
+    primeBooking("TRIAL");
+    tx.appointmentParticipant.findMany.mockResolvedValue([
+      { userId: BUYER },
+      { userId: "expert-1" },
+    ] as never);
+    vi.mocked(notifyTrialCancelled).mockResolvedValue([]);
+  });
+
+  it("is cancelled in the capture's commit and refunded once, never scheduled", async () => {
+    tx.appointmentOccurrence.findMany.mockResolvedValueOnce([
+      {
+        id: "occ-1",
+        startsAt: FUTURE,
+        endsAt: new Date(FUTURE.getTime() + HOUR_MS / 2),
+      },
+    ]);
+    // The first read asks for a started hold; the second is the overlap re-check.
+    tx.appointmentOccurrence.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: "occ-2", appointmentId: "appt-2" });
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expectTrialReleased();
+    expectRefundedOnce();
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+    expect(tx.payment.update).toHaveBeenCalledWith({
+      where: { id: "pay1" },
+      data: {
+        description:
+          "Auto-refund pending: double-booking blocked at confirmation. Booking NOT confirmed.",
+      },
+    });
+  });
+
+  it("is cancelled and refunded when the database refuses the overlap at commit", async () => {
+    const row = await globalPaymentFindUnique();
+    globalPaymentFindUnique.mockResolvedValue({
+      ...row,
+      appointment: { ...row.appointment, id: "appt-1", trial: { id: TRIAL } },
+    });
+    runTransaction.mockRejectedValueOnce(
+      Object.assign(new Error("exclusion"), {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "23P01", originalCode: "23P01" },
+      }),
+    );
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expectTrialReleased();
+    expectRefundedOnce();
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a capture of the wrong amount", () => {
+  const WRONG = 599_300;
+  /** The booking as the release and the failed-payment cleanup read it. */
+  const primeHold = (
+    kind: BookedType | "WEBINAR",
+    trialStatus: TrialStatus = TrialStatus.AWAITING_PAYMENT,
+    otherSales: { id: string }[] = [],
+  ) => {
+    primePayment(kind as BookedType);
+    tx.appointment.findUnique.mockResolvedValue({
+      id: "appt-1",
+      appointmentType: kind,
+      trial: kind === "TRIAL" ? { id: TRIAL, status: trialStatus } : null,
+      payments: otherSales,
+      occurrences: [{ id: "occ-1", isTentative: true, deletedAt: null }],
+      consultation: kind === "CONSULTATION" ? { id: "cons-1" } : null,
+      mentorship: null,
+    });
+  };
+  const capture = () => handlePaymentSuccess("order_1", {}, WRONG, "pay_1");
+
+  beforeEach(() => vi.mocked(notifyTrialCancelled).mockResolvedValue([]));
+
+  it("frees a consultation's held session, once however often it is delivered", async () => {
+    primeHold("CONSULTATION");
+
+    expect(await capture()).toBe("amount_mismatch");
+    tx.payment.findUnique.mockResolvedValue({
+      ...(await tx.payment.findUnique()),
+      paymentStatus: "SUCCEEDED",
+    });
+    expect(await capture()).toBeNull();
+
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
+    expect(transitionOccurrenceCompletion).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { appointmentId: "appt-1", isTentative: true, deletedAt: null },
+        to: "CANCELLED",
+      }),
+    );
+    expect(refundPayment).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels an unpaid trial and tells both parties once", async () => {
+    primeHold("TRIAL");
+
+    await capture();
+
+    expect(transitionTrial).toHaveBeenCalledTimes(1);
+    expect(transitionTrial).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        where: { id: TRIAL },
+        to: TrialStatus.CANCELLED,
+      }),
+    );
+    expect(flushNotificationsAfter).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an event, whose sessions every seat shares", () => primeHold("WEBINAR")],
+    [
+      "a trial already scheduled",
+      () => primeHold("TRIAL", TrialStatus.SCHEDULED),
+    ],
+    [
+      "a booking another payment has bought",
+      () => primeHold("CONSULTATION", undefined, [{ id: "pay-other" }]),
+    ],
+  ])("leaves %s alone", async (_what, prime) => {
+    prime();
+
+    expect(await capture()).toBe("amount_mismatch");
+
+    expect(transitionOccurrenceCompletion).not.toHaveBeenCalled();
+    expect(transitionTrial).not.toHaveBeenCalled();
+    expect(tx.appointment.updateMany).not.toHaveBeenCalled();
+    expect(flushNotificationsAfter).not.toHaveBeenCalled();
+  });
+});
+
 describe("a capture with no booking yet", () => {
-  it("still parks the same short subscription notes: the create path needs the period", async () => {
+  it("still parks the same short mentorship notes: the create path needs the period", async () => {
     // The Payment row exists and has no booking: the create path, not a pre-mint adoption.
     primePayment(null);
 
     expect(
-      await handlePaymentSuccess(
-        "order_1",
-        subscriptionNotes(),
-        599400,
-        "pay_1",
-      ),
+      await handlePaymentSuccess("order_1", mentorshipNotes(), 599400, "pay_1"),
     ).toBeNull();
     expect(stampDescriptions()[0]).toMatch(
       /^REQUIRES_MANUAL_RECOVERY: Metadata validation failed: .*Customer charged but appointment NOT created\.$/,

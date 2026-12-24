@@ -1,20 +1,17 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { readJsonBody } from "@/lib/api/parse";
 import { applyRateLimit, spamLimiter } from "@/lib/rate-limit";
-import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { createGrievanceCaseTx } from "@/lib/support/create-ticket";
+import { PRIVACY_COMPLAINT_CATEGORY } from "@/lib/support/case-topic";
+import { PrivacyComplaintSchema } from "@/schemas/privacy-complaint";
 
-// #701 — DPDP Rule 13 grievance intake (minimal). A data principal files a
-// grievance; it's stored durably and surfaced to ops via a system event. The
-// redressal SLA workflow (assignment, deadlines, closure audit) is deferred.
-const GrievanceSchema = z.object({
-  subject: z.string().trim().min(3).max(200),
-  description: z.string().trim().min(10).max(5000),
-});
-
+/**
+ * A signed-in person's privacy complaint: a personal support case of its own, answered from
+ * the staff queue and followed from the filer's support cases list.
+ */
 export async function POST(req: NextRequest) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
@@ -26,7 +23,7 @@ export async function POST(req: NextRequest) {
   try {
     const read = await readJsonBody(req);
     if (read.error) return read.error;
-    const parsed = GrievanceSchema.safeParse(read.body);
+    const parsed = PrivacyComplaintSchema.safeParse(read.body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid request" },
@@ -34,25 +31,25 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const grievance = await prisma.dpdpGrievance.create({
-      data: {
-        userId,
-        subject: parsed.data.subject,
-        description: parsed.data.description,
-      },
-      select: { id: true, status: true, createdAt: true },
-    });
+    const { subject, description } = parsed.data;
+    const supportCase = await prisma.$transaction((tx) =>
+      createGrievanceCaseTx(tx, {
+        category: PRIVACY_COMPLAINT_CATEGORY,
+        ownerId: userId,
+        title: subject,
+        description,
+        message: {
+          authorUserId: userId,
+          body: description,
+          metadata: { origin: "privacy-complaint" },
+        },
+      }),
+    );
 
-    // Ops visibility — engineering-facing, not rendered to the user. Awaited so
-    // the insert completes before the serverless function freezes (this is a
-    // low-volume compliance surface, so the extra insert is cheap).
-    await recordSystemEvent({
-      category: "COMPLIANCE",
-      message: `DPDP grievance ${grievance.id} filed by user ${userId}`,
-      context: { grievanceId: grievance.id, userId },
-    });
-
-    return NextResponse.json({ grievance }, { status: 201 });
+    return NextResponse.json(
+      { referenceNumber: supportCase.referenceNumber },
+      { status: 201 },
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

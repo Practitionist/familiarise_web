@@ -229,7 +229,7 @@ export const TagSchema = z.object({
   domainId: z.string(),
 });
 
-export const ConsultantProfileSchema = z.object({
+export const ExpertProfileSchema = z.object({
   id: z.string().optional(),
   description: z.string().optional(),
   qualifications: z.string().optional(),
@@ -243,7 +243,7 @@ export const ConsultantProfileSchema = z.object({
 });
 
 // Curriculum / roadmap entries. Declared ahead of the plan schemas because both
-// SubscriptionPlanSchema and ClassPlanSchema embed them.
+// MentorshipPlanSchema and ClassPlanSchema embed them.
 export const ClassContentSchema = z.object({
   id: z.string().optional(),
   title: z
@@ -301,8 +301,8 @@ export const ClassContentSchema = z.object({
   classPlanId: z.string().optional(),
 });
 
-// Subscription roadmap entries carry the same shape; only the owning FK differs.
-export const SubscriptionContentSchema = ClassContentSchema.omit({
+// Mentorship roadmap entries carry the same shape; only the owning FK differs.
+export const MentorshipContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
   mentorshipPlanId: z.string().optional(),
@@ -366,7 +366,7 @@ export const PlanCadenceSchema = z.object({
   sessionDurationInHours: sessionDurationInHoursSchema,
 });
 
-export const SubscriptionPlanSchema = z.object({
+export const MentorshipPlanSchema = z.object({
   id: z.string().optional(),
   title: planTitleSchema,
   // Required at the validation edge even though the DB column stays nullable
@@ -410,8 +410,8 @@ export const SubscriptionPlanSchema = z.object({
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
   mentorshipContents: z
-    .array(SubscriptionContentSchema)
-    .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
+    .array(MentorshipContentSchema)
+    .refine((contents: z.infer<typeof MentorshipContentSchema>[]) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
     }, "Roadmap sessions must have unique titles")
@@ -453,7 +453,7 @@ const BaseEventPlanSchema = z.object({
   learningOutcomes: learningOutcomesSchema,
   topics: topicsSchema,
 
-  // Make consultant fields optional and nullable
+  // Make expert fields optional and nullable
   expertProfileId: z.string().optional().nullable(),
   expertProfile: z.any().optional().nullable(),
 
@@ -477,7 +477,6 @@ const waitlistShape = {
 
 // Webinar specific schema
 export const WebinarPlanSchema = BaseEventPlanSchema.extend({
-  certificateProvided: z.boolean().default(false),
   ...waitlistShape,
   ...recordingShape,
   shareRecordingsWithAllAttendees: z.boolean().default(false),
@@ -493,7 +492,7 @@ export const WebinarPlanSchema = BaseEventPlanSchema.extend({
 
 export const ClassPlanSchema = BaseEventPlanSchema.extend({
   planType: z.literal("class"),
-  // Bounds mirror SubscriptionPlanSchema. They were absent here, so a class
+  // Bounds mirror MentorshipPlanSchema. They were absent here, so a class
   // could be authored at 999 months × 500 sessions/week — and `totalSessions`
   // / `totalHours` are derived from both, which fed the allocation engine.
   durationInMonths: z
@@ -503,7 +502,7 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   // #1071 — planner CRUD now expands each session into N×30min atoms via
   // `getSlotsPerCall` (= ceil(hours/0.5)). WebinarPlan already refined to
   // 30-minute steps; ClassPlan only had min/max, so a 0.75h class silently
-  // became 2×30 = 60min on the consultant's calendar. Reject at the schema
+  // became 2×30 = 60min on the expert's calendar. Reject at the schema
   // rather than clamping the last atom (non-30 ends break allocator parity).
   sessionDurationInHours: z
     .number()
@@ -514,7 +513,6 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
       "Session duration must be in 30-minute increments",
     )
     .default(1),
-  certificateProvided: z.boolean().default(false),
   ...waitlistShape,
   ...recordingShape,
   sessionsPerWeek: sessionsPerWeekSchema,
@@ -530,10 +528,7 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
     }, "Class contents must have unique titles")
     // An absent list is read as empty, so it is refused like one.
     .prefault([]),
-  // Named for the manifest field that authors it. It was `startDate` here and
-  // `schedulingStartDate` on the form, so the resolver stripped the value and
-  // no class ever sent a start date to the API.
-  // The editor's time picker writes an ISO string; a loaded value is a Date.
+  // The first session, on an organisation's class form only. The time picker writes an ISO string.
   schedulingStartDate: z.coerce.date().optional().nullable(),
   endDate: z.date().optional().nullable(),
   // #1819 — empty means "until session 1"; the route caps it at totalSessions.
@@ -552,23 +547,36 @@ export const ConsultationPlanBodySchema = ConsultationPlanSchema.omit({
   price: true,
 }).extend({ pricePaise: priceSchema });
 
-export const SubscriptionPlanBodySchema = SubscriptionPlanSchema.omit({
+export const MentorshipPlanBodySchema = MentorshipPlanSchema.omit({
   price: true,
   trialPrice: true,
 }).extend({ pricePaise: priceSchema, trialPricePaise: trialPriceSchema });
 
+// No certificate is ever issued, so a client cannot switch the stored flag on:
+// any sent value parses to false, and an omitted one stays omitted.
+const certificateNotOffered = z
+  .boolean()
+  .optional()
+  .transform((sent) => (sent === undefined ? undefined : false));
+
 export const WebinarPlanBodySchema = WebinarPlanSchema.omit({
   price: true,
-}).extend({ pricePaise: priceSchema });
+}).extend({
+  pricePaise: priceSchema,
+  certificateProvided: certificateNotOffered,
+});
 
 export const ClassPlanBodySchema = ClassPlanSchema.omit({
   price: true,
-}).extend({ pricePaise: priceSchema });
+}).extend({
+  pricePaise: priceSchema,
+  certificateProvided: certificateNotOffered,
+});
 
-// Add ConsultantPlans schema
-export const ConsultantPlansSchema = z.object({
+// Add ExpertPlans schema
+export const ExpertPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  mentorshipPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(MentorshipPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });
@@ -576,9 +584,9 @@ export const ConsultantPlansSchema = z.object({
 export type Domain = z.infer<typeof DomainSchema>;
 export type SubDomain = z.infer<typeof SubDomainSchema>;
 export type Tag = z.infer<typeof TagSchema>;
-export type ConsultantProfile = z.infer<typeof ConsultantProfileSchema>;
+export type ExpertProfile = z.infer<typeof ExpertProfileSchema>;
 export type ConsultationPlan = z.infer<typeof ConsultationPlanSchema>;
-export type SubscriptionPlan = z.infer<typeof SubscriptionPlanSchema>;
+export type MentorshipPlan = z.infer<typeof MentorshipPlanSchema>;
 export type WebinarPlan = z.infer<typeof WebinarPlanSchema>;
 export type ClassPlan = z.infer<typeof ClassPlanSchema>;
 export type ClassContent = z.infer<typeof ClassContentSchema>;

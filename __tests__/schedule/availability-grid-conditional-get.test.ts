@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -14,19 +14,20 @@
  * and a changed marker answers 200 with a different tag.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
-import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
+import { GET } from "../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import prisma from "@/lib/prisma";
 
-const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
-const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
+const EXPERT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
+const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${EXPERT_ID}`;
 const QUERY =
   "startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC";
 
-const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
-const mockedAppointments = prisma.appointment.findMany as jest.Mock;
+const mockedMarker = prisma.$queryRaw as unknown as Mock;
+const mockedProfile = prisma.expertProfile.findUnique as Mock;
+const mockedAppointments = prisma.appointment.findMany as Mock;
 
 function marker(overrides: Record<string, Date | number | null> = {}) {
   return [
@@ -51,14 +52,14 @@ function request(ifNoneMatch?: string) {
   });
 }
 
-const params = Promise.resolve({ consultantId: CONSULTANT_ID });
+const params = Promise.resolve({ expertId: EXPERT_ID });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedMarker.mockResolvedValue(marker());
   mockedProfile.mockResolvedValue({
-    id: CONSULTANT_ID,
-    userId: "user-consultant",
+    id: EXPERT_ID,
+    userId: "user-expert",
     scheduleType: "WEEKLY",
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: [],
@@ -83,7 +84,7 @@ describe("availability grid conditional GET", () => {
     const first = await GET(request(), { params });
     const etag = first.headers.get("ETag") as string;
 
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     mockedMarker.mockResolvedValue(marker());
 
     const second = await GET(request(etag), { params });
@@ -149,8 +150,8 @@ describe("availability grid conditional GET", () => {
   });
 
   it("reads the session only when a gate needs the caller", async () => {
-    const { getSession } = jest.requireMock("../../lib/auth-server");
-    getSession.mockClear();
+    const { getSession } = await import("../../lib/auth-server");
+    vi.mocked(getSession).mockClear();
     await GET(new NextRequest(`${URL_BASE}?${QUERY}`), { params });
     expect(getSession).not.toHaveBeenCalled();
     await GET(

@@ -1,33 +1,42 @@
-/** @jest-environment node */
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+/** @vitest-environment node */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-bell", () => ({
-  stageBell: jest.fn(async () => null),
+vi.mock("../../lib/novu/stage-bell", () => ({
+  stageBell: vi.fn(async () => null),
 }));
-jest.mock("../../lib/email/deliver", () => ({
-  stage: jest.fn(async () => null),
+vi.mock("../../lib/email/deliver", () => ({
+  stage: vi.fn(async () => null),
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/payments/operations/booking-refund", () => ({
-  refundBookingPayment: jest.fn(),
+vi.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: vi.fn(),
 }));
-jest.mock("../../lib/support/case-access", () => ({
-  canCorrespondOnCase: jest.fn(async () => true),
-  caseCorrespondentIds: jest.fn(async () => []),
+vi.mock("../../lib/support/case-access", () => ({
+  canCorrespondOnCase: vi.fn(async () => true),
+  caseCorrespondentIds: vi.fn(async () => []),
 }));
-jest.mock("../../lib/booking/plan-refund", () => ({
-  ...jest.requireActual("../../lib/booking/plan-refund"),
-  removePlanSessions: jest.fn(async () => ({ ok: true, sessionsRefunded: 9 })),
-  restorePlanSessions: jest.fn(async () => ({ ok: true, sessionsRefunded: 0 })),
+vi.mock("../../lib/booking/plan-refund", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/plan-refund")>(
+    "../../lib/booking/plan-refund",
+  )),
+  removePlanSessions: vi.fn(async function () {
+    return { ok: true, sessionsRefunded: 9 };
+  }),
+  restorePlanSessions: vi.fn(async function () {
+    return { ok: true, sessionsRefunded: 0 };
+  }),
 }));
-jest.mock("../../lib/support/case-service", () => ({
-  executePatchLifecycleTx: jest.fn(),
-  latestCaseDecisionTx: jest.fn(async () => null),
-  caseDecidedDetail: jest.fn(() => ({})),
+vi.mock("../../lib/support/case-service", () => ({
+  executePatchLifecycleTx: vi.fn(),
+  latestCaseDecisionTx: vi.fn(async () => null),
+  caseDecidedDetail: vi.fn(function () {
+    return {};
+  }),
 }));
 
 type Row = Record<string, unknown>;
@@ -56,7 +65,7 @@ function mockMatches(row: Row, where: Where | undefined): boolean {
   });
 }
 
-const mockStore = {
+const mockStore = vi.hoisted(() => ({
   recommendations: [] as Row[],
   events: [] as Row[],
   opsRows: [] as Row[],
@@ -65,76 +74,82 @@ const mockStore = {
   keyedRefund: null as Row | null,
   refunds: [] as Row[],
   creditUsedPaise: 0,
-};
+}));
 
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const recs = () => mockStore.recommendations;
   const db = {
     supportCase: {
-      findFirst: jest.fn(),
-      findUniqueOrThrow: jest.fn(),
-      updateMany: jest.fn(async () => ({ count: 1 })),
+      findFirst: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      updateMany: vi.fn(async function () {
+        return { count: 1 };
+      }),
     },
-    supportCaseSubject: { findFirst: jest.fn(async () => null) },
-    supportCaseDecision: { findUnique: jest.fn() },
-    supportCaseEvidenceRequest: { findUnique: jest.fn(async () => null) },
-    moderationAction: { findUnique: jest.fn() },
+    supportCaseSubject: { findFirst: vi.fn(async () => null) },
+    supportCaseDecision: { findUnique: vi.fn() },
+    supportCaseEvidenceRequest: { findUnique: vi.fn(async () => null) },
+    moderationAction: { findUnique: vi.fn() },
     supportCaseEvent: {
-      findFirst: jest.fn(
+      findFirst: vi.fn(
         async ({ where }: { where: Where }) =>
           mockStore.events.find((e) =>
             mockMatches(e, { ...where, createdAt: undefined }),
           ) ?? null,
       ),
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      create: vi.fn(async ({ data }: { data: Row }) => {
         mockStore.events.push(data);
         return { id: `evt-${mockStore.events.length}`, ...data };
       }),
     },
     supportFinancialRecommendation: {
-      findUnique: jest.fn(async () => null),
-      findFirst: jest.fn(
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(
         async ({ where }: { where: Where }) =>
           recs().find((r) => mockMatches(r, where)) ?? null,
       ),
-      findFirstOrThrow: jest.fn(async ({ where }: { where: Where }) => {
+      findFirstOrThrow: vi.fn(async ({ where }: { where: Where }) => {
         const row = recs().find((r) => mockMatches(r, where));
         if (!row) throw new Error("not found");
         return row;
       }),
-      findMany: jest.fn(async ({ where }: { where: Where }) =>
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
         recs().filter((r) => mockMatches(r, where)),
       ),
-      updateMany: jest.fn(
+      updateMany: vi.fn(
         async ({ where, data }: { where: Where; data: Row }) => {
           const hit = recs().filter((r) => mockMatches(r, where));
           hit.forEach((r) => Object.assign(r, data));
           return { count: hit.length };
         },
       ),
-      create: jest.fn(async ({ data }: { data: Row }) => {
+      create: vi.fn(async ({ data }: { data: Row }) => {
         const row = { id: "rec-new", decidedAt: null, ...data };
         recs().push(row);
         return row;
       }),
     },
-    payment: { findFirst: jest.fn(async () => mockStore.payment) },
+    payment: { findFirst: vi.fn(async () => mockStore.payment) },
     refund: {
-      findFirst: jest.fn(async () => mockStore.keyedRefund),
-      findMany: jest.fn(async ({ where }: { where: Where }) =>
+      findFirst: vi.fn(async () => mockStore.keyedRefund),
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
         mockStore.refunds.filter((r) =>
           mockMatches(r, { ...where, supportRecommendation: undefined }),
         ),
       ),
     },
-    opsActionLog: { findMany: jest.fn(async () => mockStore.opsRows) },
-    user: { count: jest.fn(async () => mockStore.admins) },
+    opsActionLog: { findMany: vi.fn(async () => mockStore.opsRows) },
+    user: { count: vi.fn(async () => mockStore.admins) },
     referralCreditUsage: {
-      aggregate: jest.fn(async () => ({
-        _sum: { amountPaise: mockStore.creditUsedPaise },
-      })),
+      aggregate: vi.fn(async function () {
+        return {
+          _sum: { amountPaise: mockStore.creditUsedPaise },
+        };
+      }),
     },
-    $transaction: jest.fn(),
+    // The payment lock an approval by session count takes.
+    $queryRaw: vi.fn(async () => []),
+    $transaction: vi.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
     callback(db),
@@ -142,25 +157,26 @@ jest.mock("../../lib/prisma", () => {
   return { __esModule: true, default: db };
 });
 
-import prisma from "../../lib/prisma";
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
 import {
   executePatchLifecycleTx,
   latestCaseDecisionTx,
 } from "../../lib/support/case-service";
-import { requiresSecondApprover } from "../../lib/backoffice/ops-proposals";
 import {
   removePlanSessions,
   restorePlanSessions,
 } from "../../lib/booking/plan-refund";
 import {
   CaseActionRequestSchema,
+  assertCaseRefundReviewable,
   performCaseAction,
-  priceCaseRefundReview,
   quoteCaseRefund,
 } from "../../lib/support/case-actions";
 
-const db = jest.mocked(prisma, { shallow: false });
+const db = await vi.hoisted(async () => {
+  const { default: prisma } = await import("../../lib/prisma");
+  return vi.mocked(prisma, { deep: true });
+});
 const caseUpdatedAt = new Date("2026-10-20T10:00:00Z");
 const admin = { userId: "admin-2", role: "ADMIN" as const };
 const staff = { userId: "staff-1", role: "STAFF" as const };
@@ -192,6 +208,8 @@ function recommendation(over: Row = {}): Row {
     decidedById: null,
     isApproved: null,
     releasesSeat: false,
+    purpose: null,
+    coveredOccurrenceIds: [],
     voidedAt: null,
     refundId: null,
     refund: null,
@@ -213,7 +231,7 @@ const review = (approve: boolean, over: Row = {}) => ({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStore.recommendations = [recommendation()];
   mockStore.events = [];
   mockStore.opsRows = [];
@@ -233,7 +251,7 @@ beforeEach(() => {
   };
   db.supportCase.findFirst.mockResolvedValue(supportCase as never);
   db.supportCase.findUniqueOrThrow.mockResolvedValue(supportCase as never);
-  jest.mocked(refundBookingPayment).mockResolvedValue({
+  vi.mocked(refundBookingPayment, { deep: true }).mockResolvedValue({
     refundId: "refund-1",
     amountRefundedPaise: 300_000,
     rail: "GATEWAY",
@@ -303,10 +321,10 @@ describe("bounded staff refunds", () => {
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
-  it("refuses staff once their ops-log refunds reach ₹50,000 in 24 hours", async () => {
+  it("refuses staff once their ops-log refunds reach ₹30,000 in 24 hours", async () => {
     mockStore.opsRows = [
-      { after: { movedPaise: 4_000_000 } },
-      { after: { movedPaise: 900_000 } },
+      { after: { movedPaise: 2_500_000 } },
+      { after: { movedPaise: 400_000 } },
       { after: { status: "FAILED", code: "GATEWAY_REFUND_FAILED" } },
     ];
     await expect(
@@ -353,19 +371,16 @@ describe("bounded staff refunds", () => {
 });
 
 describe("maker and checker", () => {
-  it("refuses the author's own approval while two admins are active", async () => {
+  it("lets an admin execute their own recommendation, with two ADMIN rows", async () => {
     mockStore.recommendations = [recommendation({ proposedById: "admin-2" })];
     mockStore.admins = 2;
     await expect(
       performCaseAction("case-1", admin, review(true)),
-    ).rejects.toMatchObject({ code: "SAME_AUTHOR" });
-    mockStore.admins = 1;
-    await expect(
-      performCaseAction("case-1", admin, review(true)),
     ).resolves.toMatchObject({ isApproved: true });
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });
 
-  it("prices a split remedy cumulatively, so the second-admin threshold still applies", async () => {
+  it("judges a split remedy against the balance its earlier remedies left", async () => {
     mockStore.payment.amountPaise = 10_000_000;
     mockStore.recommendations = [
       recommendation({ amountPaise: 1_000_000 }),
@@ -376,17 +391,6 @@ describe("maker and checker", () => {
         isApproved: true,
       }),
     ];
-    const price = await priceCaseRefundReview(db as never, "case-1", admin, {
-      recommendationId: "rec-1",
-      approve: true,
-    });
-    expect(price).toBe(3_000_000);
-    expect(
-      await requiresSecondApprover(
-        { user: { count: async () => 2 } } as never,
-        price,
-      ),
-    ).toBe(true);
     await expect(
       performCaseAction(
         "case-1",
@@ -397,7 +401,7 @@ describe("maker and checker", () => {
     await performCaseAction(
       "case-1",
       admin,
-      review(true, { expectedRefundablePaise: 8_000_000 }),
+      review(true, { expectedRefundablePaise: 8_000_000, confirm: "REFUND" }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
   });
@@ -433,7 +437,7 @@ describe("refund execution correctness", () => {
     expect(db.supportFinancialRecommendation.updateMany).not.toHaveBeenCalled();
   });
 
-  it("replays a second-admin approval after a case message moved the case version", async () => {
+  it("approves a refund after a case message moved the case version", async () => {
     await expect(
       performCaseAction(
         "case-1",
@@ -488,22 +492,10 @@ describe("refund execution correctness", () => {
         note: "RETRIED",
       }),
     );
-    expect(
-      await priceCaseRefundReview(db as never, "case-1", admin, {
-        recommendationId: "rec-1",
-        approve: true,
-      }),
-    ).toBe(300_000);
 
     mockStore.recommendations[0].refund = { id: "refund-1", status: "PENDING" };
     const replayed = await performCaseAction("case-1", admin, review(true));
     expect(replayed).toMatchObject({ movedPaise: 0 });
-    expect(
-      await priceCaseRefundReview(db as never, "case-1", admin, {
-        recommendationId: "rec-1",
-        approve: true,
-      }),
-    ).toBe(0);
   });
 
   it("lets an admin void an approval whose refund failed, with a typed event", async () => {
@@ -633,9 +625,11 @@ describe("refund execution correctness", () => {
     ["the plan's session count moved under it", "RACED", "CONFLICT"],
     ["its plan settled without it", "PLAN_SETTLED", "NOT_VOIDABLE"],
   ] as const)("refuses the void when %s", async (_why, reason, code) => {
-    jest
-      .mocked(restorePlanSessions)
-      .mockResolvedValueOnce({ ok: false, reason, removable: 0 });
+    vi.mocked(restorePlanSessions, { deep: true }).mockResolvedValueOnce({
+      ok: false,
+      reason,
+      removable: 0,
+    });
     mockStore.recommendations = [failedRemedy()];
     await expect(voidRemedy()).rejects.toMatchObject({ code });
   });
@@ -654,7 +648,7 @@ describe("refund execution correctness", () => {
       "pay-1",
       9,
     );
-    jest.mocked(removePlanSessions).mockClear();
+    vi.mocked(removePlanSessions, { deep: true }).mockClear();
     mockStore.recommendations = [failedRemedy({ decidedById: admin.userId })];
     await performCaseAction("case-1", admin, review(true));
     expect(removePlanSessions).not.toHaveBeenCalled();
@@ -671,7 +665,7 @@ describe("refund execution correctness", () => {
   });
 
   it("refuses an approval when the plan closed after the recommendation", async () => {
-    jest.mocked(removePlanSessions).mockResolvedValueOnce({
+    vi.mocked(removePlanSessions, { deep: true }).mockResolvedValueOnce({
       ok: false,
       reason: "PLAN_CLOSED",
       removable: 0,
@@ -928,7 +922,7 @@ describe("refund execution correctness", () => {
       ).blocked,
     ).toMatchObject({ code: "PRICE_FREE_PAYMENT" });
     await expect(
-      priceCaseRefundReview(db as never, "case-1", admin, {
+      assertCaseRefundReviewable(db as never, "case-1", admin, {
         recommendationId: "rec-1",
         approve: true,
       }),
@@ -978,7 +972,7 @@ describe("refund decisions follow the money", () => {
       }),
     ).rejects.toMatchObject({ code: "RECOMMENDATION_OPEN" });
     expect(executePatchLifecycleTx).not.toHaveBeenCalled();
-    jest.mocked(latestCaseDecisionTx).mockResolvedValueOnce({
+    vi.mocked(latestCaseDecisionTx, { deep: true }).mockResolvedValueOnce({
       id: "dec-1",
       outcome: "NO_REMEDY",
       appealUntil: new Date(),

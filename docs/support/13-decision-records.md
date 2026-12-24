@@ -4,7 +4,7 @@ type: explanation
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-11-24
+last-reviewed: 2026-12-15
 ---
 
 # Support decision records
@@ -29,12 +29,12 @@ These are short records of the owner decisions that shaped the support system: t
 - **Planned (P2).** A `CaseAction` registry and `SupportRemedy` rows with an execution intent.
 - **See** [money remedies](05-money-remedies.md).
 
-## SD-3: Staff execute bounded refunds; admins and a second admin above the bounds
+## SD-3: Staff execute bounded refunds; one admin above the bounds
 
 - **Status:** Accepted, implemented.
 - **Context.** Admin-only execution made every small goodwill refund a queue for admins, while the ₹25,000 second-admin rule could be split across recommendations and the author could approve their own.
-- **Decision.** STAFF may send up to ₹5,000 per payment, counted across every live refund and approved remedy on it, and up to ₹50,000 in any rolling 24 hours, summed from their own ops-log rows and serialized by a per-staff lock. ADMIN goes above that. Above ₹25,000 per payment, priced cumulatively, a second admin approves when two or more admins exist. The author of a recommendation cannot approve it. Platform cancels by staff count toward the same caps.
-- **Consequences.** Most refunds need no admin. The caps are app-enforced; a gateway door whose ops-log write fails after money moved is reported to Sentry but not counted. The platform cancel door has no second approver. Since 2026-11-12 a credit restoration counts at its credit value and the refund door keeps the staff lock on an unknown outcome; see [the money doors decision record](../decisions/2026-11-12-bug-hunt-money-doors.md).
+- **Decision.** STAFF may send up to ₹5,000 per payment, counted across every live refund and approved remedy on it, and up to ₹30,000 in any rolling 24 hours, summed from their own ops-log rows and serialized by a per-staff lock. ADMIN goes above that, alone: no second admin approves, and an admin may approve a remedy they recommended ([one admin decides](../decisions/2026-12-15-one-admin-decides.md), 2026-12-15). Platform cancels by staff count toward the same caps.
+- **Consequences.** Most refunds need no admin. The caps are app-enforced; each bounded door reserves its priced paise on its ops-log row before money can move, so a lost final audit write or an unknown outcome still counts toward the rolling limit. Since 2026-11-12 a credit restoration counts at its credit value and the refund door keeps the staff lock on an unknown outcome; see [the money doors decision record](../decisions/2026-11-12-bug-hunt-money-doors.md).
 - **See** [money remedies](05-money-remedies.md#staff-caps-across-every-refund-door).
 
 ## SD-4: Payout holds use the shared `EarningsHold`, not a support table
@@ -45,11 +45,11 @@ These are short records of the owner decisions that shaped the support system: t
 - **Consequences.** Payout batching ignores held earnings with no support-specific code. Releasing a support hold never releases a chargeback hold. A hold applied after resolution is released by the 28-day auto-close, as the system.
 - **See** [money remedies](05-money-remedies.md#payout-holds).
 
-## SD-5: Decisions are terminal; corrections supersede; appeals are independent
+## SD-5: Decisions are terminal; corrections supersede; an appeal of one's own decision is a logged self-review
 
 - **Status:** Accepted, implemented (owner decision, 2026-10-22).
 - **Context.** Decided cases reopened on any reply, which bypassed the appeal; repeating DECIDE reset the seven-day appeal clock.
-- **Decision.** The first decision resolves the case and opens a seven-day appeal window. A second plain decision is refused. An admin may supersede the decision in force only before its deadline and before anyone appeals; the new row keeps the original deadline. An appeal is a separate case reviewed by someone other than the original decider. Staff cannot reopen a decided case.
+- **Decision.** The first decision resolves the case and opens a seven-day appeal window. A second plain decision is refused. An admin may supersede the decision in force only before its deadline and before anyone appeals; the new row keeps the original deadline. An appeal is a separate case. Its original decider may decide it only with a self-review reason, logged on the decision, and the appellant is told so with the outside routes ([one admin decides](../decisions/2026-12-15-one-admin-decides.md), 2026-12-15). Staff cannot reopen a decided case.
 - **Consequences.** The database guards it: decisions are immutable and a case has one original decision. After the window, the only correction is an internal note.
 - **See** [decisions](03-decisions-appeals-and-supersede.md).
 
@@ -87,18 +87,18 @@ These are short records of the owner decisions that shaped the support system: t
 - **Decision.** `TAX_GST`, `TDS_CERTIFICATE` and `PAN_CARD_MISMATCH` land in the payments topic; experts get an expert-tax flow. An organization billing dispute escalates to ORG_BILLING when the filer manages billing, and otherwise stays with operations as a billing question, instead of dead-ending at the chargeback page.
 - **See** [intake](01-intake-and-flows.md#guided-flows).
 
-## SD-11: A 180-day evidence purge with legal and derived holds
+## SD-11: A staged evidence purge with legal and derived holds
 
 - **Status:** Accepted, implemented.
 - **Context.** The privacy copy promised deletion that no job performed.
-- **Decision.** A sweep arm deletes files and scrubs free text 180 days after the latest close of a case and its appeals, one transaction per case under a row lock with verified deletes. It keeps the case skeleton, decisions and money links. An admin legal hold blocks it, as do a live chargeback on a linked payment and an open or recent appeal.
-- **Consequences.** This deviates from the recorded plan to purge in storage reconciliation; the owner approved the change. The kept-records split and the period carry counsel sign-off notes.
+- **Decision.** A sweep arm deletes files 1 year, and scrubs free text 3 years, after the latest close of a case and its appeals, one transaction per case and stage under a row lock with verified deletes. It keeps the case skeleton, decisions and money links. An admin legal hold blocks it, as do a live chargeback on a linked payment and an open or recent appeal.
+- **Consequences.** This deviates from the recorded plan to purge in storage reconciliation; the owner approved the change. The kept-records split and the periods carry counsel sign-off notes. The first version purged files and text together after 180 days; the periods were set to 1 and 3 years so the record outlasts the two years in which a consumer can file a complaint.
 - **See** [privacy and retention](08-privacy-and-retention.md).
 
 ## SD-12: A database race tier that can only run against a disposable database
 
 - **Status:** Accepted, implemented.
-- **Decision.** `*.db.test.ts` files run under `jest.db.config.ts` in the CI `db-guards` job only, behind a guard that refuses anything but a local `/ci` database with `CI=true`. The broken raw-SQL concurrency script was retired.
+- **Decision.** `*.db.test.ts` files run under `vitest.db.config.mts` in the CI `db-tests` job only, behind a guard that refuses anything but a local `/ci` database with `CI=true`. The broken raw-SQL concurrency script was retired.
 - **See** [schema and invariants](11-schema-and-invariants.md#how-to-verify).
 
 ## SD-13: Expected refusals are plain 409s with no Sentry event

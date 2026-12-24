@@ -8,10 +8,16 @@
  */
 
 // humanize.ts reaches prisma for recipient timezones; nothing here does.
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { refundReasonLabel } from "@/lib/novu/humanize";
-import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
+import {
+  cancelRefundReason,
+  noticeReason,
+  outageRefundNote,
+  STAFF_CANCEL_REFUND_REASON,
+} from "@/lib/payments/operations/refund-cause";
 
 describe("refundReasonLabel", () => {
   it("is absent when there is nothing to say, so the template drops its clause", () => {
@@ -96,11 +102,11 @@ describe("refundReasonLabel", () => {
 
   it("passes already-human copy through verbatim", () => {
     const human = [
-      "subscription not scheduled within 48 h — automatic full refund",
+      "mentorship not scheduled within 48 h — automatic full refund",
       STAFF_CANCEL_REFUND_REASON.MODERATION,
-      "trial cancellation (100% per booking-time policy, consultant-initiated)",
-      "cancellation (50% per booking-time policy, consultee-initiated)",
-      "consultant no-show (#471)",
+      "trial cancellation (100% per booking-time policy, expert-initiated)",
+      "cancellation (50% per booking-time policy, learner-initiated)",
+      "expert no-show (#471)",
       "Scheduled platform maintenance",
       "double-booking blocked at confirmation",
     ];
@@ -140,5 +146,54 @@ describe("refundReasonLabel", () => {
     expect(refundReasonLabel("toString")).toBe("toString");
     expect(refundReasonLabel("constructor")).toBe("constructor");
     expect(refundReasonLabel("valueOf")).toBe("valueOf");
+  });
+});
+
+describe("the sentence for sessions a platform problem took", () => {
+  const reason = cancelRefundReason(62.5, "learner", {
+    sessions: 1,
+    refundPaise: 250_000,
+  });
+
+  it.each([
+    ["the whole refund", 250_000, true],
+    ["what a smaller balance or a dispute left of it", 249_999, false],
+    ["a part of it, though more than the session's own share", 150_000, false],
+  ])("is said of %s only when it returns them in full", (_case, paid, said) => {
+    expect(outageRefundNote(reason, paid)).toBe(
+      said
+        ? "It includes 1 session lost to a problem on our side, returned in full."
+        : undefined,
+    );
+  });
+
+  it("the reason gives the share the refund comes to, never as the policy's own percentage", () => {
+    // A 0% tier: the whole 33.33% is the session our own problem took.
+    expect(
+      cancelRefundReason(33.33, "learner", {
+        sessions: 1,
+        refundPaise: 100_000,
+      }),
+    ).toBe(
+      "cancellation (33.33% of the unused sessions' price, ₹1000.00 with 1 lost to a platform problem in full, learner-initiated)",
+    );
+    expect(cancelRefundReason(50, "learner")).toBe(
+      "cancellation (50% per booking-time policy, learner-initiated)",
+    );
+  });
+
+  it("a hand refund takes over the owed refund's cause only when it settles all of it", () => {
+    const own = "support refund";
+    expect(noticeReason({ reason, settledPaise: 250_000 }, own)).toBe(reason);
+    expect(noticeReason({ reason, settledPaise: 10_000 }, own)).toBe(own);
+  });
+
+  it("a refund with no such session never says it", () => {
+    const plain = cancelRefundReason(100, "staff", {
+      sessions: 0,
+      refundPaise: 250_000,
+    });
+    expect(plain).toBe(cancelRefundReason(100, "staff"));
+    expect(outageRefundNote(plain, 250_000)).toBeUndefined();
   });
 });

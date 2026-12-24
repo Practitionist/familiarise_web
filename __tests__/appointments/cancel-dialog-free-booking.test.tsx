@@ -1,8 +1,9 @@
+import { expect, it, vi } from "vitest";
 import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { CancelConfirmationDialog } from "../../components/appointments/consultee/CancelConfirmationDialog";
+import { CancelConfirmationDialog } from "../../components/appointments/learner/CancelConfirmationDialog";
 
 const QUOTE = {
   refundPct: 100,
@@ -16,7 +17,7 @@ const QUOTE = {
 };
 
 function open(quote: unknown) {
-  globalThis.fetch = jest.fn().mockResolvedValue({
+  globalThis.fetch = vi.fn().mockResolvedValue({
     ok: true,
     status: 200,
     json: async () => quote,
@@ -25,10 +26,10 @@ function open(quote: unknown) {
     <QueryClientProvider client={new QueryClient()}>
       <CancelConfirmationDialog
         isOpen
-        onConfirm={jest.fn()}
-        onCancel={jest.fn()}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
         title="Intro call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Consultation"
         appointmentId="apt-1"
       />
@@ -55,10 +56,10 @@ it("names a trial awaiting payment as a held trial, never a request", () => {
       <CancelConfirmationDialog
         isOpen
         isPendingPayment
-        onConfirm={jest.fn()}
-        onCancel={jest.fn()}
+        onConfirm={vi.fn()}
+        onCancel={vi.fn()}
         title="Trial call"
-        consultant="Priya"
+        expert="Priya"
         appointmentType="Trial"
         appointmentId="apt-2"
       />
@@ -67,4 +68,18 @@ it("names a trial awaiting payment as a held trial, never a request", () => {
   expect(screen.getByText("Cancel this trial?")).toBeInTheDocument();
   expect(screen.getByText(/cancels the held trial/)).toBeInTheDocument();
   expect(screen.queryByText(/request/i)).toBeNull();
+});
+
+it("says a part-delivered plan's percentage is of the sessions not held yet", async () => {
+  open({
+    ...QUOTE,
+    refundPct: 33.33,
+    estimatedRefundPaise: 100_000,
+    prorated: true,
+    fundingRail: "GATEWAY",
+    creditRestoresInFull: false,
+  });
+  expect(
+    await screen.findByText(/33.33% of the price of the sessions not held yet/),
+  ).toBeInTheDocument();
 });

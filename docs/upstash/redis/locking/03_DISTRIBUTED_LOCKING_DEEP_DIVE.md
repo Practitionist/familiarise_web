@@ -47,7 +47,7 @@ This is called a **race condition** - two processes "racing" to complete an oper
 
 For our platform with millions of users worldwide:
 
-- **Consultants** get double-booked, damaging trust
+- **Experts** get double-booked, damaging trust
 - **Users** pay for slots that get cancelled
 - **Support** gets overwhelmed with complaints
 - **Revenue** lost to refunds and chargebacks
@@ -311,7 +311,7 @@ SET key value NX PX milliseconds
 ```typescript
 // Attempt to acquire lock
 const result = await redis.set(
-  "slot-lock:consultant123:2025-01-15T10:00", // key
+  "slot-lock:expert123:2025-01-15T10:00", // key
   "uuid-abc-123", // value (unique ID)
   { nx: true, px: 30000 }, // options
 );
@@ -477,16 +477,16 @@ async function withLockExtension(operation: () => Promise<void>) {
 
 ### Lock Types in Our System
 
-| Lock Type        | Key Pattern                              | Use Case                                                         | TTL                                                                                                        |
-| ---------------- | ---------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Slot Booking     | `slot-booking:{consultantId}:{slotTime}` | 1:1 consultations                                                | 60s                                                                                                        |
-| Event Checkout   | `event-checkout:{type}:{eventId}`        | Webinars, Classes                                                | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s |
-| Auto-Allocate    | `auto-allocate:{consultantProfileId}`    | Auto-allocation (consultant-level; NOT narrowed per slot — #860) | 150s                                                                                                       |
-| Approval         | `consultation-approval:{consultationId}` | Request approval                                                 | 60s                                                                                                        |
-| Subscription     | `subscription-approval:{subscriptionId}` | Subscription approval                                            | 60s                                                                                                        |
-| Payout Batch     | `lock:payout_batch_creation`             | Consultant payout batch cron                                     | 2min                                                                                                       |
-| Payout Process   | `lock:payout_processing`                 | Consultant payout disbursement                                   | 5min                                                                                                       |
-| Org Payout Batch | `org:{orgId}:payout-batch`               | Per-org payout batch creation                                    | 60s                                                                                                        |
+| Lock Type        | Key Pattern                              | Use Case                                                     | TTL                                                                                                        |
+| ---------------- | ---------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Slot Booking     | `slot-booking:{expertId}:{slotTime}`     | 1:1 consultations                                            | 60s                                                                                                        |
+| Event Checkout   | `event-checkout:{type}:{eventId}`        | Webinars, Classes                                            | Per-type via `CHECKOUT_LOCK_TTL_MS` (#832): CONSULTATION 60s / MENTORSHIP 120s / WEBINAR 120s / CLASS 300s |
+| Auto-Allocate    | `auto-allocate:{expertProfileId}`        | Auto-allocation (expert-level; NOT narrowed per slot — #860) | 30s                                                                                                        |
+| Approval         | `consultation-approval:{consultationId}` | Request approval                                             | 60s                                                                                                        |
+| Mentorship       | `mentorship-approval:{mentorshipId}`     | Mentorship approval                                          | 60s                                                                                                        |
+| Payout Batch     | `lock:payout_batch_creation`             | Expert payout batch cron                                     | 2min                                                                                                       |
+| Payout Process   | `lock:payout_processing`                 | Expert payout disbursement                                   | 5min                                                                                                       |
+| Org Payout Batch | `org:{orgId}:payout-batch`               | Per-org payout batch creation                                | 60s                                                                                                        |
 
 ### Code Flow
 
@@ -672,7 +672,7 @@ T=300ms  More users retry
 
 ```typescript
 try {
-  const lock = await lockSlotBooking(consultantId, slotTime, 60000);
+  const lock = await lockSlotBooking(expertId, slotTime, 60000);
   // ... checkout logic ...
 } catch (error) {
   if (error instanceof SlotLockError) {
@@ -801,7 +801,7 @@ async function checkout() {
 const lock = await acquireLock("slot-lock");
 
 // ✅ CORRECT - Include slot-specific information
-const lock = await acquireLock(`slot-lock:${consultantId}:${slotTime}`);
+const lock = await acquireLock(`slot-lock:${expertId}:${slotTime}`);
 ```
 
 ### Pitfall 3: Releasing Wrong Lock

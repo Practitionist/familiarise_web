@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -18,6 +18,7 @@
  * on `status: CANCELLED` and an unexpired period.
  */
 
+import { describe, expect, it, vi } from "vitest";
 import type { Tx } from "@/lib/prisma";
 import {
   releaseSeatsForTerminatedAssignments,
@@ -54,21 +55,21 @@ function makeTx(opts: {
   };
   type ByIdArgs = { where: { id: string } };
 
-  const updateMany = jest.fn(async ({ where, data }: SeatUpdateArgs) => {
+  const updateMany = vi.fn(async ({ where, data }: SeatUpdateArgs) => {
     const current = counts[where.id] ?? 0;
     const min = where.activeSeatCount?.gte ?? 0;
     if (current < min) return { count: 0 };
     counts[where.id] = current + data.activeSeatCount.increment;
     return { count: 1 };
   });
-  const update = jest.fn(async ({ where, data }: SeatUpdateArgs) => {
+  const update = vi.fn(async ({ where, data }: SeatUpdateArgs) => {
     counts[where.id] = (counts[where.id] ?? 0) + data.activeSeatCount.increment;
     return {};
   });
-  const findUnique = jest.fn(
+  const findUnique = vi.fn(
     async ({ where }: ByIdArgs) => opts.programs[where.id] ?? null,
   );
-  const findMany = jest.fn().mockResolvedValue(opts.assignments);
+  const findMany = vi.fn().mockResolvedValue(opts.assignments);
 
   // The helper only ever touches these three delegates, so a structural
   // double is enough; `Tx` itself is the full Prisma transaction client.
@@ -78,9 +79,11 @@ function makeTx(opts: {
     billingSubscription: {
       updateMany,
       update,
-      findUniqueOrThrow: jest.fn(async ({ where }: ByIdArgs) => ({
-        activeSeatCount: counts[where.id] ?? 0,
-      })),
+      findUniqueOrThrow: vi.fn(async function ({ where }: ByIdArgs) {
+        return {
+          activeSeatCount: counts[where.id] ?? 0,
+        };
+      }),
     },
   };
 
@@ -237,9 +240,11 @@ describe("releaseSeatsForClosedAssignments", () => {
     // The underflow re-read goes through findUnique on the subscription.
     (
       tx as unknown as { billingSubscription: Record<string, unknown> }
-    ).billingSubscription.findUnique = jest.fn(async () => ({
-      activeSeatCount: counts["sub-1"],
-    }));
+    ).billingSubscription.findUnique = vi.fn(async function () {
+      return {
+        activeSeatCount: counts["sub-1"],
+      };
+    });
 
     expect(await releaseSeatsForClosedAssignments(tx, "prog-a", 3)).toBe(1);
     expect(counts["sub-1"]).toBe(0);

@@ -3,6 +3,7 @@
 // confirmation, so no notice names a date the confirmation has not fixed; a
 // make-up exists for a class only.
 
+import { expect, it } from "vitest";
 import {
   proposedNoticeCopy,
   type ProposedNoticeInput,
@@ -61,21 +62,33 @@ it("a class's make-up window is the 14 days after the confirmation, for the seat
   );
 });
 
-it("a webinar has no make-up to promise: its seat is refunded 14 days after the confirmation, and the host is told which seats and when not", () => {
-  expect(
-    silence({
-      booking: "webinar",
-      outcome: "HOST_ABSENT",
-      refund: { amountText: null, destination: "organisation" },
-    }),
-  ).toBe(
-    `After ${CLOSE}, or sooner if you confirm it, it counts as a missed session, and we'll return it to your organisation, which paid for your seat, automatically 14 days later.`,
+it("a webinar its host missed may get a new date within 3 days, and any buyer may leave meanwhile", () => {
+  const refund = {
+    amountText: null,
+    destination: "organisation" as const,
+  };
+  const webinar = {
+    booking: "webinar" as const,
+    outcome: "HOST_ABSENT" as const,
+  };
+  expect(silence({ ...webinar, refund })).toBe(
+    `After ${CLOSE}, or sooner if you confirm it, it counts as a missed session: you may then leave with a full refund, or wait for a new date. If the expert sets none within 3 days, we'll return it to your organisation, which paid for your seat, automatically.`,
   );
-  expect(
-    silence({ booking: "webinar", outcome: "HOST_ABSENT", side: "host" }),
-  ).toBe(
-    `If nobody tells us otherwise by ${CLOSE}, it counts as a missed session, and each seat booked before the session started is refunded automatically 14 days later. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead.`,
+  expect(silence({ ...webinar, side: "host" })).toBe(
+    `If nobody tells us otherwise by ${CLOSE}, it counts as a missed session: you then have 3 days to set a new date, and anyone may leave with a full refund. Without one, each seat booked before the session started is refunded automatically. A seat already refunded for it, or whose payment our team still has to check, is left out. If anyone disputes this in time, our team decides instead. The miss is added to your reliability record, which only you and our team see.`,
   );
+  expect(silence({ ...webinar, refund, newDateUsed: true })).toBe(
+    `After ${CLOSE}, or sooner if you confirm it, it counts as a missed session again, and we'll return it to your organisation, which paid for your seat, automatically.`,
+  );
+  expect(silence({ ...webinar, side: "host", newDateUsed: true })).toContain(
+    "missed session again, and each seat booked before the session started is refunded automatically.",
+  );
+});
+
+it("a webinar cut short keeps its 14 days", () => {
+  expect(
+    silence({ booking: "webinar", outcome: "CUT_SHORT", side: "host" }),
+  ).toContain("refunded automatically 14 days later");
 });
 
 it.each([
@@ -90,7 +103,7 @@ it.each([
   (outcome, side, planReopens, plan, strike) => {
     const text = proposedNoticeCopy({
       ...base,
-      booking: "subscription",
+      booking: "mentorship",
       outcome,
       side,
       refund: null,

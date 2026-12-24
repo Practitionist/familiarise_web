@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // The access an erased co-host held is always recorded in the transaction that
 // ends the collaboration: in the erasure request's outbox when one is being
 // processed, and as the ordinary collaborator intent otherwise.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 type RetryRow = {
   kind?: string;
   erasureRequestId?: string;
@@ -13,14 +14,14 @@ type RetryRow = {
   status: string;
 };
 /** The `StreamRevocationOutbox` table, shared by the transaction and the client. */
-let retryRows: RetryRow[] = [];
-const mockRetryTable = {
-  createMany: jest.fn(async (args: unknown) => {
+let retryRows: RetryRow[] = vi.hoisted(() => []);
+const mockRetryTable = vi.hoisted(() => ({
+  createMany: vi.fn(async (args: unknown) => {
     const { data } = args as { data: Omit<RetryRow, "status">[] };
     retryRows.push(...data.map((row) => ({ ...row, status: "PENDING" })));
     return { count: data.length };
   }),
-  updateMany: jest.fn(async (args: unknown) => {
+  updateMany: vi.fn(async (args: unknown) => {
     const { where, data } = args as {
       where: { kind?: string; planId?: string };
       data: { status: string };
@@ -32,42 +33,50 @@ const mockRetryTable = {
     for (const row of settled) row.status = "SENT";
     return { count: settled.length };
   }),
-  update: jest.fn(async () => ({})),
-};
-const mockDrive = jest.fn();
+  update: vi.fn(async function () {
+    return {};
+  }),
+}));
+const mockDrive = vi.hoisted(() => vi.fn());
 
 import "../fixtures/erasure-side-legs-free";
 import "../fixtures/erasure-outbound-free";
 
-jest.mock("@/lib/collaborators/notifications", () => ({
-  stageCollaboratorNotifications: jest.fn(async () => ({})),
-  sendOwedCohostEmails: jest.fn(async () => undefined),
+vi.mock("@/lib/collaborators/notifications", () => ({
+  stageCollaboratorNotifications: vi.fn(async function () {
+    return {};
+  }),
+  sendOwedCohostEmails: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
-const mockClient = {
-  $queryRaw: jest.fn(async () => [{ ready: true }]),
-  $executeRaw: jest.fn(),
+const mockClient = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async () => [{ ready: true }]),
+  $executeRaw: vi.fn(),
   // The ended row is no longer on the team, so the drive goes ahead.
-  collaborator: { findFirst: jest.fn(async () => null) },
+  collaborator: { findFirst: vi.fn(async () => null) },
   streamRevocationOutbox: mockRetryTable,
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockClient;
   },
 }));
-jest.mock("../../lib/stream/collaborator-access", () => ({
+vi.mock("../../lib/stream/collaborator-access", () => ({
   driveCollaboratorRevocation: (...args: unknown[]) => mockDrive(...args),
 }));
-jest.mock("../../lib/stream/event-channel-service", () => ({}));
-jest.mock("../../lib/stream/dm-eligibility", () => ({}));
-jest.mock("../../lib/stream/conduct-call-block", () => ({}));
-jest.mock("../../lib/stream-client", () =>
-  jest.requireActual("../fixtures/erasure-stream-client-stub"),
+vi.mock("../../lib/stream/event-channel-service", () => ({}));
+vi.mock("../../lib/stream/dm-eligibility", () => ({}));
+vi.mock("../../lib/stream/conduct-call-block", () => ({}));
+vi.mock(
+  "../../lib/stream-client",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/erasure-stream-client-stub")
+    >("../fixtures/erasure-stream-client-stub"),
 );
 
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
@@ -75,25 +84,35 @@ import { supportScrubModels } from "../fixtures/support-erasure-models";
 import {
   endedCollaboratorModel,
   erasureClient,
+  lockReads,
   quietBookingModels,
 } from "../fixtures/erasure-scrub-models";
 
-const none = () => jest.fn(async () => ({ count: 0 }));
-const mockRequest = jest.fn();
+const none = () =>
+  vi.fn(async function () {
+    return { count: 0 };
+  });
+const mockRequest = vi.fn();
 const tx = {
   ...supportScrubModels(),
   ...quietBookingModels(),
-  user: { update: jest.fn(async () => ({})) },
+  user: {
+    update: vi.fn(async function () {
+      return {};
+    }),
+  },
   // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
   expertProfile: {
     updateMany: none(),
-    findUnique: jest.fn(async () => ({ userId: "u1" })),
-    findFirst: jest.fn(async () => null),
+    findUnique: vi.fn(async function () {
+      return { userId: "u1" };
+    }),
+    findFirst: vi.fn(async () => null),
   },
   collaborator: endedCollaboratorModel(),
-  session: { findMany: jest.fn(async () => []), deleteMany: none() },
+  session: { findMany: vi.fn(async () => []), deleteMany: none() },
   sessionAccessLog: { updateMany: none() },
-  $queryRaw: jest.fn(async () => [{ ready: true }]),
+  $queryRaw: lockReads(),
   account: { deleteMany: none() },
   passkey: { deleteMany: none() },
   erasureRequest: { updateManyAndReturn: mockRequest },
@@ -102,7 +121,7 @@ const tx = {
 const db = erasureClient(tx, mockRetryTable);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   retryRows = [];
   mockDrive.mockResolvedValue("1 of 2 event channels not left");
 });
@@ -132,7 +151,6 @@ describe("the revocation an erased co-host leaves owed", () => {
 
     expect(retryRows.map((row) => [row.erasureRequestId, row.planId])).toEqual([
       ["er-1", "wp-1"],
-      ["er-1", "principal:u1"],
     ]);
     expect(retryRows.some((row) => row.kind === "COLLAB_REVOKE")).toBe(false);
   });

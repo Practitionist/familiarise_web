@@ -1,71 +1,96 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // A ban or suspension cancels the account's bookings after commit, which can
 // refund them, so it waits out DEGRADED, OFFLINE and an unreadable phase before
-// the decision commits; every other moderation action does not.
+// the decision commits; every other moderation action does not. The same actions
+// need CANCEL typed, whatever the account has booked, and a sign-in from the last
+// 15 minutes, as the Team page's suspension does.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-const mockRole = { current: "ADMIN" };
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRole = vi.hoisted(() => ({ current: "ADMIN" }));
+/** When the operator last signed in; the step-up window is 15 minutes. */
+const mockSignedInAt = vi.hoisted(() => ({ current: new Date() }));
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: () => true,
   requireBackofficeSurface: async () => ({
     session: {
       user: { id: "op-1", role: mockRole.current },
-      session: { createdAt: new Date() },
+      session: { createdAt: mockSignedInAt.current },
     },
   }),
 }));
 
-const mockPhase = jest.fn<Promise<string | null>, unknown[]>();
-jest.mock("../../lib/maintenance-cron", () => ({
+const mockPhase = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<string | null>>(),
+);
+vi.mock("../../lib/maintenance-cron", () => ({
   readMaintenancePhase: (...args: unknown[]) => mockPhase(...args),
 }));
 
-const mockTransaction = jest.fn();
-const mockDb = {
+const mockTransaction = vi.hoisted(() => vi.fn());
+const mockDb = vi.hoisted(() => ({
   opsActionLog: {
-    create: jest.fn(async () => ({ id: "ops-row" })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    create: vi.fn(async function () {
+      return { id: "ops-row" };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
   moderationReport: {
-    findUnique: jest.fn(async () => ({
-      id: "report-1",
-      type: "PROFILE",
-      reason: "OTHER",
-      status: "PENDING",
-      reportedById: "u-2",
-      targetUserId: "u-target",
-      reviewId: null,
-      streamMessageId: null,
-      review: null,
-    })),
-    updateMany: jest.fn(async () => ({ count: 1 })),
-    findUniqueOrThrow: jest.fn(async () => ({
-      id: "report-1",
-      status: "ACTION_TAKEN",
-    })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "report-1",
+        type: "PROFILE",
+        reason: "OTHER",
+        status: "PENDING",
+        reportedById: "u-2",
+        targetUserId: "u-target",
+        reviewId: null,
+        streamMessageId: null,
+        review: null,
+      };
+    }),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
+    findUniqueOrThrow: vi.fn(async function () {
+      return {
+        id: "report-1",
+        status: "ACTION_TAKEN",
+      };
+    }),
   },
-  moderationAction: { create: jest.fn(async () => ({ id: "act-1" })) },
+  moderationAction: {
+    create: vi.fn(async function () {
+      return { id: "act-1" };
+    }),
+  },
   user: {
-    findUnique: jest.fn(async () => ({
-      id: "u-staff",
-      role: "STAFF",
-      email: "staff@example.test",
-      banned: false,
-      banExpires: null,
-    })),
-    count: jest.fn(async () => 2),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: vi.fn(async function () {
+      return {
+        id: "u-staff",
+        role: "STAFF",
+        email: "staff@example.test",
+        banned: false,
+        banExpires: null,
+      };
+    }),
+    count: vi.fn(async () => 2),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return {
@@ -77,26 +102,26 @@ jest.mock("../../lib/prisma", () => ({
     };
   },
 }));
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeExpertSurfaces: jest.fn(),
-  purgeReviewSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeExpertSurfaces: vi.fn(),
+  purgeReviewSurfaces: vi.fn(),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn(),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn(),
 }));
-jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
-jest.mock("../../lib/moderation/side-effects", () => ({
+vi.mock("../../lib/api/after-safe", () => ({ scheduleAfter: vi.fn() }));
+vi.mock("../../lib/moderation/side-effects", () => ({
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({}),
   applyBestEffortEffects: async (_input: unknown, t: unknown) => t,
-  persistActionSideEffects: jest.fn(),
-  restoreStreamAccess: jest.fn(),
+  persistActionSideEffects: vi.fn(),
+  restoreStreamAccess: vi.fn(),
 }));
 
 import { POST as reportAction } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { PATCH as teamMember } from "../../app/api/admin/team/members/[userId]/route";
 
-const moderate = (actionType: string) =>
+const moderate = (actionType: string, confirm: string | null = "CANCEL") =>
   reportAction(
     new NextRequest("http://test/door", {
       method: "POST",
@@ -104,12 +129,16 @@ const moderate = (actionType: string) =>
         actionType,
         reason: "Repeated harassment in session chat",
         suspensionDays: 7,
+        ...(confirm === null ? {} : { confirm }),
       }),
     }),
     { params: Promise.resolve({ reportId: "report-1" }) },
   );
 
-const team = (action: "suspend" | "reactivate") =>
+const team = (
+  action: "suspend" | "reactivate",
+  confirm: string | null = "CANCEL",
+) =>
   teamMember(
     new NextRequest("http://test/door", {
       method: "PATCH",
@@ -117,14 +146,16 @@ const team = (action: "suspend" | "reactivate") =>
         action,
         reason: "Left the company this week",
         ...(action === "suspend" ? { suspensionDays: 30 } : {}),
+        ...(confirm === null ? {} : { confirm }),
       }),
     }),
     { params: Promise.resolve({ userId: "u-staff" }) },
   );
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockRole.current = "ADMIN";
+  mockSignedInAt.current = new Date();
   mockPhase.mockResolvedValue("OFF");
 });
 
@@ -155,6 +186,56 @@ describe("moderation ban and suspension", () => {
     expect(mockDb.moderationAction.create).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["USER_BANNED", "USER_SUSPENDED", "PROFILE_UNVERIFIED"])(
+    "refuses %s without the typed CANCEL before any audit row or transaction",
+    async (actionType) => {
+      for (const word of [null, "REFUND", "cancel"]) {
+        const res = await moderate(actionType, word);
+        expect(res.status).toBe(400);
+        expect((await res.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+      }
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(mockDb.opsActionLog.create).not.toHaveBeenCalled();
+    },
+  );
+
+  describe("signed in over 15 minutes ago", () => {
+    beforeEach(() => {
+      mockSignedInAt.current = new Date(Date.now() - 20 * 60 * 1000);
+    });
+
+    it.each(["USER_BANNED", "USER_SUSPENDED"])(
+      "refuses %s with REAUTH_REQUIRED before any audit row or transaction",
+      async (actionType) => {
+        const res = await moderate(actionType);
+
+        expect(res.status).toBe(403);
+        expect((await res.json()).code).toBe("REAUTH_REQUIRED");
+        expect(mockTransaction).not.toHaveBeenCalled();
+        expect(mockDb.opsActionLog.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it("refuses a Team suspension the same way", async () => {
+      expect((await (await team("suspend")).json()).code).toBe(
+        "REAUTH_REQUIRED",
+      );
+    });
+
+    it.each(["WARNING_ISSUED", "NO_ACTION"])(
+      "records %s, which bans nobody, with nothing new asked",
+      async (actionType) => {
+        expect((await moderate(actionType, null)).status).toBe(200);
+      },
+    );
+
+    it("tells STAFF they may not ban, without asking them to sign in again", async () => {
+      mockRole.current = "STAFF";
+      const res = await moderate("USER_BANNED");
+      expect((await res.json()).code).toBe("FORBIDDEN");
+    });
+  });
+
   it("answers a STAFF ban with 403, not the maintenance refusal", async () => {
     mockRole.current = "STAFF";
     mockPhase.mockResolvedValue("DEGRADED");
@@ -168,7 +249,7 @@ describe("moderation ban and suspension", () => {
   it("records a warning in DEGRADED without reading the phase", async () => {
     mockPhase.mockResolvedValue("DEGRADED");
 
-    const res = await moderate("WARNING_ISSUED");
+    const res = await moderate("WARNING_ISSUED", null);
 
     expect(res.status).toBe(200);
     expect(mockPhase).not.toHaveBeenCalled();
@@ -192,6 +273,14 @@ describe("Team page suspension", () => {
     },
   );
 
+  it("refuses a suspension without the typed CANCEL before its transaction", async () => {
+    const res = await team("suspend", null);
+
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it("reactivates in DEGRADED without reading the phase", async () => {
     mockPhase.mockResolvedValue("DEGRADED");
     mockDb.user.findUnique.mockResolvedValueOnce({
@@ -202,7 +291,7 @@ describe("Team page suspension", () => {
       banExpires: null,
     });
 
-    const res = await team("reactivate");
+    const res = await team("reactivate", null);
 
     expect(res.status).toBe(200);
     expect(mockDb.user.updateMany).toHaveBeenCalledWith(

@@ -17,6 +17,7 @@ import { CheckoutInput, checkoutResponseSchema } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
+import { sessionNumberSet } from "@/lib/booking/class-enrolment";
 
 // #1396 — every checkout page and both gateway components caught an
 // unexpected error the same way; centralising it removed the repeated
@@ -165,8 +166,8 @@ export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
 
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
- * priced input (window, coupon, credits, org) mints a fresh one, so the server
- * never replays an order minted at another price.
+ * priced input (window, coupon, credits, org, a class's shown sessions) mints
+ * a fresh one, so the server never replays an order minted for anything else.
  */
 export function useCheckoutAttemptKey(): CheckoutAttemptKey {
   const last = useRef<{ priced: string; key: string } | null>(null);
@@ -182,7 +183,11 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.discountCode ?? null,
         input.useReferralCredits === true,
         input.organizationId ?? null,
-        input.renewsSubscriptionId ?? null,
+        input.renewsMentorshipId ?? null,
+        // A class page that shows other sessions is another attempt.
+        input.classSessionsShown
+          ? sessionNumberSet(input.classSessionsShown)
+          : null,
       ]);
       if (last.current?.priced !== priced) {
         last.current = { priced, key: mintClientIdempotencyKey() };
@@ -229,7 +234,7 @@ export async function makeCheckoutRequest(
  */
 const BUSY_ERROR_TYPES = new Set([
   "EVENT_CHECKOUT_BUSY",
-  "CONSULTEE_BOOKING_BUSY",
+  "LEARNER_BOOKING_BUSY",
   // #1592 A-P1-06 — exhausted Serializable retries; the server already
   // ships `retryAfter: 2` for it (app/api/checkout/route.ts).
   "SERIALIZATION_CONFLICT",
@@ -345,10 +350,10 @@ export function createHandleCheckoutSuccess(
         successTitle: "✅ Class Booked Successfully!",
       },
       MENTORSHIP: {
-        dev: "Your subscription has been activated. Check your dashboard for details.",
-        mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
-        prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",
-        successTitle: "✅ Subscription Activated Successfully!",
+        dev: "Your mentorship has been activated. Check your dashboard for details.",
+        mock: "Mock payment processed. Your mentorship has been activated. Check your dashboard for details.",
+        prod: "Redirecting to secure payment gateway. Complete your payment to activate the mentorship.",
+        successTitle: "✅ Mentorship Activated Successfully!",
       },
       // #1429 — TRIAL is the fifth AppointmentsType and now reaches the
       // branded checkout like the other four, so the lookup below must resolve

@@ -5,10 +5,20 @@
  * moved on (allocated elsewhere, no longer pending) closes and refreshes.
  */
 
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import "../fixtures/requests-inbox-render-world";
 
-jest.mock("../../lib/scheduling/allocationService", () => ({
-  AllocationService: { validateSlots: jest.fn(), allocateSlots: jest.fn() },
+vi.mock("../../lib/scheduling/allocationService", () => ({
+  AllocationService: { validateSlots: vi.fn(), allocateSlots: vi.fn() },
 }));
 
 import {
@@ -30,8 +40,8 @@ import {
   stubDesktopMatchMedia,
 } from "../fixtures/requests-inbox-render";
 
-const validateSlots = AllocationService.validateSlots as jest.Mock;
-const allocateSlots = AllocationService.allocateSlots as jest.Mock;
+const validateSlots = AllocationService.validateSlots as Mock;
+const allocateSlots = AllocationService.allocateSlots as Mock;
 
 let payload: RequestsInboxPayload;
 
@@ -41,25 +51,33 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: NOW, advanceTimers: true });
-  jest.clearAllMocks();
-  globalThis.fetch = jest.fn(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => payload,
-  })) as unknown as typeof fetch;
-  validateSlots.mockImplementation(async (_type, _id, slots: unknown[]) => ({
-    success: true,
-    data: {
-      conflicts: [],
-      outsideAvailability: [],
-      validSlots: slots,
-    },
-  }));
+  vi.useFakeTimers({ now: NOW, shouldAdvanceTime: true });
+  vi.clearAllMocks();
+  globalThis.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    };
+  }) as unknown as typeof fetch;
+  validateSlots.mockImplementation(async function (
+    _type,
+    _id,
+    slots: unknown[],
+  ) {
+    return {
+      success: true,
+      data: {
+        conflicts: [],
+        outsideAvailability: [],
+        validSlots: slots,
+      },
+    };
+  });
 });
 
 afterEach(() => {
-  jest.useRealTimers();
+  vi.useRealTimers();
 });
 
 function mount() {
@@ -69,7 +87,7 @@ function mount() {
 async function openAndConfirm() {
   fireEvent.click(screen.getByRole("button", { name: /^Approve/ }));
   const confirm = await screen.findByRole("button", {
-    name: "Allocate requested times",
+    name: "Set these times",
   });
   await waitFor(() => expect(confirm).toBeEnabled());
   await act(async () => {
@@ -104,10 +122,10 @@ describe("requested-times approval conflicts", () => {
       await waitFor(() =>
         expect(validateSlots.mock.calls.length).toBeGreaterThanOrEqual(2),
       );
-      // The consultant can try again in place.
+      // The expert can try again in place.
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Allocate requested times" }),
+          screen.getByRole("button", { name: "Set these times" }),
         ).toBeEnabled(),
       );
       expect(toast).not.toHaveBeenCalled();
@@ -151,7 +169,7 @@ describe("requested-times approval conflicts", () => {
     await openAndConfirm();
     await screen.findByText("Busy, try again.");
     const again = screen.getByRole("button", {
-      name: "Allocate requested times",
+      name: "Set these times",
     });
     await waitFor(() => expect(again).toBeEnabled());
     await act(async () => {
@@ -163,6 +181,43 @@ describe("requested-times approval conflicts", () => {
     );
     expect(second).not.toBe(first);
     expect(within(document.body).queryByText("Busy, try again.")).toBeNull();
+  });
+});
+
+describe("what the dialog says after an approval", () => {
+  it("says the times are held, and until when, while the learner has to pay", async () => {
+    allocateSlots.mockResolvedValue({
+      success: true,
+      data: [{ id: "appt-1" }],
+      awaitingPayment: true,
+      payExpiresAt: new Date("2030-03-04T09:30:00.000Z"),
+    });
+    mount();
+    await openAndConfirm();
+
+    expect(
+      await screen.findByRole("heading", { name: "Times held" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^The learner has until .*4 Mar.* to pay\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("The learner has been told.")).toBeNull();
+    expect(screen.queryByText("Times confirmed")).toBeNull();
+  });
+
+  it("says Booked when nothing is left to pay", async () => {
+    allocateSlots.mockResolvedValue({
+      success: true,
+      data: [{ id: "appt-1" }],
+      awaitingPayment: false,
+    });
+    mount();
+    await openAndConfirm();
+
+    expect(
+      await screen.findByRole("heading", { name: "Booked" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The learner has been told.")).toBeInTheDocument();
   });
 });
 

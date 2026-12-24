@@ -60,7 +60,7 @@ version of this table swapped the IIT/LearnPro shapes and listed
 | `wipro` | Sponsor (canSponsor=true, canHost=false) | `INVOICE` | LICENSED_SEAT |
 | `learnpro-academy` | Host (canSponsor=false, canHost=true) | — | — |
 | `iit-madras` | Hybrid (canSponsor=true, canHost=true) | `WALLET` | CREDIT_POOL |
-| Rahul solo (personal org) | Host (single-consultant) | — | — |
+| Rahul solo (personal org) | Host (single-expert) | — | — |
 
 Owner/expert/learner accounts are picked deterministically from the
 index-based user pool (`firstname.lastname@<domain>` addresses such as
@@ -89,7 +89,7 @@ approved psql session); the QA agent must not run it. Use the prefix
 `test-2026-{YYYYMMDD}-{slug}` so cleanup is one line.
 
 ```sql
--- operator-run in the Supabase SQL editor; project pzmbxqdgibfkhjwzeprf
+-- operator-run in the Supabase SQL editor; project familiarise-dev
 INSERT INTO "Organization"
     (id, slug, name, status, "canSponsor", "canHost", "createdAt", "updatedAt")
   VALUES (
@@ -179,11 +179,11 @@ defined in `lib/auth-helpers.ts:ORG_ROLE_RANK`.
 - `OWNER` — full org control (contracts, rate cards, funding flips, payouts, branding).
 - `MAINTAINER` — admin below OWNER. (Renamed from `ADMIN` to avoid `PlatformRole.ADMIN` collision.)
 - `MANAGER` — read-heavy admin (invoices, earnings, audit log).
-- `EXPERT` — delivers services. (Renamed from `CONSULTANT`; use "expert" for org members.)
+- `EXPERT` — delivers services. (Renamed from `EXPERT`; use "expert" for org members.)
 - `LEARNER` — consumes services. No admin chrome.
 - `SUPPORT` — internal ops / CX.
 
-`PlatformRole = { CONSULTEE, CONSULTANT, ORG_OPERATOR, ADMIN }` is the
+`PlatformRole = { LEARNER, EXPERT, ORG_OPERATOR, ADMIN }` is the
 platform-level role on `users.role`. `ORG_OPERATOR` is the gate for
 `POST /api/organizations`.
 
@@ -206,8 +206,8 @@ Cached balances (`BillingAccount.walletBalance`) are derived views over the
 journal, checked nightly by the `reconcile-ledgers` twin on the Netlify ticker
 (`scripts/reconcile/reconcile-ledgers.ts`), which
 writes `LedgerReconciliationReport` rows and freezes wallet spend on a
-`WALLET_BALANCE_DRIFT` finding. See ADR 01
-(`docs/enterprise/70-design-decisions/01-double-entry-over-three-logs.md`)
+`WALLET_BALANCE_DRIFT` finding. See
+`docs/finance/20-ledger/01-double-entry-model.md`
 and `docs/finance/20-ledger/04-postings.md`.
 
 ### RateCard bumping
@@ -217,9 +217,9 @@ mutated after creation**. `lib/api/organizations/rate-card.ts#bumpRateCard`:
 1. `UPDATE` currently-live card's `effectiveTo = now()`.
 2. `INSERT` new row with `effectiveFrom = now()`, `effectiveTo = null`.
 
-Invariant: `platformBps + orgBps + consultantBps === 10000` (integer
+Invariant: `platformBps + orgBps + expertBps === 10000` (integer
 math). Settlement reads the **snapshot** on
-`OrganizationEarnings.{platform,org,consultant}BpsApplied` — never the
+`OrganizationEarnings.{platform,org,expert}BpsApplied` — never the
 live card. Bumping doesn't rewrite history.
 
 ### Refund semantics
@@ -295,7 +295,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `BookingUtilization` | `"BookingUtilization"` | Per-booking usage + `reversedAt` |
 | `RateCard` | `"RateCard"` | Bps sum = 10000 invariant |
 | `OrganizationPayoutAccount` | `"OrganizationPayoutAccount"` | Encrypted bank details |
-| `OrganizationEarnings` | `"OrganizationEarnings"` | `{platform,org,consultant}BpsApplied` snapshot |
+| `OrganizationEarnings` | `"OrganizationEarnings"` | `{platform,org,expert}BpsApplied` snapshot |
 | `OrganizationPayout` | `"OrganizationPayout"` | TDS/MSME/FEMA fields; `idempotencyKey @unique` |
 | `OrganizationPlan` | `"OrganizationPlan"` | Curated catalog |
 | `OrganizationSSOSettings` | `"OrganizationSSOSettings"` | `enforceSSO`, `defaultPersonaForAutoJoin`, `version` |
@@ -314,7 +314,7 @@ For the platform-wide diagrams: `docs/prisma/schema-map.md`.
 | `HrisEmployeeMap` | `"HrisEmployeeMap"` | |
 | `PaymentLeg` | `"PaymentLeg"` | Stackable funding |
 
-**Supabase Project ID:** `pzmbxqdgibfkhjwzeprf`
+**Supabase project:** `familiarise-dev` (take its id from `list_projects`; ids are not written in the repository). The `supabase` server in `.mcp.json.example` is tied, read-only, to the production project, so do not use it for this suite.
 
 ---
 
@@ -329,7 +329,7 @@ curl -sf http://localhost:3000/api/health | jq .
 ```ts
 // 2. Supabase reachable via MCP
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: "SELECT count(*) FROM \"organizations\";"
 })
 // Expected: count >= 4 (seed cohort)
@@ -344,7 +344,7 @@ npx prisma migrate status
 ```ts
 // 4. Round-3 schema present
 mcp__supabase__execute_sql({
-  project_id: "pzmbxqdgibfkhjwzeprf",
+  project_id: "<familiarise-dev-project-id>",
   query: "SELECT column_name FROM information_schema.columns
           WHERE (table_name = 'Organization' AND column_name IN ('invoiceNumberPrefix', 'escalationContactEmail'))
              OR (table_name = 'OrganizationMsmeInfo' AND column_name = 'msmeStatus');"
@@ -356,7 +356,7 @@ If any step fails, stop and resolve before starting cases.
 
 ### Promote your test user to `PlatformRole.ORG_OPERATOR`
 `POST /api/organizations` is gated to `ORG_OPERATOR` and platform
-`ADMIN`. A `CONSULTEE` cannot create an org (403). Two paths:
+`ADMIN`. A `LEARNER` cannot create an org (403). Two paths:
 
 1. **UI** — walk `/form/onboarding`, pick "Organization Owner".
 2. **SQL fallback:**

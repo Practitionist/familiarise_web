@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -10,26 +10,29 @@
  * that one unbilled accrual is refused with its count.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-jest.mock("../../lib/auth-helpers", () => ({
-  requireOrgAccess: jest.fn(async () => ({
-    error: null,
-    member: { id: "mem_1", role: "OWNER" },
-  })),
+vi.mock("../../lib/auth-helpers", () => ({
+  requireOrgAccess: vi.fn(async function () {
+    return {
+      error: null,
+      member: { id: "mem_1", role: "OWNER" },
+    };
+  }),
 }));
 
-jest.mock("../../lib/data/public-cache", () => ({
-  purgeOrgSurfaces: jest.fn(),
+vi.mock("../../lib/data/public-cache", () => ({
+  purgeOrgSurfaces: vi.fn(),
 }));
 
-const paymentCount = jest.fn();
-const overageCount = jest.fn();
-const orgDelete = jest.fn();
-jest.mock("../../lib/prisma", () => ({
+const paymentCount = vi.hoisted(() => vi.fn());
+const overageCount = vi.hoisted(() => vi.fn());
+const orgDelete = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
@@ -69,7 +72,7 @@ function del() {
 
 describe("DELETE /api/organizations/[orgId] — wind-down counts accruals", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     overageCount.mockResolvedValue(0);
   });
 

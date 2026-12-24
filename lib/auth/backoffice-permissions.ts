@@ -23,14 +23,14 @@ import type { PlatformRole } from "@prisma/client";
  *     customer's, not the operator's, and nothing a support agent does with a
  *     replay ticket requires watching the session.
  *   - ADMIN alone executes money above the staff limits (refunds, payouts,
- *     settlements, clawbacks, chargeback responses, subscription changes),
+ *     settlements, clawbacks, chargeback responses, mentorship changes),
  *     owns org lifecycle and platform config, and takes the destructive user
  *     actions (ban, role change). Staff are interns and employees with
  *     turnover; irreversible actions concentrate on the account that answers
  *     for them.
  *
- * High-value money actions require a different approver when multiple admins
- * are active; the single-admin path retains fresh-session, budget and audit guards.
+ * One admin's call is final on every money action, behind step-up, budget and the
+ * audit log; no rule depends on how many ADMIN accounts exist.
  */
 
 export type BackofficeSurface =
@@ -52,6 +52,8 @@ export type BackofficeSurface =
   | "users.read"
   | "users.verify"
   | "users.moderate"
+  // Articles experts submit for the blog: read, decide, mark published.
+  | "blog.review"
   // Operator roster: split from users.read because 2FA state and live sessions
   // are reconnaissance; its mutations deliberately reuse users.moderate.
   | "team.read"
@@ -71,8 +73,8 @@ export type BackofficeSurface =
   | "disputes.manage"
   | "invoices.read"
   | "invoices.manage"
-  | "subscriptions.read"
-  | "subscriptions.manage"
+  | "mentorships.read"
+  | "mentorships.manage"
   | "payouts.read"
   | "payouts.manage"
   | "referrals.read"
@@ -141,13 +143,15 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "users.read": OPERATORS,
   "users.verify": OPERATORS,
   "users.moderate": ADMIN_ONLY,
+  // The doors keep approving a sensitive article, and clearing that flag, for admin.
+  "blog.review": OPERATORS,
   // The roster is readable by operators, mutated by admin only
   // (through `users.moderate`).
   "team.read": OPERATORS,
 
   // A recording is the single most sensitive artefact the platform
-  // holds: the full audio and video of a private 1:1 between a consultee and
-  // a consultant, neither of whom consented to an operator watching it.
+  // holds: the full audio and video of a private 1:1 between a learner and
+  // an expert, neither of whom consented to an operator watching it.
   // Staff resolve "my replay is missing" tickets, and every fact they need for
   // that (status, storage location, duration, expiry) is metadata — none of it
   // requires playback. So staff read the record and admin alone can watch it.
@@ -171,8 +175,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "disputes.manage": ADMIN_ONLY,
   "invoices.read": OPERATORS,
   "invoices.manage": ADMIN_ONLY,
-  "subscriptions.read": OPERATORS,
-  "subscriptions.manage": ADMIN_ONLY,
+  "mentorships.read": OPERATORS,
+  "mentorships.manage": ADMIN_ONLY,
   "payouts.read": OPERATORS,
   "payouts.manage": ADMIN_ONLY,
   "referrals.read": OPERATORS,

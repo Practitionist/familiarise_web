@@ -6,9 +6,7 @@
 
 - [Channel Types](#channel-types)
 - [Channel ID Conventions](#channel-id-conventions)
-- [Creating Channels](#creating-channels)
-- [Member Management](#member-management)
-- [Channel Creation Flow](#channel-creation-flow)
+- [Who Writes Channels and Members](#who-writes-channels-and-members)
 - [Code Examples](#code-examples)
 - [Appointment Chat Sheet and Booking Tag](#appointment-chat-sheet-and-booking-tag)
 - [Best Practices](#best-practices)
@@ -27,8 +25,8 @@ Stream Chat supports multiple channel types, each optimized for different use ca
 **Use Cases**:
 
 - Direct messages between users
-- Consultations (consultant-consultee)
-- Subscriptions (consultant-consultee)
+- Consultations (expert-learner)
+- Mentorships (expert-learner)
 
 **Characteristics**:
 
@@ -121,20 +119,10 @@ sidebar's `{ members: { $in: [me] } }` filter on the next reload. Go through
 `POST /api/stream/channels/open`, which checks eligibility and creates the
 channel with both members.
 
-### Consultations and subscriptions — no channel of their own
+### Consultations and mentorships — no channel of their own
 
 **There is no `consultation-<id>` or `subscription-<id>` channel.** Both reuse
 the pair's DM above.
-
-This section used to document two separate formats with their own member lists.
-They never worked. `createConsultationChannel` minted a DM and always had; the
-`consultation-` id existed only in this document and in a reconciler blocklist.
-Worse, `syncUserEventChannels` built its expected set from webinars, classes and
-DMs while treating both prefixes as MANAGED — so any channel that _did_ carry
-one was classified stale and the buyer was removed from it on their very next
-dashboard load. The current architecture eliminated the separate channel type outright: the
-pair already has a thread, and removing the second one removed a contradiction
-rather than a feature.
 
 `CONSULTATION_PREFIX` and `SUBSCRIPTION_PREFIX` remain exported from
 `lib/stream-channel-ids.ts` so `getChannelTypeFromId` can still resolve rows
@@ -147,396 +135,81 @@ swept.
 ```typescript
 {
   channelType: "messaging",
-  channelId: getDmChannelId(consultantId, consulteeId, organizationId),
-  members: [consultantId, consulteeId],
-  createdById: consultantId,
+  channelId: getDmChannelId(expertId, learnerId, organizationId),
+  members: [expertId, learnerId],
+  createdById: expertId,
   additionalData: {
-    dm_consultant_user_id: consultantId,
-    dm_consultee_user_id: consulteeId,
+    dm_consultant_user_id: expertId,
+    dm_consultee_user_id: learnerId,
   },
   organizationId,
 }
 ```
 
-Ten consultations and three subscriptions between the same two people in the
+Ten consultations and three mentorships between the same two people in the
 same context are one conversation. A personal booking and an org-funded one are
 two, because ADR 19 splits dashboards by org-ness and a single thread cannot
 live in both.
 
-`dm_consultant_user_id` is what decides moderation: `createChannel` grants
-`channel_moderator` to that user. A DM created without it — the peer path — gets
-no moderator at all, deliberately, so a consultee cannot mute or remove the
-consultant.
+A DM has no moderator: both people are plain members, so neither can remove or
+rewrite the other's messages.
 
 ### Who may open one
 
-A DM requires that the two people have transacted. `canDirectMessage`
-(`lib/stream/dm-eligibility.ts`) is the only implementation of that rule:
+A DM requires that the two people have transacted, in the channel's scope.
+`desiredChatChannelStates` (`lib/stream/chat-channel/desired-state.ts`) decides
+it for the reconciler, and `canDirectMessage` (`lib/stream/dm-eligibility.ts`)
+for the open route, from the same rules:
 
-- a `Consultation` or `Subscription` in `APPROVED`,
-  `APPROVED_PENDING_PAYMENT`, `SCHEDULED` or `COMPLETED`, in either direction;
-- or a shared, non-deleted `AppointmentOccurrence`.
+- a consultation or mentorship in `APPROVED` or `COMPLETED`
+  (`DM_ELIGIBLE_STATUSES`), not a trial and not a refunded seat;
+- or a paid, confirmed free or sponsored seat (`paidParticipant()`) on a
+  `SCHEDULED` or `COMPLETED` webinar or class, with its host or an accepted
+  presenter. A seat an organisation paid for counts only while the buyer stays
+  in that organisation, and scopes the DM to it when the plan has none.
 
-Permanent once established — a lapsed subscription still leaves the thread
-open. `DM_ELIGIBLE_STATUSES` is shared by the gate, the two search routes, and
-`getDmPairsForUser`. **Those must move together**: the reconciler removes users
-from any managed DM channel absent from the expected set it builds from that
-constant, so narrowing it evicts people from live conversations.
+When every booking of the pair has ended, both people leave the DM; the history
+stays until the 180-day deletion and both return on a new booking. The DM goes
+read-only 30 days after the pair's last session (an active mentorship keeps it
+open until its paid period ends plus 30 days).
 
-### Webinars
+### Webinars and classes
 
-**Format**: `webinar-{webinarId}` · **Stream type**: `team`
+**Format**: `webinar-{webinarId}` / `class-{classId}` · **Stream type**: `team`
 
-```typescript
-{
-  channelType: "team",
-  channelId: `webinar-${webinarId}`,
-  channelName: webinar.webinarPlan.title,
-  members: [consultantUserId, ...participantIds],
-  createdById: consultantUserId,
-  additionalData: { webinar_id: webinarId }
-}
-```
-
-Members come from `appointment.appointmentOccurrences[].user`, deduplicated — a
-webinar's registrants are connected to every one of its slots, so the same id
-appears once per slot. The host is added separately and is always a member.
-
-### Classes
-
-**Format**: `class-{classId}` · **Stream type**: `team`
-
-Identical in shape; the roster walks `class.appointments[].appointmentOccurrences[].user`.
+Members: the host (`channel_moderator`), every `ACCEPTED` collaborator
+(`channel_moderator` for co-host, co-instructor and moderator roles) and every
+learner whose seat passes `paidParticipant()`. Platform staff may stay but are
+never added. The chat goes read-only 7 days after the last live session and is
+deleted 180 days after it.
 
 ### Collaborators
 
 **Format**: `collab-{webinar|class}-{planId}` · **Stream type**: `messaging`
 
-Host plus `ACCEPTED` collaborators, reconciled two-way against the collaborator
-list on every accept.
-
-### Event channel lifecycle
-
-`jobs/stream/expire-event-channels.ts` freezes a webinar or class channel 7 days
-after its last session ends (readable, not writable) and hard-deletes it at the
-org's `streamRecordingRetentionDays`, default 90. DM channels are deliberately
-excluded: the pair's thread outlives any single booking.
-
-## Creating Channels
-
-### Server-Side Pattern (Recommended)
-
-All channel creation operations are performed server-side using Stream's Node SDK.
-
-**Why Server-Side?**
-
-- Secure API secret management
-- Atomic member addition during creation
-- Centralized error handling
-- Consistent validation
-- Database transaction support
-
-### Generic Channel Creation
-
-**File**: `actions/stream/chat/channel.action.ts`
-
-```typescript
-export async function createChannel({
-  channelType,
-  channelId,
-  channelName,
-  members,
-  createdById,
-  additionalData = {},
-}: {
-  channelType: "messaging" | "team";
-  channelId: string;
-  channelName?: string;
-  members: string[];
-  createdById: string;
-  additionalData?: Record<string, any>;
-}) {
-  if (!apiKey || !apiSecret) {
-    throw new Error("Stream API keys not configured");
-  }
-
-  const serverClient = StreamChat.getInstance(apiKey, apiSecret);
-
-  // Ensure creator is always included in members list
-  const allMembers = Array.from(new Set([createdById, ...members]));
-  console.log(
-    `Creating ${channelType} channel ${channelId} with ${allMembers.length} members`,
-  );
-
-  // Create the channel with members atomically
-  const channel = serverClient.channel(channelType, channelId, {
-    name: channelName,
-    created_by_id: createdById,
-    members: allMembers,
-    ...additionalData,
-  });
-
-  await channel.create();
-  console.log(`Channel ${channelId} created successfully`);
-
-  // Verify membership was established
-  const channelData = await channel.query();
-  const actualMembers = Object.keys(channelData.members || {});
-  console.log(`Channel ${channelId} actual members:`, actualMembers);
-
-  return { channelId, members: actualMembers, channelData };
-}
-```
-
-**Key Features**:
-
-- Deduplicates members (creator + specified members)
-- Atomic creation with members
-- Post-creation verification
-- Comprehensive logging
-
-### Specialized Channel Creators
-
-#### Direct Message Channel
-
-```typescript
-export async function createDirectMessageChannel(
-  currentUserId: string,
-  targetUserId: string,
-  // Context this conversation belongs to. Omitted or null means personal, and
-  // the channel then carries no org tag. Every caller must pass the same value
-  // the reconciler will later derive, or the two compute different ids.
-  organizationId?: string | null,
-) {
-  const channelId = getDmChannelId(currentUserId, targetUserId, organizationId);
-
-  return createChannel({
-    channelType: "messaging",
-    channelId,
-    members: [currentUserId, targetUserId],
-    createdById: currentUserId,
-  });
-}
-```
-
-#### Webinar Channel
-
-```typescript
-export async function createWebinarChannel(webinarId: string) {
-  const webinar = await prisma.webinar.findUnique({
-    where: { id: webinarId },
-    include: {
-      webinarPlan: {
-        include: {
-          consultantProfile: { include: { user: true } },
-        },
-      },
-      appointment: {
-        include: {
-          appointmentOccurrences: { include: { user: true } },
-        },
-      },
-    },
-  });
-
-  if (!webinar) {
-    throw new Error("Webinar not found");
-  }
-
-  const consultantUserId = webinar.webinarPlan.consultantProfile?.user?.id;
-  if (!consultantUserId) {
-    throw new Error("Consultant not found for webinar");
-  }
-
-  // Members are everyone connected to the webinar's session slots.
-  const appointmentParticipantIds =
-    webinar.appointment?.appointmentOccurrences?.flatMap((slot) =>
-      slot.user.map((user) => user.id),
-    ) || [];
-
-  const allParticipantIds = Array.from(new Set(appointmentParticipantIds));
-
-  console.log(
-    `Webinar ${webinarId} participants: ${allParticipantIds.length} unique`,
-  );
-
-  return createChannel({
-    channelType: "team",
-    channelId: `webinar-${webinarId}`,
-    channelName: webinar.webinarPlan.title,
-    members: [consultantUserId, ...allParticipantIds],
-    createdById: consultantUserId,
-    additionalData: { webinar_id: webinarId },
-  });
-}
-```
-
----
-
-## Member Management
-
-### Adding Members
-
-**Server-Side**: `actions/stream/chat/channel.action.ts`
-
-```typescript
-export async function addMemberToChannel(channelId: string, userId: string) {
-  if (!apiKey || !apiSecret) {
-    throw new Error("Stream API keys not configured");
-  }
-  if (!channelId || !userId) {
-    throw new Error("Channel ID and User ID are required");
-  }
-
-  const serverClient = StreamChat.getInstance(apiKey, apiSecret);
-
-  // Infer channel type from ID pattern
-  const channelType =
-    channelId.startsWith("consultation-") ||
-    channelId.startsWith("subscription-")
-      ? "messaging"
-      : "team";
-
-  console.log(`Adding member ${userId} to ${channelType} channel ${channelId}`);
-
-  try {
-    const channel = serverClient.channel(channelType, channelId);
-
-    // Ensure channel exists before adding members
-    await channel.create(); // No-op if exists
-
-    const response = await channel.addMembers([userId]);
-    console.log(`Successfully added member ${userId} to channel ${channelId}`);
-
-    return { success: true, response };
-  } catch (error) {
-    console.error(
-      `Error adding member ${userId} to channel ${channelId}:`,
-      error,
-    );
-    throw error;
-  }
-}
-```
-
-### Removing Members
-
-```typescript
-const channel = serverClient.channel(channelType, channelId);
-await channel.removeMembers([userId]);
-```
-
-### Permission Management
-
-Stream Chat uses role-based permissions:
-
-**Default Roles**:
-
-- `owner` - Full control over channel
-- `moderator` - Can moderate content and members
-- `member` - Can send and receive messages
-- `guest` - Limited read-only access
-
-**Assigning Roles**:
-
-```typescript
-await channel.addMembers([{ user_id: userId, role: "moderator" }]);
-```
-
----
-
-## Channel Creation Flow
-
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant SA as Server Action
-    participant DB as Database
-    participant Stream as Stream API
-    participant User as Stream Users
-
-    C->>SA: createWebinarChannel(webinarId)
-    SA->>DB: Query webinar with participants
-    DB-->>SA: Webinar data + participants
-
-    Note over SA: Collect participant IDs<br/>from the event's session slots
-    Note over SA: Deduplicate IDs
-
-    SA->>Stream: channel.create({ · type: "team", · id: "webinar-{id}", · members: [...] · })
-
-    Note over Stream: Validate members exist
-
-    alt Members don't exist
-        Stream-->>SA: Error: User not found
-        SA->>SA: upsertUsersToStream(userIds)
-        SA->>Stream: Retry channel.create()
-    end
-
-    Stream->>Stream: Create channel atomically · with all members
-    Stream-->>SA: Channel created
-
-    SA->>Stream: channel.query()
-    Stream-->>SA: Channel data + member list
-
-    Note over SA: Verify membership count
-
-    SA-->>C: { channelId, members, channelData }
-
-    Note over C: Channel ready for use
-```
-
-**Flow Steps**:
-
-1. **Client Request**: Client calls server action with entity ID
-2. **Database Query**: Fetch entity data with all participants
-3. **Member Collection**: Gather IDs from the event's session slots
-4. **Deduplication**: Remove duplicate participant IDs
-5. **Channel Creation**: Atomically create channel with members
-6. **Error Handling**: If users don't exist, upsert and retry
-7. **Verification**: Query channel to verify member count
-8. **Response**: Return channel details to client
-
----
+The host and `ACCEPTED` collaborators are members. An active owner, maintainer
+or manager of the plan's organisation may enter when they open it, and is kept
+while that role holds. It is created when the plan's first collaborator accepts
+or when someone allowed in opens it, even with only the host; it goes read-only
+7 days after the plan's last session and reopens when a new one is scheduled.
+
+## Who Writes Channels and Members
+
+One job writes managed chats: `reconcile-chat-channels`
+(`lib/stream/chat-channel/reconcile.ts`). It creates the channel, adds and
+removes members, sets channel roles, freezes, unfreezes and deletes, always from
+the state `desiredChatChannelStates` reads from Postgres. A request that changes
+access writes a dirty mark in its own transaction and calls `scheduleChatPass`
+after the commit; the open route (`POST /api/stream/channels/open`) calls
+`openChatChannel`, which admits the caller from the state the write itself
+reads and answers success only when the channel exists. Full rules:
+[the channel lifecycle](./17-channel-lifecycle.md).
+
+`addMemberToChannel` (`actions/stream/chat/member.action.ts`) refuses every add
+to a managed channel, staff included (`DERIVED_CHANNEL_MEMBERSHIP`), before any
+Stream call. It adds only to a staff custom channel, for its creator or staff.
 
 ## Code Examples
-
-### Complete Consultation Channel Setup
-
-```typescript
-// Server action
-export async function createConsultationChannel(consultationId: string) {
-  const consultation = await prisma.consultation.findUnique({
-    where: { id: consultationId },
-    include: {
-      consultationPlan: {
-        include: {
-          consultantProfile: { include: { user: true } },
-        },
-      },
-      requestedBy: { include: { user: true } },
-    },
-  });
-
-  if (!consultation) {
-    throw new Error("Consultation not found");
-  }
-
-  const consultantId = consultation.consultationPlan.consultantProfile.user.id;
-  const consulteeId = consultation.requestedBy.user.id;
-
-  if (!consultantId || !consulteeId) {
-    throw new Error("Consultant or consultee not found");
-  }
-
-  return createChannel({
-    channelType: "messaging",
-    channelId: `consultation-${consultationId}`,
-    members: [consultantId, consulteeId],
-    createdById: consultantId,
-    additionalData: { consultation_id: consultationId },
-  });
-}
-```
 
 ### Client-Side Channel Access
 
@@ -610,9 +283,9 @@ The personal navigation badge (`hooks/useChatUnreadCount.ts`) starts from Stream
 
 **Paging after a pin, unpin or hide.** "Load more" asks Stream for the next page by offset, and the offset counts the raw rows Stream has returned (`fetchedCountRef`). A pin, unpin or hide moves rows across that offset. With 21 conversations, the first pinned, page one holds the pinned one and the 19 newest; unpinning it moves it to 21st place, so the conversation that was 21st becomes 20th and a next page at offset 20 would return only the row already on screen. Once the server accepts the change, `rebaseList` re-reads as many rows as are loaded (one 20-row page per page loaded, in parallel), replaces that list and resets its offset to match. The open and deep-linked conversations stay listed even when the new order puts them past the loaded rows. Each list has a generation counter (`listGenerationRef`) that a rebase or a full refresh bumps, so a "Load more" page requested before the list was replaced is dropped rather than appended. A full refresh (`fetchChannels`, which is also the silent refresh after a refused hide) bumps both counters when it starts, as a rebase does, so whichever started last wins for each list: a refresh that started before an unpin and lands after the unpin's rebase is dropped for that list, and a refresh that started after a rebase is kept even when the rebase lands first. A dropped read is not harmless: `client.queryChannels` writes each response's `membership` (including `pinned_at`) into the shared stream-chat `Channel` objects the rows render from before the sidebar sees it, so a dropped older read would bring back a pin the server no longer has. When a refresh, rebase or "Load more" page is dropped and the newest read of that list has already landed (`appliedGenerationRef` equals `listGenerationRef`), `rebaseList` reads the list once more; when a newer read is still in flight, its own response overwrites the membership and nothing more is needed. The scope check (`isScopeSuperseded`) is a separate condition, so a page cut for another organisation never lands either way. The server has already saved the change by the time a rebase runs, so a failed re-read must not leave the old offset in use. `rebaseList` reads once more straight away; if that read fails too, the list stays marked stale (`staleListRef`, set when a rebase starts and cleared when a rebase or refresh lands), and the next "Load more" re-reads the loaded rows plus one more page instead of paging from the old offset. Reopening a hidden conversation needs no rebase: an added row only pushes later rows down, so the next page repeats a row that `appendUniqueChannels` drops and nothing is skipped. `__tests__/chat/sidebar-pagination-rebase.test.tsx` runs these cases against a Stream mock that orders and slices pages.
 
-**Reopening.** The DM arm of `POST /api/stream/channels/open` re-adds both people to the pair's channel with an idempotent `addMembers`, since `create()` only seeds a channel that is new. Someone who left or lost membership keeps their eligibility, so searching for them and clicking restores the same thread with its history. Search and the picker offer only people the viewer shares a consultation or subscription with, so a DM that exists only through a webinar or class link (a host or presenter and a seat holder) is not offered after "Remove from list": it returns with its next message or through a deep link. A DM the caller only hid still holds both people, so `/open` shows it on that path too. A failed re-add fails the open rather than returning a channel the caller is not in.
+**Reopening.** The DM arm of `POST /api/stream/channels/open` re-adds both people to the pair's channel with an idempotent `addMembers`, since `create()` only seeds a channel that is new. Someone who left or lost membership keeps their eligibility, so searching for them and clicking restores the same thread with its history. Search and the picker offer only people the viewer shares a consultation or mentorship with, so a DM that exists only through a webinar or class link (a host or presenter and a seat holder) is not offered after "Remove from list": it returns with its next message or through a deep link. A DM the caller only hid still holds both people, so `/open` shows it on that path too. A failed re-add fails the open rather than returning a channel the caller is not in.
 
-**Search and New message.** The search box narrows the loaded list instantly (`filterChannelsByTerm`) and asks the server only for what the list cannot hold (`GET /api/stream/channels/search-appointments`: people, plan titles, an event host, a consultee's email for their consultant, and a session date in the viewer's zone). The `+` beside Conversations opens `NewMessageDialog`, which calls the same route with `mode=people`: with no text it lists the viewer's most recent connections (bookings only, never events), and with text it searches them. Search and the picker open a conversation through `useOpenConversation`, so the server's booking check is the only gate, and report the channel back so the sidebar lists it.
+**Search and New message.** The search box narrows the loaded list instantly (`filterChannelsByTerm`) and asks the server only for what the list cannot hold (`GET /api/stream/channels/search-appointments`: people, plan titles, an event host, a learner's email for their expert, and a session date in the viewer's zone). The `+` beside Conversations opens `NewMessageDialog`, which calls the same route with `mode=people`: with no text it lists the viewer's most recent connections (bookings only, never events), and with text it searches them. Search and the picker open a conversation through `useOpenConversation`, so the server's booking check is the only gate, and report the channel back so the sidebar lists it.
 
 **Frozen conversations.** When `channel.data.frozen` is set, `ChatContainer` replaces the composer with `FrozenChannelNotice`. Stream grants `use-frozen-channel` to no role, so a send would otherwise fail without saying why. A DM freezes after a long quiet spell and reopens with the pair's next booking, and freezes for good when either person is erased; an event channel closes after its session (see [17. Channel Lifecycle](./17-channel-lifecycle.md)).
 
@@ -624,10 +297,10 @@ The personal navigation badge (`hooks/useChatUnreadCount.ts`) starts from Stream
 
 ### The side sheet
 
-On an appointment's detail page (consultee, consultant and the organisation views, which all render `AppointmentDetailClient`) and in the appointments list's quick-view drawer (`AppointmentSheet`, mounted by `AppointmentsShell`), the chat actions open a right-side sheet instead of leaving the page. The sheet is full screen on a phone.
+On an appointment's detail page (learner, expert and the organisation views, which all render `AppointmentDetailClient`) and in the appointments list's quick-view drawer (`AppointmentSheet`, mounted by `AppointmentsShell`), the chat actions open a right-side sheet instead of leaving the page. The sheet is full screen on a phone.
 
-- `chatAffordancesForVm` (`components/appointments/consultee/ConsulteeAppointmentsAdapter.tsx`) gives each chat action a `chat` target (`AppointmentChatTarget` in `lib/appointments/adapter.ts`) as well as its Messages `href`. The detail page and the quick view open the target through `LazyAppointmentChatSheet`; the quick view closes first, so only one sheet is open at a time. The row ⋯ menus still navigate to Messages.
-- The DM label names the other person ("Message Liam Anderson"), using the name carried on the same user record as the DM's counterparty id (`messageLabel`); it falls back to **Message Consultant** / **Message Consultee** only when no name exists. The group channel is **Class chat** / **Webinar chat**. For a class or webinar the DM is offered in `OPENABLE_EVENT_STATUSES` (`SCHEDULED` and `COMPLETED`), the same states the server's DM gate accepts for events; consultations and subscriptions use `DM_ELIGIBLE_STATUSES`.
+- `chatAffordancesForVm` (`components/appointments/learner/LearnerAppointmentsAdapter.tsx`) gives each chat action a `chat` target (`AppointmentChatTarget` in `lib/appointments/adapter.ts`) as well as its Messages `href`. The detail page and the quick view open the target through `LazyAppointmentChatSheet`; the quick view closes first, so only one sheet is open at a time. The row ⋯ menus still navigate to Messages.
+- The DM label names the other person ("Message Liam Anderson"), using the name carried on the same user record as the DM's counterparty id (`messageLabel`); it falls back to **Message Expert** / **Message Learner** only when no name exists. The group channel is **Class chat** / **Webinar chat**. For a class or webinar the DM is offered in `OPENABLE_EVENT_STATUSES` (`SCHEDULED` and `COMPLETED`), the same states the server's DM gate accepts for events; consultations and mentorships use `DM_ELIGIBLE_STATUSES`.
 - `AppointmentChatSheet` (`components/appointments/detail/AppointmentChatSheet.tsx`) is loaded with `next/dynamic` (`components/appointments/LazyAppointmentChatSheet.tsx`) on first open, so the chat SDK stays off the detail page bundle. It renders `ChatSurface` with the sheet's own children, so the app's one Stream client, `ChatUnavailable` and the "Reconnecting…" banner behave as they do on the Messages page.
 - Inside the surface the sheet calls `POST /api/stream/channels/open` with the same body the Messages deep link sends (including the org scope from `useOrgScope`), watches the returned channel (skipped when the client already watches it), sets it active, and mounts `ChatContainer`. As soon as the route answers, the booking-tag lookup is prefetched into react-query in parallel with `watch`, so the chip is ready with the composer. A refusal from the route is shown in the sheet.
 - The sheet keeps each resolved channel (per user and request body) for the page session, so reopening skips the route and, when the client already watches the channel, the network entirely. A failed watch drops the cached entry.
@@ -652,15 +325,34 @@ Message custom fields are written by the sender's browser, so a member could put
 
 - `GET /api/stream/booking-tag?appointmentId=…&cid=messaging:…` (`app/api/stream/booking-tag/route.ts`) parses its query with `bookingTagQuerySchema` and returns `{ title, kind, nextSessionAt, lastSessionAt }` or 404.
 - The appointment (one joined query) and the DM's members (one Stream `queryChannels`) are read in parallel.
-- It answers only when the DM's two human members (Familiarise Support and the retired booking-card user are ignored) are the caller and one other person, `resolveVerifiedBookingContextTitle` confirms both are parties to the appointment (consultee, consultant, or an accepted presenter collaborator on a webinar or class), and `isDmChannelIdEligible` confirms the DM is one the pair may open under the open route's org-scope rules.
+- It answers only when the DM's two human members (Familiarise Support and the retired booking-card user are ignored) are the caller and one other person, `resolveVerifiedBookingContextTitle` confirms both are parties to the appointment (learner, expert, or an accepted presenter collaborator on a webinar or class), and `isDmChannelIdEligible` confirms the DM is one the pair may open under the open route's org-scope rules.
 - The next session is the earliest live, non-tentative occurrence that has not ended (`pickSessionAnchor` in `lib/stream/booking-tag.ts`); with none left it is the latest one.
 - `MessageBookingTag` renders a message's tag only from that response, through react-query keyed on `(appointmentId, cid)`. It reads nothing else from the message and has no Get help link. Old server-posted cards are left out of the message list (`withoutLegacyBookingCards` in `lib/stream/system-users.ts`), so a DM holding only those shows the normal empty state.
+
+### Editing and deleting messages
+
+A person can change or remove their own message for 15 minutes after sending it, and never anyone else's words. The windows live on the Stream channel types (`message_edit_window` and `message_delete_window`, from `TARGET_CHAT_MESSAGE_WINDOWS`); Stream enforces them and `CustomMessage` mirrors them from the channel config, where 0 or absent means no limit. Stream holds these windows and the moderator's grants only once `scripts/stream/ensure.ts --apply` has run; until then nothing is limited.
+
+| Who                                                                                                  | Own messages                         | Others' messages                                         |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------- |
+| Learner, or host in a DM; collaborators who are plain members                                        | Edit and delete for 15 minutes       | Report                                                   |
+| `channel_moderator` (host, co-host, co-instructor, moderator, or the plan owner in a plan team chat) | Edit for 15 minutes; delete any time | Stream allows delete (no button in the chat UI); no edit |
+| Organisation owner, maintainer or member                                                             | As their role in that chat           | As that role                                             |
+
+- The menu drops **Edit** and **Delete** when their window closes, even while open, and shows a disabled line naming the window if neither is left. A refused late edit or delete (Stream code 142) closes the editor on the sent text and says it is too late.
+- An edit replaces the message on Stream, so `CustomMessage` sends the whole message with the new text: attachments, the booking tag, mentions and the quoted reply stay. The fields the client adds to a message it holds (`status`, `member`, `reaction_groups`, `deleted_reply_count`) are left out, because Stream would store them as custom data. A link preview whose link was edited out is dropped.
+- The editor is a textarea that grows with the message: Enter saves, Shift+Enter adds a line, and it takes focus from the closing menu. Bubbles keep line breaks.
+- An edited message shows its send time followed by **Edited**, to both sides.
+- A delete is soft: others see "This message was deleted", and the support transcript can still read the text ([support chat access](../support/06-chat-access-and-intervention.md)). Stream keeps no earlier versions of an edit on our plan; the transcript marks the message **Edited**.
 
 ### Message actions, dates and previews
 
 - With a mouse, a bubble's react, reply and more actions float above it on hover, as before. On touch (`(hover: hover) and (pointer: fine)` does not match), they appear beside the bubble only after a tap on it and hide on a tap elsewhere (`CustomMessage`).
+- A virtualized list (team chats) pads its first row, because it cannot scroll above it and the hover toolbar opens there (`app/globals.css`).
+- On the sender's own dark bubble a link preview takes the bubble's text colour (`chat-own-attachments`).
 - Below 640 px the SDK's floating date pill is not rendered (`ChatDateSeparator` in `ChatContainer`), because it covered the top bubble; the in-list date separators remain.
 - A channel row in the Messages sidebar previews the latest message that is not a retired booking card (`lastVisibleMessage` in `components/chat/utils/channelUtils.ts`), or "No messages yet".
+- Stream keeps a soft-deleted message's text in channel state, so the list row and the quote on a reply read `isDeletedMessage` and print "This message was deleted" instead.
 
 ### Group channel header and empty state
 
@@ -670,47 +362,14 @@ For a `webinar-` or `class-` channel, `CustomChannelHeader` shows the title and 
 
 ## Best Practices
 
-### 1. Always Use Server-Side Creation
+### 1. Never Write Membership Outside the Reconciler
 
-**Good**:
+Write a dirty mark (`markChatDirty(tx, marks)`) in the transaction that changes
+access and let the reconciler apply it. A channel create, member add or freeze
+from a request, a payment step, a login sync or another job is a second writer
+that the next reconcile undoes.
 
-```typescript
-// Server action
-export async function createChannel(...) {
-  const serverClient = StreamChat.getInstance(apiKey, apiSecret);
-  // Create channel
-}
-```
-
-**Bad**:
-
-```typescript
-// Client component - NEVER do this!
-const channel = client.channel("messaging", channelId);
-await channel.create(); // API secret exposed!
-```
-
-### 2. Atomic Member Addition
-
-**Good**:
-
-```typescript
-// Add members during creation
-const channel = serverClient.channel(channelType, channelId, {
-  members: allMembers, // Atomic
-});
-await channel.create();
-```
-
-**Bad**:
-
-```typescript
-// Create then add members separately - race condition!
-await channel.create();
-await channel.addMembers(members); // Separate operation
-```
-
-### 3. Consistent ID Formatting
+### 2. Consistent ID Formatting
 
 **Good** — one helper owns the derivation, so every call site agrees:
 
@@ -737,60 +396,6 @@ const channelId = [userId1, userId2]
 
 This second form looks correct and has already shipped once. See the note under
 [Direct Messages](#direct-messages) for what it cost.
-
-### 4. Proper Error Handling
-
-**Good**:
-
-```typescript
-try {
-  await createChannel({ ... });
-  console.log("Channel created successfully");
-} catch (error) {
-  console.error("Channel creation failed:", error);
-  // Handle specific error types
-  if (error.code === 16) {
-    // Channel already exists
-  }
-}
-```
-
-### 5. Verify Membership
-
-**Good**:
-
-```typescript
-await channel.create();
-const channelData = await channel.query();
-const actualMembers = Object.keys(channelData.members || {});
-console.log(`Expected: ${members.length}, Actual: ${actualMembers.length}`);
-```
-
-### 6. Deduplicate Members
-
-**Good**:
-
-```typescript
-const allMembers = Array.from(new Set([createdById, ...members]));
-```
-
-**Bad**:
-
-```typescript
-const allMembers = [createdById, ...members]; // Possible duplicates
-```
-
-### 7. Use Meaningful Custom Data
-
-**Good**:
-
-```typescript
-additionalData: {
-  webinar_id: webinarId,
-  event_type: "live_session",
-  starts_at: webinar.startTime.toISOString(),
-}
-```
 
 ---
 
@@ -829,7 +434,8 @@ The window is the 30-minute slot that contains the event's `created_at`, so a re
 - **Channels Listed Above Conversations**: The sidebar used to show event channels first, so the only DM could sit below several empty ones. Conversations now lead and pinned chats lead within each list.
 - **Leaving a 1:1 to Tidy the List, and Relying on `create()` to Re-Add**: There is no leave or delete for a 1:1; "Remove from list" hides it per user. `create()` does not add members to an existing channel, so a person who had left was sent to a channel they were not in. `/open` now re-adds both people.
 - **A Pin Change Kept Only in the Browser's Order**: The sidebar used to reorder a pinned or unpinned row locally and leave the paging offset alone, so an unpin or hide shifted a row behind the offset and "Load more" never showed it. Superseded by `rebaseList`.
-- **Unmoderated Consultant-Consultee Threads**: Superseded by explicit `channel_moderator` assignment to `dm_consultant_user_id` at channel creation.
+- **Per-call channel creators and member writers** (`createChannel` and its webinar, class, consultation, mentorship and collaborator variants, `addMemberToChannel` for staff on managed chats, the dashboard sync and the expiry job): each held its own reading of who belongs. Superseded by the `ChatChannel` table and its one reconciler.
+- **Unmoderated Expert-Learner Threads**: Superseded by explicit `channel_moderator` assignment to `dm_consultant_user_id` at channel creation.
 
 ---
 

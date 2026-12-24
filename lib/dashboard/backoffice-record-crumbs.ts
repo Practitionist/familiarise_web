@@ -11,6 +11,7 @@ export const RECORD_LIST_PATHS = {
   report: "moderation",
   product: "moderation",
   verification: "verification",
+  blogSubmission: "blog-submissions",
 } as const;
 
 export type RecordKind = keyof typeof RECORD_LIST_PATHS;

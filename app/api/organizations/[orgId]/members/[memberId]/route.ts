@@ -13,6 +13,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -31,6 +32,18 @@ import {
   assertRoleChangeAllowed,
   assertStatusChangeAllowed,
 } from "@/lib/enterprise/membership-guards";
+import {
+  restoreWithdrawnPlans,
+  withdrawExpertPlans,
+  type WithdrawnPlans,
+} from "@/lib/enterprise/expert-plans";
+import {
+  suspendTeamPlacesInTx,
+  takeBackRoomAccess,
+  type SuspendedPlace,
+} from "@/lib/collaborators/ending";
+import { assertHostsNoSessions } from "@/lib/enterprise/hosted-sessions";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { removeMember } from "@/lib/enterprise/member-removal";
 import { revokeOrgManagedUserSessions } from "@/lib/sso/session-sweeps";
@@ -194,6 +207,7 @@ async function auditMemberChange(
     patch: MemberPatch;
     roleChanged: boolean;
     statusChanged: boolean;
+    withdrawn: WithdrawnPlans | null;
   },
 ): Promise<void> {
   const { current, updated, patch } = args;
@@ -223,8 +237,13 @@ async function auditMemberChange(
       persona: updated.persona,
       status: patch.status ?? current.status,
     },
+    ...args.withdrawn,
   };
   if (args.roleChanged) {
+    // A role decides who may read the organisation's team chats.
+    await markChatDirty(tx, [
+      { scope: "ORGANIZATION", scopeId: args.orgId, userId: current.userId },
+    ]);
     await tx.orgAuditLog.create({
       data: {
         ...base,
@@ -256,6 +275,7 @@ function errorResponse(err: unknown): NextResponse | null {
         error: err.message,
         code: err.code,
         ...(err.counts && { counts: err.counts }),
+        ...(err.sessions && { sessions: err.sessions }),
       },
       { status: err.httpStatus },
     );
@@ -328,6 +348,48 @@ async function emitMembershipStatusWebhook(
   }
 }
 
+/**
+ * An expert who stops being active here must host nothing on the organisation's
+ * plans, and those plans leave sale; a reinstated expert gets them back.
+ */
+async function moveExpertPlans(
+  tx: Tx,
+  args: {
+    orgId: string;
+    memberId: string;
+    current: MemberRow;
+    patch: MemberPatch;
+  },
+): Promise<{ withdrawn: WithdrawnPlans | null; restored: number }> {
+  const { current, patch } = args;
+  const unchanged = { withdrawn: null, restored: 0 };
+  if (current.persona !== "EXPERT" || !current.expertProfileId) {
+    return unchanged;
+  }
+  const expert = {
+    organizationId: args.orgId,
+    expertProfileId: current.expertProfileId,
+  };
+  const staysActive =
+    nextGrant(patch, current).persona === "EXPERT" &&
+    (patch.status ?? current.status) === "ACTIVE";
+  if (current.status === "ACTIVE" && !staysActive) {
+    const now = new Date();
+    await assertHostsNoSessions(tx, current, now);
+    return {
+      withdrawn: await withdrawExpertPlans(tx, expert, now),
+      restored: 0,
+    };
+  }
+  if (current.status === "SUSPENDED" && staysActive) {
+    return {
+      withdrawn: null,
+      restored: await restoreWithdrawnPlans(tx, expert, args.memberId),
+    };
+  }
+  return unchanged;
+}
+
 async function applyRoleAndStatusTransitions(
   tx: Tx,
   args: {
@@ -343,10 +405,14 @@ async function applyRoleAndStatusTransitions(
 ): Promise<{
   personaEffects: PersonaEffectResult | null;
   ended: EndedSessions[];
+  suspendedPlaces: SuspendedPlace[];
+  withdrawn: WithdrawnPlans | null;
+  plansChanged: boolean;
 }> {
   const { current, patch, actor, orgId, memberId } = args;
   let personaEffects: PersonaEffectResult | null = null;
   let ended: EndedSessions[] = [];
+  let suspendedPlaces: SuspendedPlace[] = [];
 
   if (args.roleChanged) {
     const to = nextGrant(patch, current);
@@ -380,10 +446,18 @@ async function applyRoleAndStatusTransitions(
         orgId,
         current.userId,
       ));
+      suspendedPlaces = await suspendTeamPlacesInTx(tx, orgId, current.userId);
     }
   }
 
-  return { personaEffects, ended };
+  const { withdrawn, restored } = await moveExpertPlans(tx, args);
+  return {
+    personaEffects,
+    ended,
+    suspendedPlaces,
+    withdrawn,
+    plansChanged: withdrawn !== null || restored > 0,
+  };
 }
 
 export async function PATCH(
@@ -473,6 +547,8 @@ export async function PATCH(
   let stagedRoleEmail: StagedOnboardingEmail | null = null;
   let stagedRoleBells: StagedTrigger[] = [];
   let stagedSessionEnds: EndedSessions[] = [];
+  let stagedPlaces: SuspendedPlace[] = [];
+  let plansChangedOf: string | null = null;
 
   try {
     const result = await withSerializableRetry(() =>
@@ -481,6 +557,8 @@ export async function PATCH(
           stagedRoleEmail = null;
           stagedRoleBells = [];
           stagedSessionEnds = [];
+          stagedPlaces = [];
+          plansChangedOf = null;
           const current = await tx.orgMembership.findFirst({
             where: { id: memberId, organizationId: orgId },
           });
@@ -513,6 +591,10 @@ export async function PATCH(
           });
 
           stagedSessionEnds = transitions.ended;
+          stagedPlaces = transitions.suspendedPlaces;
+          plansChangedOf = transitions.plansChanged
+            ? current.expertProfileId
+            : null;
           const otherData = memberUpdateData(
             patch,
             current,
@@ -540,6 +622,7 @@ export async function PATCH(
             patch,
             roleChanged,
             statusChanged,
+            withdrawn: transitions.withdrawn,
           });
 
           await emitMembershipStatusWebhook(tx, {
@@ -598,6 +681,13 @@ export async function PATCH(
       ),
     );
     await stampSessionEnds(stagedSessionEnds);
+    await takeBackRoomAccess(stagedPlaces);
+    if (plansChangedOf) {
+      await purgePlanSurfaces({
+        expertProfileId: plansChangedOf,
+        organizationId: orgId,
+      });
+    }
 
     if (stagedRoleEmail || stagedRoleBells.length > 0) {
       const staged = stagedRoleEmail;
@@ -633,11 +723,8 @@ export async function DELETE(
   if (access.error) return access.error;
 
   try {
-    // ORG-07 — the same removal PATCH → REMOVED runs. The guard refuses self
-    // removal (a "Leave organization" flow would own that), an OWNER target
-    // for a non-OWNER, the last OWNER, and a member who still has upcoming
-    // sessions, live seats or money in progress here. #779 §C — only an OWNER
-    // may force past the obligations with ?force=true.
+    // The same removal PATCH → REMOVED runs. An OWNER may force past seats and
+    // money in progress with ?force=true, never past sessions the expert hosts here.
     await removeMember({
       orgId,
       memberId,

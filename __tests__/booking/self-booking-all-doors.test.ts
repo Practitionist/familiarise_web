@@ -1,121 +1,168 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Nobody books, requests, trials or waits on their own plan: every buyer door
  * refuses with 409 SELF_BOOKING through the one `assertNotSelfBooking` rule,
  * and request-for-approval tags an org only through a LEARNER membership.
- * Collaborators are boundary-mocked as in consultant-request-gate.test.ts.
+ * Collaborators are boundary-mocked as in expert-request-gate.test.ts.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/host-time-locks-free";
-import { requestDoorProfile } from "../fixtures/request-door-db";
 
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(async () => ({ user: mockSessionUser })),
+vi.mock("../../lib/auth-server", () => ({
+  getSession: vi.fn(async function () {
+    return { user: mockSessionUser };
+  }),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   requestApprovalLimiter: {},
 }));
-jest.mock("../../lib/profiles/ensure-consultee-profile", () => ({
-  ensureConsulteeProfile: jest.fn(async () => undefined),
+vi.mock("../../lib/profiles/ensure-learner-profile", () => ({
+  ensureLearnerProfile: vi.fn(async () => undefined),
 }));
-const mockLockSlotBooking = jest.fn(async () => ({ key: "slot" }));
-const mockLockRequestCap = jest.fn(async () => ({ key: "request-cap" }));
-jest.mock("../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
+const mockLockSlotBooking = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { key: "slot" };
+  }),
+);
+const mockLockRequestCap = vi.hoisted(() =>
+  vi.fn(async function () {
+    return { key: "request-cap" };
+  }),
+);
+vi.mock("../../utils/appointmentlock", async () => ({
+  ...(
+    await vi.importActual<typeof import("../fixtures/lock-mocks")>(
+      "../fixtures/lock-mocks",
+    )
+  ).lockDoubles(),
   lockSlotBatch: (...a: unknown[]) => mockLockSlotBooking(...(a as [])),
-  unlockSlotInterval: jest.fn(async () => undefined),
-  lockConsulteeBooking: jest.fn(async () => ({ key: "consultee" })),
-  unlockConsulteeBooking: jest.fn(async () => undefined),
+  unlockSlotInterval: vi.fn(async () => undefined),
+  lockLearnerBooking: vi.fn(async function () {
+    return { key: "learner" };
+  }),
+  unlockLearnerBooking: vi.fn(async () => undefined),
   lockRequestCap: (...a: unknown[]) => mockLockRequestCap(...(a as [])),
-  unlockRequestCap: jest.fn(async () => undefined),
+  unlockRequestCap: vi.fn(async () => undefined),
   BookingLockUnavailableError: class extends Error {},
   LockContentionError: class extends Error {},
   RequestCapBusyError: class extends Error {},
 }));
-const mockCheckSlotAvailability = jest.fn(async () => ({
-  isValid: true,
-  errors: [] as string[],
-  warnings: [] as string[],
-  conflicts: [] as { otherParty: { userId: string } | null }[],
-}));
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
+const mockCheckSlotAvailability = vi.hoisted(() =>
+  vi.fn(async function () {
+    return {
+      isValid: true,
+      errors: [] as string[],
+      warnings: [] as string[],
+      conflicts: [] as { otherParty: { userId: string } | null }[],
+    };
+  }),
+);
+vi.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
   ScheduleValidationService: class {
     checkSlotAvailability = (...a: unknown[]) =>
       mockCheckSlotAvailability(...(a as []));
   },
 }));
-// The expert's notices are pinned in consultant-request-gate.test.ts.
-jest.mock("../../lib/booking/request-notices", () => ({
-  prepareNewRequestNotices: jest.fn(async () => ({})),
-  stageNewRequestNotices: jest.fn(async () => ({ bells: [], emails: [] })),
+// The expert's notices are pinned in expert-request-gate.test.ts.
+vi.mock("../../lib/booking/request-notices", () => ({
+  prepareNewRequestNotices: vi.fn(async function () {
+    return {};
+  }),
+  stageNewRequestNotices: vi.fn(async function () {
+    return { bells: [], emails: [] };
+  }),
 }));
-jest.mock("../../lib/novu", () => ({}));
-jest.mock("../../lib/novu/workflows", () => ({
-  ...jest.requireActual("../../lib/novu/workflows"),
+vi.mock("../../lib/novu", () => ({}));
+vi.mock("../../lib/novu/workflows", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/workflows")>(
+    "../../lib/novu/workflows",
+  )),
   notificationScope: () => ({ organizationId: null, scope: "personal" }),
 }));
 // The route imports the stale-request sweep for its window constant, and the
 // sweep's nudge pass (#1703) pulls the Novu service and outbox.
-jest.mock("../../lib/novu/service", () => ({}));
-jest.mock("../../lib/novu/outbox", () => ({ deriveTransactionId: jest.fn() }));
-jest.mock("../../lib/novu/resolve-href", () => ({ scopedHref: () => "/x" }));
-jest.mock("../../lib/email", () => ({
+vi.mock("../../lib/novu/service", () => ({}));
+vi.mock("../../lib/novu/outbox", () => ({ deriveTransactionId: vi.fn() }));
+vi.mock("../../lib/novu/resolve-href", () => ({ scopedHref: () => "/x" }));
+vi.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { REQUEST: 1 },
-  sendNewBookingRequestEmail: jest.fn(async () => ({ success: true })),
+  sendNewBookingRequestEmail: vi.fn(async function () {
+    return { success: true };
+  }),
 }));
-jest.mock("../../lib/booking/transitions", () => ({
-  appendCreationHistory: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/transitions", () => ({
+  RESCHEDULE_OPEN_STATUSES: undefined,
+  appendCreationHistory: vi.fn(async () => undefined),
 }));
-jest.mock("../../lib/booking/participants", () => ({
-  recordParticipants: jest.fn(async () => undefined),
+vi.mock("../../lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
+  recordParticipants: vi.fn(async () => undefined),
 }));
 // The expiry sweep the route's module imports ends Stream access; no door here reaches it.
-jest.mock("../../lib/stream/access-revocation", () => ({
-  revokeEndedSeatAccess: jest.fn(),
+vi.mock("../../lib/stream/access-revocation", () => ({
+  revokeEndedSeatAccess: vi.fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
-const mockSessionUser: { id: string; expertProfileId?: string } = {
-  id: "user_consultee",
-};
-const mockOrgMembership: { status: string; persona: string | null } = {
-  status: "ACTIVE",
-  persona: "LEARNER",
-};
-const mockConsultationCount = jest.fn(async () => 0);
-const mockSubscriptionCount = jest.fn(async () => 0);
-const mockTrialCount = jest.fn(async () => 0);
-const mockProfile = requestDoorProfile();
-jest.mock("../../lib/booking/allocation/coverage", () =>
-  jest.requireActual("../fixtures/request-door-hours"),
+const mockSessionUser: { id: string; expertProfileId?: string } = vi.hoisted(
+  () => ({
+    id: "user_learner",
+  }),
 );
-jest.mock("../../lib/prisma", () => ({
+const mockOrgMembership: { status: string; persona: string | null } =
+  vi.hoisted(() => ({
+    status: "ACTIVE",
+    persona: "LEARNER",
+  }));
+const mockConsultationCount = vi.hoisted(() => vi.fn(async () => 0));
+const mockMentorshipCount = vi.hoisted(() => vi.fn(async () => 0));
+const mockTrialCount = vi.hoisted(() => vi.fn(async () => 0));
+const mockProfile = await vi.hoisted(async () => {
+  const { requestDoorProfile } = await import("../fixtures/request-door-db");
+  return requestDoorProfile();
+});
+vi.mock(
+  "../../lib/booking/allocation/coverage",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/request-door-hours")>(
+      "../fixtures/request-door-hours",
+    ),
+);
+vi.mock("../../lib/prisma", async () => ({
   __esModule: true,
-  default: jest.requireActual("../fixtures/request-door-db").requestDoorDb(
+  default: (
+    await vi.importActual<typeof import("../fixtures/request-door-db")>(
+      "../fixtures/request-door-db",
+    )
+  ).requestDoorDb(
     () => mockProfile,
     {
       consultation: (...a: unknown[]) => mockConsultationCount(...(a as [])),
-      subscription: (...a: unknown[]) => mockSubscriptionCount(...(a as [])),
+      mentorship: (...a: unknown[]) => mockMentorshipCount(...(a as [])),
       trial: (...a: unknown[]) => mockTrialCount(...(a as [])),
     },
     {
       organization: {
-        findUnique: jest.fn(async () => ({
-          canSponsor: true,
-          status: "ACTIVE",
-        })),
+        findUnique: vi.fn(async function () {
+          return {
+            canSponsor: true,
+            status: "ACTIVE",
+          };
+        }),
       },
-      orgMembership: { findUnique: jest.fn(async () => mockOrgMembership) },
+      orgMembership: { findUnique: vi.fn(async () => mockOrgMembership) },
     },
   ),
 }));
 
 import { NextRequest } from "next/server";
+import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/scheduling/request-for-approval/route";
 import { assertNotSelfBooking } from "../../lib/booking/self-booking";
 import { isRefusal } from "../../lib/errors/refusal";
@@ -137,17 +184,17 @@ function request(extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   // The 2030 fixtures sit a few weeks ahead, inside the booking horizon.
   freezeDateAt("2029-12-10T00:00:00.000Z");
-  jest.spyOn(console, "log").mockImplementation(() => {});
-  jest.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   mockSessionUser.expertProfileId = undefined;
   mockOrgMembership.persona = "LEARNER";
 });
 afterEach(() => {
-  jest.useRealTimers();
-  jest.restoreAllMocks();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("assertNotSelfBooking", () => {
@@ -171,7 +218,7 @@ describe("assertNotSelfBooking", () => {
     }
   });
 
-  it("lets a learner without a consultant profile, or another expert, through", () => {
+  it("lets a learner without an expert profile, or another expert, through", () => {
     expect(() =>
       assertNotSelfBooking(null, { expertProfileId: "cp_1" }),
     ).not.toThrow();
@@ -195,6 +242,10 @@ describe("request-for-approval", () => {
     mockSessionUser.expertProfileId = "cp_other";
     const res = await POST(request());
     expect(res.status).toBe(201);
+    // The note is the learner's own field: a new request leaves it empty.
+    const [{ data }] = vi.mocked(prisma.consultation.create, { deep: true })
+      .mock.calls[0];
+    expect(data.requestNotes).toBeUndefined();
   });
 
   it.each([["EXPERT"], [null]])(
@@ -214,8 +265,8 @@ describe("request-for-approval", () => {
   });
 });
 
-describe("the other doors call the same rule", () => {
-  const { readFileSync } = jest.requireActual<typeof import("fs")>("fs");
+describe("the other doors call the same rule", async () => {
+  const { readFileSync } = await vi.importActual<typeof import("fs")>("fs");
   it.each([
     "lib/payments/checkout/revalidate.ts",
     "app/api/trials/route.ts",

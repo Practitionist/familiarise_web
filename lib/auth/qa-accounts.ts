@@ -39,8 +39,8 @@ export function deployEnvironment(): QaExemptionEnv {
 }
 
 /**
- * True only for a designated QA operator on a non-production deployment. Every
- * deployment shares the production database, so real operators always enrol.
+ * True only for a designated QA operator on a non-production deployment. A
+ * preview is a public URL, so real operators enrol on every deployment.
  */
 export function isQaOperatorExemptFrom2fa(
   user: OperatorUser,

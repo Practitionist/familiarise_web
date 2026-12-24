@@ -7,6 +7,7 @@ import {
   Building2,
   CalendarCheck,
   CreditCard,
+  FileText,
   FileWarning,
   Film,
   Percent,
@@ -58,6 +59,7 @@ export type BackofficeBadgeKey =
   | "support"
   | "moderation"
   | "verification"
+  | "blogSubmissions"
   | "refunds"
   | "disputes"
   | "payouts"
@@ -150,6 +152,14 @@ function groupSpecs(): NavGroupSpec[] {
           badgeKey: "verification",
         },
         {
+          // Articles experts submit; the badge counts those waiting for a decision.
+          name: "Blog submissions",
+          icon: FileText,
+          path: "blog-submissions",
+          surface: "blog.review",
+          badgeKey: "blogSubmissions",
+        },
+        {
           // The badge counts open erasure requests and breaches with a step left.
           name: "Compliance",
           icon: FileWarning,
@@ -190,7 +200,7 @@ function groupSpecs(): NavGroupSpec[] {
         moneyItem("payments"),
         moneyItem("refunds"),
         moneyItem("disputes"),
-        // Expert payouts, earnings holds, organisation payouts and second approvals, one tab each.
+        // Expert payouts, earnings holds and organisation payouts, one tab each.
         moneyItem("payouts"),
         // Learner and organisation invoices, the GST register and TDS, one tab each.
         {

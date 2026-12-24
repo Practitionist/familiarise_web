@@ -11,6 +11,8 @@ import {
 } from "@/lib/stream/recording-service";
 import { isStreamConfigured } from "@/lib/stream-client";
 import type { RecordingRow } from "@/lib/stream/recording-types";
+import { SYNC_MEETING_INCLUDE } from "@/lib/stream/recording-plans";
+import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 
 export interface OrphanedRecordingResult {
   /** Sessions that claim a recording and have no `Recording` row. */
@@ -42,44 +44,12 @@ export interface OrphanedRecordingResult {
  */
 const STREAM_RETENTION_DAYS = 14;
 
-/**
- * How long to let the normal path finish before treating a session as orphaned.
- *
- * `call.recording_ready` is not immediate — Stream has to finish the egress and
- * upload the file, which takes minutes for a long session. Sweeping too early
- * would race the webhook and issue a `listRecordings` for a file that is still
- * being written, so this is generous: a recording that has not arrived two
- * hours after the call is not late, it is lost.
- */
-const MIN_AGE_HOURS = 2;
-
 /** Bounded per run so one backlog cannot hold the workflow open. */
 const MAX_SESSIONS_PER_RUN = 25;
 const START_BUDGET_MS = 5 * 60 * 1000;
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-
-/**
- * The appointment shape `syncSessionRecordings` needs to title a recording and
- * to mirror the parent's org tag. Identical to the consultant sync path's
- * include, and it has to be: the two produce the same rows.
- */
-const orphanedSessionInclude = {
-  occurrence: {
-    include: {
-      appointment: {
-        include: {
-          consultation: { include: { consultationPlan: true } },
-          mentorship: { include: { mentorshipPlan: true } },
-          trial: { include: { mentorshipPlan: true } },
-          webinar: { include: { webinarPlan: true } },
-          class: { include: { classPlan: true } },
-        },
-      },
-    },
-  },
-} as const;
 
 export async function reconcileOrphanedRecordings(): Promise<OrphanedRecordingResult> {
   // A failed lease acquisition must never admit a concurrent vendor sweep.
@@ -145,7 +115,7 @@ async function reconcileOrphanedRecordingsUnlocked(
 
   const now = Date.now();
   const notBefore = new Date(now - STREAM_RETENTION_DAYS * DAY_MS);
-  const notAfter = new Date(now - MIN_AGE_HOURS * HOUR_MS);
+  const notAfter = new Date(now - RECORDING_OVERDUE_MS);
 
   const eligible = {
     recordingStartedAt: { gte: notBefore, lt: notAfter },
@@ -157,7 +127,7 @@ async function reconcileOrphanedRecordingsUnlocked(
       orderBy: { id: "asc" },
       take: MAX_SESSIONS_PER_RUN,
       include: {
-        ...orphanedSessionInclude,
+        ...SYNC_MEETING_INCLUDE,
         recordings: { select: { id: true }, take: 1 },
       },
     });

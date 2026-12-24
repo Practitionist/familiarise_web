@@ -174,14 +174,18 @@ into `ACTIVE` for a `PENDING` row. The members PATCH refuses `PENDING` to
 The transition from `ACTIVE` to `SUSPENDED` is triggered by an operator suspending
 the member. The reverse, `SUSPENDED` back to `ACTIVE`, is an
 operator reactivation. While suspended, the member's role is inert and the API
-returns a 403.
+returns a 403. An expert who still hosts open bookings on the organization's plans
+cannot be suspended (`409 EXPERT_HOSTS_SESSIONS`). The suspension takes their plans
+there off sale, and the reactivation puts those plans back.
 
 The transition to `REMOVED` is triggered by an operator removing the member, and it
 can be reached from either `ACTIVE` or `SUSPENDED`. DELETE and a PATCH to
 `REMOVED` share one removal path (`lib/enterprise/member-removal.ts`), which
 refuses a non-OWNER with `MEMBER_HAS_OBLIGATIONS` while the member has upcoming
 org sessions, live program seats or money still moving at this organization,
-and lets an OWNER force the removal. Removing a member mid-cycle is what cascades
+and lets an OWNER force the removal. Nobody forces past sessions an expert still
+hosts on the organization's plans (`EXPERT_HOSTS_SESSIONS`, `lib/enterprise/hosted-sessions.ts`).
+Removing a member mid-cycle is what cascades
 the member's `ACTIVE` program assignments to `CANCELLED` (see the
 `AssignmentStatus` section below). A free claim of an organisation-only digital
 product holds the claimer's `ACTIVE` membership row until it commits, so a removal
@@ -200,7 +204,10 @@ The transition to `ERASED` is triggered by the DPDP §12 erasure pipeline when a
 exercises their right to erasure. It can be reached from `ACTIVE`, `SUSPENDED`, or
 `REMOVED`, and like `REMOVED` it keeps the row for financial-trail integrity while
 scrubbing the user identifiers to pseudonymous values (the partner timestamp is
-`User.erasedAt`).
+`User.erasedAt`). A person cannot come back through a request already under way:
+accepting an invitation, a first SSO sign-in and creating an organisation each
+lock the person's `User` row first and refuse once it is erased
+([DPDP and privacy](../../compliance/02-dpdp-and-privacy.md)).
 
 ## Deletion
 

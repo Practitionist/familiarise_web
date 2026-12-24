@@ -1,7 +1,7 @@
 /**
  * initialAllocation multi-tab guard (service level).
  *
- * Auto locks the whole consultant while manual shards its Redis key by day
+ * Auto locks the whole expert while manual shards its Redis key by day
  * (#860), so a cross-mode race between two tabs slips past the locks and the
  * manual path would silently delete-and-replace the winner's allocation.
  * With `initialAllocation: true` (sent by the Allocate Slots dialog for fresh
@@ -9,6 +9,7 @@
  * Without the flag, replace/reschedule semantics are preserved.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import "../fixtures/no-open-dispute";
 import "../fixtures/host-time-locks-free";
 import "./setup";
@@ -24,37 +25,37 @@ import { ALREADY_SCHEDULED_COPY } from "../../lib/scheduling/allocationMessages"
 // Mock ScheduleValidationService so the race-window test can reach the write
 // transaction without a full availability fixture (same pattern as
 // schedulingService.test.ts).
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
-  reportSentryMessage: jest.fn(),
+  reportSentryMessage: vi.fn(),
 }));
 
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 
 const mockPrisma = prisma as unknown as {
-  $transaction: jest.Mock;
-  mentorship: { findUnique: jest.Mock };
+  $transaction: Mock;
+  mentorship: { findUnique: Mock };
   appointment: {
-    findMany: jest.Mock;
-    findFirst: jest.Mock;
-    findUnique: jest.Mock;
+    findMany: Mock;
+    findFirst: Mock;
+    findUnique: Mock;
   };
-  appointmentOccurrence: { count: jest.Mock; findFirst: jest.Mock };
+  appointmentOccurrence: { count: Mock; findFirst: Mock };
 };
 
 const FUTURE_SLOTS = ["2026-08-03T09:00:00.000Z", "2026-08-03T09:30:00.000Z"];
 
-// #1766 — a subscription with held sessions appends its next cycle, so its
+// a mentorship with held sessions appends its next cycle, so its
 // guard is decided AFTER the wrapper's rows are read (an empty wrapper here).
 // The fixture therefore carries enough for fetchEventData to run.
-const SUBSCRIPTION_ROW = {
+const MENTORSHIP_ROW = {
   mentorshipPlan: {
     expertProfileId: "cp-1",
     expertProfile: {
-      user: { id: "consultant-user-1" },
+      user: { id: "expert-user-1" },
       scheduleType: "WEEKLY",
       availabilityWindowsWeekly: [],
       availabilityWindowsCustom: [],
@@ -75,8 +76,8 @@ const SUBSCRIPTION_ROW = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  mockPrisma.mentorship.findUnique.mockResolvedValue(SUBSCRIPTION_ROW);
+  vi.clearAllMocks();
+  mockPrisma.mentorship.findUnique.mockResolvedValue(MENTORSHIP_ROW);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
 });
@@ -86,7 +87,7 @@ describe("manual allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -106,7 +107,7 @@ describe("manual allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(0);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -127,7 +128,7 @@ describe("manual allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(4);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -148,7 +149,7 @@ describe("a consultation that already has a time (server-derived)", () => {
     "%s mode refuses with ALREADY_ALLOCATED whatever the client sends",
     async (mode) => {
       (
-        prisma as unknown as { consultation: { findUnique: jest.Mock } }
+        prisma as unknown as { consultation: { findUnique: Mock } }
       ).consultation.findUnique.mockResolvedValue({
         consultationPlan: { expertProfileId: "cp-1" },
         requestedBy: { user: { id: "user-1" } },
@@ -174,11 +175,14 @@ describe("a consultation that already has a time (server-derived)", () => {
 
 it("the allocate page, the grid, the inbox and the detail page use the same sentence", () => {
   const read = (rel: string) => fs.readFileSync(rel, "utf8");
-  const page = read(
-    "app/dashboard/consultant/[consultantId]/(features)/requests/[requestId]/allocate/page.tsx",
-  );
-  expect(page).toContain("{ALREADY_SCHEDULED_COPY}");
-  expect(page).toContain("/reschedule`}");
+  expect(
+    read(
+      "app/dashboard/expert/[expertId]/(features)/requests/[requestId]/allocate/page.tsx",
+    ),
+  ).toContain("<AlreadyScheduledNotice");
+  const notice = read("components/scheduling/AlreadyScheduledNotice.tsx");
+  expect(notice).toContain("{ALREADY_SCHEDULED_COPY}");
+  expect(notice).toContain("/reschedule`}");
   expect(read("hooks/scheduling/useScheduling.ts")).toMatch(
     /eventType === "consultation"\s*\?\s*alreadyScheduled\(\)/,
   );
@@ -201,15 +205,15 @@ describe("manual allocation: transaction race window", () => {
     mockRevalidateConflictsFn.mockResolvedValue({ isValid: true, errors: [] });
 
     const mockTx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
-      appointmentOccurrence: { count: jest.fn().mockResolvedValue(2) },
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      appointmentOccurrence: { count: vi.fn().mockResolvedValue(2) },
     };
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: unknown) => Promise<unknown>) => fn(mockTx),
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -229,7 +233,7 @@ describe("auto allocation with initialAllocation", () => {
     mockPrisma.appointmentOccurrence.count.mockResolvedValue(2);
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "auto",
       initialAllocation: true,
@@ -243,7 +247,7 @@ describe("auto allocation with initialAllocation", () => {
 
 /**
  * #1692 item 3 — the requested path now reads and validates BEFORE the write
- * transaction (the #908 shape), so the harness needs a subscription whose
+ * transaction (the #908 shape), so the harness needs a mentorship whose
  * stored times exist and validate; the guard inside the transaction is then
  * the only thing left to decide.
  */
@@ -261,12 +265,12 @@ const REQUESTED_ROW = {
   ],
 };
 
-function wireRequestedSubscription() {
+function wireRequestedMentorship() {
   mockPrisma.mentorship.findUnique.mockResolvedValue({
     mentorshipPlan: {
       expertProfileId: "cp-1",
       expertProfile: {
-        user: { id: "consultant-user-1" },
+        user: { id: "expert-user-1" },
         scheduleType: "WEEKLY",
         availabilityWindowsWeekly: [],
         availabilityWindowsCustom: [],
@@ -292,19 +296,19 @@ function wireRequestedSubscription() {
 
 describe("requested allocation with initialAllocation", () => {
   it("re-checks the guard INSIDE the transaction and 409s", async () => {
-    wireRequestedSubscription();
+    wireRequestedMentorship();
     const mockTx = {
       // Advisory xact lock taken before the guard count (ADR B10 atomicity)
-      $executeRaw: jest.fn().mockResolvedValue(1),
-      appointmentOccurrence: { count: jest.fn().mockResolvedValue(2) },
-      appointment: { findMany: jest.fn().mockResolvedValue([REQUESTED_ROW]) },
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      appointmentOccurrence: { count: vi.fn().mockResolvedValue(2) },
+      appointment: { findMany: vi.fn().mockResolvedValue([REQUESTED_ROW]) },
     };
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: unknown) => Promise<unknown>) => fn(mockTx),
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "requested",
       initialAllocation: true,
@@ -320,19 +324,19 @@ describe("advisory lock statement shape (#1518)", () => {
   it("takes the lock through $executeRaw with the per-event key, then continues", async () => {
     // pg_advisory_xact_lock returns void; $queryRaw made the Prisma 7 driver
     // adapter deserialise that column and throw before allocation began.
-    wireRequestedSubscription();
+    wireRequestedMentorship();
     const mockTx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
-      $queryRaw: jest.fn().mockResolvedValue([]),
-      appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-      appointment: { findMany: jest.fn().mockResolvedValue([REQUESTED_ROW]) },
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      appointmentOccurrence: { count: vi.fn().mockResolvedValue(0) },
+      appointment: { findMany: vi.fn().mockResolvedValue([REQUESTED_ROW]) },
     };
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: unknown) => Promise<unknown>) => fn(mockTx),
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "requested",
       initialAllocation: true,
@@ -380,7 +384,7 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
       mentorshipPlan: {
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-user-1" },
+          user: { id: "expert-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],
           availabilityWindowsCustom: [],
@@ -411,26 +415,26 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
 
     // Behind the advisory lock the winner's stamp is visible.
     const mockTx = {
-      $executeRaw: jest.fn().mockResolvedValue(1),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       appointment: {
-        findUnique: jest.fn().mockResolvedValue({ mentorshipId: "sub-1" }),
-        findMany: jest.fn().mockResolvedValue([confirmedRow]),
-        create: jest.fn(),
-        deleteMany: jest.fn(),
+        findUnique: vi.fn().mockResolvedValue({ mentorshipId: "sub-1" }),
+        findMany: vi.fn().mockResolvedValue([confirmedRow]),
+        create: vi.fn(),
+        deleteMany: vi.fn(),
       },
       mentorship: {
-        findUnique: jest.fn().mockResolvedValue({
+        findUnique: vi.fn().mockResolvedValue({
           mentorshipPlan: { totalSessions: 2 },
         }),
       },
-      appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
+      appointmentOccurrence: { count: vi.fn().mockResolvedValue(0) },
     };
     mockPrisma.$transaction.mockImplementation(
       async (fn: (tx: unknown) => Promise<unknown>) => fn(mockTx),
     );
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -451,20 +455,18 @@ describe("#1692 — a non-fresh (reschedule) manual allocation is advisory-locke
 
 /**
  * #1697 item 3 — the loser's fast exit. A manual allocation onto a time the
- * consultant already holds confirmed answers SLOT_TAKEN from one indexed
+ * expert already holds confirmed answers SLOT_TAKEN from one indexed
  * probe, before the lock wait, the full validation and the transaction.
  */
 describe("#1697 — pre-lock occupancy probe on manual allocation", () => {
   it("answers SLOT_TAKEN before taking any lock when a confirmed row overlaps", async () => {
-    const { lockAutoAllocate } = jest.requireMock(
-      "../../utils/appointmentlock",
-    );
+    const { lockAutoAllocate } = await import("../../utils/appointmentlock");
     mockPrisma.appointmentOccurrence.findFirst.mockResolvedValue({
       startsAt: new Date(FUTURE_SLOTS[0]),
     });
 
     const result = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,
@@ -498,7 +500,7 @@ describe("expected refusals report as expected", () => {
       mentorshipPlan: {
         expertProfileId: "cp-1",
         expertProfile: {
-          user: { id: "consultant-user-1" },
+          user: { id: "expert-user-1" },
           scheduleType: "WEEKLY",
           availabilityWindowsWeekly: [],
           availabilityWindowsCustom: [],
@@ -518,7 +520,7 @@ describe("expected refusals report as expected", () => {
     });
 
     const odd = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: [FUTURE_SLOTS[0]],
@@ -535,7 +537,7 @@ describe("expected refusals report as expected", () => {
       new Error("connect ETIMEDOUT"),
     );
     const fault = await allocate({
-      eventType: "subscription",
+      eventType: "mentorship",
       eventId: "sub-1",
       mode: "manual",
       slots: FUTURE_SLOTS,

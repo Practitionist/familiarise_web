@@ -41,7 +41,7 @@ const verificationDocumentSchema = z.object({
   description: z.string().nullable(),
 });
 
-const verificationConsultantSchema = z.object({
+const verificationExpertSchema = z.object({
   profileId: z.string(),
   userId: z.string(),
   name: z.string().nullable(),
@@ -94,7 +94,7 @@ export const verificationItemSchema = z.object({
   notes: z.string().nullable(),
   rejectionReason: z.string().nullable().optional(),
   feedbackDetails: z.string().nullable().optional(),
-  consultant: verificationConsultantSchema,
+  expert: verificationExpertSchema,
   documents: z.array(verificationDocumentSchema),
   reviewedAt: z.string().nullable(),
   reviewedById: z.string().nullable(),
@@ -202,16 +202,44 @@ export const audiencePreviewSchema = z.object({
   skippedNoConsent: z.number(),
   skippedSuppressed: z.number(),
   skippedHeld: z.number(),
-  limit: z.number(),
 });
 export type AudiencePreview = z.infer<typeof audiencePreviewSchema>;
 
-/** A send's answer from the audited broadcast door. */
-export const broadcastResultSchema = z.object({
+/** A test send's answer from the audited broadcast door. */
+export const testSendResultSchema = z.object({
   sent: z.number(),
   failed: z.number(),
   total: z.number(),
 });
+
+/** A warm-up or full send's answer: the campaign it recorded and how many it queued. */
+export const campaignQueuedSchema = z.object({
+  campaignId: z.string(),
+  queued: z.number(),
+  /** Set when a repeated warm-up added nobody: how many the campaign already holds. */
+  alreadyQueued: z.number().optional(),
+});
+
+/** `GET /api/admin/newsletter/broadcast`: the latest campaigns and their recipients by status. */
+export const campaignListSchema = z.object({
+  campaigns: z.array(
+    z.object({
+      id: z.string(),
+      subject: z.string(),
+      status: z.enum(["SENDING", "FINISHED"]),
+      createdAt: z.string(),
+      finishedAt: z.string().nullable(),
+      queued: z.number(),
+      sent: z.number(),
+      failed: z.number(),
+      unconfirmed: z.number(),
+      skipped: z.array(z.object({ reason: z.string(), count: z.number() })),
+    }),
+  ),
+});
+export type CampaignListItem = z.infer<
+  typeof campaignListSchema
+>["campaigns"][number];
 
 const leadCount = z.number().int().nonnegative();
 

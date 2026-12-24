@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,18 +9,23 @@
  * that route's own; only the external edges are mocked here.
  */
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
+  reportSentryMessage: undefined,
 }));
-jest.mock("../../lib/api/after-safe", () => ({
+vi.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: (fn: () => unknown) => fn(),
 }));
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
-jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 
-const mockMaintenance = { phase: "OFF", unreadable: false as boolean };
-jest.mock("../../lib/maintenance-edge", () => ({
+const mockMaintenance = vi.hoisted(() => ({
+  phase: "OFF",
+  unreadable: false as boolean,
+}));
+vi.mock("../../lib/maintenance-edge", () => ({
   getMaintenanceState: async () => ({
     phase: mockMaintenance.phase,
     reason: null,
@@ -30,68 +35,66 @@ jest.mock("../../lib/maintenance-edge", () => ({
   }),
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
+  applyRateLimit: vi.fn(async () => null),
   eventMutationLimiter: {},
   rescheduleAppointmentLimiter: {},
 }));
-jest.mock("../../utils/appointmentlock", () => {
+vi.mock("../../utils/appointmentlock", () => {
   class AppointmentBusyError extends Error {
     readonly code = "APPOINTMENT_BUSY";
     readonly httpStatus = 409;
   }
+  const withAppointmentLock = vi.fn(
+    async (_id: string, fn: () => Promise<unknown>) => fn(),
+  );
   return {
     __esModule: true,
     // A door takes its tiers through this; it hands back the double below.
-    requestLockTiers: () => ({
-      withAppointmentLock: jest.requireMock("../../utils/appointmentlock")
-        .withAppointmentLock,
-    }),
-    withAppointmentLock: jest.fn(
-      async (_id: string, fn: () => Promise<unknown>) => fn(),
-    ),
-    renewAppointmentLock: jest.fn(async () => undefined),
+    requestLockTiers: () => ({ withAppointmentLock }),
+    withAppointmentLock,
+    renewAppointmentLock: vi.fn(async () => undefined),
     BookingLockUnavailableError: class extends Error {},
     AppointmentBusyError,
   };
 });
 
 // External edges: Novu bells, booking email, the activity feed, collaborators.
-jest.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentRescheduledEmail: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/email/senders/booking", () => ({
+  stageAppointmentRescheduledEmail: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: jest.fn().mockResolvedValue(undefined),
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: vi.fn().mockResolvedValue(undefined),
 }));
-jest.mock("../../lib/collaborators/recipients", () => ({
-  collaboratorUserIds: jest.fn().mockResolvedValue([]),
+vi.mock("../../lib/collaborators/recipients", () => ({
+  collaboratorUserIds: vi.fn().mockResolvedValue([]),
 }));
-jest.mock("../../lib/booking/reschedule-auto-confirm", () => ({
-  tryAutoConfirmProposal: jest.fn(),
+vi.mock("../../lib/booking/reschedule-auto-confirm", () => ({
+  tryAutoConfirmProposal: vi.fn(),
 }));
-jest.mock("../../lib/booking/org-actor", () => ({
-  resolveOrgActor: jest.fn().mockResolvedValue(null),
-  recordActForOrg: jest.fn(),
+vi.mock("../../lib/booking/org-actor", () => ({
+  resolveOrgActor: vi.fn().mockResolvedValue(null),
+  recordActForOrg: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/suspended-member-sessions", () => ({
-  isSuspendedInFundingOrg: jest.fn().mockResolvedValue(false),
+vi.mock("../../lib/enterprise/suspended-member-sessions", () => ({
+  isSuspendedInFundingOrg: vi.fn().mockResolvedValue(false),
   membershipSuspendedError: () => new Error("suspended"),
 }));
 
-const mockOpsRows: Record<string, unknown>[] = [];
-jest.mock("../../lib/prisma", () => ({
+const mockOpsRows: Record<string, unknown>[] = vi.hoisted(() => []);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    $transaction: jest.fn(),
-    appointment: { findUnique: jest.fn() },
-    dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    orgMembership: { findUnique: jest.fn().mockResolvedValue(null) },
+    $transaction: vi.fn(),
+    appointment: { findUnique: vi.fn() },
+    dispute: { findFirst: vi.fn().mockResolvedValue(null) },
+    orgMembership: { findUnique: vi.fn().mockResolvedValue(null) },
     opsActionLog: {
-      create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         mockOpsRows.push(data);
         return { id: "log" };
       }),
@@ -103,6 +106,7 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
+import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import {
   AppointmentBusyError,
   withAppointmentLock,
@@ -156,7 +160,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
   };
 }
 
-function subscriptionAppointment() {
+function mentorshipAppointment() {
   return {
     ...consultationAppointment(),
     appointmentType: "MENTORSHIP",
@@ -174,37 +178,37 @@ function subscriptionAppointment() {
 
 function makeMockTx(appointment: unknown) {
   return {
-    appointment: { findUnique: jest.fn().mockResolvedValue(appointment) },
+    appointment: { findUnique: vi.fn().mockResolvedValue(appointment) },
     consultation: {
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "APPROVED" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     mentorship: {
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: vi.fn().mockResolvedValue({ status: "APPROVED" }),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: "slot-1" }]),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "slot-1" }]),
     },
     bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      groupBy: jest.fn().mockResolvedValue([]),
+      create: vi.fn().mockResolvedValue({}),
+      groupBy: vi.fn().mockResolvedValue([]),
     },
     rescheduleRequest: {
-      create: jest.fn(),
-      findFirst: jest.fn().mockResolvedValue(null),
+      create: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
-    payment: { count: jest.fn().mockResolvedValue(0) },
+    payment: { count: vi.fn().mockResolvedValue(0) },
   };
 }
 
 let tx: ReturnType<typeof makeMockTx>;
 
 function useAppointment(appointment: unknown) {
-  (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(appointment);
+  (prisma.appointment.findUnique as Mock).mockResolvedValue(appointment);
   tx = makeMockTx(appointment);
-  (prisma.$transaction as jest.Mock).mockImplementation(
+  (prisma.$transaction as Mock).mockImplementation(
     async (fn: (t: unknown) => unknown) => fn(tx),
   );
 }
@@ -224,7 +228,7 @@ function post(body: Record<string, unknown> = { reason: REASON }) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockOpsRows.length = 0;
   mockMaintenance.phase = "OFF";
   mockMaintenance.unreadable = false;
@@ -232,17 +236,19 @@ beforeEach(() => {
   viewer.role = "STAFF";
   viewer.twoFactorEnabled = true;
   sessionCreatedAt = new Date();
-  (getSession as jest.Mock).mockImplementation(async () => ({
-    user: {
-      id: viewer.id,
-      name: "Operator",
-      role: viewer.role,
-      twoFactorEnabled: viewer.twoFactorEnabled,
-      expertProfileId: null,
-      learnerProfileId: null,
-    },
-    session: { createdAt: sessionCreatedAt },
-  }));
+  (getSession as Mock).mockImplementation(async function () {
+    return {
+      user: {
+        id: viewer.id,
+        name: "Operator",
+        role: viewer.role,
+        twoFactorEnabled: viewer.twoFactorEnabled,
+        expertProfileId: null,
+        learnerProfileId: null,
+      },
+      session: { createdAt: sessionCreatedAt },
+    };
+  });
   useAppointment(consultationAppointment());
 });
 
@@ -258,7 +264,7 @@ describe("platform reschedule door — authorization", () => {
     },
   );
 
-  it.each([["CONSULTANT"], ["LEARNER"]])(
+  it.each([["EXPERT"], ["LEARNER"]])(
     "refuses a %s before the booking is read",
     async (role) => {
       viewer.role = role;
@@ -366,8 +372,21 @@ describe("platform reschedule door — the shared reschedule path", () => {
     ]);
   });
 
-  it("releases only the named session of a subscription", async () => {
-    useAppointment(subscriptionAppointment());
+  it("links both parties' email to the booking itself, an organisation's booking included", async () => {
+    useAppointment({ ...consultationAppointment(), organizationId: "org-1" });
+    expect((await post()).status).toBe(200);
+    expect(stageAppointmentRescheduledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        dashboardUrl: expect.stringMatching(
+          new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
+        ),
+      }),
+    );
+  });
+
+  it("releases only the named session of a mentorship", async () => {
+    useAppointment(mentorshipAppointment());
     tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
       { id: "slot-2" },
     ]);
@@ -402,7 +421,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
   });
 
   it("relays a busy appointment lock rather than racing another writer", async () => {
-    (withAppointmentLock as jest.Mock).mockRejectedValueOnce(
+    (withAppointmentLock as Mock).mockRejectedValueOnce(
       new AppointmentBusyError("busy"),
     );
     const res = await post();
@@ -422,7 +441,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
   });
 
   it("answers 404 for an unknown booking without opening a transaction", async () => {
-    (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(null);
     const res = await post();
     expect(res.status).toBe(404);
     expect(prisma.$transaction).not.toHaveBeenCalled();

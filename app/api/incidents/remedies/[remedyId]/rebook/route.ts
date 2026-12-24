@@ -11,7 +11,7 @@ import { IncidentRebookSchema } from "@/schemas/appointments";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
-  ConsulteeBookingBusyError,
+  LearnerBookingBusyError,
 } from "@/utils/appointmentlock";
 import { SlotLockError } from "@/utils/errors/SlotLockError";
 
@@ -35,6 +35,8 @@ export async function POST(
     {
       scope: `booking.incident-rebook:${remedyId}`,
       userId: session.user.id,
+      // A second run finds the remedy already claimed and refuses.
+      rerunSafe: true,
     },
     async (body) => {
       const parsed = IncidentRebookSchema.safeParse(body ?? {});
@@ -58,7 +60,7 @@ export async function POST(
         if (
           error instanceof BookingLockUnavailableError ||
           error instanceof AppointmentBusyError ||
-          error instanceof ConsulteeBookingBusyError
+          error instanceof LearnerBookingBusyError
         ) {
           return NextResponse.json(
             { error: error.message, code: error.code },

@@ -1,30 +1,31 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // POST /api/meetings/[id]/host-live: only the plan's host announces, once per session.
 
-const guardMeetingRoute = jest.fn();
-jest.mock("../../lib/meetings/route-guard", () => ({
+import { beforeEach, expect, it, vi } from "vitest";
+const guardMeetingRoute = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/meetings/route-guard", () => ({
   guardMeetingRoute: (...a: unknown[]) => guardMeetingRoute(...a),
 }));
-const stageHostLiveBell = jest.fn();
-jest.mock("../../lib/meetings/host-live", () => ({
+const stageHostLiveBell = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/meetings/host-live", () => ({
   stageHostLiveBell: (...a: unknown[]) => stageHostLiveBell(...a),
 }));
-const flushNotificationsAfter = jest.fn(async () => undefined);
-jest.mock("../../lib/novu/stage-then-attempt", () => ({
+const flushNotificationsAfter = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: (...a: unknown[]) =>
     flushNotificationsAfter(...(a as [])),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   meetingJoinLimiter: { name: "meetingJoinLimiter" },
 }));
-jest.mock("../../lib/stream-logger", () => ({
-  streamLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+vi.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("../../lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
 
 import { NextRequest } from "next/server";
@@ -50,7 +51,7 @@ function grant(role: "host" | "participant", coPresenter = false) {
   });
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => vi.clearAllMocks());
 
 it.each([
   ["an attendee", "participant" as const, false],

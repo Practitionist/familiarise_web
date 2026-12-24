@@ -1,5 +1,12 @@
+import { beforeEach, expect, it, vi } from "vitest";
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 /**
@@ -10,18 +17,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // A URL store that re-renders on writes, standing in for the App Router's
 // sync of `history.replaceState` into `useSearchParams`.
-const listeners = new Set<() => void>();
-const urlStore = {
+const listeners = vi.hoisted(() => new Set<() => void>());
+const urlStore = vi.hoisted(() => ({
   subscribe: (listener: () => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   snapshot: () => window.location.search,
-};
+}));
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/appointments",
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => {
     const search = React.useSyncExternalStore(
       urlStore.subscribe,
@@ -30,13 +37,13 @@ jest.mock("next/navigation", () => ({
     return React.useMemo(() => new URLSearchParams(search), [search]);
   },
 }));
-jest.mock("@/lib/navigation/history", () => ({
+vi.mock("@/lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     listeners.forEach((listener) => listener());
   },
 }));
-jest.mock(
+vi.mock(
   "@/components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -45,11 +52,11 @@ jest.mock(
     }),
   }),
 );
-jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/lib/auth/reauth-client", () => ({
+vi.mock("@/lib/auth/reauth-client", () => ({
   fetchWithReauth: (url: string, init: RequestInit) => fetch(url, init),
 }));
 
@@ -91,7 +98,7 @@ const onePage = async (_url: string) => ({
   ok: true,
   json: async () => ({ items: [item], total: 45, page: 1, pageSize: 20 }),
 });
-const fetchMock = jest.fn(onePage);
+const fetchMock = vi.fn(onePage);
 
 const sentQueries = () =>
   fetchMock.mock.calls.map(([url]) =>
@@ -187,10 +194,12 @@ it("the Set outcome dialog says expert absent on a 1:1 consultation refunds in f
 });
 
 it("takes the error path on a 200 whose body is not a queue page", async () => {
-  global.fetch = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({ items: "nope", total: "many" }),
-  })) as unknown as typeof fetch;
+  global.fetch = vi.fn(async function () {
+    return {
+      ok: true,
+      json: async () => ({ items: "nope", total: "many" }),
+    };
+  }) as unknown as typeof fetch;
   renderCard(false);
   expect(
     (await screen.findAllByRole("button", { name: /retry|try again/i })).length,
@@ -249,10 +258,12 @@ it("the confirm door posts the outcome the row shows and a reason the route's sc
     outcome: "LEARNER_ABSENT",
     canConfirm: true,
   };
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ items: [closed], total: 1, page: 1, pageSize: 20 }),
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({ items: [closed], total: 1, page: 1, pageSize: 20 }),
+    };
+  });
   renderCard();
   fireEvent.click(
     (
@@ -302,10 +313,12 @@ it.each([
   "the Confirm dialog names the session and says what confirming %s does",
   async (_label, verdict, effect) => {
     const row: NeedsHumanItem = { ...item, ...verdict, canConfirm: true };
-    fetchMock.mockImplementation(async () => ({
-      ok: true,
-      json: async () => ({ items: [row], total: 1, page: 1, pageSize: 20 }),
-    }));
+    fetchMock.mockImplementation(async function () {
+      return {
+        ok: true,
+        json: async () => ({ items: [row], total: 1, page: 1, pageSize: 20 }),
+      };
+    });
     renderCard();
     fireEvent.click(
       (
@@ -343,10 +356,17 @@ it("badges a reported verdict by what the report does, linking each badge to its
       { caseId: "case-learner", side: "LEARNER", reason: "provider_no_show" },
     ],
   };
-  fetchMock.mockImplementation(async () => ({
-    ok: true,
-    json: async () => ({ items: [reported], total: 1, page: 1, pageSize: 20 }),
-  }));
+  fetchMock.mockImplementation(async function () {
+    return {
+      ok: true,
+      json: async () => ({
+        items: [reported],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      }),
+    };
+  });
   renderCard();
   const disputed = (await screen.findAllByText("Disputed by the expert"))[0];
   expect(disputed.closest("a")).toHaveAttribute(
@@ -357,4 +377,68 @@ it("badges a reported verdict by what the report does, linking each badge to its
     "href",
     "/dashboard/admin/support/c_case-learner",
   );
+});
+
+it.each([
+  ["set", /^Set outcome for/, "Set outcome", "/outcome"],
+  ["confirmed", /^Confirm outcome for/, "Confirm outcome", "/confirm"],
+])(
+  "a class session's void asks for REFUND when it is %s, and says how many paid seats it can refund",
+  async (_label, open, submit, suffix) => {
+    const row: NeedsHumanItem = {
+      ...item,
+      booking: { ...item.booking, type: "CLASS" },
+      completionStatus: "VOIDED",
+      outcome: "HOST_ABSENT",
+      canConfirm: true,
+    };
+    fetchMock.mockImplementation(async function (url: string) {
+      return {
+        ok: true,
+        json: async (): Promise<never> =>
+          (url.endsWith("/occ-1/outcome")
+            ? { refundedSeats: 3, reviewSeats: 1 }
+            : { items: [row], total: 1, page: 1, pageSize: 20 }) as never,
+      };
+    });
+    renderCard();
+    fireEvent.click((await screen.findAllByRole("button", { name: open }))[0]);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(
+      await dialog.findByText(
+        /3 paid seats refunded for it, 1 left for a person to decide/,
+      ),
+    ).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+      target: { value: "The host never joined" },
+    });
+    const send = dialog.getByRole("button", { name: submit });
+    expect(send).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "REFUND" },
+    });
+    fireEvent.click(send);
+    const posted = () =>
+      (fetchMock.mock.calls as unknown as [string, RequestInit?][]).find(
+        ([url, init]) => url.endsWith(suffix) && init?.method === "POST",
+      );
+    await waitFor(() => expect(posted()).toBeDefined());
+    expect(JSON.parse(String(posted()?.[1]?.body))).toEqual({
+      outcome: "HOST_ABSENT",
+      reason: "The host never joined",
+      confirm: "REFUND",
+    });
+  },
+);
+
+it("a void on a 1:1 booking acts for one learner, so it asks for no word", async () => {
+  renderCard();
+  fireEvent.click(
+    (await screen.findAllByRole("button", { name: /^Set outcome for/ }))[0],
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("Outcome"), {
+    target: { value: "HOST_ABSENT" },
+  });
+  expect(dialog.queryByLabelText(/to confirm/)).toBeNull();
 });

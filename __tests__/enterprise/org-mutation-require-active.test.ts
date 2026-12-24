@@ -1,49 +1,54 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest } from "next/server";
 
-const mockRequireOrgAccess = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireOrgAccess = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: (...args: unknown[]) => mockRequireOrgAccess(...args),
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
 
-const mockGetSession = jest.fn();
-jest.mock("../../lib/auth-server", () => ({
+const mockGetSession = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-server", () => ({
   getSession: (...args: unknown[]) => mockGetSession(...args),
 }));
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
 }));
 
-const mockTx = {
+const mockTx = vi.hoisted(() => ({
   consentArtifact: {
-    findMany: jest.fn(async () => []),
-    updateMany: jest.fn(async () => ({ count: 1 })),
+    findMany: vi.fn(async () => []),
+    updateMany: vi.fn(async function () {
+      return { count: 1 };
+    }),
   },
   orgAuditLog: {
-    create: jest.fn(async () => ({ id: "audit-1" })),
+    create: vi.fn(async function () {
+      return { id: "audit-1" };
+    }),
   },
-};
+}));
 
-const mockPrisma = {
+const mockPrisma = vi.hoisted(() => ({
   user: {
-    findUnique: jest.fn(),
+    findUnique: vi.fn(),
   },
   orgMembership: {
-    findUnique: jest.fn(),
+    findUnique: vi.fn(),
   },
-  $transaction: jest.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) =>
+  $transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) =>
     fn(mockTx),
   ),
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockPrisma,
 }));
@@ -60,7 +65,7 @@ function walkOrgRoutes(dir: string): string[] {
 
 describe("Enterprise org mutation routes requireActive enforcement & DPDP compliance", () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
   });
 
   it("enforces requireActive: true on every org mutation handler except explicit lifecycle/compliance routes", () => {
@@ -99,7 +104,9 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
       "app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pay/route.ts#POST",
       "app/api/organizations/[orgId]/consent/route.ts#DELETE",
       "app/api/organizations/[orgId]/data-exports/route.ts#POST",
+      "app/api/organizations/[orgId]/invitations/[invitationId]/resend/route.ts#POST",
       "app/api/organizations/[orgId]/invitations/route.ts#POST",
+      "app/api/organizations/[orgId]/invitations/send-unsent/route.ts#POST",
       "app/api/organizations/[orgId]/members/bulk-import/route.ts#POST",
       "app/api/organizations/[orgId]/members/leave/route.ts#POST",
       // A payee freezing its own payouts is protective; a suspended org must still reach it.

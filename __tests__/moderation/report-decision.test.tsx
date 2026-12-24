@@ -4,6 +4,7 @@
  * picked, and a decision can go straight on to the next open report of the
  * list the operator came from.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -13,15 +14,15 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockPush = jest.fn();
-let mockSearch = "";
-jest.mock("next/navigation", () => ({
+const mockPush = vi.hoisted(() => vi.fn());
+let mockSearch = vi.hoisted(() => "");
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/moderation/reports/x",
-  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(mockSearch),
 }));
-let mockAdmin = true;
-jest.mock(
+let mockAdmin = vi.hoisted(() => true);
+vi.mock(
   "../../components/dashboard/backoffice/BackofficeCapabilityProvider",
   () => ({
     useBackofficeCapability: () => ({
@@ -30,16 +31,17 @@ jest.mock(
     }),
   }),
 );
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
-const mockToast = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
 import { AccountActionDialog } from "../../components/dashboard/backoffice/AccountActionDialog";
 import { ReportDecision } from "../../components/dashboard/backoffice/moderation/ReportDecision";
+import { refuseNextWriteAsStale } from "../fixtures/stale-sign-in";
 import {
   NEXT_REPORT_ID,
   REPORT_ID,
@@ -57,7 +59,7 @@ globalThis.ResizeObserver = class {
 };
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 
 /** Every write the page made: its method, path and parsed body. */
 const writes = () =>
@@ -74,16 +76,20 @@ function renderReport({
   list = [listReport()],
   search = "",
   answer = {},
+  impact = { booked: 1, hosted: 2 },
 }: {
   detail?: unknown;
   list?: unknown[];
   search?: string;
   /** The decision route's answer. */
   answer?: unknown;
+  /** The live bookings the account has. */
+  impact?: { booked: number; hosted: number };
 } = {}) {
   mockSearch = search;
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     if (init?.method) return ok(answer);
+    if (String(url).endsWith("/cancel-impact")) return ok(impact);
     if (String(url).startsWith("/api/staff/moderation/reports?")) {
       return ok(reportsPage(list));
     }
@@ -112,6 +118,10 @@ const decision = () => screen.getByRole("radiogroup", { name: "Decision" });
 const choose = (name: RegExp) =>
   fireEvent.click(within(decision()).getByRole("radio", { name }));
 const reasonField = () => screen.getByRole("textbox", { name: "Reason" });
+const typeCancel = (dialog: HTMLElement) =>
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "CANCEL" },
+  });
 const button = (name: string) => screen.getByRole("button", { name });
 
 it("shows the reported content with one reason field and five actions for an admin", async () => {
@@ -208,7 +218,16 @@ it("asks for the suspension length only after Suspend is chosen, and sends it wi
   expect(within(dialog).queryByText(/Suspension length/)).toBeNull();
   expect(within(dialog).queryByRole("spinbutton")).toBeNull();
   // The reason was given once, on the report; the dialog does not ask again.
-  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  expect(within(dialog).queryByLabelText("Reason")).toBeNull();
+  expect(
+    await within(dialog).findByText(
+      /cancels 3 upcoming bookings: 1 they booked and 2 they host.* with an open dispute, is left for a person to decide/,
+    ),
+  ).toBeInTheDocument();
+  // A seat they booked ends for them alone; only what they host ends for everyone.
+  expect(dialog).toHaveTextContent(
+    "In a class or webinar they booked, only their own seat ends. What they host is cancelled for everyone in it.",
+  );
   expect(
     within(dialog).getByText("Third abusive review this month"),
   ).toBeInTheDocument();
@@ -217,10 +236,16 @@ it("asks for the suspension length only after Suspend is chosen, and sends it wi
   expect(within(dialog).queryByText(/Suspension length/)).toBeNull();
   fireEvent.click(within(dialog).getByRole("radio", { name: /^Suspend/ }));
   expect(within(dialog).getByRole("spinbutton")).toHaveValue(7);
+  typeCancel(dialog);
+  const suspend = within(dialog).getByRole("button", {
+    name: "Suspend account",
+  });
+  expect(suspend).toBeEnabled();
+  // The word confirms one length; another length needs it again.
   fireEvent.click(within(dialog).getByRole("button", { name: "30 days" }));
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Suspend account" }),
-  );
+  expect(suspend).toBeDisabled();
+  typeCancel(dialog);
+  fireEvent.click(suspend);
 
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0].body).toEqual({
@@ -228,11 +253,12 @@ it("asks for the suspension length only after Suspend is chosen, and sends it wi
     notes: "Third abusive review this month",
     reason: "Third abusive review this month",
     suspensionDays: 30,
+    confirm: "CANCEL",
   });
 });
 
-it("a ban from the same dialog sends no suspension length", async () => {
-  renderReport();
+it("a ban of an account with no bookings says so, still asks for CANCEL, and sends no suspension length", async () => {
+  renderReport({ impact: { booked: 0, hosted: 0 } });
   await screen.findByRole("radiogroup", { name: "Decision" });
   choose(/^Suspend or ban/);
   fireEvent.change(reasonField(), {
@@ -240,13 +266,20 @@ it("a ban from the same dialog sends no suspension length", async () => {
   });
   fireEvent.click(button("Decide"));
   const dialog = await screen.findByRole("dialog");
+  expect(
+    await within(dialog).findByText(/no upcoming bookings of their own/),
+  ).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole("radio", { name: /^Ban/ }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "Ban account" }));
+  const ban = within(dialog).getByRole("button", { name: "Ban account" });
+  expect(ban).toBeDisabled();
+  typeCancel(dialog);
+  fireEvent.click(ban);
   await waitFor(() => expect(writes()).toHaveLength(1));
   expect(writes()[0].body).toEqual({
     actionType: "USER_BANNED",
     notes: "Threatened the expert",
     reason: "Threatened the expert",
+    confirm: "CANCEL",
   });
 });
 
@@ -366,7 +399,11 @@ it("takes a reported review down from a resolved report through the review remov
   expect(writes()[0]).toEqual({
     method: "DELETE",
     url: "/api/staff/moderation/reviews/rev-1",
-    body: { reason: "Review is of another expert" },
+    // The report's id, so the author's notice names this report's ground.
+    body: {
+      reason: "Review is of another expert",
+      reportId: "0193a1b2-0000-7000-8000-000000000001",
+    },
   });
 });
 
@@ -382,16 +419,45 @@ it("offers staff no way to take a review down", async () => {
   expect(screen.queryByRole("button", { name: "Remove review" })).toBeNull();
 });
 
+it("a ban with an old sign-in asks to sign in once, then sends the same typed ban again without asking for the word", async () => {
+  renderReport();
+  await screen.findByRole("radiogroup", { name: "Decision" });
+  const { signIn, writes: sent } = refuseNextWriteAsStale();
+  choose(/^Suspend or ban/);
+  fireEvent.change(reasonField(), {
+    target: { value: "Threatened the expert" },
+  });
+  fireEvent.click(button("Decide"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("radio", { name: /^Ban/ }));
+  typeCancel(dialog);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Ban account" }));
+
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(signIn).toHaveBeenCalledTimes(1);
+  expect(sent[0]).toMatchObject({
+    actionType: "USER_BANNED",
+    confirm: "CANCEL",
+  });
+  expect(sent[1]).toEqual(sent[0]);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
 describe("AccountActionDialog on its own", () => {
-  const renderDialog = (canBan: boolean, onConfirm = jest.fn()) => {
+  const renderDialog = (canBan: boolean, onConfirm = vi.fn()) => {
+    mockFetch.mockResolvedValue(ok({ booked: 0, hosted: 0 }));
+    global.fetch = mockFetch as unknown as typeof fetch;
     render(
-      <AccountActionDialog
-        open
-        onOpenChange={jest.fn()}
-        accountName="Kiran Shah"
-        canBan={canBan}
-        onConfirm={onConfirm}
-      />,
+      <QueryClientProvider client={new QueryClient()}>
+        <AccountActionDialog
+          open
+          onOpenChange={vi.fn()}
+          userId="u-1"
+          accountName="Kiran Shah"
+          canBan={canBan}
+          onConfirm={onConfirm}
+        />
+      </QueryClientProvider>,
     );
     return onConfirm;
   };
@@ -418,11 +484,13 @@ describe("AccountActionDialog on its own", () => {
     fireEvent.change(screen.getByRole("spinbutton"), {
       target: { value: "90" },
     });
+    typeCancel(screen.getByRole("dialog"));
     fireEvent.click(confirm());
     await waitFor(() =>
       expect(onConfirm).toHaveBeenCalledWith(
         { kind: "SUSPEND", days: 90 },
         "Repeated no-shows",
+        "CANCEL",
       ),
     );
   });

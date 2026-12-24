@@ -7,6 +7,8 @@ import type { ReadonlyParams } from "@/lib/explore/filter-codec";
 import { replaceUrl } from "@/lib/navigation/history";
 import { shouldSkipUrlHydrate } from "@/lib/explore/url-hydrate-skip";
 
+import { useLeavingByLink } from "./useLeavingByLink";
+
 const URL_SYNC_DEBOUNCE_MS = 300;
 
 interface UseUrlSyncedFiltersOptions<T> {
@@ -87,10 +89,12 @@ export function useUrlSyncedFilters<T>({
     setFilters(fromSearchParams(searchParams));
   }, [searchParams, fromSearchParams, toSearchParams]);
 
+  const leaving = useLeavingByLink();
   const urlSyncRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (urlSyncRef.current) clearTimeout(urlSyncRef.current);
     urlSyncRef.current = setTimeout(() => {
+      if (leaving.current) return;
       const qs = toSearchParams(filters);
       // Preserve the hash — see the note in useExpertsFilters.
       const hash = window.location.hash;
@@ -113,7 +117,7 @@ export function useUrlSyncedFilters<T>({
     return () => {
       if (urlSyncRef.current) clearTimeout(urlSyncRef.current);
     };
-  }, [filters, basePath, toSearchParams, preserveParams]);
+  }, [filters, basePath, toSearchParams, preserveParams, leaving]);
 
   return { filters, updateFilters, clearFilters };
 }

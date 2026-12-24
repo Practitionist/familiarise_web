@@ -19,10 +19,11 @@ const MovableSchema = z.object({
   count: z.number().int().nonnegative(),
   sessionMinutes: z.number().int().positive(),
   firstStartsAt: z.string().nullable(),
+  movesLeft: z.number().int().nonnegative(),
 });
 
 /**
- * "Move upcoming sessions" for a sold class's host: a new weekly pattern for
+ * "Move" for a sold class's host: a new weekly pattern for
  * every session at least 24 hours away, moved in one step. Learners are told
  * and may leave with a full refund for a while; nobody's sessions are
  * cancelled, so no miss is recorded.
@@ -30,9 +31,10 @@ const MovableSchema = z.object({
 export function ClassSeriesRetimeButton({
   appointmentId,
   classId,
-  expertProfileId: consultantProfileId,
+  expertProfileId,
   schedulingTimezone,
   sessionsPerWeek,
+  ownHoursOnly,
   onMoved,
 }: Readonly<{
   appointmentId: string;
@@ -41,6 +43,8 @@ export function ClassSeriesRetimeButton({
   /** The class's own zone: its weekly pattern is wall-clock time there. */
   schedulingTimezone: string;
   sessionsPerWeek: number;
+  /** Set when someone other than the host moves it. */
+  ownHoursOnly?: boolean;
   onMoved: () => void;
 }>) {
   const [open, setOpen] = useState(false);
@@ -57,6 +61,7 @@ export function ClassSeriesRetimeButton({
     },
   });
 
+  const movesLeft = (movable.data?.movesLeft ?? 0) > 0;
   return (
     <>
       <Button
@@ -66,17 +71,18 @@ export function ClassSeriesRetimeButton({
         onClick={() => setOpen(true)}
       >
         <CalendarClock className="mr-2 h-4 w-4" />
-        Move upcoming sessions
+        Move
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[90vh] max-w-3xl grid-cols-[minmax(0,1fr)] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Move upcoming sessions</DialogTitle>
+            <DialogTitle>Move the upcoming sessions</DialogTitle>
             <DialogDescription>
               Pick a new weekly pattern. Every session at least 24 hours away
               moves to it; anything sooner keeps its time. Learners are told,
               keep their seats, and anyone who can&apos;t make the new times can
-              leave with a full refund.
+              leave with a full refund. To move only some, use Move this session
+              beside one of them and add the others there.
             </DialogDescription>
           </DialogHeader>
           {movable.isPending && (
@@ -85,23 +91,37 @@ export function ClassSeriesRetimeButton({
           {movable.isError && (
             <p className="text-sm text-destructive">{movable.error.message}</p>
           )}
-          {movable.data && movable.data.count === 0 && (
+          {movable.data?.movesLeft === 0 && (
+            <p className="text-sm">
+              The series was already moved twice, the most a sold class can
+              move. Cancel the class instead, and learners are refunded for the
+              sessions not held yet.
+            </p>
+          )}
+          {movable.data?.movesLeft === 1 && (
+            <p className="text-sm text-muted-foreground">
+              A sold class moves at most twice. This is the last time you can
+              move them.
+            </p>
+          )}
+          {movable.data && movesLeft && movable.data.count === 0 && (
             <p className="text-sm text-muted-foreground">
               No session is at least 24 hours away. Cancel a session and
               schedule a make-up instead.
             </p>
           )}
-          {movable.data && movable.data.count > 0 && (
+          {movable.data && movesLeft && movable.data.count > 0 && (
             <ClassPatternScheduler
               mode="retime"
               appointmentId={appointmentId}
               classId={classId}
-              consultantId={consultantProfileId}
+              expertId={expertProfileId}
               zone={schedulingTimezone}
               sessionMinutes={movable.data.sessionMinutes}
               totalSessions={movable.data.count}
               sessionsPerWeek={sessionsPerWeek}
               hasSessions
+              ownHoursOnly={ownHoursOnly}
               onSaved={() => {
                 setOpen(false);
                 onMoved();

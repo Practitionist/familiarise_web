@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,16 +8,17 @@
  * phone number or part of a name or email, and an unknown value is ignored.
  */
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const mockFindMany = jest.fn();
-const mockCount = jest.fn();
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockCount = vi.hoisted(() => vi.fn());
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ error: null }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
@@ -63,12 +64,12 @@ async function whereFor(params: URLSearchParams) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers().setSystemTime(NOW);
+  vi.clearAllMocks();
+  vi.useFakeTimers().setSystemTime(NOW);
   mockFindMany.mockResolvedValue([]);
   mockCount.mockResolvedValue(0);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 describe("role filter", () => {
   it.each<[UserRoleFilter, Record<string, unknown>]>([

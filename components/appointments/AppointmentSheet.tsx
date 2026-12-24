@@ -29,6 +29,7 @@ import type {
   NeedsActionReason,
 } from "@/lib/appointments/view-model";
 import { bookingPayHref } from "@/lib/appointments/trial-checkout-href";
+import { cn } from "@/utils/tailwind";
 import { isExternalPayHref } from "@/lib/payments/pay-link-href";
 import { useZonedFormat } from "@/lib/time/zoned-format";
 import { SUPPORT_PATH } from "@/lib/appointments/new-time-door";
@@ -38,10 +39,12 @@ import { KIND_LABEL } from "./AppointmentRow";
 import { RowPrimaryAction } from "./RowPrimaryAction";
 import { SessionTimeline } from "./SessionTimeline";
 import { CounterpartAvatar } from "./CounterpartAvatar";
+import { clockTime, timeRangeParts } from "@/lib/time/time-range";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 /** The note a row with no live session shows in place of its timeline. */
 const NO_SESSION_NOTE: Partial<Record<NeedsActionReason, string>> = {
-  UNSCHEDULED: "No sessions scheduled yet — set a schedule to get started.",
+  UNSCHEDULED: "No sessions scheduled yet. Set the times to get started.",
   AWAITING_SCHEDULING:
     "Awaiting scheduling — the expert places the sessions next.",
 };
@@ -56,16 +59,13 @@ function NeedsNewTimeNote({
 }) {
   const requestId =
     vm.raw.appointment?.consultationId ?? vm.raw.appointment?.mentorshipId;
-  if (role === "consultant" && isApprovedStatus(vm.status) && requestId) {
+  if (role === "expert" && isApprovedStatus(vm.status) && requestId) {
     return (
-      <>
-        This booking has no session time any more. Use Place a new time to pick
-        one.
-      </>
+      <>This booking has no session time any more. Use Set times to pick one.</>
     );
   }
   const lead =
-    role === "consultee"
+    role === "learner"
       ? `${vm.counterpart.name} will place a new time.`
       : "This booking has no session time any more.";
   return (
@@ -103,6 +103,7 @@ export function AppointmentSheet({
 }: AppointmentSheetProps) {
   const router = useRouter();
   const format = useZonedFormat();
+  const { zone } = useZoneClock();
   if (!vm) return null;
 
   const action = adapter.primaryAction(vm);
@@ -113,6 +114,10 @@ export function AppointmentSheet({
   const anchorSession = vm.nextAt
     ? vm.occurrences.find((s) => s.startsAt.getTime() === vm.nextAt?.getTime())
     : undefined;
+  const hours =
+    vm.nextAt && anchorSession?.endsAt
+      ? timeRangeParts(vm.nextAt, anchorSession.endsAt, zone)
+      : null;
   const anchorDeliberatelyEnded = anchorSession
     ? isDeliberateEnd({
         endedAt: anchorSession.meetingEndedAt,
@@ -124,7 +129,12 @@ export function AppointmentSheet({
       (anchorSession?.endsAt?.getTime() ??
         vm.nextAt.getTime() + 60 * 60 * 1000) < Date.now()
     : false;
-  const liveOccurrences = vm.occurrences.filter((s) => !isDeadOccurrence(s));
+  // Once a seat is given back, the sessions after that are the event's, not this learner's.
+  const seatEndedAt = vm.seatReleasedAt ? new Date(vm.seatReleasedAt) : null;
+  const sessions = seatEndedAt
+    ? vm.occurrences.filter((s) => s.startsAt < seatEndedAt)
+    : vm.occurrences;
+  const liveOccurrences = sessions.filter((s) => !isDeadOccurrence(s));
   const hasConcreteSessions = liveOccurrences.some((s) => !s.isTentative);
   const allTentative = liveOccurrences.length > 0 && !hasConcreteSessions;
 
@@ -190,11 +200,12 @@ export function AppointmentSheet({
                 </p>
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-foreground tabular-nums">
-                    {format(vm.nextAt, "EEE, d MMM yyyy · h:mm a")}
-                    {anchorSession?.endsAt && (
+                    {format(vm.nextAt, "EEE, d MMM yyyy")} ·{" "}
+                    {hours?.from ?? clockTime(vm.nextAt, zone)}
+                    {hours && (
                       <span className="text-muted-foreground font-normal">
                         {" – "}
-                        {format(anchorSession.endsAt, "h:mm a")}
+                        {hours.to}
                       </span>
                     )}
                   </p>
@@ -230,7 +241,7 @@ export function AppointmentSheet({
             )}
 
             {/* Timeline (tentative-only / slot-less rows get a note instead) */}
-            {(allTentative || vm.occurrences.length === 0) && (
+            {!seatEndedAt && (allTentative || sessions.length === 0) && (
               <p className="text-xs text-muted-foreground rounded-lg bg-muted border border-border p-3">
                 {allTentative ? (
                   "Awaiting schedule confirmation."
@@ -249,7 +260,7 @@ export function AppointmentSheet({
                   Sessions
                 </p>
                 <SessionTimeline
-                  occurrences={vm.occurrences}
+                  occurrences={sessions}
                   joinWindowMs={joinWindowMs}
                   isJoining={action.kind === "join" && !!action.busy}
                   onJoinSession={
@@ -336,9 +347,18 @@ export function AppointmentSheet({
                           size="sm"
                           disabled={item.disabled}
                           onClick={item.onClick}
-                          className={destructiveClassName}
+                          className={cn(
+                            destructiveClassName,
+                            item.blockedBecause &&
+                              "col-span-2 h-auto flex-col whitespace-normal py-2",
+                          )}
                         >
                           {item.label}
+                          {item.blockedBecause && (
+                            <span className="text-xs font-normal">
+                              {item.blockedBecause}
+                            </span>
+                          )}
                         </Button>
                       );
                     })}

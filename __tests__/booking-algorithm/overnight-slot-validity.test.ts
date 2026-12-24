@@ -9,6 +9,7 @@
  * painted onto the grid instead of dropped as the corruption it is.
  */
 
+import { describe, expect, it } from "vitest";
 import "./setup";
 
 import { isValidOvernightSlot } from "@/utils/scheduling-engine/intervals";

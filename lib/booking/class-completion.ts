@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import { isLiveSession } from "@/lib/booking/misses";
 
 /**
  * A session of the class that is on the calendar or already answered for: a
@@ -43,6 +44,36 @@ export async function classIsFinished(
     select: { ordinal: true },
   });
   return placed.length >= cls.classPlan.totalSessions;
+}
+
+/**
+ * Whether the class still owes its learners a session with no live time: one
+ * missed with neither a make-up (a live or held session of its number) nor a
+ * refund, or one sold and not placed.
+ */
+export async function classOwesUntimedSession(
+  db: Pick<Tx, "class" | "appointmentOccurrence">,
+  classId: string,
+  sessions: readonly {
+    ordinal: number;
+    completionStatus: string;
+    seatsSettledAt: Date | null;
+    hostCancelledAt: Date | null;
+    voidedAt: Date | null;
+  }[],
+  now: Date,
+): Promise<boolean> {
+  const standing = new Set(
+    sessions.filter(isLiveSession).map((s) => s.ordinal),
+  );
+  return (
+    sessions.some(
+      (s) =>
+        s.seatsSettledAt === null &&
+        (s.hostCancelledAt !== null || s.voidedAt !== null) &&
+        !standing.has(s.ordinal),
+    ) || !(await classIsFinished(db, classId, now))
+  );
 }
 
 /**

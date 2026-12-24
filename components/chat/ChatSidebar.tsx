@@ -16,7 +16,6 @@ import { ChannelItem } from "./ChannelItem";
 import { ChannelSearch } from "./ChannelSearch";
 import { NewMessageDialog } from "./NewMessageDialog";
 import { CreateChannelDialog } from "./CreateChannelDialog";
-import { InitializeUserChannelsButton } from "./InitializeUserChannelsButton";
 import { DebugDialog } from "./DebugDialog";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
@@ -87,14 +86,11 @@ async function updateConversationPreference(
 }
 
 /** What an empty Conversations list says, by who is looking and where. */
-function noConversationsMessage(
-  inOrganization: boolean,
-  isConsultant: boolean,
-) {
+function noConversationsMessage(inOrganization: boolean, isExpert: boolean) {
   if (inOrganization) {
     return "No conversations yet. Threads appear here once you're part of a session in this organization.";
   }
-  if (isConsultant) {
+  if (isExpert) {
     return "No conversations yet. Conversations will appear here once clients book sessions.";
   }
   return "No conversations yet. Book a consultation to start chatting.";
@@ -203,11 +199,11 @@ export const ChatSidebar = () => {
   const { data: session } = useSession();
   const serverFacts = useServerSessionFacts();
   const appRole = session?.user?.role ?? serverFacts.role;
-  const isConsultant = personasOf(session?.user ?? {}).includes("EXPERT");
+  const isExpert = personasOf(session?.user ?? {}).includes("EXPERT");
   // Channels can only be created against a webinar or class the viewer hosts,
-  // so a consultee's dropdown had exactly one entry: "No events found".
+  // so a learner's dropdown had exactly one entry: "No events found".
   const canCreateChannels =
-    isConsultant || appRole === "ADMIN" || appRole === "STAFF";
+    isExpert || appRole === "ADMIN" || appRole === "STAFF";
   // Route-pinned under /dashboard/organization/[orgId]/ — that mount scopes
   // itself to the org and this option is ignored there. Everywhere else this
   // component renders is a PERSONAL dashboard, and ADR 19 pins personal to
@@ -1259,10 +1255,7 @@ export const ChatSidebar = () => {
               directMessages.length === 0 &&
               !hasMoreDMChannels && (
                 <div className="p-4 text-center text-muted-foreground text-sm">
-                  {noConversationsMessage(
-                    Boolean(scopeOrgId(scope)),
-                    isConsultant,
-                  )}
+                  {noConversationsMessage(Boolean(scopeOrgId(scope)), isExpert)}
                 </div>
               )}
 
@@ -1292,7 +1285,7 @@ export const ChatSidebar = () => {
             <CreateChannelDialog
               onChannelCreated={handleChannelCreated}
               // Custom (non-event) channels are admin/staff-only server-side.
-              // Without this the option renders for consultants and every
+              // Without this the option renders for experts and every
               // submission 403s.
               canCreateCustomChannel={
                 appRole === "ADMIN" || appRole === "STAFF"
@@ -1355,11 +1348,6 @@ export const ChatSidebar = () => {
       {/* Footer Section — Debug tools, localhost only */}
       {showLocalDebugTools && (
         <div className="mt-auto space-y-2 border-t border-border p-4">
-          <InitializeUserChannelsButton
-            userId={client?.userID || ""}
-            className="w-full"
-            onSuccess={handleRefresh}
-          />
           <DebugDialog
             userId={client?.userID || ""}
             variant="ghost"

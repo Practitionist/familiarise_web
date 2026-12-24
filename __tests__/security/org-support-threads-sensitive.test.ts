@@ -1,15 +1,18 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-jest.mock("../../lib/auth-helpers", () => ({
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireOrgAccess: jest.fn(async () => ({ member: { role: "OWNER" } })),
+  requireOrgAccess: vi.fn(async function () {
+    return { member: { role: "OWNER" } };
+  }),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     supportCase: {
-      findMany: jest.fn(async () => []),
-      count: jest.fn(async () => 0),
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
     },
   },
 }));
@@ -20,7 +23,7 @@ import { ORG_SENSITIVE_PERSONAL_CATEGORIES } from "../../lib/support/case-access
 import { GET } from "../../app/api/organizations/[orgId]/support-threads/route";
 
 const db = prisma as unknown as {
-  supportCase: { findMany: jest.Mock; count: jest.Mock };
+  supportCase: { findMany: Mock; count: Mock };
 };
 
 const call = (query = "") =>
@@ -34,7 +37,7 @@ const call = (query = "") =>
   );
 
 describe("org support triage withholds members' complaints about the org", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => vi.clearAllMocks());
 
   it("lists no PERSONAL case in a sensitive category and keeps uncategorised ones", async () => {
     await call();

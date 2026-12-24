@@ -1,10 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { requireOnboarded } from "@/lib/auth-guard";
-import {
-  appointmentViewerSides,
-  readAppointmentDetail,
-} from "@/lib/data/appointment-detail";
+import { readGoParticipation } from "@/lib/dashboard/go-participation";
 import {
   goAppointmentId,
   resolveGoHref,
@@ -33,13 +30,7 @@ export default async function GoPage({
   const appointmentId =
     facet === "auto" && safePath ? goAppointmentId(safePath) : null;
   if (appointmentId) {
-    const detail = await readAppointmentDetail(appointmentId);
-    if (detail) {
-      participation = {
-        ...appointmentViewerSides(user.id, detail),
-        organizationId: detail.appointment.organizationId ?? null,
-      };
-    }
+    participation = await readGoParticipation(user.id, appointmentId);
   }
 
   const href = resolveGoHref(

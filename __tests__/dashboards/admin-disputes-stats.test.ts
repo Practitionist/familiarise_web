@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -8,38 +8,39 @@
  * and the one summary line above the table.
  */
 
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/admin/disputes/route";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requireBackofficeSurface: jest.fn(),
+  requireBackofficeSurface: vi.fn(),
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     dispute: {
-      findMany: jest.fn(),
-      count: jest.fn(),
-      groupBy: jest.fn(),
+      findMany: vi.fn(),
+      count: vi.fn(),
+      groupBy: vi.fn(),
     },
   },
 }));
 
-const mockedAuth = requireBackofficeSurface as jest.Mock;
-const mockedFindMany = prisma.dispute.findMany as jest.Mock;
-const mockedCount = prisma.dispute.count as jest.Mock;
-const mockedGroupBy = prisma.dispute.groupBy as unknown as jest.Mock;
+const mockedAuth = requireBackofficeSurface as Mock;
+const mockedFindMany = prisma.dispute.findMany as Mock;
+const mockedCount = prisma.dispute.count as Mock;
+const mockedGroupBy = prisma.dispute.groupBy as unknown as Mock;
 
 function req(url: string) {
   return new NextRequest(url);
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockedAuth.mockResolvedValue({
     session: { user: { id: "staff-1", role: "STAFF" } },
   });

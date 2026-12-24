@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -9,20 +9,21 @@
  * staged row comes back for the post-commit attempt.
  */
 
-const mockTriggerBulk = jest.fn();
-const mockUpsert = jest.fn();
-const mockUpdateMany = jest.fn();
-const mockFindMany = jest.fn();
-const mockUserFindMany = jest.fn();
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mockTriggerBulk = vi.hoisted(() => vi.fn());
+const mockUpsert = vi.hoisted(() => vi.fn());
+const mockUpdateMany = vi.hoisted(() => vi.fn());
+const mockFindMany = vi.hoisted(() => vi.fn());
+const mockUserFindMany = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({
     triggerBulk: (...args: unknown[]) => mockTriggerBulk(...args),
   }),
 }));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     notificationOutbox: {
@@ -38,9 +39,9 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({
+  captureException: vi.fn(),
+  captureMessage: vi.fn(),
 }));
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
@@ -76,15 +77,19 @@ beforeEach(() => {
     async (args: { where: { id: { in: string[] } } }) =>
       args.where.id.in.map((id) => ({ id, erasedAt: null })),
   );
-  mockTriggerBulk.mockImplementation(async (body: { events: unknown[] }) => ({
-    headers: {},
-    result: body.events.map(() => ({
-      acknowledged: true,
-      status: "processed",
-    })),
-  }));
+  mockTriggerBulk.mockImplementation(async function (body: {
+    events: unknown[];
+  }) {
+    return {
+      headers: {},
+      result: body.events.map(() => ({
+        acknowledged: true,
+        status: "processed",
+      })),
+    };
+  });
 });
-afterEach(() => jest.clearAllMocks());
+afterEach(() => vi.clearAllMocks());
 
 describe("org helpers ride the outbox (#691)", () => {
   it("stages one MULTI row for the roster and attempts it inline", async () => {
@@ -103,8 +108,8 @@ describe("org helpers ride the outbox (#691)", () => {
   });
 
   it("with { tx } reads the roster and stages through the tx, sends nothing, returns the row", async () => {
-    const txUpsert = jest.fn(async (args) => stagedRow(args));
-    const txFindMany = jest.fn().mockResolvedValue(roster);
+    const txUpsert = vi.fn(async (args) => stagedRow(args));
+    const txFindMany = vi.fn().mockResolvedValue(roster);
     const tx = {
       notificationOutbox: { upsert: txUpsert },
       orgMembership: { findMany: txFindMany },

@@ -8,14 +8,23 @@ import {
 } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import {
-  isFullyRefundedPurchase,
-  isPaymentEntitled,
-} from "@/lib/payments/utils/refund-balance";
+import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
+import { paidParticipant } from "@/lib/booking/participants";
+import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
+import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
+import { noAutoRefundMarkerWhere } from "@/lib/payments/webhooks/auto-refund-marker";
 import {
   recordingRetentionLabels,
   type RecordingRetentionLabel,
 } from "@/lib/stream/recording-retention";
+import {
+  DEAD_SESSION,
+  holdsRecordingSeat,
+  SEAT_CONFIRMED,
+  slotHiddenFrom,
+  slotSession,
+} from "@/lib/stream/recording-seat";
+import { RECORDING_OVERDUE_MS } from "@/lib/stream/recording-utils";
 
 /**
  * The one rule for which recordings a viewer sees on a booking and may play:
@@ -32,20 +41,14 @@ export const PLAYABLE: ReadonlySet<RecordingStatus> = new Set([
   RecordingStatus.TRANSFERRING,
   RecordingStatus.AVAILABLE,
 ]);
-const IN_FLIGHT: ReadonlySet<RecordingStatus> = new Set([
-  RecordingStatus.RECORDING,
-  RecordingStatus.PROCESSING,
-]);
-const DEAD_SESSION = new Set(["CANCELLED", "RESCHEDULED"]);
 const ENDED_SESSION = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
-const ENTITLED_SEAT = ["CONFIRMED", "ATTENDED"] as const;
 
 export type SlotState =
   | "recorded"
   | "shared"
   | "catch_up"
   | "upcoming"
-  | "processing"
+  | "preparing"
   | "not_recorded"
   | "declined"
   | "removed"
@@ -83,7 +86,10 @@ export interface RemovedPart {
 }
 
 export interface RecordingSlot {
+  /** The stored session number: links, sharing and uploads go by it. */
   ordinal: number;
+  /** The number people see; null for a mentorship session its schedule no longer lists. */
+  number: number | null;
   title: string;
   startsAt: string;
   state: SlotState;
@@ -133,8 +139,10 @@ export interface RecordingBookingView {
   audience: "one_to_one" | "run" | "batch";
   /** Webinars: whether other runs' attendees may catch up from these recordings. */
   sharedAcrossRuns: boolean | null;
-  /** The booking's Class or Webinar row, which carries the pinned recording source. */
+  /** The booking's Class or Webinar row, which carries the pinned recording source; an extra session has none. */
   instanceId: string | null;
+  /** The booking whose page lists this one: an extra session's class or mentorship, else the booking itself. */
+  pageAppointmentId: string;
   /** The plan owner, and the learner on a 1:1 booking. */
   expertName: string | null;
   learnerName: string | null;
@@ -160,18 +168,32 @@ const sessionSelect = {
   endsAt: true,
   completionStatus: true,
   voidedAt: true,
+  expertProfileId: true,
   meeting: {
     select: {
+      recordingStartedAt: true,
       endedAt: true,
+      extendedSeconds: true,
       recordings: {
         select: recordingSelect,
         orderBy: [{ recordedAt: "asc" }, { id: "asc" }],
       },
       recordingConsents: {
-        where: { decision: "DECLINED" },
+        // A decline explains a missing recording in a 1:1 only; a group's may number hundreds.
+        where: {
+          decision: "DECLINED",
+          meeting: {
+            occurrence: {
+              appointment: {
+                webinarId: null,
+                classId: null,
+                NOT: { extraOf: { is: { classId: { not: null } } } },
+              },
+            },
+          },
+        },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { id: true, userId: true },
-        take: 1,
       },
     },
   },
@@ -189,16 +211,8 @@ const presenters = {
   select: { expertProfileId: true },
 } as const;
 
-/** Parties are compared by profile id, so the read stops at the plan. */
-const bookingSelect = {
-  id: true,
-  appointmentType: true,
-  consultation: {
-    select: {
-      requestedById: true,
-      consultationPlan: { select: { title: true, expertProfileId: true } },
-    },
-  },
+/** The two kinds of booking that may have extra sessions. */
+const soldSelect = {
   mentorship: {
     select: {
       requestedById: true,
@@ -210,6 +224,36 @@ const bookingSelect = {
           mentorshipContents: { select: { order: true, title: true } },
         },
       },
+    },
+  },
+  class: {
+    select: {
+      id: true,
+      schedulingPeriodStartsAt: true,
+      sharedRecordingsFromId: true,
+      classPlan: {
+        select: {
+          id: true,
+          title: true,
+          lateJoinersGetPastRecordings: true,
+          expertProfileId: true,
+          organizationId: true,
+          collaborators: presenters,
+          classContents: { select: { order: true, title: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+/** Parties are compared by profile id, so the read stops at the plan. */
+const bookingSelect = {
+  id: true,
+  appointmentType: true,
+  consultation: {
+    select: {
+      requestedById: true,
+      consultationPlan: { select: { title: true, expertProfileId: true } },
     },
   },
   trial: {
@@ -235,29 +279,17 @@ const bookingSelect = {
       },
     },
   },
-  class: {
-    select: {
-      id: true,
-      schedulingPeriodStartsAt: true,
-      sharedRecordingsFromId: true,
-      classPlan: {
-        select: {
-          id: true,
-          title: true,
-          lateJoinersGetPastRecordings: true,
-          expertProfileId: true,
-          organizationId: true,
-          collaborators: presenters,
-          classContents: { select: { order: true, title: true } },
-        },
-      },
-    },
-  },
+  ...soldSelect,
+  // An extra session is hosted, attended and titled by the class or mentorship it follows.
+  extraOf: { select: { id: true, ...soldSelect } },
 } satisfies Prisma.AppointmentSelect;
 
-export type BookingRow = Prisma.AppointmentGetPayload<{
+type StoredBooking = Prisma.AppointmentGetPayload<{
   select: typeof bookingSelect;
 }>;
+/** A booking with its plan; an extra session carries its parent's (`withParentPlan`) and still names the parent. */
+export type BookingRow = Omit<StoredBooking, "extraOf"> &
+  Partial<Pick<StoredBooking, "extraOf">>;
 
 export interface GroupPlan {
   kind: "WEBINAR" | "CLASS";
@@ -280,16 +312,24 @@ function groupPlanOf(row: BookingRow): GroupPlan | null {
     };
   }
   if (row.class) {
+    // An extra belongs to its own batch: its number says nothing about another batch's session.
+    const extra = Boolean(row.extraOf);
     return {
       kind: "CLASS",
       planId: row.class.classPlan.id,
-      sharesAcrossRuns: true,
+      sharesAcrossRuns: !extra,
       lateJoinersGetPastRecordings:
         row.class.classPlan.lateJoinersGetPastRecordings,
-      sharedFromId: row.class.sharedRecordingsFromId,
+      sharedFromId: extra ? null : row.class.sharedRecordingsFromId,
     };
   }
   return null;
+}
+
+/** What kind of booking its recordings are listed as: an extra session's is its class's or mentorship's. */
+export function bookingKind(row: BookingRow): string {
+  if (!row.extraOf) return row.appointmentType;
+  return row.class ? "CLASS" : "MENTORSHIP";
 }
 
 function titleOf(row: BookingRow): string {
@@ -303,7 +343,7 @@ function titleOf(row: BookingRow): string {
   );
 }
 
-/** The booking's host-side consultant profiles: owner and accepted presenters. */
+/** The booking's host-side expert profiles: owner and accepted presenters. */
 function hostProfileIds(row: BookingRow): string[] {
   const plan = row.webinar?.webinarPlan ?? row.class?.classPlan;
   return [
@@ -315,7 +355,7 @@ function hostProfileIds(row: BookingRow): string[] {
   ].filter((id): id is string => Boolean(id));
 }
 
-/** The plan owner's consultant profile. */
+/** The plan owner's expert profile. */
 function ownerProfileId(row: BookingRow): string | null {
   return (
     row.consultation?.consultationPlan.expertProfileId ??
@@ -337,22 +377,23 @@ export function bookingLearnerProfileId(row: BookingRow): string | null {
   );
 }
 
-/** Entitled seat holders of a group run: a confirmed seat or a payment not fully refunded. */
+/** Runs `holdsRecordingSeat` may admit the viewer to: a seat the room admits, or a payment it may still count. */
 function entitledSeatWhere(userId: string): Prisma.AppointmentWhereInput {
   return {
     OR: [
       {
         participants: {
-          some: {
-            userId,
-            role: "LEARNER",
-            status: { in: [...ENTITLED_SEAT] },
-          },
+          some: { ...paidParticipant(userId), role: "LEARNER" },
         },
       },
       {
         payments: {
-          some: { userId, paymentStatus: "SUCCEEDED", deletedAt: null },
+          some: {
+            userId,
+            paymentStatus: "SUCCEEDED",
+            deletedAt: null,
+            ...noAutoRefundMarkerWhere,
+          },
         },
       },
     ],
@@ -383,11 +424,8 @@ export function recordingViewerOf(
   paymentRevoked = false,
 ): RecordingViewer | null {
   const groupPlan = groupPlanOf(booking);
-  const { expertProfileId: consultantProfileId, learnerProfileId } = identity;
-  if (
-    consultantProfileId &&
-    hostProfileIds(booking).includes(consultantProfileId)
-  ) {
+  const { expertProfileId, learnerProfileId } = identity;
+  if (expertProfileId && hostProfileIds(booking).includes(expertProfileId)) {
     return { role: "host", booking, groupPlan };
   }
   const oneToOneLearner =
@@ -402,14 +440,31 @@ export function recordingViewerOf(
   return null;
 }
 
-function slotTitle(booking: BookingRow, ordinal: number): string {
+/**
+ * The number each stored one is shown as. A mentorship's schedule counts its
+ * live sessions by date, and a move keeps the stored number, so its recordings
+ * count the same way; every other booking shows the stored number.
+ */
+function shownNumbers(
+  booking: BookingRow,
+  sessions: readonly SessionRow[],
+): (ordinal: number) => number | null {
+  if (!booking.mentorship || booking.extraOf) return (ordinal) => ordinal;
+  const live = sessions
+    .filter((s) => !DEAD_SESSION.has(s.completionStatus))
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+  const byOrdinal = new Map(live.map((s, i) => [s.ordinal, i + 1]));
+  return (ordinal) => byOrdinal.get(ordinal) ?? null;
+}
+
+function slotTitle(booking: BookingRow, number: number | null): string {
+  if (number === null) return "Earlier session";
+  if (booking.extraOf) return `Extra ${number}`;
   const contents =
     booking.class?.classPlan.classContents ??
     booking.mentorship?.mentorshipPlan.mentorshipContents ??
     [];
-  return (
-    contents.find((c) => c.order === ordinal)?.title ?? `Session ${ordinal}`
-  );
+  return contents.find((c) => c.order === number)?.title ?? `Session ${number}`;
 }
 
 const dayLabel = new Intl.DateTimeFormat("en-GB", {
@@ -429,11 +484,26 @@ export function batchLabelFor(
     : null;
 }
 
+/** When the room closed; until an end is stored, its booked end with any extension, which also covers a missed end event. */
+function roomEnd({ endsAt, meeting }: SessionRow): Date {
+  return (
+    meeting?.endedAt ?? resolveRoomEndsAt(endsAt, meeting?.extendedSeconds ?? 0)
+  );
+}
+
 function sessionEnded(session: SessionRow, now: Date): boolean {
   if (DEAD_SESSION.has(session.completionStatus)) return true;
   if (ENDED_SESSION.has(session.completionStatus)) return true;
-  if (session.meeting?.endedAt) return true;
-  return session.endsAt.getTime() < now.getTime();
+  return roomEnd(session) < now;
+}
+
+/** A room that recorded and has no row yet: Stream has reported neither the file nor a failure, and it is not overdue. */
+function fileAwaited(session: SessionRow, now: Date): boolean {
+  const { meeting } = session;
+  if (!meeting?.recordingStartedAt || meeting.recordings.length > 0) {
+    return false;
+  }
+  return now.getTime() < roomEnd(session).getTime() + RECORDING_OVERDUE_MS;
 }
 
 function playableParts(
@@ -742,12 +812,9 @@ function draftSlots(
   }
   const isLearner = viewer.role === "learner";
   return [...byOrdinal.entries()].map(([ordinal, slotSessions]) => {
-    const live = slotSessions.filter(
-      (s) => !DEAD_SESSION.has(s.completionStatus),
-    );
-    const rep = (live.length > 0 ? live : slotSessions).at(-1)!;
+    const rep = slotSession(slotSessions)!;
     const parts = playableParts(slotSessions);
-    if (isLearner && floor !== null && rep.startsAt < floor) {
+    if (isLearner && floor !== null && slotHiddenFrom(rep, floor)) {
       return {
         ordinal,
         rep,
@@ -777,25 +844,25 @@ function draftSlots(
         missing: null,
       };
     }
-    const inFlight = slotSessions.some((s) =>
-      (s.meeting?.recordings ?? []).some((r) => IN_FLIGHT.has(r.status)),
-    );
-    if (inFlight) {
-      return {
-        ordinal,
-        rep,
-        parts,
-        removed: [],
-        state: "processing",
-        missing: null,
-      };
-    }
     const missing = missingReasonOf(
       slotSessions,
       now,
       !viewer.groupPlan,
       labels,
     );
+    if (
+      missing.reason === "not_recorded" &&
+      slotSessions.some((s) => fileAwaited(s, now))
+    ) {
+      return {
+        ordinal,
+        rep,
+        parts,
+        removed: [],
+        state: "preparing",
+        missing: null,
+      };
+    }
     return {
       ordinal,
       rep,
@@ -853,6 +920,18 @@ export interface SlotInputs {
   /** The plan owner and the 1:1 learner, as user ids. */
   parties?: { expert: string | null; learner: string | null };
   organizationName?: string | null;
+  /** A 1:1 whose learner or expert was erased: a file still to come is discarded, so none is awaited. */
+  discardsNewFiles?: boolean;
+}
+
+/** What a slot filled from no other run says. */
+function ownState(draft: Draft, discardsNewFiles: boolean): SlotState {
+  if (draft.state === "preparing" && discardsNewFiles) return "not_recorded";
+  // Every session of this ordinal was cancelled or moved and nothing was recorded.
+  return draft.state === "not_recorded" &&
+    DEAD_SESSION.has(draft.rep.completionStatus)
+    ? "cancelled"
+    : draft.state;
 }
 
 /** The booking's recordings grouped into the viewer's session slots. */
@@ -867,12 +946,14 @@ export function buildRecordingView(
     names,
     parties,
     organizationName = null,
+    discardsNewFiles = false,
   }: SlotInputs,
   now: Date,
 ): RecordingBookingView {
   const { booking } = viewer;
   const nameOf = (userId: string | null | undefined) =>
     userId ? (names?.get(userId) ?? null) : null;
+  const numberOf = shownNumbers(booking, sessions);
   const slots: RecordingSlot[] = draftSlots(
     viewer,
     sessions,
@@ -881,9 +962,11 @@ export function buildRecordingView(
     now,
   ).map((d) => {
     const source = d.missing ? sources.get(d.ordinal) : undefined;
+    const number = numberOf(d.ordinal);
     const base = {
       ordinal: d.ordinal,
-      title: slotTitle(booking, d.ordinal),
+      number,
+      title: slotTitle(booking, number),
       startsAt: d.rep.startsAt.toISOString(),
       missingReason: d.missing?.reason ?? null,
       removedAt: d.missing?.removedAt?.toISOString() ?? null,
@@ -927,11 +1010,7 @@ export function buildRecordingView(
     ]);
     return {
       ...base,
-      // Every session of this ordinal was cancelled or moved and nothing was recorded.
-      state:
-        d.state === "not_recorded" && DEAD_SESSION.has(d.rep.completionStatus)
-          ? "cancelled"
-          : d.state,
+      state: ownState(d, discardsNewFiles),
       source: d.parts.length > 0 ? { kind: "own" } : null,
       parts: toParts(d.parts, labels, viewer.role === "host", d.removed),
       removedParts: d.removed.map((r) => ({
@@ -946,13 +1025,12 @@ export function buildRecordingView(
 
   return {
     appointmentId: booking.id,
-    kind: booking.appointmentType,
+    kind: bookingKind(booking),
     title: titleOf(booking),
     batchLabel: booking.class
       ? batchLabelFor(
           booking.class.schedulingPeriodStartsAt ??
-            sessions[0]?.startsAt ??
-            null,
+            (booking.extraOf ? null : (sessions[0]?.startsAt ?? null)),
           "CLASS",
         )
       : null,
@@ -967,7 +1045,10 @@ export function buildRecordingView(
       viewer.groupPlan?.kind === "WEBINAR"
         ? viewer.groupPlan.sharesAcrossRuns
         : null,
-    instanceId: booking.class?.id ?? booking.webinar?.id ?? null,
+    instanceId: booking.extraOf
+      ? null
+      : (booking.class?.id ?? booking.webinar?.id ?? null),
+    pageAppointmentId: booking.extraOf?.id ?? booking.id,
     expertName: nameOf(parties?.expert),
     learnerName: nameOf(parties?.learner),
     organizationName,
@@ -975,14 +1056,24 @@ export function buildRecordingView(
   };
 }
 
-function viewerBookingSelect(userId: string) {
+/** What decides a viewer's seat on a booking. */
+function seatSelect(userId: string) {
   return {
-    ...bookingSelect,
+    // The seat: whether the room's own rule admits it, and whether a capture of the viewer's ever confirmed it.
+    _count: {
+      select: {
+        statusHistory: { where: { ...SEAT_CONFIRMED, actorUserId: userId } },
+        participants: {
+          where: { ...paidParticipant(userId), role: "LEARNER" as const },
+        },
+      },
+    },
     // One seat per booking and user; it decides entitlement and the late-join floor.
     participants: {
       where: { userId, role: "LEARNER" as const },
       select: {
         status: true,
+        paymentId: true,
         createdAt: true,
         holdStartedAt: true,
         payment: { select: { createdAt: true } },
@@ -991,12 +1082,25 @@ function viewerBookingSelect(userId: string) {
     payments: {
       where: { userId, paymentStatus: "SUCCEEDED" as const, deletedAt: null },
       select: {
+        id: true,
+        description: true,
         amountPaise: true,
         paymentIntent: true,
         refunds: {
           select: { amountPaise: true, status: true, metadata: true },
         },
       },
+    },
+  } satisfies Prisma.AppointmentSelect;
+}
+
+function viewerBookingSelect(userId: string) {
+  return {
+    ...bookingSelect,
+    ...seatSelect(userId),
+    // The seat that counts for an extra is the one on its class or mentorship, never the copy on the extra.
+    extraOf: {
+      select: { ...bookingSelect.extraOf.select, ...seatSelect(userId) },
     },
     occurrences: {
       where: { deletedAt: null },
@@ -1032,10 +1136,11 @@ function withoutRelations<S extends object>(
 
 const KIND_RELATION = {
   CONSULTATION: "consultation",
-  MENTORSHIP: "subscription",
+  MENTORSHIP: "mentorship",
   TRIAL: "trial",
   WEBINAR: "webinar",
   CLASS: "class",
+  EXTRA_SESSION: "extraOf",
 } as const;
 
 /** Relations no booking on the page or this viewer can use. */
@@ -1048,13 +1153,22 @@ function unusedRelations(
     .map(([, relation]) => [relation]);
   if (!kinds.has("WEBINAR") && !kinds.has("CLASS")) {
     // A 1:1 has no seat, but its refund revocation still reads the payment rows.
-    paths.push(["participants"]);
+    paths.push(["participants"], ["_count"]);
   }
   if (!canHost) {
     // Co-hosts only matter on the host side.
     paths.push(
       ["webinar", "select", "webinarPlan", "select", "collaborators"],
       ["class", "select", "classPlan", "select", "collaborators"],
+      [
+        "extraOf",
+        "select",
+        "class",
+        "select",
+        "classPlan",
+        "select",
+        "collaborators",
+      ],
     );
   }
   return paths;
@@ -1195,17 +1309,32 @@ async function readIdentity(userId: string): Promise<RecordingIdentity> {
 
 interface People {
   names: Map<string, string>;
+  /** Users whose account was erased. */
+  erased: Set<string>;
   userByProfile: Map<string, string>;
 }
 
-/** One read for the names a page shows: plan owners, 1:1 learners and anyone who declined recording. */
+/** One read for the names a page shows: plan owners, assigned experts, 1:1 learners and anyone who declined recording. */
 async function readPeople(
   bookings: BookingRow[],
-  declinerIds: string[],
+  sessions: SessionRow[],
 ): Promise<People> {
-  const experts = bookings.flatMap((b) => ownerProfileId(b) ?? []);
+  const declinerIds = sessions.flatMap((s) =>
+    (s.meeting?.recordingConsents ?? []).map((c) => c.userId),
+  );
+  // A session's own expert matters only where someone declined it.
+  const experts = [
+    ...bookings.flatMap((b) => ownerProfileId(b) ?? []),
+    ...sessions.flatMap((s) =>
+      s.meeting?.recordingConsents.length ? (s.expertProfileId ?? []) : [],
+    ),
+  ];
   const learners = bookings.flatMap((b) => bookingLearnerProfileId(b) ?? []);
-  const people: People = { names: new Map(), userByProfile: new Map() };
+  const people: People = {
+    names: new Map(),
+    erased: new Set(),
+    userByProfile: new Map(),
+  };
   if (experts.length + learners.length + declinerIds.length === 0) {
     return people;
   }
@@ -1221,12 +1350,14 @@ async function readPeople(
     select: {
       id: true,
       name: true,
+      erasedAt: true,
       expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
   });
   for (const user of users) {
     people.names.set(user.id, user.name);
+    if (user.erasedAt) people.erased.add(user.id);
     for (const profile of [user.expertProfile, user.learnerProfile]) {
       if (profile) people.userByProfile.set(profile.id, user.id);
     }
@@ -1307,14 +1438,20 @@ export async function loadRecordingViews(
     ),
   });
   const drafts = rows.flatMap((row) => {
-    const seat = row.participants?.[0];
-    const payments = row.payments ?? [];
-    const holdsSeat =
-      ENTITLED_SEAT.some((status) => status === seat?.status) ||
-      payments.some(isPaymentEntitled);
+    const held = governingBooking(row);
+    const seat = held.participants?.[0];
+    const payments = held.payments ?? [];
+    const holdsSeat = holdsRecordingSeat(
+      seat && {
+        ...seat,
+        admitted: (held._count?.participants ?? 0) > 0,
+        wasConfirmed: (held._count?.statusHistory ?? 0) > 0,
+      },
+      payments,
+    );
     // A learner refunded in full loses playback; a partial refund keeps it.
     const paymentRevoked = isFullyRefundedPurchase(payments);
-    const booking: BookingRow = {
+    const booking: BookingRow = withParentPlan({
       id: row.id,
       appointmentType: row.appointmentType,
       consultation: row.consultation ?? null,
@@ -1322,7 +1459,8 @@ export async function loadRecordingViews(
       trial: row.trial ?? null,
       webinar: row.webinar ?? null,
       class: row.class ?? null,
-    };
+      extraOf: row.extraOf ?? null,
+    });
     const viewer = recordingViewerOf(
       booking,
       identity,
@@ -1383,11 +1521,7 @@ export async function loadRecordingViews(
   );
   const people = await readPeople(
     withSources.map((d) => d.viewer.booking),
-    withSources.flatMap((d) =>
-      d.sessions.flatMap((s) =>
-        (s.meeting?.recordingConsents ?? []).map((c) => c.userId),
-      ),
-    ),
+    withSources.flatMap((d) => d.sessions),
   );
   const orgNames = await readOrgRemovers(withSources);
   const userOf = (profileId: string | null) =>
@@ -1398,14 +1532,29 @@ export async function loadRecordingViews(
       expert: userOf(ownerProfileId(d.viewer.booking)),
       learner: userOf(bookingLearnerProfileId(d.viewer.booking)),
     };
+    // A host's own no muted only that host, so it never explains a missing recording.
+    const sessions = d.sessions.map((s) => {
+      if (!s.meeting) return s;
+      const hosts = [parties.expert, userOf(s.expertProfileId)];
+      const recordingConsents = s.meeting.recordingConsents.filter(
+        (c) => !hosts.includes(c.userId),
+      );
+      return { ...s, meeting: { ...s.meeting, recordingConsents } };
+    });
     loaded.set(d.viewer.booking.id, {
       view: buildRecordingView(
         d.viewer,
         {
           ...d,
+          sessions,
           labels,
           names: people.names,
           parties,
+          discardsNewFiles:
+            !d.viewer.groupPlan &&
+            [parties.expert, parties.learner].some(
+              (id) => id !== null && people.erased.has(id),
+            ),
           organizationName:
             orgNames.get(planOrgId(d.viewer.booking) ?? "") ?? null,
         },
@@ -1438,14 +1587,15 @@ export async function recordingWriteFacts(
   userId: string,
   sessionHostProfileId: string | null,
 ): Promise<{ host: boolean; groupPlanOrgId: string | null }> {
-  const [identity, booking] = await Promise.all([
+  const [identity, stored] = await Promise.all([
     readIdentity(userId),
     prisma.appointment.findFirst({
       where: { id: appointmentId },
       select: bookingSelect,
     }),
   ]);
-  if (!booking) return { host: false, groupPlanOrgId: null };
+  if (!stored) return { host: false, groupPlanOrgId: null };
+  const booking = withParentPlan(stored);
   const sessionHost =
     identity.expertProfileId !== null &&
     identity.expertProfileId === sessionHostProfileId;
@@ -1474,7 +1624,8 @@ export type PlaybackDecision =
 /**
  * The learner views of the other runs of a recording's plan on which the viewer
  * holds an entitled seat (only runs pinned to the recording's run when the plan
- * does not share across runs); null when the recording's booking is not a group run.
+ * does not share across runs); null when the recording's booking is not a group run
+ * itself, as an extra session never is.
  */
 async function crossRunViews(
   recordingAppointmentId: string,

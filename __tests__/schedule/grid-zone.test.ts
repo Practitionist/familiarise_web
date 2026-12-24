@@ -2,6 +2,7 @@
  * The grid is drawn in ONE zone, the viewer's profile zone, and the footer
  * label is derived from that zone rather than from `Intl`.
  */
+import { describe, expect, it } from "vitest";
 import {
   cellInstant,
   dayRangeBounds,

@@ -1,5 +1,5 @@
 /**
- * Shared payout lifecycle primitives across the individual consultant rail
+ * Shared payout lifecycle primitives across the individual expert rail
  * (`payout-service.ts`) and the organization rail (`org-payout-service.ts`).
  */
 
@@ -160,29 +160,23 @@ export function computeResidentPayoutTds(
 ) {
   return computeTdsForPayout({
     grossAmountPaise,
-    consultant: { panOnFile },
+    expert: { panOnFile },
     resolvedRate,
   });
 }
 
-/**
- * #1902 — Raised when the admin attempting to approve a payout is the same
- * admin who created it (`createdBy === adminUserId`) and dual-control
- * maker-checker enforcement is active.
- */
+/** An organisation payout's platform co-approval by its creator or by the organisation's own approver. */
 export class PayoutMakerCheckerError extends Error {
   readonly httpStatus = 403;
   readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION";
-  constructor(
-    message = "Maker-checker violation: a payout cannot be approved by the same admin who created it.",
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = "PayoutMakerCheckerError";
   }
 }
 
 /**
- * Computes the MSMED Act Section 15 payment deadline for a consultant or
+ * Computes the MSMED Act Section 15 payment deadline for an expert or
  * organization payout.
  */
 export function resolvePayoutMsmeDeadline(
@@ -309,11 +303,11 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
 }
 
 /**
- * The status the consultant rail's webhook engine is handed for each read. A
+ * The status the expert rail's webhook engine is handed for each read. A
  * reversal read on a payout not yet completed fails it; a completed payout's
- * reversal goes through `markConsultantPayoutReversed`.
+ * reversal goes through `markExpertPayoutReversed`.
  */
-export const CONSULTANT_STATUS_FOR_READ = {
+export const EXPERT_STATUS_FOR_READ = {
   COMPLETED: "COMPLETED",
   IN_FLIGHT: "PROCESSING",
   FAILED: "FAILED",
@@ -669,20 +663,6 @@ export function gatewayKnowsPayout(
   if (read.kind !== "HOLD") return "KNOWN";
   if (read.why === "UNKNOWN_STATUS" || read.why === "NOT_INR") return "KNOWN";
   return read.why === "UNKNOWN_ID" ? "UNKNOWN" : "UNREADABLE";
-}
-
-/** Maker-checker for resolving a parked payout, as for approving one: not by the admin who created it, while another admin exists. */
-export async function assertParkedPayoutResolver(input: {
-  createdBy: string | null;
-  actorUserId: string;
-  countAdmins: () => Promise<number>;
-}): Promise<void> {
-  if (!input.createdBy || input.createdBy !== input.actorUserId) return;
-  if ((await input.countAdmins()) > 1) {
-    throw new PayoutMakerCheckerError(
-      "Maker-checker violation: a parked payout cannot be resolved by the same admin who created it.",
-    );
-  }
 }
 
 /**

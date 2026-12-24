@@ -1,31 +1,31 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * Each money reader's real output parses with the schema its screen uses, so
  * a drift between route and screen fails here. Also pinned: the disputes email
- * gate, the batched approver and target reads, and the TDS consultants paging.
+ * gate, the batched approver and target reads, and the TDS experts paging.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import {
   disputeListPageSchema,
   earningListPageSchema,
   orgPayoutListPageSchema,
-  proposalPageSchema,
 } from "@/lib/backoffice/money-list-schemas";
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
-const mockViewer = { id: "staff-1", role: "STAFF" };
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("../../lib/feature-flags", () => ({ ENABLE_TDS_ADMIN_VIEW: true }));
+const mockViewer = vi.hoisted(() => ({ id: "staff-1", role: "STAFF" }));
+vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: { user: mockViewer } }),
 }));
 
-const mockAt = new Date("2026-11-01T04:30:00Z");
-const mockAppointment = {
+const mockAt = vi.hoisted(() => new Date("2026-11-01T04:30:00Z"));
+const mockAppointment = vi.hoisted(() => ({
   id: "0190a000-0000-7000-8000-000000000006",
   appointmentType: "CONSULTATION",
   consultation: { consultationPlan: { title: "Career coaching" } },
@@ -33,14 +33,14 @@ const mockAppointment = {
   webinar: null,
   class: null,
   trial: null,
-};
-const mockBuyer = {
+}));
+const mockBuyer = vi.hoisted(() => ({
   id: "0190a000-0000-7000-8000-000000000004",
   name: "Priya Anderson",
   email: "priya@example.test",
-};
+}));
 
-const mockCalls: Record<string, unknown[]> = {};
+const mockCalls: Record<string, unknown[]> = vi.hoisted(() => ({}));
 function mockSpy(name: string, rows: () => unknown) {
   return async (args: unknown) => {
     mockCalls[name] = [...(mockCalls[name] ?? []), args];
@@ -48,7 +48,7 @@ function mockSpy(name: string, rows: () => unknown) {
   };
 }
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     dispute: {
@@ -160,28 +160,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     expertPayout: {
       count: async () => 0,
-      findMany: mockSpy("consultantPayout", () => []),
-    },
-    opsActionProposal: {
-      count: async () => 1,
-      findMany: mockSpy("opsActionProposal", () => [
-        {
-          id: "prop-1",
-          action: "refund.issue",
-          surface: "refunds.manage",
-          targetKind: "Payment",
-          targetId: "0190a000-0000-7000-8000-000000000001",
-          amountPaise: 3_000_000,
-          reason: "Host never joined",
-          status: "PROPOSED",
-          decidedAt: null,
-          decisionReason: null,
-          expiresAt: new Date("2999-01-01T00:00:00Z"),
-          createdAt: mockAt,
-          proposedBy: { id: "admin-1", name: "Olivia Brown" },
-          decidedBy: null,
-        },
-      ]),
+      findMany: mockSpy("expertPayout", () => []),
     },
     payment: {
       findMany: mockSpy("payment", () => [
@@ -224,12 +203,11 @@ jest.mock("../../lib/prisma", () => ({
 import { GET as disputesGet } from "../../app/api/admin/disputes/route";
 import { GET as orgPayoutsGet } from "../../app/api/admin/org-payouts/route";
 import { GET as earningsGet } from "../../app/api/admin/earnings/route";
-import { listProposals } from "../../lib/backoffice/ops-proposals";
 import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
 import { GET as tdsGet } from "../../app/api/admin/tds/route";
 import { getOperatorPayouts } from "../../lib/api/operators/payouts";
 
-jest.mock("../../lib/payments/payouts", () => ({
+vi.mock("../../lib/payments/payouts", () => ({
   getPayoutStats: async () => ({}),
 }));
 
@@ -382,13 +360,13 @@ it("earnings name the buyer and booking and clamp the page", async () => {
 
 it("ties on the pay-by date and creation break by id, so payout pages never overlap", async () => {
   await getOperatorPayouts({ status: "PENDING", limit: 20, offset: 20 });
-  expect(
-    (mockCalls.consultantPayout[0] as { orderBy: unknown[] }).orderBy,
-  ).toEqual([
-    { mustPayByAt: { sort: "asc", nulls: "last" } },
-    { createdAt: "desc" },
-    { id: "asc" },
-  ]);
+  expect((mockCalls.expertPayout[0] as { orderBy: unknown[] }).orderBy).toEqual(
+    [
+      { mustPayByAt: { sort: "asc", nulls: "last" } },
+      { createdAt: "desc" },
+      { id: "asc" },
+    ],
+  );
 });
 
 it("disputes order each page with an id tie-break", async () => {
@@ -399,25 +377,12 @@ it("disputes order each page with an id tie-break", async () => {
   ]);
 });
 
-it("proposals page, and resolve their target in one read per kind", async () => {
-  const page = proposalPageSchema.parse(
-    await listProposals("PROPOSED", new Date("2026-11-17T00:00:00Z"), 2),
-  );
-  expect(mockCalls.opsActionProposal[0]).toMatchObject({ skip: 20, take: 20 });
-  // The payment target rides the one batched user read.
-  expect(mockCalls.user).toHaveLength(1);
-  expect(page.proposals[0].target).toMatchObject({
-    person: { name: "Priya Anderson" },
-    booking: { title: "Career coaching" },
-  });
-});
-
-describe("TDS consultants view", () => {
+describe("TDS experts view", () => {
   it("pages by the largest withholding after the filing filter", async () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&filing=FILED&page=2&pageSize=1",
+      "/api/admin/tds?fy=2026-27&view=experts&filing=FILED&page=2&pageSize=1",
     );
     expect(body).toMatchObject({
       total: 2,
@@ -426,8 +391,8 @@ describe("TDS consultants view", () => {
       pageSize: 1,
     });
     expect(
-      body.consultants.map((c: { deducteeKey: string }) => c.deducteeKey),
-    ).toEqual(["consultant:cp-c"]);
+      body.experts.map((c: { deducteeKey: string }) => c.deducteeKey),
+    ).toEqual(["expert:cp-c"]);
     // Names are read for the page only.
     expect(mockCalls.expertProfile[0]).toMatchObject({
       where: { id: { in: ["cp-c"] } },
@@ -438,12 +403,12 @@ describe("TDS consultants view", () => {
     mockViewer.role = "ADMIN";
     const body = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&pageSize=5000&page=x",
+      "/api/admin/tds?fy=2026-27&view=experts&pageSize=5000&page=x",
     );
     expect(body).toMatchObject({ page: 1, pageSize: 100, total: 3 });
     const far = await get(
       tdsGet,
-      "/api/admin/tds?fy=2026-27&view=consultants&page=20000",
+      "/api/admin/tds?fy=2026-27&view=experts&page=20000",
     );
     expect(far).toMatchObject({ page: 10_000 });
   });
@@ -452,7 +417,7 @@ describe("TDS consultants view", () => {
     mockViewer.role = "ADMIN";
     const res = await tdsGet(
       new NextRequest(
-        `http://test/api/admin/tds?fy=2026-27&view=consultants&q=${"a".repeat(201)}`,
+        `http://test/api/admin/tds?fy=2026-27&view=experts&q=${"a".repeat(201)}`,
       ),
     );
     expect(res.status).toBe(400);
@@ -467,14 +432,6 @@ it("a malformed body fails each list schema", () => {
   expect(earningListPageSchema.safeParse({ earnings: null }).success).toBe(
     false,
   );
-  expect(
-    proposalPageSchema.safeParse({
-      proposals: [],
-      total: -1,
-      page: 1,
-      pageSize: 20,
-    }).success,
-  ).toBe(false);
   expect(
     disputeListPageSchema.safeParse({ disputes: [{ status: "MAYBE" }] })
       .success,

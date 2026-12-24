@@ -15,6 +15,7 @@ import {
   MeetingEndReason,
 } from "@prisma/client";
 
+import { governingBooking, withParentPlan } from "@/lib/booking/extra-sessions";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { FileErrorCode } from "@/lib/documents/file-errors";
 import { lockAppointment } from "@/lib/documents/upload-pipeline";
@@ -44,7 +45,10 @@ import {
 } from "@/lib/storage/r2-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { canonicalCallId } from "@/lib/stream/call-cid";
-import { consentRegimeFor } from "@/lib/stream/recording-consent";
+import {
+  consentRefusal,
+  consentRegimeFor,
+} from "@/lib/stream/recording-consent";
 import { stageAndSendRecordingReadyNotifications } from "@/lib/stream/recording-handlers";
 import {
   retentionOccurrenceSelect,
@@ -62,6 +66,7 @@ import {
 import {
   generateRecordingTitle,
   getMeetingOwnershipInfo,
+  hostProfileIds,
 } from "@/lib/stream/recording-utils";
 import { newId } from "@/lib/ids/new-id";
 
@@ -113,6 +118,23 @@ const groupPlanSelect = {
 
 const retentionAppointment = retentionOccurrenceSelect.appointment.select;
 
+/** Read on the class or mentorship itself, for its own sessions and for its extra ones. */
+const soldSelect = {
+  class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
+  mentorship: {
+    select: {
+      ...retentionAppointment.mentorship.select,
+      mentorshipPlan: {
+        select: {
+          ...retentionAppointment.mentorship.select.mentorshipPlan.select,
+          ...planSelect,
+        },
+      },
+    },
+  },
+  participants: { where: liveLearnerSeat(), select: { userId: true } },
+} satisfies Prisma.AppointmentSelect;
+
 const uploadGateSelect = {
   ...retentionOccurrenceSelect,
   id: true,
@@ -146,7 +168,11 @@ const uploadGateSelect = {
           },
         },
       },
-      recordingConsents: { select: { userId: true, decision: true } },
+      recordingConsents: {
+        select: { userId: true, decision: true, noticeVersion: true },
+      },
+      attendanceSettledAt: true,
+      presences: { select: { userId: true } },
     },
   },
   multipartUploads: {
@@ -174,36 +200,60 @@ const uploadGateSelect = {
       webinar: {
         select: { id: true, webinarPlan: { select: groupPlanSelect } },
       },
-      class: { select: { id: true, classPlan: { select: groupPlanSelect } } },
-      consultation: { select: { consultationPlan: { select: planSelect } } },
-      mentorship: {
+      ...soldSelect,
+      extraOf: {
         select: {
-          ...retentionAppointment.mentorship.select,
-          mentorshipPlan: {
-            select: {
-              ...retentionAppointment.mentorship.select.mentorshipPlan.select,
-              ...planSelect,
-            },
-          },
+          ...retentionAppointment.extraOf.select,
+          id: true,
+          ...soldSelect,
         },
       },
+      consultation: { select: { consultationPlan: { select: planSelect } } },
       trial: {
-        select: { id: true, mentorshipPlan: { select: planSelect } },
+        select: {
+          id: true,
+          expertProfileId: true,
+          mentorshipPlan: { select: planSelect },
+        },
       },
-      participants: { where: liveLearnerSeat(), select: { userId: true } },
     },
   },
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
-function loadUploadGates(
+async function loadUploadGates(
   db: PrismaLike,
   where: { id: string } | { appointmentId: string },
 ) {
-  return db.appointmentOccurrence.findMany({
+  const stored = await db.appointmentOccurrence.findMany({
     where,
     select: uploadGateSelect,
     orderBy: [{ ordinal: "asc" }, { startsAt: "asc" }],
   });
+  const rows = stored.map((row) => ({
+    ...row,
+    appointment: {
+      ...withParentPlan(row.appointment),
+      participants: governingBooking(row.appointment).participants,
+    },
+  }));
+  const profileIds = rows.map((row) =>
+    consentRegimeFor(row.appointment) === "ONE_TO_ONE"
+      ? hostProfileIds(row.appointment, row.expertProfileId)
+      : [],
+  );
+  const shared = profileIds.filter((ids) => ids.length > 1).flat();
+  const profiles =
+    shared.length > 0
+      ? await db.expertProfile.findMany({
+          where: { id: { in: shared } },
+          select: { id: true, userId: true },
+        })
+      : [];
+  // The hosts of a 1:1 that has more than one; empty for any other session.
+  return rows.map((row, i) => ({
+    ...row,
+    hosts: profiles.filter((p) => profileIds[i].includes(p.id)),
+  }));
 }
 
 type UploadGateRow = Awaited<ReturnType<typeof loadUploadGates>>[number];
@@ -234,23 +284,6 @@ interface UploadGateInput {
   selfUploadId: string | null;
 }
 
-/** 1:1 consent: a room, no decline, and a GRANTED decision from every learner seat. */
-function oneToOneConsentRefusal(row: UploadGateRow): UploadRefusal | null {
-  const consents = row.meeting?.recordingConsents;
-  if (!consents) return "RECORDING_CONSENT_MISSING";
-  if (consents.some((c) => c.decision === "DECLINED")) {
-    return "RECORDING_DECLINED";
-  }
-  const granted = new Set(
-    consents.filter((c) => c.decision === "GRANTED").map((c) => c.userId),
-  );
-  const learners = row.appointment.participants.map((p) => p.userId);
-  if (learners.length === 0 || learners.some((id) => !granted.has(id))) {
-    return "RECORDING_CONSENT_MISSING";
-  }
-  return null;
-}
-
 /** The first gate the session fails, or null when the caller may upload to it. */
 export function uploadGateRefusal(
   row: UploadGateRow,
@@ -274,9 +307,30 @@ export function uploadGateRefusal(
     return "SESSION_NOT_HELD";
   }
   if (row.endsAt > input.now) return "SESSION_NOT_ENDED";
-  if (consentRegimeFor(row.appointment) === "OPT_OUT") {
-    const refusal = oneToOneConsentRefusal(row);
-    if (refusal) return refusal;
+  if (consentRegimeFor(row.appointment) === "ONE_TO_ONE") {
+    const answers = row.meeting?.recordingConsents ?? [];
+    const parties = {
+      learners: row.appointment.participants.map((p) => p.userId),
+      hosts: new Set(row.hosts.map((h) => h.userId)),
+    };
+    // Uploading is the uploader's own yes; another host counts when they took part.
+    const others = row.hosts.flatMap((h) =>
+      h.id === input.expertProfileId ? [] : h.userId,
+    );
+    const tookPart = new Set(row.meeting?.presences.map((p) => p.userId));
+    const refusal = consentRefusal("ONE_TO_ONE", answers, {
+      ...parties,
+      speakers: others.filter((id) => tookPart.has(id)),
+    });
+    if (refusal) return refusal.code;
+    // Until Stream's record of the room is stored, nobody knows whether they did.
+    if (
+      row.meeting &&
+      !row.meeting.attendanceSettledAt &&
+      consentRefusal("ONE_TO_ONE", answers, { ...parties, speakers: others })
+    ) {
+      return "SESSION_OUTCOME_PENDING";
+    }
   } else if (!input.attested) {
     return "RECORDING_ATTESTATION_REQUIRED";
   }
@@ -561,7 +615,7 @@ export async function verifyRecordingUpload(
     select: { appointmentId: true },
   });
   if (!anchor) return { kind: "refused", code: "NOT_FOUND" };
-  const consultantProfileId = await callerProfileId(userId);
+  const expertProfileId = await callerProfileId(userId);
 
   let outcome: VerifyOutcome;
   try {
@@ -597,7 +651,7 @@ export async function verifyRecordingUpload(
       const [row] = await loadUploadGates(tx, { id: occurrenceId });
       const refusal: UploadRefusal | "NOT_FOUND" | null = row
         ? uploadGateRefusal(row, {
-            expertProfileId: consultantProfileId,
+            expertProfileId,
             // Open refused a group upload without the attestation, so the session carries it.
             attested: true,
             now,
@@ -621,7 +675,7 @@ export async function verifyRecordingUpload(
       // A room saved by a visit that won the insert race may be recording by now.
       if (meeting.isRecording) return refuse("RECORDING_IN_PROGRESS");
       const meetingId = meeting.id;
-      const group = consentRegimeFor(row.appointment) === "ACKNOWLEDGE";
+      const group = consentRegimeFor(row.appointment) === "GROUP";
       await tx.recording.create({
         data: {
           id: recordingId,
@@ -674,7 +728,7 @@ export async function loadUploadSlots(
   now: Date,
 ): Promise<UploadSlot[]> {
   const rows = await loadUploadGates(prisma, { appointmentId });
-  const consultantProfileId = await callerProfileId(userId);
+  const expertProfileId = await callerProfileId(userId);
   const chainEnds = new Map<string, Promise<Date>>();
   const byOrdinal = new Map<number, UploadGateRow>();
   for (const row of rows) {
@@ -693,7 +747,7 @@ export async function loadUploadSlots(
       occurrenceId: row.id,
       regime: consentRegimeFor(row.appointment),
       refusal: uploadGateRefusal(row, {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         attested: true,
         now,
         retentionDeadline,

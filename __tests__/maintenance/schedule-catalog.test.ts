@@ -1,5 +1,6 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
+import { describe, expect, it } from "vitest";
 import {
   JOB_SCHEDULES,
   TARGETS,
@@ -30,7 +31,7 @@ describe("shared capability schedule catalog", () => {
       );
     }
     expect(counts.get("stream-control-plane-drift")).toBe(7);
-    expect(counts.get("reconcile-stream-memberships")).toBe(7 * 3);
+    expect(counts.get("reconcile-chat-channels")).toBe(7 * 16);
     expect(counts.get("reconcile-ledgers")).toBeGreaterThan(0);
     expect(targetRequest("https://site.test", "transfer-recordings").url).toBe(
       "https://site.test/.netlify/functions/recording-transfer-background",

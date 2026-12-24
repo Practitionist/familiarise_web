@@ -62,6 +62,8 @@ highlight-reel-screenshots/
 
 # testing
 /coverage
+/test-results/
+/playwright-report/
 tests/typescript/race-conditions/results/
 
 # next.js
@@ -121,6 +123,3 @@ prompts/
 # rosters) and rollback material for an operator's machine — not source.
 .stream-backups/
 opencode.json
-
-# Agent worktree jest helper (local only)
-jt.sh

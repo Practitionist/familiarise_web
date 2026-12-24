@@ -3,15 +3,23 @@
  * transaction: newsletter rows are deleted, the address's pseudonymous newsletter
  * consent is withdrawn (kept as audit evidence like account consent), queued email
  * is dead-lettered and redacted, and every stored copy of the address is replaced
- * or removed. `EmailSuppression` is kept so the address stays unmailable.
+ * or removed, the stored headers included. `EmailSuppression` is kept so the
+ * address stays unmailable.
+ *
+ * Their sent mail keeps its type, status, times and provider id, and their delivery events keep
+ * the event type, the provider's ids and times and a bounce's class: enough for deliverability
+ * counts and for support to trace a message, with no address or content.
  */
 
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import { equalsIgnoringCase } from "@/lib/db/like-literal";
 import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
 import { RECIPIENT_ERASED_REFUSAL } from "@/lib/email/delivery-policy";
 import { ERASED_RECIPIENT_PREFIX } from "@/lib/email/erased-recipient";
+import { lockPersonsMail } from "@/lib/email/queue-lock";
 import { normaliseEmail } from "@/lib/email/suppression";
 import {
   lockNewsletterRows,
@@ -28,6 +36,8 @@ type MailTx = Pick<
   | "emailOutbox"
   | "emailBatchOutbox"
   | "consentArtifact"
+  | "$executeRaw"
+  | "$queryRaw"
 >;
 
 export interface MailFootprintScrub {
@@ -37,6 +47,7 @@ export interface MailFootprintScrub {
   recipientsReplaced: number;
   entityRefsReplaced: number;
   replyTosCleared: number;
+  deliveryEventsScrubbed: number;
   batchesNarrowed: number;
   batchesDeadLettered: number;
   settledBatchesScrubbed: number;
@@ -55,7 +66,7 @@ export async function scrubMailFootprintTx(
   input: { userId: string; email: string },
 ): Promise<MailFootprintScrub> {
   const email = normaliseEmail(input.email);
-  const sameAddress = { equals: email, mode: "insensitive" as const };
+  const sameAddress = equalsIgnoringCase(email);
   const theirs = {
     OR: [{ deliveryUserId: input.userId }, { recipient: sameAddress }],
   };
@@ -73,6 +84,13 @@ export async function scrubMailFootprintTx(
     subjectIds: subjects.map((row) => row.consentSubjectId),
     now,
   });
+  // Every row the statements below write, taken in the order a sending stop takes them.
+  await lockPersonsMail(tx, { userId: input.userId, email });
+  // Read before the recipients below are replaced: the provider ids lead to their delivery events.
+  const sent = await tx.emailOutbox.findMany({
+    where: { ...theirs, resendId: { not: null } },
+    select: { resendId: true },
+  });
   const emails = await tx.emailOutbox.updateMany({
     where: { status: UNSETTLED, ...theirs },
     data: {
@@ -81,44 +99,91 @@ export async function scrubMailFootprintTx(
       subject: REDACTED_ERASED_BODY,
       htmlBody: REDACTED_ERASED_BODY,
       textBody: null,
+      headers: Prisma.DbNull,
     },
   });
   // Every row, settled ones included; the relay and the replay refuse the marker.
   const marker = erasedRecipientMarker(email);
   const recipients = await tx.emailOutbox.updateMany({
     where: theirs,
-    data: { recipient: marker },
+    data: {
+      recipient: marker,
+      subject: REDACTED_ERASED_BODY,
+      htmlBody: REDACTED_ERASED_BODY,
+      textBody: null,
+      headers: Prisma.DbNull,
+    },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
-  // body is about the person, so it is redacted too.
+  // body is about the person, so it is redacted too; a queued one has nothing left to send.
+  const anchored = {
+    OR: ["newsletter", "contact"].map((kind) => ({
+      entityRef: equalsIgnoringCase(`${kind}:${email}`),
+    })),
+  };
+  const contact = await tx.emailOutbox.updateMany({
+    where: { status: UNSETTLED, ...anchored },
+    data: { status: "DEAD_LETTER", lastError: RECIPIENT_ERASED_REFUSAL },
+  });
   const entityRefs = await tx.emailOutbox.updateMany({
-    where: {
-      OR: ["newsletter", "contact"].map((kind) => ({
-        entityRef: { equals: `${kind}:${email}`, mode: "insensitive" as const },
-      })),
-    },
+    where: anchored,
     data: {
       entityRef: marker,
       subject: REDACTED_ERASED_BODY,
       htmlBody: REDACTED_ERASED_BODY,
       textBody: null,
+      headers: Prisma.DbNull,
     },
   });
-  // A contact form replies to the visitor; null, not the marker, keeps a replay sendable.
+  // A contact form replies to the visitor.
   const replyTos = await tx.emailOutbox.updateMany({
-    where: { replyTo: { equals: email, mode: "insensitive" } },
+    where: { replyTo: sameAddress },
     data: { replyTo: null },
+  });
+  const deliveryEvents = await scrubDeliveryEventsTx(tx, {
+    email,
+    resendIds: sent.flatMap(({ resendId }) => (resendId ? [resendId] : [])),
+    marker,
   });
   const batches = await scrubBatches(tx, email);
   return {
     newsletterDeleted: newsletter.count,
     newsletterConsentWithdrawn: consentWithdrawn,
-    emailsDeadLettered: emails.count,
+    emailsDeadLettered: emails.count + contact.count,
     recipientsReplaced: recipients.count,
     entityRefsReplaced: entityRefs.count,
     replyTosCleared: replyTos.count,
+    deliveryEventsScrubbed: deliveryEvents,
     ...batches,
   };
+}
+
+/**
+ * Rewrites the delivery events sent to `email` or about the given messages: the recipient becomes
+ * the marker and the provider's payload keeps only its event type, ids, times and bounce class.
+ */
+export function scrubDeliveryEventsTx(
+  tx: Pick<Tx, "$executeRaw">,
+  target: { email: string | null; resendIds: string[]; marker: string },
+): Promise<number> {
+  const byAddress = target.email
+    ? Prisma.sql`"recipient" = ${target.email} OR`
+    : Prisma.empty;
+  return tx.$executeRaw`
+    UPDATE "EmailEvent" SET
+      "recipient" = ${target.marker},
+      "payload" = jsonb_strip_nulls(jsonb_build_object(
+        'type', "payload"->'type',
+        'created_at', "payload"->'created_at',
+        'data', jsonb_strip_nulls(jsonb_build_object(
+          'email_id', "payload"->'data'->'email_id',
+          'created_at', "payload"->'data'->'created_at',
+          'bounce', CASE WHEN "payload"->'data'->'bounce' IS NOT NULL THEN
+            jsonb_strip_nulls(jsonb_build_object(
+              'type', "payload"->'data'->'bounce'->'type',
+              'subType', "payload"->'data'->'bounce'->'subType'))
+          END))))
+    WHERE ${byAddress} "resendId" = ANY(${target.resendIds}::text[])`;
 }
 
 /**
@@ -140,6 +205,7 @@ async function scrubBatches(
   const rows = await tx.emailBatchOutbox.findMany({
     where: { payload: { array_contains: [{ to: email }] } },
     select: { id: true, status: true, payload: true, firstAttemptAt: true },
+    orderBy: { id: "asc" },
   });
   const counts = {
     batchesNarrowed: 0,

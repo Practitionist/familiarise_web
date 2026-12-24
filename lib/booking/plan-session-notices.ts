@@ -41,7 +41,7 @@ export interface StagedPlanSessionNotices {
   renderFailures: number;
 }
 
-/** One general-notice bell per party and one email to all of them, each in the recipient's own words and zone. */
+/** One general-notice bell per side and zone and one email to all of them, each in the recipient's own words and zone. */
 export async function stagePlanSessionNotices(
   tx: Tx,
   args: {
@@ -54,10 +54,13 @@ export async function stagePlanSessionNotices(
     parties: readonly PlanSessionParty[];
     /** One side's words; `when` formats an instant in the recipient's zone. */
     copyFor: (side: NoticeSide, when: (at: Date) => string) => NoticeCopy;
+    /** Where one side's notice opens, as a path; null or absent opens the booking. */
+    hrefFor?: (side: NoticeSide) => string | null;
   },
 ): Promise<StagedPlanSessionNotices> {
-  const href = `${getAppUrl()}${goHref("auto", `appointments/${args.appointmentId}`)}`;
   const sideOf = new Map(args.parties.map((p) => [p.userId, p.side]));
+  const hrefIn = (userId: string) =>
+    `${getAppUrl()}${args.hrefFor?.(sideOf.get(userId) ?? "learner") ?? goHref("auto", `appointments/${args.appointmentId}`)}`;
   const copyIn = (userId: string, zone: string) =>
     args.copyFor(
       sideOf.get(userId) ?? "learner",
@@ -67,8 +70,15 @@ export async function stagePlanSessionNotices(
     args.parties.map((p) => p.userId),
     tx,
   );
-  const bells: (StagedTrigger | null)[] = [];
+  // Everyone on one side in one zone reads the same words, so a full webinar stages a few bells, not one per seat.
+  const groups = new Map<string, PlanSessionParty[]>();
   for (const party of args.parties) {
+    const zone = zones.get(party.userId) ?? DEFAULT_NOTIFICATION_TIMEZONE;
+    const alike = `${party.side}:${zone}:${party.required ?? ""}`;
+    groups.set(alike, [...(groups.get(alike) ?? []), party]);
+  }
+  const bells: (StagedTrigger | null)[] = [];
+  for (const [alike, [party, ...others]] of groups) {
     const copy = copyIn(
       party.userId,
       zones.get(party.userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
@@ -76,14 +86,14 @@ export async function stagePlanSessionNotices(
     bells.push(
       await stageBell(tx, {
         workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
-        recipients: [party.userId],
+        recipients: [party, ...others].map((p) => p.userId),
         payload: {
           ...notificationScope(args.organizationId),
           title: copy.subject,
           content: copy.lines.join(" "),
-          linkUrl: href,
+          linkUrl: hrefIn(party.userId),
         },
-        dedupeKey: `${args.key}:${party.userId}`,
+        dedupeKey: `${args.key}:${others.length > 0 ? alike : party.userId}`,
         entityRef: `appointment:${args.appointmentId}`,
         required: party.required,
       }),
@@ -94,7 +104,10 @@ export async function stagePlanSessionNotices(
     appointmentId: args.appointmentId,
     userIds: args.parties.map((p) => p.userId),
     requiredFor: args.parties.filter((p) => p.required).map((p) => p.userId),
-    noticeFor: (userId, zone) => ({ copy: copyIn(userId, zone), href }),
+    noticeFor: (userId, zone) => ({
+      copy: copyIn(userId, zone),
+      href: hrefIn(userId),
+    }),
   });
   return {
     appointmentId: args.appointmentId,

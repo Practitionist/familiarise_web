@@ -1,32 +1,33 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariant: a refund that runs after its commit waits unless the Postgres window reads
 // OFF and the Redis mirror is readable and current; jobs keep their Postgres fallback.
 
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type * as GateModule from "@/lib/maintenance-money-gate";
 
-const mockMget = jest.fn();
-const mockPostgresState = jest.fn();
+const mockMget = vi.hoisted(() => vi.fn());
+const mockPostgresState = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/redis", () => ({
+vi.mock("../../lib/redis", () => ({
   __esModule: true,
   maintenanceRedis: { mget: (...args: unknown[]) => mockMget(...args) },
 }));
-jest.mock("../../lib/maintenance", () => ({
+vi.mock("../../lib/maintenance", () => ({
   __esModule: true,
   getMaintenanceState: () => mockPostgresState(),
   publishMaintenanceMirror: async () => ({ revision: 0, applied: false }),
 }));
-jest.mock("../../lib/observability/throttled-capture", () => ({
-  captureThrottled: jest.fn(),
+vi.mock("../../lib/observability/throttled-capture", () => ({
+  captureThrottled: vi.fn(),
 }));
 
-const { moneyEffectRefusal } = jest.requireActual<typeof GateModule>(
+const { moneyEffectRefusal } = await vi.importActual<typeof GateModule>(
   "../../lib/maintenance-money-gate",
 );
-const { assertNotInMaintenance } = jest.requireActual<
+const { assertNotInMaintenance } = await vi.importActual<
   typeof import("../../lib/maintenance-cron")
 >("../../lib/maintenance-cron");
 
@@ -39,13 +40,13 @@ const OFF_WINDOW = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.clearAllMocks();
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
   mockPostgresState.mockResolvedValue(OFF_WINDOW);
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("refuses the refund while Redis is down even though Postgres reads OFF, and the jobs still run", async () => {

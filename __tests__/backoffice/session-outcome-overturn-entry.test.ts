@@ -1,14 +1,15 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Invariants of the overturn door's entry: its clock is read inside the
 // appointment lock, so a make-up that started while the door waited for the lock
 // is not cancelled as unstarted; and a negative verdict is never changed with
 // nobody told, so a reviewed notice that cannot be prepared refuses the overturn.
-const findOccurrence = jest.fn();
-const WAIT_MS = 5 * 60_000;
-jest.mock("../../lib/prisma", () => ({
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const findOccurrence = vi.hoisted(() => vi.fn());
+const WAIT_MS = vi.hoisted(() => 5 * 60_000);
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentOccurrence: {
@@ -18,37 +19,47 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 // The door waits five minutes for the lock before its transaction opens.
-const takeLock = jest.fn(async (_id: string, fn: () => unknown) => {
-  jest.setSystemTime(Date.now() + WAIT_MS);
-  return fn();
-});
-jest.mock("../../utils/appointmentlock", () => ({
+const takeLock = vi.hoisted(() =>
+  vi.fn(async (_id: string, fn: () => unknown) => {
+    vi.setSystemTime(Date.now() + WAIT_MS);
+    return fn();
+  }),
+);
+vi.mock("../../utils/appointmentlock", () => ({
   withAppointmentLock: (id: string, fn: () => unknown) => takeLock(id, fn),
 }));
-const reportError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
+const reportError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportError(...a),
 }));
-const cancelMakeUp = jest.fn(async (..._a: unknown[]) => ({
-  cancelled: false,
-  bells: [],
-}));
-jest.mock("../../lib/booking/class-sessions", () => ({
-  onClassSessionVoided: jest.fn(),
+const cancelMakeUp = vi.hoisted(() =>
+  vi.fn(async function (..._a: unknown[]) {
+    return {
+      cancelled: false,
+      bells: [],
+    };
+  }),
+);
+vi.mock("../../lib/booking/class-sessions", () => ({
+  onClassSessionVoided: vi.fn(),
   cancelUnstartedMakeUp: (...a: unknown[]) => cancelMakeUp(...a),
 }));
-const prepareReviewed = jest.fn(async (..._a: unknown[]) => null);
-jest.mock("../../lib/booking/outcome-notices", () => ({
+const prepareReviewed = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => null),
+);
+vi.mock("../../lib/booking/outcome-notices", () => ({
   prepareReviewedOutcomeNotices: (...a: unknown[]) => prepareReviewed(...a),
-  stageOutcomeNotices: jest.fn(),
+  stageOutcomeNotices: vi.fn(),
 }));
 
 import { overturnSessionOutcome } from "@/lib/backoffice/session-outcomes";
 
 const REQUESTED_AT = new Date("2026-09-10T10:00:00Z");
 
-const voided = {
+const voided = vi.hoisted(() => ({
   id: "occ-1",
   appointmentId: "apt-1",
   ordinal: 3,
@@ -60,23 +71,34 @@ const voided = {
   deletedAt: null,
   isTentative: false,
   appointment: { classId: "cls-1" },
-};
+}));
 
 // The un-void is refused after the make-up step, on the refund the session already carries.
-const lockedTx = {
+const lockedTx = vi.hoisted(() => ({
   appointmentOccurrence: {
     findUnique: async () => voided,
     findFirst: async () => null,
   },
-  refund: { findFirst: async () => ({ id: "rf-1" }) },
-};
+  // The booking's payment lock.
+  $queryRaw: async () => [],
+  refund: {
+    findMany: async () => [
+      {
+        paymentId: "pay-1",
+        dedupeKey: "occ:occ-1:pay:pay-1",
+        amountPaise: 10_000,
+        metadata: null,
+      },
+    ],
+  },
+}));
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  jest.useFakeTimers({ now: REQUESTED_AT });
+  vi.clearAllMocks();
+  vi.useFakeTimers({ now: REQUESTED_AT });
   findOccurrence.mockResolvedValue(voided);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("judges an unstarted make-up on the clock read under the lock, and keys the reviewed notice to the request's", async () => {
   await expect(

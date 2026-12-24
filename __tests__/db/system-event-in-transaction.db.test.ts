@@ -1,4 +1,5 @@
 /** A system-event insert that fails inside a transaction fails that transaction; real Postgres, disposable CI database only. */
+import { expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import {

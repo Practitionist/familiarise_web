@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 /**
  * The gauge statement binds no `Date` (the adapter sends one without its offset,
@@ -6,7 +6,16 @@
  * the same instants on a plain or a timestamptz column and on any session zone.
  * The database tier proves the values: `__tests__/db/cron/pending-ages-session-zone.db.test.ts`.
  */
+import { expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
+
+vi.mock(
+  "@/lib/cron/scheduling-ages",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/scheduling-ages-idle")>(
+      "../fixtures/scheduling-ages-idle",
+    ),
+);
 
 import { readPendingAges } from "@/lib/cron/pending-ages";
 
@@ -18,13 +27,15 @@ const GAUGES = {
   webhookEvents: 0,
   emailRetries: 0,
   notificationRetries: 0,
+  chatMarks: 0,
+  chatDirty: 0,
 };
 
 it("binds the clock as epoch seconds and reads no column through a time zone", async () => {
-  const queryRaw = jest.fn(async (_sql: Prisma.Sql) => [GAUGES]);
+  const queryRaw = vi.fn(async (_sql: Prisma.Sql) => [GAUGES]);
   const tx = {
     $queryRaw: queryRaw,
-    payment: { findFirst: jest.fn(async () => null) },
+    payment: { findFirst: vi.fn(async () => null) },
   };
   const now = new Date("2026-12-08T10:00:00.000Z");
 

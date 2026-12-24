@@ -46,7 +46,7 @@ export const REQUIRED_NOTICE_LABEL: Record<RequiredNoticeKind, string> = {
   COLLABORATION_CHANGED:
     "co-hosting invitations and what the other side does with them",
   COHOST_CHANGED: "a co-host joining or leaving a class or webinar you booked",
-  NO_SHOW_CONFIRMED: "an expert's missed plan session, once it is confirmed",
+  NO_SHOW_CONFIRMED: "an expert's missed session, once it is confirmed",
 };
 
 /** Who a required notice can reach; `alwaysSentNotices` reads it against the viewer. */
@@ -73,7 +73,7 @@ export const REQUIRED_NOTICE_AUDIENCE: Record<
   CLASS_SESSION_REFUNDED: "booker",
   COLLABORATION_CHANGED: "expert",
   COHOST_CHANGED: "booker",
-  // Both sides of a plan hold USER accounts, which `reaches` counts as bookers.
+  // Both sides of a missed session hold USER accounts, which `reaches` counts as bookers.
   NO_SHOW_CONFIRMED: "booker",
 };
 
@@ -99,7 +99,11 @@ export const REQUIRED_WORKFLOW_NOTICES: Readonly<Record<string, SystemNotice>> =
       label: "profile verification updates",
       audience: "expert",
     },
-    [NOVU_WORKFLOWS.NEW_CONSULTANT_APPLICATION]: {
+    [NOVU_WORKFLOWS.BLOG_SUBMISSION_STATUS]: {
+      label: "decisions on your blog articles",
+      audience: "expert",
+    },
+    [NOVU_WORKFLOWS.NEW_EXPERT_APPLICATION]: {
       label: "new expert applications",
       audience: "reviewer",
     },
@@ -108,6 +112,52 @@ export const REQUIRED_WORKFLOW_NOTICES: Readonly<Record<string, SystemNotice>> =
       audience: "compliance",
     },
   };
+
+/**
+ * Service mail: the person whose booking or money it is always receives it, by
+ * email with no unsubscribe link. A copy to a host, co-host or anyone else keeps its category.
+ */
+export const SERVICE_EMAIL_LABEL = {
+  APPOINTMENT_BOOKED: "booking confirmations",
+  PAYMENT_LINK: "payment links",
+  PAYMENT_SUCCESS: "receipts",
+  REFUND_PROCESSED: "refunds",
+  REFUND_FAILED: "refunds",
+  APPOINTMENT_CANCELLED: "cancellations",
+  TRIAL_SESSION_SCHEDULED: "trial updates",
+  TRIAL_CANCELLED: "trial updates",
+  TRIAL_COMPLETED: "trial updates",
+  MENTORSHIP_STARTED: "mentorship updates",
+  MENTORSHIP_RENEWED: "mentorship updates",
+  CLASS_SESSION_CANCELLED: "session updates",
+  CLASS_SESSION_EXIT_AVAILABLE: "session updates",
+  CLASS_SESSION_MISSED_RECORDING: "session updates",
+  CLASS_SESSION_COMPLETED: "session updates",
+  APPOINTMENT_REMINDER: "the day-before reminder",
+} as const;
+
+export type ServiceEmailType = keyof typeof SERVICE_EMAIL_LABEL;
+
+/** "a, b and c": how Settings lists notices in a sentence. */
+export function joinWithAnd(items: readonly string[]): string {
+  return items.length < 2
+    ? items.join("")
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
+}
+
+/** The service set in one phrase, for Settings and the unsubscribe page. */
+export const SERVICE_EMAILS_PHRASE = joinWithAnd([
+  ...new Set(Object.values(SERVICE_EMAIL_LABEL)),
+]);
+
+/** The recipients a service email is required for: its owners, plus any other required-notice recipients. */
+export function serviceMailRequiredFor(
+  owners: readonly (string | null | undefined)[],
+  requiredFor: readonly string[] = [],
+): string[] {
+  const ids = owners.filter((id): id is string => !!id);
+  return [...new Set([...ids, ...requiredFor])];
+}
 
 /** A per-send override: these recipients get this notice whatever their switches say. */
 export type RequiredOverride = {

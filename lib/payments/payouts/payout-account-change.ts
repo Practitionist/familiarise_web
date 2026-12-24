@@ -4,7 +4,15 @@
  * the payee is emailed a freeze link, and a freeze the payee placed carries over.
  */
 
-import { sendSecurityNoticeEmail } from "@/lib/email/senders/security";
+import { EMAIL_BUDGET_MS } from "@/lib/email/config";
+import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
+import {
+  prepareSecurityNoticeEmail,
+  stageSecurityNoticeEmail,
+  type SecurityEventEmailArgs,
+} from "@/lib/email/senders/security";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { EarningStatus, type Prisma } from "@prisma/client";
@@ -68,15 +76,15 @@ export function expertErasedRefusal(): Refusal {
  * Stamps for `accountId` becoming the expert's default, or for newly submitted details
  * (null). Only a payee's first account, added before any money accrued, skips cooling-off.
  */
-export async function consultantDefaultSwitchStamp(
+export async function expertDefaultSwitchStamp(
   db: PrismaLike,
-  consultantProfileId: string,
+  expertProfileId: string,
   accountId: string | null,
   now: Date = new Date(),
 ): Promise<DefaultSwitchStamp> {
   const others = await db.payoutAccount.findMany({
     where: {
-      expertProfileId: consultantProfileId,
+      expertProfileId,
       ...(accountId ? { id: { not: accountId } } : {}),
     },
     select: { payoutsFrozenAt: true },
@@ -84,11 +92,11 @@ export async function consultantDefaultSwitchStamp(
   const firstEver =
     others.length === 0 &&
     (await db.expertPayout.count({
-      where: { expertProfileId: consultantProfileId },
+      where: { expertProfileId },
     })) === 0 &&
     (await db.expertEarnings.count({
       where: {
-        expertProfileId: consultantProfileId,
+        expertProfileId,
         status: { in: ACCRUED_EARNING_STATUSES },
       },
     })) === 0;
@@ -137,7 +145,11 @@ export async function saveExpertPayoutAccount(
 ): Promise<string> {
   const { expertProfileId, details, validation } = submission;
   const validationId = details.fundAccountValidationId ?? null;
-  const { id, submitted } = await prisma.$transaction(async (tx) => {
+  const notice = await prepareAccountChangedNotice(
+    [submission.payeeUserId],
+    expertPayoutFreezeUrl(),
+  );
+  const { id, emails } = await prisma.$transaction(async (tx) => {
     await lockExpertPayoutDefault(tx, expertProfileId);
     await requireLiveExpert(tx, expertProfileId);
     const saved = await tx.payoutAccount.findUnique({
@@ -146,9 +158,9 @@ export async function saveExpertPayoutAccount(
     });
     // The other settle of this validation already saved it: not a new submission.
     if (saved && validationId && saved.fundAccountValidationId === validationId)
-      return { id: saved.id, submitted: false };
+      return { id: saved.id, emails: [] };
 
-    const stamp = await consultantDefaultSwitchStamp(tx, expertProfileId, null);
+    const stamp = await expertDefaultSwitchStamp(tx, expertProfileId, null);
     // Only the ₹1 the expert sends from the account proves they control it.
     const provenControl = Boolean(
       validationId ?? saved?.fundAccountValidationId,
@@ -194,14 +206,9 @@ export async function saveExpertPayoutAccount(
           },
           select: { id: true },
         });
-    return { id: row.id, submitted: true };
+    return { id: row.id, emails: await stageAccountChangedNotice(tx, notice) };
   });
-  if (submitted) {
-    await emailPayoutAccountChanged(
-      [submission.payeeUserId],
-      consultantPayoutFreezeUrl(),
-    );
-  }
+  await sendAccountChangedNotice(emails);
   return id;
 }
 
@@ -315,7 +322,7 @@ export async function orgHasAccruedEarnings(
 }
 
 /** The email link opens a confirm page; only its same-origin POST freezes. */
-export function consultantPayoutFreezeUrl(): string {
+export function expertPayoutFreezeUrl(): string {
   return `${getAppUrl()}/dashboard/payouts/freeze`;
 }
 
@@ -323,17 +330,51 @@ export function orgPayoutFreezeUrl(organizationId: string): string {
   return `${getAppUrl()}/dashboard/payouts/freeze?org=${encodeURIComponent(organizationId)}`;
 }
 
-/** The one change notice per payee recipient; the sender never throws. */
-export async function emailPayoutAccountChanged(
+type AccountChangedNotice = {
+  args: SecurityEventEmailArgs;
+  pre: PreparedSpecEmails;
+}[];
+
+/** The one change notice per payee recipient, rendered before the transaction that changes the account. */
+export async function prepareAccountChangedNotice(
   userIds: string[],
   freezeUrl: string,
-): Promise<void> {
+): Promise<AccountChangedNotice> {
   const occurredAt = new Date();
+  const notice: AccountChangedNotice = [];
   for (const userId of userIds) {
-    await sendSecurityNoticeEmail({
+    const args: SecurityEventEmailArgs = {
       userId,
       event: { kind: "payout-account-changed", freezeUrl },
       occurredAt,
-    });
+    };
+    notice.push({ args, pre: await prepareSecurityNoticeEmail(args) });
   }
+  return notice;
+}
+
+/** Stages the notice with the change; a notice that failed to render leaves its trace row and never stops the change. */
+export async function stageAccountChangedNotice(
+  tx: Tx,
+  notice: AccountChangedNotice,
+): Promise<StagedRecipientEmail[]> {
+  const staged: StagedRecipientEmail[] = [];
+  for (const { args, pre } of notice) {
+    staged.push(...(await stageSecurityNoticeEmail(tx, args, pre)));
+  }
+  return staged;
+}
+
+/** Attempts the staged notice once the change has committed. */
+export function sendAccountChangedNotice(
+  list: StagedRecipientEmail[],
+): Promise<void> {
+  return flushNotificationsAfter(
+    {
+      emails: [
+        { list, emailType: "SECURITY_EVENT", budgetMs: EMAIL_BUDGET_MS.AUTH },
+      ],
+    },
+    "payout-account-changed",
+  );
 }

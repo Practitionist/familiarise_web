@@ -1,30 +1,31 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
-const findJobs = jest.fn();
-const updateJobs = jest.fn();
-const deleteJobs = jest.fn();
-const findEmails = jest.fn();
-const deleteEmails = jest.fn();
-const findBatches = jest.fn();
-const deleteBatches = jest.fn();
-const findNotifications = jest.fn();
-const deleteNotifications = jest.fn();
-const findEvents = jest.fn();
-const deleteEvents = jest.fn();
-const findRequests = jest.fn();
-const deleteRequests = jest.fn();
-const findSecondary = jest.fn();
-const deleteSecondary = jest.fn();
-const executeRaw = jest.fn();
-const acquire = jest.fn();
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const findJobs = vi.hoisted(() => vi.fn());
+const updateJobs = vi.hoisted(() => vi.fn());
+const deleteJobs = vi.hoisted(() => vi.fn());
+const findEmails = vi.hoisted(() => vi.fn());
+const deleteEmails = vi.hoisted(() => vi.fn());
+const findBatches = vi.hoisted(() => vi.fn());
+const deleteBatches = vi.hoisted(() => vi.fn());
+const findNotifications = vi.hoisted(() => vi.fn());
+const deleteNotifications = vi.hoisted(() => vi.fn());
+const findEvents = vi.hoisted(() => vi.fn());
+const deleteEvents = vi.hoisted(() => vi.fn());
+const findRequests = vi.hoisted(() => vi.fn());
+const deleteRequests = vi.hoisted(() => vi.fn());
+const findSecondary = vi.hoisted(() => vi.fn());
+const deleteSecondary = vi.hoisted(() => vi.fn());
+const executeRaw = vi.hoisted(() => vi.fn());
+const acquire = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (key: string, opts: unknown, fn: () => Promise<unknown>) => {
     acquire(key, opts);
     return fn();
   },
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     systemJobExecution: {
@@ -68,7 +69,9 @@ jest.mock("../../lib/prisma", () => ({
       ]),
     ),
     $executeRaw: (...args: unknown[]) => executeRaw(...args),
-    $disconnect: jest.fn(),
+    // No campaign recipient is waiting on an outbox outcome.
+    $queryRaw: async () => [],
+    $disconnect: vi.fn(),
   },
 }));
 
@@ -96,8 +99,8 @@ const NOW = new Date("2026-10-23T03:26:00.000Z");
 const DAY = 86_400_000;
 
 beforeEach(() => {
-  jest.resetAllMocks();
-  jest.useFakeTimers().setSystemTime(NOW);
+  vi.resetAllMocks();
+  vi.useFakeTimers().setSystemTime(NOW);
   for (const find of [
     findJobs,
     findEmails,
@@ -123,7 +126,7 @@ beforeEach(() => {
   }
   executeRaw.mockResolvedValue(0);
 });
-afterEach(() => jest.useRealTimers());
+afterEach(() => vi.useRealTimers());
 
 it("pins every retention window", () => {
   expect(retentionCutoff(NOW)).toEqual(new Date(NOW.getTime() - 180 * DAY));
@@ -275,7 +278,7 @@ it("drains run history in whole DELETE batches, no-op runs before the 180-day ti
 
 it("leaves the 180-day tier for a later run while no-op runs still drain", async () => {
   executeRaw.mockImplementation(async () => {
-    jest.advanceTimersByTime(8_000);
+    vi.advanceTimersByTime(8_000);
     return RUN_DELETE_BATCH;
   });
   const result = await pruneSystemJobExecutions();
@@ -416,7 +419,7 @@ it("does not restart an already elapsed caller budget", async () => {
 
 it("stops admitting reads and writes when the shared start budget expires", async () => {
   findJobs.mockImplementationOnce(async () => {
-    jest.advanceTimersByTime(16_000);
+    vi.advanceTimersByTime(16_000);
     return [{ id: "selected-before-deadline" }];
   });
   const result = await pruneSystemJobExecutions();

@@ -1,11 +1,12 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * Section 194-O at payout time for a PAN-bearing INDIVIDUAL. Each payout is
  * ₹20,000 gross (₹16,000 net share) unless a case says otherwise. Earlier
  * payouts live in an in-memory table so the history reads are what is tested;
  * prior FY gross is a base figure plus the gross of that FY's live payouts.
  */
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 type PayoutRow = {
   id: string;
   status: string;
@@ -24,41 +25,52 @@ type Where = Record<string, unknown> & {
   OR?: Array<{ payout?: { tdsFinancialYear?: string | null } }>;
 };
 
-const mockPayoutFindMany = jest.fn();
-const mockPayoutUpdateMany = jest.fn();
-const mockZeroCashCompletion = jest.fn();
-const mockTaxInfo = jest.fn().mockResolvedValue({
-  isIndianResident: true,
-  taxEntityType: "INDIVIDUAL",
-  panEncrypted: Buffer.from("pan"),
-  isPanVerified: true,
-});
-let mockTable: PayoutRow[] = [];
-let mockBasePriorGross: Record<string, number> = {};
-let mockOwnGross = 2_000_000;
-let mockReversalsPaise = 0;
-let mockRaceWinner: PayoutRow | null = null;
-let mockCurrentFy = "2026-27";
+const mockPayoutFindMany = vi.hoisted(() => vi.fn());
+const mockPayoutUpdateMany = vi.hoisted(() => vi.fn());
+const mockZeroCashCompletion = vi.hoisted(() => vi.fn());
+const mockTaxInfo = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({
+    isIndianResident: true,
+    taxEntityType: "INDIVIDUAL",
+    panEncrypted: Buffer.from("pan"),
+    isPanVerified: true,
+  }),
+);
+let mockTable: PayoutRow[] = vi.hoisted(() => []);
+let mockBasePriorGross: Record<string, number> = vi.hoisted(() => ({}));
+let mockOwnGross = vi.hoisted(() => 2_000_000);
+let mockReversalsPaise = vi.hoisted(() => 0);
+let mockRaceWinner: PayoutRow | null = vi.hoisted(() => null);
+let mockCurrentFy = vi.hoisted(() => "2026-27");
 
-const live = (r: PayoutRow, where: Where) =>
-  ["PROCESSING", "COMPLETED"].includes(r.status) && r.id !== where.id?.not;
-const sums = (gross: number) => ({
+const live = vi.hoisted(
+  () => (r: PayoutRow, where: Where) =>
+    ["PROCESSING", "COMPLETED"].includes(r.status) && r.id !== where.id?.not,
+);
+const sums = vi.hoisted(() => (gross: number) => ({
   _sum: {
     grossAmountPaise: gross,
     expertSharePaise: (gross * 4) / 5,
     refundedSharePaise: 0,
   },
-});
+}));
 
-jest.mock("../../lib/payments/payouts/payout-controls", () =>
-  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+vi.mock("../../lib/payments/payouts/payout-controls", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/payout-locks-open")>(
+      "../fixtures/payout-locks-open",
+    )
+  ).payoutLocksOpen(),
 );
-jest.mock("../../lib/prisma", () => {
+vi.mock("../../lib/prisma", () => {
   const db = {
     platformPayoutConfig: {
       findUnique: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .OPEN_CONTROLS_ROW,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).OPEN_CONTROLS_ROW,
     },
     expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
     $transaction: (fn: (tx: unknown) => unknown) => fn(db),
@@ -71,11 +83,14 @@ jest.mock("../../lib/prisma", () => {
         mockZeroCashCompletion();
         throw new Error("zero-cash completion reached");
       },
-      update: jest.fn(),
+      update: vi.fn(),
       // The instant preview's risk gates: an established expert.
       aggregate: async () =>
-        jest.requireActual("../fixtures/payout-controls-open")
-          .TRUSTED_EXPERT_PAYOUTS,
+        (
+          await vi.importActual<
+            typeof import("../fixtures/payout-controls-open")
+          >("../fixtures/payout-controls-open")
+        ).TRUSTED_EXPERT_PAYOUTS,
       updateMany: async (args: {
         where: { id: string };
         data: { tdsCatchUpFy?: string | null };
@@ -86,7 +101,7 @@ jest.mock("../../lib/prisma", () => {
           mockRaceWinner = null;
           throw Object.assign(new Error("unique"), {
             code: "P2002",
-            meta: { target: ["consultantProfileId", "tdsCatchUpFy"] },
+            meta: { target: ["expertProfileId", "tdsCatchUpFy"] },
           });
         }
         return { count: 1 };
@@ -116,8 +131,8 @@ jest.mock("../../lib/prisma", () => {
           refundedSharePaise: 0,
         },
       ],
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-      findFirst: jest.fn().mockResolvedValue(null),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findFirst: vi.fn().mockResolvedValue(null),
       aggregate: async ({ where }: { where: Where }) => {
         // The payout's own earnings: by payout, READY, or the ones the instant preview picked.
         if (
@@ -146,20 +161,25 @@ jest.mock("../../lib/prisma", () => {
         isVerified: true,
       }),
     },
-    ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
   };
   return { __esModule: true, default: db };
 });
-jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
-  ...jest.requireActual("../../lib/payments/payouts/clawback-recovery"),
+vi.mock("../../lib/payments/payouts/clawback-recovery", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/payments/payouts/clawback-recovery")
+  >("../../lib/payments/payouts/clawback-recovery")),
   outstandingClawbackPaise: async () => 0,
 }));
-jest.mock("../../lib/payments/tax/tds-service", () => ({
-  getCurrentFYCumulativePayments: jest.fn().mockResolvedValue(0),
-  getFYDateRange: jest.requireActual("../../lib/payments/tax/tds-service")
-    .getFYDateRange,
+vi.mock("../../lib/payments/tax/tds-service", async () => ({
+  getCurrentFYCumulativePayments: vi.fn().mockResolvedValue(0),
+  getFYDateRange: (
+    await vi.importActual<typeof import("../../lib/payments/tax/tds-service")>(
+      "../../lib/payments/tax/tds-service",
+    )
+  ).getFYDateRange,
   getIndianFinancialYear: () => mockCurrentFy,
-  recordTDSDeduction: jest.fn(),
+  recordTDSDeduction: vi.fn(),
   TDS_THRESHOLD_PAISE: 5_000_000,
 }));
 import "../fixtures/payout-service-edges";
@@ -231,7 +251,7 @@ beforeAll(() => {
   process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
   Object.defineProperty(globalThis, "fetch", {
-    value: jest
+    value: vi
       .fn()
       .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) }),
     configurable: true,

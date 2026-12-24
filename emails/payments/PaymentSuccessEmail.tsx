@@ -18,8 +18,9 @@ import { supportEmail } from "@/lib/email/config";
 
 interface PaymentSuccessEmailProps {
   name: string;
-  consultantName: string;
-  appointmentType: "consultation" | "subscription" | "webinar" | "class";
+  expertName: string;
+  appointmentType:
+    "consultation" | "mentorship" | "webinar" | "class" | "trial";
   amount: number;
   currency: string;
   receiptUrl?: string;
@@ -30,7 +31,7 @@ interface PaymentSuccessEmailProps {
 
 export const PaymentSuccessEmail = ({
   name = "Valued User",
-  consultantName = "Expert Consultant",
+  expertName = "Sample Expert",
   appointmentType = "consultation",
   amount = 100,
   currency = "USD",
@@ -38,7 +39,7 @@ export const PaymentSuccessEmail = ({
   dashboardUrl = `${getAppUrl()}/dashboard`,
   paymentReference,
 }: PaymentSuccessEmailProps) => {
-  const previewText = `Payment confirmed! Your ${appointmentType} with ${consultantName} is scheduled`;
+  const previewText = `Payment confirmed! Your ${appointmentType} with ${expertName} is scheduled`;
 
   return (
     <Html>
@@ -56,7 +57,7 @@ export const PaymentSuccessEmail = ({
             <Text style={paragraph}>Hi {name},</Text>
             <Text style={paragraph}>
               Great news! Your payment has been successfully processed. Your{" "}
-              {appointmentType} with <strong>{consultantName}</strong> is now
+              {appointmentType} with <strong>{expertName}</strong> is now
               confirmed.
             </Text>
 
@@ -77,8 +78,8 @@ export const PaymentSuccessEmail = ({
                     </td>
                   </tr>
                   <tr>
-                    <td style={detailLabel}>Consultant:</td>
-                    <td style={detailValue}>{consultantName}</td>
+                    <td style={detailLabel}>Expert:</td>
+                    <td style={detailValue}>{expertName}</td>
                   </tr>
                   {paymentReference && (
                     <tr>

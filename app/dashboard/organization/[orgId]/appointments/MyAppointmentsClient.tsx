@@ -8,9 +8,9 @@
  * Join button with per-row busy state, which a plain column-accessor table
  * doesn't host cleanly.
  *
- * The Join path mirrors the consultant adapter (useLazyJoinMeeting): it reads
+ * The Join path mirrors the expert adapter (useLazyJoinMeeting): it reads
  * the already-connected global Stream video client at click time and stamps
- * per-appointment identity (consultantUserId / consulteeUserId) into the call
+ * per-appointment identity (expertUserId / learnerUserId) into the call
  * so the meeting room derives host/guest from WHICH SIDE the viewer is on —
  * correct even for a dual-profile user booked as a learner into someone
  * else's session.
@@ -21,11 +21,13 @@ import Link from "next/link";
 import { CalendarClock, Loader2, Video } from "lucide-react";
 import type { AppointmentsType } from "@prisma/client";
 
+import { useZoneClock } from "@/lib/time/use-zone-clock";
+import { datedStamp } from "@/lib/time/zone-clock";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
-  CONSULTANT_JOIN_WINDOW_MS,
-  CONSULTEE_JOIN_WINDOW_MS,
+  EXPERT_JOIN_WINDOW_MS,
+  LEARNER_JOIN_WINDOW_MS,
   getCurrentOrNextOccurrence,
   getJoinableOccurrence,
   getOccurrenceJoinState,
@@ -88,7 +90,7 @@ export interface MyAppointmentItem {
 
 const TYPE_LABEL: Record<string, string> = {
   CONSULTATION: "Consultation",
-  MENTORSHIP: "Subscription",
+  MENTORSHIP: "Mentorship",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -97,15 +99,15 @@ const TYPE_LABEL: Record<string, string> = {
 interface ResolvedIdentity {
   title: string;
   counterpart: string | null;
-  consultantUserId: string | null;
-  consulteeUserId: string | null;
+  expertUserId: string | null;
+  learnerUserId: string | null;
 }
 
 /**
  * Resolve the display title + the two identity user-ids from whichever of
- * consultation / subscription / webinar / class is populated on the row.
+ * consultation / mentorship / webinar / class is populated on the row.
  * The counterpart is the OTHER party relative to the viewer: a learner sees the
- * consultant, the delivering consultant sees the learner. consulteeUserId is
+ * expert, the delivering expert sees the learner. learnerUserId is
  * null for webinar/class (no single requester).
  */
 function resolveIdentity(
@@ -117,21 +119,21 @@ function resolveIdentity(
     plan: PlanSide | null,
     requestedBy: RequestedBySide | null,
   ): ResolvedIdentity => {
-    const consultantUser = plan?.expertProfile?.user ?? null;
-    const consulteeUser = requestedBy?.user ?? null;
-    const consulteeUserId = consulteeUser?.id ?? null;
-    // If the viewer is the consultee, the counterpart is the consultant;
+    const expertUser = plan?.expertProfile?.user ?? null;
+    const learnerUser = requestedBy?.user ?? null;
+    const learnerUserId = learnerUser?.id ?? null;
+    // If the viewer is the learner, the counterpart is the expert;
     // otherwise (viewer delivers, or webinar/class with no single requester)
-    // it's the consultee.
+    // it's the learner.
     const counterpart =
-      viewerId === consulteeUserId
-        ? (consultantUser?.name ?? consultantUser?.email ?? null)
-        : (consulteeUser?.name ?? consulteeUser?.email ?? null);
+      viewerId === learnerUserId
+        ? (expertUser?.name ?? expertUser?.email ?? null)
+        : (learnerUser?.name ?? learnerUser?.email ?? null);
     return {
       title,
       counterpart,
-      consultantUserId: consultantUser?.id ?? null,
-      consulteeUserId,
+      expertUserId: expertUser?.id ?? null,
+      learnerUserId,
     };
   };
   if (item.consultation) {
@@ -143,7 +145,7 @@ function resolveIdentity(
   }
   if (item.mentorship) {
     return pick(
-      item.mentorship.mentorshipPlan?.title ?? "Subscription",
+      item.mentorship.mentorshipPlan?.title ?? "Mentorship",
       item.mentorship.mentorshipPlan,
       item.mentorship.requestedBy,
     );
@@ -165,8 +167,8 @@ function resolveIdentity(
   return {
     title: "Session",
     counterpart: null,
-    consultantUserId: null,
-    consulteeUserId: null,
+    expertUserId: null,
+    learnerUserId: null,
   };
 }
 
@@ -189,18 +191,6 @@ function displaySlot(
   return upcoming ?? sorted[sorted.length - 1];
 }
 
-function formatSlot(slot: MyAppointmentSlot): string {
-  return new Date(slot.startsAt).toLocaleString("en-IN", {
-    // RSC renders in UTC otherwise; this component is client-side but the
-    // fixed IST zone keeps parity with the compensation page's formatting.
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
 export function MyAppointmentsClient({
   orgId,
   viewerId,
@@ -219,6 +209,7 @@ export function MyAppointmentsClient({
   const joinMeeting = useLazyJoinMeeting();
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const now = useNowTick();
+  const { zone } = useZoneClock();
 
   const totalPages = Math.max(1, Math.ceil(total / perPage));
 
@@ -238,8 +229,8 @@ export function MyAppointmentsClient({
         isTentative: s.isTentative,
       })),
       organizationId: orgId,
-      consultantUserId: identity.consultantUserId,
-      consulteeUserId: identity.consulteeUserId,
+      expertUserId: identity.expertUserId,
+      learnerUserId: identity.learnerUserId,
     };
     const navigating = await joinMeeting(appointment, {
       id: slot.id,
@@ -286,13 +277,13 @@ export function MyAppointmentsClient({
             item.class?.status ??
             "SCHEDULED";
           const confirmed = isConfirmedStatus(bookingStatus);
-          const viewerIsConsultant =
-            identity.consultantUserId === viewerId ||
-            (identity.consulteeUserId !== null &&
-              identity.consulteeUserId !== viewerId);
-          const joinWindowMs = viewerIsConsultant
-            ? CONSULTANT_JOIN_WINDOW_MS
-            : CONSULTEE_JOIN_WINDOW_MS;
+          const viewerIsExpert =
+            identity.expertUserId === viewerId ||
+            (identity.learnerUserId !== null &&
+              identity.learnerUserId !== viewerId);
+          const joinWindowMs = viewerIsExpert
+            ? EXPERT_JOIN_WINDOW_MS
+            : LEARNER_JOIN_WINDOW_MS;
           const joinable = confirmed
             ? getJoinableOccurrence(item.occurrences, {
                 joinWindowMs,
@@ -327,7 +318,9 @@ export function MyAppointmentsClient({
                 )}
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <CalendarClock className="h-3.5 w-3.5 shrink-0" />
-                  {shown ? formatSlot(shown) : "No session scheduled yet"}
+                  {shown
+                    ? datedStamp(shown.startsAt, zone)
+                    : "No session scheduled yet"}
                 </p>
               </div>
 

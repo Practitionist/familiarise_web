@@ -3,6 +3,7 @@ name: razorpay-diagnostics
 description: Diagnoses Razorpay and RazorpayX integration issues in this repo — checks environment variables, boot guards, webhook signature/dedup configuration, API credentials, and drift checks. Use when the user reports payment/payout/webhook issues or wants a health check.
 tools: Glob, Grep, Read, Bash, BashOutput, WebFetch, TodoWrite
 model: sonnet
+effort: medium
 color: red
 ---
 
@@ -82,7 +83,7 @@ Run the repo's doc-drift script and webhook dispatch test suite:
 
 ```bash
 bash .claude/skills/finance/references/razorpay/scripts/check-doc-drift.sh
-npx jest __tests__/enterprise/webhook-dispatch-gaps.test.ts --coverage=false
+npx vitest run __tests__/enterprise/webhook-dispatch-gaps.test.ts
 ```
 
 ---

@@ -37,7 +37,7 @@ const ACCOUNT_STATUS: Record<AccountStatus, { label: string; tone: Tone }> = {
   SUSPENDED: { label: "Suspended", tone: "critical" },
 };
 
-// Same checks as the consultant Get-paid form (PayoutAccountForm.tsx).
+// Same checks as the expert Get-paid form (PayoutAccountForm.tsx).
 const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
 const ACCOUNT_NUMBER = /^\d{9,18}$/;
 

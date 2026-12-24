@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,22 +7,44 @@
  * refactor or an upstream default cannot loosen them unnoticed.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/email", () => ({}));
-jest.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: jest.fn() }));
-jest.mock("@sentry/nextjs", () => {
-  const actual = jest.requireActual("@sentry/nextjs");
+import { describe, expect, it, vi } from "vitest";
+const mockFindUser = vi.hoisted(() => vi.fn());
+const mockDeletePasskey = vi.hoisted(() => vi.fn());
+const mockSendReset = vi.hoisted(() => vi.fn());
+const mockSendCode = vi.hoisted(() => vi.fn());
+const mockSendExisting = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    user: { findUnique: (...a: unknown[]) => mockFindUser(...a) },
+    passkey: { deleteMany: (...a: unknown[]) => mockDeletePasskey(...a) },
+    $queryRaw: async () => [],
+  },
+}));
+vi.mock("../../lib/email", () => ({
+  sendPasswordResetEmail: (...a: unknown[]) => mockSendReset(...a),
+  sendVerificationEmail: (...a: unknown[]) => mockSendCode(...a),
+  sendExistingAccountEmail: (...a: unknown[]) => mockSendExisting(...a),
+}));
+vi.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: vi.fn() }));
+vi.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("@sentry/nextjs", async () => {
+  const actual =
+    await vi.importActual<typeof import("@sentry/nextjs")>("@sentry/nextjs");
   return {
     ...actual,
-    captureMessage: jest.fn(),
-    captureException: jest.fn(),
-    logger: { ...actual.logger, warn: jest.fn() },
+    captureMessage: vi.fn(),
+    captureException: vi.fn(),
+    logger: { ...actual.logger, warn: vi.fn() },
   };
 });
 
 import * as Sentry from "@sentry/nextjs";
 import type { BetterAuthOptions } from "better-auth";
 import { auth } from "../../lib/auth";
+import { scheduleAfter } from "../../lib/api/after-safe";
 import {
   CAPTCHA_PROTECTED_PATHS,
   turnstileCaptcha,
@@ -39,6 +61,19 @@ function plugin(id: string) {
 }
 
 describe("lib/auth.ts config pin", () => {
+  it("removes a passkey whose session has ended by the time it is saved", async () => {
+    const after = options.hooks?.after;
+    if (!after) throw new Error("lib/auth.ts has no after hook");
+    const saved = { id: "pk1", userId: "u1" };
+    await expect(
+      after({
+        path: "/passkey/verify-registration",
+        context: { returned: saved, session: null },
+      } as unknown as Parameters<typeof after>[0]),
+    ).rejects.toMatchObject({ body: { code: "SESSION_EXPIRED" } });
+    expect(mockDeletePasskey).toHaveBeenCalledWith({ where: saved });
+  });
+
   it("requires a verified email before any credential session", () => {
     expect(options.emailAndPassword?.requireEmailVerification).toBe(true);
     expect(options.emailVerification?.sendOnSignUp).toBe(true);
@@ -86,6 +121,57 @@ describe("lib/auth.ts config pin", () => {
     expect(options.advanced?.useSecureCookies).toBe(true);
   });
 
+  it("hands auth mail to scheduleAfter, so the response never waits for it", async () => {
+    const neverSettles = new Promise<void>(() => {});
+    const ctx = await auth.$context;
+
+    await ctx.runInBackgroundOrAwait(neverSettles);
+
+    expect(scheduleAfter).toHaveBeenCalledWith(
+      expect.any(Function),
+      "auth:background",
+    );
+  });
+
+  it("starts no reset, code or existing-account work until the response is sent", async () => {
+    const after = vi.mocked(scheduleAfter, { deep: true });
+    after.mockClear();
+    mockFindUser.mockResolvedValue({ emailVerified: false });
+    const otp = plugin("email-otp") as unknown as {
+      options: { sendVerificationOTP: (data: object) => Promise<void> };
+    };
+
+    await options.emailAndPassword?.sendResetPassword?.({
+      user: { id: "u-1", email: "a@example.com", name: "A" } as never,
+      url: "",
+      token: "reset-token",
+    });
+    await options.emailAndPassword?.onExistingUserSignUp?.({
+      user: { id: "u-2", email: "c@example.com" } as never,
+    });
+    await otp.options.sendVerificationOTP({
+      email: "b@example.com",
+      otp: "123456",
+      type: "email-verification",
+    });
+
+    expect(mockSendReset).not.toHaveBeenCalled();
+    expect(mockFindUser).not.toHaveBeenCalled();
+    expect(mockSendCode).not.toHaveBeenCalled();
+    expect(mockSendExisting).not.toHaveBeenCalled();
+    for (const [task] of after.mock.calls) await task();
+    expect(mockSendReset).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "reset-token", userId: "u-1" }),
+    );
+    expect(mockSendCode).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "b@example.com", otp: "123456" }),
+    );
+    expect(mockSendExisting).toHaveBeenCalledWith({
+      email: "c@example.com",
+      userId: "u-2",
+    });
+  });
+
   it.each([
     "/list-sessions",
     "/revoke-session",
@@ -111,6 +197,8 @@ describe("lib/auth.ts config pin", () => {
       "core-auth-policy",
       "account-lifecycle",
       "account-sign-in-throttle",
+      "sending-stop-policy",
+      "two-factor-recovery",
     ]) {
       expect(plugin(id)).toBeDefined();
     }
@@ -159,11 +247,12 @@ describe("lib/auth.ts config pin", () => {
 
   it("boots a production runtime without keys with a log line, never a Sentry issue", () => {
     const nodeEnv = process.env.NODE_ENV;
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     Object.defineProperty(process.env, "NODE_ENV", {
       value: "production",
       configurable: true,
       writable: true,
+      enumerable: true,
     });
     try {
       expect(
@@ -174,6 +263,7 @@ describe("lib/auth.ts config pin", () => {
         value: nodeEnv,
         configurable: true,
         writable: true,
+        enumerable: true,
       });
       error.mockRestore();
     }
@@ -185,7 +275,7 @@ describe("lib/auth.ts config pin", () => {
   });
 
   it("verifies with the always-fail secret when production holds a test key", () => {
-    const error = jest.spyOn(console, "error").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const verifiesWith = (
       secretKey: string,
       siteKey: string,

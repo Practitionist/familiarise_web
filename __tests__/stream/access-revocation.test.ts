@@ -1,14 +1,17 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-const mockRemoveMembers = jest.fn();
-const mockRevocationQueryChannels = jest.fn();
-const mockReport = jest.fn();
-const mockIsDmContextEligible = jest.fn();
-const mockRevocationUpdateCallMembers = jest.fn();
-const mockRevocationGetCall = jest.fn();
-let mockStreamConfigured = true;
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { withExtraSessions } from "../../lib/booking/extra-sessions";
+
+const mockRemoveMembers = vi.hoisted(() => vi.fn());
+const mockRevocationQueryChannels = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+const mockIsDmContextEligible = vi.hoisted(() => vi.fn());
+const mockRevocationUpdateCallMembers = vi.hoisted(() => vi.fn());
+const mockRevocationGetCall = vi.hoisted(() => vi.fn());
+let mockStreamConfigured = vi.hoisted(() => true);
 
 type RetryRow = {
   id: string;
@@ -20,7 +23,7 @@ type RetryRow = {
   updatedAt: Date;
 };
 /** Seat intents as Postgres would hold them, for the drive's room cursor. */
-let retryRows: RetryRow[] = [];
+let retryRows: RetryRow[] = vi.hoisted(() => []);
 
 type ParticipantWhere = {
   paymentId?: string;
@@ -30,15 +33,19 @@ type ParticipantWhere = {
 };
 
 /** Seat rows by query: refunded seats by payment, admitted seats by status, else any seat held. */
-const seats = {
+const seats = vi.hoisted(() => ({
   refunded: [] as unknown[],
   admitted: [] as string[],
   holders: [] as string[],
-};
+}));
 
-const mockRevocationPrisma = {
+const mockRevocationPrisma = vi.hoisted(() => ({
+  // A re-admitted seat's chat is marked for the chat reconciler in its own transaction.
+  chatChannelDirtyMark: { createMany: vi.fn() },
+  collaborator: { findMany: vi.fn(async () => []) },
+  $transaction: (fn: (tx: unknown) => unknown) => fn(mockRevocationPrisma),
   streamRevocationOutbox: {
-    updateMany: jest.fn(async (args: unknown) => {
+    updateMany: vi.fn(async (args: unknown) => {
       const { where, data } = args as {
         where: { OR?: { id?: string; updatedAt?: Date }[] };
         data: { resumeAfter?: string | null };
@@ -59,8 +66,10 @@ const mockRevocationPrisma = {
       }
       return { count };
     }),
-    createMany: jest.fn(async (_args: unknown) => ({ count: 1 })),
-    findMany: jest.fn(async (args: unknown): Promise<unknown[]> => {
+    createMany: vi.fn(async function (_args: unknown) {
+      return { count: 1 };
+    }),
+    findMany: vi.fn(async (args: unknown): Promise<unknown[]> => {
       const { where } = args as {
         where: {
           kind: string;
@@ -88,26 +97,32 @@ const mockRevocationPrisma = {
     }),
   },
   refund: {
-    findUnique: jest.fn(async (): Promise<unknown> => ({ paymentId: "pay-1" })),
+    findUnique: vi.fn(async function (): Promise<unknown> {
+      return { paymentId: "pay-1" };
+    }),
   },
-  webinar: { findUnique: jest.fn(), findFirst: jest.fn() },
-  class: { findUnique: jest.fn(), findFirst: jest.fn() },
-  webinarPlan: { findUnique: jest.fn() },
-  classPlan: { findUnique: jest.fn() },
-  orgMembership: { findFirst: jest.fn() },
+  webinar: { findUnique: vi.fn(), findFirst: vi.fn() },
+  class: { findUnique: vi.fn(), findFirst: vi.fn() },
+  webinarPlan: { findUnique: vi.fn() },
+  classPlan: { findUnique: vi.fn() },
+  orgMembership: { findFirst: vi.fn(), count: vi.fn(async () => 0) },
+  // Nobody on these plans is suspended by their organisation.
+  expertProfile: { findMany: vi.fn(async () => []) },
   user: {
-    findMany: jest.fn(async (_args?: unknown): Promise<unknown[]> => []),
+    findMany: vi.fn(async (_args?: unknown): Promise<unknown[]> => []),
   },
-  appointment: { findUnique: jest.fn(async (): Promise<unknown> => null) },
+  appointment: { findUnique: vi.fn(async (): Promise<unknown> => null) },
   payment: {
-    findUnique: jest.fn(async (): Promise<unknown> => ({ userId: "payer-1" })),
+    findUnique: vi.fn(async function () {
+      return { userId: "payer-1" };
+    }),
   },
   meeting: {
-    findMany: jest.fn(async (_args: unknown): Promise<unknown[]> => []),
-    findFirst: jest.fn(async (_args: unknown): Promise<unknown> => null),
+    findMany: vi.fn(async (_args: unknown): Promise<unknown[]> => []),
+    findFirst: vi.fn(async (_args: unknown): Promise<unknown> => null),
   },
   appointmentParticipant: {
-    findMany: jest.fn(
+    findMany: vi.fn(
       async ({ where }: { where: ParticipantWhere }): Promise<unknown[]> => {
         if (where.paymentId) return seats.refunded;
         const asked = where.userId?.in ?? [];
@@ -118,13 +133,13 @@ const mockRevocationPrisma = {
       },
     ),
   },
-};
+}));
 
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: mockRevocationPrisma,
 }));
-jest.mock("../../lib/stream-client", () => ({
+vi.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     channel: (type: string, id: string) => ({
       removeMembers: (ids: string[]) => mockRemoveMembers(type, id, ids),
@@ -145,30 +160,31 @@ jest.mock("../../lib/stream-client", () => ({
   StreamUnavailableError: class StreamUnavailableError extends Error {},
   isExpectedStreamError: () => false,
 }));
-jest.mock("../../actions/stream/chat/user.action", () => ({
-  upsertUserToStream: jest.fn(),
-  upsertUsersToStream: jest.fn(),
+vi.mock("../../actions/stream/chat/user.action", () => ({
+  upsertUserToStream: vi.fn(),
+  upsertUsersToStream: vi.fn(),
 }));
-jest.mock("../../lib/stream/dm-eligibility", () => ({
+vi.mock("../../lib/stream/dm-eligibility", () => ({
   isDmContextEligible: (...args: unknown[]) => mockIsDmContextEligible(...args),
-  isDmChannelIdEligible: jest.fn(),
+  isDmChannelIdEligible: vi.fn(),
 }));
-jest.mock("../../lib/observability/report", () => ({
+vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("../../lib/auth-helpers", () => ({
+vi.mock("../../lib/auth-helpers", () => ({
   isPrivileged: (role?: string | null) => role === "ADMIN" || role === "STAFF",
 }));
-const mockRecordSystemEvent = jest.fn();
-jest.mock("../../lib/enterprise/system-events", () => ({
+const mockRecordSystemEvent = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/enterprise/system-events", () => ({
   recordSystemEvent: (...args: unknown[]) => mockRecordSystemEvent(...args),
 }));
-jest.mock("../../lib/cron/with-cron-lock", () => ({
+vi.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
-  readJobCheckpoint: jest.fn(async () => null),
+  readJobCheckpoint: vi.fn(async () => null),
 }));
 
 const plan = (hostUserId: string) => ({
+  id: "plan-1",
   organizationId: null,
   expertProfile: { userId: hostUserId },
   collaborators: [],
@@ -178,6 +194,7 @@ const webinarSeatContext = {
   deletedAt: null,
   organizationId: null,
   occurrences: [] as { expertProfileId: string | null }[],
+  extras: [],
   webinar: { id: "w1", status: "SCHEDULED", webinarPlan: plan("host-1") },
   class: null,
   consultation: null,
@@ -189,6 +206,7 @@ const directSeatContext = (status: string) => ({
   deletedAt: null,
   organizationId: null,
   occurrences: [],
+  extras: [],
   webinar: null,
   class: null,
   consultation: {
@@ -249,7 +267,7 @@ const webinarRoster = {
 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockStreamConfigured = true;
   seats.refunded = [];
   seats.admitted = [];
@@ -274,7 +292,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  jest.restoreAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("revocation when a seat or booking ends", () => {
@@ -371,7 +389,9 @@ describe("revocation when a seat or booking ends", () => {
       ([args]) => args as { where: unknown; take: number },
     );
     expect(queries[0]).toMatchObject({
-      where: { occurrence: { appointmentId: "appt-1" } },
+      where: {
+        occurrence: { appointment: withExtraSessions({ id: "appt-1" }) },
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     expect(queries).toHaveLength(2);
@@ -382,9 +402,11 @@ describe("revocation when a seat or booking ends", () => {
   it("counts a refused room as done only when Stream reports it ended", async () => {
     serveMeetings(meetings(2));
     mockRevocationUpdateCallMembers.mockRejectedValue(new Error("refused"));
-    mockRevocationGetCall.mockImplementation(async (id: string) => ({
-      call: { ended_at: id === "occurrence-0" ? new Date() : undefined },
-    }));
+    mockRevocationGetCall.mockImplementation(async function (id: string) {
+      return {
+        call: { ended_at: id === "occurrence-0" ? new Date() : undefined },
+      };
+    });
     const { revokeEndedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
@@ -397,7 +419,7 @@ describe("revocation when a seat or booking ends", () => {
   it("stops at the request budget and leaves the persisted intent owed", async () => {
     serveMeetings(meetings(3));
     let now = 1_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     mockRevocationUpdateCallMembers.mockImplementation(async () => {
       now += 5_000;
       return {};
@@ -415,7 +437,7 @@ describe("revocation when a seat or booking ends", () => {
   });
 
   it("stops waiting on a hung Stream call once the budget is spent", async () => {
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
     mockRevocationUpdateCallMembers.mockImplementation(
       () => new Promise(() => undefined),
     );
@@ -423,24 +445,24 @@ describe("revocation when a seat or booking ends", () => {
       await import("../../lib/stream/access-revocation");
 
     const run = revokeEndedSeatAccess("appt-1", ["attendee-1"]);
-    await jest.advanceTimersByTimeAsync(8_001);
+    await vi.advanceTimersByTimeAsync(8_001);
     await run;
-    jest.useRealTimers();
+    vi.useRealTimers();
 
     expect(mockRevocationGetCall).not.toHaveBeenCalled();
     expect(settledCalls()).toHaveLength(0);
   });
 
   it("still removes the rooms when a hung chat call spends its half of the budget", async () => {
-    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    vi.useFakeTimers({ toNotFake: ["nextTick", "setImmediate"] });
     mockRemoveMembers.mockImplementation(() => new Promise(() => undefined));
     const { revokeEndedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
     const run = revokeEndedSeatAccess("appt-1", ["attendee-1"]);
-    await jest.advanceTimersByTimeAsync(4_001);
+    await vi.advanceTimersByTimeAsync(4_001);
     await run;
-    jest.useRealTimers();
+    vi.useRealTimers();
 
     expect(mockRevocationUpdateCallMembers).toHaveBeenCalledWith(
       "default",
@@ -471,8 +493,12 @@ describe("revocation when a seat or booking ends", () => {
   it("writes the seat intent through the ending transaction and settles that generation after", async () => {
     const tx = {
       streamRevocationOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        createMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        createMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
     };
     const { persistSeatRevocationInTx, revokeEndedSeatAccess } =
@@ -691,7 +717,6 @@ describe("sweep redrive", () => {
     userId: kind === "SEAT_ACCESS_REVOKE" ? "attendee-1" : "payer-1",
     planId: kind === "SEAT_ACCESS_REVOKE" ? "appt-1" : "refund-1",
     planType: null,
-    counterpartUserId: null,
     createdAt: new Date(),
   });
 
@@ -722,6 +747,10 @@ describe("sweep redrive", () => {
           ...paidParticipant(),
           role: "LEARNER",
           userId: { in: ["attendee-1"] },
+          user: {
+            erasedAt: null,
+            OR: [{ banned: false }, { banExpires: { lte: expect.any(Date) } }],
+          },
         },
       }),
     );
@@ -900,7 +929,6 @@ describe("grant fence when the seat check cannot be read", () => {
           userId,
           planId: "appt-1",
           planType: null,
-          counterpartUserId: null,
           createdAt: new Date(),
         }),
       ).resolves.toBeNull();
@@ -916,7 +944,6 @@ describe("room progress across sweep attempts", () => {
     userId: "attendee-1",
     planId: "appt-1",
     planType: null,
-    counterpartUserId: null,
     createdAt: new Date(),
   };
   const openIntent = (resumeAfter: string | null): RetryRow => ({
@@ -935,7 +962,7 @@ describe("room progress across sweep attempts", () => {
     serveMeetings(meetings(7));
     retryRows = [openIntent(null)];
     let now = 1_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(Date, "now").mockImplementation(() => now);
     // Each removal takes 5 s once Stream has it.
     mockRevocationUpdateCallMembers.mockImplementation(async () => {
       await Promise.resolve();
@@ -1043,9 +1070,14 @@ describe("room progress across sweep attempts", () => {
 describe("refund intent written inside the refund's transaction", () => {
   it("writes through the transaction client only, and the drive settles that generation without re-persisting", async () => {
     const tx = {
+      chatChannelDirtyMark: { createMany: vi.fn() },
       streamRevocationOutbox: {
-        updateMany: jest.fn(async () => ({ count: 0 })),
-        createMany: jest.fn(async () => ({ count: 1 })),
+        updateMany: vi.fn(async function () {
+          return { count: 0 };
+        }),
+        createMany: vi.fn(async function () {
+          return { count: 1 };
+        }),
       },
     };
     const { persistRefundRevocationInTx } =
@@ -1149,7 +1181,6 @@ describe("refund intent keyed by the Refund row", () => {
         userId: "payer-1",
         planId: "refund-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBeNull();
@@ -1196,224 +1227,12 @@ describe("refund intent keyed by the Refund row", () => {
         userId: "payer-1",
         planId: "refund-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBe("Refund row not found");
     expect(
       mockRevocationPrisma.appointmentParticipant.findMany,
     ).not.toHaveBeenCalled();
-  });
-});
-
-// An openable webinar whose live seats are attendee-keep and attendee-2.
-const openableWebinar = ({ where }: { where: { id: string } }) =>
-  Promise.resolve({
-    webinarPlan: {
-      organization: null,
-      expertProfile: {
-        userId: "0190a000-0000-7000-8000-000000000001",
-        deletedAt: null,
-      },
-      collaborators: [],
-    },
-    appointment: {
-      deletedAt: null,
-      organization: null,
-      occurrences: [{ endsAt: new Date(Date.now() + 86_400_000) }],
-      _count: { occurrences: 1 },
-      participants: (where.id === "0190a000-0000-7000-8000-000000000011"
-        ? [
-            "0190a000-0000-7000-8000-000000000002",
-            "0190a000-0000-7000-8000-000000000003",
-          ]
-        : []
-      ).map((userId) => ({ userId })),
-    },
-  });
-
-describe("event access predicate", () => {
-  it("admits exactly the users the single-user check admits", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    const { eventParticipantsAmong, isEventParticipant } =
-      await import("../../lib/stream/event-channel-service");
-    const users = [
-      "0190a000-0000-7000-8000-000000000001",
-      "0190a000-0000-7000-8000-000000000002",
-      "stranger",
-    ];
-
-    const batched = await eventParticipantsAmong(
-      "webinar",
-      "0190a000-0000-7000-8000-000000000011",
-      users,
-    );
-    const single = await Promise.all(
-      users.map((u) =>
-        isEventParticipant(
-          "webinar",
-          "0190a000-0000-7000-8000-000000000011",
-          u,
-        ),
-      ),
-    );
-
-    expect(users.map((u) => batched?.has(u))).toEqual(single);
-    expect(single).toEqual([true, true, false]);
-  });
-
-  it("asks for paid seats only, so an unpaid HELD seat is not a chat member", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockClear();
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    const { eventParticipantsAmong } =
-      await import("../../lib/stream/event-channel-service");
-    const { paidParticipant } = await import("../../lib/booking/participants");
-
-    await eventParticipantsAmong(
-      "webinar",
-      "0190a000-0000-7000-8000-000000000011",
-      ["0190a000-0000-7000-8000-000000000002"],
-    );
-
-    const query = mockRevocationPrisma.webinar.findFirst.mock.calls[0][0];
-    expect(query.select.appointment.select.participants.where).toEqual({
-      ...paidParticipant(),
-      role: { not: "COLLABORATOR" },
-      userId: { in: ["0190a000-0000-7000-8000-000000000002"] },
-    });
-  });
-});
-
-describe("daily membership reconciler", () => {
-  const channel = (id: string, createdAt: string, members: string[]) => ({
-    id,
-    type: "team",
-    data: { created_at: createdAt, member_count: members.length },
-    state: { members: Object.fromEntries(members.map((m) => [m, {}])) },
-    removeMembers: (ids: string[]) => mockRemoveMembers("team", id, ids),
-  });
-
-  beforeEach(() => {
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    mockRevocationPrisma.webinarPlan.findUnique.mockResolvedValue({
-      organizationId: "org-1",
-      organization: { status: "ACTIVE" },
-      expertProfile: { userId: "0190a000-0000-7000-8000-000000000001" },
-      collaborators: [
-        { expertProfile: { userId: "0190a000-0000-7000-8000-000000000004" } },
-      ],
-    });
-    mockRevocationPrisma.orgMembership.findFirst.mockImplementation(
-      async ({ where }: { where: { userId: string } }) =>
-        where.userId === "0190a000-0000-7000-8000-000000000005"
-          ? { role: "MANAGER" }
-          : null,
-    );
-  });
-
-  it("removes only whom the access predicates refuse, keeps org admins, skips DMs, brakes and stops at the bound", async () => {
-    mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000011",
-        "2026-10-01T00:00:00Z",
-        [
-          "0190a000-0000-7000-8000-000000000001",
-          "0190a000-0000-7000-8000-000000000002",
-          "0190a000-0000-7000-8000-000000000003",
-          "attendee-gone",
-          "familiarise-support",
-        ],
-      ),
-      channel("webinar_legacy", "2026-10-02T00:00:00Z", ["anyone"]),
-      channel(
-        "collab-webinar-0190a000-0000-7000-8000-000000000020",
-        "2026-10-03T00:00:00Z",
-        [
-          "0190a000-0000-7000-8000-000000000001",
-          "0190a000-0000-7000-8000-000000000004",
-          "0190a000-0000-7000-8000-000000000005",
-          "stranger",
-        ],
-      ),
-      channel("dm-a-b", "2026-10-04T00:00:00Z", ["a", "b"]),
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000012",
-        "2026-10-05T00:00:00Z",
-        ["0190a000-0000-7000-8000-000000000001", "x", "y"],
-      ),
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000013",
-        "2026-10-06T00:00:00Z",
-        ["0190a000-0000-7000-8000-000000000001", "z"],
-      ),
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000014",
-        "2026-10-07T00:00:00Z",
-        ["0190a000-0000-7000-8000-000000000001", "q"],
-      ),
-    ]);
-    const { reconcileStreamMemberships } =
-      await import("../../lib/stream/membership-reconciler");
-
-    const result = await reconcileStreamMemberships({ limit: 4 });
-
-    expect(mockRemoveMembers.mock.calls).toEqual([
-      [
-        "team",
-        "webinar-0190a000-0000-7000-8000-000000000011",
-        ["attendee-gone"],
-      ],
-      [
-        "team",
-        "collab-webinar-0190a000-0000-7000-8000-000000000020",
-        ["stranger"],
-      ],
-      ["team", "webinar-0190a000-0000-7000-8000-000000000013", ["z"]],
-    ]);
-    expect(result).toMatchObject({
-      channelsScanned: 4,
-      channelsSkipped: 1,
-      channelsSkippedSuspicious: 1,
-      membersRemoved: 3,
-      checkpoint: "2026-10-06T00:00:00Z",
-    });
-    expect(mockRevocationPrisma.user.findMany).toHaveBeenCalledTimes(4);
-    expect(mockRevocationQueryChannels.mock.calls[0][0]).not.toHaveProperty(
-      "created_at",
-    );
-    // Removals and brakes are a console finding, not a Sentry event.
-    expect(mockReport).not.toHaveBeenCalled();
-    expect(mockRecordSystemEvent).toHaveBeenCalledTimes(1);
-  });
-
-  it("leaves a cancelled or expired event's channel to the lifecycle jobs", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockResolvedValue(null);
-    mockRevocationQueryChannels.mockResolvedValueOnce([
-      channel(
-        "webinar-0190a000-0000-7000-8000-000000000019",
-        "2026-10-01T00:00:00Z",
-        [
-          "0190a000-0000-7000-8000-000000000001",
-          "0190a000-0000-7000-8000-000000000006",
-        ],
-      ),
-    ]);
-    mockRevocationPrisma.user.findMany.mockResolvedValueOnce([
-      { id: "0190a000-0000-7000-8000-000000000001", role: "USER" },
-      { id: "0190a000-0000-7000-8000-000000000006", role: "STAFF" },
-    ] as never);
-    const { reconcileStreamMemberships } =
-      await import("../../lib/stream/membership-reconciler");
-
-    const result = await reconcileStreamMemberships();
-
-    expect(mockRemoveMembers).not.toHaveBeenCalled();
-    expect(result).toMatchObject({
-      channelsScanned: 1,
-      channelsSkipped: 1,
-      channelsSkippedSuspicious: 0,
-      membersRemoved: 0,
-    });
   });
 });
 
@@ -1475,7 +1294,7 @@ describe("a writer settles only the intent generation it wrote", () => {
       directSeatContext("SCHEDULED"),
     );
     let tick = 2_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => (tick += 1));
+    vi.spyOn(Date, "now").mockImplementation(() => (tick += 1));
     const { revokeRefundedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
@@ -1521,7 +1340,7 @@ describe("a writer settles only the intent generation it wrote", () => {
       },
     );
     let tick = 3_000_000;
-    jest.spyOn(Date, "now").mockImplementation(() => (tick += 1));
+    vi.spyOn(Date, "now").mockImplementation(() => (tick += 1));
     const { revokeRefundedSeatAccess } =
       await import("../../lib/stream/access-revocation");
 
@@ -1597,7 +1416,6 @@ describe("Stream keys missing or refused", () => {
       userId: "attendee-1",
       planId: "appt-1",
       planType: null,
-      counterpartUserId: null,
       createdAt: new Date(),
     };
     mockStreamConfigured = false;
@@ -1677,7 +1495,6 @@ describe("an earlier revocation generation and a later valid booking", () => {
         userId: "attendee-1",
         planId: "appt-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(0),
       }),
     ).resolves.toBeNull();

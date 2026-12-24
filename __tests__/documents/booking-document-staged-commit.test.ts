@@ -1,10 +1,11 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 /**
  * A booking document, version or expert reply is staged, never written to
  * `documents` by the browser; its commit checks the staged bytes, copies them
  * to a key minted at commit time and writes the row with that key, so no
  * refused, stale or failed commit can delete an object a row references.
  */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as uploadUrlRoute } from "@/app/api/appointments/[appointmentId]/documents/upload-url/route";
 import { POST as commitRoute } from "@/app/api/appointments/[appointmentId]/documents/route";
 import { POST as reviewRoute } from "@/app/api/appointments/[appointmentId]/documents/[documentId]/review/route";
@@ -23,49 +24,65 @@ import {
 } from "../fixtures/fake-object-storage";
 
 type Row = Record<string, unknown> & { id: string; storagePath: string };
-const mockRows: Row[] = [];
+const mockRows: Row[] = vi.hoisted(() => []);
 const mockHooks: {
   beforeTransaction: (() => Promise<void>) | null;
   failTransaction: boolean;
   /** The transaction keeps its writes and then throws, as a lost commit acknowledgement does. */
   failAfterCommit: boolean;
-} = { beforeTransaction: null, failTransaction: false, failAfterCommit: false };
-let mockNextId = 0;
+} = vi.hoisted(() => ({
+  beforeTransaction: null,
+  failTransaction: false,
+  failAfterCommit: false,
+}));
+let mockNextId = vi.hoisted(() => 0);
 
 function mockMatching(where: Record<string, unknown>): Row[] {
   return mockRows.filter((r) => matchesWhere(r, where));
 }
 
-jest.mock("@/lib/auth-server", () => ({ getSession: jest.fn() }));
-jest.mock("@/lib/rate-limit", () => ({
-  applyRateLimit: jest.fn(async () => null),
+vi.mock("@/lib/auth-server", () => ({ getSession: vi.fn() }));
+vi.mock("@/lib/rate-limit", () => ({
+  applyRateLimit: vi.fn(async () => null),
   documentReviewLimiter: {},
   documentUploadUrlLimiter: {},
   documentCommitLimiter: {},
 }));
-jest.mock("@/lib/documents/document-notify", () => ({
-  notifyDocumentAdded: jest.fn(),
-  notifyDocumentReviewOutcome: jest.fn(),
+vi.mock("@/lib/documents/document-notify", () => ({
+  stageDocumentAdded: vi.fn(async () => null),
+  stageDocumentReviewOutcome: vi.fn(async () => null),
 }));
-jest.mock("@/lib/documents/document-review", () => ({
-  ...jest.requireActual("@/lib/documents/document-review"),
-  checkDocumentThreadSlot: jest.fn(async () => ({ ok: true })),
-  resolveDocumentThreadSlot: jest.fn(
-    async (_tx: unknown, slot: { parentDocumentId: string | null }) => ({
+vi.mock("@/lib/documents/document-review", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/documents/document-review")>(
+    "@/lib/documents/document-review",
+  )),
+  checkDocumentThreadSlot: vi.fn(async function () {
+    return { ok: true };
+  }),
+  resolveDocumentThreadSlot: vi.fn(async function (
+    _tx: unknown,
+    slot: { parentDocumentId: string | null },
+  ) {
+    return {
       rootDocumentId: slot.parentDocumentId,
       versionNo: slot.parentDocumentId ? 2 : 1,
-    }),
-  ),
+    };
+  }),
 }));
-jest.mock(
+vi.mock(
   "@/lib/supabase-storage-core",
-  () => jest.requireActual("../fixtures/fake-object-storage").fakeStorageCore,
+  async () =>
+    (
+      await vi.importActual<typeof import("../fixtures/fake-object-storage")>(
+        "../fixtures/fake-object-storage",
+      )
+    ).fakeStorageCore,
 );
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("@/lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
+vi.mock("@/lib/observability/report", () => ({
+  reportSentryError: vi.fn(),
 }));
-jest.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", () => {
   const DAY = 24 * 60 * 60 * 1000;
   const person = (id: string) => ({
     id: `p-${id}`,
@@ -93,15 +110,15 @@ jest.mock("@/lib/prisma", () => {
     statusHistory: [],
   };
   const appointmentDocument = {
-    findFirst: jest.fn(
+    findFirst: vi.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockMatching(where)[0] ?? null,
     ),
-    count: jest.fn(
+    count: vi.fn(
       async ({ where }: { where: Record<string, unknown> }) =>
         mockMatching(where).length,
     ),
-    create: jest.fn(async ({ data }: { data: Row }) => {
+    create: vi.fn(async ({ data }: { data: Row }) => {
       const row = {
         deletedAt: null,
         isStorageMissing: false,
@@ -113,7 +130,7 @@ jest.mock("@/lib/prisma", () => {
       return row;
     }),
     // The review's guard filters on thread relations the in-memory rows do not model.
-    updateMany: jest.fn(
+    updateMany: vi.fn(
       async ({
         where,
         data,
@@ -128,10 +145,10 @@ jest.mock("@/lib/prisma", () => {
     ),
   };
   const db: Record<string, unknown> = {
-    appointment: { findFirst: jest.fn(async () => booking) },
+    appointment: { findFirst: vi.fn(async () => booking) },
     appointmentDocument,
-    $executeRaw: jest.fn(async () => 1),
-    $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => {
+    $executeRaw: vi.fn(async () => 1),
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => {
       await mockHooks.beforeTransaction?.();
       if (mockHooks.failTransaction) throw new Error("connection reset");
       const result = await fn(db);
@@ -151,7 +168,9 @@ const reviewParams = {
   params: Promise.resolve({ appointmentId: "apt-1", documentId: "doc-l" }),
 };
 const signedIn = (id: string) =>
-  jest.mocked(getSession).mockResolvedValue({ user: { id } } as never);
+  vi
+    .mocked(getSession, { deep: true })
+    .mockResolvedValue({ user: { id } } as never);
 const json = (body: unknown) =>
   new Request("http://localhost/x", {
     method: "POST",
@@ -183,7 +202,7 @@ async function uploadReply(): Promise<string> {
   mockRows.push({
     id: "doc-l",
     appointmentId: "apt-1",
-    storagePath: "appointments/apt-1/consultee-p-l/learner.pdf",
+    storagePath: "appointments/apt-1/learner-p-l/learner.pdf",
     uploadedByRole: "LEARNER",
     reviewStatus: "PENDING",
     versionNo: 1,
@@ -218,7 +237,7 @@ const publishedFrom = (grant: string) =>
   new RegExp(`^${grant.slice(0, -".pdf".length)}\\.${UUID}\\.pdf$`);
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   fakeStorage.reset();
   mockRows.length = 0;
   mockNextId = 0;
@@ -226,15 +245,15 @@ beforeEach(() => {
   mockHooks.failTransaction = false;
   mockHooks.failAfterCommit = false;
   signedIn("l");
-  jest.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
+  vi.spyOn(globalThis, "fetch").mockImplementation(fakeStorage.fetch);
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => vi.restoreAllMocks());
 
 describe("learner commit", () => {
   it("signs the upload into upload-staging, never into documents", async () => {
     const grant = await upload();
     expect(grant).toMatch(
-      new RegExp(`^appointments/apt-1/consultee-p-l/${UUID}\\.pdf$`),
+      new RegExp(`^appointments/apt-1/learner-p-l/${UUID}\\.pdf$`),
     );
     expect(fakeStorage.calls).toEqual([
       `sign:upload-staging/documents/${grant}`,
@@ -292,7 +311,7 @@ describe("learner commit", () => {
     const grant = await upload();
     await commit(grant);
     fakeStorage.calls.length = 0;
-    jest.mocked(globalThis.fetch).mockClear();
+    vi.mocked(globalThis.fetch, { deep: true }).mockClear();
     const res = await commit(grant);
     expect(res.status).toBe(200);
     expect((await res.json()).document.id).toBe(mockRows[0]!.id);
@@ -513,9 +532,9 @@ describe.each([
 
   it("deletes the copy and the staged object when the write refuses inside its transaction", async () => {
     const grant = await stage();
-    jest
-      .mocked(resolveDocumentThreadSlot)
-      .mockRejectedValueOnce(new ThreadSlotError("VERSION_LIMIT_REACHED"));
+    vi.mocked(resolveDocumentThreadSlot, { deep: true }).mockRejectedValueOnce(
+      new ThreadSlotError("VERSION_LIMIT_REACHED"),
+    );
     expect((await send(grant)).status).toBe(409);
     expect(written()).toHaveLength(0);
     expect(fakeStorage.keys("documents")).toEqual([]);

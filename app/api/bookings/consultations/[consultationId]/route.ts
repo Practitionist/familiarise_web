@@ -40,6 +40,7 @@ import {
   assertNotBeingMoved,
   releaseDeclinedRequestHold,
   validateDetailRequestStatusPatch,
+  answersAsPlanExpert,
 } from "@/lib/booking/request-route-guards";
 import {
   HOST_PROFILE_SELECT,
@@ -49,10 +50,17 @@ import {
   publicRequester,
 } from "@/lib/booking/list-selects";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+  NO_DECLINE,
+  prepareDeclineNotice,
+  stageDeclineTx,
+} from "@/lib/booking/decline-notice";
+import {
+  prepareApprovedRequestNotice,
+  stageApprovedRequestNoticeTx,
+} from "@/lib/payments/checkout/booked-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import {
@@ -60,10 +68,7 @@ import {
   isPrivileged,
   forbiddenResponse,
 } from "@/lib/auth-helpers";
-import { createDirectMessageChannel } from "@/actions/stream/chat/channel.action";
-import { streamLogger } from "@/lib/stream-logger";
-import { bookingOrgId } from "@/lib/stream-utils";
-import { reportSentryError } from "@/lib/observability/report";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 export async function GET(
   request: Request,
@@ -108,15 +113,14 @@ export async function GET(
     });
 
     // Check authorization: must be a participant or privileged
-    const consultantProfileId =
+    const expertProfileId =
       consultationData.consultationPlan?.expertProfile?.id;
     const learnerProfileId = consultationData.requestedBy?.id;
-    const isConsultant =
-      !!consultantProfileId &&
-      consultantProfileId === session.user.expertProfileId;
-    const isConsultee =
+    const isExpert =
+      !!expertProfileId && expertProfileId === session.user.expertProfileId;
+    const isLearner =
       !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -254,7 +258,7 @@ export async function PATCH(
 
     if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
-        { error: "Invalid consultation: missing consultant information" },
+        { error: "Invalid consultation: missing expert information" },
         { status: 400 },
       );
     }
@@ -267,14 +271,15 @@ export async function PATCH(
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
-      !!existingConsultation.consultationPlan?.expertProfile?.id &&
-      existingConsultation.consultationPlan.expertProfile.id ===
-        session.user.expertProfileId;
-    const isConsultee =
+    const isExpert = await answersAsPlanExpert(
+      prisma,
+      existingConsultation.consultationPlan,
+      session.user.expertProfileId,
+    );
+    const isLearner =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
-    const isParticipant = isConsultant || isConsultee;
+    const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
       return forbiddenResponse(
@@ -303,13 +308,29 @@ export async function PATCH(
 
     const patchError = validateDetailRequestStatusPatch(
       status,
-      isConsultant,
+      isExpert,
       isPrivileged(session.user.role),
       false,
     );
     if (patchError) return patchError;
 
     // LAYER 1: Distributed lock (only for APPROVED status changes)
+    const actor = isExpert ? "EXPERT" : "PLATFORM";
+    // Notices commit with the decision, so their reads and renders run before it opens.
+    const preparedDecline =
+      status === AppointmentStatus.REJECTED
+        ? await prepareDeclineNotice({
+            kind: "consultation",
+            requestId: consultationId,
+            actor,
+          })
+        : null;
+    const preparedApproval =
+      status === AppointmentStatus.APPROVED &&
+      agreedConsultationPricePaise(existingConsultation) === 0
+        ? await prepareApprovedRequestNotice(consultationId)
+        : null;
+
     let lock: ApprovalLock | null = null;
     if (status === AppointmentStatus.APPROVED) {
       try {
@@ -392,12 +413,12 @@ export async function PATCH(
                 consultationId,
               );
               await assertNotBeingMoved(tx, { consultationId }, "approve");
-              const hasPayment = await checkConsultationPayment(
+              const funding = await checkConsultationPayment(
                 tx,
                 consultationId,
               );
 
-              if (hasPayment) {
+              if (funding !== "UNPAID") {
                 await transitionConsultationRequest(tx, {
                   where: { id: consultationId, ...NOT_BEING_MOVED },
                   to: AppointmentStatus.APPROVED,
@@ -430,7 +451,7 @@ export async function PATCH(
                   );
                   // Confirm existing tentative appointment. RESCHEDULED rows are
                   // excluded (#1169 PR 2): they keep their ORIGINAL startsAt, so
-                  // flipping them re-confirms exactly the time the consultee
+                  // flipping them re-confirms exactly the time the learner
                   // asked to move away from.
                   await tx.appointmentOccurrence.updateMany({
                     where: {
@@ -445,13 +466,23 @@ export async function PATCH(
                   // creates the appointment has not landed (or died mid-flight).
                   // The old fallback fabricated a confirmed slot at now+1h on
                   // the GLOBAL client — no availability check, no lock, no
-                  // consultantProfileId, and it survived this transaction's
+                  // expertProfileId, and it survived this transaction's
                   // rollback (#1169 PR 2 / CORE-3). Refuse instead: the
                   // reconcile-orphaned-confirmations sweep (#830) settles this
                   // exact state, after which approval succeeds normally.
                   throw new PaidWithoutAppointmentError(consultation.id);
                 }
-                return { data: consultation, duplicate: false };
+                // No capture or checkout follows a free approval, so it confirms the booking.
+                const approvalNotice =
+                  funding === "FREE" && consultation.requestedBy
+                    ? await stageApprovedRequestNoticeTx(tx, {
+                        consultationId,
+                        appointmentId: consultation.appointment.id,
+                        booker: consultation.requestedBy,
+                        prepared: preparedApproval,
+                      })
+                    : null;
+                return { data: consultation, duplicate: false, approvalNotice };
               } else {
                 // No payment — record the approval now; the pay-link is minted
                 // AFTER commit (#1169 PR 2). Transition directly to
@@ -542,15 +573,16 @@ export async function PATCH(
                     session.user.id,
                   )
                 : null;
-            // The refund a paid rejection owes commits with the rejection.
-            const rejectionPlan =
+            // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+            const { rejectionPlan, declineNotice } =
               status === AppointmentStatus.REJECTED
-                ? await stampRejectionRefundOwed(tx, {
+                ? await stageDeclineTx(tx, {
                     kind: "consultation",
                     requestId: consultationId,
-                    actor: isConsultant ? "EXPERT" : "PLATFORM",
+                    actor,
+                    prepared: preparedDecline,
                   })
-                : null;
+                : NO_DECLINE;
             const consultation = await tx.consultation.findUniqueOrThrow({
               where: { id: consultationId },
               include: {
@@ -577,6 +609,7 @@ export async function PATCH(
               duplicate: false,
               holdNotices,
               rejectionPlan,
+              declineNotice,
             };
           },
           {
@@ -589,6 +622,13 @@ export async function PATCH(
       await flushBackupInterestNotices(
         "holdNotices" in result ? result.holdNotices : null,
       );
+      const decisionNotice =
+        ("declineNotice" in result && result.declineNotice) ||
+        ("approvalNotice" in result && result.approvalNotice) ||
+        null;
+      if (decisionNotice) {
+        await flushNotificationsAfter(decisionNotice, "consultations.decision");
+      }
 
       // If duplicate, return early — EXCEPT an APPROVED_PENDING_PAYMENT whose
       // pay-link mint previously failed (#1169 PR 2): fall through so a
@@ -607,7 +647,7 @@ export async function PATCH(
 
       // #1004 — a rejected request that was already paid for has to give the
       // money back. Direct checkout captures BEFORE the request exists, so the
-      // consultant is declining a booking the buyer has already paid; REJECTED
+      // expert is declining a booking the buyer has already paid; REJECTED
       // is terminal and the cancel route refuses it, so this is the only exit.
       // Runs after the transition commits — the allowed-from guard on that
       // transition is what makes it at-most-once.
@@ -617,7 +657,7 @@ export async function PATCH(
               kind: "consultation",
               requestId: consultationId,
               initiatedByUserId: session.user.id,
-              actor: isConsultant ? "EXPERT" : "PLATFORM",
+              actor,
               plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
             })
           : null;
@@ -693,52 +733,24 @@ export async function PATCH(
         }
       }
 
-      // --- Stream channel creation (fire-and-forget, only on approval) ---
+      // The approval's history row marked the pair's chat; this is the best-effort first pass.
       if (!result.duplicate && status === AppointmentStatus.APPROVED) {
-        try {
-          const consultationData = result.data;
-          const consultantUserId =
-            consultationData.consultationPlan?.expertProfile?.userId;
-          const consulteeUserId = consultationData.requestedBy?.userId;
-
-          if (consultantUserId && consulteeUserId) {
-            // #1134 P0-7 — no more `consultation-<id>` channel: the reconcile
-            // pass never expected it yet treated its prefix as managed, so it
-            // was deleted on the buyer's next dashboard load. #1134 P0-8 — the
-            // org must be threaded so the DM lands on the key the reconciler
-            // expects — via the one shared resolver, so it cannot drift.
-            const dmOrgId = bookingOrgId(consultationData);
-            await createDirectMessageChannel(
-              consultantUserId,
-              consulteeUserId,
-              dmOrgId,
-            );
-            streamLogger.info(
-              "Stream DM channel ensured on consultation approval",
-              { consultationId, organizationId: dmOrgId },
-            );
-          }
-        } catch (channelError) {
-          // The subscription twin reports this and the payment-success handler
-          // pages on it: a failure here leaves the buyer with no chat at all,
-          // and a log line alone means nobody finds out.
-          reportSentryError(channelError, {
-            subsystem: "stream",
-            op: "consultationApproval.createChannels",
-            extra: { consultationId },
-          });
-          streamLogger.error(
-            "Auto-channel creation failed on consultation approval",
-            channelError,
-            { consultationId },
-          );
-        }
+        const approved = await prisma.appointment.findUnique({
+          where: { consultationId },
+          select: { id: true },
+        });
+        if (approved) await scheduleChatPass("APPOINTMENT", approved.id);
       }
 
-      // Return success response
+      // Named fields only: the result also carries the staged bells and rendered emails.
       return NextResponse.json({
-        ...result,
         data: withPlanCurrency(result.data),
+        duplicate: result.duplicate,
+        message: "message" in result ? result.message : undefined,
+        requiresPayment:
+          "requiresPayment" in result ? result.requiresPayment : undefined,
+        needsPaymentLink:
+          "needsPaymentLink" in result ? result.needsPaymentLink : undefined,
         ...mintedLink,
         refund: rejectionRefund,
       });
@@ -830,14 +842,14 @@ class PaidWithoutAppointmentError extends Error {
  * (`isTentative: false`) and returned without minting anything, leaving wrapper
  * APPROVED + a confirmed slot + a PENDING/EXPIRED Payment and no pay link. No
  * sweep can reap that shape — every cohort needs a tentative occurrence or an
- * APPROVED_PENDING_PAYMENT/PENDING request — so the consultant-minute was
+ * APPROVED_PENDING_PAYMENT/PENDING request — so the expert-minute was
  * blocked by the GiST exclusion forever, with a buyer who never paid holding a
  * confirmed slot.
  *
  * A PENDING order is a hold, not a payment, so it now falls through to the
  * unpaid arm below: the request lands in APPROVED_PENDING_PAYMENT, the hold
  * stays tentative, and the pay-link mint runs. This is the same predicate
- * `SETTLED_CONSULTATION` gives the subscription twin, which reads it as a CAS
+ * `SETTLED_CONSULTATION` gives the mentorship twin, which reads it as a CAS
  * WHERE rather than a read.
  *
  * Uses transaction client to maintain serializable isolation
@@ -845,7 +857,7 @@ class PaidWithoutAppointmentError extends Error {
 async function checkConsultationPayment(
   tx: Tx,
   consultationId: string,
-): Promise<boolean> {
+): Promise<"PAID" | "FREE" | "UNPAID"> {
   const consultation = await tx.consultation.findUnique({
     where: { id: consultationId },
     include: {
@@ -869,15 +881,17 @@ async function checkConsultationPayment(
     agreedConsultationPricePaise(consultation) === 0 &&
     Boolean(consultation.appointment)
   ) {
-    return true;
+    return "FREE";
   }
 
-  return (consultation?.appointment?.payments?.length ?? 0) > 0;
+  return (consultation?.appointment?.payments?.length ?? 0) > 0
+    ? "PAID"
+    : "UNPAID";
 }
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.
 // It fabricated a confirmed slot at now+1h with no availability check, no
-// lock, no consultantProfileId, using the GLOBAL client from inside the
+// lock, no expertProfileId, using the GLOBAL client from inside the
 // Serializable approval transaction (the row survived rollback). The paid-
 // without-appointment state it papered over is settled by
 // scripts/payments/reconcile-orphaned-confirmations.ts (#830); the approval

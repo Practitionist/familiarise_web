@@ -1,32 +1,43 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 // Erasure aborts the erased user's live uploads (recordings and product
 // files) in the scrub transaction, then releases their R2 storage after
 // commit, each in its purpose's bucket; the retry releases ABORTED ones.
+import { beforeEach, expect, it, vi } from "vitest";
 process.env.R2_DIGITAL_PRODUCTS_BUCKET = "test-products";
-const events: string[] = [];
+const events: string[] = vi.hoisted(() => []);
 type R2Opts = { key: string; bucket?: string };
-const r2 = {
-  abort: jest.fn(async (_opts: R2Opts) => {
+const r2 = vi.hoisted(() => ({
+  abort: vi.fn(async (_opts: R2Opts) => {
     events.push("r2:abort");
     return { success: true } as { success: boolean; error?: string };
   }),
-  remove: jest.fn(async (_opts: R2Opts) => {
+  remove: vi.fn(async (_opts: R2Opts) => {
     events.push("r2:delete");
     return { success: true };
   }),
-};
+}));
 // Every other R2 call rejects: nothing here may reach R2.
-jest.mock("../../lib/storage/r2-client", () => {
-  const actual = jest.requireActual("../../lib/storage/r2-client");
+// The kept-records legs have their own database suite.
+vi.mock(
+  "../../lib/compliance/erasure/kept-records",
+  async () =>
+    await vi.importActual<typeof import("../fixtures/kept-records-stub")>(
+      "../fixtures/kept-records-stub",
+    ),
+);
+vi.mock("../../lib/storage/r2-client", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/storage/r2-client")
+  >("../../lib/storage/r2-client");
   return {
     ...Object.fromEntries(
       Object.entries(actual).map(([name, value]) => [
         name,
         typeof value === "function" && !name.endsWith("Error")
-          ? jest.fn(async () => {
+          ? vi.fn(async () => {
               throw new Error(`R2 ${name} reached in a test`);
             })
           : value,
@@ -36,67 +47,79 @@ jest.mock("../../lib/storage/r2-client", () => {
     deleteR2Object: (opts: R2Opts) => r2.remove(opts),
   };
 });
-jest.mock("../../lib/compliance/erasure/profile-files", () =>
-  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+vi.mock(
+  "../../lib/compliance/erasure/profile-files",
+  async () =>
+    await vi.importActual<
+      typeof import("../fixtures/profile-files-erasure-stub")
+    >("../fixtures/profile-files-erasure-stub"),
 );
-const reportSentryError = jest.fn();
-jest.mock("../../lib/observability/report", () => ({
-  ...jest.requireActual("../../lib/observability/report"),
+const reportSentryError = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/observability/report", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/observability/report")>(
+    "../../lib/observability/report",
+  )),
   reportSentryError: (...a: unknown[]) => reportSentryError(...a),
 }));
 // These legs have their own suite, on Postgres.
-jest.mock("../../lib/compliance/erasure/own-words", () => ({
-  clearBookingWords: jest.fn(async () => []),
-  scrubUnbookedWordsTx: jest.fn(),
-  scrubUnbookedPlansTx: jest.fn(),
+vi.mock("../../lib/compliance/erasure/own-words", () => ({
+  clearBookingWords: vi.fn(async () => []),
+  scrubUnbookedWordsTx: vi.fn(),
+  scrubUnbookedPlansTx: vi.fn(),
 }));
-jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
-  scrubTaxIdentityTx: jest.fn(),
-  retireReferralCodeTx: jest.fn(),
+vi.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
+  scrubTaxIdentityTx: vi.fn(),
+  retireReferralCodeTx: vi.fn(),
 }));
-jest.mock("../../lib/compliance/erasure/mail-footprint", () => ({
-  scrubMailFootprintTx: jest.fn(),
+vi.mock("../../lib/compliance/erasure/mail-footprint", () => ({
+  scrubMailFootprintTx: vi.fn(),
 }));
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
+vi.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: vi.fn(async () => []),
+  purgeErasedCreatorFiles: vi.fn(async () => []),
 }));
-jest.mock("../../lib/documents/document-erasure", () => ({
-  eraseUserSessionDocuments: jest.fn(async () => []),
+vi.mock("../../lib/documents/document-erasure", () => ({
+  eraseUserSessionDocuments: vi.fn(async () => []),
 }));
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(),
+vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
+  dispatchWebhookEvent: vi.fn(),
 }));
-jest.mock("../../lib/enterprise/system-events", () => ({
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+vi.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-const vendor = {
-  deleteTokens: jest.fn(async (_customerId: string) => 0),
-  deactivateFundAccount: jest.fn(async () => ({})),
-  deactivateContact: jest.fn(async () => ({})),
-};
-const erasePii = jest.fn(async (_customerId: string, _userId: string) => {});
-jest.mock("../../lib/payments/core/razorpay", () => ({
+const vendor = vi.hoisted(() => ({
+  deleteTokens: vi.fn(async (_customerId: string) => 0),
+  deactivateFundAccount: vi.fn(async function () {
+    return {};
+  }),
+  deactivateContact: vi.fn(async function () {
+    return {};
+  }),
+}));
+const erasePii = vi.hoisted(() =>
+  vi.fn(async (_customerId: string, _userId: string) => {}),
+);
+vi.mock("../../lib/payments/core/razorpay", () => ({
   deleteRazorpayCustomerTokens: (id: string) => vendor.deleteTokens(id),
   eraseRazorpayCustomerPii: (id: string, userId: string) =>
     erasePii(id, userId),
 }));
-jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
+vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   getRazorpayPayoutsService: () => vendor,
 }));
 // `scrubUser` also off-boards Novu, so this test has to stub it or it reaches
 // the real client and reports a vendor failure for a mocked-out scenario.
 // The Novu path has its own coverage in erasure-novu-offboarding.test.ts.
-jest.mock("../../lib/novu/subscriber", () => ({
-  deleteSubscriber: jest.fn(async () => true),
+vi.mock("../../lib/novu/subscriber", () => ({
+  deleteSubscriber: vi.fn(async () => true),
 }));
 // `scrubUser` checks `isNovuConfigured()` before trusting `deleteSubscriber`'s
 // boolean, because an unconfigured runtime cannot confirm anything. Mocking
 // only the subscriber module leaves the real config check running, so the test
 // silently depends on whether NOVU_KEY happens to be set in the environment
 // that is running it — which is how it passed locally and failed in CI.
-jest.mock("../../lib/novu/client", () => ({
+vi.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
   getNovuClient: () => ({}),
   validateNovuConfig: () => {},
@@ -109,7 +132,15 @@ function models(overrides: Record<string, unknown>) {
   return new Proxy(overrides, {
     get: (target, model: string) =>
       target[model] ??
-      new Proxy({}, { get: () => jest.fn(async () => ({ count: 0 })) }),
+      new Proxy(
+        {},
+        {
+          get: () =>
+            vi.fn(async function () {
+              return { count: 0 };
+            }),
+        },
+      ),
   });
 }
 
@@ -127,30 +158,32 @@ const aborted = [
     r2UploadId: "u-2",
   },
 ];
-const abortUploads = jest.fn(async () => {
+const abortUploads = vi.fn(async () => {
   events.push("tx:abort-uploads");
   return aborted;
 });
 const tx = models({
   ...supportScrubModels(),
   multipartUpload: { updateManyAndReturn: abortUploads },
-  collaborator: { findMany: jest.fn(async () => []) },
-  erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
+  collaborator: { findMany: vi.fn(async () => []) },
+  erasureRequest: { updateManyAndReturn: vi.fn(async () => []) },
 });
-const erasedUser = jest.fn(async () => ({
-  id: "u1",
-  erasedAt: null as Date | null,
-  pseudonymousId: null as string | null,
-  razorpayCustomerId: null,
-}));
+const erasedUser = vi.fn(async function () {
+  return {
+    id: "u1",
+    erasedAt: null as Date | null,
+    pseudonymousId: null as string | null,
+    razorpayCustomerId: null,
+  };
+});
 let abortedRows: typeof aborted = [];
 /** When the scrub aborted them: past the window a late completion could use. */
 let abortedAt = new Date(0);
 const retryUploads = {
-  findMany: jest.fn(async () => abortedRows),
+  findMany: vi.fn(async () => abortedRows),
   // A session opened while the scrub ran is aborted by the retry too.
-  updateManyAndReturn: jest.fn(async () => []),
-  deleteMany: jest.fn(
+  updateManyAndReturn: vi.fn(async () => []),
+  deleteMany: vi.fn(
     async ({
       where,
     }: {
@@ -167,13 +200,15 @@ const retryUploads = {
 const db = models({
   user: {
     findUnique: erasedUser,
-    update: jest.fn(async () => ({})),
+    update: vi.fn(async function () {
+      return {};
+    }),
   },
   multipartUpload: retryUploads,
-  supportCaseAttachment: { findMany: jest.fn(async () => []) },
-  orgMembership: { findMany: jest.fn(async () => []) },
-  payoutAccount: { findMany: jest.fn(async () => []) },
-  $transaction: jest.fn(async (fn: (t: unknown) => unknown) => {
+  supportCaseAttachment: { findMany: vi.fn(async () => []) },
+  orgMembership: { findMany: vi.fn(async () => []) },
+  payoutAccount: { findMany: vi.fn(async () => []) },
+  $transaction: vi.fn(async (fn: (t: unknown) => unknown) => {
     events.push("tx:begin");
     const result = await fn(tx);
     events.push("tx:commit");
@@ -182,7 +217,7 @@ const db = models({
 });
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   events.length = 0;
   abortedAt = new Date(0);
   r2.abort.mockImplementation(async () => {

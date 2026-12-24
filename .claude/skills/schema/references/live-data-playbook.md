@@ -182,7 +182,7 @@ COMMIT;
 
 > **Not yet rehearsed: post-launch.** Re-review and rehearse before the first live-data change after launch (#3333).
 
-**Here.** `LEARNER @map("CONSULTEE")` appears in four enums (`ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`); `PlatformRole` lost the value in the role split, which the baseline builds from empty. The stored value stays `CONSULTEE`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'CONSULTEE'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the four enums names `LEARNER`, stores `CONSULTEE` and has no `CONSULTEE` member in the client. The read direction bites too: a raw `SELECT` returns the stored label, so comparing it with a Prisma read of the same column never matches. `MeetingEndReason` stores `call_ended` for `CALL_ENDED`, and the outcome sweep's room fence maps the raw label back with `endReasonFromStored` before it compares (`__tests__/schema/baseline-accepted-structural.test.ts` pins every label).
+**Here.** `LEARNER @map("CONSULTEE")` appears in four enums (`ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole`, `DocumentUploadRole`); `PlatformRole` lost the value in the role split, which the baseline builds from empty. The stored value stays `LEARNER`, the client and the wire say `LEARNER`, and raw SQL such as `role = 'LEARNER'` in `lib/booking/dispute-freeze.ts` compares the stored value. `__tests__/schema/learner-role-value.test.ts` pins that each of the four enums names `LEARNER`, stores `LEARNER` and has no `LEARNER` member in the client. The read direction bites too: a raw `SELECT` returns the stored label, so comparing it with a Prisma read of the same column never matches. `MeetingEndReason` stores `call_ended` for `CALL_ENDED`, and the outcome sweep's room fence maps the raw label back with `endReasonFromStored` before it compares (`__tests__/schema/baseline-accepted-structural.test.ts` pins every label).
 
 **With live data.** `ALTER TYPE … RENAME VALUE` is instant and takes no table lock (tested), but it changes the stored spelling for old and new code at once, so an old instance writing `'CONSULTEE'` fails with an invalid-value error. PostgreSQL has no way to remove a value, so a real value change is a sequence:
 
@@ -212,7 +212,7 @@ Two places also store the value outside the enum column. Entry 15 covers JSON pa
 - **One column at a time, never a unit change in the same step.** A rename and a change from rupees to paise in one release is how a screen prints a value 100 times too large.
 - **Verify with totals.** Before the cut, `SELECT sum("amount"), sum("amountPaise") FROM "Payment"` must be equal, and so must a per-day grouping. The ledger is unaffected because it already stores its own paise entries.
 - **Keep both columns declared** in `prisma/schema.prisma` and in the result map in `lib/prisma-extensions.ts` while they coexist. `__tests__/lib/prisma-money-extension.test.ts` fails when a `BigInt` column is missing from that map, so an `@ignore` applied too early is caught.
-- **Stored requests need a reader, not a rewrite.** Group 5 renamed the billing-account request key `creditLimit` to `creditLimitPaise`. A live request with the old key is refused with 400. A second-approver proposal stored under the old key is read under the new one when it is approved, by `renamedBodyKeys` on `withOpsAction` in `lib/backoffice/ops-action-log.ts`. An audit row stored with the old key still prints its change. The reverse is not handled: a build from before the rename ignores the new key, so after a rollback every proposal younger than 24 hours is rejected or re-proposed (`docs/deployment/emergency-failback-runbook.md`, section 5). With live data that rollback rule is permanent, not a pre-launch footnote.
+- **Stored requests need a reader, not a rewrite.** Group 5 renamed the billing-account request key `creditLimit` to `creditLimitPaise`. A live request with the old key is refused with 400. An audit row stored with the old key still prints its change. The reverse is not handled: a build from before the rename ignores the new key, so after a rollback every proposal younger than 24 hours is rejected or re-proposed (`docs/deployment/emergency-failback-runbook.md`, section 5). With live data that rollback rule is permanent, not a pre-launch footnote.
 
 ### 7.2 Integer rupees to `BigInt` paise
 
@@ -666,7 +666,7 @@ Repeat until it reports 0 rows. A zero is not proof, because `SKIP LOCKED` retur
 
 5. **Contract.** After the retention window, simplify the template to the new value and remove the tolerant reader.
 
-A stored request body follows the same rule with a reader, not a rewrite: `renamedBodyKeys` in `lib/backoffice/ops-action-log.ts` maps an old key to its new name when a stored proposal is approved (entry 7.1).
+A stored request body follows the same rule with a reader, not a rewrite: a reader maps an old key to its new name when the stored body is read again, rather than an update rewriting every row.
 
 **Rollback.** A rewritten row is rewritten back by the same statement in reverse. Keep the count query and its output with the change.
 
@@ -693,7 +693,7 @@ Redis holds no shape caches here (it is for rate limits, maintenance state and s
 
 **With live data** an installed mobile build cannot be updated by a deploy. It keeps sending the old key and comparing the old value for as long as its users do not update, which is weeks. A rename without an alias is then an outage for those users. There are five tools; use the lightest that fits.
 
-1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the `renamedBodyKeys` pattern, applied to live requests and not only stored ones.
+1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the stored-body reader above, applied to live requests.
 2. **Emit both on output** for a deprecation window: the new key and, beside it, the old key with the same value. Remove the old key when telemetry shows the old clients are below a threshold you chose.
 3. **Version the route** (`/api/v2/…`) when the shape changes too much to carry both. Old clients stay on v1, which is frozen except for security fixes.
 4. **Branch on a client version header.** The server picks a serializer per version. This is the way to keep emitting `"CONSULTEE"` to old builds and `"LEARNER"` to new ones when a value, not a key, changed.
@@ -705,7 +705,7 @@ Nothing in this repository reads a client version today (a search of `lib`, `app
 
 ## 18. This repository: what ran with mock data
 
-Every row of the production-bound database today is seed data. `prisma db push` is the only way the schema changes, the sidecars are replayed, and the cutover rebuilds the database from a history of versioned migrations. Production is today's shared project, wiped, upgraded from Postgres 15 to 17 while empty and built from that history (owner decision of 11 December 2026), and `familiarise-e2e`, already on PostgreSQL 17, becomes the development project. So the changes below were all made with **no data to migrate**. The first change made after real customers exist must not copy any of them.
+Until the cutover of December 2026 every row of the production-bound database was seed data, `prisma db push` was the only way the schema changed and the sidecars were replayed by hand. The cutover then built two new Supabase projects, `familiarise-dev` and `familiarise-prod`, from a history of versioned migrations. So the changes below were all made with **no data to migrate**. The first change made after real customers exist must not copy any of them.
 
 | Change                                                                                             | What ran here                                                                                                                                               | Why it was safe here                                                                       | Live-data entry |
 | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------- |

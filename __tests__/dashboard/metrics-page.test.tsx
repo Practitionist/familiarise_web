@@ -4,6 +4,7 @@
  * cases says so instead of a percentage; and the self-serve block and the
  * per-person table render only when the API sends them.
  */
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
   fireEvent,
   render,
@@ -14,7 +15,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 
-jest.mock("next/navigation", () => ({
+vi.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/metrics",
   useSearchParams: () => {
     const search = useSyncExternalStore(
@@ -27,13 +28,13 @@ jest.mock("next/navigation", () => ({
     return new URLSearchParams(search);
   },
 }));
-jest.mock("../../lib/navigation/history", () => ({
+vi.mock("../../lib/navigation/history", () => ({
   replaceUrl: (target: string) => {
     window.history.replaceState(null, "", target);
     window.dispatchEvent(new PopStateEvent("popstate"));
   },
 }));
-jest.mock("../../hooks/use-media-query", () => ({
+vi.mock("../../hooks/use-media-query", () => ({
   useMediaQuery: () => true,
 }));
 
@@ -106,16 +107,18 @@ const emptyFigures = {
 };
 
 const originalFetch = global.fetch;
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const requested = () => mockFetch.mock.calls.map(([url]) => String(url));
 
 function renderPage(body: unknown, search = "") {
   window.history.replaceState(null, "", `/dashboard/admin/metrics${search}`);
-  mockFetch.mockImplementation(async () => ({
-    ok: true,
-    status: 200,
-    json: async () => body,
-  }));
+  mockFetch.mockImplementation(async function () {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => body,
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
     <QueryClientProvider
@@ -135,8 +138,8 @@ const tile = (label: string) => {
 };
 
 beforeAll(() => {
-  window.HTMLElement.prototype.hasPointerCapture = jest.fn();
-  window.HTMLElement.prototype.scrollIntoView = jest.fn();
+  window.HTMLElement.prototype.hasPointerCapture = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 beforeEach(() => mockFetch.mockReset());
 afterEach(() => {
@@ -312,7 +315,9 @@ it("has none of the removed tiles", async () => {
 
 it("offers a retry when the figures fail to load", async () => {
   window.history.replaceState(null, "", "/dashboard/admin/metrics");
-  mockFetch.mockImplementation(async () => ({ ok: false, status: 500 }));
+  mockFetch.mockImplementation(async function () {
+    return { ok: false, status: 500 };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
     <QueryClientProvider

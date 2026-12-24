@@ -172,7 +172,7 @@ The owner took these decisions on 2026-10-26 while sweeping the launch-blocking 
 
 ### ADR-12. The merge protocol for parallel agent trains
 
-- **Status:** Accepted — recorded as agent-facing doctrine in [the workflow skill](../../.claude/skills/workflow/references/merge-protocol.md) rather than here.
+- **Status:** Accepted — recorded as agent-facing doctrine in [the workflow skill](../../.claude/skills/workflow/references/merge-protocol.md) rather than here. The `READY TO LAND` comment rule was replaced on 2026-12-22 by [the release and review rules](2026-12-22-release-and-review-rules.md).
 - **Context:** Several agents work safety pull requests in parallel, and uncontrolled merges produced stale approvals and a flood of pull requests.
 - **Decision:** See the reference for the rules: a safety pull request merges only on a matching `READY TO LAND` comment, in the agreed order; the reviewing agent verifies, reviews at medium depth and squash-merges; issues are closed by hand only for four named reasons, always with an evidence comment; and pull requests are bucketed by theme.
 - **Alternatives considered:** An ADR was considered, but the rule is operating procedure for agents and belongs next to the other process references.

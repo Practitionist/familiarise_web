@@ -1,210 +1,129 @@
 import prisma from "@/lib/prisma";
+import { withExtraSessions } from "@/lib/booking/extra-sessions";
 import {
+  accountInStanding,
   liveParticipant,
   NOT_COLLABORATOR_ROW,
-  paidParticipant,
 } from "@/lib/booking/participants";
 import {
   livePlanAppointmentsWhere,
+  planWhere,
   type PlanRef,
 } from "@/lib/collaborators/team";
+import { checkConsent } from "@/lib/compliance/dpdp";
+import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
+import { mayHostSession } from "@/lib/enterprise/membership-guards";
+import { collaboratorCallRole } from "@/lib/meetings/call-roles";
 import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
-import { reportSentryError } from "@/lib/observability/report";
 import {
-  getStreamChatClient,
   getStreamVideoClient,
   isExpectedStreamError,
 } from "@/lib/stream-client";
-import { collabChannelId } from "@/lib/stream-channel-ids";
-import { streamLogger } from "@/lib/stream-logger";
-import { chunk, STREAM_QUERY_CHANNELS_LIMIT } from "@/lib/stream/batch";
-import { CALL_MEMBER_ROLE, STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
-import {
-  addUserToEventChannel,
-  checkEventChannelExists,
-  getChannelId,
-  getChannelType,
-  removeUsersFromEventChannel,
-} from "@/lib/stream/event-channel-service";
+import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
+import { mustStaySilent } from "@/lib/stream/recording-consent";
+import { settleVoice } from "@/lib/stream/recording-stop";
 import { STREAM_PUBLISH_PERMISSIONS } from "@/lib/stream/video-contracts";
 
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const PLAN_HOST = { organizationId: true, expertProfileId: true } as const;
 
 /**
- * The plan's events whose chat the user must leave. Chat rule: only a paid
- * learner seat on the event keeps its chat.
+ * The call role the user's place on the plan's team earns, or null while they hold none:
+ * an accepted collaboration, on which the plan's organisation has not suspended them.
  */
-async function eventsWithoutPaidSeat(
+export async function teamCallRole(
   ref: PlanRef,
   userId: string,
-): Promise<string[]> {
-  const select = { id: true, appointment: { select: { id: true } } } as const;
-  const events =
-    ref.planType === "webinar"
-      ? await prisma.webinar.findMany({
-          where: { webinarPlanId: ref.planId },
-          select,
-        })
-      : await prisma.class.findMany({
-          where: { classPlanId: ref.planId },
-          select,
-        });
-  const appointmentIds = events.flatMap((e) =>
-    e.appointment ? [e.appointment.id] : [],
-  );
-  const seats =
-    appointmentIds.length === 0
-      ? []
-      : await prisma.appointmentParticipant.findMany({
-          where: {
-            ...paidParticipant(userId),
-            role: "LEARNER",
-            appointmentId: { in: appointmentIds },
-          },
-          select: { appointmentId: true },
-        });
-  const seated = new Set(seats.map((seat) => seat.appointmentId));
-  return events
-    .filter((e) => !e.appointment || !seated.has(e.appointment.id))
-    .map((e) => e.id);
-}
-
-/** Of these events, the ones whose chat still has the user as a member, in one Stream query. */
-async function eventChatsStillJoined(
-  planType: PlanRef["planType"],
-  eventIds: string[],
-  userId: string,
-): Promise<string[]> {
-  const channelType = getChannelType(planType);
-  const eventByChannel = new Map(
-    eventIds.map((eventId) => [getChannelId(planType, eventId), eventId]),
-  );
-  const channels = await getStreamChatClient().queryChannels(
-    {
-      cid: {
-        $in: Array.from(eventByChannel.keys(), (id) => `${channelType}:${id}`),
-      },
-      members: { $in: [userId] },
+): Promise<string | null> {
+  const row = await prisma.collaborator.findFirst({
+    where: {
+      ...planWhere(ref),
+      status: "ACCEPTED",
+      expertProfile: { userId, deletedAt: null },
     },
-    [{ last_message_at: -1 }],
-    { limit: STREAM_QUERY_CHANNELS_LIMIT, state: false, watch: false },
-  );
-  return channels.flatMap((channel) => {
-    const eventId = channel.id ? eventByChannel.get(channel.id) : undefined;
-    return eventId ? [eventId] : [];
+    select: {
+      role: true,
+      expertProfileId: true,
+      webinarPlan: { select: PLAN_HOST },
+      classPlan: { select: PLAN_HOST },
+    },
   });
+  if (!row) return null;
+  const plan = row.webinarPlan ?? row.classPlan;
+  return (await mayHostSession(prisma, plan, row.expertProfileId))
+    ? collaboratorCallRole(row.role)
+    : null;
 }
 
-/**
- * Leaves the plan's `collab-` channel and every event chat the user is still a
- * member of; returns what is still owed. Stream is asked once per page of
- * events which chats still hold the user, so a drive spends its removals only
- * on those.
- */
-async function removeFromPlanChat(
-  ref: PlanRef,
-  userId: string,
-  deadlineMs: number,
-): Promise<string[]> {
-  if (Date.now() >= deadlineMs) return ["time budget spent before chat"];
-  const owed: string[] = [];
-  try {
-    await getStreamChatClient()
-      .channel("messaging", collabChannelId(ref.planType, ref.planId))
-      .removeMembers([userId]);
-  } catch (error) {
-    if (!isExpectedStreamError(error)) {
-      owed.push("collaborator channel removal failed");
-    }
-  }
-
-  let eventIds: string[];
-  try {
-    eventIds = await eventsWithoutPaidSeat(ref, userId);
-  } catch {
-    return [...owed, "event lookup failed"];
-  }
-  let unchecked = 0;
-  let notLeft = 0;
-  // A page or a channel that fails is counted and the rest still go.
-  for (const page of chunk(eventIds, STREAM_QUERY_CHANNELS_LIMIT)) {
-    if (Date.now() >= deadlineMs) {
-      unchecked += page.length;
-      continue;
-    }
-    let joined: string[];
-    try {
-      joined = await eventChatsStillJoined(ref.planType, page, userId);
-    } catch {
-      unchecked += page.length;
-      continue;
-    }
-    for (const eventId of joined) {
-      if (Date.now() >= deadlineMs) {
-        notLeft++;
-        continue;
-      }
-      try {
-        const { failedUserIds } = await removeUsersFromEventChannel(
-          ref.planType,
-          eventId,
-          [userId],
-        );
-        if (failedUserIds.length > 0) notLeft++;
-      } catch {
-        notLeft++;
-      }
-    }
-  }
-  if (unchecked > 0) {
-    owed.push(`${unchecked} of ${eventIds.length} event channels not checked`);
-  }
-  if (notLeft > 0) {
-    owed.push(`${notLeft} of ${eventIds.length} event channels not left`);
-  }
-  return owed;
-}
-
-type OpenRoom = { streamCallId: string; seated: boolean };
+type OpenRoom = { meetingId: string; streamCallId: string; seated: boolean };
 
 /**
- * The plan's rooms that can still be joined. Room rule: any live row that is
- * not the collaborator's own marks the room `seated`, and keeps them in it.
+ * The plan's rooms that can still be joined, its extra sessions' included. Room rule: any live row
+ * on the class or webinar that is not the collaborator's own marks the room `seated`, and keeps them in it
+ * while their account is in standing.
  */
 async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
   const occurrences = await prisma.appointmentOccurrence.findMany({
     where: {
       deletedAt: null,
       endsAt: { gt: new Date(Date.now() - MAX_CALL_DURATION_MS) },
-      appointment: livePlanAppointmentsWhere(ref),
+      appointment: withExtraSessions(livePlanAppointmentsWhere(ref)),
       meeting: { is: { endedAt: null } },
     },
     select: {
       appointmentId: true,
-      meeting: { select: { streamCallId: true } },
+      appointment: { select: { extraOfAppointmentId: true } },
+      meeting: { select: { id: true, streamCallId: true } },
     },
   });
   if (occurrences.length === 0) return [];
+  const rooms = occurrences.map(({ appointmentId, appointment, meeting }) => ({
+    seatedOn: appointment.extraOfAppointmentId ?? appointmentId,
+    meeting,
+  }));
   const seats = await prisma.appointmentParticipant.findMany({
     where: {
       ...liveParticipant(userId),
       ...NOT_COLLABORATOR_ROW,
-      appointmentId: { in: occurrences.map((o) => o.appointmentId) },
+      user: accountInStanding(),
+      appointmentId: { in: rooms.map((room) => room.seatedOn) },
     },
     select: { appointmentId: true },
   });
   const seated = new Set(seats.map((seat) => seat.appointmentId));
-  return occurrences.flatMap(({ appointmentId, meeting }) =>
+  return rooms.flatMap(({ seatedOn, meeting }) =>
     meeting
       ? [
           {
+            meetingId: meeting.id,
             streamCallId: meeting.streamCallId,
-            seated: seated.has(appointmentId),
+            seated: seated.has(seatedOn),
           },
         ]
       : [],
   );
+}
+
+/** An open room and the call role the person belongs there under; null when they belong out of it. */
+type RoomPlace = Omit<OpenRoom, "seated"> & { role: string | null };
+
+/** Where the person belongs in each open room as Postgres stands now: their team role, else their seat's. */
+async function roomPlaces(ref: PlanRef, userId: string): Promise<RoomPlace[]> {
+  const teamRole = await teamCallRole(ref, userId);
+  // Only a removal goes ahead without consent; the join route asks for it before it admits anyone.
+  if (
+    teamRole &&
+    !(await checkConsent({
+      userId,
+      purposeCode: PURPOSE_CODES.STREAM_DATA_PROCESSING,
+    }))
+  ) {
+    return [];
+  }
+  const rooms = await openRooms(ref, userId);
+  return rooms.map(({ seated, ...room }) => ({
+    ...room,
+    role: teamRole ?? (seated ? VIEWER_CALL_ROLE : null),
+  }));
 }
 
 type VideoCall = ReturnType<
@@ -212,17 +131,17 @@ type VideoCall = ReturnType<
 >;
 
 /** `unfinished`: a write was not started because the deadline had passed. */
-type RoomOutcome = "left" | "failed" | "unfinished";
+type RoomOutcome = "done" | "failed" | "unfinished";
 
 /**
- * A seat holder stays in the room as a plain, muted member; anyone else is
- * removed, muted and dropped. Starts no write after `deadlineMs`; a write
- * already sent that failed makes the room `failed`.
+ * Gives the person `role` in the room: publish is granted after a publishing role, unless a recording
+ * they have not allowed runs, and taken back before `viewer`; without a role they are removed, muted and dropped. Starts no write after
+ * `deadlineMs`; a write already sent that failed makes the room `failed`.
  */
-async function removeFromRoom(
+async function placeInRoom(
   call: VideoCall,
   userId: string,
-  seated: boolean,
+  { meetingId, streamCallId, role }: RoomPlace,
   deadlineMs: number,
 ): Promise<RoomOutcome> {
   const mute = () =>
@@ -230,20 +149,30 @@ async function removeFromRoom(
       user_id: userId,
       revoke_permissions: [...STREAM_PUBLISH_PERMISSIONS],
     });
-  const writes = seated
-    ? [
-        () =>
-          call.updateCallMembers({
-            update_members: [{ user_id: userId, role: CALL_MEMBER_ROLE }],
-          }),
-        mute,
-      ]
-    : [
-        () => call.updateCallMembers({ remove_members: [userId] }),
-        mute,
-        () => call.kickUser({ user_id: userId }),
-      ];
-  let outcome: RoomOutcome = "left";
+  const setRole = (memberRole: string) => () =>
+    call.updateCallMembers({
+      update_members: [{ user_id: userId, role: memberRole }],
+    });
+  let writes: (() => Promise<unknown>)[];
+  if (role === null) {
+    writes = [
+      () => call.updateCallMembers({ remove_members: [userId] }),
+      mute,
+      () => call.kickUser({ user_id: userId }),
+    ];
+  } else if (role === VIEWER_CALL_ROLE) {
+    writes = [mute, setRole(role)];
+  } else {
+    writes = [
+      // The role alone lets them be heard, so whoever must stay silent is muted before it.
+      async () => {
+        if (await mustStaySilent(meetingId, userId)) await mute();
+      },
+      setRole(role),
+      () => settleVoice(meetingId, streamCallId, userId),
+    ];
+  }
+  let outcome: RoomOutcome = "done";
   for (const write of writes) {
     if (Date.now() >= deadlineMs) {
       return outcome === "failed" ? outcome : "unfinished";
@@ -251,39 +180,34 @@ async function removeFromRoom(
     try {
       await write();
     } catch (error) {
-      if (!isExpectedStreamError(error)) outcome = "failed";
+      if (isExpectedStreamError(error)) continue;
+      outcome = "failed";
+      // An old role stays until its publish is gone: it is what the join route takes publish back on.
+      if (role !== null) return outcome;
     }
   }
   return outcome;
 }
 
-/** Takes the user out of every open room of the plan; returns what is still owed. */
-async function removeFromOpenRooms(
-  ref: PlanRef,
+/** Puts the person where they belong in these rooms; returns what is still owed. */
+async function placeInRooms(
+  rooms: RoomPlace[],
   userId: string,
   deadlineMs: number,
 ): Promise<string[]> {
-  if (Date.now() >= deadlineMs) return ["time budget spent before calls"];
-  let rooms: OpenRoom[];
-  try {
-    rooms = await openRooms(ref, userId);
-  } catch {
-    return ["call lookup failed"];
-  }
-  if (rooms.length === 0) return [];
-  const count = { left: 0, failed: 0, unfinished: 0 };
+  const count = { done: 0, failed: 0, unfinished: 0 };
   try {
     const { video } = getStreamVideoClient();
     for (const room of rooms) {
       const call = video.call(STREAM_CALL_TYPE, room.streamCallId);
-      count[await removeFromRoom(call, userId, room.seated, deadlineMs)]++;
+      count[await placeInRoom(call, userId, room, deadlineMs)]++;
     }
   } catch {
     return ["video client unavailable"];
   }
   const owed: string[] = [];
   if (count.failed > 0) {
-    owed.push(`${count.failed} of ${rooms.length} calls not left`);
+    owed.push(`${count.failed} of ${rooms.length} calls not updated`);
   }
   if (count.unfinished > 0) {
     owed.push(
@@ -293,154 +217,50 @@ async function removeFromOpenRooms(
   return owed;
 }
 
+/** Vendor passes one drive makes before it leaves a place that keeps changing to the sweep. */
+const MAX_PASSES = 3;
+
 /**
- * Ends what a collaboration granted on Stream: the plan's `collab-` channel,
- * every event channel the user is still in and every open room. A paid learner seat keeps its own
- * event chat and its place in the room. Starts no Stream call after
- * `deadlineMs`. Returns the error to record, or null when nothing is left.
+ * Brings the plan's open rooms in line with the person's place on its team: a place that ended is
+ * taken back, down to their paid seat's, and one they hold is given. Postgres is read again after
+ * the writes, and only an unchanged answer ends the drive. Its chat is the chat reconciler's.
+ * Starts no Stream call after `deadlineMs`. Returns the error to record, or null when nothing is
+ * left; `rearm` runs when the place changed and the drive could not settle it, since another
+ * writer may have settled the intent this one is driving.
  */
 export async function driveCollaboratorRevocation(
   ref: PlanRef,
   userId: string,
   deadlineMs: number,
+  rearm: () => Promise<unknown> = async () => undefined,
 ): Promise<string | null> {
-  // Chat and video are separate services, so a stall in one never starves the other.
-  const [chat, rooms] = await Promise.all([
-    removeFromPlanChat(ref, userId, deadlineMs),
-    removeFromOpenRooms(ref, userId, deadlineMs),
-  ]);
-  const owed = [...chat, ...rooms];
-  return owed.length === 0 ? null : owed.join("; ");
-}
-
-/** The plan's `collab-` channel with its roster, tagged with the plan's organisation. */
-async function ensureCollaboratorChannel(ref: PlanRef): Promise<void> {
-  const plan =
-    ref.planType === "webinar"
-      ? await prisma.webinarPlan.findUnique({
-          where: { id: ref.planId },
-          select: { organizationId: true },
-        })
-      : await prisma.classPlan.findUnique({
-          where: { id: ref.planId },
-          select: { organizationId: true },
-        });
-  // Lazy: the action module loads request authentication.
-  const { createCollaboratorChannel } =
-    await import("@/actions/stream/chat/channel.action");
-  await createCollaboratorChannel(ref.planType, ref.planId);
-  if (!plan?.organizationId) return;
-  const customSet: Record<string, unknown> = {
-    organization_id: plan.organizationId,
-  };
-  await getStreamChatClient()
-    .channel("messaging", collabChannelId(ref.planType, ref.planId))
-    .updatePartial({ set: customSet });
-}
-
-function activePlanEvents(ref: PlanRef): Promise<{ id: string }[]> {
-  const activeStatuses = ["SCHEDULED", "COMPLETED"] as const;
-  return ref.planType === "webinar"
-    ? prisma.webinar.findMany({
-        where: {
-          webinarPlanId: ref.planId,
-          deletedAt: null,
-          status: { in: [...activeStatuses] },
-        },
-        select: { id: true },
-      })
-    : prisma.class.findMany({
-        where: {
-          classPlanId: ref.planId,
-          deletedAt: null,
-          status: { in: [...activeStatuses] },
-        },
-        select: { id: true },
-      });
-}
-
-type FailedEventAdds = { eventIds: string[]; errors: unknown[] };
-
-/** How many failed events one report names. */
-const FAILED_EVENT_SAMPLE = 5;
-
-/**
- * Adds the user to each event channel that exists, without reporting: every
- * event gets its attempt and the caller reports the failed ones once.
- */
-async function joinEventChannels(
-  ref: PlanRef,
-  userId: string,
-): Promise<FailedEventAdds> {
-  const events = await activePlanEvents(ref);
-  const failed: FailedEventAdds = { eventIds: [], errors: [] };
-  for (const event of events) {
+  if (Date.now() >= deadlineMs) return "time budget spent before calls";
+  const written = new Map<string, string | null>();
+  const owed: string[] = [];
+  let passes = 0;
+  for (;;) {
+    let due: RoomPlace[];
     try {
-      if (!(await checkEventChannelExists(ref.planType, event.id))) continue;
-      const joined = await addUserToEventChannel(
-        ref.planType,
-        event.id,
-        userId,
-        { quiet: true },
+      due = (await roomPlaces(ref, userId)).filter(
+        (room) => written.get(room.streamCallId) !== room.role,
       );
-      if (joined.reason === "member_not_added") {
-        throw new Error("Collaborator not added to the event channel");
-      }
-    } catch (error) {
-      failed.eventIds.push(event.id);
-      failed.errors.push(error);
+    } catch {
+      owed.push("call lookup failed");
+      if (passes > 0) await rearm();
+      break;
     }
+    if (due.length === 0) {
+      if (owed.length > 0 && passes > 1) await rearm();
+      break;
+    }
+    if (passes === MAX_PASSES) {
+      owed.push("the place kept changing during the drive");
+      await rearm();
+      break;
+    }
+    owed.push(...(await placeInRooms(due, userId, deadlineMs)));
+    for (const room of due) written.set(room.streamCallId, room.role);
+    passes++;
   }
-  return failed;
-}
-
-/**
- * Gives an accepted collaborator the plan's chat: the `collab-` channel and
- * every existing event channel. Best effort, since the viewer's channel sync
- * and the join route grant the same again; it then re-checks the collaboration
- * and takes the grant back if it has ended. Never throws.
- */
-export async function grantCollaboratorAccess(
-  ref: PlanRef,
-  userId: string,
-): Promise<void> {
-  const failures: unknown[] = [];
-  try {
-    await ensureCollaboratorChannel(ref);
-  } catch (error) {
-    if (!isExpectedStreamError(error)) failures.push(error);
-  }
-  let failedEventIds: string[] = [];
-  try {
-    const failedAdds = await joinEventChannels(ref, userId);
-    failedEventIds = failedAdds.eventIds;
-    failures.push(...failedAdds.errors);
-  } catch (error) {
-    failures.push(error);
-  }
-  if (failures.length > 0) {
-    // One report for the whole grant, however many writes failed.
-    reportSentryError(failures[0], {
-      subsystem: "collaborators",
-      op: "grantCollaboratorAccess",
-      level: "warning",
-      extra: {
-        ...ref,
-        failed: failures.length,
-        eventAddsFailed: failedEventIds.length,
-        eventIds: failedEventIds.slice(0, FAILED_EVENT_SAMPLE),
-      },
-    });
-  }
-  try {
-    // Lazy: access-revocation imports this module.
-    const { fenceCollaboratorGrant } =
-      await import("@/lib/stream/access-revocation");
-    await fenceCollaboratorGrant(ref, userId);
-  } catch (error) {
-    streamLogger.warn("Collaborator grant could not be re-checked", {
-      ...ref,
-      error: messageOf(error),
-    });
-  }
+  return owed.length === 0 ? null : owed.join("; ");
 }

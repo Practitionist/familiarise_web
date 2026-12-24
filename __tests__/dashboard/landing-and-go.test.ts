@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import {
   backofficeLandingHref,
   resolveDashboardLanding,
@@ -33,11 +34,11 @@ describe("resolveDashboardLanding", () => {
 
   // The home follows the personas, expert first, whatever the role value says.
   it.each([
-    ["LEARNER", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
-    ["CONSULTANT", "cp-1", "ce-1", "/dashboard/consultant/cp-1/home"],
-    ["LEARNER", null, "ce-1", "/dashboard/consultee/ce-1/home"],
-    ["CONSULTANT", null, "ce-1", "/dashboard/consultee/ce-1/home"],
-    ["LEARNER", "cp-1", null, "/dashboard/consultant/cp-1/home"],
+    ["LEARNER", "cp-1", "ce-1", "/dashboard/expert/cp-1/home"],
+    ["EXPERT", "cp-1", "ce-1", "/dashboard/expert/cp-1/home"],
+    ["LEARNER", null, "ce-1", "/dashboard/learner/ce-1/home"],
+    ["EXPERT", null, "ce-1", "/dashboard/learner/ce-1/home"],
+    ["LEARNER", "cp-1", null, "/dashboard/expert/cp-1/home"],
     ["LEARNER", null, null, "/form/onboarding"],
   ])(
     "role %s with expert %s and learner %s lands on %s",
@@ -45,7 +46,7 @@ describe("resolveDashboardLanding", () => {
       const user = { role, expertProfileId, learnerProfileId };
       expect(resolveDashboardLanding(user)).toBe(home);
       const tree = home.replace(/\/home$/, "");
-      const personal = tree.startsWith("/dashboard/consult");
+      const personal = /^\/dashboard\/(learner|expert)\//.test(tree);
       expect(supportRequestsHref(user)).toBe(
         personal ? `${tree}/support` : null,
       );
@@ -86,43 +87,72 @@ describe("resolveGoHref", () => {
 
   it("expert / client facets use the viewer's own profile ids", () => {
     expect(resolveGoHref("expert", ["earnings"], dual)).toBe(
-      "/dashboard/consultant/cp-1/earnings",
+      "/dashboard/expert/cp-1/earnings",
     );
     expect(resolveGoHref("client", ["payments"], dual)).toBe(
-      "/dashboard/consultee/ce-1/payments",
+      "/dashboard/learner/ce-1/payments",
     );
     expect(resolveGoHref("client", [], { role: "USER" })).toBe("/dashboard");
   });
 
   it("auto resolves an appointment by the viewer's side of it", () => {
     const path = ["appointments", "a1"];
-    const side = (asConsultant: boolean, asConsultee: boolean) => ({
-      asConsultant,
-      asConsultee,
-      organizationId: "o1",
-    });
+    const side = (
+      asExpert: boolean,
+      asLearner: boolean,
+      organizationId: string | null = "o2",
+    ) => ({ asExpert, asLearner, organizationId });
     expect(resolveGoHref("auto", path, dual, side(false, true))).toBe(
-      "/dashboard/consultee/ce-1/appointments/a1",
+      "/dashboard/learner/ce-1/appointments/a1",
     );
     expect(resolveGoHref("auto", path, dual, side(true, false))).toBe(
-      "/dashboard/consultant/cp-1/appointments/a1",
+      "/dashboard/expert/cp-1/appointments/a1",
     );
+    expect(resolveGoHref("auto", path, dual, side(true, false, null))).toBe(
+      "/dashboard/expert/cp-1/appointments/a1",
+    );
+  });
+
+  it("auto opens a booking of the viewer's organisation there, whichever side they are on", () => {
+    const side = (asExpert: boolean, asLearner: boolean) => ({
+      asExpert,
+      asLearner,
+      organizationId: "o1",
+    });
+    for (const sides of [
+      side(false, true),
+      side(true, false),
+      side(false, false),
+    ]) {
+      expect(resolveGoHref("auto", ["appointments", "a1"], dual, sides)).toBe(
+        "/dashboard/organization/o1/appointments/a1",
+      );
+    }
     expect(
       resolveGoHref(
         "auto",
-        path,
+        ["appointments", "a1", "recordings"],
         { role: "LEARNER", organizationIds: ["o1"] },
         side(false, false),
+      ),
+    ).toBe("/dashboard/organization/o1/appointments/a1/recordings");
+    // A page the organisation tree lacks opens the booking itself.
+    expect(
+      resolveGoHref(
+        "auto",
+        ["appointments", "a1", "rebook"],
+        dual,
+        side(false, true),
       ),
     ).toBe("/dashboard/organization/o1/appointments/a1");
   });
 
   it("auto falls back expert-first, respects one-sided surfaces, rejects unsafe paths", () => {
     expect(resolveGoHref("auto", ["appointments"], dual)).toBe(
-      "/dashboard/consultant/cp-1/appointments",
+      "/dashboard/expert/cp-1/appointments",
     );
     expect(resolveGoHref("auto", ["payments"], { ...dual, role: "USER" })).toBe(
-      "/dashboard/consultee/ce-1/payments",
+      "/dashboard/learner/ce-1/payments",
     );
     // Sell, Products, Collaborations and the editors exist only on the expert side.
     const learnerFirst = { ...dual, role: "LEARNER" };
@@ -133,7 +163,7 @@ describe("resolveGoHref", () => {
       ["offerings", "webinar", "new"],
     ]) {
       expect(resolveGoHref("auto", path, learnerFirst)).toBe(
-        `/dashboard/consultant/cp-1/${path.join("/")}`,
+        `/dashboard/expert/cp-1/${path.join("/")}`,
       );
     }
     expect(resolveGoHref("auto", ["..", "admin"], dual)).toBe("/dashboard");
@@ -149,19 +179,19 @@ describe("go/library", () => {
         expertProfileId: "cp-1",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultee/ce-1/library");
+    ).toBe("/dashboard/learner/ce-1/library");
     expect(
       resolveGoHref("library", [], {
         role: "USER",
         expertProfileId: "cp-1",
       }),
-    ).toBe("/dashboard/consultant/cp-1/library");
+    ).toBe("/dashboard/expert/cp-1/library");
     expect(
       resolveGoHref("auto", ["library"], {
         role: "USER",
         expertProfileId: "cp-1",
       }),
-    ).toBe("/dashboard/consultant/cp-1/library");
+    ).toBe("/dashboard/expert/cp-1/library");
     expect(
       resolveGoHref("library", [], {
         role: "ORG_OPERATOR",
@@ -194,16 +224,16 @@ describe("support requests targets", () => {
         role: "USER",
         expertProfileId: "cp-1",
       }),
-    ).toBe("/dashboard/consultant/cp-1/support");
+    ).toBe("/dashboard/expert/cp-1/support");
     expect(
       resolveGoHref("auto", ["support"], {
         role: "LEARNER",
         learnerProfileId: "ce-1",
       }),
-    ).toBe("/dashboard/consultee/ce-1/support");
+    ).toBe("/dashboard/learner/ce-1/support");
     expect(
       supportRequestsHref({ role: "LEARNER", learnerProfileId: "ce-1" }),
-    ).toBe("/dashboard/consultee/ce-1/support");
+    ).toBe("/dashboard/learner/ce-1/support");
     expect(supportRequestsHref({ role: "STAFF" })).toBeNull();
   });
 });

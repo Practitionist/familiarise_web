@@ -4,6 +4,15 @@
  * same rows where there is one. Start and End still need the reason typed.
  */
 import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
   cleanup,
   fireEvent,
   render,
@@ -12,13 +21,13 @@ import {
   within,
 } from "@testing-library/react";
 
-jest.mock("@/providers/MaintenanceProvider", () => ({
-  useMaintenanceState: () => ({ refresh: jest.fn(async () => undefined) }),
+vi.mock("@/providers/MaintenanceProvider", () => ({
+  useMaintenanceState: () => ({ refresh: vi.fn(async () => undefined) }),
 }));
-jest.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+vi.mock("@/hooks/use-toast", () => ({
+  useToast: () => ({ toast: vi.fn() }),
 }));
-jest.mock("@/components/dashboard/MaintenanceBookingRemediation", () => ({
+vi.mock("@/components/dashboard/MaintenanceBookingRemediation", () => ({
   MaintenanceBookingRemediation: () => null,
 }));
 
@@ -76,7 +85,7 @@ const preflight = {
   checkedAt: "2026-12-11T08:30:00.000Z",
 };
 
-const mockFetch = jest.fn();
+const mockFetch = vi.fn();
 const sent = () =>
   mockFetch.mock.calls
     .filter(([, init]) => init?.method)
@@ -87,13 +96,18 @@ const sent = () =>
     }));
 
 function renderPage(status: unknown) {
-  mockFetch.mockImplementation(async (url: string, init?: RequestInit) => ({
-    ok: true,
-    json: async () => {
-      if (init?.method) return {};
-      return String(url).endsWith("/preflight") ? preflight : status;
-    },
-  }));
+  mockFetch.mockImplementation(async function (
+    url: string,
+    init?: RequestInit,
+  ) {
+    return {
+      ok: true,
+      json: async () => {
+        if (init?.method) return {};
+        return String(url).endsWith("/preflight") ? preflight : status;
+      },
+    };
+  });
   global.fetch = mockFetch as unknown as typeof fetch;
   return render(
     <BackofficeCapabilityProvider
@@ -197,7 +211,7 @@ describe("the bypass secret", () => {
   });
 
   it("copies the value while it stays masked", async () => {
-    const writeText = jest.fn(async () => undefined);
+    const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
     renderPage(offline());
     await screen.findByText("Bypass access");
@@ -272,6 +286,72 @@ describe("the reason before a change", () => {
         },
       ]),
     );
+  });
+
+  it("takes the site offline only after OFFLINE is typed, with a warning, and sends the word", async () => {
+    renderPage(live);
+    fireEvent.change(await screen.findByLabelText(/^Reason/), {
+      target: { value: "Database migration" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start offline mode" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("note")).toHaveTextContent(
+      /until you end maintenance/,
+    );
+    const go = within(dialog).getByRole("button", { name: "Go offline" });
+    expect(go).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: "OFFLINE" },
+    });
+    fireEvent.click(go);
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          url: "/api/admin/maintenance",
+          method: "POST",
+          body: {
+            phase: "OFFLINE",
+            reason: "Database migration",
+            confirm: "OFFLINE",
+          },
+        },
+      ]),
+    );
+  });
+
+  it("retries offline setup only through the typed OFFLINE dialog; the hook adds no word itself", async () => {
+    renderPage(offline());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry offline setup" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(sent()).toEqual([]);
+    const go = within(dialog).getByRole("button", { name: "Go offline" });
+    expect(go).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: "OFFLINE" },
+    });
+    fireEvent.click(go);
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.objectContaining({
+            phase: "OFFLINE",
+            confirm: "OFFLINE",
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it("downgrades to degraded without any typed word", async () => {
+    renderPage(offline());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Downgrade to degraded" }),
+    );
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).not.toHaveProperty("confirm");
   });
 
   it("keeps End off until the reason is there, then sends it", async () => {

@@ -19,11 +19,13 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
-    description: "Both parties, once a booking is confirmed.",
+    description:
+      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
     category: "APPOINTMENTS",
     inApp: {
-      subject: "Booking confirmed",
-      body: "Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.",
+      subject:
+        "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -43,12 +45,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_CANCELLED,
     name: "Appointment cancelled",
     description:
-      "Both parties. `cancelledBy` is a name or a capitalised role; with `seatRemoved`, the attendee a host removed from a class or webinar that goes ahead; `removalNote` carries a conduct removal's reason and its support case.",
+      "Both parties. `cancelledBy` is a name or a capitalised role; with `seatRemoved`, the attendee a host removed from a class or webinar that goes ahead; `removalNote` carries a conduct removal's reason and its support case; with `declined`, the buyer whose request was declined, and `moneyText` says what happens to their payment.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.seatRemoved %}Removed from {{payload.planTitle}}{% else %}Session cancelled{% endif %}",
-      body: "{% if payload.seatRemoved %}{{payload.cancelledBy}} removed you from the {{payload.appointmentType}} {{payload.planTitle}}, so you no longer have a seat in it.{% if payload.removalNote %} {{payload.removalNote}}{% endif %}{% else %}{{payload.cancelledBy}} cancelled the {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.dateTime %} on {{payload.dateTime}}{% endif %}. Reason: {{payload.reason}}.{% endif %}",
+        "{% if payload.seatRemoved %}Removed from {{payload.planTitle}}{% elsif payload.declined %}Request declined{% else %}Session cancelled{% endif %}",
+      body: "{% if payload.seatRemoved %}{{payload.cancelledBy}} removed you from the {{payload.appointmentType}} {{payload.planTitle}}, so you no longer have a seat in it.{% if payload.removalNote %} {{payload.removalNote}}{% endif %}{% elsif payload.declined %}{{payload.cancelledBy}} declined your request for the {{payload.appointmentType}} {{payload.planTitle}}{% if payload.dateTime %} on {{payload.dateTime}}{% endif %}.{% if payload.moneyText %} {{payload.moneyText}}{% endif %}{% else %}{{payload.cancelledBy}} cancelled the {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.dateTime %} on {{payload.dateTime}}{% endif %}. Reason: {{payload.reason}}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -62,7 +64,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.voided %}A class session did not count{% else %}A class session was cancelled{% endif %}",
-      body: "{% if payload.forTeam %}The {{payload.dateTime}} session of {{payload.planTitle}} {% if payload.voided %}did not count as held{% else %}was cancelled{% endif %}.{% else %}{% if payload.voided %}Your {{payload.dateTime}} session of {{payload.planTitle}} lost too much time to count as held{% else %}Your {{payload.dateTime}} session of {{payload.planTitle}} was cancelled{% endif %} — {{payload.consultantName}} has until {{payload.makeUpBy}} to schedule a make-up, or that session is refunded automatically.{% endif %}",
+      body: "{% if payload.forTeam %}The {{payload.dateTime}} session of {{payload.planTitle}} {% if payload.voided %}did not count as held{% else %}was cancelled{% endif %}.{% else %}{% if payload.voided %}Your {{payload.dateTime}} session of {{payload.planTitle}} lost too much time to count as held{% else %}Your {{payload.dateTime}} session of {{payload.planTitle}} was cancelled{% endif %} — {{payload.expertName}} has until {{payload.makeUpBy}} to schedule a make-up, or that session is refunded automatically.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -86,7 +88,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Session refunded",
-      body: "A missed session of {{payload.planTitle}} was not made up, so {% if payload.refundStarted %}your {{payload.amount}} refund has started and usually reaches you in 5–7 working days{% else %}{{payload.amount}} is on its way back to you{% endif %}.",
+      body: "A missed session of {{payload.planTitle}} was not made up, so {% if payload.returnedTo == 'ORGANISATION' %}{{payload.amount}} went back to your sponsoring organisation's balance{% elsif payload.returnedTo == 'CREDITS' %}your credits have been restored{% elsif payload.refundStarted %}your {{payload.amount}} refund has started and usually reaches you in 5–7 working days{% else %}{{payload.amount}} is on its way back to you{% endif %}.",
       redirect: "dashboardUrl",
     },
   },
@@ -146,7 +148,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "A time you wanted just opened",
-      body: "{{payload.windowText}} with {{payload.consultantName}} is free again — first to book gets it.",
+      body: "{{payload.windowText}} with {{payload.expertName}} is free again — first to book gets it.",
       redirect: "dashboardUrl",
     },
   },
@@ -155,12 +157,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.EVENT_SEAT_OPENED,
     name: "Event seat opened",
     description:
-      "Learners waiting on a sold-out webinar or class, when a seat frees; with `rejoinText`, a removed learner whose block was lifted.",
+      "Learners waiting on a sold-out webinar or class, when a seat frees; with `datesSet`, on a class whose sessions all got times; with `rejoinText`, a removed learner whose block was lifted.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.rejoinText %}You can come back{% else %}A seat just opened{% endif %}",
-      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
+        "{% if payload.rejoinText %}You can come back{% elsif payload.datesSet %}The dates are set{% else %}A seat just opened{% endif %}",
+      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% elsif payload.datesSet %}{{payload.planTitle}} now has its dates and is open for enrolment. Nothing is held for you; first come, first served.{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
       redirect: "checkoutUrl",
     },
   },
@@ -172,7 +174,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Schedule change",
-      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. You will be told once a new time is set.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% elsif payload.onlySessions %}One session of your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.onlySessions %} The other sessions keep their times.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.shareBack %} Can't make it? Keep your seat and take that session's share back until it starts{% unless payload.movesText %} on {{payload.newDateTime}}{% endunless %}.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. You will be told once a new time is set.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -195,7 +197,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Your host is live",
-      body: "{{payload.consultantName}} has joined your {{payload.appointmentType}} for {{payload.planTitle}}. Join now.",
+      body: "{{payload.expertName}} has joined your {{payload.appointmentType}} for {{payload.planTitle}}. Join now.",
       redirect: "dashboardUrl",
     },
   },
@@ -226,12 +228,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.NEW_BOOKING_REQUEST,
     name: "New booking request",
     description:
-      "The consultant, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place.",
+      "The expert, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.weekSummary %}Sessions to schedule this week{% elsif payload.expiresAt %}A request is about to lapse{% elsif payload.nudgeHours %}Waiting for session times{% else %}New booking request{% endif %}",
-      body: "{% if payload.weekSummary %}{{payload.weekSummary}} Open it to auto-schedule in one tap.{% elsif payload.expiresAt %}{{payload.consulteeName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.consulteeName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.consulteeName}} is refunded in full.{% else %}{{payload.consulteeName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.weekSummary %}{{payload.weekSummary}} Open it to auto-schedule in one tap.{% elsif payload.expiresAt %}{{payload.learnerName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.learnerName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.learnerName}} is refunded in full.{% else %}{{payload.learnerName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -241,12 +243,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.PAYMENT_LINK,
     name: "Payment due",
     description:
-      "The consultee, when an approved booking awaits payment or is nudged.",
+      "The learner, when an approved booking awaits payment or is nudged.",
     category: "PAYMENTS",
     inApp: {
       subject:
         "{% if payload.reminder %}Reminder: payment due{% else %}Payment required{% endif %}",
-      body: "{% if payload.reminder %}Reminder: {{payload.amountFormatted}} is still due{% else %}{{payload.amountFormatted}} is due{% endif %} to confirm your {{payload.appointmentType}}{% if payload.planTitle %} for {{payload.planTitle}}{% endif %} with {{payload.consultantName}}{% if payload.expiresAt %} (pay by {{payload.expiresAt}}){% endif %}.",
+      body: "{% if payload.reminder %}Reminder: {{payload.amountFormatted}} is still due{% else %}{{payload.amountFormatted}} is due{% endif %} to confirm your {{payload.appointmentType}}{% if payload.planTitle %} for {{payload.planTitle}}{% endif %} with {{payload.expertName}}{% if payload.expiresAt %} (pay by {{payload.expiresAt}}){% endif %}.",
       redirect: "paymentUrl",
     },
   },
@@ -257,7 +259,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Payment received",
-      body: "Payment of {{payload.amountFormatted}} received for {{payload.planTitle}} with {{payload.consultantName}}.",
+      body: "Payment of {{payload.amountFormatted}} received for {{payload.planTitle}} with {{payload.expertName}}.",
       redirect: "dashboardUrl",
     },
   },
@@ -275,11 +277,11 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.REFUND_REQUESTED,
     name: "Refund requested",
-    description: "The consultant and ops, when a refund is raised.",
+    description: "The expert and ops, when a refund is raised.",
     category: "PAYMENTS",
     inApp: {
       subject: "Refund requested",
-      body: "A refund of {{payload.amountFormatted}} was requested{% if payload.consultantName %} for a session with {{payload.consultantName}}{% endif %}.{% if payload.reason %} Reason: {{payload.reason}}.{% endif %}",
+      body: "A refund of {{payload.amountFormatted}} was requested{% if payload.expertName %} for a session with {{payload.expertName}}{% endif %}.{% if payload.reason %} Reason: {{payload.reason}}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -289,8 +291,9 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     description: "The payer, once the gateway confirms the refund.",
     category: "PAYMENTS",
     inApp: {
-      subject: "Refund on its way",
-      body: "Your refund of {{payload.amountFormatted}}{% if payload.consultantName %} for the session with {{payload.consultantName}}{% endif %} has been processed. Banks usually post it within 5–7 working days.",
+      subject:
+        "{% if payload.returnedTo == 'ORGANISATION' %}Refunded to your organisation{% elsif payload.returnedTo == 'CREDITS' %}Credits restored{% else %}Refund on its way{% endif %}",
+      body: "{% if payload.returnedTo == 'ORGANISATION' %}{{payload.amountFormatted}}{% if payload.expertName %} for the session with {{payload.expertName}}{% endif %} went back to your organisation's balance.{% if payload.note %} {{payload.note}}{% endif %} You were not charged, so nothing will reach your bank account.{% elsif payload.returnedTo == 'CREDITS' %}{{payload.amountFormatted}} in credits is back on your account.{% if payload.note %} {{payload.note}}{% endif %}{% else %}Your refund of {{payload.amountFormatted}}{% if payload.expertName %} for the session with {{payload.expertName}}{% endif %} has been processed.{% if payload.note %} {{payload.note}}{% endif %} Banks usually post it within 5–7 working days.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -309,7 +312,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.EARNINGS_AVAILABLE,
     name: "Earnings available",
     description:
-      "The consultant, at most once a day, when held earnings become available.",
+      "The expert, at most once a day, when held earnings become available.",
     category: "PAYMENTS",
     inApp: {
       subject: "Earnings available",
@@ -320,7 +323,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.PAYOUT_PROCESSED,
     name: "Payout sent",
-    description: "The consultant, when a payout leaves for their bank.",
+    description: "The expert, when a payout leaves for their bank.",
     category: "PAYMENTS",
     inApp: {
       subject: "Payout sent",
@@ -332,7 +335,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.PAYOUT_FAILED,
     name: "Payout failed",
     description:
-      "The consultant, when a payout fails or is reversed (earnings return to READY for the next batch).",
+      "The expert, when a payout fails or is reversed (earnings return to READY for the next batch).",
     category: "PAYMENTS",
     inApp: {
       subject:
@@ -345,7 +348,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.PAYOUT_CLAWBACK,
     name: "Payout adjustment",
     description:
-      "The consultant, when a refund or chargeback after a payout raises what they owe back, or a payout deducts, releases or cancels it.",
+      "The expert, when a refund or chargeback after a payout raises what they owe back, or a payout deducts, releases or cancels it.",
     category: "PAYMENTS",
     inApp: {
       subject:
@@ -357,11 +360,11 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_CREATED,
     name: "Dispute opened",
-    description: "The consultant and ops, when a chargeback is raised.",
+    description: "The expert and ops, when a chargeback is raised.",
     category: "PAYMENTS",
     inApp: {
       subject: "Payment dispute",
-      body: "A payment dispute of {{payload.amount}} was opened{% if payload.consulteeName %} by {{payload.consulteeName}}{% endif %}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      body: "A payment dispute of {{payload.amount}} was opened{% if payload.learnerName %} by {{payload.learnerName}}{% endif %}{% if payload.reason %}: {{payload.reason}}{% endif %}.",
       redirect: "dashboardUrl",
     },
   },
@@ -379,7 +382,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_RESOLVED,
     name: "Dispute resolved",
-    description: "The consultant and ops, when the gateway closes a dispute.",
+    description: "The expert and ops, when the gateway closes a dispute.",
     category: "PAYMENTS",
     inApp: {
       subject: "Dispute resolved",
@@ -422,53 +425,52 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
 
-  // ── Subscriptions & trials ──────────────────────────────────────────────
+  // ── Mentorships & trials ──────────────────────────────────────────────
   {
-    workflowId: W.SUBSCRIPTION_STARTED,
-    name: "Subscription started",
-    description: "The consultee, once the subscription is approved and paid.",
+    workflowId: W.MENTORSHIP_STARTED,
+    name: "Mentorship started",
+    description: "The learner, once the mentorship is approved and paid.",
     category: "MENTORSHIPS",
     inApp: {
-      subject: "Subscription active",
-      body: "Your subscription to {{payload.planTitle}} with {{payload.consultantName}} is now active.",
+      subject: "Mentorship active",
+      body: "Your mentorship {{payload.planTitle}} with {{payload.expertName}} is now active.",
       redirect: "dashboardUrl",
     },
   },
   {
-    workflowId: W.SUBSCRIPTION_CANCELLED,
-    name: "Subscription cancelled",
+    workflowId: W.MENTORSHIP_CANCELLED,
+    name: "Mentorship cancelled",
     description: "Both parties.",
     category: "MENTORSHIPS",
     inApp: {
-      subject: "Subscription cancelled",
-      body: "The subscription to {{payload.planTitle}} has been cancelled.",
+      subject: "Mentorship cancelled",
+      body: "The mentorship {{payload.planTitle}} has been cancelled.",
       redirect: "dashboardUrl",
     },
   },
   {
-    // #1766 — re-bodied: the id stays (20-workflow cap) but the event is now
-    // "your cycle is done and the next one is coming", not a renewal charge.
-    workflowId: W.SUBSCRIPTION_RENEWED,
-    name: "Subscription cycle done",
+    // The event is the plan's next batch becoming bookable, not a renewal charge; it claims no session was delivered.
+    workflowId: W.MENTORSHIP_RENEWED,
+    name: "Mentorship cycle done",
     description:
-      "The consultee, when the last live session of a cycle completes with entitlement left.",
+      "The learner, when the verdict on a plan's last scheduled session leaves a next batch to book.",
     category: "MENTORSHIPS",
     inApp: {
       subject: "Next sessions coming",
-      body: "Your latest {{payload.planTitle}} sessions are done — {{payload.consultantName}} will schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
+      body: "{{payload.planTitle}} is ready for its next sessions: {{payload.expertName}} can now schedule your next {% if payload.nextBatch == 1 %}session{% else %}{{payload.nextBatch}} sessions{% endif %} ({{payload.remainingSessions}} left).",
       redirect: "dashboardUrl",
     },
   },
   {
     // #1775 C-6 — staged inside the 48 h sweep's CAS transaction.
-    workflowId: W.SUBSCRIPTION_UNALLOCATED_REFUNDED,
+    workflowId: W.MENTORSHIP_UNALLOCATED_REFUNDED,
     name: "Plan refunded — not scheduled",
     description:
       "Both parties, when a paid plan's first cycle was not scheduled within 48 h of payment.",
     category: "MENTORSHIPS",
     inApp: {
       subject: "Plan refunded in full",
-      body: "{{payload.planTitle}} was not scheduled within 48 h of payment, so {{payload.consulteeName}} is refunded in full.",
+      body: "{{payload.planTitle}} was not scheduled within 48 h of payment, so {{payload.learnerName}} is refunded in full.",
       redirect: "dashboardUrl",
     },
   },
@@ -479,7 +481,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "TRIALS",
     inApp: {
       subject: "Trial scheduled",
-      body: "The trial session for {{payload.planTitle}} between {{payload.consulteeName}} and {{payload.consultantName}} is scheduled for {{payload.dateTime}}.",
+      body: "The trial session for {{payload.planTitle}} between {{payload.learnerName}} and {{payload.expertName}} is scheduled for {{payload.dateTime}}.",
       redirect: "dashboardUrl",
     },
   },
@@ -492,7 +494,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.continueWith %}Continue with {{payload.continueWith}}{% else %}Trial complete{% endif %}",
-      body: "The trial session for {{payload.planTitle}} with {% if payload.continueWith %}{{payload.continueWith}} has ended. Pick a plan to keep working together.{% else %}{{payload.consulteeName}} has ended.{% endif %}",
+      body: "The trial session for {{payload.planTitle}} with {% if payload.continueWith %}{{payload.continueWith}} has ended. Pick a plan to keep working together.{% else %}{{payload.learnerName}} has ended.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -512,12 +514,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.TRIAL_REFUNDED,
     name: "Trial refunded",
     description:
-      "The learner, when the expert cancels a paid trial and its money moved.",
+      "The learner, when the expert or staff cancel a paid trial and the refund is still with the gateway.",
     category: "TRIALS",
     inApp: {
       subject:
         "{% if payload.refundStarted %}Trial refund started{% else %}Trial refunded in full{% endif %}",
-      body: "{% if payload.refundStarted %}{{payload.consultantName}} couldn't take your {{payload.planTitle}} trial. Your {{payload.amount}} refund has started and usually reaches you in 5–7 working days.{% else %}{{payload.consultantName}} couldn't take your {{payload.planTitle}} trial, so it is refunded in full.{% endif %}",
+      body: "{% if payload.refundStarted %}{{payload.expertName}} couldn't take your {{payload.planTitle}} trial. Your {{payload.amount}} refund has started and usually reaches you in 5–7 working days.{% else %}{{payload.expertName}} couldn't take your {{payload.planTitle}} trial, so it is refunded in full.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -628,7 +630,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.NEW_REVIEW_RECEIVED,
     name: "New review",
-    description: "The consultant, when a review is published.",
+    description: "The expert, when a review is published.",
     category: "FEEDBACK",
     inApp: {
       subject: "New review",
@@ -679,7 +681,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.VERIFICATION_STATUS_CHANGED,
     name: "Verification status",
     description:
-      "The consultant. `status` is VERIFIED, REJECTED or NEEDS_INFO (a request for more information).",
+      "The expert. `status` is VERIFIED, REJECTED or NEEDS_INFO (a request for more information).",
     category: null,
     required: true,
     inApp: {
@@ -689,7 +691,20 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
-    workflowId: W.NEW_CONSULTANT_APPLICATION,
+    workflowId: W.BLOG_SUBMISSION_STATUS,
+    name: "Blog article status",
+    description:
+      "The expert who submitted an article. `status` is CHANGES_REQUESTED, APPROVED, DECLINED or PUBLISHED.",
+    category: null,
+    required: true,
+    inApp: {
+      subject: "Blog article update",
+      body: "{% case payload.status %}{% when 'CHANGES_REQUESTED' %}Changes were requested on your article {{payload.title}}.{% when 'APPROVED' %}Your article {{payload.title}} was approved.{% when 'DECLINED' %}Your article {{payload.title}} was declined.{% else %}Your article {{payload.title}} is live on the blog.{% endcase %}{% if payload.message %} {{payload.message}}{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.NEW_EXPERT_APPLICATION,
     name: "Expert application",
     description: "Admins, when someone applies to become an expert.",
     category: null,
@@ -734,7 +749,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     required: true,
     inApp: {
       subject: "Your content was removed",
-      body: "Your content was removed because it did not align with our community guidelines{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      body: "{{payload.what | default: 'Your content'}} was removed because it did not align with our community guidelines{% if payload.reason %}: {{payload.reason}}{% endif %}.",
       redirect: "supportUrl",
     },
   },
@@ -817,7 +832,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Recording removed",
-      body: '{{payload.consultantName}} removed the recording "{{payload.recordingTitle}}" from your session.',
+      body: '{{payload.expertName}} removed the recording "{{payload.recordingTitle}}" from your session.',
       redirect: "dashboardUrl",
     },
   },
@@ -852,18 +867,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Document shared",
-      body: "{% if payload.uploadedByRole == 'LEARNER' %}{{payload.consulteeName}}{% else %}{{payload.consultantName}}{% endif %} shared {{payload.fileName}}{% if payload.versionNo > 1 %} (version {{payload.versionNo}}){% endif %}.",
+      body: "{% if payload.uploadedByRole == 'LEARNER' %}{{payload.learnerName}}{% else %}{{payload.expertName}}{% endif %} shared {{payload.fileName}}{% if payload.versionNo > 1 %} (version {{payload.versionNo}}){% endif %}.",
       redirect: "dashboardUrl",
     },
   },
   {
     workflowId: W.DOCUMENT_REVIEWED,
     name: "Document reviewed",
-    description: "The uploader, when the consultant records a decision.",
+    description: "The uploader, when the expert records a decision.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Document reviewed",
-      body: `{{payload.consultantName}} {% case payload.reviewStatus %}{% when 'APPROVED' %}approved{% when 'REJECTED' %}declined{% when 'NEEDS_REVISION' %}requested revisions on{% when 'IN_REVIEW' %}is reviewing{% else %}updated{% endcase %} {{payload.originalName}}.{% if payload.reviewNotes %} "{{payload.reviewNotes | truncate: 140}}"{% endif %}`,
+      body: `{{payload.expertName}} {% case payload.reviewStatus %}{% when 'APPROVED' %}approved{% when 'REJECTED' %}declined{% when 'NEEDS_REVISION' %}requested revisions on{% when 'IN_REVIEW' %}is reviewing{% else %}updated{% endcase %} {{payload.originalName}}.{% if payload.reviewNotes %} "{{payload.reviewNotes | truncate: 140}}"{% endif %}`,
       redirect: "dashboardUrl",
     },
   },
@@ -872,7 +887,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.COLLABORATOR_INVITED,
     name: "Collaborator invited",
-    description: "The invited consultant.",
+    description: "The invited expert.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Collaboration invite",
@@ -883,7 +898,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.COLLABORATOR_TERMS_CHANGED,
     name: "Collaborator invitation terms changed",
-    description: "The invited consultant, when a pending invitation is edited.",
+    description: "The invited expert, when a pending invitation is edited.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Invitation terms changed",
@@ -894,7 +909,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.COLLABORATOR_INVITE_EXPIRING,
     name: "Collaborator invite expiring",
-    description: "The invited consultant, once, before the invitation lapses.",
+    description: "The invited expert, once, before the invitation lapses.",
     category: "APPOINTMENTS",
     inApp: {
       subject: "Invitation lapses soon",
@@ -917,7 +932,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.COLLABORATOR_REMOVED,
     name: "Collaborator removed",
     description:
-      "The consultant whose invitation was withdrawn or whose place on the team was ended.",
+      "The expert whose invitation was withdrawn or whose place on the team was ended.",
     category: "APPOINTMENTS",
     inApp: {
       subject:

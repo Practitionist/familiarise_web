@@ -1,28 +1,31 @@
-/** @jest-environment node */
+/** @vitest-environment node */
 
 // GET and POST /api/collaborations/{webinar,class}/[planId]: who may read a
 // plan's team, who may invite, and what a refused request is told.
 
-const mockSession = jest.fn();
-const mockInvite = jest.fn();
-const mockRateLimit = jest.fn();
-const mockReport = jest.fn();
-jest.mock("@/lib/auth-server", () => ({ getSession: () => mockSession() }));
-jest.mock("@/lib/rate-limit", () => ({
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const mockSession = vi.hoisted(() => vi.fn());
+const mockInvite = vi.hoisted(() => vi.fn());
+const mockRateLimit = vi.hoisted(() => vi.fn());
+const mockReport = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth-server", () => ({ getSession: () => mockSession() }));
+vi.mock("@/lib/rate-limit", () => ({
   applyRateLimit: (...args: unknown[]) => mockRateLimit(...args),
   collaboratorInviteLimiter: { name: "collaborator-invite" },
 }));
-jest.mock("@/lib/observability/report", () => ({
+vi.mock("@/lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
-jest.mock("@/lib/collaborators/notifications", () => ({}));
-jest.mock("@/lib/stream/collaborator-access", () => ({}));
-jest.mock("@/lib/stream/access-revocation", () => ({}));
-jest.mock("@/lib/collaborators/service", () => ({
-  ...jest.requireActual("@/lib/collaborators/service"),
+vi.mock("@/lib/collaborators/notifications", () => ({}));
+vi.mock("@/lib/stream/collaborator-access", () => ({}));
+vi.mock("@/lib/stream/access-revocation", () => ({}));
+vi.mock("@/lib/collaborators/service", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/collaborators/service")>(
+    "@/lib/collaborators/service",
+  )),
   inviteCollaborator: (...args: unknown[]) => mockInvite(...args),
 }));
-jest.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockWorld.db;
@@ -33,13 +36,13 @@ import { NextRequest, NextResponse } from "next/server";
 import * as classRoute from "@/app/api/collaborations/class/[planId]/route";
 import * as webinarRoute from "@/app/api/collaborations/webinar/[planId]/route";
 import { CollaborationError } from "@/lib/collaborators/service";
-import {
-  collaborationWorld,
-  member,
-  orgPlan,
-} from "../fixtures/collaboration-world";
+import { member, orgPlan } from "../fixtures/collaboration-world";
 
-const mockWorld = collaborationWorld();
+const mockWorld = await vi.hoisted(async () => {
+  const { collaborationWorld } =
+    await import("../fixtures/collaboration-world");
+  return collaborationWorld();
+});
 const { world } = mockWorld;
 
 const signIn = (userId: string | null) =>

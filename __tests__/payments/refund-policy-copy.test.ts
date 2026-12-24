@@ -1,12 +1,13 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
  * The public refund policy is worded from the engine's constants, so the page
  * cannot promise a tier, window or allowance the quote does not apply.
  */
-import { MAX_CONSULTEE_RESCHEDULES } from "@/lib/booking/reschedule-caps";
+import { describe, expect, it } from "vitest";
+import { MAX_LEARNER_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
@@ -50,7 +51,7 @@ describe("refund policy copy", () => {
       `${EVENT_REFUND_WINDOW_HOURS_MAX} hours`,
     );
     expect(REFUND_POLICY_COPY.reschedules).toContain(
-      `${MAX_CONSULTEE_RESCHEDULES} times`,
+      `${MAX_LEARNER_RESCHEDULES} times`,
     );
   });
 
@@ -65,11 +66,11 @@ describe("refund policy copy", () => {
     );
   });
 
-  it("says a subscription cancelled by the expert or our team refunds the sessions not yet held, never the held ones", () => {
-    expect(REFUND_POLICY_COPY.subscriptionExpertCancel).toContain(
+  it("says a mentorship cancelled by the expert or our team refunds the sessions not yet held, never the held ones", () => {
+    expect(REFUND_POLICY_COPY.mentorshipExpertCancel).toContain(
       "every session not yet held is refunded in full",
     );
-    expect(REFUND_POLICY_COPY.subscriptionExpertCancel).toContain(
+    expect(REFUND_POLICY_COPY.mentorshipExpertCancel).toContain(
       "Sessions already held are not refunded",
     );
   });

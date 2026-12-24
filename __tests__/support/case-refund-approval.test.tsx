@@ -1,3 +1,13 @@
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import * as React from "react";
 import {
   fireEvent,
@@ -8,18 +18,21 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const mockToast = jest.fn();
-const mockPost = jest.fn();
-jest.mock("../../hooks/use-toast", () => ({
+const mockToast = vi.hoisted(() => vi.fn());
+const mockPost = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-jest.mock("../../lib/auth/reauth-client", () => ({
+vi.mock("../../lib/auth/reauth-client", () => ({
   fetchWithReauth: (...args: unknown[]) => mockPost(...args),
 }));
 
+import { CaseRefundRecommendSchema } from "../../schemas/support-refund-recommend";
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
 import type { CaseResolution } from "../../components/support/resolution/resolution-data";
+import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
 import { supportKeys } from "../../lib/support/support-keys";
+import { formatCurrencyAmount } from "../../utils/formatting";
 
 const LONG_AGO = "2026-01-01T00:00:00.000Z";
 const recommendation: CaseResolution["recommendations"][number] = {
@@ -31,10 +44,10 @@ const recommendation: CaseResolution["recommendations"][number] = {
   decidedAt: null,
   releasesSeat: false,
   sessionsRemoved: null,
+  purpose: null,
   voidedAt: null,
   voidedById: null,
   refund: null,
-  pendingApprovalExpiresAt: null,
 };
 const base: CaseResolution = {
   decisions: [],
@@ -64,7 +77,19 @@ let preview = {
   note: null as string | null,
   committedPaise: 0,
   roomLeftPaise: null as number | null,
+  purpose: null as string | null,
+  sessionsRemoved: null as number | null,
+  coveredSessions: [] as { id: string; startsAt: string }[],
 };
+// A radio measures itself; jsdom has no ResizeObserver.
+beforeAll(() => {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+});
+
 const originalFetch = global.fetch;
 const originalUuid = Object.getOwnPropertyDescriptor(
   global.crypto,
@@ -80,16 +105,21 @@ beforeEach(() => {
     note: null,
     committedPaise: 0,
     roomLeftPaise: null,
+    purpose: null,
+    sessionsRemoved: null,
+    coveredSessions: [],
   };
   Object.defineProperty(global.crypto, "randomUUID", {
     configurable: true,
     value: () => "00000000-0000-4000-8000-000000000001",
   });
-  global.fetch = jest.fn().mockImplementation(async (input: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({ data: input.includes("/preview") ? preview : base }),
-  }));
+  global.fetch = vi.fn().mockImplementation(async function (input: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ data: input.includes("/preview") ? preview : base }),
+    };
+  });
   mockToast.mockClear();
   mockPost.mockReset().mockResolvedValue({
     ok: true,
@@ -115,11 +145,7 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
   });
   render(
     <QueryClientProvider client={client}>
-      <StaffCaseResolution
-        caseId="case_1"
-        paymentId={paymentId}
-        basePath="/dashboard/admin"
-      />
+      <StaffCaseResolution caseId="case_1" paymentId={paymentId} />
     </QueryClientProvider>,
   );
   return client;
@@ -129,48 +155,6 @@ function sentBody() {
   const init = mockPost.mock.calls[0][1] as { body: string };
   return JSON.parse(init.body) as Record<string, unknown>;
 }
-
-const awaitingApproval = {
-  ...base,
-  recommendations: [
-    { ...recommendation, pendingApprovalExpiresAt: "2026-10-21T12:00:00.000Z" },
-  ],
-};
-
-it("reads the second-admin wait from the resolution, not local state", async () => {
-  const client = renderPanel(awaitingApproval);
-  const pending = await screen.findByRole("status");
-  expect(pending).toHaveTextContent("Waiting for another admin’s approval");
-  expect(
-    screen.getByRole("link", { name: "View money approvals" }),
-  ).toHaveAttribute("href", "/dashboard/admin/money/payouts?tab=approvals");
-  expect(
-    screen.queryByRole("button", { name: "Review refund" }),
-  ).not.toBeInTheDocument();
-  expect(global.fetch).not.toHaveBeenCalledWith(
-    expect.stringContaining("/ops-proposals"),
-  );
-  client.clear();
-});
-
-it("hides Review and Decline from staff while an approval is open, without the admin link", async () => {
-  const client = renderPanel({
-    ...awaitingApproval,
-    canVoidRecommendations: false,
-    refundLimitPaise: 500_000,
-  });
-  await screen.findByRole("status");
-  expect(
-    screen.queryByRole("button", { name: "Review refund" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Decline" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("link", { name: "View money approvals" }),
-  ).not.toBeInTheDocument();
-  client.clear();
-});
 
 it("shows a chargeback block from the preview and refuses to confirm", async () => {
   preview.blockedReason = "A gateway chargeback is active";
@@ -249,6 +233,58 @@ it("tells a staff reviewer how much they can still refund today, from the previe
   client.clear();
 });
 
+it("blocks a staff review larger than what is left of the rolling limit, and names the limit", async () => {
+  preview.roomLeftPaise = 200_000;
+  const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  const limit = formatCurrencyAmount(STAFF_REFUND_ROLLING_PAISE, "INR");
+  expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    `This refund is more than the ₹2,000.00 left of your ${limit} limit for the last 24 hours. Ask an admin to send it.`,
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  expect(
+    screen.getByRole("button", { name: "Confirm refund review" }),
+  ).toBeDisabled();
+  client.clear();
+});
+
+it("asks for REFUND on a cash refund of ₹10,000 or more, says it cannot be undone, and sends the word", async () => {
+  preview = { ...preview, refundablePaise: 1_500_000, amountPaise: 1_500_000 };
+  const client = renderPanel({
+    ...base,
+    recommendations: [{ ...recommendation, amountPaise: 1_500_000 }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A refund cannot be undone.",
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  const confirm = screen.getByRole("button", { name: "Confirm refund review" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  expect(sentBody()).toMatchObject({
+    action: "REVIEW_REFUND",
+    approve: true,
+    confirm: "REFUND",
+  });
+  client.clear();
+});
+
 it("shows an admin reviewer no room-left line, since no limit binds them", async () => {
   preview.roomLeftPaise = null;
   const client = renderPanel(base, "pay_1");
@@ -262,13 +298,15 @@ it("shows an admin reviewer no room-left line, since no limit binds them", async
 
 it("takes a preview without the room-left figure as unavailable, not as no limit", async () => {
   const { roomLeftPaise: _omitted, ...withoutRoom } = preview;
-  (global.fetch as jest.Mock).mockImplementation(async (input: string) => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      data: input.includes("/preview") ? withoutRoom : base,
-    }),
-  }));
+  (global.fetch as Mock).mockImplementation(async function (input: string) {
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: input.includes("/preview") ? withoutRoom : base,
+      }),
+    };
+  });
   const client = renderPanel(base, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   await waitFor(() =>
@@ -278,6 +316,28 @@ it("takes a preview without the room-left figure as unavailable, not as no limit
   );
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   client.clear();
+});
+
+it("shows what the refund is for where it is approved: the purpose, or the sessions ticked", async () => {
+  preview.purpose = "GOODWILL";
+  renderPanel(base);
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  let dialog = within(await screen.findByRole("alertdialog"));
+  expect(dialog.getByText(/^Goodwill, on top:/)).toBeInTheDocument();
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+
+  preview = {
+    ...preview,
+    purpose: null,
+    sessionsRemoved: 2,
+    coveredSessions: [{ id: "occ_1", startsAt: "2026-12-01T10:00:00.000Z" }],
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  dialog = within(await screen.findByRole("alertdialog"));
+  const heading = dialog.getByText(
+    "Lost sessions ticked, of 2 taken off the plan",
+  );
+  expect(heading.parentElement?.textContent).toMatch(/1 Dec 2026/);
 });
 
 it("retries a FAILED refund through a fresh preview", async () => {
@@ -443,6 +503,7 @@ describe("a plan payment's refund priced in sessions", () => {
       sessionsTotal: 78,
       sessionsRefunded: 0,
       removable: 60,
+      voided: [],
     },
   };
 
@@ -500,6 +561,7 @@ describe("a plan payment's refund priced in sessions", () => {
           sessionsTotal: 78,
           sessionsRefunded: 18,
           removable: 0,
+          voided: [],
         },
       },
       "pay_1",
@@ -526,5 +588,65 @@ describe("a plan payment's refund priced in sessions", () => {
     expect(
       screen.queryByLabelText("Plan sessions to refund"),
     ).not.toBeInTheDocument();
+  });
+
+  it("asks what an amount is for with nothing chosen, and sends the choice in a body the route accepts", async () => {
+    renderPanel(planCase, "pay_1");
+    fireEvent.change(
+      await screen.findByLabelText("Recommended refund in rupees"),
+      { target: { value: "500" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "Sorry for the delay" } },
+    );
+    const send = screen.getByRole("button", { name: "Recommend refund" });
+    for (const option of screen.getAllByRole("radio"))
+      expect(option).not.toBeChecked();
+    expect(send).toBeDisabled();
+
+    fireEvent.click(screen.getByLabelText("Goodwill, on top"));
+    fireEvent.click(send);
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    expect(CaseRefundRecommendSchema.parse(sentBody())).toMatchObject({
+      action: "RECOMMEND_REFUND",
+      amountPaise: 50_000,
+      purpose: "GOODWILL",
+    });
+  });
+
+  it("names the lost session a refund by count is for, and asks no purpose", async () => {
+    const lost = "0192f0c1-0000-7000-8000-000000000001";
+    renderPanel(
+      {
+        ...planCase,
+        planRefund: {
+          ...planCase.planRefund!,
+          voided: [{ id: lost, startsAt: LONG_AGO }],
+        },
+      },
+      "pay_1",
+    );
+    fireEvent.change(await screen.findByLabelText("Plan sessions to refund"), {
+      target: { value: "1" },
+    });
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "The call dropped" } },
+    );
+    fireEvent.click(
+      screen
+        .getByText("Which lost sessions is this for?")
+        .closest("fieldset")!
+        .querySelector("input")!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
+
+    await waitFor(() => expect(mockPost).toHaveBeenCalled());
+    const sent = CaseRefundRecommendSchema.parse(sentBody());
+    expect(sent).toMatchObject({ sessions: 1, coveredOccurrenceIds: [lost] });
+    expect(sent).not.toHaveProperty("purpose");
   });
 });

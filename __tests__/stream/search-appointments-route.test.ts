@@ -1,34 +1,37 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  *
  * The chat search offers exactly the conversations `/api/stream/channels/open`
- * will accept, finds them by the OTHER party, plan title, email (consultants
+ * will accept, finds them by the OTHER party, plan title, email (experts
  * only) or session date, and ranks before it caps.
  */
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-let mockSession: { user: { id: string } } | null = { user: { id: "viewer" } };
-const mockConsultations = jest.fn();
-const mockSubscriptions = jest.fn();
-const mockWebinars = jest.fn();
-const mockClasses = jest.fn();
+let mockSession: { user: { id: string } } | null = vi.hoisted(() => ({
+  user: { id: "viewer" },
+}));
+const mockConsultations = vi.hoisted(() => vi.fn());
+const mockMentorships = vi.hoisted(() => vi.fn());
+const mockWebinars = vi.hoisted(() => vi.fn());
+const mockClasses = vi.hoisted(() => vi.fn());
 
-jest.mock("../../lib/auth-server", () => ({
+vi.mock("../../lib/auth-server", () => ({
   getSession: async () => mockSession,
 }));
-jest.mock("../../lib/prisma", () => ({
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findMany: (...a: unknown[]) => mockConsultations(...a) },
-    mentorship: { findMany: (...a: unknown[]) => mockSubscriptions(...a) },
+    mentorship: { findMany: (...a: unknown[]) => mockMentorships(...a) },
     webinar: { findMany: (...a: unknown[]) => mockWebinars(...a) },
     class: { findMany: (...a: unknown[]) => mockClasses(...a) },
   },
 }));
-jest.mock("../../lib/stream/event-channel-service", () => ({
+vi.mock("../../lib/stream/event-channel-service", () => ({
   buildBookingOrgScopeWhere: () => undefined,
 }));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import { GET } from "../../app/api/stream/channels/search-appointments/route";
 import { getDmChannelId } from "../../lib/stream-utils";
@@ -59,8 +62,8 @@ const person = ({ id, name, email = null }: Person) => ({
 function consultation(opts: {
   id: string;
   title?: string;
-  consultant: Person;
-  consultee: Person;
+  expert: Person;
+  learner: Person;
   startsAt?: Date;
   createdAt?: Date;
 }) {
@@ -71,11 +74,11 @@ function consultation(opts: {
       title: opts.title ?? "Career plan",
       organizationId: null,
       expertProfile: {
-        id: `cp-${opts.consultant.id}`,
-        user: person(opts.consultant),
+        id: `cp-${opts.expert.id}`,
+        user: person(opts.expert),
       },
     },
-    requestedBy: { user: person(opts.consultee) },
+    requestedBy: { user: person(opts.learner) },
     appointment: {
       organizationId: null,
       occurrences: opts.startsAt ? [{ startsAt: opts.startsAt }] : [],
@@ -127,7 +130,7 @@ async function search(params: Record<string, string>) {
 beforeEach(() => {
   mockSession = { user: { id: "viewer" } };
   mockConsultations.mockResolvedValue([]);
-  mockSubscriptions.mockResolvedValue([]);
+  mockMentorships.mockResolvedValue([]);
   mockWebinars.mockResolvedValue([]);
   mockClasses.mockResolvedValue([]);
 });
@@ -170,7 +173,7 @@ describe("access", () => {
   });
 
   it.each(["constructor", "__proto__"])(
-    "treats %p as plain text, not a date",
+    "treats %j as plain text, not a date",
     async (q) => {
       expect((await search({ q })).status).toBe(200);
       const where =
@@ -190,7 +193,7 @@ describe("what the query asks of the database", () => {
     expect(mockConsultations.mock.calls[0][0].where.AND).toContainEqual(
       nonDmDirectBooking,
     );
-    expect(mockSubscriptions.mock.calls[0][0].where.AND).toContainEqual(
+    expect(mockMentorships.mock.calls[0][0].where.AND).toContainEqual(
       nonDmDirectBooking,
     );
   });
@@ -198,7 +201,7 @@ describe("what the query asks of the database", () => {
   it("searches only the other party's name, never the caller's own", async () => {
     await search({ q: "karen" });
     const arms = mockConsultations.mock.calls[0][0].where.AND[0].OR;
-    // Consultee caller: the consultant's name, guarded by "I am the requester".
+    // Learner caller: the expert's name, guarded by "I am the requester".
     expect(arms).toContainEqual({
       requestedBy: { userId: "viewer" },
       consultationPlan: {
@@ -207,7 +210,7 @@ describe("what the query asks of the database", () => {
         },
       },
     });
-    // Consultant caller: the consultee's name or email, guarded by "I am the host".
+    // Expert caller: the learner's name or email, guarded by "I am the host".
     expect(arms).toContainEqual({
       consultationPlan: { expertProfile: { userId: "viewer" } },
       requestedBy: {
@@ -279,8 +282,8 @@ describe("what the query asks of the database", () => {
 });
 
 describe("the rows it returns", () => {
-  it("labels a consultee's row with the consultant and points at the real channel", async () => {
-    const consultant = {
+  it("labels a learner's row with the expert and points at the real channel", async () => {
+    const expert = {
       id: "karen",
       name: "Karen Anderson",
       email: "karen@x.io",
@@ -288,8 +291,8 @@ describe("the rows it returns", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",
-        consultant,
-        consultee: VIEWER,
+        expert,
+        learner: VIEWER,
         startsAt: new Date("2026-11-03T09:00:00Z"),
       }),
     ]);
@@ -306,14 +309,14 @@ describe("the rows it returns", () => {
     ]);
   });
 
-  it("shows a consultant the consultee's email only when the email is what matched", async () => {
-    const consultee = {
+  it("shows an expert the learner's email only when the email is what matched", async () => {
+    const learner = {
       id: "asha",
       name: "Asha Rao",
       email: "asha.rao@mail.io",
     };
     mockConsultations.mockResolvedValue([
-      consultation({ id: "c1", consultant: VIEWER, consultee }),
+      consultation({ id: "c1", expert: VIEWER, learner }),
     ]);
 
     const byEmail = (await search({ q: "mail.io" })).body;
@@ -323,16 +326,16 @@ describe("the rows it returns", () => {
     expect(byName[0].counterpartyEmail).toBeUndefined();
   });
 
-  it("never returns a consultant's email to a consultee", async () => {
+  it("never returns an expert's email to a learner", async () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",
-        consultant: {
+        expert: {
           id: "karen",
           name: "Karen Anderson",
           email: "karen@secret.io",
         },
-        consultee: VIEWER,
+        learner: VIEWER,
       }),
     ]);
     const { body } = await search({ q: "secret.io" });
@@ -373,11 +376,11 @@ describe("the rows it returns", () => {
 
   it("skips a legacy self-booked row instead of failing the search", async () => {
     mockConsultations.mockResolvedValue([
-      consultation({ id: "self", consultant: VIEWER, consultee: VIEWER }),
+      consultation({ id: "self", expert: VIEWER, learner: VIEWER }),
       consultation({
         id: "ok",
-        consultant: { id: "karen", name: "Karen Anderson" },
-        consultee: VIEWER,
+        expert: { id: "karen", name: "Karen Anderson" },
+        learner: VIEWER,
       }),
     ]);
     const { status, body } = await search({ q: "karen" });
@@ -392,13 +395,13 @@ describe("ranking and the cap", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "f",
-        consultant: { id: "frank", name: "Frank Lee" },
-        consultee: VIEWER,
+        expert: { id: "frank", name: "Frank Lee" },
+        learner: VIEWER,
       }),
       consultation({
         id: "r",
-        consultant: { id: "rahul", name: "Rahul Das" },
-        consultee: VIEWER,
+        expert: { id: "rahul", name: "Rahul Das" },
+        learner: VIEWER,
       }),
     ]);
     const { body } = await search({ q: "ra" });
@@ -409,13 +412,13 @@ describe("ranking and the cap", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "a",
-        consultant: { id: "a", name: "Aaron" },
-        consultee: VIEWER,
+        expert: { id: "a", name: "Aaron" },
+        learner: VIEWER,
       }),
       consultation({
         id: "z",
-        consultant: { id: "z", name: "Zoya" },
-        consultee: VIEWER,
+        expert: { id: "z", name: "Zoya" },
+        learner: VIEWER,
         startsAt: new Date("2026-11-03T09:00:00Z"),
       }),
     ]);
@@ -430,14 +433,14 @@ describe("ranking and the cap", () => {
         consultation({
           id: `k${i}`,
           title: `Plan ${i}`,
-          consultant: karen,
-          consultee: VIEWER,
+          expert: karen,
+          learner: VIEWER,
         }),
       ),
       consultation({
         id: "liam",
-        consultant: { id: "liam", name: "Liam Anderson" },
-        consultee: VIEWER,
+        expert: { id: "liam", name: "Liam Anderson" },
+        learner: VIEWER,
       }),
     ]);
     const { body } = await search({ q: "anderson" });
@@ -451,11 +454,11 @@ describe("ranking and the cap", () => {
       Array.from({ length: 30 }, (_, i) =>
         consultation({
           id: `c${i}`,
-          consultant: {
+          expert: {
             id: `p${i}`,
             name: `Person ${String(i).padStart(2, "0")}`,
           },
-          consultee: VIEWER,
+          learner: VIEWER,
         }),
       ),
     );
@@ -468,8 +471,8 @@ describe("people mode (the New message picker)", () => {
   const person = (id: string, name: string) =>
     consultation({
       id,
-      consultant: { id: `p-${id}`, name },
-      consultee: VIEWER,
+      expert: { id: `p-${id}`, name },
+      learner: VIEWER,
     });
 
   it("lists connections with no text, from bookings only and never events", async () => {
@@ -520,8 +523,8 @@ describe("people mode (the New message picker)", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "c1",
-        consultant: VIEWER,
-        consultee: { id: "asha", name: null, email: "asha@mail.io" },
+        expert: VIEWER,
+        learner: { id: "asha", name: null, email: "asha@mail.io" },
       }),
     ]);
     const { body } = await search({ mode: "people" });
@@ -550,11 +553,11 @@ describe("people mode (the New message picker)", () => {
       Array.from({ length: 60 }, (_, i) =>
         consultation({
           id: `c${i}`,
-          consultant: {
+          expert: {
             id: `p${i}`,
             name: `Person ${String(i).padStart(2, "0")}`,
           },
-          consultee: VIEWER,
+          learner: VIEWER,
           createdAt: new Date(Date.UTC(2026, 0, 1, 0, i)),
         }),
       ),
@@ -575,14 +578,14 @@ describe("people mode (the New message picker)", () => {
     mockConsultations.mockResolvedValue([
       consultation({
         id: "old",
-        consultant: { id: "a", name: "Rahul Das" },
-        consultee: VIEWER,
+        expert: { id: "a", name: "Rahul Das" },
+        learner: VIEWER,
         createdAt: new Date("2020-01-01T00:00:00Z"),
       }),
       consultation({
         id: "new",
-        consultant: { id: "b", name: "Frank Lee" },
-        consultee: VIEWER,
+        expert: { id: "b", name: "Frank Lee" },
+        learner: VIEWER,
         createdAt: new Date("2026-06-01T00:00:00Z"),
       }),
     ]);

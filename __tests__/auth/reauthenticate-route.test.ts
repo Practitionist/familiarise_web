@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
 /**
@@ -7,29 +7,31 @@
  * operators, and a CAS stamp of `reauthenticatedAt` on the caller's session.
  */
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { APIError } from "better-auth/api";
 import { NextRequest } from "next/server";
 import { isFreshSession, requireFreshSession } from "@/lib/auth/step-up";
 
-const mockDb = {
-  account: { findFirst: jest.fn() },
-  session: { updateMany: jest.fn() },
+const mockDb = vi.hoisted(() => ({
+  $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(mockDb),
+  account: { findFirst: vi.fn() },
+  session: { updateMany: vi.fn() },
   twoFactor: {
-    findUnique: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(),
+    findUnique: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
   },
-};
-jest.mock("../../lib/prisma", () => ({
+}));
+vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
     return mockDb;
   },
 }));
 
-const mockVerifyPassword = jest.fn();
-const mockVerifyTOTP = jest.fn();
-jest.mock("../../lib/auth", () => ({
+const mockVerifyPassword = vi.hoisted(() => vi.fn());
+const mockVerifyTOTP = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth", () => ({
   __esModule: true,
   auth: {
     api: {
@@ -39,22 +41,22 @@ jest.mock("../../lib/auth", () => ({
   },
 }));
 
-const mockRequireApiAuth = jest.fn();
-jest.mock("../../lib/auth-helpers", () => ({
+const mockRequireApiAuth = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: (opts: unknown) => mockRequireApiAuth(opts),
 }));
-const mockSecurityEmail = jest.fn();
-jest.mock("../../lib/auth/security-email", () => ({
-  sendSecurityEventEmail: (...a: unknown[]) => mockSecurityEmail(...a),
+const mockStageNotice = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/auth/stage-security-event", () => ({
+  stageSecurityEvent: (...a: unknown[]) => mockStageNotice(...a),
 }));
-jest.mock("../../lib/rate-limit", () => ({
+vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   reauthLimiter: {},
-  applyRateLimit: jest.fn().mockResolvedValue(null),
+  applyRateLimit: vi.fn().mockResolvedValue(null),
 }));
-jest.mock("next/headers", () => ({
-  headers: jest.fn().mockResolvedValue(new Headers()),
+vi.mock("next/headers", () => ({
+  headers: vi.fn().mockResolvedValue(new Headers()),
 }));
 
 import { POST } from "@/app/api/user/reauthenticate/route";
@@ -77,7 +79,7 @@ function signedIn(role: string) {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
+  vi.clearAllMocks();
   mockDb.account.findFirst.mockResolvedValue({ id: "acc" });
   mockDb.session.updateMany.mockResolvedValue({ count: 1 });
   mockVerifyPassword.mockResolvedValue({ status: true });
@@ -85,6 +87,7 @@ beforeEach(() => {
   mockDb.twoFactor.findUnique.mockResolvedValue({ lockedUntil: null });
   mockDb.twoFactor.update.mockResolvedValue({ failedVerificationCount: 1 });
   mockDb.twoFactor.updateMany.mockResolvedValue({ count: 1 });
+  mockStageNotice.mockResolvedValue({});
 });
 
 describe("step-up two-factor lockout", () => {
@@ -108,14 +111,10 @@ describe("step-up two-factor lockout", () => {
     expect(mockDb.session.updateMany).not.toHaveBeenCalled();
   });
 
-  it("counts a wrong code and locks on the tenth, emailing the user", async () => {
+  it("counts a wrong code and locks on the tenth, staging the user's notice with the lock", async () => {
     signedIn("STAFF");
     mockVerifyTOTP.mockRejectedValue(new APIError("UNAUTHORIZED"));
     mockDb.twoFactor.update.mockResolvedValue({ failedVerificationCount: 10 });
-    const lockedUntil = new Date(Date.now() + 900_000);
-    mockDb.twoFactor.findUnique
-      .mockResolvedValueOnce({ lockedUntil: null })
-      .mockResolvedValue({ lockedUntil });
 
     const res = await call({ password: "pw", totpCode: "123456" });
 
@@ -130,10 +129,24 @@ describe("step-up two-factor lockout", () => {
         data: expect.objectContaining({ lockedUntil: expect.any(Date) }),
       }),
     );
-    expect(mockSecurityEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "u1" }),
-      { kind: "two-factor-locked", lockedUntil },
-    );
+    const { lockedUntil } = mockDb.twoFactor.updateMany.mock.calls[0][0].data;
+    expect(mockStageNotice.mock.calls).toEqual([
+      [mockDb, "u1", { kind: "two-factor-locked", lockedUntil }],
+    ]);
+  });
+
+  it("still counts a wrong code when the lockout notice cannot be staged", async () => {
+    signedIn("STAFF");
+    mockVerifyTOTP.mockRejectedValue(new APIError("UNAUTHORIZED"));
+    mockDb.twoFactor.update.mockResolvedValue({ failedVerificationCount: 10 });
+    mockStageNotice.mockRejectedValue(new Error("outbox write failed"));
+
+    const res = await call({ password: "pw", totpCode: "123456" });
+
+    expect(res.status).toBe(400);
+    // Once in the transaction that rolled back, once on its own.
+    expect(mockDb.twoFactor.update).toHaveBeenCalledTimes(2);
+    expect(mockDb.twoFactor.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it("resets the failure count after a correct code", async () => {

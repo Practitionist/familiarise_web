@@ -4,7 +4,7 @@
 **Personas:** H2 (IST) host; buyers B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles), DR (Australia/Sydney), B4 (IST); ST.
 **Docs under test:** `docs/booking/02-event-types-and-validation.md` (capacity), `lib/payments/checkout/handlers/webinar.ts`, `lib/booking/event-waitlist.ts`, `components/booking/CancellationPolicyNote.tsx`, `docs/decisions/2026-09-27-offering-plan-draft-status.md`.
 
-Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars/[planId]`, then `/checkout/plans/webinar/[planId]?eventId=<webinarId>`. A seat is an `AppointmentParticipant` (`role = CONSULTEE`) on the webinar's one shared appointment: `HELD` while a card payment is pending, `CONFIRMED` once paid (or at once for a free webinar). Races on the last seat in depth are 09's (`CC-`).
+Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars/[planId]`, then `/checkout/plans/webinar/[planId]?eventId=<webinarId>`. A seat is an `AppointmentParticipant` (`role = LEARNER`) on the webinar's one shared appointment: `HELD` while a card payment is pending, `CONFIRMED` once paid (or at once for a free webinar). Races on the last seat in depth are 09's (`CC-`).
 
 ## WE-15 — A webinar without a time is a draft
 
@@ -19,31 +19,31 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 
 **Expect:**
 
-- Step 1: the editor refuses ("Start time is required"; the description says "Required before publishing."). Record whether the editor offers any way to save a time-less draft. If not, a draft without a time can only come from the API or the org catalog: note it.
+- Step 1: the editor refuses ("Start time is required"; the description says "Required before publishing."). Record whether the editor offers any way to save a time-less draft. If not, a draft without a time can only come from the API: note it.
 - Step 2: 2xx; `Webinar.status = DRAFT`, no appointment, no occurrence.
 - Step 3: not listed; the public URL is hidden from B1 (404 or not-available page).
-- Step 4: the card reads "Not scheduled yet · Schedule now".
+- Step 4: the card reads "Not scheduled yet · Set times".
 
 **Probe further:** the "Sessions" section says "A webinar goes live once it has a scheduled time." Does the editor's status control (draft/publish) agree with that sentence?
 
-## WE-16 — Schedule a draft from "Schedule now"
+## WE-16 — Schedule a draft from "Set times"
 
 **Steps:**
 
-1. As H2, click **Schedule now** on `qa-WE-15`'s card.
+1. As H2, click **Set times** on `qa-WE-15`'s card.
 2. Read the page (title "Manage timings: <title> — Familiarise"). Place one 60-minute session on a Free cell next Friday 19:00 IST. Save.
 3. Reload the Offerings list and the public page as B2.
 
 **Expect:**
 
-- URL `/dashboard/consultant/[cid]/appointments/unscheduled-webinar-<id>/timings`; the grid (desktop) for one session.
+- URL `/dashboard/expert/[cid]/appointments/unscheduled-webinar-<id>/timings`; the grid (desktop) for one session.
 - After save: an appointment with one occurrence (13:30Z–14:30Z); record `Webinar.status` (it should become `SCHEDULED` or stay `DRAFT` until published; report what the card says).
 - B2 sees Friday 13:30–14:30 London if published.
 
 **Probe further:**
 
 - This path uses the week grid, not the `SingleTimePicker` the editor uses. Same rules? Try an off-hours cell (grid) vs Outside your hours (picker): do they agree that a host may run a webinar outside hours?
-- At 390×844 the grid shows the desktop-only notice. Can a phone host schedule a draft webinar at all? The editor's picker works on a phone; does "Schedule now" send them to the editor instead?
+- At 390×844 **Set times** shows the month and the day's times, with a full-width **Set times** button at the foot, and no desktop-only notice. Save a time there: the same row and the same length as from the grid.
 
 ## WE-17 — A draft can't be published without a time; status changes only through the editor or cancel
 
@@ -71,7 +71,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 **Expect:**
 
 - Page: "Upcoming", "Next session: <date> at <time> <zone>", a seats line, a register button (record its label).
-- DB: B1 `CONSULTEE` participant `CONFIRMED`; no gateway step; a zero-amount payment row or none (record). R-05 unchanged (seats don't add host time).
+- DB: B1 `LEARNER` participant `CONFIRMED`; no gateway step; a zero-amount payment row or none (record). R-05 unchanged (seats don't add host time).
 - B1's Appointments lists it in IST; H2's Participants lists B1; seats left drops by 1.
 
 **Cross-check:** bells and outbox for B1 (confirmation) and H2 (new registrant, if any).
@@ -89,7 +89,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 **Expect:**
 
 - Checkout note heading "If you cancel this seat", lines "Cancel at least 24 hours before it starts and the seat is refunded in full. Inside that window the seat cannot be refunded." and "You have <N> h of notice left — that is <N − 24> h inside the free-cancellation window." plus the rail line "Any refund for this seat reaches your original payment method in 5–7 working days."
-- DB: each buyer `CONSULTEE` participant `CONFIRMED` after capture (it was `HELD` before), `paymentId` set; R-04 per seat: `Payment` `SUCCEEDED` ₹500 (+ tax as shown), `isMockPayment`; earnings for H2 with a 48 h hold after the session.
+- DB: each buyer `LEARNER` participant `CONFIRMED` after capture (it was `HELD` before), `paymentId` set; R-04 per seat: `Payment` `SUCCEEDED` ₹500 (+ tax as shown), `isMockPayment`; earnings for H2 with a 48 h hold after the session.
 - B2 sees Wed 12:30–14:00 London; B3 sees Wed 04:30–06:00 Los Angeles. Seats left "3 of 5".
 
 **Cross-check:** H2's Participants (2 buyers), H2 Earnings (pending), each buyer's Payments; bells and outbox.
@@ -133,6 +133,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 4. As H2, set **Waitlist size** to 1 on `qa-WE-21`; as DR, try to join after B3.
 5. As B3, join waitlists on 5 other sold-out events (if available), then a sixth.
 6. As B3, leave `qa-WE-21`'s waitlist.
+7. Signed out, open a class with two sold-out batches and press **Sign in to join this batch's waitlist** on the second; sign in as B3.
 
 **Expect:**
 
@@ -142,6 +143,7 @@ Buyers reach a webinar from the expert page or `/explore/programs/plans/webinars
 - 4 → 409 `WAITLIST_FULL`, "The waitlist for this session is full."
 - 5 → 409 `EVENT_WAITLIST_CAP`, "You can wait on at most 5 sessions at once — leave one to add another." (BLOCKED if you can't build 6 sold-out events cheaply.)
 - 6 → row closed; B3 can rejoin.
+- 7 → the class page opens at the second batch with "Press the button to join this waitlist"; no `AppointmentWaitlist` row until B3 presses it. If a seat opened meanwhile, that batch shows **Enrol in this batch**.
 
 **Probe further:** does H2 see how many are waiting? The editor shows "<n> waiting — raising capacity notifies them." next to Max participants.
 

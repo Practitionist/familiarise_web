@@ -11,9 +11,16 @@ import {
   isPublicExpertProfile,
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
+import {
+  reviewEngagementSelect,
+  reviewEngagementTag,
+  type ReviewEngagementFacts,
+} from "@/lib/reviews-engagement";
+import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
+import { planReviewsWhere, type ReviewPlan } from "@/lib/reviews-plan";
+import { Prisma } from "@prisma/client";
 import type {
   AppointmentsType,
-  ReviewActor,
   RatingCause,
   ReviewTrack,
   OccurrenceCompletionStatus,
@@ -31,48 +38,8 @@ export function resolveRatingCausePatch(
 }
 
 /**
- * #705 / #1300 — the publication gates are code constants, not columns and not
- * env vars: one platform-wide trust policy that has to be byte-identical in the
- * explore sort, the profile page and any structured-data `aggregateRating`. A
- * per-consultant column would invite tuning, which is exactly the gaming vector
- * the threshold exists to close, and an env var makes preview and production
- * disagree about a number users can see. Same call as MIN_COHORT in the org
- * feedback summary.
- *
- * Five rather than Practo's ten: at launch a threshold of ten would leave
- * almost every consultant with no visible score at all, and an honest "not
- * enough yet" only helps if some consultants clear it.
- */
-
-/**
- * The 1:1 gate. 1:1 counts distinct CLIENTS: a 1:1 review row is one per (consultant, client)
- * pair, so "five" means five different people — under a per-purchase model it
- * could have meant five bookings from two people.
- */
-export const MIN_RATED_CLIENTS_ONE_TO_ONE = 5;
-
-/**
- * Group counts distinct EVENTS, not attendees. Two hundred people at one webinar
- * are one data point about the consultant, and five webinars is the same
- * evidentiary bar as five clients.
- */
-export const MIN_RATED_EVENTS_GROUP = 5;
-
-/**
- * ...and an event only becomes a data point once enough of its attendees
- * answered. Without this a 200-seat webinar with two replies buys a published
- * score off two opinions. Peloton deleted its class rating outright because the
- * distribution had no variance; a response floor is the cheaper version of
- * caring about that.
- */
-export const MIN_GROUP_RESPONSES_PER_EVENT = 5;
-
-/**
- * Which reputation a booking's review belongs to.
- *
- * Keyed on the booking SHAPE, not on a stored flag: a webinar or a class is a
- * group product however few people turned up, and a consultation, subscription
- * or trial is 1:1 however long it ran.
+ * A booking's review track, keyed on the booking shape: a webinar or class is
+ * GROUP, anything else ONE_TO_ONE. It decides which payments speak for the review.
  */
 export function trackForAppointment(row: {
   webinarId: string | null;
@@ -191,449 +158,241 @@ export async function settleRecentAttendance(
   }
 }
 
-/** A review row, reduced to what the score needs. */
-interface ScorableReview {
+/** What a score read selects: the reviewer, the rating, when it was written, the plan of a group booking, removal, staff exclusion and the engagement facts. */
+export const scorableReviewSelect = {
+  ...reviewEngagementSelect,
+  id: true,
+  rating: true,
+  learnerProfileId: true,
+  excludedFromAggregateAt: true,
+  deletedAt: true,
+  createdAt: true,
+  appointment: {
+    select: {
+      ...reviewEngagementSelect.appointment.select,
+      webinar: { select: { webinarPlanId: true } },
+      class: { select: { classPlanId: true } },
+    },
+  },
+} satisfies Prisma.ExpertReviewSelect;
+
+/** A review row as {@link scorableReviewSelect} reads it, money as number or bigint. */
+export interface ScorableReview extends Omit<
+  ReviewEngagementFacts,
+  "appointment"
+> {
+  id: string;
   rating: number;
-  track: ReviewTrack | null;
-  ratingUnitId: string | null;
+  learnerProfileId: string;
+  excludedFromAggregateAt: Date | null;
+  deletedAt: Date | null;
+  createdAt: Date;
+  appointment:
+    | (NonNullable<ReviewEngagementFacts["appointment"]> & {
+        webinar: { webinarPlanId: string } | null;
+        class: { classPlanId: string } | null;
+      })
+    | null;
 }
 
-/** One track's answer. */
-interface TrackScore {
-  /** The plain arithmetic mean of the data points; NULL below the publication gate. */
+/**
+ * A review counts toward a score when it names a booking, staff have not
+ * excluded it, and its engagement was charged and not fully refunded.
+ */
+export function countsTowardScore(
+  review: ReviewEngagementFacts & { excludedFromAggregateAt: Date | null },
+): boolean {
+  return (
+    review.appointmentId !== null &&
+    review.excludedFromAggregateAt === null &&
+    reviewEngagementTag(review) === null
+  );
+}
+
+/** A live review that counts toward a score. */
+export const countedLive = (r: ScorableReview) =>
+  r.deletedAt === null && countsTowardScore(r);
+
+/** A published score and the distinct reviewers it rests on. */
+export interface PublishedScore {
+  /** Mean of the votes rounded to 2 decimals; NULL below MIN_DISTINCT_REVIEWERS. */
   published: number | null;
-  /** Data points: distinct clients for 1:1, qualifying events for group. Always shown beside the score. */
   count: number;
 }
 
-/** Round to two decimals, the precision every surface renders. */
+/** Creation time of the newest review in `counted`, or null; an edit keeps `createdAt`, so editing an old review does not move it. */
+function newestCountedReviewAt(counted: { createdAt: Date }[]): Date | null {
+  let newest: Date | null = null;
+  for (const { createdAt } of counted)
+    if (newest === null || createdAt > newest) newest = createdAt;
+  return newest;
+}
+
+/** Round to two decimals, the precision a score is stored at. */
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/**
- * #1566 — a published score is the plain mean of its track's data points once the
- * gate clears, and nothing before. No prior, no decay: at this scale a Bayesian
- * average manufactures "why is my 5.0 shown as 4.65" tickets, and the count printed
- * beside every score is the disclosure that lets thin samples sort honestly.
- * ADR 29 names the trigger for a disclosed prior; see docs/reviews/02-two-track-scoring.md.
- */
-function scoreTrack(points: number[], minCount: number): TrackScore {
-  if (points.length < minCount)
-    return { published: null, count: points.length };
-  const mean = points.reduce((sum, r) => sum + r, 0) / points.length;
-  return { published: round2(mean), count: points.length };
-}
-
-/**
- * The 1:1 track: one review IS one data point, because a 1:1 row is one per
- * client. No bucket key needed — that is the simplification the split buys.
- */
-function oneToOnePoints(rows: ScorableReview[]): number[] {
-  return rows.filter((r) => r.track === "ONE_TO_ONE").map((r) => r.rating);
-}
-
-/**
- * The group track: one EVENT is one data point, and only once enough of its
- * attendees answered.
- *
- * Weighting per attendee systematically punishes whoever fills the room;
- * weighting per event lets a three-person class outvote a two-hundred-person
- * one. Within the group track, one-event-one-vote plus a response floor is the
- * honest compromise: the floor is what stops a 200-seat webinar with two replies
- * counting at all.
- */
-function groupPoints(rows: ScorableReview[]): number[] {
-  const byEvent = new Map<string, number[]>();
-  for (const r of rows) {
-    // A GROUP review with no event key cannot be attributed to an event, so it
-    // cannot be one data point about one. Legacy rows land here and are skipped
-    // rather than guessed at.
-    if (r.track !== "GROUP" || !r.ratingUnitId) continue;
-    const acc = byEvent.get(r.ratingUnitId);
-    if (acc) acc.push(r.rating);
-    else byEvent.set(r.ratingUnitId, [r.rating]);
+/** One vote per distinct reviewer: the unrounded mean of that reviewer's ratings in `rows`. */
+export function reviewerVotes(
+  rows: { learnerProfileId: string; rating: number }[],
+): number[] {
+  const byReviewer = new Map<string, { sum: number; n: number }>();
+  for (const { learnerProfileId, rating } of rows) {
+    const acc = byReviewer.get(learnerProfileId);
+    if (acc) {
+      acc.sum += rating;
+      acc.n += 1;
+    } else byReviewer.set(learnerProfileId, { sum: rating, n: 1 });
   }
-  return [...byEvent.values()]
-    .filter((ratings) => ratings.length >= MIN_GROUP_RESPONSES_PER_EVENT)
-    .map((ratings) => ratings.reduce((a, b) => a + b, 0) / ratings.length);
+  return [...byReviewer.values()].map(({ sum, n }) => sum / n);
 }
 
-/** Does any track publish a score now and lose it once this review leaves the arithmetic? */
+/** The plain mean of the votes once MIN_DISTINCT_REVIEWERS have voted, and nothing before. */
+export function scoreVotes(votes: number[]): PublishedScore {
+  if (votes.length < MIN_DISTINCT_REVIEWERS)
+    return { published: null, count: votes.length };
+  const mean = votes.reduce((sum, v) => sum + v, 0) / votes.length;
+  return { published: round2(mean), count: votes.length };
+}
+
+/** The webinar or class plan a review's booking belongs to, or null for a 1:1 booking. */
+export function reviewPlan(review: ScorableReview): ReviewPlan | null {
+  const webinarPlanId = review.appointment?.webinar?.webinarPlanId;
+  if (webinarPlanId) return { kind: "webinar", id: webinarPlanId };
+  const classPlanId = review.appointment?.class?.classPlanId;
+  return classPlanId ? { kind: "class", id: classPlanId } : null;
+}
+
+const planKey = (plan: ReviewPlan) => `${plan.kind}:${plan.id}`;
+
+/** Each plan with its score, from its live counted reviews among `rows`. */
+function planScores(
+  plans: ReviewPlan[],
+  rows: ScorableReview[],
+): { plan: ReviewPlan; score: PublishedScore }[] {
+  const counted = new Map<string, ScorableReview[]>(
+    plans.map((p) => [planKey(p), []]),
+  );
+  for (const row of rows) {
+    const plan = reviewPlan(row);
+    if (plan && countedLive(row)) counted.get(planKey(plan))?.push(row);
+  }
+  return plans.map((plan) => ({
+    plan,
+    score: scoreVotes(reviewerVotes(counted.get(planKey(plan)) ?? [])),
+  }));
+}
+
+const PLAN_TABLE: Record<ReviewPlan["kind"], Prisma.Sql> = {
+  webinar: Prisma.sql`"WebinarPlan"`,
+  class: Prisma.sql`"ClassPlan"`,
+};
+
+/** Writes every given plan's score of one kind in one statement; a NULL rating is written as NULL. */
+async function writePlanScores(
+  tx: ScoringTx,
+  kind: ReviewPlan["kind"],
+  scored: { plan: ReviewPlan; score: PublishedScore }[],
+): Promise<void> {
+  const ofKind = scored.filter((s) => s.plan.kind === kind);
+  if (ofKind.length === 0) return;
+  const ids = ofKind.map((s) => s.plan.id);
+  const ratings = ofKind.map((s) => s.score.published);
+  const counts = ofKind.map((s) => s.score.count);
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE ${PLAN_TABLE[kind]} p
+    SET "publishedRating" = v.rating, "ratedReviewerCount" = v.n
+    FROM unnest(${ids}::uuid[], ${ratings}::float8[], ${counts}::int4[]) AS v(id, rating, n)
+    WHERE p.id = v.id
+  `);
+}
+
+/** Is a score published now, and lost once this review leaves `counted`? */
 export function exclusionUnpublishesScore(
-  counted: (ScorableReview & { id: string })[],
+  counted: { id: string; learnerProfileId: string; rating: number }[],
   reviewId: string,
 ): boolean {
   if (!counted.some((r) => r.id === reviewId)) return false;
   const without = counted.filter((r) => r.id !== reviewId);
-  const loses = (points: (rows: ScorableReview[]) => number[], min: number) =>
-    scoreTrack(points(counted), min).published !== null &&
-    scoreTrack(points(without), min).published === null;
   return (
-    loses(oneToOnePoints, MIN_RATED_CLIENTS_ONE_TO_ONE) ||
-    loses(groupPoints, MIN_RATED_EVENTS_GROUP)
+    scoreVotes(reviewerVotes(counted)).published !== null &&
+    scoreVotes(reviewerVotes(without)).published === null
   );
 }
 
+/** The scoring rules a recompute applies; raise it when they change and the nightly catch-up recomputes every expert stored under a lower one, once. */
+export const SCORING_RULES_VERSION = 1;
+
 /** The exact delegate methods scoring touches. Narrow on purpose: the dry run
- *  in lib/reviews-recompute.ts stubs `consultantProfile.update` against this
- *  type, so a new dependency here fails the build there, not an operator's
- *  pre-flight against production data. */
+ *  in lib/reviews-recompute.ts stubs the writes against this type, so a new
+ *  dependency here fails the build there. */
 export type ScoringTx = {
   expertReview: Pick<Tx["expertReview"], "findMany">;
   expertProfile: Pick<Tx["expertProfile"], "update">;
+  $executeRaw: Tx["$executeRaw"];
 };
 
 /**
- * Recompute the denormalized rating columns on ConsultantProfile.
+ * Recompute the expert's score and the score of every webinar or class plan
+ * any of their reviews (removed ones included) belongs to: 1 or 2 joined
+ * reads, 1 profile write and at most 1 write per plan kind, however many plans.
  *
- * TWO published scores, because a twelve-session 1:1 engagement and a 200-seat
- * webinar are different products bought by different people and averaging them
- * tells a buyer of either one nothing. Airbnb shows a listing rating beside a
- * host rating for the same reason.
- *
- * Every create/update/delete must call this inside a Serializable transaction
- * with retry — it is a read-then-write over rows two concurrent reviewers both
- * touch, so at READ COMMITTED the second write overwrites an average computed
- * without the first review and the published score stays wrong.
+ * Call it inside a Serializable transaction with retry: it reads rows a
+ * concurrent review also changes, and a weaker level loses one of the two.
  */
-async function recomputeSingleConsultantRating(
+export async function recomputeExpertRating(
   tx: ScoringTx,
-  consultantProfileId: string,
-  now: Date,
-): Promise<void> {
-  const liveRows = await tx.expertReview.findMany({
-    where: { expertProfileId: consultantProfileId, deletedAt: null },
-    select: {
-      rating: true,
-      track: true,
-      ratingUnitId: true,
-      excludedFromAggregateAt: true,
-    },
-  });
-  const rows: ScorableReview[] = liveRows.filter(
-    (r) => r.excludedFromAggregateAt === null,
-  );
-
-  const one = scoreTrack(oneToOnePoints(rows), MIN_RATED_CLIENTS_ONE_TO_ONE);
-  const group = scoreTrack(groupPoints(rows), MIN_RATED_EVENTS_GROUP);
-
-  await tx.expertProfile.update({
-    where: { id: consultantProfileId },
-    data: {
-      publishedRatingOneToOne: one.published,
-      publishedRatingGroup: group.published,
-      ratedClientsOneToOne: one.count,
-      ratedEventsGroup: group.count,
-      ratingAggregatedAt: now,
-    },
-  });
-}
-
-function isFullTx(tx: ScoringTx | Tx): tx is Tx {
-  return (
-    "appointment" in tx &&
-    "create" in tx.expertReview &&
-    "update" in tx.expertReview
-  );
-}
-
-function collectPresentersByAppointment(
-  appointments: Array<{
-    id: string;
-    webinar: {
-      webinarPlan: {
-        expertProfileId: string | null;
-        collaborators: Array<{ expertProfileId: string }>;
-      };
-    } | null;
-    class: {
-      classPlan: {
-        expertProfileId: string | null;
-        collaborators: Array<{ expertProfileId: string }>;
-      };
-    } | null;
-  }>,
-  primaryConsultantProfileId: string,
-): {
-  presentersByAppointment: Map<string, string[]>;
-  targetPresenterIds: string[];
-} {
-  const presentersByAppointment = new Map<string, string[]>();
-  const allPresenterIds = new Set<string>();
-
-  for (const appt of appointments) {
-    const plan = appt.webinar?.webinarPlan ?? appt.class?.classPlan;
-    if (plan?.expertProfileId !== primaryConsultantProfileId) {
-      continue;
-    }
-    const presenterIds = [
-      ...new Set(
-        plan.collaborators
-          .map((c) => c.expertProfileId)
-          .filter((id) => id !== primaryConsultantProfileId),
-      ),
-    ];
-    if (presenterIds.length > 0) {
-      presentersByAppointment.set(appt.id, presenterIds);
-      for (const id of presenterIds) allPresenterIds.add(id);
-    }
-  }
-
-  return {
-    presentersByAppointment,
-    targetPresenterIds: [...allPresenterIds],
-  };
-}
-
-async function syncPresenterReviewCopy(
-  tx: Tx,
-  presenterId: string,
-  source: {
-    appointmentId: string;
-    learnerProfileId: string;
-    ratingUnitId: string;
-    rating: number;
-    reviewDescription: string | null;
-    isAnonymous: boolean;
-    ratedOccurrenceAt: Date | null;
-    deletedAt: Date | null;
-    removedBy: ReviewActor | null;
-    excludedFromAggregateAt: Date | null;
-  },
-  existing:
-    | {
-        id: string;
-        rating: number;
-        reviewDescription: string | null;
-        isAnonymous: boolean;
-        deletedAt: Date | null;
-        removedBy: ReviewActor | null;
-        excludedFromAggregateAt: Date | null;
-      }
-    | undefined,
-): Promise<boolean> {
-  if (!existing) {
-    if (source.deletedAt !== null) return false;
-    await tx.expertReview.create({
-      data: {
-        rating: source.rating,
-        reviewDescription: source.reviewDescription,
-        expertProfileId: presenterId,
-        learnerProfileId: source.learnerProfileId,
-        appointmentId: source.appointmentId,
-        isAnonymous: source.isAnonymous,
-        track: "GROUP",
-        ratingUnitId: source.ratingUnitId,
-        ratedOccurrenceAt: source.ratedOccurrenceAt,
-        excludedFromAggregateAt: source.excludedFromAggregateAt,
-      },
-    });
-    return true;
-  }
-
-  const copyModeratedIndependently =
-    existing.removedBy !== null && existing.removedBy !== source.removedBy;
-  if (copyModeratedIndependently) return false;
-
-  const contentChanged =
-    existing.rating !== source.rating ||
-    existing.reviewDescription !== source.reviewDescription ||
-    existing.isAnonymous !== source.isAnonymous;
-  const moderationChanged =
-    existing.deletedAt?.getTime() !== source.deletedAt?.getTime() ||
-    existing.removedBy !== source.removedBy ||
-    existing.excludedFromAggregateAt?.getTime() !==
-      source.excludedFromAggregateAt?.getTime();
-
-  if (!contentChanged && !moderationChanged) return false;
-
-  await tx.expertReview.update({
-    where: { id: existing.id },
-    data: {
-      rating: source.rating,
-      reviewDescription: source.reviewDescription,
-      isAnonymous: source.isAnonymous,
-      deletedAt: source.deletedAt,
-      removedBy: source.removedBy,
-      excludedFromAggregateAt: source.excludedFromAggregateAt,
-    },
-  });
-  return true;
-}
-
-/**
- * Attribute GROUP session reviews (and any subsequent edits, withdrawals, or
- * moderation changes) on a primary host's profile to accepted PRESENTER
- * collaborators (`CO_HOST` / `CO_INSTRUCTOR`), preserving unique and removal
- * check constraints on `ConsultantReview`, and recompute each presenter's score.
- */
-async function fanOutGroupSessionReviews(
-  tx: Tx,
-  primaryConsultantProfileId: string,
-  now: Date,
-): Promise<void> {
-  const groupReviews = await tx.expertReview.findMany({
-    where: {
-      expertProfileId: primaryConsultantProfileId,
-      track: "GROUP",
-      appointmentId: { not: null },
-      ratingUnitId: { not: null },
-    },
-    select: {
-      appointmentId: true,
-      learnerProfileId: true,
-      ratingUnitId: true,
-      rating: true,
-      reviewDescription: true,
-      isAnonymous: true,
-      ratedOccurrenceAt: true,
-      deletedAt: true,
-      removedBy: true,
-      excludedFromAggregateAt: true,
-    },
-  });
-  if (groupReviews.length === 0) return;
-
-  const appointmentIds = [
-    ...new Set(
-      groupReviews
-        .map((r) => r.appointmentId)
-        .filter((id): id is string => id !== null),
-    ),
-  ];
-  const appointments = await tx.appointment.findMany({
-    where: { id: { in: appointmentIds } },
-    select: {
-      id: true,
-      webinar: {
-        select: {
-          webinarPlan: {
-            select: {
-              expertProfileId: true,
-              collaborators: {
-                where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { expertProfileId: true },
-              },
-            },
-          },
-        },
-      },
-      class: {
-        select: {
-          classPlan: {
-            select: {
-              expertProfileId: true,
-              collaborators: {
-                where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { expertProfileId: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  const { presentersByAppointment, targetPresenterIds } =
-    collectPresentersByAppointment(appointments, primaryConsultantProfileId);
-  if (targetPresenterIds.length === 0) return;
-
-  const consulteeIds = [
-    ...new Set(groupReviews.map((r) => r.learnerProfileId)),
-  ];
-  const unitIds = [
-    ...new Set(
-      groupReviews
-        .map((r) => r.ratingUnitId)
-        .filter((id): id is string => id !== null),
-    ),
-  ];
-
-  // Query without `deletedAt: null` because `consultant_review_pair_track_event_key`
-  // enforces uniqueness across all non-null track rows regardless of soft deletion.
-  const existingRows = await tx.expertReview.findMany({
-    where: {
-      expertProfileId: { in: targetPresenterIds },
-      learnerProfileId: { in: consulteeIds },
-      track: "GROUP",
-      ratingUnitId: { in: unitIds },
-    },
-    select: {
-      id: true,
-      expertProfileId: true,
-      learnerProfileId: true,
-      ratingUnitId: true,
-      rating: true,
-      reviewDescription: true,
-      isAnonymous: true,
-      deletedAt: true,
-      removedBy: true,
-      excludedFromAggregateAt: true,
-    },
-  });
-  const keyOf = (
-    consultantId: string,
-    consulteeId: string,
-    unitId: string,
-  ): string => `${consultantId}|${consulteeId}|${unitId}`;
-  const existingMap = new Map(
-    existingRows.map((row) => [
-      keyOf(row.expertProfileId, row.learnerProfileId, row.ratingUnitId!),
-      row,
-    ]),
-  );
-
-  const dirtyPresenterIds = new Set<string>();
-  for (const source of groupReviews) {
-    if (!source.appointmentId || !source.ratingUnitId) continue;
-    const presenterIds =
-      presentersByAppointment.get(source.appointmentId) ?? [];
-    for (const presenterId of presenterIds) {
-      const existing = existingMap.get(
-        keyOf(presenterId, source.learnerProfileId, source.ratingUnitId),
-      );
-      const updated = await syncPresenterReviewCopy(
-        tx,
-        presenterId,
-        {
-          ...source,
-          appointmentId: source.appointmentId,
-          ratingUnitId: source.ratingUnitId,
-        },
-        existing,
-      );
-      if (updated) {
-        dirtyPresenterIds.add(presenterId);
-      }
-    }
-  }
-
-  for (const presenterId of dirtyPresenterIds) {
-    await recomputeSingleConsultantRating(tx, presenterId, now);
-  }
-}
-
-export async function recomputeConsultantRating(
-  tx: ScoringTx,
-  consultantProfileId: string,
+  expertProfileId: string,
   now: Date = new Date(),
 ): Promise<void> {
-  await recomputeSingleConsultantRating(tx, consultantProfileId, now);
-  if (isFullTx(tx)) {
-    await fanOutGroupSessionReviews(tx, consultantProfileId, now);
-  }
+  const rows = await tx.expertReview.findMany({
+    relationLoadStrategy: "join",
+    where: { expertProfileId },
+    select: scorableReviewSelect,
+  });
+  const counted = rows.filter(countedLive);
+  const person = scoreVotes(reviewerVotes(counted));
+
+  const plans = [
+    ...new Map(
+      rows.flatMap((r) => {
+        const plan = reviewPlan(r);
+        return plan ? [[planKey(plan), plan] as const] : [];
+      }),
+    ).values(),
+  ];
+  const planRows = plans.length
+    ? await tx.expertReview.findMany({
+        relationLoadStrategy: "join",
+        where: { deletedAt: null, ...planReviewsWhere(plans) },
+        select: scorableReviewSelect,
+      })
+    : [];
+  const scored = planScores(plans, planRows);
+
+  await tx.expertProfile.update({
+    where: { id: expertProfileId },
+    data: {
+      publishedRating: person.published,
+      ratedReviewerCount: person.count,
+      lastCountedReviewAt: newestCountedReviewAt(counted),
+      ratingAggregatedAt: now,
+      scoringRulesVersion: SCORING_RULES_VERSION,
+    },
+  });
+  await writePlanScores(tx, "webinar", scored);
+  await writePlanScores(tx, "class", scored);
 }
 
-/** One session a consultee is entitled to review. */
+/** One session a learner is entitled to review. */
 export interface ReviewableSession {
   appointmentId: string;
   expertProfileId: string;
   /** Whose profile this review lands on — the card says the name, because that
    *  is who the user thinks they are reviewing. */
-  consultantName: string | null;
-  /** Which reputation a review of this session lands in. */
+  expertName: string | null;
+  /** GROUP for a webinar or class session, otherwise ONE_TO_ONE. */
   track: ReviewTrack;
-  /** The group EVENT this rating folds into. NULL on a 1:1 session, where a
-   *  review is already one data point and there is nothing to collapse. */
+  /** The group run this review is about, one review per attendee per run; NULL on a 1:1 session. */
   ratingUnitId: string | null;
   appointmentType: AppointmentsType;
   title: string;
@@ -641,7 +400,7 @@ export interface ReviewableSession {
   reviewed: boolean;
   /** Whether the expert's public profile is served, so the form promises only what is true. */
   profileIsPublic: boolean;
-  /** This consultee's own review of this session, if they have written one. */
+  /** This learner's own review of this session, if they have written one. */
   existingReview: {
     id: string;
     rating: number;
@@ -659,7 +418,7 @@ function loadReviewableAppointments(
   learnerProfileId: string,
   userId: string,
   appointmentId?: string,
-  consultantProfileId?: string,
+  expertProfileId?: string,
   unreviewedOnly?: boolean,
 ) {
   return prisma.appointment.findMany({
@@ -679,8 +438,8 @@ function loadReviewableAppointments(
         {
           consultation: {
             requestedById: learnerProfileId,
-            ...(consultantProfileId
-              ? { consultationPlan: { expertProfileId: consultantProfileId } }
+            ...(expertProfileId
+              ? { consultationPlan: { expertProfileId } }
               : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
@@ -688,9 +447,7 @@ function loadReviewableAppointments(
         {
           mentorship: {
             requestedById: learnerProfileId,
-            ...(consultantProfileId
-              ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
-              : {}),
+            ...(expertProfileId ? { mentorshipPlan: { expertProfileId } } : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
@@ -698,23 +455,21 @@ function loadReviewableAppointments(
           trial: {
             learnerProfileId,
             status: { in: ["COMPLETED", "CONVERTED"] },
-            ...(consultantProfileId
-              ? { expertProfileId: consultantProfileId }
-              : {}),
+            ...(expertProfileId ? { expertProfileId } : {}),
           },
           occurrences: { some: heldOccurrence(userId) },
         },
         // Group arms — registration is a live AppointmentParticipant row on
         // the event's one wrapper (#1554). A paid seat is required as well, so
         // a cancelled or comped registration cannot buy a review.
-        // #1580 C-P0-2 — an ACCEPTED collaborator on the plan is a consultant-
-        // side party and cannot review the host as a consultee of their own event.
+        // An ACCEPTED collaborator on the plan is an expert-
+        // side party and cannot review the host as a learner of their own event.
         {
           webinarId: { not: null },
-          ...(consultantProfileId
+          ...(expertProfileId
             ? {
                 webinar: {
-                  webinarPlan: { expertProfileId: consultantProfileId },
+                  webinarPlan: { expertProfileId },
                 },
               }
             : {}),
@@ -733,8 +488,8 @@ function loadReviewableAppointments(
         },
         {
           classId: { not: null },
-          ...(consultantProfileId
-            ? { class: { classPlan: { expertProfileId: consultantProfileId } } }
+          ...(expertProfileId
+            ? { class: { classPlan: { expertProfileId } } }
             : {}),
           NOT: {
             class: {
@@ -842,11 +597,11 @@ function loadReviewableAppointments(
 }
 
 /**
- * Derive the consultant and the rating unit for one appointment.
+ * Derive the expert and the rating unit for one appointment.
  *
  * The unit is NOT a session-type discriminator: a WEBINAR shares one
  * Appointment across every attendee, but a CLASS mints one per enrolment, so
- * grouping by type alone would collapse every class a consultant ever ran into
+ * grouping by type alone would collapse every class an expert ever ran into
  * a single data point — worse than the imbalance being fixed.
  */
 type ExistingReview = {
@@ -857,7 +612,7 @@ type ExistingReview = {
   isAnonymous: boolean;
 };
 
-/** The columns that key a review inside one (consultant, consultee) pair. */
+/** The columns that key a review inside one (expert, learner) pair. */
 type ReviewKey = { track: ReviewTrack; ratingUnitId: string | null };
 
 function ratingUnitForAppointment(row: {
@@ -871,17 +626,17 @@ function ratingUnitForAppointment(row: {
 
 function describe(
   row: AppointmentRow,
-  reviewByConsultant: Map<string, (ExistingReview & ReviewKey)[]>,
+  reviewByExpert: Map<string, (ExistingReview & ReviewKey)[]>,
 ): ReviewableSession | null {
-  const consultantProfileId =
+  const expertProfileId =
     row.consultation?.consultationPlan?.expertProfileId ??
     row.mentorship?.mentorshipPlan?.expertProfileId ??
     row.trial?.expertProfileId ??
     row.webinar?.webinarPlan?.expertProfileId ??
     row.class?.classPlan?.expertProfileId ??
     null;
-  // Group plans may carry no consultant at all; there is nobody to review.
-  if (!consultantProfileId) return null;
+  // Group plans may carry no expert at all; there is nobody to review.
+  if (!expertProfileId) return null;
 
   const profile =
     row.consultation?.consultationPlan?.expertProfile ??
@@ -897,15 +652,15 @@ function describe(
   const ratingUnitId = ratingUnitForAppointment(row);
 
   const existingReview = pickExistingReview(
-    reviewByConsultant.get(consultantProfileId) ?? [],
+    reviewByExpert.get(expertProfileId) ?? [],
     track,
     ratingUnitId,
   );
 
   return {
     appointmentId: row.id,
-    expertProfileId: consultantProfileId,
-    consultantName: profile?.user?.name ?? null,
+    expertProfileId,
+    expertName: profile?.user?.name ?? null,
     track,
     ratingUnitId,
     appointmentType: row.appointmentType,
@@ -923,7 +678,7 @@ function describe(
 }
 
 /**
- * Which of a consultee's reviews of one consultant is "their review" of this
+ * Which of a learner's reviews of one expert is "their review" of this
  * session: the row keyed exactly on (track, event). The POST route applies the
  * same rule, so the composer never shows a review the write would not update.
  */
@@ -936,17 +691,17 @@ export function pickExistingReview<
   );
 }
 
-/** This consultee's live reviews of each of the given consultants, all tracks and events. */
-async function reviewsByConsultant(
+/** This learner's live reviews of each of the given experts, all tracks and events. */
+async function reviewsByExpert(
   learnerProfileId: string,
-  consultantProfileIds: string[],
+  expertProfileIds: string[],
 ): Promise<Map<string, (ExistingReview & ReviewKey)[]>> {
-  if (consultantProfileIds.length === 0) return new Map();
+  if (expertProfileIds.length === 0) return new Map();
   const rows = await prisma.expertReview.findMany({
     where: {
       learnerProfileId,
       deletedAt: null,
-      expertProfileId: { in: consultantProfileIds },
+      expertProfileId: { in: expertProfileIds },
     },
     select: {
       id: true,
@@ -960,10 +715,10 @@ async function reviewsByConsultant(
     },
   });
   const out = new Map<string, (ExistingReview & ReviewKey)[]>();
-  for (const { expertProfileId: consultantProfileId, ...r } of rows) {
-    const acc = out.get(consultantProfileId);
+  for (const { expertProfileId, ...r } of rows) {
+    const acc = out.get(expertProfileId);
     if (acc) acc.push(r);
-    else out.set(consultantProfileId, [r]);
+    else out.set(expertProfileId, [r]);
   }
   return out;
 }
@@ -996,7 +751,7 @@ async function orgHostedAppointmentIds(
     },
     select: { organizationId: true, expertProfileId: true },
   });
-  const key = (org: string, consultant: string) => `${org}:${consultant}`;
+  const key = (org: string, expert: string) => `${org}:${expert}`;
   const hostedKeys = new Set(
     hosted.map((m) => key(m.organizationId, m.expertProfileId!)),
   );
@@ -1026,23 +781,20 @@ async function describeAll(
     })),
   );
   const eligible = described.filter(({ row }) => !hostedIds.has(row.id));
-  const consultantIds = [
+  const expertIds = [
     ...new Set(eligible.map(({ session }) => session.expertProfileId)),
   ];
-  const byConsultant = await reviewsByConsultant(
-    learnerProfileId,
-    consultantIds,
-  );
+  const byExpert = await reviewsByExpert(learnerProfileId, expertIds);
   return eligible
-    .map(({ row }) => describe(row, byConsultant))
+    .map(({ row }) => describe(row, byExpert))
     .filter((s): s is ReviewableSession => s !== null);
 }
 
-/** Every session this consultee may review, newest first. */
+/** Every session this learner may review, newest first. */
 export async function listReviewableSessions(
   learnerProfileId: string,
   userId: string,
-  consultantProfileId?: string,
+  expertProfileId?: string,
   options?: { unreviewedOnly?: boolean },
 ): Promise<ReviewableSession[]> {
   await settleRecentAttendance(userId);
@@ -1050,7 +802,7 @@ export async function listReviewableSessions(
     learnerProfileId,
     userId,
     undefined,
-    consultantProfileId,
+    expertProfileId,
     options?.unreviewedOnly,
   );
   const sessions = await describeAll(rows, learnerProfileId);

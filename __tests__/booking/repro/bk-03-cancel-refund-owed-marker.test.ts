@@ -1,41 +1,50 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
 
-// Invariant: cancel stamps a durable refund-owed marker inside its tx and refunds post-commit under dedupeKey `cancel:<appointmentId>:<paymentId>`.
+// Invariant: cancel stamps a durable refund-owed marker inside its tx and refunds post-commit under dedupeKey `cancel:<appointmentId>:<paymentId>`; its email opens the booking.
 
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../../booking-algorithm/setup";
 
-const APPT = "clzzzzzzz000appointment1";
+const APPT = vi.hoisted(() => "clzzzzzzz000appointment1");
 const QUOTED_PAISE = 50_000;
 
-const txCalls: { model: string; op: string; arg: unknown }[] = [];
-const tracked = (model: string, op: string) =>
-  jest.fn(async (arg: unknown) => {
-    txCalls.push({ model, op, arg });
-    return { count: 1 };
+const txCalls: { model: string; op: string; arg: unknown }[] = vi.hoisted(
+  () => [],
+);
+const tracked = vi.hoisted(
+  () => (model: string, op: string) =>
+    vi.fn(async (arg: unknown) => {
+      txCalls.push({ model, op, arg });
+      return { count: 1 };
+    }),
+);
+const makeTx = await vi.hoisted(async () => {
+  const { createMockRevocationRetryTable } =
+    await import("../../fixtures/stream-mocks");
+  return () => ({
+    appointment: {
+      update: tracked("appointment", "update"),
+      updateMany: tracked("appointment", "updateMany"),
+    },
+    payment: {
+      update: tracked("payment", "update"),
+      updateMany: tracked("payment", "updateMany"),
+      findMany: async () => [],
+      count: async () => 0,
+    },
+    // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+    expertEarnings: { findMany: async () => [] },
+    organizationEarnings: { findMany: async () => [] },
+    consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
+    // The pending-void gate's read: no void of this booking waits on a verdict.
+    appointmentOccurrence: { findMany: async () => [] },
+    streamRevocationOutbox: createMockRevocationRetryTable(),
   });
-const makeTx = () => ({
-  appointment: {
-    update: tracked("appointment", "update"),
-    updateMany: tracked("appointment", "updateMany"),
-  },
-  payment: {
-    update: tracked("payment", "update"),
-    updateMany: tracked("payment", "updateMany"),
-    findMany: async () => [],
-    count: async () => 0,
-  },
-  // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
-  expertEarnings: { findMany: async () => [] },
-  organizationEarnings: { findMany: async () => [] },
-  consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
-  // The pending-void gate's read: no void of this booking waits on a verdict.
-  appointmentOccurrence: { findMany: async () => [] },
-  streamRevocationOutbox: createMockRevocationRetryTable(),
 });
 
-const appointmentRow = {
+const appointmentRow = vi.hoisted(() => ({
   id: APPT,
   organizationId: null,
   appointmentType: "CONSULTATION",
@@ -43,23 +52,23 @@ const appointmentRow = {
   mentorshipId: null,
   consultation: {
     id: "cons-1",
-    requestedById: "consultee-profile",
+    requestedById: "learner-profile",
     consultationPlan: {
       id: "plan-1",
       title: "Plan",
       organizationId: null,
-      expertProfileId: "consultant-profile",
-      expertProfile: { user: { id: "u-consultant", name: "C" } },
+      expertProfileId: "expert-profile",
+      expertProfile: { user: { id: "u-expert", name: "C" } },
     },
-    requestedBy: { user: { id: "u-consultee", name: "E" } },
+    requestedBy: { user: { id: "u-learner", name: "E" } },
   },
   mentorship: null,
   webinar: null,
   class: null,
   occurrences: [{ startsAt: new Date("2030-01-01T10:00:00Z") }],
-};
+}));
 
-jest.mock("../../../lib/prisma", () => ({
+vi.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
     // No dispute on these payments waits for its figure.
@@ -71,14 +80,14 @@ jest.mock("../../../lib/prisma", () => ({
     $transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(makeTx()),
   },
 }));
-jest.mock("../../../lib/auth-helpers", () => ({
+vi.mock("../../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: async () => ({
     session: {
       user: {
-        id: "u-consultee",
+        id: "u-learner",
         role: "LEARNER",
-        learnerProfileId: "consultee-profile",
+        learnerProfileId: "learner-profile",
         expertProfileId: null,
         name: "E",
       },
@@ -86,50 +95,65 @@ jest.mock("../../../lib/auth-helpers", () => ({
   }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/rate-limit", () => ({
+vi.mock("../../../lib/rate-limit", () => ({
   __esModule: true,
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
-jest.mock("../../../utils/appointmentlock", () => ({
-  ...jest.requireActual("../../fixtures/lock-mocks").lockDoubles(),
-  __esModule: true,
-  AppointmentBusyError: class extends Error {},
-  BookingLockUnavailableError: class extends Error {},
-  withAppointmentLock: async (_id: string, fn: () => Promise<unknown>) => fn(),
-  renewAppointmentLock: async () => undefined,
-  withEventCheckoutLock: async (
-    _key: unknown,
-    fn: (renew: () => Promise<void>) => Promise<unknown>,
-  ) => fn(async () => undefined),
-}));
-jest.mock("../../../lib/booking/participants", () => ({
+vi.mock("../../../utils/appointmentlock", async () => {
+  const tiers = {
+    withAppointmentLock: async (_id: string, fn: () => Promise<unknown>) =>
+      fn(),
+    withEventCheckoutLock: async (
+      _key: unknown,
+      fn: (renew: () => Promise<void>) => Promise<unknown>,
+    ) => fn(async () => undefined),
+  };
+  return {
+    ...(
+      await vi.importActual<typeof import("../../fixtures/lock-mocks")>(
+        "../../fixtures/lock-mocks",
+      )
+    ).lockDoubles(),
+    __esModule: true,
+    AppointmentBusyError: class extends Error {},
+    BookingLockUnavailableError: class extends Error {},
+    ...tiers,
+    // The door reads its tiers at once, as the real one gives them.
+    requestLockTiers: () => tiers,
+    renewAppointmentLock: async () => undefined,
+  };
+});
+vi.mock("../../../lib/booking/participants", () => ({
+  PAID_PARTICIPANT_STATUSES: undefined,
   __esModule: true,
   liveParticipant: () => ({}),
   paidParticipant: () => ({}),
   transitionParticipant: async () => 1,
 }));
-jest.mock("../../../lib/booking/transitions", () => ({
+vi.mock("../../../lib/booking/transitions", () => ({
+  RESCHEDULE_OPEN_STATUSES: undefined,
   __esModule: true,
   CANCELLABLE_FROM: ["SCHEDULED"],
   EVENT_ALLOWED_FROM: { CANCELLED: [] },
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
-  transitionClassEvent: jest.fn(),
-  transitionConsultationRequest: jest.fn(async () => 1),
-  transitionOccurrenceCompletion: jest.fn(async () => 1),
-  transitionSubscriptionRequest: jest.fn(),
-  transitionWebinarEvent: jest.fn(),
+  transitionClassEvent: vi.fn(),
+  transitionConsultationRequest: vi.fn(async () => 1),
+  transitionOccurrenceCompletion: vi.fn(async () => 1),
+  transitionMentorshipRequest: vi.fn(),
+  transitionWebinarEvent: vi.fn(),
 }));
-jest.mock("../../../lib/booking/backup-interest", () => ({
+vi.mock("../../../lib/booking/backup-interest", () => ({
   __esModule: true,
   flushBackupInterestNotices: async () => undefined,
   stageNoticesForAppointmentHolds: async () => null,
 }));
-jest.mock("../../../lib/booking/reschedule-decline", () => ({
+vi.mock("../../../lib/booking/reschedule-decline", () => ({
   __esModule: true,
   declineOpenReschedules: async () => undefined,
 }));
-jest.mock("../../../lib/booking/cancellation-scope", () => ({
+vi.mock("../../../lib/booking/cancellation-scope", () => ({
+  LIVE_SLOT_WHERE: undefined,
   __esModule: true,
   readCancelWindowState: async () => "BEFORE",
   resolveBookingRefundContext: async () => ({
@@ -151,79 +175,82 @@ jest.mock("../../../lib/booking/cancellation-scope", () => ({
     },
   }),
 }));
-jest.mock("../../../lib/payments/operations/cancellation-policy", () => ({
+vi.mock("../../../lib/payments/operations/cancellation-policy", () => ({
   __esModule: true,
   quoteBookingRefund: () => ({
     refundPct: 50,
     tierRefundPct: 50,
     refundPaise: 50_000,
     creditRestoresInFull: false,
+    outage: { sessions: 0, paise: 0 },
   }),
 }));
-const refundBookingPayment = jest.fn();
-jest.mock("../../../lib/payments/operations/booking-refund", () => ({
+const refundBookingPayment = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/payments/operations/booking-refund", () => ({
   __esModule: true,
   refundBookingPayment: (...a: unknown[]) => refundBookingPayment(...a),
 }));
-jest.mock("../../../lib/payments/operations/refund", () => ({
+vi.mock("../../../lib/payments/operations/refund", () => ({
   __esModule: true,
   findDedupedRefund: async () => null,
   isModelledRefundRefusal: () => false,
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
-jest.mock("../../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../../lib/payments/operations/event-refunds", () => ({
   __esModule: true,
   classSeriesLedgers: async () => null,
   refundWholeEventPayments: async () => null,
   stampWholeEventRefundsOwed: async () => new Map(),
 }));
-jest.mock("../../../lib/payments/dispute-guard", () => ({
+vi.mock("../../../lib/payments/dispute-guard", () => ({
   __esModule: true,
   hasActiveDisputeForAppointment: async () => false,
 }));
-jest.mock("../../../lib/booking/subscription-cycle", () => ({
+vi.mock("../../../lib/booking/mentorship-cycle", () => ({
   __esModule: true,
   stampTranchesOnCancel: async () => undefined,
 }));
-jest.mock("../../../lib/enterprise/system-events", () => ({
+vi.mock("../../../lib/enterprise/system-events", () => ({
   __esModule: true,
-  recordSystemErrorSafe: jest.fn(async () => undefined),
+  recordSystemErrorSafe: vi.fn(async () => undefined),
 }));
-jest.mock("../../../lib/observability/report", () => ({
+vi.mock("../../../lib/observability/report", () => ({
   __esModule: true,
-  reportSentryError: jest.fn(),
+  reportSentryError: vi.fn(),
 }));
-jest.mock("../../../lib/enterprise/suspended-member-sessions", () => ({
+vi.mock("../../../lib/enterprise/suspended-member-sessions", () => ({
   __esModule: true,
   isSuspendedInFundingOrg: async () => false,
-  membershipSuspendedResponse: jest.fn(),
+  membershipSuspendedResponse: vi.fn(),
 }));
-jest.mock("../../../lib/booking/org-actor", () => ({
+vi.mock("../../../lib/booking/org-actor", () => ({
   __esModule: true,
-  recordActForOrg: jest.fn(),
+  recordActForOrg: vi.fn(),
   resolveOrgActor: async () => null,
 }));
-jest.mock("../../../lib/collaborators/recipients", () => ({
+vi.mock("../../../lib/collaborators/recipients", () => ({
   __esModule: true,
   collaboratorUserIds: async () => [],
 }));
-jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
   flushNotificationsAfter: async () => undefined,
 }));
-jest.mock("../../../lib/email", () => ({
+vi.mock("../../../lib/email", () => ({
   __esModule: true,
   refundOnItsWay: () => "refund",
 }));
-jest.mock("../../../lib/email/senders/booking", () => ({
+const mockStageCancelled = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => [] as never[]),
+);
+vi.mock("../../../lib/email/senders/booking", () => ({
   __esModule: true,
-  stageAppointmentCancelledEmail: async () => [],
+  stageAppointmentCancelledEmail: (...a: unknown[]) => mockStageCancelled(...a),
 }));
 import { NextRequest } from "next/server";
 import { notifyAppointmentCancelled } from "../../../lib/novu";
 import { POST } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { createMockRevocationRetryTable } from "../../fixtures/stream-mocks";
 
 type Write = { data?: Record<string, unknown> };
 
@@ -242,15 +269,19 @@ function owedMarkerWrites() {
 
 beforeEach(() => {
   txCalls.length = 0;
-  jest.mocked(notifyAppointmentCancelled).mockResolvedValue([]);
+  vi.mocked(notifyAppointmentCancelled, { deep: true }).mockResolvedValue([]);
   refundBookingPayment.mockReset();
   refundBookingPayment.mockRejectedValue(new Error("gateway 503"));
 });
 
 const cancel = () =>
-  POST(new NextRequest("http://localhost/x", { method: "POST" }), {
-    params: Promise.resolve({ appointmentId: APPT }),
-  });
+  POST(
+    new NextRequest("http://localhost/x", {
+      method: "POST",
+      body: JSON.stringify({ expectedRefundPaise: QUOTED_PAISE }),
+    }),
+    { params: Promise.resolve({ appointmentId: APPT }) },
+  );
 
 describe("cancel route: refund owed durability", () => {
   it("stamps an owed marker with the quoted amount inside the cancel tx", async () => {
@@ -261,6 +292,24 @@ describe("cancel route: refund owed durability", () => {
     expect(markers.length).toBeGreaterThan(0);
     expect(JSON.stringify(markers.map((m) => m.arg))).toContain(
       String(QUOTED_PAISE),
+    );
+  });
+
+  it("links the parties' email to the booking itself, an organisation's booking included", async () => {
+    const row = appointmentRow as { organizationId: string | null };
+    row.organizationId = "org-1";
+    try {
+      expect((await cancel()).status).toBe(200);
+    } finally {
+      row.organizationId = null;
+    }
+    expect(mockStageCancelled).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        dashboardUrl: expect.stringMatching(
+          new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
+        ),
+      }),
     );
   });
 

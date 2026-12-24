@@ -1,5 +1,5 @@
-// The allocator's one entry point: routes by mode, attempts the staged notices
-// after commit, and turns any failure into a classified AllocationResult.
+// The allocator's one entry point: routes by mode, turns a failure of the write into a
+// classified AllocationResult, and after commit attempts the staged notices, which never fail it.
 
 import { scheduleReason } from "@/lib/booking/allocation/schedule-choice";
 import { reportSentryError } from "@/lib/observability/report";
@@ -13,75 +13,52 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  CohostOutsideHoursError,
+  PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
 import {
   AllocationRaceError,
   SlotsTakenError,
 } from "@/lib/booking/allocation/slot-batch";
-import { attemptTrigger } from "@/lib/novu";
+import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import {
   classifyError,
+  isLearnerCalendarBusy,
   isModeledOutcome,
 } from "@/lib/booking/allocation/classify";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
-import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import {
-  ALLOCATOR_LOCK_RETRY_CONFIG,
   renewAppointmentLock,
   withAppointmentLock,
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
+import { ranOutOfTime, type RequestDeadline } from "@/lib/api/request-budget";
+import {
+  allocationDeadline,
+  allocatorLockWait,
+  eventTierLockWait,
+} from "@/lib/booking/allocation/budget";
 
 /**
  * Main entry point for slot allocation
  * Routes to appropriate allocation method based on mode
  */
 export async function allocate(
-  request: AllocationRequest,
+  given: AllocationRequest,
 ): Promise<AllocationResult> {
+  // One deadline for the lock tiers, the search and the write.
+  const request = { ...given, deadline: allocationDeadline(given.deadline) };
+  let placed: AllocationResult;
   try {
-    const { stagedNotices, overageNotice, ...result } =
-      await underAppointmentLock(request, () => dispatch(request));
-    // PR 2c — the allocation-time notification (audit G1 / B9's promised
-    // completion): APPOINTMENT_BOOKED was deliberately skipped at payment
-    // when no slots existed; THIS is where the times finally exist, so both
-    // parties hear about them from every caller path (routes, auto-confirm,
-    // accept-proposal).
-    // #1697 item 5 — the outbox rows were STAGED inside the write
-    // transaction (ADR 27), so a rollback takes them and an instance freeze
-    // after the response cannot lose them: the relay delivers what this
-    // attempt does not. Only the attempt is post-commit and best-effort.
-    // #1206 — a top-up that placed nothing stages nothing (see the
-    // suppressor at the staging site), so nothing is attempted here.
-    if (stagedNotices && stagedNotices.length > 0) {
-      void scheduleAfter(async () => {
-        for (const staged of stagedNotices) await attemptTrigger(staged);
-      }, "scheduling.allocate.post-commit");
-    }
-    // The allocation transaction has committed, so the overage it settled is real.
-    if (overageNotice) {
-      try {
-        const { notifyOverageDueAfterCommit } =
-          await import("@/lib/payments/billing/overage-settlement");
-        void notifyOverageDueAfterCommit(overageNotice);
-      } catch (notifyErr) {
-        // A lost notice never turns a committed allocation into a failure.
-        reportSentryError(notifyErr, {
-          subsystem: "scheduling",
-          op: "allocate.overage-notice",
-          level: "warning",
-        });
-      }
-    }
-    return result;
+    placed = await underAppointmentLock(request, () => dispatch(request));
   } catch (caught) {
     const replayed = await replayAfterKeyRace(request, caught);
     if (replayed && !(replayed instanceof Error)) return replayed;
@@ -94,7 +71,8 @@ export async function allocate(
     const modeled = isModeledOutcome(error);
     const outage =
       errorCode === "BOOKING_LOCK_UNAVAILABLE" ||
-      errorCode === "SEARCH_TIMEOUT";
+      errorCode === "SEARCH_TIMEOUT" ||
+      ranOutOfTime(error);
     reportSentryError(error, {
       subsystem: "scheduling",
       op: "scheduling",
@@ -102,7 +80,10 @@ export async function allocate(
       ...(outage
         ? {
             level: "warning" as const,
-            fingerprint: ["allocator", errorCode],
+            fingerprint: [
+              "allocator",
+              ranOutOfTime(error) ? "OUT_OF_TIME" : errorCode,
+            ],
           }
         : {}),
       extra: {
@@ -128,7 +109,9 @@ export async function allocate(
             requiredSessions: error.requiredSessions,
           }
         : {}),
-      ...(error instanceof SlotsTakenError
+      ...(error instanceof SlotsTakenError ||
+      error instanceof PickedTimesBookedError ||
+      error instanceof CohostOutsideHoursError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError
@@ -136,6 +119,66 @@ export async function allocate(
         : {}),
     };
   }
+  // The mode committed or returned its own refusal: every step below isolates
+  // its own failure, so the result is returned whatever a notice step does.
+  const { stagedNotices, overageNotice, datesSet, ...result } = placed;
+  // The bells, any first-placement confirmation and a plan's started email were staged in
+  // the write transaction; only the attempt runs after commit, and the relay delivers a miss.
+  const bells = (stagedNotices?.bells ?? []).filter(
+    (row): row is StagedTrigger => Boolean(row),
+  );
+  if (bells.length > 0) {
+    void scheduleAfter(async () => {
+      for (const staged of bells) await attemptTrigger(staged);
+    }, "scheduling.allocate.post-commit");
+  }
+  if (stagedNotices?.emails?.length) {
+    try {
+      // Loaded on demand: only a first placement or a plan's first approval stages an email.
+      const { flushNotificationsAfter } =
+        await import("@/lib/novu/stage-then-attempt");
+      await flushNotificationsAfter(
+        { emails: stagedNotices.emails },
+        "scheduling.allocate.post-commit",
+      );
+    } catch (noticeErr) {
+      // The rows were staged in the write transaction, so the relay delivers what this attempt missed.
+      reportSentryError(noticeErr, {
+        subsystem: "scheduling",
+        op: "allocate.notices",
+        level: "warning",
+      });
+    }
+  }
+  if (datesSet?.email) {
+    try {
+      const { finishSeatOpenedNotices } =
+        await import("@/lib/booking/event-waitlist");
+      await finishSeatOpenedNotices(datesSet);
+    } catch (noticeErr) {
+      reportSentryError(noticeErr, {
+        subsystem: "scheduling",
+        op: "allocate.dates-set",
+        level: "warning",
+      });
+    }
+  }
+  // The allocation transaction has committed, so the overage it settled is real.
+  if (overageNotice) {
+    try {
+      const { notifyOverageDueAfterCommit } =
+        await import("@/lib/payments/billing/overage-settlement");
+      void notifyOverageDueAfterCommit(overageNotice);
+    } catch (notifyErr) {
+      // A lost notice never turns a committed allocation into a failure.
+      reportSentryError(notifyErr, {
+        subsystem: "scheduling",
+        op: "allocate.overage-notice",
+        level: "warning",
+      });
+    }
+  }
+  return result;
 }
 
 /**
@@ -177,9 +220,14 @@ function allocationFailureCopy(
   errorCode: AllocationErrorCode,
   httpStatus: number,
 ): string {
+  if (ranOutOfTime(error)) {
+    return "We ran out of time before saving these times, so nothing was changed. Please try again in a moment.";
+  }
   switch (errorCode) {
     case "LOCK_CONTENTION":
-      return "Another change to this booking is in progress. Please try again in a moment.";
+      return isLearnerCalendarBusy(error)
+        ? "The learner's calendar is being updated by another booking. Please try again in a moment."
+        : "Another change to this booking is in progress. Please try again in a moment.";
     case "BOOKING_LOCK_UNAVAILABLE":
       return "Booking is briefly unavailable. Please try again in a minute.";
     case "ILLEGAL_TRANSITION":
@@ -199,7 +247,7 @@ function allocationFailureCopy(
 }
 
 /**
- * Lock order: event checkout → appointment → auto-allocate → consultee → slot
+ * Lock order: event checkout → appointment → auto-allocate → learner → slot
  * batch. A webinar or class plans under its checkout key, so no seat is sold
  * mid-plan; an event that already has its booking wrapper is allocated under
  * that wrapper's appointment lock, so no cancel or reschedule interleaves. A
@@ -207,7 +255,7 @@ function allocationFailureCopy(
  * re-acquired.
  */
 async function underAppointmentLock<T>(
-  request: AllocationRequest,
+  request: AllocationRequest & { deadline: RequestDeadline },
   run: () => Promise<T>,
 ): Promise<T> {
   if (request.heldAppointmentLock) {
@@ -217,13 +265,17 @@ async function underAppointmentLock<T>(
   const underWrapper = async () => {
     const wrapper = await prisma.appointment.findFirst({
       where: {
-        [`${getEventRelationField(request.eventType)}Id`]: request.eventId,
+        [`${request.eventType}Id`]: request.eventId,
         deletedAt: null,
       } as Prisma.AppointmentWhereInput,
       select: { id: true },
     });
     return wrapper
-      ? withAppointmentLock(wrapper.id, run, ALLOCATOR_LOCK_RETRY_CONFIG)
+      ? withAppointmentLock(
+          wrapper.id,
+          run,
+          allocatorLockWait(request.deadline),
+        )
       : run();
   };
   return request.eventType === "webinar" || request.eventType === "class"
@@ -233,6 +285,7 @@ async function underAppointmentLock<T>(
           eventId: request.eventId,
         },
         underWrapper,
+        eventTierLockWait(request.deadline),
       )
     : underWrapper();
 }
@@ -244,7 +297,7 @@ async function underAppointmentLock<T>(
  * plan's first choice is durable), and released sessions awaiting a new time.
  */
 function releasedBefore(request: AllocationRequest): Promise<number> {
-  const relation = `${getEventRelationField(request.eventType)}Id`;
+  const relation = `${request.eventType}Id`;
   return prisma.appointmentOccurrence.count({
     where: {
       appointment: {
@@ -271,6 +324,8 @@ export async function dispatch(
     inTx: request.inTx,
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
+    deadline: request.deadline,
+    viewer: request.viewer,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"
@@ -311,8 +366,8 @@ export async function dispatch(
         request.initialAllocation,
         request.expectedTentativeSlotCount,
         request.excludeRescheduleRequestId,
-        // The consultant explicitly accepting these times as-is. Gated to
-        // the event consultant by the route (canOverride) before dispatch.
+        // The expert explicitly accepting these times as-is. Gated to
+        // the event expert by the route (canOverride) before dispatch.
         request.override,
         request.allowPartial,
         request.topUp,
