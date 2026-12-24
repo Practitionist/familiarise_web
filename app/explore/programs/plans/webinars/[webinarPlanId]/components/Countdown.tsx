@@ -27,11 +27,11 @@ export function Countdown({ startsAt }: Readonly<{ startsAt: string }>) {
   return (
     <div role="timer" aria-label="Time until the webinar">
       <p className="mb-1 font-bold">Starts in</p>
-      <div className="grid grid-cols-4 gap-x-4">
+      <div className="grid grid-cols-4 gap-x-2 md:gap-x-4">
         {PARTS.map((part) => (
           <p
             key={part.label}
-            className="border-l-[1.5px] border-white/30 pl-3 md:pl-5"
+            className="min-w-0 border-l-[1.5px] border-white/30 pl-2 text-sm md:pl-5 md:text-base"
           >
             <b className={FIGURE}>
               {left === null
