@@ -18,7 +18,6 @@ const NOW = new Date("2026-12-23T10:00:00.000Z");
 const after = (ms: number) => new Date(NOW.getTime() + ms);
 
 describe("how many extras a class may have", () => {
-  const placed = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
   it.each([
     [0, 0],
     [1, 1],
@@ -28,14 +27,10 @@ describe("how many extras a class may have", () => {
     [15, 4],
     [16, 4],
   ])("allows, for %i sold sessions, %i", (sold, allowed) => {
-    expect(extraSessionUse(placed(sold), [])).toMatchObject({
+    expect(extraSessionUse(sold, [])).toMatchObject({
       allowed,
       used: 0,
     });
-  });
-
-  it("counts a sold session once, whatever make-ups it had", () => {
-    expect(extraSessionUse([1, 2, 2, 3, 4], []).allowed).toBe(1);
   });
 
   const extra = (over: Partial<Row>) =>
@@ -68,7 +63,7 @@ describe("how many extras a class may have", () => {
         startsAt: after(DAY),
       }),
     ];
-    expect(extraSessionUse(placed(16), extras)).toEqual({
+    expect(extraSessionUse(16, extras)).toEqual({
       allowed: 4,
       used: 3,
       nextOrdinal: 5,
@@ -77,9 +72,14 @@ describe("how many extras a class may have", () => {
 });
 
 describe("when an extra may run", () => {
-  const lastSoldEndsAt = after(10 * DAY);
+  const soldEndsAt = after(10 * DAY);
   const refusal = (startsAt: Date) =>
-    extraSessionTimeRefusal({ startsAt, lastSoldEndsAt, now: NOW });
+    extraSessionTimeRefusal({
+      startsAt,
+      kind: "class",
+      soldEndsAt,
+      now: NOW,
+    });
 
   it("needs 24 hours' notice, exactly 24 being enough", () => {
     expect(refusal(after(DAY - HOUR / 2))).toMatch(/24 hours/);

@@ -50,59 +50,59 @@ The master money-flow diagram, from checkout through settlement, payout, refund 
 
 ```mermaid
 erDiagram
-  User ||--o| LearnerProfile : "consumer facet"
-  User ||--o| ExpertProfile : "expert facet"
-  User ||--o| OrgWorkspaceProfile : "org operator facet"
-  User ||--o{ OrgMembership : "1 role per (user, org)"
+ User ||--o| LearnerProfile : "consumer facet"
+ User ||--o| ExpertProfile : "expert facet"
+ User ||--o| OrgWorkspaceProfile : "org operator facet"
+ User ||--o{ OrgMembership : "1 role per (user, org)"
 
-  Organization ||--o{ OrgMembership : "OWNER/MAINTAINER/BILLING_ADMIN/MANAGER/SUPPORT/EXPERT/LEARNER"
-  Organization ||--o| BillingAccount : "if canSponsor=true"
-  Organization ||--o| OrganizationPayoutAccount : "if canHost=true"
-  Organization ||--o{ RateCard : "platformBps + orgBps + expertBps = 10000"
-  Organization ||--o{ Contract : "DRAFT -> ACTIVE -> EXPIRED/TERMINATED"
+ Organization ||--o{ OrgMembership : "OWNER/MAINTAINER/BILLING_ADMIN/MANAGER/SUPPORT/EXPERT/LEARNER"
+ Organization ||--o| BillingAccount : "if canSponsor=true"
+ Organization ||--o| OrganizationPayoutAccount : "if canHost=true"
+ Organization ||--o{ RateCard : "platformBps + orgBps + expertBps = 10000"
+ Organization ||--o{ Contract : "DRAFT -> ACTIVE -> EXPIRED/TERMINATED"
 
-  Contract ||--o{ Program : "LICENSED_SEAT or CREDIT_POOL"
-  Program ||--o| LicensedSeatConfig : "ratePerSeat, coveredEngagementsPerCycle, overageBehavior"
-  Program ||--o| CreditPoolConfig : "creditBudgetPaise, overageBehavior"
-  Program ||--o{ ProgramAssignment : "per member per cycle (engagementsUsed, consumedPaise)"
+ Contract ||--o{ Program : "LICENSED_SEAT or CREDIT_POOL"
+ Program ||--o| LicensedSeatConfig : "ratePerSeat, coveredEngagementsPerCycle, overageBehavior"
+ Program ||--o| CreditPoolConfig : "creditBudgetPaise, overageBehavior"
+ Program ||--o{ ProgramAssignment : "per member per cycle (engagementsUsed, consumedPaise)"
 
-  BillingAccount ||--o{ WalletTopUp : "Dr CASH / Cr WALLET(org)"
-  BillingAccount ||--o{ OrganizationInvoice : "monthly accrual rollup"
-  BillingAccount ||--o{ PurchaseOrder : "3-way match drawdown"
+ BillingAccount ||--o{ WalletTopUp : "Dr CASH / Cr WALLET(org)"
+ BillingAccount ||--o{ OrganizationInvoice : "monthly accrual rollup"
+ BillingAccount ||--o{ PurchaseOrder : "3-way match drawdown"
 
-  ConsultationPlan ||--o{ Consultation : "1:1 single call"
-  MentorshipPlan ||--o{ Mentorship : "1:1 multi-call cycles"
-  MentorshipPlan ||--o{ Trial : "1 per (learner, expert)"
-  WebinarPlan ||--o{ Webinar : "1:many single call"
-  ClassPlan ||--o{ ClassEvent : "1:many multi-call series"
+ ConsultationPlan ||--o{ Consultation : "1:1 single call"
+ MentorshipPlan ||--o{ Mentorship : "1:1 multi-call cycles"
+ MentorshipPlan ||--o{ Trial : "1 per (learner, expert)"
+ WebinarPlan ||--o{ Webinar : "1:many single call"
+ ClassPlan ||--o{ ClassEvent : "1:many multi-call series"
 
-  Consultation ||--o| Appointment : "1 wrapper"
-  Mentorship ||--o| Appointment : "1 wrapper"
-  Webinar ||--o| Appointment : "1 shared wrapper"
-  ClassEvent ||--o| Appointment : "1 shared wrapper"
-  Trial ||--o| Appointment : "1 wrapper"
+ Consultation ||--o| Appointment : "1 wrapper"
+ Mentorship ||--o| Appointment : "1 wrapper"
+ Webinar ||--o| Appointment : "1 shared wrapper"
+ ClassEvent ||--o| Appointment : "1 shared wrapper"
+ Trial ||--o| Appointment : "1 wrapper"
 
-  Appointment ||--o{ AppointmentOccurrence : "1 row per held call (startsAt, endsAt, isTentative, completionStatus)"
-  Appointment ||--o{ AppointmentParticipant : "sole roster (HELD -> CONFIRMED -> ATTENDED / CANCELLED / REFUNDED)"
-  Appointment }o--o| CancellationPolicy : "snapshotted policy version"
+ Appointment ||--o{ AppointmentOccurrence : "1 row per held call (startsAt, endsAt, isTentative, completionStatus)"
+ Appointment ||--o{ AppointmentParticipant : "sole roster (HELD -> CONFIRMED -> ATTENDED / CANCELLED / REFUNDED)"
+ Appointment }o--o| CancellationPolicy : "snapshotted policy version"
 
-  Appointment ||--o{ Payment : "unique per (userId, appointmentId)"
-  Payment ||--o{ PaymentLeg : "CARD, WALLET, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE, REFERRAL_CREDIT"
-  Payment ||--o| BookingUtilization : "links to ProgramAssignment"
-  BookingUtilization ||--o| OverageEvent : "basePaise + surchargePaise = marginalPaise"
-  Payment ||--o{ ExpertEarnings : "1 row per owner/collaborator"
-  Payment ||--o{ OrganizationEarnings : "1 row per (payment, hostOrg)"
-  Payment ||--o{ Refund : "PENDING -> SUCCEEDED"
-  Payment ||--o{ Dispute : "chargebacks"
-  Payment ||--o| ConsumerInvoice : "FAM-FY-SEQ5"
+ Appointment ||--o{ Payment : "unique per (userId, appointmentId)"
+ Payment ||--o{ PaymentLeg : "CARD, WALLET, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE, REFERRAL_CREDIT"
+ Payment ||--o| BookingUtilization : "links to ProgramAssignment"
+ BookingUtilization ||--o| OverageEvent : "basePaise + surchargePaise = marginalPaise"
+ Payment ||--o{ ExpertEarnings : "1 row per owner/collaborator"
+ Payment ||--o{ OrganizationEarnings : "1 row per (payment, hostOrg)"
+ Payment ||--o{ Refund : "PENDING -> SUCCEEDED"
+ Payment ||--o{ Dispute : "chargebacks"
+ Payment ||--o| ConsumerInvoice : "FAM-FY-SEQ5"
 
-  ExpertEarnings }o--o| ExpertPayout : "batched weekly"
-  OrganizationEarnings }o--o| OrganizationPayout : "batched weekly"
-  ExpertPayout ||--o| TDSRecord : "194-O withholding"
-  OrganizationPayout ||--o| TDSRecord : "194-O withholding"
+ ExpertEarnings }o--o| ExpertPayout : "batched weekly"
+ OrganizationEarnings }o--o| OrganizationPayout : "batched weekly"
+ ExpertPayout ||--o| TDSRecord : "194-O withholding"
+ OrganizationPayout ||--o| TDSRecord : "194-O withholding"
 
-  LedgerTransaction ||--|{ LedgerEntry : "2+ entries (Sum DEBIT == Sum CREDIT)"
-  LedgerEntry }o--|| LedgerAccount : "deterministic ID: kind|orgId|expertId|INR"
+ LedgerTransaction ||--|{ LedgerEntry : "2+ entries (Sum DEBIT == Sum CREDIT)"
+ LedgerEntry }o--|| LedgerAccount : "deterministic ID: kind|orgId|expertId|INR"
 ```
 
 ---
@@ -115,7 +115,7 @@ erDiagram
 | :------------------ | :------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
 | **1. Consultation** | 1:1, single call (`0.5h–4h`)                                        | `1 Consultation` → `1 Appointment` → `1 AppointmentOccurrence` + `2 AppointmentParticipant`s (Expert + Learner)                                                                                               | **Direct Checkout**: Learner picks consecutive 30-min blocks at checkout (`isTentative=true` until capture).<br>**Request Mode**: Learner requests slots (or window); Expert approves via the allocator (`lib/booking/allocation`: `useRequestedSlots`, `manualAllocate`, or `autoAllocate`).                        | **Direct**: At checkout.<br>**Request**: After approval via `/checkout/pay/[paymentId]` within **24h** (or **7d** fallback) before `lapseApprovedRequest` expires it.                                                                                                                                              | Consumes **1 engagement** (or full price in paise for `CREDIT_POOL`) at checkout.                                                            |
 | **2. Mentorship**   | 1:1, recurring (`M` calls across fill-order cycles)                 | `1 Mentorship` → `1 Appointment` wrapper → initially **0 occurrences** (placeholder at checkout); the allocator (`createAppointments`) adds `1 AppointmentOccurrence` per call as cycles are scheduled.       | **Always allocated after payment** by the expert in **fill-order tranches** (`capacity = sessionsPerWeek`, `nextBatch = min(capacity - filledInCycle, remaining)` in `lib/booking/entitlement.ts`). First cycle **must be allocated within 48h of capture** or `expireUnallocatedPaidMentorships` auto-refunds 100%. | **Always paid upfront at purchase**. Request-then-pay is forbidden (`409 SUBSCRIPTION_UNPAID`).                                                                                                                                                                                                                    | **0 at checkout** (`engagementsForCap = null`). Debited **lazily** in the allocator's `createAppointments` as each cycle batch is allocated. |
-| **3. Webinar**      | 1:many, single call                                                 | `1 Webinar` → `1 shared Appointment` → `1 master AppointmentOccurrence`. Each enrollee adds `1 AppointmentParticipant` row (`status = HELD -> CONFIRMED`).                                                    | Pre-scheduled by the expert before publishing (`DRAFT -> SCHEDULED`). Enrollees never create occurrences; they only claim a seat on the roster up to `maxParticipants`.                                                                                                                                              | Paid at enrollment (`1 Payment` per `(userId, appointmentId)`). Host sees aggregated seat summary; each attendee sees only their own `Payment` ([ADR 2026-09-13](../decisions/2026-09-13-appointment-money-is-per-seat.md)).                                                                                       | Consumes **1 engagement** at checkout.                                                                                                       |
+| **3. Webinar**      | 1:many, single call                                                 | `1 Webinar` → `1 shared Appointment` → `1 master AppointmentOccurrence`. Each enrollee adds `1 AppointmentParticipant` row (`status = HELD -> CONFIRMED`).                                                    | Pre-scheduled by the expert before publishing (`DRAFT -> SCHEDULED`). Enrollees never create occurrences; they only claim a seat on the roster up to `maxParticipants`.                                                                                                                                              | Paid at enrollment (`1 Payment` per `(userId, appointmentId)`). Host sees aggregated seat summary; each attendee sees only their own `Payment` ([ADR 2026-09-13](../finance/00-overview/02-glossary-and-status-reference.md#why-a-group-booking-shows-money-as-a-status-per-seat)).                                | Consumes **1 engagement** at checkout.                                                                                                       |
 | **4. Class**        | 1:many, recurring series (`M` calls)                                | `1 Class` → `1 shared Appointment` wrapper → `M AppointmentOccurrence` rows (one per session ordinal `1..M`). Each enrollee gets **1 `AppointmentParticipant` row** on the wrapper covering all `M` sessions. | Pre-scheduled by the expert (`M` occurrences). Enrolment is open while `remaining > 0` and next session ordinal ≤ `lateJoinUntilSession` (default `1`). Late joiners pay **pro-rata** for `sessionsPurchased` remaining sessions.                                                                                    | Paid upfront in full (or via Razorpay card EMI when ≥ ₹3,000 and `ENABLE_CHECKOUT_EMI` is on).                                                                                                                                                                                                                     | Consumes **`N` engagements** at checkout (`classResult.engagementsConsumed`).                                                                |
 | **5. Trial**        | 1:1, single call (default `30m`), max **1 per `(learner, expert)`** | `1 Trial` → `1 Appointment` (`TRIAL`) → `1 AppointmentOccurrence`. Linked to a `MentorshipPlan` with `trialEnabled = true`.                                                                                   | Learner picks a time and requests the trial (`POST /api/trials`) under `lockLearnerBooking` + `lockSlotBatch`; the expert is not asked.                                                                                                                                                                              | **Free (`trialPricePaise = 0`)**: No payment.<br>**Priced (`> 0`)**: Created `AWAITING_PAYMENT` holding the picked time; paid on `/checkout/plans/trial/[trialId]` before the pay window closes (15 minutes before the start at the latest), then `SCHEDULED`. Unpaid at the deadline → cancelled, no money moves. | Not org-sponsored. Purchasing a `Mentorship` after a `COMPLETED` trial flips `Trial.status` to `CONVERTED`.                                  |
 
@@ -140,7 +140,7 @@ The organisational scoping reference lives in the domain docs, and the examples 
 
 ## 6. The Complete Money Machinery & Double-Entry Ledger
 
-Price derivation, the chart of accounts (thirteen account kinds), the four confirmation doors and the money state machines are in [02-money-system-hld.md](./02-money-system-hld.md) (sections 3, 5, 7 and 8). The twenty canonical double-entry permutations, each balanced at COMMIT by the deferred trigger `ledger_txn_balanced`, are in [ledger and postings](../finance/20-ledger/04-postings.md#7-the-twenty-ledger-permutations).
+Price derivation, the chart of accounts (thirteen account kinds), the four confirmation doors and the money state machines are in [02-money-system-hld.md](./02-money-system-hld.md) (sections 3, 5, 7 and 8). The twenty canonical double-entry permutations, each balanced at COMMIT by the deferred trigger `ledger_txn_balanced`, are in [ledger and postings](../finance/20-ledger/04-postings.md#1-the-journal-vocabulary).
 
 ---
 
@@ -230,29 +230,35 @@ Because Andrew is salaried by **IIT Madras**, his 80% expert share (`800,000` pa
 
 - **Buyer**: **Charlotte Brown** enrolls in a Webinar priced at **₹1,000** (`100,000` paise) + 18% GST (**₹180** = `18,000` paise) = **₹1,180** (`118,000` paise).
 - **Collaborators on the Webinar Plan**:
-  1. **Owner (Primary Host)**: **Grace Anderson** (Independent Marketplace Expert — keeps remainder of pool: `6000` bps = **60%**).
-  2. **Co-Host (`COLLABORATOR`)**: **Aarav Anderson** (`revenueShareBps = 2500` = **25% of pool**; member of **LearnPro Academy** on `10 / 10 / 80` RateCard, `SELF`).
-  3. **Moderator (`COLLABORATOR`)**: **Benjamin Anderson** (`revenueShareBps = 1500` = **15% of pool**; member of **IIT Madras** on `10 / 10 / 80` RateCard, `SELF`).
+
+1.  **Owner (Primary Host)**: **Grace Anderson** (Independent Marketplace Expert — keeps remainder of pool: `6000` bps = **60%**).
+2.  **Co-Host (`COLLABORATOR`)**: **Aarav Anderson** (`revenueShareBps = 2500` = **25% of pool**; member of **LearnPro Academy** on `10 / 10 / 80` RateCard, `SELF`).
+3.  **Moderator (`COLLABORATOR`)**: **Benjamin Anderson** (`revenueShareBps = 1500` = **15% of pool**; member of **IIT Madras** on `10 / 10 / 80` RateCard, `SELF`).
 
 #### Step-by-Step Collaborator & Per-Collaborator Host-Org Split ([`docs/collaborators/03-revenue-sharing.md`](../collaborators/03-revenue-sharing.md))
 
 1. **Primary Marketplace Fee & Expert Pool** (since plan is owned by independent **Grace Anderson**):
-   - Primary `platformFeePaise = floor(100,000 × 20 / 100) = 20,000` paise (**₹200.00**).
-   - Total `pool = 100,000 - 20,000 = 80,000` paise (**₹800.00**).
+
+- Primary `platformFeePaise = floor(100,000 × 20 / 100) = 20,000` paise (**₹200.00**).
+- Total `pool = 100,000 - 20,000 = 80,000` paise (**₹800.00**).
+
 2. **Pool Division (`calculateRevenueSplit`)**:
-   - **Aarav's Raw Pool Slice** (25%): `floor(80,000 × 2500 / 10000) = 20,000` paise (**₹200.00**).
-   - **Benjamin's Raw Pool Slice** (15%): `floor(80,000 × 1500 / 10000) = 12,000` paise (**₹120.00**).
-   - **Grace's Owner Remainder** (60%): `80,000 - 20,000 - 12,000 = 48,000` paise (**₹480.00**).
+
+- **Aarav's Raw Pool Slice** (25%): `floor(80,000 × 2500 / 10000) = 20,000` paise (**₹200.00**).
+- **Benjamin's Raw Pool Slice** (15%): `floor(80,000 × 1500 / 10000) = 12,000` paise (**₹120.00**).
+- **Grace's Owner Remainder** (60%): `80,000 - 20,000 - 12,000 = 48,000` paise (**₹480.00**).
+
 3. **Collaborator Host-Org Decomposition (`resolveOrgSplit` per collaborator)**:
-   - **Grace (Independent)**: Keeps full **₹480.00** (`48,000` paise).
-   - **Aarav (`LearnPro Academy` 10/10/80 on `20,000` paise)**:
-     - Additional Platform Fee slice = `floor(20,000 × 1000 / 10000) = 2,000` paise (**₹20.00**)
-     - Aarav Net (`ExpertEarnings`) = `floor(20,000 × 8000 / 10000) = 16,000` paise (**₹160.00**)
-     - LearnPro Host Cut (`OrganizationEarnings`) = `20,000 - 2,000 - 16,000 = 2,000` paise (**₹20.00**)
-   - **Benjamin (`IIT Madras` 10/10/80 on `12,000` paise)**:
-     - Additional Platform Fee slice = `floor(12,000 × 1000 / 10000) = 1,200` paise (**₹12.00**)
-     - Benjamin Net (`ExpertEarnings`) = `floor(12,000 × 8000 / 10000) = 9,600` paise (**₹96.00**)
-     - IIT Madras Host Cut (`OrganizationEarnings`) = `12,000 - 1,200 - 9,600 = 1,200` paise (**₹12.00**)
+
+- **Grace (Independent)**: Keeps full **₹480.00** (`48,000` paise).
+- **Aarav (`LearnPro Academy` 10/10/80 on `20,000` paise)**:
+- Additional Platform Fee slice = `floor(20,000 × 1000 / 10000) = 2,000` paise (**₹20.00**)
+- Aarav Net (`ExpertEarnings`) = `floor(20,000 × 8000 / 10000) = 16,000` paise (**₹160.00**)
+- LearnPro Host Cut (`OrganizationEarnings`) = `20,000 - 2,000 - 16,000 = 2,000` paise (**₹20.00**)
+- **Benjamin (`IIT Madras` 10/10/80 on `12,000` paise)**:
+- Additional Platform Fee slice = `floor(12,000 × 1000 / 10000) = 1,200` paise (**₹12.00**)
+- Benjamin Net (`ExpertEarnings`) = `floor(12,000 × 8000 / 10000) = 9,600` paise (**₹96.00**)
+- IIT Madras Host Cut (`OrganizationEarnings`) = `12,000 - 1,200 - 9,600 = 1,200` paise (**₹12.00**)
 
 #### Resulting `BOOKING` Journal Posting (`booking:<paymentId>`)
 
@@ -282,29 +288,29 @@ Once `holdUntilAt` passes (`48h` Consultation and Webinar, `24h` Class, `168h` M
 
 ```mermaid
 sequenceDiagram
-  autonumber
-  participant Cron as Weekly Payout Batch Job
-  participant DB as Postgres (Serializable Tx)
-  participant Admin as Admin / Org Approver
-  participant RX as RazorpayX
-  participant WH as Webhook (payout.processed / reversed)
+ autonumber
+ participant Cron as Weekly Payout Batch Job
+ participant DB as Postgres (Serializable Tx)
+ participant Admin as Admin / Org Approver
+ participant RX as RazorpayX
+ participant WH as Webhook (payout.processed / reversed)
 
-  Cron->>DB: Acquire Redis lock, create placeholder Payout(PENDING)
-  Cron->>DB: CLAIM FIRST: updateMany Earnings WHERE status=READY & payoutId=NULL -> BATCHED
-  Cron->>DB: computeTdsForPayout(net): Check PAN, FY gross vs the Rs 5,00,000 exemption (individual or HUF with PAN)
-  Cron->>DB: Compute MSME 43B(h) mustPayByAt (15 days without agreement / 45 days with agreement)
+ Cron->>DB: Acquire Redis lock, create placeholder Payout(PENDING)
+ Cron->>DB: CLAIM FIRST: updateMany Earnings WHERE status=READY & payoutId=NULL -> BATCHED
+ Cron->>DB: computeTdsForPayout(net): Check PAN, FY gross vs the Rs 5,00,000 exemption (individual or HUF with PAN)
+ Cron->>DB: Compute MSME 43B(h) mustPayByAt (15 days without agreement / 45 days with agreement)
 
-  alt Expert Payout < Rs 5,000 (500,000 paise)
-    DB->>DB: Auto-transitions PENDING -> APPROVED
-  else Expert Payout >= Rs 5,000
-    Admin->>DB: Backoffice Admin (Olivia Brown, payouts.manage) approves PENDING -> APPROVED
-  else Organization Payout (Two-Person Rule)
-    Admin->>DB: Second holder of payouts.approve (OWNER Charlotte or BILLING_ADMIN) approves batch
-  end
+ alt Expert Payout < Rs 5,000 (500,000 paise)
+ DB->>DB: Auto-transitions PENDING -> APPROVED
+ else Expert Payout >= Rs 5,000
+ Admin->>DB: Backoffice Admin (Olivia Brown, payouts.manage) approves PENDING -> APPROVED
+ else Organization Payout (Two-Person Rule)
+ Admin->>DB: Second holder of payouts.approve (OWNER Charlotte or BILLING_ADMIN) approves batch
+ end
 
-  DB->>RX: processSinglePayout / processOrgPayout (when ENABLE_LIVE_PAYOUTS=true) - CAS to PROCESSING
-  RX->>WH: payout.processed webhook
-  WH->>DB: Single Tx: Payout -> COMPLETED, Earnings BATCHED -> PAID, write TDSRecord, postLedgerTxn(payout:id)
+ DB->>RX: processSinglePayout / processOrgPayout (when ENABLE_LIVE_PAYOUTS=true) - CAS to PROCESSING
+ RX->>WH: payout.processed webhook
+ WH->>DB: Single Tx: Payout -> COMPLETED, Earnings BATCHED -> PAID, write TDSRecord, postLedgerTxn(payout:id)
 ```
 
 #### Worked Payout & TDS Numbers (Section 194-O)
@@ -328,11 +334,11 @@ Suppose **Arjun Anderson** (an individual with a PAN on file) has already passed
 #### A. Cancellation Policy Ladder (`quoteBookingRefund` in `lib/payments/operations/cancellation-policy.ts`)
 
 - **Whose policy applies?**
-  - **B2C & `PERSONAL`-tagged bookings**: Platform default ladder (`>= 24h` before start → **100%**, `2h to < 24h` → **50%**, `< 2h` → **0%**).
-  - **Org-sponsored (`WALLET`, `INVOICE`, `LICENSE`) 1:1 & Mentorship bookings**: The sponsoring org's published `CancellationPolicy` version snapshotted onto `Appointment.cancellationPolicyId` at checkout (falls back to platform ladder if org has none).
-  - **Expert-initiated cancellation**: Always **100% refund** regardless of notice window (note: an Org Admin cancelling via `appointments.actForOrg.cancel` acts on the _payer_ side and is subject to the notice tier).
-  - **Mentorships**: Prorated by undelivered sessions (`remaining / totalSessions × tierPct`).
-  - **Class Series**: Per-seat `unit = floor(seat.amount / sessionsPurchased)`. Leaving refunds each remaining unit at its own notice on the platform ladder, before and after the first session alike; after a host re-time (until `retimeDeadlineAt`) or with the exit right it refunds every undelivered unit in full ([ADR 2026-09-25](../decisions/2026-09-25-class-series-money-rules.md)).
+- **B2C & `PERSONAL`-tagged bookings**: Platform default ladder (`>= 24h` before start → **100%**, `2h to < 24h` → **50%**, `< 2h` → **0%**).
+- **Org-sponsored (`WALLET`, `INVOICE`, `LICENSE`) 1:1 & Mentorship bookings**: The sponsoring org's published `CancellationPolicy` version snapshotted onto `Appointment.cancellationPolicyId` at checkout (falls back to platform ladder if org has none).
+- **Expert-initiated cancellation**: Always **100% refund** regardless of notice window (note: an Org Admin cancelling via `appointments.actForOrg.cancel` acts on the _payer_ side and is subject to the notice tier).
+- **Mentorships**: Prorated by undelivered sessions (`remaining / totalSessions × tierPct`).
+- **Class Series**: Per-seat `unit = floor(seat.amount / sessionsPurchased)`. Leaving refunds each remaining unit at its own notice on the platform ladder, before and after the first session alike; after a host re-time (until `retimeDeadlineAt`) or with the exit right it refunds every undelivered unit in full ([ADR 2026-09-25](../decisions/2026-09-25-class-series-money-rules.md)).
 
 #### B. Worked 50% Partial Refund Cascade (`applyRefundCascade` in `lib/payments/operations/refund.ts`)
 
@@ -340,15 +346,16 @@ Take **Daniel Brown's** booking of **Aarav Anderson** at **LearnPro Academy** fr
 
 1. **Quote**: `refundAmount = 50% of 944,000 = 472,000` paise (**₹4,720.00**).
 2. **Two-Phase Gateway Call**:
-   - Phase 1 (`Serializable` tx): Re-verifies refundable cap (`amount - sum(SUCCEEDED/PENDING refunds) - sum(LOST disputes)`), creates `Refund(status = PENDING, refundId = "pending_<uuid>")`.
-   - Phase 2: Calls Razorpay `refunds.create` with `idempotencyKey = reservation.id`.
-   - Phase 3 (`applyRefundCascade`, claimed once via `Refund.cascadedAt`):
-     - **Step 4 (Legs)**: Gateway `CARD` refund (or if `WALLET`, calls `walletCredit()`; if unpaid `INVOICE_ACCRUAL`, upserts negative `INVOICE_ACCRUAL_REVERSAL = -472,000`).
-     - **Step 5 (Utilization)**: If B2B full refund, reverses `BookingUtilization` (`engagementsUsed--` or `consumedPaise -= ...`).
-     - **Step 6 (Expert Earnings)**: Increments `Aarav.refundedSharePaise += floor(640,000 × 0.5) = 320,000` (**₹3,200.00**). (If Aarav's earning was already `PAID`, creates a negative `TDSRecord` adjustment).
-     - **Step 7 (Org Earnings & Clawback)**: Increments `LearnPro.refundedAmountPaise += 40,000` (**₹400.00**). If LearnPro's `OrganizationPayout` was already `COMPLETED`, stamps `OrganizationPayout.clawbackAmountPaise += 40,000` and writes `PAYOUT_CLAWBACK` to `OrgAuditLog`.
-     - **Step 7.5 (Statutory Credit Note)**: Mints `ConsumerCreditNote` (`CN-FY-SEQ5`) for **₹4,000 base + ₹720 GST = ₹4,720**.
-     - **Step 9 (Ledger Reversal `refund:<refundId>`)**:
+
+- Phase 1 (`Serializable` tx): Re-verifies refundable cap (`amount - sum(SUCCEEDED/PENDING refunds) - sum(LOST disputes)`), creates `Refund(status = PENDING, refundId = "pending_<uuid>")`.
+- Phase 2: Calls Razorpay `refunds.create` with `idempotencyKey = reservation.id`.
+- Phase 3 (`applyRefundCascade`, claimed once via `Refund.cascadedAt`):
+- **Step 4 (Legs)**: Gateway `CARD` refund (or if `WALLET`, calls `walletCredit()`; if unpaid `INVOICE_ACCRUAL`, upserts negative `INVOICE_ACCRUAL_REVERSAL = -472,000`).
+- **Step 5 (Utilization)**: If B2B full refund, reverses `BookingUtilization` (`engagementsUsed--` or `consumedPaise -= ...`).
+- **Step 6 (Expert Earnings)**: Increments `Aarav.refundedSharePaise += floor(640,000 × 0.5) = 320,000` (**₹3,200.00**). (If Aarav's earning was already `PAID`, creates a negative `TDSRecord` adjustment).
+- **Step 7 (Org Earnings & Clawback)**: Increments `LearnPro.refundedAmountPaise += 40,000` (**₹400.00**). If LearnPro's `OrganizationPayout` was already `COMPLETED`, stamps `OrganizationPayout.clawbackAmountPaise += 40,000` and writes `PAYOUT_CLAWBACK` to `OrgAuditLog`.
+- **Step 7.5 (Statutory Credit Note)**: Mints `ConsumerCreditNote` (`CN-FY-SEQ5`) for **₹4,000 base + ₹720 GST = ₹4,720**.
+- **Step 9 (Ledger Reversal `refund:<refundId>`)**:
 
 | Ledger Account (`id`)              |  Direction   |                   Amount (Paise) |    Amount (₹) | Explanation                                                                 |
 | :--------------------------------- | :----------: | -------------------------------: | ------------: | :-------------------------------------------------------------------------- |
@@ -471,23 +478,34 @@ Payout journal `payout:<id>`: Debit `EXPERT_PAYABLE(grace)` `160,000` and credit
 To prevent re-introducing retired models or legacy financial patterns, the following approaches are permanently superseded:
 
 1. **Single-Entry Ledger Logs (`FundingLedgerEntry`, `WalletEntry`, `SettlementLedgerEntry`)**:
-   - **What it was**: Three separate single-entry audit tables with float percentages (`platformFeePct`, `orgSharePct`, `consultantSharePct`) and no cross-table balance invariant.
-   - **Why it was superseded**: Single-entry logs drifted whenever a partial refund, overage surcharge, or multi-collaborator split touched multiple parties. Replaced by the unified double-entry journal (`LedgerAccount`, `LedgerTransaction`, `LedgerEntry`) enforced at `COMMIT` by `ledger_txn_balanced`, with all splits expressed in integer basis points (`10,000 bps = 100%`).
+
+- **What it was**: Three separate single-entry audit tables with float percentages (`platformFeePct`, `orgSharePct`, `consultantSharePct`) and no cross-table balance invariant.
+- **Why it was superseded**: Single-entry logs drifted whenever a partial refund, overage surcharge, or multi-collaborator split touched multiple parties. Replaced by the unified double-entry journal (`LedgerAccount`, `LedgerTransaction`, `LedgerEntry`) enforced at `COMMIT` by `ledger_txn_balanced`, with all splits expressed in integer basis points (`10,000 bps = 100%`).
+
 2. **Legacy `SlotOfAppointment` Table & Implicit `Appointment.payments[0]` Reads**:
-   - **What it was**: Scheduling times and participants were stored together on `SlotOfAppointment` with a legacy M:N `_SlotOfAppointmentToUser` join table, and UI surfaces read `appointment.payments[0]` as "the" payment of an appointment.
-   - **Why it was superseded**: A group Webinar or Class shares one `Appointment` across N seats (`N` distinct `Payment` rows), while a multi-session Class or Mentorship has `M` distinct session times. Time is now modeled strictly on `AppointmentOccurrence`, roster/seat state is modeled strictly on `AppointmentParticipant`, and money is isolated per seat (`(userId, appointmentId)`).
+
+- **What it was**: Scheduling times and participants were stored together on `SlotOfAppointment` with a legacy M:N `_SlotOfAppointmentToUser` join table, and UI surfaces read `appointment.payments[0]` as "the" payment of an appointment.
+- **Why it was superseded**: A group Webinar or Class shares one `Appointment` across N seats (`N` distinct `Payment` rows), while a multi-session Class or Mentorship has `M` distinct session times. Time is now modeled strictly on `AppointmentOccurrence`, roster/seat state is modeled strictly on `AppointmentParticipant`, and money is isolated per seat (`(userId, appointmentId)`).
+
 3. **`CHARGE_MEMBER` Overage Behavior on New Programs**:
-   - **What it was**: Allowing a learner who breached a `LICENSED_SEAT` or `CREDIT_POOL` cap to complete the booking immediately on the org's `INVOICE_ACCRUAL` or `WALLET` leg while minting a post-checkout side-`Payment` (`overage:<parentPaymentId>`) due from the learner within 14 days.
-   - **Why it was superseded**: Because `createEarningsFromPayment` recognized expert earnings on the full booking price at checkout, an abandoned 14-day member side-payment left an uncollected overage gap unless earnings were held. `overageConfigRefusals()` now refuses `CHARGE_MEMBER` at program creation/edit (`CHARGE_MEMBER_NEEDS_EARNINGS_HOLD`), while keeping the settlement handler intact for pre-existing legacy rows.
+
+- **What it was**: Allowing a learner who breached a `LICENSED_SEAT` or `CREDIT_POOL` cap to complete the booking immediately on the org's `INVOICE_ACCRUAL` or `WALLET` leg while minting a post-checkout side-`Payment` (`overage:<parentPaymentId>`) due from the learner within 14 days.
+- **Why it was superseded**: Because `createEarningsFromPayment` recognized expert earnings on the full booking price at checkout, an abandoned 14-day member side-payment left an uncollected overage gap unless earnings were held. `overageConfigRefusals()` now refuses `CHARGE_MEMBER` at program creation/edit (`CHARGE_MEMBER_NEEDS_EARNINGS_HOLD`), while keeping the settlement handler intact for pre-existing legacy rows.
+
 4. **Request-for-Approval on Mentorships (`SUBSCRIPTION_UNPAID`)**:
-   - **What it was**: Allowing learners to submit unpaid mentorship requests for expert slot allocation prior to payment capture.
-   - **Why it was superseded**: Allocating multi-week recurring slot batches before payment tied up expert inventory without financial commitment. Mentorships now require upfront payment at checkout (`POST /api/checkout`), and the allocator refuses unpaid mentorship allocation with `409 SUBSCRIPTION_UNPAID`.
+
+- **What it was**: Allowing learners to submit unpaid mentorship requests for expert slot allocation prior to payment capture.
+- **Why it was superseded**: Allocating multi-week recurring slot batches before payment tied up expert inventory without financial commitment. Mentorships now require upfront payment at checkout (`POST /api/checkout`), and the allocator refuses unpaid mentorship allocation with `409 SUBSCRIPTION_UNPAID`.
+
 5. **Wallet `CHARGE_ORG` overage and overage surcharges on new programmes**:
-   - **What it was**: A wallet-funded `CREDIT_POOL` could save `CHARGE_ORG`, and any `CHARGE_ORG` programme could add an `overageSurchargeBps` markup credited to `PLATFORM_FEE`.
-   - **Why it was superseded**: The wallet debit already took the whole price, so wallet `CHARGE_ORG` sold nothing a `BLOCK` programme does not, and a surcharge was booked as platform revenue while no invoice charged GST on it. `overageConfigRefusals()` refuses both on new configuration (`WALLET_CHARGE_ORG_RETIRED`, `OVERAGE_SURCHARGE_UNSUPPORTED`); programmes saved earlier keep settling.
+
+- **What it was**: A wallet-funded `CREDIT_POOL` could save `CHARGE_ORG`, and any `CHARGE_ORG` programme could add an `overageSurchargeBps` markup credited to `PLATFORM_FEE`.
+- **Why it was superseded**: The wallet debit already took the whole price, so wallet `CHARGE_ORG` sold nothing a `BLOCK` programme does not, and a surcharge was booked as platform revenue while no invoice charged GST on it. `overageConfigRefusals()` refuses both on new configuration (`WALLET_CHARGE_ORG_RETIRED`, `OVERAGE_SURCHARGE_UNSUPPORTED`); programmes saved earlier keep settling.
+
 6. **Manual recovery of post-payout clawbacks**:
-   - **What it was**: A refund or lost dispute on an already-paid earning raised `clawbackAmountPaise` and a receivable that an operator was expected to recover by hand.
-   - **Why it was superseded**: Nothing collected it. The next payout now nets the outstanding receivable in its creation transaction (`lib/payments/payouts/clawback-recovery.ts`), and `reconcile-ledgers` raises one `CLAWBACK_RECEIVABLE_STALE` finding per run for anything unrecovered after 90 days.
+
+- **What it was**: A refund or lost dispute on an already-paid earning raised `clawbackAmountPaise` and a receivable that an operator was expected to recover by hand.
+- **Why it was superseded**: Nothing collected it. The next payout now nets the outstanding receivable in its creation transaction (`lib/payments/payouts/clawback-recovery.ts`), and `reconcile-ledgers` raises one `CLAWBACK_RECEIVABLE_STALE` finding per run for anything unrecovered after 90 days.
 
 ---
 

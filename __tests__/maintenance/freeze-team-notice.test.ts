@@ -165,6 +165,20 @@ it.each([
   },
 );
 
+it("a frozen mentorship's notice says that its extra sessions end with it", async () => {
+  appointment = group({
+    mentorship: {
+      id: "m-1",
+      mentorshipPlan: { title: "Twelve weeks", expertProfile: { user: host } },
+      requestedBy: { user: { id: "u-seat", name: "Learner" } },
+    },
+  });
+  await freezeAppointments(START, END, "apt-1");
+  expect(mockNotify.mock.calls[0][1]).toMatchObject({
+    reason: expect.stringContaining("Its extra sessions are cancelled too"),
+  });
+});
+
 it("a frozen event links its list, because its refunded seats can no longer open it, and a 1:1 links its booking", async () => {
   const item = expect.stringMatching(
     /\/dashboard\/go\/auto\/appointments\/apt-1$/,

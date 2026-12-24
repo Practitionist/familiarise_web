@@ -1,6 +1,6 @@
 /**
- * The host adds a free extra session to a sold class, and may cancel it before it starts. An extra is a booking of its
- * own linked to the class (`extra-sessions.ts`): it changes no refund, earning, strike or session of the class.
+ * The host adds a free extra session to a sold class or mentorship, and may cancel it before it starts. An extra is a
+ * booking of its own linked to the sold one (`extra-sessions.ts`): it changes no refund, earning, strike or session of it.
  *
  * Lock order is the class move's: event checkout → appointment → host and co-host slot batch, then the plan row.
  */
@@ -15,19 +15,29 @@ import {
   notifyAppointmentBooked,
   notifyAppointmentCancelled,
 } from "@/lib/novu/service";
+import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { notificationScope } from "@/lib/novu/workflows";
-import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
 import { requestLockTiers } from "@/utils/appointmentlock";
 import { BookingRuleError } from "./booking-rule-error";
-import { assertTimesOpen, clashingAttendees } from "./class-move";
-import type { HostedClass } from "./class-sessions";
+import {
+  verifyCohostsFreeForMove,
+  verifyHostFreeForMove,
+  verifyWithinHostHours,
+} from "./class-sessions";
+import {
+  assertStillSold,
+  parentWord,
+  readSoldSessions,
+  type ExtraParent,
+  type SoldReads,
+} from "./extra-session-parent";
 import {
   extraSessionLengthRefusal,
   extraSessionTimeRefusal,
   extraSessionUse,
-  usualSessionMinutes,
 } from "./extra-session-rules";
 import { SOLD_LEARNER_SEAT, syncExtraSeats } from "./extra-session-seats";
 import {
@@ -37,8 +47,7 @@ import {
   lockPlanForMove,
   withHostSlotBatch,
 } from "./host-slot-batch";
-import { isLiveSession, MISS_WHERE } from "./misses";
-import { RETIME_TX_OPTIONS } from "./retime-leave";
+import { attendeeClashes, RETIME_TX_OPTIONS } from "./retime-leave";
 import {
   appendCreationHistory,
   transitionOccurrenceCompletion,
@@ -46,12 +55,6 @@ import {
 
 const EXTRA_KIND = "EXTRA_SESSION" as const;
 const MINUTE_MS = 60_000;
-
-/** A session number placed on the class: a live row, or one that was missed. */
-const PLACED_SESSION_WHERE = {
-  isTentative: false,
-  OR: [{ deletedAt: null }, ...MISS_WHERE.OR],
-} satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 const EXTRA_SESSION_SELECT = {
   id: true,
@@ -79,18 +82,12 @@ export interface AddedExtraSession {
   attendeesWithClash: number;
 }
 
-/** What the class was sold with and the extras it has had, cancelled ones included. */
-async function readClassSessions(
-  db: Pick<PrismaLike, "appointment" | "appointmentOccurrence">,
-  classAppointmentId: string,
-) {
+/** What the booking was sold with and the extras it has had, cancelled ones included. */
+async function readState(db: SoldReads, parent: ExtraParent) {
   const [sold, bookings] = await Promise.all([
-    db.appointmentOccurrence.findMany({
-      where: { appointmentId: classAppointmentId, ...PLACED_SESSION_WHERE },
-      select: EXTRA_SESSION_SELECT,
-    }),
+    readSoldSessions(db, parent),
     db.appointment.findMany({
-      where: { extraOfAppointmentId: classAppointmentId },
+      where: { extraOfAppointmentId: parent.appointmentId },
       select: { id: true, occurrences: { select: EXTRA_SESSION_SELECT } },
     }),
   ]);
@@ -101,36 +98,24 @@ async function readClassSessions(
     .sort(
       (a, b) => a.session.startsAt.getTime() - b.session.startsAt.getTime(),
     );
-  const running = sold.filter(isLiveSession);
-  const lastSoldEndsAt = new Date(
-    Math.max(
-      0,
-      ...(running.length > 0 ? running : sold).map((s) => s.endsAt.getTime()),
-    ),
-  );
   return {
+    ...sold,
     extras,
-    lastSoldEndsAt,
-    longestMinutes: usualSessionMinutes(sold),
     use: extraSessionUse(
-      sold.map((session) => session.ordinal),
+      sold.sold,
       extras.map(({ session }) => session),
     ),
   };
 }
 
-/** The class's extras in time order, with how many it may have and has used. */
-export async function readClassExtraSessions(
-  db: Pick<PrismaLike, "appointment" | "appointmentOccurrence">,
-  classAppointmentId: string,
-) {
-  const { extras, lastSoldEndsAt, longestMinutes, use } =
-    await readClassSessions(db, classAppointmentId);
+/** The booking's extras in time order, with how many it may have and has used. */
+export async function readExtraSessions(db: SoldReads, parent: ExtraParent) {
+  const { extras, endsAt, longestMinutes, use } = await readState(db, parent);
   return {
     allowed: use.allowed,
     used: use.used,
     longestMinutes,
-    lastSoldEndsAt,
+    lastSoldEndsAt: endsAt,
     extras: extras.map(({ id, session }) => ({
       id,
       occurrenceId: session.id,
@@ -142,46 +127,46 @@ export async function readClassExtraSessions(
   };
 }
 
-const notAllowed = (message: string) =>
-  new BookingRuleError("EXTRA_SESSION_NOT_ALLOWED", message);
 const invalidTime = (message: string) =>
   new BookingRuleError("EVENT_TIME_INVALID", message, 400);
 const notCancellable = (message: string) =>
   new BookingRuleError("SESSION_NOT_CANCELLABLE", message);
 
-const seatedLearners = async (tx: Tx, classAppointmentId: string) =>
+const seatedLearners = async (
+  db: Pick<Tx, "appointmentParticipant">,
+  appointmentId: string,
+) =>
   (
-    await tx.appointmentParticipant.findMany({
-      where: { appointmentId: classAppointmentId, ...SOLD_LEARNER_SEAT },
+    await db.appointmentParticipant.findMany({
+      where: { appointmentId, ...SOLD_LEARNER_SEAT },
       select: { userId: true },
     })
   ).map((seat) => seat.userId);
 
-/** The bell both notices share. It opens the class, because an extra has no page of its own. */
-const extraBell = (hosted: HostedClass, startsAt: Date) => {
-  const plan = hosted.cls.classPlan;
+/** The bell both notices share. It opens the class or plan, because an extra has no page of its own. */
+const extraBell = (parent: ExtraParent, startsAt: Date) => {
+  const { plan, appointmentId } = parent;
   return {
-    ...notificationScope(hosted.appointment.organizationId),
-    appointmentId: hosted.appointment.id,
+    ...notificationScope(parent.organizationId),
+    appointmentId,
     appointmentType: EXTRA_KIND,
     expertName: plan.expertProfile?.user.name ?? "Your host",
     learnerName: "Participant",
-    planTitle: planTitleOrSessionLabel(plan.title, "class"),
+    planTitle: planTitleOrSessionLabel(plan.title, parent.kind),
     dateTime: startsAt.toISOString(),
-    dashboardUrl: appointmentItemHref(hosted.appointment.id),
+    dashboardUrl: appointmentItemHref(appointmentId),
   };
 };
 
-/** The expert and co-hosts who did not act themselves and are not learners here. */
+/** The expert and co-hosts who did not act themselves and are not learners here. A mentorship has no co-hosts. */
 const hostSideToTell = async (
   tx: Tx,
-  hosted: HostedClass,
+  { kind, plan }: ExtraParent,
   told: readonly string[],
 ) => {
-  const plan = hosted.cls.classPlan;
   const team = [
     plan.expertProfile?.user.id,
-    ...(await collaboratorUserIds("class", plan.id, tx)),
+    ...(kind === "class" ? await collaboratorUserIds(kind, plan.id, tx) : []),
   ];
   return [...new Set(team)].filter(
     (id): id is string => !!id && !told.includes(id),
@@ -189,35 +174,30 @@ const hostSideToTell = async (
 };
 
 /** Adds the extra, or answers with the one already at that time; nothing is written when it refuses. */
-export async function addClassExtraSession(args: {
-  hosted: HostedClass;
+export async function addExtraSession(args: {
+  parent: ExtraParent;
   startsAt: Date;
   minutes: number;
   actorUserId: string;
   /** The zone a refusal names a time in. */
   viewer?: ViewerZone;
 }): Promise<AddedExtraSession> {
-  const { hosted, startsAt, minutes, actorUserId, viewer } = args;
-  const classId = hosted.appointment.id;
-  const { classPlan: plan } = hosted.cls;
+  const { parent, startsAt, minutes, actorUserId, viewer } = args;
+  const { appointmentId, plan } = parent;
   const hostProfileId = plan.expertProfileId;
-  const endsAt = new Date(startsAt.getTime() + minutes * MINUTE_MS);
-  const windows = [{ startsAt, endsAt }];
-  const profiles = [
-    ...(hostProfileId ? [hostProfileId] : []),
-    ...(await acceptedCohostProfileIds("CLASS", plan.id)),
-  ];
-  const batch = hostBatchEntries(profiles, windows);
+  const window = {
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + minutes * MINUTE_MS),
+  };
+  const { endsAt } = window;
 
-  const write = () =>
-    prisma.$transaction(async (tx) => {
-      await lockHostBatchInTx(tx, batch);
-      await lockPlanForMove(tx, "CLASS", plan.id, profiles);
+  const { bells, ...result } = await withExtraTime(
+    parent,
+    window,
+    async (tx): Promise<AddedExtraSession & StagedBells> => {
       const now = new Date();
-      const learners = await seatedLearners(tx, classId);
-      const clash = async () =>
-        (await clashingAttendees(tx, classId, learners, windows)).size;
-      const state = await readClassSessions(tx, classId);
+      const learners = await seatedLearners(tx, appointmentId);
+      const state = await readState(tx, parent);
       const same = state.extras.find(
         ({ session }) =>
           session.completionStatus === "SCHEDULED" &&
@@ -226,32 +206,27 @@ export async function addClassExtraSession(args: {
       );
       if (same) return { ...answer(same, state.use, 0), bells: [] };
 
-      await assertSoldClass(tx, hosted, learners.length);
+      await assertStillSold(tx, parent, learners.length);
       const { allowed, used, nextOrdinal } = state.use;
       if (used >= allowed) {
         throw new BookingRuleError(
           "EXTRA_SESSIONS_USED_UP",
-          `This class has used ${used} of ${allowed} extra sessions. To teach more, open a new class.`,
+          `This ${parentWord(parent.kind)} has used ${used} of ${allowed} extra sessions. To teach more, open a new ${parentWord(parent.kind)}.`,
         );
       }
-      const refusal =
-        extraSessionLengthRefusal(minutes, state.longestMinutes) ??
-        extraSessionTimeRefusal({
-          startsAt,
-          lastSoldEndsAt: state.lastSoldEndsAt,
-          now,
-        });
+      const refusal = extraSessionLengthRefusal(minutes, state.longestMinutes);
       if (refusal) throw invalidTime(refusal);
-      await assertTimesOpen(
-        tx,
-        { hosted, windows, viewer, withinHostHours: true, isNew: true },
-        hostProfileId,
-      );
-      const attendeesWithClash = await clash();
-      const added = await createExtra(tx, hosted, {
+      const attendeesWithClash = await assertExtraTime(tx, {
+        parent,
+        window,
+        learners,
+        soldEndsAt: state.endsAt,
+        now,
+        viewer,
+      });
+      const added = await createExtra(tx, parent, {
         ordinal: nextOrdinal,
-        startsAt,
-        endsAt,
+        ...window,
         expertProfileId: hostProfileId,
       });
       await appendCreationHistory(
@@ -261,23 +236,23 @@ export async function addClassExtraSession(args: {
         "SCHEDULED",
         {
           actorUserId,
-          organizationId: hosted.appointment.organizationId,
+          organizationId: parent.organizationId,
           appointmentId: added.id,
           reason: "extra-session-added",
           at: now,
         },
       );
-      await syncExtraSeats(tx, classId, now);
+      await syncExtraSeats(tx, appointmentId, now);
 
       const audiences = [
         learners.filter((id) => id !== actorUserId),
-        await hostSideToTell(tx, hosted, [actorUserId, ...learners]),
+        await hostSideToTell(tx, parent, [actorUserId, ...learners]),
       ].filter((userIds) => userIds.length > 0);
-      const bells = [];
+      const bells: StagedBells["bells"] = [];
       for (const userIds of audiences) {
         const staged = await notifyAppointmentBooked(
           userIds,
-          extraBell(hosted, startsAt),
+          extraBell(parent, startsAt),
           {
             tx,
             deferAttempt: true,
@@ -291,15 +266,102 @@ export async function addClassExtraSession(args: {
         ...answer(added, { allowed, used: used + 1 }, attendeesWithClash),
         bells,
       };
-    }, RETIME_TX_OPTIONS);
-
-  const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
-  const { bells, ...result } = await withEventCheckoutLock(
-    { appointmentType: "CLASS", eventId: hosted.cls.id },
-    () => withAppointmentLock(classId, () => withHostSlotBatch(batch, write)),
+    },
   );
-  await flushNotificationsAfter({ bells, emails: [] }, "class-extra-added");
+  await flushNotificationsAfter({ bells, emails: [] }, "extra-added");
   return result;
+}
+
+type StagedBells = { bells: Array<StagedTrigger | undefined> };
+
+/**
+ * Runs `write` in one transaction holding everybody's time that the session needs: the host's, a class's co-hosts',
+ * and a mentorship learner's, who can't be in two calls at once.
+ */
+async function withExtraTime<T>(
+  { kind, appointmentId, eventId, plan }: ExtraParent,
+  window: { startsAt: Date; endsAt: Date },
+  write: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  const isClass = kind === "class";
+  const profiles = [
+    ...(plan.expertProfileId ? [plan.expertProfileId] : []),
+    ...(isClass ? await acceptedCohostProfileIds("CLASS", plan.id) : []),
+  ];
+  const batch = hostBatchEntries(profiles, [window]);
+  const learnerTimes = isClass
+    ? []
+    : (await seatedLearners(prisma, appointmentId)).map((userId) => ({
+        userId,
+        ...window,
+      }));
+  const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
+  return await withEventCheckoutLock(
+    isClass ? { appointmentType: "CLASS", eventId } : null,
+    () =>
+      withAppointmentLock(appointmentId, () =>
+        withHostSlotBatch(batch, () =>
+          prisma.$transaction(async (tx) => {
+            await lockHostBatchInTx(tx, batch, learnerTimes);
+            if (isClass) await lockPlanForMove(tx, "CLASS", plan.id, profiles);
+            return await write(tx);
+          }, RETIME_TX_OPTIONS),
+        ),
+      ),
+  );
+}
+
+/**
+ * Refuses a time an extra can't have: too soon, too late, or not open for the host and co-hosts. Answers how many
+ * learners are busy then; a mentorship's one learner being busy refuses it, because nobody else would come.
+ */
+async function assertExtraTime(
+  tx: Tx,
+  args: {
+    parent: ExtraParent;
+    window: { startsAt: Date; endsAt: Date };
+    learners: string[];
+    soldEndsAt: Date;
+    now: Date;
+    viewer?: ViewerZone;
+  },
+): Promise<number> {
+  const { parent, window, learners, now, viewer } = args;
+  const { kind, plan, appointmentId } = parent;
+  const refusal = extraSessionTimeRefusal({
+    startsAt: window.startsAt,
+    kind,
+    soldEndsAt: args.soldEndsAt,
+    now,
+  });
+  if (refusal) throw invalidTime(refusal);
+  if (kind === "class") {
+    await verifyCohostsFreeForMove(tx, {
+      planType: "CLASS",
+      planId: plan.id,
+      windows: [window],
+      appointmentId: null,
+      viewer,
+    });
+  }
+  if (plan.expertProfileId) {
+    await verifyWithinHostHours(tx, plan.expertProfileId, [window], viewer);
+    await verifyHostFreeForMove(tx, {
+      expertProfileId: plan.expertProfileId,
+      expertUserId: plan.expertProfile?.user.id ?? "",
+      ...window,
+      appointmentId: null,
+    });
+  }
+  const busy = await attendeeClashes(tx, appointmentId, learners, window);
+  if (kind === "mentorship" && busy.length > 0) {
+    throw new BookingRuleError(
+      "SCHEDULE_CONFLICT",
+      "Your learner already has another booking at that time. Pick a different one.",
+      409,
+    );
+  }
+  return busy.length;
 }
 
 function answer(
@@ -321,29 +383,9 @@ function answer(
   };
 }
 
-/** Published and sold; a class that has finished still is, and the 14 days bound it. */
-async function assertSoldClass(
-  tx: Tx,
-  hosted: HostedClass,
-  learners: number,
-): Promise<void> {
-  const cls = await tx.class.findUnique({
-    where: { id: hosted.cls.id },
-    select: { status: true },
-  });
-  if (cls?.status !== "SCHEDULED" && cls?.status !== "COMPLETED") {
-    throw notAllowed("Only a published class can have extra sessions.");
-  }
-  if (learners === 0) {
-    throw notAllowed(
-      "Extra sessions are for a class that has at least one learner.",
-    );
-  }
-}
-
 async function createExtra(
   tx: Tx,
-  hosted: HostedClass,
+  parent: ExtraParent,
   session: {
     ordinal: number;
     startsAt: Date;
@@ -355,8 +397,8 @@ async function createExtra(
     const { id, occurrences } = await tx.appointment.create({
       data: {
         appointmentType: EXTRA_KIND,
-        extraOfAppointmentId: hosted.appointment.id,
-        organizationId: hosted.appointment.organizationId,
+        extraOfAppointmentId: parent.appointmentId,
+        organizationId: parent.organizationId,
         occurrences: { create: { ...session, isTentative: false } },
       },
       select: { id: true, occurrences: { select: EXTRA_SESSION_SELECT } },
@@ -375,22 +417,22 @@ async function createExtra(
 }
 
 /** Cancels an extra that has not started, which gives its place back; a second cancel answers the same. */
-export async function cancelClassExtraSession(args: {
-  hosted: HostedClass;
+export async function cancelExtraSession(args: {
+  parent: ExtraParent;
   extraId: string;
   actorUserId: string;
   /** Moderation ends it with its host's account; absent, the host side cancelled. */
   byStaff?: true;
 }): Promise<{ extraId: string; allowed: number; used: number }> {
-  const { hosted, extraId, actorUserId, byStaff } = args;
-  const classId = hosted.appointment.id;
+  const { parent, extraId, actorUserId, byStaff } = args;
+  const word = parentWord(parent.kind);
 
   const write = async (tx: Tx) => {
     const now = new Date();
-    const before = await readClassSessions(tx, classId);
+    const before = await readState(tx, parent);
     const extra = before.extras.find(({ id }) => id === extraId);
     if (!extra) {
-      throw notCancellable("That extra session isn't part of this class.");
+      throw notCancellable(`That extra session isn't part of this ${word}.`);
     }
     const { session } = extra;
     if (session.completionStatus === "CANCELLED") {
@@ -398,7 +440,7 @@ export async function cancelClassExtraSession(args: {
     }
     const moved = await transitionOccurrenceCompletion(tx, {
       actorUserId,
-      organizationId: hosted.appointment.organizationId,
+      organizationId: parent.organizationId,
       appointmentId: extraId,
       reason: "extra-session-cancelled",
       at: now,
@@ -418,13 +460,13 @@ export async function cancelClassExtraSession(args: {
         "An extra session can only be cancelled before it starts.",
       );
     }
-    const learners = (await seatedLearners(tx, classId)).filter(
+    const learners = (await seatedLearners(tx, parent.appointmentId)).filter(
       (id) => id !== actorUserId,
     );
-    const team = await hostSideToTell(tx, hosted, [actorUserId, ...learners]);
-    const goesAhead = "The class itself goes ahead as planned";
+    const team = await hostSideToTell(tx, parent, [actorUserId, ...learners]);
+    const goesAhead = `The ${word} itself goes ahead as planned`;
     const bell = {
-      ...extraBell(hosted, session.startsAt),
+      ...extraBell(parent, session.startsAt),
       reason: byStaff ? "MODERATION" : goesAhead,
       cancelledBy: byStaff ? ("system" as const) : ("expert" as const),
     };
@@ -462,13 +504,13 @@ export async function cancelClassExtraSession(args: {
           })
         : [];
     return {
-      use: (await readClassSessions(tx, classId)).use,
+      use: (await readState(tx, parent)).use,
       staged: { bells: staged.map((r) => r.staged), rows: emails },
     };
   };
 
   const { withAppointmentLock } = requestLockTiers();
-  const { use, staged } = await withAppointmentLock(classId, () =>
+  const { use, staged } = await withAppointmentLock(parent.appointmentId, () =>
     prisma.$transaction(write, RETIME_TX_OPTIONS),
   );
   if (staged) {
@@ -477,7 +519,7 @@ export async function cancelClassExtraSession(args: {
         bells: staged.bells,
         emails: [{ rows: staged.rows, emailType: "APPOINTMENT_CANCELLED" }],
       },
-      "class-extra-cancelled",
+      "extra-cancelled",
     );
   }
   return { extraId, allowed: use.allowed, used: use.used };
