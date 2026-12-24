@@ -98,14 +98,14 @@ Only a move to `CLOSED_LOST` needs a reason. The move is compare-and-set on the 
 
 ## Where in code
 
-| What                  | Where                                                                                               |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| Directory             | `lib/data/explore-organisations.ts`, `app/api/organizations/public/route.ts`                        |
-| Organisation page     | `app/explore/enterprise/organisations/[orgSlug]/org-reader.ts`                                      |
-| Plan gates            | `lib/api/plans/visibility.ts`, `lib/data/plan-viewable.ts`, `lib/profiles/public-profile.ts`        |
-| Member catalogue      | `lib/data/org-member-catalog.ts`, `app/dashboard/organization/[orgId]/my-program/page.tsx`          |
-| Withdraw and restore  | `app/api/organizations/[orgId]/catalog/route.ts`                                                    |
-| Sales pages and leads | `lib/navigation/public-nav.ts`, `app/api/contact/route.ts`, `app/api/admin/leads/[leadId]/route.ts` |
+| What                  | Where                                                                                                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Directory             | `lib/data/explore-organisations.ts`, `app/api/organizations/public/route.ts`                                                                                |
+| Organisation page     | `app/explore/enterprise/organisations/[orgSlug]/org-reader.ts`                                                                                              |
+| Plan gates            | `lib/api/plans/visibility.ts`, `lib/data/plan-viewable.ts`, `lib/profiles/public-profile.ts`                                                                |
+| Member catalogue      | `lib/data/org-member-catalog.ts`, `app/dashboard/organization/[orgId]/my-program/page.tsx`                                                                  |
+| Withdraw and restore  | `app/api/organizations/[orgId]/catalog/route.ts`                                                                                                            |
+| Sales pages and leads | `lib/navigation/public-nav.ts`, `lib/navigation/public-chrome.ts` (dark-header routes), `app/api/contact/route.ts`, `app/api/admin/leads/[leadId]/route.ts` |
 
 ## Deprecated & Superseded Approaches
 

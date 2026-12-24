@@ -24,7 +24,9 @@ Which switches change organisation behaviour. The deployment variables are set o
 
 `ENABLE_HOST_ORGS` is the widest of these. The earnings split and checkout require the exact string `true`, but organisation creation (`isHostOrgsEnabled()`) also accepts `TRUE` or spaces, which would allow a host with no split, so set it to `true` exactly. Turning it off does not clear `canHost` on an organisation that has it, and does not hide its payouts and rate-card routes. Turning `RATE_CARD_SCOPED_RESOLUTION` on changes which card pays live money, so audit the organisation's scoped cards first.
 
-Flags that do not change organisation behaviour live with their subject: TDS ([withholding](../../finance/40-payouts/06-tds-withholding.md), [rules and returns](../../finance/60-tax/03-tds-rules-and-returns.md)), saved cards and EMI ([gateway](../../finance/10-money-in/04-razorpay-gateway-and-currency.md)), log shipping ([system events](../50-operations/04-system-events.md)) and e-invoicing credentials ([required secrets](../50-operations/07-required-secrets.md)).
+`ENABLE_TDS_ADMIN_VIEW` (off by default) shows the TDS filing screens; while it is off `/api/admin/tds` answers 404 and TDS is still withheld and recorded.
+
+Other flags that do not change organisation behaviour live with their subject: TDS ([withholding](../../finance/40-payouts/06-tds-withholding.md), [rules and returns](../../finance/60-tax/03-tds-rules-and-returns.md)), saved cards and EMI ([gateway](../../finance/10-money-in/04-razorpay-gateway-and-currency.md)), log shipping ([system events](../50-operations/04-system-events.md)) and e-invoicing credentials ([required secrets](../50-operations/07-required-secrets.md)).
 
 ## Per-organisation switches
 
@@ -39,7 +41,7 @@ These are data on the organisation, not deployment settings.
 
 ## Bringing a customer up
 
-Start a sponsor on `PERSONAL` or `WALLET` funding, invite learners, and make one test booking, which exercises the whole funding path. Move it to `INVOICE` or `LICENSE` once a contract is signed. Turn on hosting only after the organisation's host-side checks and with `ENABLE_HOST_ORGS` on. The wizard and SSO steps are in [onboarding a new enterprise org](../50-operations/02-runbooks.md).
+Start a sponsor on `PERSONAL` or `WALLET` funding, invite learners, and make one test booking, which exercises the whole funding path. Move it to `INVOICE` or `LICENSE` once a contract is signed. Before taking self-serve customers, decide whether an overdue organisation should stop booking (`ENABLE_DUNNING_SUSPEND`). Turn on hosting only after the organisation's host-side checks and with `ENABLE_HOST_ORGS` on. The wizard and SSO steps are in [onboarding a new enterprise org](../50-operations/02-runbooks.md).
 
 ## Where in code
 

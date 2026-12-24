@@ -51,7 +51,7 @@ erDiagram
 
 A new seat locks the programme's money settings, adds one to the billed count (`BillingSubscription.activeSeatCount`, which a per-seat licence invoices and `reconcile-ledgers` checks), tells the member and sends a `program.assigned` webhook. Assigning an active seat again from the same start date makes no new seat, so a retry is never billed twice. A cancelled seat [comes back](08-cycle-engine-and-rollover.md#cancelling-changing-and-bringing-back-a-seat).
 
-**The Programs page cannot assign a learner today.** Its checklist filters on a `LEARNER` role that no membership has, so members with the role `MEMBER` are never listed and are assigned through the API. The dialog's own dates run from today to a month ahead, at 00:00 UTC.
+**The Programs page cannot assign an ordinary member today.** Its checklist lists owners, maintainers, managers and a `LEARNER` role that no membership has, so members with the role `MEMBER` are never listed and are assigned through the API. The dialog's own dates run from today to a month ahead, at 00:00 UTC.
 
 ## What is metered
 
@@ -128,7 +128,7 @@ The second refund would round up to six sessions, but only five are left in the 
 
 ## Changing and retiring a programme
 
-A programme's money settings and `coveredPlanTypes` lock when its first seat is created (409 `PROGRAM_CONFIG_LOCKED`). The name, status and archive flag stay editable. A single programme's `GET` returns `locked`. The lock and the reason for it are on [funding and programmes](../00-foundations/03-funding-and-programs.md#changing-a-programmes-terms). The status moves are on [organisation lifecycle](../00-foundations/05-organization-lifecycle.md#programme-status).
+A programme's money settings and `coveredPlanTypes` lock when its first seat is created (409 `PROGRAM_CONFIG_LOCKED`). It also counts as locked when it has any seat, booking or overage event, even if `configLockedAt` is empty. The name, status and archive flag stay editable. A single programme's `GET` returns `locked`. The lock and the reason for it are on [funding and programmes](../00-foundations/03-funding-and-programs.md#changing-a-programmes-terms). The status moves are on [organisation lifecycle](../00-foundations/05-organization-lifecycle.md#programme-status).
 
 - **Archive** hides the programme and stops the cycle job from rolling its seats, so it is refused while an active seat has not ended (409 `PROGRAM_HAS_ACTIVE_ASSIGNMENTS`).
 - **Delete** works only for a programme with no seat and no recorded booking (409 otherwise).

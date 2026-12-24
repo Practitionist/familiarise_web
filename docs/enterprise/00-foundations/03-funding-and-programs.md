@@ -119,7 +119,7 @@ The first seat stamps `Program.configLockedAt`, in the same transaction. From th
 
 ### Why a programme's money settings lock
 
-A retroactive edit would reprice bookings already settled under the old terms. Holding a pending change until the next cycle was considered and removed: changing the terms means a new programme, as with rate cards and contracts.
+A retroactive edit would reprice bookings already settled under the old terms. The lock starts at the first seat and not at creation, so a typing mistake on a new programme can still be fixed. Holding a pending change until the next cycle was considered and removed: changing the terms means a new programme, as with rate cards and contracts.
 
 To amend, supersede: `POST /api/organizations/[orgId]/programs/[programId]/supersede`. In one Serializable transaction it cancels and archives the old programme, creates its replacement with the new config and the same expert allowlist, and moves live seats across with their dates and usage. Passing `migrateAssignments: false` cancels the old seats and creates no new ones, so those members are refused at checkout until someone assigns them again. Contract terms change by [supersession](../30-programs-and-lifecycle/07-contract-lifecycle.md) too.
 

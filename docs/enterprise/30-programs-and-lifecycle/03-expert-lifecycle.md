@@ -15,10 +15,10 @@ An organisation's expert is a member of a host organisation (`canHost = true`) w
 
 There are two ways in, an invitation or SSO. There is no application queue, and nobody adds a member directly.
 
-| Way in     | What it needs                                                                                                                                                                       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Invitation | A host organisation (`EXPERT_REQUIRES_CANHOST`) and, at acceptance, an `ExpertProfile` that already exists, else 400 `NOT_AN_EXPERT`                                                |
-| SSO        | A pending expert invitation or an expert default persona. The join creates a placeholder profile if there is none ([joining](../20-iam-and-security/02-jit-and-session-refresh.md)) |
+| Way in     | What it needs                                                                                                                                                                                                     |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invitation | A host organisation (`EXPERT_REQUIRES_CANHOST`) and, at acceptance, an `ExpertProfile` that already exists, else 400 `NOT_AN_EXPERT`; the invitation page links to the expert set-up and the same link then works |
+| SSO        | A pending expert invitation or an expert default persona. The join creates a placeholder profile if there is none ([joining](../20-iam-and-security/02-jit-and-session-refresh.md))                               |
 
 Creating a host organisation also needs `ENABLE_HOST_ORGS` ([feature flags](06-feature-flags-and-rollout.md)). The membership is `ACTIVE` as soon as the person accepts, and the organisation approves nothing further. A removed member who accepts again gets the same row back, with the invitation's role and persona.
 

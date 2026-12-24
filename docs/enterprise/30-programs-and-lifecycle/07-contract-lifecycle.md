@@ -35,12 +35,12 @@ Every move is a conditional update on the current status (`transitionContract()`
 
 `POST /api/organizations/[orgId]/contracts` needs `contracts.manage` (`OWNER`) on an `ACTIVE` sponsor. The dashboard dialog and the API do not share defaults.
 
-| Field              | API default | Contracts dialog    |
-| ------------------ | ----------- | ------------------- |
-| `status`           | `DRAFT`     | `ACTIVE`            |
-| `effectiveFrom`    | now         | today, at 00:00 IST |
-| `paymentTermsDays` | 30          | 60                  |
-| `autoRenew`        | on          | off                 |
+| Field              | API default | Contracts dialog                                                    |
+| ------------------ | ----------- | ------------------------------------------------------------------- |
+| `status`           | `DRAFT`     | `ACTIVE`                                                            |
+| `effectiveFrom`    | now         | today, at 00:00 IST                                                 |
+| `paymentTermsDays` | 30          | 60 on an `INVOICE` account; hidden on `WALLET` and `LICENSE`, so 30 |
+| `autoRenew`        | on          | off                                                                 |
 
 `autoRenew` decides more than renewal: with it off, [every seat closes at its own period end](08-cycle-engine-and-rollover.md#when-a-period-ends).
 
