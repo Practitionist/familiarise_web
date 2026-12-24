@@ -62,7 +62,7 @@ The build must reach Supabase. CI decodes a real `.env` before building, so it d
 
 Deploy previews and the branch deploy read `familiarise-dev`; production reads `familiarise-prod`. A prerender therefore bakes in the rows of whichever database its build context names, so a preview's static page shows development data and only the production build shows production's. This is a real consequence of choosing prerendering and belongs in any PR description that introduces it.
 
-Worst of all, a swallowed error at build time gets frozen into the output. This codebase's `fallbackOnTransientDbError` used to return empty on a transient failure, and the empty result was baked into static HTML. The ISR cache turned out to be the same hazard as build output, so since #1123 the helper rethrows unless a call site opts in with `perRequest` — see "Fail-open and a cacheable response" below.
+Worst of all, a swallowed error at build time gets frozen into the output. A helper here once returned empty on a transient failure, and the empty result was baked into static HTML. The ISR cache is the same hazard as build output, so the reads of a cacheable page throw — see "Fail-open and a cacheable response" below.
 
 The guard for this is to rethrow during the build phase, converting a silent bad bake into a visible, retryable build failure:
 
@@ -228,11 +228,11 @@ The warm-then-burst close-out (2026-08-23, preview-1148): idle→6-burst stalled
 
 ### Fail-open and a cacheable response are safe alone and dangerous together
 
-A fail-open path on an ISR route converts a transient database blip into a cached artefact. `fallbackOnTransientDbError` rethrew during `next build` but degraded at request time, and on `/explore/experts/[expertId]` that produced HTTP 200 responses carrying the degraded shell at 66 KB against a healthy 104–118 KB. Ten of forty concurrent cold renders came back that way, each with `Cache-Status: "Netlify Durable"; fwd=uri-miss; stored`, and re-fetching them five minutes later returned the same broken page in 0.30–0.64 s with `"Netlify Durable"; hit` and `age: 318–350`. The broken page becomes the _fast_ one, which is why nobody notices.
+A fail-open path on an ISR route converts a transient database blip into a cached artefact. A former helper rethrew during `next build` but degraded at request time, and on `/explore/experts/[expertId]` that produced HTTP 200 responses carrying the degraded shell at 66 KB against a healthy 104–118 KB. Ten of forty concurrent cold renders came back that way, each with `Cache-Status: "Netlify Durable"; fwd=uri-miss; stored`, and re-fetching them five minutes later returned the same broken page in 0.30–0.64 s with `"Netlify Durable"; hit` and `age: 318–350`. The broken page becomes the _fast_ one, which is why nobody notices.
 
 Worse, the degrade is often cheap: several of those poisoned entries were produced in **0.47 s**, because a pooler that fails fast reaches the fallback fast. Do not assume a degraded render announces itself by being slow.
 
-The fix, shipped in #1123, is that degrading is now opt-in per call site (`perRequest`) in `lib/data/fail-open.ts`, and the default on anything with a `revalidate` export is to rethrow.
+The rule: the reads of a page with a `revalidate` export throw, and only a Route Handler that answers `no-store` may return an empty result. `lib/data/fail-open.ts` states it and `__tests__/explore/isr-routes-never-fail-open.test.ts` enforces it.
 
 **Both halves of the framework behaviour that makes rethrowing correct were verified by observation**, on a temporary ISR route shaped like the real one, on deploy preview 1123:
 

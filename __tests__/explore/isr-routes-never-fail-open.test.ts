@@ -40,13 +40,10 @@ const isCacheable = (src: string) =>
   !/export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/.test(src);
 const isForceDynamic = (src: string) =>
   /export\s+const\s+dynamic\s*=\s*["']force-dynamic["']/.test(src);
-const degrades = (src: string) => /perRequest/.test(src);
+const degrades = (src: string) => /isTransientDbError\(/.test(src);
 
-// `degrades` above only sees degradation that goes through lib/data/fail-open.ts,
-// because `perRequest` is the helper's opt-in flag. A hand-written
-// `catch { return [] }` is the same hazard on a cacheable route and contains no
-// such token — that blind spot is #1125, and two live examples were found in
-// /explore/programs while reviewing #1123.
+// `degrades` above sees a route that tests for a transient error itself. A bare
+// `catch { return [] }` is the same hazard and contains no such token.
 //
 // The invariant pinned instead is narrower and sharper than "returns a
 // placeholder", which is not reliably detectable from source: a catch that binds
@@ -66,20 +63,17 @@ describe("#1119 — a cacheable route must never fail open", () => {
     // Guards against the walk silently matching nothing and passing vacuously.
     expect(files.length).toBeGreaterThan(50);
     expect(files.some((f) => isCacheable(f.src))).toBe(true);
-    // A fixture, because no route may need to degrade.
-    expect(degrades('read().catch(empty("x", { perRequest: true }))')).toBe(
-      true,
-    );
+    expect(files.some((f) => degrades(f.src))).toBe(true);
   });
 
-  it("no route with a revalidate export opts into degrading", () => {
+  it("no route with a revalidate export degrades", () => {
     const offenders = files
       .filter((f) => isCacheable(f.src) && degrades(f.src))
       .map((f) => f.rel);
     expect(offenders).toEqual([]);
   });
 
-  it("every route that opts into degrading is force-dynamic or a Route Handler", () => {
+  it("every route that degrades is force-dynamic or a Route Handler", () => {
     const offenders = files
       .filter(
         (f) =>
@@ -109,9 +103,7 @@ describe("#1119 — a cacheable route must never fail open", () => {
       hasBareCatch("try { x() } catch (err) { report(err); return [] }"),
     ).toBe(false);
     // A `.catch(handler)` call is the sanctioned form and must not be flagged.
-    expect(hasBareCatch("read().catch(emptyOnTransientDbError('x'))")).toBe(
-      false,
-    );
+    expect(hasBareCatch("read().catch(handleReadError)")).toBe(false);
   });
 
   it("no cacheable route swallows an error it cannot report (#1125)", () => {

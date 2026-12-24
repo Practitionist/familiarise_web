@@ -1,18 +1,10 @@
 /**
- * Fail-open is only safe where the degraded result reaches the ONE request that
- * hit the failure. Build output and the ISR/durable cache are both persisted and
- * replayed to every later visitor, so degrading is opt-in per call site
- * (`perRequest`) and everything else fails CLOSED. (#932, #1119)
+ * Which database errors are transient, and the retry that only `next build` gets.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { PHASE_PRODUCTION_BUILD } from "next/constants";
 
-import {
-  emptyOnTransientDbError,
-  fallbackOnTransientDbError,
-  isTransientDbError,
-  withBuildTimeRetry,
-} from "@/lib/data/fail-open";
+import { isTransientDbError, withBuildTimeRetry } from "@/lib/data/fail-open";
 
 const transient = Object.assign(new Error("pool timeout"), { code: "P2024" });
 const real = new Error("Cannot read properties of undefined (reading 'map')");
@@ -33,67 +25,6 @@ describe("fail-open transient classification", () => {
   it("treats pool timeouts as transient and mapper bugs as real", () => {
     expect(isTransientDbError(transient)).toBe(true);
     expect(isTransientDbError(real)).toBe(false);
-  });
-});
-
-describe("cacheable render (fail closed by default)", () => {
-  beforeEach(() => setBuildPhase(false));
-
-  // The #1119 regression guard: without `perRequest`, a transient failure must
-  // NOT become a 200 that Netlify writes into the durable cache.
-  it("emptyOnTransientDbError rethrows when the call site is not per-request", () => {
-    expect(() => emptyOnTransientDbError("ctx")(transient)).toThrow(transient);
-  });
-
-  it("fallbackOnTransientDbError rethrows when the call site is not per-request", () => {
-    expect(() => fallbackOnTransientDbError("ctx", null)(transient)).toThrow(
-      transient,
-    );
-  });
-});
-
-describe("per-request render (fail open)", () => {
-  beforeEach(() => setBuildPhase(false));
-
-  it("emptyOnTransientDbError degrades a transient error to []", () => {
-    expect(
-      emptyOnTransientDbError("ctx", { perRequest: true })(transient),
-    ).toEqual([]);
-  });
-
-  it("fallbackOnTransientDbError degrades a transient error to the fallback", () => {
-    expect(
-      fallbackOnTransientDbError(
-        "ctx",
-        { total: 0 },
-        { perRequest: true },
-      )(transient),
-    ).toEqual({ total: 0 });
-  });
-
-  it("still rethrows non-transient errors", () => {
-    expect(() =>
-      emptyOnTransientDbError("ctx", { perRequest: true })(real),
-    ).toThrow(real);
-    expect(() =>
-      fallbackOnTransientDbError("ctx", null, { perRequest: true })(real),
-    ).toThrow(real);
-  });
-});
-
-describe("production build phase (fail closed even when opted in)", () => {
-  beforeEach(() => setBuildPhase(true));
-
-  it("emptyOnTransientDbError rethrows rather than baking an empty page", () => {
-    expect(() =>
-      emptyOnTransientDbError("ctx", { perRequest: true })(transient),
-    ).toThrow(transient);
-  });
-
-  it("fallbackOnTransientDbError rethrows rather than baking a fallback page", () => {
-    expect(() =>
-      fallbackOnTransientDbError("ctx", null, { perRequest: true })(transient),
-    ).toThrow(transient);
   });
 });
 
