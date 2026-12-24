@@ -7,7 +7,7 @@ permissions:
 
 on:
   push:
-    branches: [claude/build-memory]
+    branches: [claude/build-memory-measure]
 
 jobs:
   measure:
@@ -19,16 +19,20 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - { name: nomaps-off-1, context: deploy-preview, heap: 6144, limit: 8G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: nomaps-off-purge-1, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: nomaps-off-2, context: deploy-preview, heap: 6144, limit: 8G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: nomaps-off-purge-2, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: nomaps-off-3, context: deploy-preview, heap: 6144, limit: 8G, patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: nomaps-off-purge-3, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackSourceMaps: false,/" }
-          - { name: m-analyse, context: production, heap: 6144, limit: 14G, analyse: "yes" }
-          - { name: m-purge-lazy, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0 MIMALLOC_ARENA_EAGER_COMMIT=0 MIMALLOC_EAGER_COMMIT=0" }
-          - { name: m-purge-nothp, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0 MIMALLOC_ALLOW_THP=0" }
-          - { name: m-purge-cpus2, context: production, heap: 6144, limit: 14G, prefix: "taskset -c 0,1", extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-preview-8g-1, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-prod-maps-1, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-lean-prod-8g-1, context: production, heap: 6144, limit: 8G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-preview-8g-2, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-prod-maps-2, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-lean-prod-8g-2, context: production, heap: 6144, limit: 8G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-preview-8g-3, context: deploy-preview, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-prod-maps-3, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-lean-prod-8g-3, context: production, heap: 6144, limit: 8G, extra: "CI_LEAN_BUILD=true MIMALLOC_PURGE_DELAY=0" }
+          - { name: pr-prod-maps-8g, context: production, heap: 6144, limit: 8G, extra: "MIMALLOC_PURGE_DELAY=0" }
+          - { name: x-prod-nomangle, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", args: "-- --no-mangling" }
+          - { name: x-prod-nominify-purge, context: production, heap: 6144, limit: 14G, extra: "MIMALLOC_PURGE_DELAY=0", patch: "s/preloadEntriesOnStart: false,/preloadEntriesOnStart: false, turbopackMinify: false,/" }
+          - { name: base-preview-2, context: deploy-preview, heap: 6144, limit: 14G, extra: "", patch: "s/(SKIP_SOURCE_MAPS ? { turbopackSourceMaps: false } : {})/(false ? {} : {})/" }
+          - { name: base-preview-3, context: deploy-preview, heap: 6144, limit: 14G, extra: "", patch: "s/(SKIP_SOURCE_MAPS ? { turbopackSourceMaps: false } : {})/(false ? {} : {})/" }
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ci
       DIRECT_URL: postgresql://postgres:postgres@localhost:5432/ci
@@ -66,6 +70,7 @@ jobs:
           PREFIX: ${{ matrix.prefix }}
           EXTRA: ${{ matrix.extra }}
           PATCH: ${{ matrix.patch }}
+          ARGS: ${{ matrix.args }}
           ANALYSE: ${{ matrix.analyse }}
         run: |
           echo "127.0.0.1 sentry.io us.sentry.io o1.ingest.sentry.io" | sudo tee -a /etc/hosts > /dev/null
@@ -76,7 +81,7 @@ jobs:
           echo "$cg" > /tmp/cg
           echo "cpus=$(nproc)"
           env NETLIFY=true CONTEXT="$CTX" NODE_OPTIONS="--max-old-space-size=$HEAP" $EXTRA \
-            $PREFIX npm run build 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date +%s)" "$line"; done | tee /tmp/build.log
+            $PREFIX npm run build $ARGS 2>&1 | while IFS= read -r line; do printf '%s %s\n' "$(date +%s)" "$line"; done | tee /tmp/build.log
           echo "${PIPESTATUS[0]}" > /tmp/rc
           cat "$cg/memory.peak" > /tmp/peak
           cat "$cg/memory.events" > /tmp/events
