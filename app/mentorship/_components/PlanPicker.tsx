@@ -14,8 +14,7 @@ export function PlanPicker() {
       <p>
         <strong>An example three-month plan</strong> · one session a week
       </p>
-      <div
-        role="group"
+      <fieldset
         aria-label="Week of the plan"
         className="my-6 grid grid-cols-6 gap-2 md:grid-cols-12"
       >
@@ -35,7 +34,7 @@ export function PlanPicker() {
             <span aria-hidden className="size-4 rounded-full bg-page-line" />
           </button>
         ))}
-      </div>
+      </fieldset>
       <div aria-live="polite" className="min-h-[10rem] sm:min-h-[7rem]">
         <p>Week {selected + 1}</p>
         <p className="mb-2 mt-1 text-balance font-headline text-[clamp(1.625rem,3vw,2.625rem)] font-extrabold leading-none tracking-[-0.045em]">
