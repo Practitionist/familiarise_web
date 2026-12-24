@@ -65,7 +65,7 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   const signIn = signInScreen(page);
   await signIn.open();
   await signIn.signIn(BUYING_LEARNER.email, PASSWORD);
-  await expect(page).toHaveURL(/\/dashboard\/consultee\//);
+  await expect(page).toHaveURL(/\/dashboard\/learner\//);
   const home = page.url();
 
   await showStandInSheet(page);
