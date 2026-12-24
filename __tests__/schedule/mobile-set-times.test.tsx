@@ -21,7 +21,9 @@ vi.mock("@/components/scheduling/TimePicker", () => ({
   TimePicker: () => <p>desktop calendar</p>,
 }));
 vi.mock("@/components/scheduling/ClassPatternScheduler", () => ({
-  ClassPatternScheduler: () => <p>weekly pattern</p>,
+  ClassPatternScheduler: ({ ownHoursOnly }: { ownHoursOnly?: boolean }) => (
+    <p>weekly pattern{ownHoursOnly && ", the expert's hours only"}</p>
+  ),
 }));
 
 /** The picker hands back the next of these on each press. */
@@ -81,12 +83,13 @@ beforeEach(() => {
   });
 });
 
-const show = (subject: Record<string, unknown>) =>
+const show = (subject: Record<string, unknown>, actsForHost?: boolean) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ManageTimingsClient
         title="System design"
         backHref="/back"
+        actsForHost={actsForHost}
         subject={
           { expertProfileId: "cp-1", eventId: EVENT_ID, ...subject } as never
         }
@@ -182,4 +185,28 @@ it("still plans the whole class again from a weekly pattern when asked", () => {
   partClass();
   press("Plan the whole class again");
   expect(screen.getByText("weekly pattern")).toBeInTheDocument();
+});
+
+it("an organisation acting for the expert gets the same picker on a wide screen, and a pattern kept to the expert's hours", () => {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: () => ({ matches: true }),
+  });
+  show(
+    {
+      eventType: "class",
+      totalSessions: 4,
+      sessionsPerWeek: 2,
+      sessionDurationInHours: 1,
+      slots: saved([1, 2]),
+    },
+    true,
+  );
+  // The week grid reads the expert's own calendar, which an organisation cannot.
+  expect(screen.queryByText("desktop calendar")).toBeNull();
+  expect(screen.getByRole("button", { name: "pick" })).toBeInTheDocument();
+  press("Plan the whole class again");
+  expect(
+    screen.getByText("weekly pattern, the expert's hours only"),
+  ).toBeInTheDocument();
 });

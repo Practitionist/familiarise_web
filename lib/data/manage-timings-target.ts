@@ -24,7 +24,7 @@ import type { ManageTimingsAppointmentLike } from "@/lib/scheduling/manage-timin
  * prefix the expert appointments list gives such a row.
  */
 
-const UNSCHEDULED_CLASS_PREFIX = "unscheduled-class-";
+export const UNSCHEDULED_CLASS_PREFIX = "unscheduled-class-";
 const UNSCHEDULED_WEBINAR_PREFIX = "unscheduled-webinar-";
 
 const collaboratorsInclude = {

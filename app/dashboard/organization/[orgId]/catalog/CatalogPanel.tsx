@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Library, Archive, Undo2, Loader2 } from "lucide-react";
@@ -57,6 +58,16 @@ export function resolveCatalogExpertName(
   }
   return "—";
 }
+
+/** The classes of a plan on sale whose times the organisation may still set: live, and not bought. */
+const unsoldClassIds = (row: CatalogRow): string[] =>
+  row.archivedAt
+    ? []
+    : (row.classes ?? []).flatMap((c) =>
+        c.id && !c.sold && (c.status === "DRAFT" || c.status === "SCHEDULED")
+          ? [c.id]
+          : [],
+      );
 
 const KIND_NOUN: Record<Kind, string> = {
   CONSULTATION: "consultations",
@@ -144,6 +155,7 @@ export function CatalogPanel({
   isMutating,
   expertNamesById,
   creationBlocked,
+  timingsHref,
 }: Readonly<{
   kind: Kind;
   rows: CatalogRow[];
@@ -154,6 +166,8 @@ export function CatalogPanel({
   expertNamesById?: Record<string, string>;
   /** Shown when nobody can deliver: creation is gated, existing plans still list. */
   creationBlocked?: ReactNode;
+  /** Where a class's times are set; absent for the kinds that have no such page. */
+  timingsHref?: (classId: string) => string;
 }>) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -199,6 +213,17 @@ export function CatalogPanel({
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">{r.title}</span>
             <RowStatusBadge row={r} />
+            {timingsHref &&
+              unsoldClassIds(r).map((id) => (
+                <Link
+                  key={id}
+                  href={timingsHref(id)}
+                  aria-label={`Set times for ${r.title}`}
+                  className="text-sm font-medium underline underline-offset-4"
+                >
+                  Set times
+                </Link>
+              ))}
           </div>
         ),
       },
@@ -268,7 +293,7 @@ export function CatalogPanel({
         },
       },
     ],
-    [onToggleArchive, isMutating, expertNamesById],
+    [onToggleArchive, isMutating, expertNamesById, timingsHref],
   );
 
   if (isLoading) {
