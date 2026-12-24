@@ -9,7 +9,6 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("@/lib/booking/plan-session-notices", () => ({
   stagePlanSessionNotices: vi.fn(async (_tx: unknown, args: unknown) => args),
 }));
@@ -65,6 +64,15 @@ function world(booking: "webinar" | "trial" | "class", over: Row = {}) {
   const tx = {
     appointmentOccurrence: memTable([occurrence]),
     trial: memTable([trial]),
+    appointmentParticipant: memTable(
+      ["mira", "ravi"].map((userId) => ({
+        id: `seat-${userId}`,
+        appointmentId: "apt-1",
+        userId,
+        role: "LEARNER",
+        status: "CONFIRMED",
+      })),
+    ),
     systemEvent: memTable([], "event"),
     platformIncident: memTable([]),
     maintenanceWindow: memTable([]),
@@ -181,6 +189,50 @@ describe("a missed trial", () => {
     await w.apply();
     expect(w.trial.status).toBe("CONVERTED");
     expect(staged()[0].parties.map((p) => p.userId)).toEqual(["hannah"]);
+  });
+});
+
+describe("a missed webinar", () => {
+  const texts = () => {
+    const [notice] = staged();
+    const words = (side: string) =>
+      notice.copyFor(side, (at) => at.toISOString()).lines.join(" ");
+    return { notice, learner: words("learner"), host: words("host") };
+  };
+
+  it("tells every buyer they may leave with a full refund or wait, and the host the 3 days they have", async () => {
+    const w = world("webinar");
+    await w.apply();
+    const { notice, learner, host } = texts();
+    expect(notice.parties.map((p) => p.userId)).toEqual([
+      "mira",
+      "ravi",
+      "hannah",
+    ]);
+    expect(notice.hrefFor?.("learner")).toBeNull();
+    const offerBy = "2026-12-26T10:00:00.000Z";
+    expect(learner).toMatch(/leave now.*refunded in full/);
+    expect(learner).toContain(offerBy);
+    expect(host).toContain(`by ${offerBy}`);
+    expect(host).toContain("2027-01-06T10:00:00.000Z");
+  });
+
+  it("promises no other date when the new date was missed too", async () => {
+    const w = world("webinar");
+    w.tx.appointmentOccurrence.rows.push({
+      id: "occ-0",
+      appointmentId: "apt-1",
+      completionStatus: "CANCELLED",
+      outcome: "HOST_ABSENT",
+      outcomeConfirmedAt: START,
+      deletedAt: null,
+      appointment: { webinarId: "w-1" },
+    });
+    await w.apply();
+    const { learner, host } = texts();
+    expect(learner).toMatch(/already the new date.*refunded in full/);
+    expect(host).toMatch(/every seat is refunded in full/);
+    expect(`${learner} ${host}`).not.toMatch(/until|Set a new date/);
   });
 });
 
