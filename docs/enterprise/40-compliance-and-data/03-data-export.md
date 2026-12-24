@@ -92,7 +92,7 @@ stateDiagram-v2
 
 `process-data-exports` runs every 10 minutes, fails closed on its lease and takes one job. The claim is a compare-and-set on status and `startedAt`, so a superseded run can publish nothing. The bucket `org-exports` is private, takes only JSON and caps a file at 50 MB. The job creates a missing bucket from that policy and makes a public one private; if it can do neither, the job fails and nothing is uploaded. Claim, publication, recovery and the artifact owner row are described in [worker recovery](../../jobs/04-worker-recovery.md#export-claim-and-publication).
 
-**Expiry.** The file lives 7 days from `READY`. The same job deletes up to 10 expired files a run and marks a job `EXPIRED` only after storage says the exact path no longer exists. The job row itself is pruned after a year. `/api/health/jobs` answers 503 if no run has completed for 50 minutes; that says nothing about the oldest waiting job.
+**Expiry.** The file lives 7 days from `READY`. The same job deletes up to 10 expired files a run and marks a job `EXPIRED` only after storage says the exact path no longer exists. The job row itself is pruned after a year. `/api/health/jobs` answers 503 if the job has had no completed run or idle skip for 50 minutes; that says nothing about the oldest waiting job.
 
 **Example.** Samantha Anderson, Wipro's owner, requests a `PEOPLE` export on Monday 18 January 2027 at 10:02 IST. The 10:10 run builds it and emails her and the other owners. She downloads it at 10:15 and the link works for 60 seconds. On Monday 25 January at 10:10 IST the file expires, and the next run deletes it. A second `PEOPLE` request before 10:02 on Tuesday 19 January answers 429, but a `FINANCE` request is accepted.
 

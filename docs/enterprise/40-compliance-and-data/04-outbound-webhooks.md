@@ -17,16 +17,16 @@ These are **outbound** webhooks (`WebhookOutbox`). Events the payment gateway se
 
 The list is closed (`OUTBOUND_WEBHOOK_EVENTS`, `lib/enterprise/outbound-webhooks/event-types.ts`). Renaming an event, or changing its shape, breaks every receiver.
 
-| Event              | Sent when                                                                                          | `data` fields                                                                                                                    |
-| ------------------ | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `member.added`     | An invitation is accepted, SSO auto-join adds someone, or a suspended member is reactivated        | `orgMembershipId`, `userId`, `role`, `persona`, `source`, and `invitationId` or `previousStatus`                                 |
-| `member.removed`   | A member is removed or leaves, is suspended, or their account is erased                            | `orgMembershipId`, `userId`, `role`, `persona`, `previousStatus`, `reason`. Erasure sends `pseudonymousId` and no `userId`       |
-| `invoice.issued`   | The back office creates or issues an invoice, or the subscription or accrual rollup job issues one | `invoiceId`, `invoiceNumber`, `totalPaise`, `currency`, `dueDate`, `purchaseOrderId`, `contractId`                               |
-| `invoice.paid`     | An invoice is settled, by a captured payment or a recorded bank transfer                           | `invoiceId`, `invoiceNumber`, `paidPaise`, `currency`, `paymentId`, `settledAt`                                                  |
-| `payout.completed` | An organisation payout completes                                                                   | `payoutId`, `totalPaise` (net), `currency`, `payoutReference`, `settledAt`                                                       |
-| `payout.failed`    | A payout fails, is cancelled at the gateway or is reversed by the bank                             | `payoutId`, `reason`, `lastError`                                                                                                |
-| `contract.signed`  | A contract is created `ACTIVE`, moved to `ACTIVE`, superseded or auto-renewed                      | `contractId`, `billingAccountId`, `status`, `signedAt`, `effectiveFrom`, `effectiveTo`, `supersededContractId`, `reason`         |
-| `program.assigned` | A seat is assigned, or a programme is superseded and its seats move across                         | `assignmentId`, `programId`, `orgMembershipId`, `userId`; the period for a new seat, `source: program_supersede` for a moved one |
+| Event              | Sent when                                                                                   | `data` fields                                                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `member.added`     | An invitation is accepted, SSO auto-join adds someone, or a suspended member is reactivated | `orgMembershipId`, `userId`, `role`, `persona`, `source`, and `invitationId` or `previousStatus`                                 |
+| `member.removed`   | A member is removed or leaves, is suspended, or their account is erased                     | `orgMembershipId`, `userId`, `role`, `persona`, `previousStatus`, `reason`. Erasure sends `pseudonymousId` and no `userId`       |
+| `invoice.issued`   | The back office, the subscription job or the accrual rollup issues an invoice               | `invoiceId`, `invoiceNumber`, `totalPaise`, `currency`, `dueDate`, `purchaseOrderId`, `contractId`                               |
+| `invoice.paid`     | An invoice is settled, by a captured payment or a recorded bank transfer                    | `invoiceId`, `invoiceNumber`, `paidPaise`, `currency`, `paymentId`, `settledAt`                                                  |
+| `payout.completed` | An organisation payout completes                                                            | `payoutId`, `totalPaise` (net), `currency`, `payoutReference`, `settledAt`                                                       |
+| `payout.failed`    | A payout fails, is cancelled at the gateway or is reversed by the bank                      | `payoutId`, `reason`, `lastError`                                                                                                |
+| `contract.signed`  | A contract is created `ACTIVE`, moved to `ACTIVE`, superseded or auto-renewed               | `contractId`, `billingAccountId`, `status`, `signedAt`, `effectiveFrom`, `effectiveTo`, `supersededContractId`, `reason`         |
+| `program.assigned` | A seat is assigned, or a programme is superseded and its seats move across                  | `assignmentId`, `programId`, `orgMembershipId`, `userId`; the period for a new seat, `source: program_supersede` for a moved one |
 
 - **Nothing else sends.** A role change sends nothing, and neither does the roll of a seat to its next period.
 - **Rows commit with the change.** `dispatchWebhookEvent` runs inside the emitter's transaction, so a change that rolls back sends nothing.
@@ -128,13 +128,13 @@ sequenceDiagram
   J->>D: at 25 failures, endpoint DISABLED
 ```
 
-| Ending        | What is written                                                          | What recovers it            |
-| ------------- | ------------------------------------------------------------------------ | --------------------------- |
-| `SENT`        | Delivery time and status code. No audit row                              | Nothing to do               |
-| `FAILED`      | An audit row `WEBHOOK_DELIVERY_FAILED`                                   | Fix the receiver, redeliver |
-| `RETRY`       | The next time, at least 1 min, 5 min, 30 min, then 2 h later, each ±15 % | The next due run            |
-| `DEAD_LETTER` | An audit row, and one Sentry warning for the run's dead letters          | Redeliver                   |
-| Auto-disable  | A `WEBHOOK` warning in system events and an audit row                    | Resume the endpoint by hand |
+| Ending        | What is written                                                 | What recovers it            |
+| ------------- | --------------------------------------------------------------- | --------------------------- |
+| `SENT`        | Delivery time and status code. No audit row                     | Nothing to do               |
+| `FAILED`      | An audit row `WEBHOOK_DELIVERY_FAILED`                          | Fix the receiver, redeliver |
+| `RETRY`       | The next time: 1 min, 5 min, 30 min, then 2 h later, each ±15 % | The next due run            |
+| `DEAD_LETTER` | An audit row, and one Sentry warning for the run's dead letters | Redeliver                   |
+| Auto-disable  | A `WEBHOOK` warning in system events and an audit row           | Resume the endpoint by hand |
 
 - **Auto-disable** happens after 25 consecutive terminal failures (`ENDPOINT_AUTO_DISABLE_FAILURES`). Any success resets the count, and so does resuming.
 - **A row whose endpoint is not `ACTIVE`** when the job reaches it is marked `FAILED` without being sent.
